@@ -27,7 +27,8 @@ func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 			INSERT INTO submissions (id,session_id,content,origin,producer,kind,status,created_at,reply_channel,reply_peer,channel_context)
 			VALUES ('owner-route',1,'verify fixture','telegram:42','user','message','done',1,'telegram','42','{"accountId":"123"}')`)
 			row := createBoardTestTask(t, svc, "Verify stale attention", tasksvc.StatusInProgress, "")
-			boardExec(t, conn, `UPDATE tasks SET owner_grant_ref='submission:owner-route' WHERE id=?`, row.ID)
+			boardExec(t, conn, `INSERT INTO task_tool_operations (key,bot_id,session_id,source_request_id,action,result)
+			VALUES ('assignee/new','assignee',1,'owner-route','new',json_object('id',?))`, row.ID)
 			const peer = "telegram:42"
 			if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, _ *tasksvc.Ledger) error {
 				for _, id := range []string{"frozen", "final"} {

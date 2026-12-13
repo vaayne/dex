@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"strconv"
 	"uuid"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -116,7 +115,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	if p.Note != "" {
 		entry.Kind, entry.Content, entry.MetaJson = KindNote, p.Note, `{"brief":true}`
 	}
-	updated, initial, err := l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, entry)
+	updated, _, err := l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, entry)
 	if err != nil {
 		return updated, err
 	}
@@ -127,17 +126,15 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 			return updated, err
 		}
 	}
-	grant := ""
-	if actor == Owner {
-		grant = "entry:" + strconv.FormatInt(initial.ID, 10)
-	} else if parent.ID == "" && actor.sourceID != "" {
-		grant = "submission:" + actor.sourceID
-	}
 	updated, err = l.q.SetTaskBrief(ctx, sqlc.SetTaskBriefParams{
-		ID: task.ID, AcceptanceCriteria: criteria, OwnerGrantRef: grant, At: now,
+		ID: task.ID, AcceptanceCriteria: criteria, At: now,
 	})
 	if err != nil {
 		return updated, err
+	}
+	// The creation receipt is written only after this call returns.
+	if parent.ID == "" && actor.sourceID != "" {
+		return l.startDeliveryFrom(ctx, updated, actor.sourceID, now)
 	}
 	return l.startDelivery(ctx, updated, now)
 }

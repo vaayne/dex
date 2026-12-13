@@ -504,7 +504,6 @@ type Task struct {
 	CreatorKind          string         `json:"creator_kind"`
 	CreatorID            string         `json:"creator_id"`
 	ReviewerKind         string         `json:"reviewer_kind"`
-	ReviewerID           string         `json:"reviewer_id"`
 	ReviewSeq            int64          `json:"review_seq"`
 	NextEntrySeq         int64          `json:"next_entry_seq"`
 	Revision             int64          `json:"revision"`
@@ -512,7 +511,6 @@ type Task struct {
 	Generation           int64          `json:"generation"`
 	Stopped              int64          `json:"stopped"`
 	AcceptanceCriteria   string         `json:"acceptance_criteria"`
-	OwnerGrantRef        string         `json:"owner_grant_ref"`
 	LastMilestoneAt      int64          `json:"last_milestone_at"`
 	NextCheckAt          sql.NullInt64  `json:"next_check_at"`
 	AttentionReason      string         `json:"attention_reason"`

@@ -11,7 +11,7 @@ WHERE (t.status NOT IN ('done', 'cancelled') OR @include_closed)
 ORDER BY t.updated_at DESC, t.id DESC;
 
 -- name: UpdateTaskRoles :one
-UPDATE tasks SET assignee_bot_id = @assignee_bot_id, reviewer_kind = @reviewer_kind, reviewer_id = ''
+UPDATE tasks SET assignee_bot_id = @assignee_bot_id, reviewer_kind = @reviewer_kind
 WHERE id = @id RETURNING *;
 
 -- name: ListTaskEntries :many

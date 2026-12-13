@@ -14,7 +14,7 @@ const advanceTask = `-- name: AdvanceTask :one
 UPDATE tasks SET next_entry_seq = next_entry_seq + 1, revision = revision + 1,
   updated_at = max(updated_at, CAST(?1 AS INTEGER)), status = ?2, review_seq = ?3, title = ?4
 WHERE id = ?5 AND revision = ?6
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, acceptance_result
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type AdvanceTaskParams struct {
@@ -49,7 +49,6 @@ func (q *Queries) AdvanceTask(ctx context.Context, arg AdvanceTaskParams) (Task,
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
-		&i.ReviewerID,
 		&i.ReviewSeq,
 		&i.NextEntrySeq,
 		&i.Revision,
@@ -57,7 +56,6 @@ func (q *Queries) AdvanceTask(ctx context.Context, arg AdvanceTaskParams) (Task,
 		&i.Generation,
 		&i.Stopped,
 		&i.AcceptanceCriteria,
-		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
 		&i.NextCheckAt,
 		&i.AttentionReason,
@@ -93,10 +91,10 @@ func (q *Queries) AssociateTaskInput(ctx context.Context, arg AssociateTaskInput
 
 const createTask = `-- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
-  creator_kind, creator_id, authorized_by_root_id, reviewer_kind, reviewer_id, parent_task_id)
+  creator_kind, creator_id, authorized_by_root_id, reviewer_kind, parent_task_id)
 VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6,
-  ?7, ?8, ?9, ?10, '', ?11)
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, acceptance_result
+  ?7, ?8, ?9, ?10, ?11)
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type CreateTaskParams struct {
@@ -141,7 +139,6 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
-		&i.ReviewerID,
 		&i.ReviewSeq,
 		&i.NextEntrySeq,
 		&i.Revision,
@@ -149,7 +146,6 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.Generation,
 		&i.Stopped,
 		&i.AcceptanceCriteria,
-		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
 		&i.NextCheckAt,
 		&i.AttentionReason,
@@ -170,7 +166,7 @@ func (q *Queries) GetActiveTaskAssignee(ctx context.Context, id string) (string,
 }
 
 const getAssignedTask = `-- name: GetAssignedTask :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.id = ?1 AND t.assignee_bot_id = ?2
 `
 
@@ -195,7 +191,6 @@ func (q *Queries) GetAssignedTask(ctx context.Context, arg GetAssignedTaskParams
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
-		&i.ReviewerID,
 		&i.ReviewSeq,
 		&i.NextEntrySeq,
 		&i.Revision,
@@ -203,7 +198,6 @@ func (q *Queries) GetAssignedTask(ctx context.Context, arg GetAssignedTaskParams
 		&i.Generation,
 		&i.Stopped,
 		&i.AcceptanceCriteria,
-		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
 		&i.NextCheckAt,
 		&i.AttentionReason,
@@ -213,7 +207,7 @@ func (q *Queries) GetAssignedTask(ctx context.Context, arg GetAssignedTaskParams
 }
 
 const getTask = `-- name: GetTask :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.id = ?
 `
 
@@ -233,7 +227,6 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
-		&i.ReviewerID,
 		&i.ReviewSeq,
 		&i.NextEntrySeq,
 		&i.Revision,
@@ -241,7 +234,6 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 		&i.Generation,
 		&i.Stopped,
 		&i.AcceptanceCriteria,
-		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
 		&i.NextCheckAt,
 		&i.AttentionReason,

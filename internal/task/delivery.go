@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/recally-io/dex/internal/db"
@@ -37,6 +36,10 @@ func BindInput(ctx context.Context, q *sqlc.Queries, id string) error {
 }
 
 func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sqlc.Task, error) {
+	return l.startDeliveryFrom(ctx, t, "", now)
+}
+
+func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID string, now int64) (sqlc.Task, error) {
 	if t.Status != StatusInProgress || t.Stopped != 0 || t.ResponsibleSessionID.Valid {
 		return t, nil
 	}
@@ -47,7 +50,13 @@ func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 	if err != nil {
 		return t, err
 	}
-	if sourceID, ok := strings.CutPrefix(t.OwnerGrantRef, "submission:"); ok && t.Generation == 1 {
+	if t.Generation == 1 && sourceID == "" {
+		sourceID, err = l.q.TaskCreationSource(ctx, t.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return t, err
+		}
+	}
+	if t.Generation == 1 && sourceID != "" {
 		prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: conv.BotID})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return t, err

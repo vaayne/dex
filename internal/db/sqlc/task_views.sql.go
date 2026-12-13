@@ -71,7 +71,7 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.reviewer_id, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.owner_grant_ref, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (t.status NOT IN ('done', 'cancelled') OR ?1)
   AND (CAST(?2 AS TEXT) = '' OR t.assignee_bot_id = ?2)
   AND (CAST(?3 AS TEXT) = '' OR t.status = ?3)
@@ -119,7 +119,6 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.CreatorKind,
 			&i.CreatorID,
 			&i.ReviewerKind,
-			&i.ReviewerID,
 			&i.ReviewSeq,
 			&i.NextEntrySeq,
 			&i.Revision,
@@ -127,7 +126,6 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.Generation,
 			&i.Stopped,
 			&i.AcceptanceCriteria,
-			&i.OwnerGrantRef,
 			&i.LastMilestoneAt,
 			&i.NextCheckAt,
 			&i.AttentionReason,
@@ -147,8 +145,8 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 }
 
 const updateTaskRoles = `-- name: UpdateTaskRoles :one
-UPDATE tasks SET assignee_bot_id = ?1, reviewer_kind = ?2, reviewer_id = ''
-WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, acceptance_result
+UPDATE tasks SET assignee_bot_id = ?1, reviewer_kind = ?2
+WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type UpdateTaskRolesParams struct {
@@ -173,7 +171,6 @@ func (q *Queries) UpdateTaskRoles(ctx context.Context, arg UpdateTaskRolesParams
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
-		&i.ReviewerID,
 		&i.ReviewSeq,
 		&i.NextEntrySeq,
 		&i.Revision,
@@ -181,7 +178,6 @@ func (q *Queries) UpdateTaskRoles(ctx context.Context, arg UpdateTaskRolesParams
 		&i.Generation,
 		&i.Stopped,
 		&i.AcceptanceCriteria,
-		&i.OwnerGrantRef,
 		&i.LastMilestoneAt,
 		&i.NextCheckAt,
 		&i.AttentionReason,

@@ -1,7 +1,12 @@
 -- name: SetTaskBrief :one
 UPDATE tasks SET acceptance_criteria = @acceptance_criteria,
-    owner_grant_ref = @owner_grant_ref, last_milestone_at = @at
+    last_milestone_at = @at
 WHERE id = @id RETURNING *;
+
+-- name: TaskCreationSource :one
+SELECT source_request_id FROM task_tool_operations
+WHERE action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = @task_id
+LIMIT 1;
 
 -- name: TaskGrantSelection :one
 SELECT c.runner_id, c.cwd FROM submissions s JOIN sessions c ON c.id = s.session_id

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -184,9 +183,12 @@ func (l *Ledger) taskFact(ctx context.Context, t sqlc.Task, kind, body string, n
 }
 
 func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64, kind, body string, now int64) error {
-	id, ok := strings.CutPrefix(t.OwnerGrantRef, "submission:")
-	if !ok {
+	id, err := l.q.TaskCreationSource(ctx, t.ID)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil // A source-free fact stays on Board.
+	}
+	if err != nil {
+		return err
 	}
 	sub, err := l.q.GetSubmission(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
