@@ -147,24 +147,18 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 }
 
 const updateTaskRoles = `-- name: UpdateTaskRoles :one
-UPDATE tasks SET assignee_bot_id = ?1, reviewer_kind = ?2, reviewer_id = ?3
-WHERE id = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, acceptance_result
+UPDATE tasks SET assignee_bot_id = ?1, reviewer_kind = ?2, reviewer_id = ''
+WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type UpdateTaskRolesParams struct {
 	AssigneeBotID string `json:"assignee_bot_id"`
 	ReviewerKind  string `json:"reviewer_kind"`
-	ReviewerID    string `json:"reviewer_id"`
 	ID            string `json:"id"`
 }
 
 func (q *Queries) UpdateTaskRoles(ctx context.Context, arg UpdateTaskRolesParams) (Task, error) {
-	row := q.db.QueryRowContext(ctx, updateTaskRoles,
-		arg.AssigneeBotID,
-		arg.ReviewerKind,
-		arg.ReviewerID,
-		arg.ID,
-	)
+	row := q.db.QueryRowContext(ctx, updateTaskRoles, arg.AssigneeBotID, arg.ReviewerKind, arg.ID)
 	var i Task
 	err := row.Scan(
 		&i.ID,

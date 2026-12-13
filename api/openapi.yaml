@@ -3378,7 +3378,6 @@ components:
         status,
         assigneeBotId,
         reviewerKind,
-        reviewerId,
         reviewSeq,
         revision,
         blocked,
@@ -3394,7 +3393,6 @@ components:
         status: { $ref: "#/components/schemas/TaskStatus" }
         assigneeBotId: { type: string }
         reviewerKind: { $ref: "#/components/schemas/TaskReviewerKind" }
-        reviewerId: { type: string }
         reviewSeq: { type: integer, format: int64 }
         revision: { type: integer, format: int64 }
         blocked: { type: boolean }
@@ -3449,7 +3447,6 @@ components:
         status: { type: string, enum: [backlog, ready, in_progress] }
         assigneeBotId: { type: string }
         reviewerKind: { $ref: "#/components/schemas/TaskReviewerKind" }
-        reviewerId: { type: string }
         acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
     TaskUpdate:
@@ -3460,7 +3457,6 @@ components:
         status: { $ref: "#/components/schemas/TaskStatus" }
         assigneeBotId: { type: string }
         reviewerKind: { $ref: "#/components/schemas/TaskReviewerKind" }
-        reviewerId: { type: string }
     TaskEntryCreate:
       type: object
       required: [content]

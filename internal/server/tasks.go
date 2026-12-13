@@ -33,7 +33,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	}
 	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
-		ReviewerKind: stringValue(b.ReviewerKind), ReviewerID: deref(b.ReviewerId),
+		ReviewerKind:       stringValue(b.ReviewerKind),
 		AcceptanceCriteria: deref(b.AcceptanceCriteria),
 	})
 	if err != nil {
@@ -103,7 +103,7 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 	}
 	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
 		Title: b.Title, Status: (*string)(b.Status), AssigneeBotID: b.AssigneeBotId,
-		ReviewerKind: (*string)(b.ReviewerKind), ReviewerID: b.ReviewerId, Revision: rev,
+		ReviewerKind: (*string)(b.ReviewerKind), Revision: rev,
 		DeliveryAction: stringValue(b.DeliveryAction),
 	})
 	if err != nil {
@@ -200,7 +200,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	t := row.Task
 	out := api.TaskSummary{
 		Id: t.ID, Key: tasksvc.FormatKey(t.Number), Number: t.Number, Title: t.Title, Status: api.TaskStatus(t.Status),
-		AssigneeBotId: t.AssigneeBotID, ReviewerKind: api.TaskReviewerKind(t.ReviewerKind), ReviewerId: t.ReviewerID,
+		AssigneeBotId: t.AssigneeBotID, ReviewerKind: api.TaskReviewerKind(t.ReviewerKind),
 		ReviewSeq: t.ReviewSeq, Revision: t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 		Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),
 	}

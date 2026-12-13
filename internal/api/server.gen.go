@@ -2894,7 +2894,6 @@ type TaskCreate struct {
 	AcceptanceCriteria *string           `json:"acceptanceCriteria,omitempty"`
 	AssigneeBotId      string            `json:"assigneeBotId"`
 	Note               *string           `json:"note,omitempty"`
-	ReviewerId         *string           `json:"reviewerId,omitempty"`
 	ReviewerKind       *TaskReviewerKind `json:"reviewerKind,omitempty"`
 	Status             *TaskCreateStatus `json:"status,omitempty"`
 	Title              string            `json:"title"`
@@ -3135,7 +3134,6 @@ type TaskSummary struct {
 	PrimarySession       *TaskSession     `json:"primarySession,omitempty"`
 	ResponsibleSessionId *int64           `json:"responsibleSessionId,omitempty"`
 	ReviewSeq            int64            `json:"reviewSeq"`
-	ReviewerId           string           `json:"reviewerId"`
 	ReviewerKind         TaskReviewerKind `json:"reviewerKind"`
 	Revision             int64            `json:"revision"`
 	Status               TaskStatus       `json:"status"`
@@ -3156,7 +3154,6 @@ type TaskTokenIssue struct {
 type TaskUpdate struct {
 	AssigneeBotId  *string                   `json:"assigneeBotId,omitempty"`
 	DeliveryAction *TaskUpdateDeliveryAction `json:"deliveryAction,omitempty"`
-	ReviewerId     *string                   `json:"reviewerId,omitempty"`
 	ReviewerKind   *TaskReviewerKind         `json:"reviewerKind,omitempty"`
 	Status         *TaskStatus               `json:"status,omitempty"`
 	Title          *string                   `json:"title,omitempty"`

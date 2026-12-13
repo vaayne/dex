@@ -235,7 +235,7 @@ func entryInfo(e sqlc.ListTaskTimelineRow) TaskEntryInfo {
 
 func summary(task sqlc.Task) TaskInfo {
 	return TaskInfo{Revision: task.Revision, ResponsibleSessionID: task.ResponsibleSessionID.Int64, AcceptanceCriteria: task.AcceptanceCriteria, AcceptanceResult: task.AcceptanceResult, ID: task.ID, Key: tasksvc.FormatKey(task.Number), Title: task.Title, Status: task.Status, UpdatedAt: task.UpdatedAt,
-		AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind, ReviewerID: task.ReviewerID, ReviewSeq: task.ReviewSeq}
+		AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind, ReviewSeq: task.ReviewSeq}
 }
 
 func taskInfo(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (TaskInfo, error) {

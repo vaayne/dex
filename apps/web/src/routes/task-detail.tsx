@@ -256,7 +256,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           pending={patchTask.isPending}
           onClose={() => setDialog(null)}
           onSave={async (reviewerKind) => {
-            await patchTask.mutateAsync({ reviewerKind, reviewerId: "" });
+            await patchTask.mutateAsync({ reviewerKind });
             setDialog(null);
           }}
         />

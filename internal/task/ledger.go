@@ -69,7 +69,6 @@ type CreateTaskParams struct {
 	Note               string
 	Status             string
 	ReviewerKind       string
-	ReviewerID         string
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, origin Origin, p CreateTaskParams, now int64) (sqlc.Task, error) {
@@ -96,7 +95,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	default:
 		return sqlc.Task{}, ErrInvalid
 	}
-	if !validReviewer(p.ReviewerKind, p.ReviewerID) {
+	if !validReviewer(p.ReviewerKind) {
 		return sqlc.Task{}, ErrInvalid
 	}
 	id := uuid.NewV7().String()
@@ -107,7 +106,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	task, err := l.createProjection(ctx, sqlc.CreateTaskParams{
 		ID: id, BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,
 		CreatorKind: actor.kind, CreatorID: actor.botID, AuthorizedByRootID: root,
-		ReviewerKind: p.ReviewerKind, ReviewerID: p.ReviewerID,
+		ReviewerKind: p.ReviewerKind,
 		ParentTaskID: sql.NullString{String: parent.ID, Valid: parent.ID != ""},
 	})
 	if err != nil {
@@ -143,8 +142,8 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	return l.startDelivery(ctx, updated, now)
 }
 
-func validReviewer(kind, id string) bool {
-	return (kind == "" || kind == ActorOwner) && id == ""
+func validReviewer(kind string) bool {
+	return kind == "" || kind == ActorOwner
 }
 
 func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) (sqlc.Task, error) {

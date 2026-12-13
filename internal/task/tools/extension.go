@@ -89,7 +89,6 @@ type TaskInfo struct {
 	Blocked              bool          `json:"blocked"`
 	AssigneeBotID        string        `json:"assigneeBotId"`
 	ReviewerKind         string        `json:"reviewerKind"`
-	ReviewerID           string        `json:"reviewerId"`
 	ReviewSeq            int64         `json:"reviewSeq"`
 	UpdatedAt            int64         `json:"updatedAt"`
 	Session              *TaskSession  `json:"session,omitempty"`

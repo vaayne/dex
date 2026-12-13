@@ -32,7 +32,7 @@ func TestUserDelegatesFromDeliveryAndReassignsOnlyAsOwner(t *testing.T) {
 	}
 	delivery := scopedToolCall(t.Context(), t, conn, root, "split")
 	delegated, err := s.Split(ctx, delivery, args)
-	if err != nil || delegated.ReviewerKind != tasksvc.ActorOwner || delegated.ReviewerID != "" {
+	if err != nil || delegated.ReviewerKind != tasksvc.ActorOwner {
 		t.Fatalf("delegated subtask: %+v, %v", delegated, err)
 	}
 	if replay, err := s.Split(ctx, delivery, args); err != nil || replay.ID != delegated.ID || replay.ResponsibleSessionID != delegated.ResponsibleSessionID {

@@ -91,9 +91,9 @@ func checkRevision(task sqlc.Task, expected *int64) error {
 }
 
 type UpdateParams struct {
-	Title, Status, AssigneeBotID, ReviewerKind, ReviewerID *string
-	Revision                                               *int64
-	DeliveryAction                                         string
+	Title, Status, AssigneeBotID, ReviewerKind *string
+	Revision                                   *int64
+	DeliveryAction                             string
 }
 
 func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (out Summary, err error) {
@@ -117,22 +117,18 @@ func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (o
 
 func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams, now int64) (sqlc.Task, error) {
 	if p.DeliveryAction != "" {
-		if p.Title != nil || p.Status != nil || p.AssigneeBotID != nil || p.ReviewerKind != nil || p.ReviewerID != nil {
+		if p.Title != nil || p.Status != nil || p.AssigneeBotID != nil || p.ReviewerKind != nil {
 			return task, ErrInvalid
 		}
 		return l.deliveryAction(ctx, task, p.DeliveryAction, now)
 	}
 
-	roles := sqlc.UpdateTaskRolesParams{ID: task.ID, AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind, ReviewerID: task.ReviewerID}
+	roles := sqlc.UpdateTaskRolesParams{ID: task.ID, AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind}
 	if p.AssigneeBotID != nil {
 		roles.AssigneeBotID = *p.AssigneeBotID
 	}
 	if p.ReviewerKind != nil {
 		roles.ReviewerKind = *p.ReviewerKind
-		roles.ReviewerID = ""
-	}
-	if p.ReviewerID != nil {
-		roles.ReviewerID = *p.ReviewerID
 	}
 	if task.Status == StatusInReview && roles.AssigneeBotID != task.AssigneeBotID && p.Status != nil && *p.Status == StatusInReview {
 		return task, ErrConflict
@@ -168,7 +164,7 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, roles sqlc.UpdateTaskRolesParams, note string, now int64) (sqlc.Task, bool, error) {
 	var err error
 	assigned := roles.AssigneeBotID != task.AssigneeBotID
-	changedReviewer := roles.ReviewerKind != task.ReviewerKind || roles.ReviewerID != task.ReviewerID
+	changedReviewer := roles.ReviewerKind != task.ReviewerKind
 	restartDelivery := assigned
 	if assigned || changedReviewer {
 		if assigned {
@@ -176,14 +172,13 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 				return sqlc.Task{}, false, err
 			}
 		}
-		if changedReviewer && !validReviewer(roles.ReviewerKind, roles.ReviewerID) {
+		if changedReviewer && !validReviewer(roles.ReviewerKind) {
 			return sqlc.Task{}, false, ErrInvalid
 		}
 		meta, err := json.Marshal(struct {
 			AssigneeBotID string `json:"assigneeBotId"`
 			ReviewerKind  string `json:"reviewerKind"`
-			ReviewerID    string `json:"reviewerId"`
-		}{roles.AssigneeBotID, roles.ReviewerKind, roles.ReviewerID})
+		}{roles.AssigneeBotID, roles.ReviewerKind})
 		if err != nil {
 			return sqlc.Task{}, false, err
 		}

@@ -232,7 +232,6 @@ export type TaskSummary = {
     status: TaskStatus;
     assigneeBotId: string;
     reviewerKind: TaskReviewerKind;
-    reviewerId: string;
     reviewSeq: number;
     revision: number;
     blocked: boolean;
@@ -268,7 +267,6 @@ export type TaskCreate = {
     status?: 'backlog' | 'ready' | 'in_progress';
     assigneeBotId: string;
     reviewerKind?: TaskReviewerKind;
-    reviewerId?: string;
     acceptanceCriteria?: string;
     note?: string;
 };
@@ -279,7 +277,6 @@ export type TaskUpdate = {
     status?: TaskStatus;
     assigneeBotId?: string;
     reviewerKind?: TaskReviewerKind;
-    reviewerId?: string;
 };
 
 export type TaskEntryCreate = {
