@@ -71,6 +71,55 @@ func TestAcpMCPBridgeFallsBackFromDiscoverProbeAndListsTools(t *testing.T) {
 	}
 }
 
+func TestAcpMCPBridgeServesModernClient(t *testing.T) {
+	t.Parallel()
+	server := mcp.NewServer(&mcp.Implementation{Name: "dex", Version: "1"}, &mcp.ServerOptions{
+		SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25"},
+	})
+	server.AddTool(&mcp.Tool{
+		Name:        "memory_read",
+		Description: "Read Bot memory.",
+		InputSchema: map[string]any{"type": "object"},
+	}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok"}}}, nil
+	})
+	// This URI looks like an encoded header value. Sent as is, the SDK would decode it to "not" and reject
+	// the request, so it proves that the bridge Base64-encodes Mcp-Name when the spec requires it.
+	const uri = "=?base64?bm90?="
+	server.AddResource(&mcp.Resource{URI: uri, Name: "log"}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, Text: "ok"}}}, nil
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
+		Stateless: true, JSONResponse: true, DisableLocalhostProtection: true,
+	})
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"probe","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}`
+	calls := `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + meta + `}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{` + meta + `}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memory_read","arguments":{},` + meta + `}}
+{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"` + uri + `",` + meta + `}}
+`
+	var output strings.Builder
+	if err := acpproc.RunAcpMCPBridge(t.Context(), strings.NewReader(calls), &output, ts.URL, acpproc.AcpMCPTokenPrefix+"test"); err != nil {
+		t.Fatalf("bridge failed: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("expected 4 JSON-RPC replies, got %d:\n%s", len(lines), output.String())
+	}
+	for i, line := range lines {
+		var reply struct {
+			ID     int            `json:"id"`
+			Result map[string]any `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(line), &reply); err != nil || reply.ID != i+1 || reply.Result == nil {
+			t.Fatalf("expected a result for request %d, got %s (%v)", i+1, line, err)
+		}
+	}
+}
+
 func TestAcpMCPBridgeRejectsNonJSONRPCBadRequest(t *testing.T) {
 	t.Parallel()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -41,7 +42,7 @@ func RunAcpMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Accept", "application/json, text/event-stream")
 		req.Header.Set("Content-Type", "application/json")
-		method, metaVersion := requestHeaders(lines.Bytes())
+		method, metaVersion, name, named := requestHeaders(lines.Bytes())
 		if metaVersion != "" {
 			// MCP 2026-07-28 requests (such as the server/discover probe of Codex and
 			// Antigravity) carry their own version, and the header must match it.
@@ -52,6 +53,12 @@ func RunAcpMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 		if method != "" {
 			// Required from MCP 2026-07-28. Older versions ignore it.
 			req.Header.Set("Mcp-Method", method)
+		}
+		if named {
+			// Required from MCP 2026-07-28 for tools/call, prompts/get and resources/read.
+			// The bridge does not send Mcp-Param-* headers: no Dex tool declares
+			// x-mcp-header. Add them if a Dex tool starts to declare one.
+			req.Header.Set("Mcp-Name", headerValue(name))
 		}
 		resp, err := client.Do(req)
 		if err != nil {
@@ -114,18 +121,41 @@ func jsonRPCErrorLine(body []byte) ([]byte, bool) {
 }
 
 // requestHeaders reads the values that the Streamable HTTP transport repeats in headers.
+// named reports whether the method requires an Mcp-Name header.
 // A message that is not a JSON-RPC object, such as a batch, returns empty values.
-func requestHeaders(line []byte) (method, metaVersion string) {
+func requestHeaders(line []byte) (method, metaVersion, name string, named bool) {
 	var msg struct {
 		Method string `json:"method"`
 		Params struct {
+			Name string `json:"name"`
+			URI  string `json:"uri"`
 			Meta struct {
 				ProtocolVersion string `json:"io.modelcontextprotocol/protocolVersion"`
 			} `json:"_meta"`
 		} `json:"params"`
 	}
 	if json.Unmarshal(line, &msg) != nil {
-		return "", ""
+		return "", "", "", false
 	}
-	return msg.Method, msg.Params.Meta.ProtocolVersion
+	switch msg.Method {
+	case "tools/call", "prompts/get":
+		name, named = msg.Params.Name, true
+	case "resources/read":
+		name, named = msg.Params.URI, true
+	}
+	return msg.Method, msg.Params.Meta.ProtocolVersion, name, named
+}
+
+// headerValue encodes a value as =?base64?...?= when it cannot travel as a plain
+// header value: it has leading or trailing whitespace, a byte outside 0x20-0x7E,
+// or it already looks like an encoded value.
+func headerValue(v string) string {
+	encode := v != strings.Trim(v, " \t") || strings.HasPrefix(v, "=?base64?") && strings.HasSuffix(v, "?=")
+	for i := 0; !encode && i < len(v); i++ {
+		encode = v[i] < 0x20 || v[i] > 0x7e
+	}
+	if !encode {
+		return v
+	}
+	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(v)) + "?="
 }
