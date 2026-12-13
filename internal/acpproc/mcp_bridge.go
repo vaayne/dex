@@ -41,8 +41,17 @@ func RunAcpMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Accept", "application/json, text/event-stream")
 		req.Header.Set("Content-Type", "application/json")
-		if version != "" {
+		method, metaVersion := requestHeaders(lines.Bytes())
+		if metaVersion != "" {
+			// MCP 2026-07-28 requests (such as the server/discover probe of Codex and
+			// Antigravity) carry their own version, and the header must match it.
+			req.Header.Set("MCP-Protocol-Version", metaVersion)
+		} else if version != "" {
 			req.Header.Set("MCP-Protocol-Version", version)
+		}
+		if method != "" {
+			// Required from MCP 2026-07-28. Older versions ignore it.
+			req.Header.Set("Mcp-Method", method)
 		}
 		resp, err := client.Do(req)
 		if err != nil {
@@ -102,4 +111,21 @@ func jsonRPCErrorLine(body []byte) ([]byte, bool) {
 		return nil, false
 	}
 	return []byte(compact), true
+}
+
+// requestHeaders reads the values that the Streamable HTTP transport repeats in headers.
+// A message that is not a JSON-RPC object, such as a batch, returns empty values.
+func requestHeaders(line []byte) (method, metaVersion string) {
+	var msg struct {
+		Method string `json:"method"`
+		Params struct {
+			Meta struct {
+				ProtocolVersion string `json:"io.modelcontextprotocol/protocolVersion"`
+			} `json:"_meta"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(line, &msg) != nil {
+		return "", ""
+	}
+	return msg.Method, msg.Params.Meta.ProtocolVersion
 }
