@@ -112,31 +112,28 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 		t.Fatalf("background input in mixed run wrote %d outbox rows, want 0", count)
 	}
 
-	// Given an answer whose run membership cannot be verified (AnswerID > 0, empty RunInputIDs).
-	unverifiedID := "tg:123:42:11"
-	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID:             unverifiedID,
-		SessionID:      conv,
-		Content:        "mystery",
-		Attachments:    "[]",
-		Origin:         "telegram:42",
-		Producer:       ProducerUser,
-		ReplyChannel:   "telegram",
-		ReplyPeer:      "42",
-		ChannelContext: `{"accountId":"123","senderId":"42"}`,
-		Kind:           "message",
-		CreatedAt:      30,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.service.settle(ctx, unverifiedID, engine.Outcome{Status: "done", Answer: "unverified", AnswerID: 300}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE source_submission_id = ?`, unverifiedID).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 {
-		t.Fatalf("unverified run membership wrote %d outbox rows, want 0", count)
+	// Missing inputs could hide a Web steer. Neither an empty nor a partial
+	// native order is sufficient to choose a channel.
+	for _, tc := range []struct {
+		id    string
+		order []string
+	}{
+		{"tg-empty", nil},
+		{"tg-partial", []string{"tg-partial", "missing"}},
+	} {
+		if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+			ID: tc.id, SessionID: conv, Content: "mystery", Attachments: "[]", Origin: "telegram:42",
+			Producer: ProducerUser, ReplyChannel: "telegram", ReplyPeer: "42", Kind: "message",
+			ChannelContext: `{"accountId":"123","senderId":"42"}`, CreatedAt: 30,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.service.settle(ctx, tc.id, engine.Outcome{Status: "done", Answer: "unverified", AnswerID: 300, RunInputIDs: tc.order}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE source_submission_id = ?`, tc.id).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("%s: outbox rows = %d, want 0: %v", tc.id, count, err)
+		}
 	}
 }
 

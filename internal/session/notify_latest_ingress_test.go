@@ -102,6 +102,22 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	tgCall.SourceRequestID = sourceID(t, r, "telegram:123:43:1")
 	want("Telegram peer 43", webCall, "telegram:43", `{"accountId":"123","senderId":"43"}`)
 
+	// A command received at exactly the same time cannot replace that message.
+	input, err := r.q.GetSubmission(ctx, tgCall.SourceRequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{
+		BotID: "bot", SourceKey: "tied-command", Peer: "telegram:42", ChannelKey: MainKey,
+		Command: "/help", ChannelContext: `{"accountId":"123"}`, ReceivedAt: input.ReceivedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.CompleteChannelCommand(ctx, sqlc.CompleteChannelCommandParams{SourceKey: "tied-command", Answer: "help"}); err != nil {
+		t.Fatal(err)
+	}
+	want("command tie", webCall, "telegram:43", `{"accountId":"123","senderId":"43"}`)
+
 	// When the owner switches to WeChat, an older album stored later does not switch back.
 	accept("wechat:owner", "wechat:wx:1", "wx", "owner", Message{})
 	accept("telegram:42", "telegram:123:42:album", "123", "42", Message{AlbumSource: "album", ReceivedAt: 1})

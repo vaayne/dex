@@ -38,64 +38,39 @@ func (q *Queries) ChannelPaired(ctx context.Context, arg ChannelPairedParams) (b
 	return exists, err
 }
 
-const getLatestChannelCommand = `-- name: GetLatestChannelCommand :one
-SELECT source_key, peer, channel_context, received_at FROM channel_commands
-WHERE bot_id = ?1 AND completed = 1 AND received_at > 0
-ORDER BY received_at DESC, rowid DESC
-LIMIT 1
+const getLatestChannelIngress = `-- name: GetLatestChannelIngress :one
+WITH message AS (
+    SELECT CAST(s.reply_channel || ':' || s.reply_peer AS TEXT) AS peer,
+           s.channel_context, s.channel_revoked, s.received_at
+    FROM submissions s JOIN sessions c ON c.id = s.session_id
+    WHERE c.bot_id = ?1 AND s.producer = 'user' AND s.kind = 'message'
+      AND s.reply_channel <> '' AND s.reply_peer <> ''
+    ORDER BY s.received_at DESC, s.rowid DESC LIMIT 1
+), command AS (
+    SELECT peer, channel_context, received_at FROM channel_commands
+    WHERE bot_id = ?1 AND completed = 1 AND received_at > 0
+    ORDER BY received_at DESC, rowid DESC LIMIT 1
+), candidates AS (
+    SELECT peer, channel_context, channel_revoked, received_at, 1 AS direct FROM message
+    UNION ALL
+    SELECT peer, channel_context, 0, received_at, 0 FROM command
+)
+SELECT peer, channel_context, channel_revoked FROM candidates
+ORDER BY received_at DESC, direct DESC LIMIT 1
 `
 
-type GetLatestChannelCommandRow struct {
-	SourceKey      string `json:"source_key"`
-	Peer           string `json:"peer"`
-	ChannelContext string `json:"channel_context"`
-	ReceivedAt     int64  `json:"received_at"`
-}
-
-// The Bot's newest shared channel command that passed its checks and completed. A replay of
-// the same source has no new row.
-func (q *Queries) GetLatestChannelCommand(ctx context.Context, botID string) (GetLatestChannelCommandRow, error) {
-	row := q.db.QueryRowContext(ctx, getLatestChannelCommand, botID)
-	var i GetLatestChannelCommandRow
-	err := row.Scan(
-		&i.SourceKey,
-		&i.Peer,
-		&i.ChannelContext,
-		&i.ReceivedAt,
-	)
-	return i, err
-}
-
-const getLatestChannelMessage = `-- name: GetLatestChannelMessage :one
-SELECT s.id, CAST(s.reply_channel || ':' || s.reply_peer AS TEXT) AS peer, s.channel_context,
-       s.channel_revoked, s.received_at
-FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE c.bot_id = ?1 AND s.producer = 'user' AND s.kind = 'message'
-  AND s.reply_channel <> '' AND s.reply_peer <> ''
-ORDER BY s.received_at DESC, s.rowid DESC
-LIMIT 1
-`
-
-type GetLatestChannelMessageRow struct {
-	ID             string `json:"id"`
+type GetLatestChannelIngressRow struct {
 	Peer           string `json:"peer"`
 	ChannelContext string `json:"channel_context"`
 	ChannelRevoked int64  `json:"channel_revoked"`
-	ReceivedAt     int64  `json:"received_at"`
 }
 
-// The Bot's newest direct user message from a channel, in durable receipt order. Web, system,
-// and outbound rows never match. A duplicate platform delivery is not stored again.
-func (q *Queries) GetLatestChannelMessage(ctx context.Context, botID string) (GetLatestChannelMessageRow, error) {
-	row := q.db.QueryRowContext(ctx, getLatestChannelMessage, botID)
-	var i GetLatestChannelMessageRow
-	err := row.Scan(
-		&i.ID,
-		&i.Peer,
-		&i.ChannelContext,
-		&i.ChannelRevoked,
-		&i.ReceivedAt,
-	)
+// Compare just the newest direct message and completed command. A message
+// wins a timestamp tie. Return a revoked winner too: never use an older peer.
+func (q *Queries) GetLatestChannelIngress(ctx context.Context, botID string) (GetLatestChannelIngressRow, error) {
+	row := q.db.QueryRowContext(ctx, getLatestChannelIngress, botID)
+	var i GetLatestChannelIngressRow
+	err := row.Scan(&i.Peer, &i.ChannelContext, &i.ChannelRevoked)
 	return i, err
 }
 

@@ -206,137 +206,94 @@ func (s *Service) ToolRecentOutbox(ctx context.Context, ref engine.Ref) ([]Outbo
 	return out, nil
 }
 
-func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
-	// Priority 1: delegated child inputs only report back to their parent session, never directly to a channel.
-	if sub.ParentRequestID.Valid {
-		return "", nil
+// The last user in native placement order chooses the reply route. Keep
+// question buttons on the first input when it shares that destination.
+func ownsReply(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, event engine.Outcome) (bool, error) {
+	ids := event.RunInputIDs
+	if len(ids) == 0 {
+		// Never guess the route of a native Answer without its input order.
+		return event.AnswerID == 0, nil
 	}
-	if event.Status == "done" {
-		if sub.Kind != "message" {
-			return "", nil
-		}
-		runIDs := event.RunInputIDs
-		if len(runIDs) == 0 {
-			if event.AnswerID > 0 {
-				// Run membership/order cannot be verified for this native answer; never guess a destination.
-				return "", nil
-			}
-			runIDs = []string{sub.ID}
-		}
-		var firstRow *sqlc.Submission
-		var lastUser *sqlc.Submission
-		for i, rid := range runIDs {
-			row, err := q.GetSubmission(ctx, rid)
+	var first, last sqlc.Submission
+	for i, id := range ids {
+		row := sub
+		if id != sub.ID {
+			var err error
+			row, err = q.GetSubmission(ctx, id)
 			if errors.Is(err, sql.ErrNoRows) {
-				continue
+				return false, nil
 			}
 			if err != nil {
-				return "", err
+				return false, err
 			}
+		}
+		if row.SessionID != sub.SessionID {
+			return false, nil
+		}
+		if SourceOf(row) == UserInput {
 			if i == 0 {
-				cp := row
-				firstRow = &cp
+				first = row
 			}
-			if row.Producer == ProducerUser && row.Kind == "message" {
-				cp := row
-				lastUser = &cp
-			}
+			last = row
 		}
-		// Pure background runs (no user input) never auto-send to channels; only the last user input
-		// placed in the answering run decides whether the final reply goes to Web or a Channel.
-		// When the Run's source input shares the winning channel destination, let it own the
-		// Outbox row so its question buttons stay attached.
-		var owner *sqlc.Submission
-		if lastUser != nil && lastUser.ReplyChannel != "" && lastUser.ReplyPeer != "" {
-			owner = lastUser
-			if firstRow != nil && firstRow.Producer == ProducerUser && firstRow.Kind == "message" &&
-				firstRow.ReplyChannel == lastUser.ReplyChannel && firstRow.ReplyPeer == lastUser.ReplyPeer {
-				owner = firstRow
-			}
-		}
-		if owner == nil || owner.ID != sub.ID || sub.ExitAction == "notify_user" {
+	}
+	if first.ReplyChannel == last.ReplyChannel && first.ReplyPeer == last.ReplyPeer {
+		return first.ID == sub.ID, nil
+	}
+	return last.ID == sub.ID, nil
+}
+
+func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
+	// Web, delegated and system inputs never produce implicit channel replies.
+	if SourceOf(sub) != UserInput || sub.ReplyChannel == "" || sub.ReplyPeer == "" {
+		return "", nil
+	}
+	peer := sub.ReplyChannel + ":" + sub.ReplyPeer
+	msg := notify.Message{
+		ID: sub.ID, EventID: "reply:" + conv.BotID + ":" + sub.ID, BotID: conv.BotID, SessionID: conv.ID,
+		SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true}, Kind: "reply", Peer: peer,
+		ChannelContext: sub.ChannelContext, Now: time.UnixMilli(now),
+	}
+	if event.Status == "done" {
+		if sub.ExitAction == "notify_user" {
 			return "", nil
 		}
-		peer := owner.ReplyChannel + ":" + owner.ReplyPeer
-		kind := "reply"
+		if owns, err := ownsReply(ctx, q, sub, event); err != nil || !owns {
+			return "", err
+		}
 		if sub.ExitAction == "ask_user" {
-			kind = "question"
+			msg.Kind = "question"
 		} else if _, err := q.GetQuestionBySource(ctx, sub.ID); err == nil {
-			kind = "question"
+			msg.Kind = "question"
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return "", err
 		}
-		identity := sub.ChannelContext
-		eventID := "reply:" + conv.BotID + ":" + sub.ID
+		msg.Body = event.Answer
 		if event.AnswerID > 0 {
-			eventID = fmt.Sprintf("reply:%s:%d:%d", conv.BotID, conv.ID, event.AnswerID)
+			msg.EventID = fmt.Sprintf("reply:%s:%d:%d", conv.BotID, conv.ID, event.AnswerID)
 		}
-		status, deliveredAt := outboxInitialStatus(peer, sub.ChannelRevoked, now)
-		result, err := notify.EnqueueInTx(ctx, q, notify.Message{
-			ID:                 sub.ID,
-			EventID:            eventID,
-			BotID:              conv.BotID,
-			SessionID:          conv.ID,
-			SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
-			Kind:               kind,
-			Peer:               peer,
-			ChannelContext:     identity,
-			Body:               event.Answer,
-			Status:             status,
-			Now:                time.UnixMilli(now),
-			DeliveredAt:        deliveredAt,
-		})
-		if err != nil {
-			return "", err
+		if sub.ChannelRevoked != 0 {
+			msg.Status = "failed"
 		}
-		if _, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: result.ID}); err != nil {
-			return "", err
-		}
-		if status == "pending" {
-			return peer, nil
-		}
-		return "", nil
-	}
-
-	if sub.Kind == "message" && sub.Producer == ProducerUser && sub.ReplyChannel != "" && sub.ReplyPeer != "" {
+	} else {
 		if event.Reason == "withdrawn" || event.Reason == "stopped" || event.Reason == "aborted" || sub.ChannelRevoked != 0 {
 			return "", nil
 		}
-		peer := sub.ReplyChannel + ":" + sub.ReplyPeer
-		status, deliveredAt := outboxInitialStatus(peer, sub.ChannelRevoked, now)
-		if _, err := notify.EnqueueInTx(ctx, q, notify.Message{
-			ID:                 sub.ID,
-			EventID:            "reply:" + conv.BotID + ":" + sub.ID,
-			BotID:              conv.BotID,
-			SessionID:          conv.ID,
-			SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
-			Kind:               "reply",
-			Peer:               peer,
-			ChannelContext:     sub.ChannelContext,
-			Reason:             event.Reason,
-			Status:             status,
-			Now:                time.UnixMilli(now),
-			DeliveredAt:        deliveredAt,
-		}); err != nil {
+		msg.Reason = event.Reason
+	}
+	result, err := notify.EnqueueInTx(ctx, q, msg)
+	if err != nil {
+		return "", err
+	}
+	if event.Status == "done" {
+		if _, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: result.ID}); err != nil {
 			return "", err
 		}
-		if status == "pending" {
-			return peer, nil
-		}
+	}
+	if sub.ChannelRevoked != 0 {
 		return "", nil
 	}
-
-	return "", nil
-}
-
-func outboxInitialStatus(peer string, channelRevoked int64, now int64) (string, sql.NullInt64) {
-	if peer == "" {
-		return "sent", sql.NullInt64{Int64: now, Valid: true}
-	}
-	if channelRevoked != 0 {
-		return "failed", sql.NullInt64{}
-	}
-	return "pending", sql.NullInt64{}
+	return peer, nil
 }
 
 var errLatestChannelUnauthorized = errors.New("the latest channel input is no longer authorized; specify a paired channel")
@@ -347,7 +304,7 @@ var errLatestChannelUnauthorized = errors.New("the latest channel input is no lo
 // a later revocation of that sender still cancels the pending delivery.
 func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, channel string) (string, ChannelContext, error) {
 	if channel == "" {
-		latest, err := latestChannelIngress(ctx, q, conv.BotID)
+		latest, err := q.GetLatestChannelIngress(ctx, conv.BotID)
 		if errors.Is(err, sql.ErrNoRows) {
 			target, err := q.GetPrimaryNotificationTarget(ctx, conv.BotID)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -389,30 +346,6 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 		}
 	}
 	return "", ChannelContext{}, errors.New("notification channel is not paired")
-}
-
-// latestChannelIngress returns the newer of the latest direct channel message and the latest
-// completed shared channel command. In the same millisecond, the message wins.
-func latestChannelIngress(ctx context.Context, q *sqlc.Queries, botID string) (sqlc.GetLatestChannelMessageRow, error) {
-	message, err := q.GetLatestChannelMessage(ctx, botID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return message, err
-	}
-	found := err == nil
-	command, err := q.GetLatestChannelCommand(ctx, botID)
-	if errors.Is(err, sql.ErrNoRows) {
-		if !found {
-			return message, sql.ErrNoRows
-		}
-		return message, nil
-	}
-	if err != nil {
-		return message, err
-	}
-	if found && message.ReceivedAt >= command.ReceivedAt {
-		return message, nil
-	}
-	return sqlc.GetLatestChannelMessageRow{ID: command.SourceKey, Peer: command.Peer, ChannelContext: command.ChannelContext, ReceivedAt: command.ReceivedAt}, nil
 }
 
 // WakeAutomationOutbox nudges channel delivery after commit without waking any conversation.
