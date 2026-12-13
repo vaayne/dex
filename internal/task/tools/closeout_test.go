@@ -116,7 +116,7 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		{"done from Monitor or Process wake", tasksvc.ErrForbidden, func() error {
 			return update(main("system-wake", "wake-done"), TaskUpdateArgs{ID: solo, Status: "done"})
 		}},
-		{"in_review by reviewer Main", tasksvc.ErrForbidden, func() error {
+		{"unrelated Bot cannot see the Task to submit for review", ErrInvalid, func() error {
 			return update(toolCall("reviewer", 2, "result:reviewer-turn", "reviewer-submit"), TaskUpdateArgs{ID: reviewed, Status: "in_review"})
 		}},
 		{"done by assignee top-level Session", tasksvc.ErrForbidden, func() error {
