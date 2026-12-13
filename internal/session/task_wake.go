@@ -141,8 +141,7 @@ func (s *Service) markTaskWakeAdmitted(ctx context.Context, id string) error {
 		return err
 	}
 	if changed {
-		s.activityChanged()
-		s.Wake()
+		s.WakeSession(latest.SessionID)
 	}
 	return nil
 }
@@ -174,18 +173,21 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 			return "", 0, errMonitorTarget
 		}
 		ok, err := q.HasExternalDecisionFact(ctx, sqlc.HasExternalDecisionFactParams{TaskID: t.ID, Generation: t.Generation, EntryID: entryID})
-		if !ok || err != nil {
-			return "", 0, errors.Join(errMonitorTarget, err)
+		if err != nil {
+			return "", 0, err
+		}
+		if !ok {
+			return "", 0, errMonitorTarget
 		}
 		return wake.ID, 1, nil
 	}
 
-	if key, ok := strings.CutPrefix(item.CauseID, "monitor:"); ok {
+	if isMonitorEvent(item.CauseID) {
 		row, err := monitorForEvent(ctx, q, item.CauseID)
 		if err != nil {
 			return "", 0, err
 		}
-		if !strings.HasPrefix(key, row.ID+":") || row.FireSubmissionID.String != item.CauseID ||
+		if item.Reason != tasksvc.WakeMonitorEnded || row.FireSubmissionID.String != item.CauseID ||
 			(row.State == "cancelled" && !strings.HasPrefix(row.Outcome, "check failed:")) {
 			return "", 0, errMonitorTarget
 		}
@@ -201,24 +203,26 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 		}
 		return row.RootRequestID, row.ChainDepth + 1, nil
 	}
-	key, ok := strings.CutPrefix(item.CauseID, "background:")
-	if !ok {
+	if item.Reason != tasksvc.WakeProcessEnded || !strings.HasSuffix(item.CauseID, ":end") {
 		return "", 0, errMonitorTarget
 	}
-	key, ok = strings.CutSuffix(key, ":end")
-	if !ok {
-		return "", 0, errMonitorTarget
-	}
-	command, err := q.GetBackgroundCommand(ctx, key)
+	command, err := processForWake(ctx, q, item.CauseID)
 	if err != nil {
 		return "", 0, err
 	}
-	if command.State == "starting" || command.State == "running" || command.Reason == "stop" {
+	owner, err := q.TaskForScopedReceipt(ctx, command.SourceRequestID)
+	if err != nil {
+		return "", 0, err
+	}
+	if owner.ID != t.ID || owner.Generation != t.Generation {
 		return "", 0, errMonitorTarget
 	}
 	source, err := q.GetSubmission(ctx, command.SourceRequestID)
 	if err != nil {
 		return "", 0, err
+	}
+	if source.SessionID != command.SessionID {
+		return "", 0, errMonitorTarget
 	}
 	root, depth, err := s.monitorChainFrom(ctx, q, source, hop+1)
 	return root, depth + 1, err

@@ -190,8 +190,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		bots         *channelRegistry
 	)
 	wakeSession := func(id int64) { sessions.WakeSession(id) }
-	bg := background.New(conn, time.Now, cfg.Background, wakeSession)
-	bg.ConfigureScopedCompletion(session.FinishTaskProcess)
+	bg := background.New(conn, time.Now, cfg.Background, session.StoreProcessWake, wakeSession)
 	// A previous run owned the processes of running commands. This must precede any new command.
 	if err := bg.Recover(ctx); err != nil {
 		cancel()

@@ -843,14 +843,14 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	case source == UserInput && isChannelOrigin(input.Origin):
 		input.ModelSuffix = ChannelReplySuffix
 	}
-	if source == WakeInput && isMonitorEvent(input.RequestID) {
-		input.RequireRunner = true
+	if source == WakeInput && current.Producer == ProducerScheduler && current.SourceKey.String == current.ID {
+		input.RequireRunner = isMonitorEvent(input.RequestID)
 		input.ValidateAdmission = func(ctx context.Context, ref engine.Ref) error {
-			caller := engine.TaskContext{BotID: ref.BotID, ConversationID: ref.ID, SourceRequestID: p.ID}
-			if err := s.authorizeMonitor(ctx, caller); err != nil {
+			err := authorizeWake(ctx, s.q, current, ref)
+			if errors.Is(err, errMonitorTarget) || errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: monitor target is no longer valid", engine.ErrInvalidInput)
 			}
-			return nil
+			return err
 		}
 	}
 	if isDeliverySession(conv) {

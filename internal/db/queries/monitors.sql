@@ -55,13 +55,6 @@ SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; c
     running = 0, updated_at = @updated_at
 WHERE session_id = @session_id AND state = 'scheduled';
 
--- name: CreateMonitorSubmission :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, channel_context, when_busy)
-SELECT @id, t.session_id, @content, 'null', @id, root.origin, 'scheduler', '', '', 'wake', 'pending', @created_at, root.channel_context, 'followUp'
-FROM monitors t JOIN submissions root ON root.id = t.root_request_id
-WHERE t.id = @monitor_id
-ON CONFLICT DO NOTHING;
-
 -- name: ListPendingMonitorEvents :many
 SELECT s.id FROM monitors m JOIN submissions s ON s.session_id = m.session_id
 WHERE m.id = ? AND s.kind = 'wake' AND s.source_key = s.id

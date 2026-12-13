@@ -139,3 +139,12 @@ UPDATE sessions SET seen_at = @seen_at
 WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.seen_at < coalesce(
     (SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0
 );
+
+-- name: CreateSessionWake :execrows
+-- Process and Monitor events inherit the source route, never its reply or
+-- parent authority. The event ID, not a new request ID, fences retries.
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, channel_context, when_busy)
+SELECT @id, c.id, @content, 'null', @id, s.origin, 'scheduler', '', '', 'wake', 'pending', @created_at, s.channel_context, 'followUp'
+FROM submissions s JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
+WHERE s.id = @source_id AND c.id = @session_id AND c.channel_key NOT LIKE 'retired-telegram:%'
+ON CONFLICT DO NOTHING;

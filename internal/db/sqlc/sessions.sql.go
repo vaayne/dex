@@ -42,6 +42,38 @@ func (q *Queries) CreateParentTurn(ctx context.Context, arg CreateParentTurnPara
 	return result.RowsAffected()
 }
 
+const createSessionWake = `-- name: CreateSessionWake :execrows
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, channel_context, when_busy)
+SELECT ?1, c.id, ?2, 'null', ?1, s.origin, 'scheduler', '', '', 'wake', 'pending', ?3, s.channel_context, 'followUp'
+FROM submissions s JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
+WHERE s.id = ?4 AND c.id = ?5 AND c.channel_key NOT LIKE 'retired-telegram:%'
+ON CONFLICT DO NOTHING
+`
+
+type CreateSessionWakeParams struct {
+	ID        string `json:"id"`
+	Content   string `json:"content"`
+	CreatedAt int64  `json:"created_at"`
+	SourceID  string `json:"source_id"`
+	SessionID int64  `json:"session_id"`
+}
+
+// Process and Monitor events inherit the source route, never its reply or
+// parent authority. The event ID, not a new request ID, fences retries.
+func (q *Queries) CreateSessionWake(ctx context.Context, arg CreateSessionWakeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createSessionWake,
+		arg.ID,
+		arg.Content,
+		arg.CreatedAt,
+		arg.SourceID,
+		arg.SessionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createTurnResult = `-- name: CreateTurnResult :execrows
 INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, result_child_id, native_answer_id, channel_context, channel_revoked)
 SELECT ?1, c.parent_id, ?2, 'null', ?1, 'task', 'sub_session', '', '', 'session_result', 'pending', ?3, c.id, ?4, '{}', 0

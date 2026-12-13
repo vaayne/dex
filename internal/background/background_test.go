@@ -17,6 +17,8 @@ import (
 	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/session"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // These tests run real shell processes against a real control.sqlite. They cover the process
@@ -55,7 +57,7 @@ func newFixture(t *testing.T, limits background.Limits) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, dir: dir, conn: conn, q: q, conv: conv.ID, source: "source"}
-	f.m = background.New(conn, time.Now, limits, nil)
+	f.m = background.New(conn, time.Now, limits, session.StoreProcessWake, nil)
 	closed := false
 	t.Cleanup(func() {
 		if !closed {
@@ -383,7 +385,7 @@ func TestAnEndThatMeetsABusyDatabaseIsStoredOnRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = short.Close() })
-	m := background.New(short, time.Now, background.Limits{}, nil)
+	m := background.New(short, time.Now, background.Limits{}, session.StoreProcessWake, nil)
 	t.Cleanup(m.Close)
 	gate := filepath.Join(f.dir, "gate")
 	row, err := m.Start(t.Context(), f.params("until test -f "+gate+"; do sleep 0.02; done", background.WakeExit))
@@ -505,5 +507,39 @@ func TestWaitConsumesAlreadyFinishedWake(t *testing.T) {
 	}
 	if got := f.wakes(); len(got) != 0 {
 		t.Fatalf("Wait must consume un-admitted pending exit wake, got %+v", got)
+	}
+}
+
+func TestUserProcessLinesKeepTaskScopeAndExitQueuesOneDecision(t *testing.T) {
+	t.Parallel()
+	// Given a Process started from the Task's current delivery receipt.
+	f := newFixture(t, background.Limits{})
+	ctx := t.Context()
+	tasks := tasksvc.New(f.conn, nil)
+	task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "observe progress", Status: tasksvc.StatusInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.conv = task.ResponsibleSessionID.Int64
+	initial, err := f.q.GetUnadmittedTaskWake(ctx, f.conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.source = initial.ID
+	// When one stdout batch and an exit arrive.
+	row := f.start(`echo progress`, background.WakeLines)
+	f.waitExited(row.ID)
+	// Then the line can run in the originating scope, and the exit is a decision, not a second raw wake.
+	lines := f.wakes()
+	if len(lines) != 1 || !strings.Contains(lines[0].Content, "progress") {
+		t.Fatalf("line events=%+v", lines)
+	}
+	owner, err := f.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: lines[0].ID, SessionID: f.conv})
+	if err != nil || owner.ID != task.ID || owner.Generation != task.Generation {
+		t.Fatalf("owner=%+v, err=%v", owner, err)
+	}
+	decision, err := f.q.GetUnadmittedTaskWake(ctx, f.conv)
+	if err != nil || strings.Count(decision.Content, "background:"+row.ID+":end") != 1 {
+		t.Fatalf("decision=%+v, err=%v", decision, err)
 	}
 }

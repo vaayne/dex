@@ -85,41 +85,6 @@ func (q *Queries) CreateBackgroundCommand(ctx context.Context, arg CreateBackgro
 	return result.RowsAffected()
 }
 
-const createBackgroundWake = `-- name: CreateBackgroundWake :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, channel_context)
-SELECT ?1, b.session_id, ?2, 'null', ?1, s.origin, 'scheduler', '', '', 'wake', 'pending', ?3, s.channel_context
-FROM background_commands b
-JOIN submissions s ON s.id = b.source_request_id
-JOIN sessions c ON c.id = b.session_id
-JOIN bots a ON a.id = c.bot_id
-WHERE b.id = ?4
-ON CONFLICT DO NOTHING
-`
-
-type CreateBackgroundWakeParams struct {
-	ID           string `json:"id"`
-	Content      string `json:"content"`
-	CreatedAt    int64  `json:"created_at"`
-	BackgroundID string `json:"background_id"`
-}
-
-// A wake-up is a durable input of the owning session, like the result of a child session. It keeps
-// the origin of the input that started the command, without copying parent_request_id so a child's
-// background wake only wakes the child itself and never auto-escalates to its parent. The ID
-// follows the event, so a replay does not store a second input.
-func (q *Queries) CreateBackgroundWake(ctx context.Context, arg CreateBackgroundWakeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, createBackgroundWake,
-		arg.ID,
-		arg.Content,
-		arg.CreatedAt,
-		arg.BackgroundID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const deleteBackgroundCommand = `-- name: DeleteBackgroundCommand :exec
 DELETE FROM background_commands WHERE id = ? AND state = 'starting'
 `

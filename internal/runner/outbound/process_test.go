@@ -17,6 +17,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/recally-io/dex/internal/session"
 )
 
 func TestUserRunsAnotherBotsToolDuringAnOutboundProcess(t *testing.T) {
@@ -78,7 +79,7 @@ func TestUserRunsAnotherBotsToolDuringAnOutboundProcess(t *testing.T) {
 	receive(ctx, t, online)
 
 	// Given a Process on one Bot that cannot exit until another Bot writes a marker.
-	bg := background.New(dbConn, time.Now, background.Limits{}, nil)
+	bg := background.New(dbConn, time.Now, background.Limits{}, session.StoreProcessWake, nil)
 	defer bg.Close()
 	bg.ConfigureEnvOpener(func(ctx context.Context, bot, machine, cwd string, values map[string]string) (env.ExecutionEnv, string, runner.Kind, func(), error) {
 		h, err := manager.Open(ctx, bot, machine)

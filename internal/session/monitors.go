@@ -588,9 +588,8 @@ func (s *Service) monitorChainFrom(ctx context.Context, q *sqlc.Queries, source 
 			return source.ID, depth, nil
 		}
 		if SourceOf(source) == WakeInput && source.SourceKey.String == source.ID {
-			if event, ok := strings.CutPrefix(source.ID, "background:"); ok {
-				id, _, _ := strings.Cut(event, ":")
-				command, err := q.GetBackgroundCommand(ctx, id)
+			if strings.HasPrefix(source.ID, "background:") {
+				command, err := processForWake(ctx, q, source.ID)
 				if err != nil {
 					return "", 0, err
 				}
@@ -640,29 +639,24 @@ func isMonitorEvent(request string) bool {
 	return strings.HasPrefix(request, "monitor:")
 }
 
-// authorizeMonitor rechecks a follow-up immediately before native admission.
-func (s *Service) authorizeMonitor(ctx context.Context, caller engine.TaskContext) error {
-	source, err := s.q.GetSubmission(ctx, caller.SourceRequestID)
-	if err != nil {
-		return err
-	}
-	// A user request is not a monitor event just because its ID uses the prefix.
-	if SourceOf(source) != WakeInput || source.SourceKey.String != source.ID {
+func authorizeWake(ctx context.Context, q *sqlc.Queries, source sqlc.Submission, ref engine.Ref) error {
+	if strings.HasPrefix(source.ID, "background:") {
+		row, err := processForWake(ctx, q, source.ID)
+		if err != nil {
+			return err
+		}
+		if row.SessionID != source.SessionID {
+			return errMonitorTarget
+		}
 		return nil
 	}
-	row, err := monitorForEvent(ctx, s.q, source.ID)
+	row, err := monitorForEvent(ctx, q, source.ID)
 	if err != nil {
 		return err
 	}
-	if row.State == "cancelled" || source.Status != "pending" || source.SessionID != row.SessionID || row.BotID != caller.BotID {
+	if row.State == "cancelled" || source.SessionID != row.SessionID || row.BotID != ref.BotID || row.TargetExecutionID != ref.ID {
 		return errMonitorTarget
 	}
-	conv, err := monitorTarget(ctx, s.q, row)
-	if err != nil {
-		return err
-	}
-	if conv.ExecutionID.Int64 != caller.ConversationID {
-		return errMonitorTarget
-	}
-	return nil
+	_, err = monitorTarget(ctx, q, row)
+	return err
 }

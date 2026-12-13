@@ -190,16 +190,16 @@ type Manager struct {
 
 	wg sync.WaitGroup // supervisors and delayed kills
 
-	mu          sync.Mutex // starts, so the cap and the call key checks are atomic
-	closed      bool
-	procs       map[string]*proc
-	envOpener   ExecEnvOpener
-	finishScope func(context.Context, *sqlc.Queries, sqlc.BackgroundCommand, bool, string, int64) (bool, int64, error)
+	mu        sync.Mutex // starts, so the cap and the call key checks are atomic
+	closed    bool
+	procs     map[string]*proc
+	envOpener ExecEnvOpener
+	storeWake func(context.Context, *sqlc.Queries, sqlc.CreateSessionWakeParams, bool) (int64, error)
 }
 
 // New returns a manager. changed runs after a wake-up is stored and may be nil.
-func New(db *sql.DB, now func() time.Time, limits Limits, changed func(sessionID int64)) *Manager {
-	return &Manager{db: db, q: sqlc.New(db), now: now, limits: limits.withDefaults(), changed: changed, procs: make(map[string]*proc)}
+func New(db *sql.DB, now func() time.Time, limits Limits, storeWake func(context.Context, *sqlc.Queries, sqlc.CreateSessionWakeParams, bool) (int64, error), changed func(sessionID int64)) *Manager {
+	return &Manager{db: db, q: sqlc.New(db), now: now, limits: limits.withDefaults(), storeWake: storeWake, changed: changed, procs: make(map[string]*proc)}
 }
 
 // ConfigureEnvOpener installs the execution environment opener used for non-local bots.
@@ -207,12 +207,6 @@ func (m *Manager) ConfigureEnvOpener(opener ExecEnvOpener) {
 	m.mu.Lock()
 	m.envOpener = opener
 	m.mu.Unlock()
-}
-
-// ConfigureScopedCompletion binds a transaction hook before the Manager starts.
-// The hook returns true when it owns the terminal receipt instead of a raw wake.
-func (m *Manager) ConfigureScopedCompletion(f func(context.Context, *sqlc.Queries, sqlc.BackgroundCommand, bool, string, int64) (bool, int64, error)) {
-	m.finishScope = f
 }
 
 // Recover marks every starting and running command unknown. Call it once at start, before any
@@ -476,51 +470,31 @@ func exitStatus(state *os.ProcessState) int {
 	return state.ExitCode()
 }
 
-// storeEnd writes the final state and the end wake-up in one transaction. It returns the
-// Session to signal after commit, if any.
-func (m *Manager) storeEnd(ctx context.Context, p *proc, state string, status int, reason string, wake *sqlc.CreateBackgroundWakeParams, waiter bool, tailText string) (int64, error) {
+// store commits a line batch or the final state and its optional wake. The
+// Session writer chooses the destination before the transaction commits.
+func (m *Manager) store(ctx context.Context, end *sqlc.FinishBackgroundCommandParams, wake sqlc.CreateSessionWakeParams) (int64, error) {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Take the writer before any read, as the session service does, so that this transaction cannot
-	// fail on an upgrade of its lock.
-	if _, err := tx.ExecContext(ctx, "UPDATE sessions SET id = id WHERE 0"); err != nil {
-		return 0, err
-	}
 	q := m.q.WithTx(tx)
-	changed, err := q.FinishBackgroundCommand(ctx, sqlc.FinishBackgroundCommandParams{
-		ID: p.row.ID, State: state, ExitStatus: sql.NullInt64{Int64: int64(status), Valid: true}, Reason: reason, EndedAt: sql.NullInt64{Int64: m.now().UnixMilli(), Valid: true},
-	})
-	if err != nil || changed == 0 {
+	if end != nil {
+		changed, err := q.FinishBackgroundCommand(ctx, *end)
+		if err != nil || changed == 0 {
+			return 0, err
+		}
+	} else if err := q.LockTaskWriter(ctx); err != nil {
 		return 0, err
 	}
-	if m.finishScope != nil {
-		row, err := q.GetBackgroundCommand(ctx, p.row.ID)
+	var target int64
+	if wake.SessionID != 0 {
+		target, err = m.storeWake(ctx, q, wake, end != nil)
 		if err != nil {
 			return 0, err
 		}
-		handled, target, err := m.finishScope(ctx, q, row, waiter, tailText, m.now().UnixMilli())
-		if err != nil {
-			return 0, err
-		}
-		if handled {
-			return target, tx.Commit()
-		}
 	}
-	if wake == nil {
-		return 0, tx.Commit()
-	}
-
-	stored, err := q.CreateBackgroundWake(ctx, *wake)
-	if err != nil {
-		return 0, err
-	}
-	if stored > 0 {
-		return p.row.SessionID, tx.Commit()
-	}
-	return 0, tx.Commit()
+	return target, tx.Commit()
 }
 
 // finish stores the final state and the end wake-up in one transaction, so a crash cannot leave
@@ -531,19 +505,21 @@ func (m *Manager) finish(p *proc, state string, status int, reason, tailText str
 	suppressWake := p.waiters > 0
 	p.wakeSuppressed = suppressWake
 	p.mu.Unlock()
-	var wake *sqlc.CreateBackgroundWakeParams
-	if reason != reasonStop && p.row.Wake != WakeNone && !suppressWake {
-		params, err := m.wakeParams(p, "end", endBody(p.row, state, status, reason, m.limits, tailText))
-		if err != nil {
-			slog.Error("encode background end wake-up", "id", p.row.ID, "err", err)
-		} else {
-			wake = &params
+	now := m.now().UnixMilli()
+	end := sqlc.FinishBackgroundCommandParams{ID: p.row.ID, State: state, ExitStatus: sql.NullInt64{Int64: int64(status), Valid: true}, Reason: reason, EndedAt: sql.NullInt64{Int64: now, Valid: true}}
+	var wake sqlc.CreateSessionWakeParams
+	if reason != reasonStop && !suppressWake {
+		wake = sqlc.CreateSessionWakeParams{SessionID: p.row.SessionID, SourceID: p.row.SourceRequestID, CreatedAt: now}
+		if p.row.Wake != WakeNone {
+			if err := encodeWake(&wake, p.row, "end", endBody(p.row, state, status, reason, m.limits, tailText)); err != nil {
+				slog.Error("encode background end wake-up", "id", p.row.ID, "err", err)
+			}
 		}
 	}
 	// After the last attempt the row stays running until the next start marks it unknown.
 	var target int64
 	err := retryStore("store background command end", p.row.ID, func() (err error) {
-		target, err = m.storeEnd(ctx, p, state, status, reason, wake, suppressWake, tailText)
+		target, err = m.store(ctx, &end, wake)
 		return err
 	})
 	if err != nil {
@@ -1285,11 +1261,12 @@ func (p *proc) flush(m *Manager) {
 		return
 	}
 	p.sent++
-	params, err := m.wakeParams(p, fmt.Sprint(p.sent), result{ID: p.row.ID, Label: p.row.Label, Event: "lines", Lines: lines, Omitted: omitted, OutputFile: p.row.OutputPath})
+	params := sqlc.CreateSessionWakeParams{SessionID: p.row.SessionID, SourceID: p.row.SourceRequestID, CreatedAt: m.now().UnixMilli()}
+	err := encodeWake(&params, p.row, fmt.Sprint(p.sent), result{ID: p.row.ID, Label: p.row.Label, Event: "lines", Lines: lines, Omitted: omitted, OutputFile: p.row.OutputPath})
 	var stored int64
 	if err == nil {
 		err = retryStore("store background lines wake-up", p.row.ID, func() (err error) {
-			stored, err = m.q.CreateBackgroundWake(context.Background(), params)
+			stored, err = m.store(context.Background(), nil, params)
 			return err
 		})
 	}
@@ -1298,7 +1275,7 @@ func (p *proc) flush(m *Manager) {
 		return
 	}
 	if stored > 0 && m.changed != nil {
-		m.changed(p.row.SessionID)
+		m.changed(stored)
 	}
 }
 
@@ -1350,18 +1327,15 @@ func endBody(row sqlc.BackgroundCommand, state string, status int, reason string
 	return body
 }
 
-// wakeParams encodes a wake-up as a pending input of the owning session. The insert stores
-// nothing for a deleted Bot.
-func (m *Manager) wakeParams(p *proc, suffix string, body result) (sqlc.CreateBackgroundWakeParams, error) {
+func encodeWake(wake *sqlc.CreateSessionWakeParams, row sqlc.BackgroundCommand, suffix string, body result) error {
 	content, err := json.Marshal(struct {
 		Result result `json:"background-result"`
 	}{body})
 	if err != nil {
-		return sqlc.CreateBackgroundWakeParams{}, err
+		return err
 	}
-	return sqlc.CreateBackgroundWakeParams{
-		ID: "background:" + p.row.ID + ":" + suffix, Content: string(content), CreatedAt: m.now().UnixMilli(), BackgroundID: p.row.ID,
-	}, nil
+	wake.ID, wake.Content = "background:"+row.ID+":"+suffix, string(content)
+	return nil
 }
 
 // tail returns the last lines of the output file, bounded by lines and bytes.

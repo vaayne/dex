@@ -133,12 +133,14 @@ process started and its row cannot become `running`, dex ends the process and
 keeps the row as `stopped` with reason `start_failed`, so the call key stays
 used.
 
-A Process wake is a durable input of kind `wake` in the owning Session.
+Outside Task delivery, a Process wake is a durable input of kind `wake` in the owning Session.
 Monitors use the same kind. Its ID is `background:<id>:<n>` or
 `background:<id>:end`, so a replay stores it once. It keeps the origin of the
 input that started the command. A child command wakes only that child. Tools
 that need a person's input reject command wake-ups. An input that arrives
 while a turn runs queues like other input. A deleted Bot cannot receive a wake-up.
+In Task delivery, line batches keep the originating Session and generation.
+Exit results go to the responsible [Task decision](tasks.md#waits-recovery-and-notifications).
 
 Stop, restart and limits:
 
