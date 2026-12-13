@@ -64,32 +64,17 @@ func TestUserSystemTurnToolsRejectBotMutations(t *testing.T) {
 func TestUserMonitorFireCommitBeforeWakeRecoversOnce(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
-	main, err := r.service.Main(t.Context(), "bot")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "u-monitor-rec", Content: "start"}); err != nil {
-		t.Fatal(err)
-	}
-	awaitReceipt(t, r, "u-monitor-rec")
-	conv, err := r.service.q.GetSession(t.Context(), main.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	now := time.Now().UTC()
 	r.service.now = func() time.Time { return now }
-	call := engine.TaskContext{
-		BotID:           "bot",
-		ConversationID:  conv.ExecutionID.Int64,
-		SourceRequestID: "u-monitor-rec",
-		Key:             "bot/t-rec-1",
-	}
+	_, call := taskParent(t, r)
 	info, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 120, Prompt: "recover once"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	if err := r.service.settle(t.Context(), call.SourceRequestID, engine.Outcome{Status: "done", Answer: "scheduled"}); err != nil {
+		t.Fatal(err)
+	}
 	// Advance clock past due_at and fire the monitor.
 	now = now.Add(3 * time.Minute)
 	if err := r.service.FireDueMonitors(t.Context()); err != nil {

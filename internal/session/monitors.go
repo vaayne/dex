@@ -57,14 +57,16 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	if (a.At == "" && a.DelaySeconds <= 0) || (a.At != "" && a.DelaySeconds > 0) {
 		return MonitorInfo{}, errors.New("monitor_create requires exactly one of at or delaySeconds")
 	}
-	conv, _, err := ToolSource(ctx, s.q, r)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
-
 	s.monitorMu.Lock()
 	defer s.monitorMu.Unlock()
 	if existing, err := s.q.GetMonitorByOperationKey(ctx, r.Key); err == nil {
+		conv, source, err := ToolSource(ctx, s.q, r)
+		if err != nil {
+			return MonitorInfo{}, err
+		}
+		if existing.SessionID != conv.ID || existing.SourceSubmissionID != source.ID {
+			return MonitorInfo{}, ErrOperationID
+		}
 		return monitorInfo(existing), nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return MonitorInfo{}, err
@@ -142,22 +144,12 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 		return MonitorInfo{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	conv, err = q.GetSession(ctx, conv.ID)
+	conv, source, err := liveToolSource(ctx, q, r)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if !activeMonitorTarget(conv) || conv.ExecutionID.Int64 != r.ConversationID {
+	if !activeMonitorTarget(conv) {
 		return MonitorInfo{}, errMonitorTarget
-	}
-	source, err := q.GetSubmission(ctx, r.SourceRequestID)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
-	if source.SessionID != conv.ID || source.Reason.String == "stopped" || source.Reason.String == "withdrawn" {
-		return MonitorInfo{}, errMonitorTarget
-	}
-	if err := checkRunScope(ctx, q, conv, source.ID); err != nil {
-		return MonitorInfo{}, err
 	}
 
 	rootRequestID, chainDepth, err := s.monitorChain(ctx, q, source)
@@ -235,7 +227,7 @@ func (s *Service) ToolMonitorList(ctx context.Context, r engine.TaskContext) ([]
 }
 
 func (s *Service) ToolMonitorStop(ctx context.Context, r engine.TaskContext, id string) (MonitorInfo, error) {
-	conv, _, err := ToolSource(ctx, s.q, r)
+	conv, _, err := liveToolSource(ctx, s.q, r)
 	if err != nil {
 		return MonitorInfo{}, err
 	}

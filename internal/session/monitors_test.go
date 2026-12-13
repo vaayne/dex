@@ -16,23 +16,7 @@ func TestUserMonitorsBoundsChainDepthAndAuthority(t *testing.T) {
 	r := startNative(t, "echo")
 	now := r.service.now()
 	r.service.now = func() time.Time { return now }
-	conv, _ := taskParent(t, r)
-	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "user-root-1", Content: "check later"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.service.admit(t.Context(), taskInput(t, r, "user-root-1")); err != nil {
-		t.Fatal(err)
-	}
-	awaitReceipt(t, r, "user-root-1")
-	cRow, err := r.q.GetSession(t.Context(), conv)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	call := engine.TaskContext{
-		BotID: "bot", ConversationID: cRow.ExecutionID.Int64,
-		SourceRequestID: "user-root-1", Key: "bot/t-invalid-1",
-	}
+	_, call := taskParent(t, r)
 	// Rejects delay < 60s and > 7 days.
 	if _, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 30, Prompt: "too soon"}); err == nil {
 		t.Fatal("expected error for delay < 60s")
@@ -66,7 +50,7 @@ func TestUserMonitorsBoundsChainDepthAndAuthority(t *testing.T) {
 	}
 
 	// Verify chain depth 0 -> 6 succeeds and depth 7 is rejected.
-	sourceReq := "user-root-1"
+	sourceReq := call.SourceRequestID
 	for depth := range maxMonitorChainDepth + 1 {
 		call.Key = fmt.Sprintf("bot/t-chain-%d", depth)
 		call.SourceRequestID = sourceReq
@@ -81,7 +65,7 @@ func TestUserMonitorsBoundsChainDepthAndAuthority(t *testing.T) {
 		sourceReq = "monitor:" + strings.TrimPrefix(info.ID, "schedule-") + ":1"
 		// Fire submission cannot call change=true bot tools.
 		if err := r.service.ToolBotCaller(t.Context(), engine.TaskContext{
-			BotID: "bot", ConversationID: cRow.ExecutionID.Int64,
+			BotID: "bot", ConversationID: call.ConversationID,
 			SourceRequestID: sourceReq, Key: fmt.Sprintf("bot/botcheck-%d", depth),
 		}, true); err == nil {
 			t.Fatal("expected ToolBotCaller to reject monitor submission")
@@ -99,23 +83,7 @@ func TestUserMonitorsExpiryAndCancelHooks(t *testing.T) {
 	r := startNative(t, "echo")
 	now := r.service.now()
 	r.service.now = func() time.Time { return now }
-	conv, _ := taskParent(t, r)
-	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "user-root-2", Content: "watch build"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.service.admit(t.Context(), taskInput(t, r, "user-root-2")); err != nil {
-		t.Fatal(err)
-	}
-	awaitReceipt(t, r, "user-root-2")
-	cRow, err := r.q.GetSession(t.Context(), conv)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	call := engine.TaskContext{
-		BotID: "bot", ConversationID: cRow.ExecutionID.Int64,
-		SourceRequestID: "user-root-2", Key: "bot/t-expire",
-	}
+	conv, call := taskParent(t, r)
 	expInfo, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 60, Prompt: "missed check"})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +101,7 @@ func TestUserMonitorsExpiryAndCancelHooks(t *testing.T) {
 		t.Fatalf("expected expired monitor, got %+v", row)
 	}
 
-	// Monitor cancels on Stop and Clear.
+	// Monitor cancels on Stop.
 	call.Key = "bot/t-stop"
 	stopMonitor, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 300, Prompt: "stop me"})
 	if err != nil {
@@ -146,10 +114,31 @@ func TestUserMonitorsExpiryAndCancelHooks(t *testing.T) {
 		t.Fatalf("expected cancelled after Stop, got %+v, err=%v", row, err)
 	}
 
-	call.Key = "bot/t-clear"
+	// Replaying a committed creation is safe. A new one after Stop is not.
+	if replay, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 300, Prompt: "stop me"}); err != nil || replay.ID != stopMonitor.ID || replay.State != "cancelled" {
+		t.Fatalf("replayed after Stop: %+v err=%v", replay, err)
+	}
+	call.Key = "bot/late"
+	if _, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 300, Prompt: "too late"}); err == nil {
+		t.Fatal("a stopped receipt created a new monitor")
+	}
+}
+
+func TestUserClearingSessionCancelsLiveMonitor(t *testing.T) {
+	t.Parallel()
+	r := startNative(t, "echo")
+	conv, call := taskParent(t, r)
+
 	clearMonitor, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 300, Prompt: "clear me"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := r.service.settle(t.Context(), call.SourceRequestID, engine.Outcome{Status: "done", Answer: "scheduled"}); err != nil {
+		t.Fatal(err)
+	}
+	call.Key = "bot/late"
+	if _, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 300, Prompt: "too late"}); err == nil {
+		t.Fatal("a settled receipt created a new monitor")
 	}
 	if err := r.service.Clear(t.Context(), "bot", conv, "reset-monitors", "web", ""); err != nil {
 		t.Fatal(err)
