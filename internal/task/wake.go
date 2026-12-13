@@ -15,7 +15,6 @@ const (
 	WakeProcessEnded       = "process_ended"
 	WakeMonitorEnded       = "monitor_ended"
 	WakeAssigned           = "assigned"
-	WakeReviewRequested    = "review_requested"
 	WakeGateUnblocked      = "gate_unblocked"
 	WakeDependencyChanged  = "dependency_changed"
 	WakeExecutionFailed    = "execution_failed"
@@ -89,13 +88,7 @@ func (l *Ledger) queueDecision(ctx context.Context, botID string, task sqlc.Task
 		return false, nil
 	}
 	target := task.ResponsibleSessionID.Int64
-	if item.Reason == WakeReviewRequested && task.Status == StatusInReview && task.ReviewerKind == ActorBot && botID == task.ReviewerID {
-		var err error
-		target, err = l.reviewTarget(ctx, task, now)
-		if err != nil {
-			return false, err
-		}
-	} else if task.Status != StatusInProgress || botID != task.AssigneeBotID || target == 0 {
+	if task.Status != StatusInProgress || botID != task.AssigneeBotID || target == 0 {
 		return false, nil
 	}
 

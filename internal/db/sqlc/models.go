@@ -449,7 +449,6 @@ type Session struct {
 	ScopeTaskID     sql.NullString `json:"scope_task_id"`
 	ScopeGeneration int64          `json:"scope_generation"`
 	ScopeRole       string         `json:"scope_role"`
-	ScopeReviewSeq  int64          `json:"scope_review_seq"`
 }
 
 type SessionIDWatermark struct {

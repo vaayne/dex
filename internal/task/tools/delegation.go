@@ -84,8 +84,6 @@ func (s *Service) MyWorkload(ctx context.Context, c engine.TaskContext, _ struct
 		}
 		item.Blocked = len(blockers) > 0
 		switch {
-		case item.InReview && task.ReviewerKind == tasksvc.ActorBot && task.ReviewerID == conv.BotID:
-			item.PendingAction = "review"
 		case item.InReview:
 			item.PendingAction = "wait_for_review"
 		case task.AssigneeBotID != conv.BotID:

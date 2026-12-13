@@ -100,10 +100,6 @@ func (a Actor) isAssignee(task sqlc.Task) bool {
 	return a.isBot() && a.botID == task.AssigneeBotID
 }
 
-func (a Actor) isReviewer(task sqlc.Task) bool {
-	return a.isBot() && task.ReviewerKind == ActorBot && a.botID == task.ReviewerID
-}
-
 func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool, error) {
 	switch {
 	case a.isBot() && a.role != "" && a.sourceID != "":
@@ -123,7 +119,7 @@ func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) 
 	if actor.role != "" {
 		return actor.bound(ctx, q, task.ID)
 	}
-	if actor.kind == ActorOwner || actor.scope != botChild && (actor.isAssignee(task) || actor.isReviewer(task)) {
+	if actor.kind == ActorOwner || actor.scope != botChild && actor.isAssignee(task) {
 		return true, nil
 	}
 	return actor.bound(ctx, q, task.ID)
@@ -162,8 +158,6 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, 
 		}
 	case RoleWorker:
 		return action == ActionPost, nil
-	case RoleReview:
-		return action == ActionReview, nil
 	}
 	return false, nil
 }

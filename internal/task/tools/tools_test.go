@@ -285,49 +285,6 @@ func TestUserTaskReadKeepsExternalTextOutOfModelContext(t *testing.T) {
 	}
 }
 
-func TestUserTaskReviewReplayDoesNotStartASecondDelivery(t *testing.T) {
-	s, conn := openTools(t)
-	ctx := t.Context()
-	task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{
-		AssigneeBotID: "assignee", Title: "Review me", Status: "in_progress", ReviewerKind: "bot", ReviewerID: "reviewer",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := tasksvc.FormatKey(task.Number)
-	assignee := scopedToolCall(t.Context(), t, conn, task, tasksvc.RoleDelivery, "review-evidence")
-	_, err = s.Post(ctx, assignee, TaskPostArgs{ID: key, Content: "Checked the test report"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assignee.Key += "/submit"
-	a := TaskUpdateArgs{ID: key, Status: "done", Result: "Verified"}
-	if _, err := s.Update(ctx, assignee, a); !errors.Is(err, tasksvc.ErrInvalid) {
-		t.Fatalf("completed without its Reviewer: %v", err)
-	}
-	a.Status = "in_review"
-	submitted, err := s.Update(ctx, assignee, a)
-	if err != nil || submitted.ReviewSeq == 0 {
-		t.Fatalf("submit: %+v, %v", submitted, err)
-	}
-	reviewer := scopedToolCall(t.Context(), t, conn, task, tasksvc.RoleReview, "review")
-	if list, err := s.List(ctx, reviewer, TaskListArgs{Status: "in_review"}); err != nil || len(list) != 1 || list[0].Key != key {
-		t.Fatalf("review list: %+v, %v", list, err)
-	}
-	request := TaskReviewArgs{ID: key, Decision: "request_changes", ReviewSeq: submitted.ReviewSeq, Note: "Add a test"}
-	changed, err := s.Review(ctx, reviewer, request)
-	if err != nil || changed.Status != "in_progress" || changed.ResponsibleSessionID == submitted.ResponsibleSessionID {
-		t.Fatalf("request changes: %+v, %v", changed, err)
-	}
-	if replay, err := s.Review(ctx, reviewer, request); err != nil || !reflect.DeepEqual(replay, changed) {
-		t.Fatalf("review replay must return the same delivery: %+v, %v", replay, err)
-	}
-	var deliveries int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sessions WHERE scope_task_id = ? AND scope_role = 'delivery'`, task.ID).Scan(&deliveries); err != nil || deliveries != 2 {
-		t.Fatalf("replay created another delivery: %d, %v", deliveries, err)
-	}
-}
-
 func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.Task, role, key string) engine.TaskContext {
 	t.Helper()
 	var id int64

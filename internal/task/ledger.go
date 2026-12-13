@@ -76,9 +76,6 @@ func (l *Ledger) CreateTask(ctx context.Context, actor Actor, origin Origin, p C
 	if err := authorize(ctx, l.q, actor, origin, sqlc.Task{}, ActionCreateTopLevel); err != nil {
 		return sqlc.Task{}, err
 	}
-	if p.ReviewerKind == "" && p.ReviewerID == "" && actor.isBot() && actor.botID != p.AssigneeBotID {
-		p.ReviewerKind, p.ReviewerID = ActorBot, actor.botID
-	}
 	return l.createTask(ctx, actor, p, sqlc.Task{}, now)
 }
 
@@ -147,7 +144,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 }
 
 func validReviewer(kind, id string) bool {
-	return (kind == "" || kind == ActorOwner) && id == "" || kind == ActorBot && id != ""
+	return (kind == "" || kind == ActorOwner) && id == ""
 }
 
 func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) (sqlc.Task, error) {

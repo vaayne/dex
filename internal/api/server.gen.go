@@ -1098,7 +1098,6 @@ func (e TaskReviewDecision) Valid() bool {
 
 // Defines values for TaskReviewerKind.
 const (
-	TaskReviewerKindBot   TaskReviewerKind = "bot"
 	TaskReviewerKindEmpty TaskReviewerKind = ""
 	TaskReviewerKindOwner TaskReviewerKind = "owner"
 )
@@ -1106,8 +1105,6 @@ const (
 // Valid indicates whether the value is a known member of the TaskReviewerKind enum.
 func (e TaskReviewerKind) Valid() bool {
 	switch e {
-	case TaskReviewerKindBot:
-		return true
 	case TaskReviewerKindEmpty:
 		return true
 	case TaskReviewerKindOwner:
@@ -1146,16 +1143,13 @@ func (e TaskSessionState) Valid() bool {
 
 // Defines values for TaskSplitReviewer.
 const (
-	TaskSplitReviewerCreator TaskSplitReviewer = "creator"
-	TaskSplitReviewerNone    TaskSplitReviewer = "none"
-	TaskSplitReviewerOwner   TaskSplitReviewer = "owner"
+	TaskSplitReviewerNone  TaskSplitReviewer = "none"
+	TaskSplitReviewerOwner TaskSplitReviewer = "owner"
 )
 
 // Valid indicates whether the value is a known member of the TaskSplitReviewer enum.
 func (e TaskSplitReviewer) Valid() bool {
 	switch e {
-	case TaskSplitReviewerCreator:
-		return true
 	case TaskSplitReviewerNone:
 		return true
 	case TaskSplitReviewerOwner:

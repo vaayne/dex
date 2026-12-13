@@ -254,11 +254,10 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
       {dialog === "reviewer" ? (
         <ReviewerDialog
           task={task}
-          bots={bots}
           pending={patchTask.isPending}
           onClose={() => setDialog(null)}
-          onSave={async (reviewerKind, reviewerId) => {
-            await patchTask.mutateAsync({ reviewerKind, reviewerId });
+          onSave={async (reviewerKind) => {
+            await patchTask.mutateAsync({ reviewerKind, reviewerId: "" });
             setDialog(null);
           }}
         />
@@ -321,12 +320,7 @@ function TaskPropertyStrip({
   const validNext = nextStatuses(task.status, task.reviewerKind !== "");
   const statusOptions: TaskStatus[] = [task.status, ...validNext];
 
-  const reviewerLabel =
-    task.reviewerKind === "owner"
-      ? "Owner"
-      : task.reviewerKind === "bot" && task.reviewerId
-        ? botOf(task.reviewerId).name
-        : "None";
+  const reviewerLabel = task.reviewerKind === "owner" ? "Owner" : "None";
 
   const pillClass =
     "inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
@@ -1330,19 +1324,16 @@ function RenameDialog({
 
 function ReviewerDialog({
   task,
-  bots,
   pending,
   onClose,
   onSave,
 }: {
   task: TaskSummary;
-  bots: Bot[];
   pending: boolean;
   onClose: () => void;
-  onSave: (kind: TaskReviewerKind, id: string) => Promise<void>;
+  onSave: (kind: TaskReviewerKind) => Promise<void>;
 }) {
   const [kind, setKind] = useState<TaskReviewerKind>(task.reviewerKind);
-  const [botId, setBotId] = useState(task.reviewerId || bots[0]?.id || "");
 
   return (
     <AdaptiveOverlay
@@ -1354,10 +1345,7 @@ function ReviewerDialog({
           <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            disabled={(kind === "bot" && !botId) || pending}
-            onClick={() => void onSave(kind, kind === "bot" ? botId : "")}
-          >
+          <Button disabled={pending} onClick={() => void onSave(kind)}>
             Save
           </Button>
         </>
@@ -1370,29 +1358,14 @@ function ReviewerDialog({
             value={kind}
             onChange={(event) => {
               const value = event.target.value;
-              const nextKind: TaskReviewerKind = value === "owner" || value === "bot" ? value : "";
-              setKind(nextKind);
+              setKind(value === "owner" ? "owner" : "");
             }}
           >
             <option value="">None</option>
             <option value="owner">Human Owner</option>
-            <option value="bot">Bot</option>
           </Select>
         )}
       </Field>
-      {kind === "bot" ? (
-        <Field label="Reviewer Bot">
-          {({ id }) => (
-            <Select id={id} value={botId} onChange={(event) => setBotId(event.target.value)}>
-              {bots.map((bot) => (
-                <option key={bot.id} value={bot.id}>
-                  {bot.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      ) : null}
     </AdaptiveOverlay>
   );
 }

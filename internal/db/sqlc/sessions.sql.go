@@ -13,7 +13,7 @@ import (
 const createChildSession = `-- name: CreateChildSession :one
 INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at, is_child)
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role, scope_review_seq
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role
 `
 
 type CreateChildSessionParams struct {
@@ -65,7 +65,6 @@ func (q *Queries) CreateChildSession(ctx context.Context, arg CreateChildSession
 		&i.ScopeTaskID,
 		&i.ScopeGeneration,
 		&i.ScopeRole,
-		&i.ScopeReviewSeq,
 	)
 	return i, err
 }
@@ -285,7 +284,7 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 }
 
 const listChannelChildren = `-- name: ListChannelChildren :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role, scope_review_seq FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role FROM sessions
 WHERE parent_id = ?1 AND bot_id = ?2
     AND channel_key NOT LIKE 'retired-telegram:%'
 ORDER BY id DESC
@@ -327,7 +326,6 @@ func (q *Queries) ListChannelChildren(ctx context.Context, arg ListChannelChildr
 			&i.ScopeTaskID,
 			&i.ScopeGeneration,
 			&i.ScopeRole,
-			&i.ScopeReviewSeq,
 		); err != nil {
 			return nil, err
 		}

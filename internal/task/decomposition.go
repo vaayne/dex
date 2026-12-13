@@ -15,20 +15,11 @@ type SplitTaskParams struct {
 	DependsOn                                    []string
 }
 
-func delegationReviewer(actor Actor, assignee, mode string) (kind, id string, err error) {
+func delegationReviewer(mode string) (kind, id string, err error) {
 	switch mode {
-	case "":
-		if actor.isBot() && actor.botID != assignee {
-			return ActorBot, actor.botID, nil
-		}
-	case "none":
+	case "", "none":
 	case "owner":
 		return ActorOwner, "", nil
-	case "creator":
-		if !actor.isBot() {
-			return ActorOwner, "", nil
-		}
-		return ActorBot, actor.botID, nil
 	default:
 		return "", "", ErrInvalid
 	}
@@ -43,7 +34,7 @@ func (l *Ledger) SplitTask(ctx context.Context, actor Actor, origin Origin, pare
 		return sqlc.Task{}, ErrInvalid
 	}
 	assignee := cmp.Or(p.AssigneeBotID, parent.AssigneeBotID)
-	kind, reviewerID, err := delegationReviewer(actor, assignee, p.Reviewer)
+	kind, reviewerID, err := delegationReviewer(p.Reviewer)
 	if err != nil {
 		return sqlc.Task{}, err
 	}
@@ -87,7 +78,7 @@ func (l *Ledger) AssignTask(ctx context.Context, actor Actor, origin Origin, key
 	}
 	kind, id := task.ReviewerKind, task.ReviewerID
 	if reviewer != "" || kind == "" {
-		kind, id, err = delegationReviewer(actor, assignee, reviewer)
+		kind, id, err = delegationReviewer(reviewer)
 		if err != nil {
 			return sqlc.Task{}, err
 		}

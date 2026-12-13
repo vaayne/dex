@@ -15,7 +15,7 @@ RETURNING *;
 
 -- name: ScopeTaskSession :execrows
 UPDATE sessions SET scope_task_id = @task_id, scope_generation = @generation,
-    scope_role = @role, scope_review_seq = @review_seq
+    scope_role = @role
 WHERE sessions.id = @session_id AND scope_role = ''
     AND NOT EXISTS (SELECT 1 FROM automations a WHERE a.target_session_id = sessions.id);
 
@@ -26,8 +26,6 @@ JOIN tasks t ON t.id = c.scope_task_id AND t.generation = c.scope_generation
 WHERE s.id = @id AND t.stopped = 0 AND (
     (c.scope_role = 'delivery' AND t.status = 'in_progress' AND t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id)
     OR (c.scope_role = 'worker' AND t.status = 'in_progress')
-    OR (c.scope_role = 'review' AND t.status = 'in_review' AND t.reviewer_kind = 'bot'
-        AND t.reviewer_id = c.bot_id AND t.review_seq = c.scope_review_seq)
 );
 
 -- name: ActiveTaskInput :one
@@ -37,8 +35,6 @@ WHERE s.id = @id AND c.id = @session_id AND s.status = 'pending' AND s.stop_requ
     AND c.scope_task_id = t.id AND c.scope_generation = t.generation AND t.stopped = 0 AND (
     (c.scope_role = 'delivery' AND t.status = 'in_progress' AND t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id)
     OR (c.scope_role = 'worker' AND t.status = 'in_progress')
-    OR (c.scope_role = 'review' AND t.status = 'in_review' AND t.reviewer_kind = 'bot'
-        AND t.reviewer_id = c.bot_id AND t.review_seq = c.scope_review_seq)
 );
 
 -- name: TaskForScopedReceipt :one
@@ -80,10 +76,6 @@ SELECT status FROM submissions WHERE id = @id AND session_id = @session_id AND k
 
 -- name: ListTaskScopeSessions :many
 SELECT id FROM sessions WHERE scope_task_id = @task_id AND scope_generation = @generation;
-
--- name: ListCurrentReviewSessions :many
-SELECT id FROM sessions WHERE scope_task_id = @task_id AND scope_generation = @generation
-AND scope_role = 'review' AND scope_review_seq = @review_seq;
 
 -- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL, stopped = @stopped,

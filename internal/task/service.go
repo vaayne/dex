@@ -209,9 +209,6 @@ func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, origin Origi
 	if err == nil && status == StatusInProgress {
 		result, err = l.startDelivery(ctx, result, now)
 	}
-	if err == nil && status == StatusInReview && task.ReviewerKind == ActorBot {
-		_, err = l.queueWake(ctx, task.ReviewerID, result, WakeReviewRequested, now)
-	}
 	return result, err
 }
 

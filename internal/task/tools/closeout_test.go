@@ -10,9 +10,8 @@ import (
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-// A native result in Main carries no authority. The exact delivery and review
-// Sessions verify and approve the result using the real Task service and SQLite.
-func TestUserVerifiesAndReviewsOnlyInCurrentTaskScope(t *testing.T) {
+// A native result in Main carries no authority. Only the delivery Session can submit the result.
+func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 	t.Parallel()
 	s, conn := openTools(t)
 	ctx := t.Context()
@@ -56,12 +55,12 @@ func TestUserVerifiesAndReviewsOnlyInCurrentTaskScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// And an in-progress Task with no Reviewer, an in-progress Task with a Bot Reviewer, and a ready Task.
+	// And an in-progress Task with no Reviewer, an in-progress Task with Owner review, and a ready Task.
 	create := func(title, status, reviewer string) string {
 		t.Helper()
 		p := tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: title, Status: status}
 		if reviewer != "" {
-			p.ReviewerKind, p.ReviewerID = tasksvc.ActorBot, reviewer
+			p.ReviewerKind = reviewer
 		}
 		task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, p)
 		if err != nil {
@@ -70,7 +69,7 @@ func TestUserVerifiesAndReviewsOnlyInCurrentTaskScope(t *testing.T) {
 		return tasksvc.FormatKey(task.Number)
 	}
 	solo := create("Ship the fix", tasksvc.StatusInProgress, "")
-	reviewed := create("Ship the reviewed fix", tasksvc.StatusInProgress, "reviewer")
+	reviewed := create("Ship the reviewed fix", tasksvc.StatusInProgress, tasksvc.ActorOwner)
 	ready := create("Start later", tasksvc.StatusReady, "")
 	status := func(key string) string {
 		t.Helper()
@@ -189,15 +188,5 @@ func TestUserVerifiesAndReviewsOnlyInCurrentTaskScope(t *testing.T) {
 		return got
 	}
 	verify(solo, tasksvc.StatusDone)
-	submitted := verify(reviewed, tasksvc.StatusInReview)
-	c := decision(reviewed, tasksvc.RoleReview, "reviewer", "approval-stale")
-	a := TaskReviewArgs{ID: reviewed, Decision: "approve", ReviewSeq: submitted.ReviewSeq - 1}
-	if _, err := s.Review(ctx, c, a); !errors.Is(err, tasksvc.ErrConflict) {
-		t.Fatalf("stale approval: %v", err)
-	}
-	c.Key += "/current"
-	a.ReviewSeq = submitted.ReviewSeq
-	if got, err := s.Review(ctx, c, a); err != nil || got.Status != tasksvc.StatusDone {
-		t.Fatalf("current scoped approval: %+v, %v", got, err)
-	}
+	verify(reviewed, tasksvc.StatusInReview)
 }

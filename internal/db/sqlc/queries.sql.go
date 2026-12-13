@@ -288,7 +288,7 @@ func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error 
 const createFork = `-- name: CreateFork :one
 INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at, is_child)
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role, scope_review_seq
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role
 `
 
 type CreateForkParams struct {
@@ -349,7 +349,6 @@ func (q *Queries) CreateFork(ctx context.Context, arg CreateForkParams) (Session
 		&i.ScopeTaskID,
 		&i.ScopeGeneration,
 		&i.ScopeRole,
-		&i.ScopeReviewSeq,
 	)
 	return i, err
 }
@@ -500,7 +499,7 @@ VALUES (
     '', ?3
 )
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role, scope_review_seq
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role
 `
 
 type EnsureEmptySessionParams struct {
@@ -534,7 +533,6 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 		&i.ScopeTaskID,
 		&i.ScopeGeneration,
 		&i.ScopeRole,
-		&i.ScopeReviewSeq,
 	)
 	return i, err
 }
@@ -544,7 +542,7 @@ INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, 
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
     WHERE sessions.channel_key NOT LIKE 'retired-telegram:%'
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role, scope_review_seq
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role
 `
 
 type EnsureSessionParams struct {
@@ -592,7 +590,6 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		&i.ScopeTaskID,
 		&i.ScopeGeneration,
 		&i.ScopeRole,
-		&i.ScopeReviewSeq,
 	)
 	return i, err
 }
@@ -826,7 +823,7 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role, scope_review_seq FROM sessions WHERE id = ? AND channel_key NOT LIKE 'retired-telegram:%'
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role FROM sessions WHERE id = ? AND channel_key NOT LIKE 'retired-telegram:%'
 `
 
 func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
@@ -853,13 +850,12 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 		&i.ScopeTaskID,
 		&i.ScopeGeneration,
 		&i.ScopeRole,
-		&i.ScopeReviewSeq,
 	)
 	return i, err
 }
 
 const getSessionByKey = `-- name: GetSessionByKey :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role, scope_review_seq FROM sessions WHERE bot_id = ? AND channel_key = ? AND channel_key NOT LIKE 'retired-telegram:%'
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role FROM sessions WHERE bot_id = ? AND channel_key = ? AND channel_key NOT LIKE 'retired-telegram:%'
 `
 
 type GetSessionByKeyParams struct {
@@ -891,7 +887,6 @@ func (q *Queries) GetSessionByKey(ctx context.Context, arg GetSessionByKeyParams
 		&i.ScopeTaskID,
 		&i.ScopeGeneration,
 		&i.ScopeRole,
-		&i.ScopeReviewSeq,
 	)
 	return i, err
 }
@@ -1020,7 +1015,7 @@ func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsPa
 }
 
 const getSessionForStop = `-- name: GetSessionForStop :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role, scope_review_seq FROM sessions WHERE id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role FROM sessions WHERE id = ?
 `
 
 // Startup also stops retired sessions that still have a native execution.
@@ -1048,7 +1043,6 @@ func (q *Queries) GetSessionForStop(ctx context.Context, id int64) (Session, err
 		&i.ScopeTaskID,
 		&i.ScopeGeneration,
 		&i.ScopeRole,
-		&i.ScopeReviewSeq,
 	)
 	return i, err
 }
@@ -1245,7 +1239,7 @@ func (q *Queries) ListAutomationRuns(ctx context.Context, arg ListAutomationRuns
 }
 
 const listAutomationTargetCandidates = `-- name: ListAutomationTargetCandidates :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role, scope_review_seq FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' ORDER BY created_at DESC, id DESC
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation, scope_role FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID string) ([]Session, error) {
@@ -1278,7 +1272,6 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 			&i.ScopeTaskID,
 			&i.ScopeGeneration,
 			&i.ScopeRole,
-			&i.ScopeReviewSeq,
 		); err != nil {
 			return nil, err
 		}

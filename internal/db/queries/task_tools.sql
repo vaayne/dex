@@ -4,7 +4,7 @@ SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (CAST(@scoped_task_id AS TEXT) = '' OR t.id = @scoped_task_id)
 AND (
   (CAST(@child_session_id AS INTEGER) = 0 AND
-    (t.assignee_bot_id = @bot_id OR (t.reviewer_kind = 'bot' AND t.reviewer_id = @bot_id)))
+    t.assignee_bot_id = @bot_id)
   OR EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = t.id AND s.bot_id = @bot_id
     AND s.session_id = @child_session_id)
 )
@@ -16,9 +16,8 @@ ORDER BY t.updated_at DESC, t.id DESC LIMIT 50;
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 CROSS JOIN (SELECT CAST(@bot_id AS TEXT) AS id) AS caller
 WHERE t.status NOT IN ('done', 'cancelled')
-AND (t.assignee_bot_id = caller.id OR (t.reviewer_kind = 'bot' AND t.reviewer_id = caller.id))
-ORDER BY (t.status = 'in_review' AND t.reviewer_kind = 'bot' AND t.reviewer_id = caller.id) DESC,
-  t.updated_at DESC, t.number DESC;
+AND t.assignee_bot_id = caller.id
+ORDER BY t.updated_at DESC, t.number DESC;
 
 -- name: GetTaskByNumber :one
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id

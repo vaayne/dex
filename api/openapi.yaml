@@ -3337,7 +3337,7 @@ components:
       type: string,
       enum: [backlog, ready, in_progress, in_review, done, cancelled],
     }
-    TaskReviewerKind: { type: string, enum: ["", owner, bot] }
+    TaskReviewerKind: { type: string, enum: ["", owner] }
     TaskList:
       type: object
       required: [tasks]
@@ -3483,7 +3483,7 @@ components:
         assigneeBotId: { type: string }
         note: { type: string, maxLength: 32000 }
         status: { type: string, enum: [backlog, ready, in_progress] }
-        reviewer: { type: string, enum: [none, owner, creator] }
+        reviewer: { type: string, enum: [none, owner] }
         dependsOn: { type: array, items: { type: string } }
     TaskDependencyCreate:
       type: object

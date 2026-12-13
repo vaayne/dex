@@ -87,10 +87,6 @@ func checkTaskReviewer(ctx context.Context, q *sqlc.Queries, kind, id string) er
 	if !validReviewer(kind, id) {
 		return ErrInvalid
 	}
-	if kind == ActorBot {
-		_, err := q.GetActiveTaskAssignee(ctx, id)
-		return err
-	}
 	return nil
 }
 
@@ -216,11 +212,6 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 			}
 		}
 		if task.Status == StatusInReview {
-			if !assigned {
-				if err := l.retireReview(ctx, task, now); err != nil {
-					return sqlc.Task{}, false, err
-				}
-			}
 			if assigned || task.AcceptanceResult == "" && !manual {
 				task, err = l.changeStatus(ctx, actor, task, StatusInProgress, now)
 				if err != nil {
@@ -264,9 +255,6 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 		if err != nil {
 			return sqlc.Task{}, false, err
 		}
-	}
-	if (assigned || changedReviewer) && task.Status == StatusInReview && task.ReviewerKind == ActorBot {
-		_, err = l.queueWake(ctx, task.ReviewerID, task, WakeReviewRequested, now)
 	}
 	return task, restartDelivery, err
 }

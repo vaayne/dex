@@ -45,7 +45,7 @@ func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
 
 // Handlers binds the engine tools to this service.
 func (s *Service) Handlers() TaskTools {
-	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Review: s.Review, Split: s.Split, Assign: s.Assign, Workload: s.MyWorkload}
+	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Split: s.Split, Assign: s.Assign, Workload: s.MyWorkload}
 }
 
 func invalid(format string, args ...any) error {
@@ -242,20 +242,6 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			if task, err = q.GetTask(ctx, task.ID); err != nil {
 				return TaskInfo{}, err
 			}
-		}
-		return taskInfo(ctx, q, task)
-	})
-}
-
-func (s *Service) Review(ctx context.Context, c engine.TaskContext, a TaskReviewArgs) (TaskInfo, error) {
-	return mutate(ctx, s, c, "review", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
-		task, err := readableTask(ctx, q, actor, a.ID)
-		if err != nil {
-			return TaskInfo{}, err
-		}
-		task, err = l.Review(ctx, actor, origin, task, a.Decision, a.ReviewSeq, a.Note, now)
-		if err != nil {
-			return TaskInfo{}, err
 		}
 		return taskInfo(ctx, q, task)
 	})

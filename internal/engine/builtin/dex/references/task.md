@@ -23,5 +23,6 @@ are not running work. Return the Task key and responsible Session ID.
   `task_update` with the verified result. Check the actual result, not a
   Process exit status or a claim in a report. If a condition is unknown,
   say which one and do not accept the work.
-- A separate review Session uses `task_review` with the current `reviewSeq`.
+- For an extra review, start a Session with `session_new` and check its
+  report yourself. The Owner approves a Task that has an Owner Reviewer.
   A stopped Task needs explicit Owner resume. A late result cannot restart it.

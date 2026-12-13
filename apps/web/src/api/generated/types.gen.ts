@@ -207,7 +207,7 @@ export type TaskWait = {
 
 export type TaskStatus = 'backlog' | 'ready' | 'in_progress' | 'in_review' | 'done' | 'cancelled';
 
-export type TaskReviewerKind = '' | 'owner' | 'bot';
+export type TaskReviewerKind = '' | 'owner';
 
 export type TaskList = {
     tasks: Array<TaskSummary>;
@@ -299,7 +299,7 @@ export type TaskSplit = {
     assigneeBotId?: string;
     note?: string;
     status?: 'backlog' | 'ready' | 'in_progress';
-    reviewer?: 'none' | 'owner' | 'creator';
+    reviewer?: 'none' | 'owner';
     dependsOn?: Array<string>;
 };
 

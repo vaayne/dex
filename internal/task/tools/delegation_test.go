@@ -26,13 +26,13 @@ func TestUserDelegatesFromDeliveryAndReassignsOnlyAsOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := TaskSplitArgs{ParentID: parent.Key, Title: "Build", Status: tasksvc.StatusInProgress, AssigneeBotID: "reviewer"}
+	args := TaskSplitArgs{ParentID: parent.Key, Title: "Build", Status: tasksvc.StatusInProgress, AssigneeBotID: "reviewer", Reviewer: "owner"}
 	if _, err := s.Split(ctx, main("split"), args); !errors.Is(err, tasksvc.ErrForbidden) {
 		t.Fatalf("Main must not start a duplicate Worker: %v", err)
 	}
 	delivery := scopedToolCall(t.Context(), t, conn, root, tasksvc.RoleDelivery, "split")
 	delegated, err := s.Split(ctx, delivery, args)
-	if err != nil || delegated.ReviewerKind != tasksvc.ActorBot || delegated.ReviewerID != "assignee" {
+	if err != nil || delegated.ReviewerKind != tasksvc.ActorOwner || delegated.ReviewerID != "" {
 		t.Fatalf("delegated subtask: %+v, %v", delegated, err)
 	}
 	if replay, err := s.Split(ctx, delivery, args); err != nil || replay.ID != delegated.ID || replay.ResponsibleSessionID != delegated.ResponsibleSessionID {
@@ -47,7 +47,7 @@ func TestUserDelegatesFromDeliveryAndReassignsOnlyAsOwner(t *testing.T) {
 		t.Fatalf("Bot removed an existing Reviewer: %v", err)
 	}
 	out, err := s.tasks.UpdateTask(ctx, delegated.Key, tasksvc.UpdateParams{AssigneeBotID: new("other")})
-	if err != nil || out.Task.AssigneeBotID != "other" || out.Task.ReviewerID != "assignee" ||
+	if err != nil || out.Task.AssigneeBotID != "other" || out.Task.ReviewerKind != tasksvc.ActorOwner ||
 		out.Task.ResponsibleSessionID == row.ResponsibleSessionID || out.Task.Generation <= row.Generation {
 		t.Fatalf("Owner reassign did not fence and replace the delivery Session: %+v, %v", out, err)
 	}

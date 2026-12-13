@@ -15,19 +15,14 @@ import (
 const (
 	RoleDelivery = "delivery"
 	RoleWorker   = "worker"
-	RoleReview   = "review"
 	checkDelay   = 20 * time.Minute
 )
 
 // ScopeSession reserves a Session, even after the Task ends. Historical links are not scope.
 func ScopeSession(ctx context.Context, q *sqlc.Queries, sessionID int64, t sqlc.Task, role string) error {
-	seq := int64(0)
-	if role == RoleReview {
-		seq = t.ReviewSeq
-	}
 	n, err := q.ScopeTaskSession(ctx, sqlc.ScopeTaskSessionParams{
 		SessionID: sessionID, TaskID: sql.NullString{String: t.ID, Valid: true},
-		Generation: t.Generation, Role: role, ReviewSeq: seq,
+		Generation: t.Generation, Role: role,
 	})
 	if err == nil && n != 1 {
 		err = ErrConflict
@@ -82,20 +77,6 @@ func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 	}
 	_, err = l.queueWake(ctx, t.AssigneeBotID, t, WakeAssigned, now)
 	return t, err
-}
-
-func (l *Ledger) reviewTarget(ctx context.Context, t sqlc.Task, now int64) (int64, error) {
-	conv, err := l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-		BotID: t.ReviewerID, ChannelKey: fmt.Sprintf("chat:task:%s:%d:review:%d", t.ID, t.Generation, t.ReviewSeq),
-		Title: "Review: " + t.Title, CreatedAt: now,
-	})
-	if err != nil {
-		return 0, err
-	}
-	if conv.ScopeRole == "" {
-		err = ScopeSession(ctx, l.q, conv.ID, t, RoleReview)
-	}
-	return conv.ID, err
 }
 
 // DecisionContext is bounded control context, not a grant. It excludes Source text and evidence bodies.
@@ -161,16 +142,6 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, stopped bool, n
 		return updated, err
 	}
 	return updated, l.retireSessions(ctx, ids, now)
-}
-
-func (l *Ledger) retireReview(ctx context.Context, t sqlc.Task, now int64) error {
-	ids, err := l.q.ListCurrentReviewSessions(ctx, sqlc.ListCurrentReviewSessionsParams{
-		TaskID: sql.NullString{String: t.ID, Valid: true}, Generation: t.Generation, ReviewSeq: t.ReviewSeq,
-	})
-	if err != nil {
-		return err
-	}
-	return l.retireSessions(ctx, ids, now)
 }
 
 func (l *Ledger) retireSessions(ctx context.Context, ids []int64, now int64) error {

@@ -17,8 +17,6 @@ WHERE s.id = ?1 AND c.id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
     AND c.scope_task_id = t.id AND c.scope_generation = t.generation AND t.stopped = 0 AND (
     (c.scope_role = 'delivery' AND t.status = 'in_progress' AND t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id)
     OR (c.scope_role = 'worker' AND t.status = 'in_progress')
-    OR (c.scope_role = 'review' AND t.status = 'in_review' AND t.reviewer_kind = 'bot'
-        AND t.reviewer_id = c.bot_id AND t.review_seq = c.scope_review_seq)
 )
 `
 
@@ -67,8 +65,6 @@ JOIN tasks t ON t.id = c.scope_task_id AND t.generation = c.scope_generation
 WHERE s.id = ?1 AND t.stopped = 0 AND (
     (c.scope_role = 'delivery' AND t.status = 'in_progress' AND t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id)
     OR (c.scope_role = 'worker' AND t.status = 'in_progress')
-    OR (c.scope_role = 'review' AND t.status = 'in_review' AND t.reviewer_kind = 'bot'
-        AND t.reviewer_id = c.bot_id AND t.review_seq = c.scope_review_seq)
 )
 `
 
@@ -228,40 +224,6 @@ func (q *Queries) HasExternalDecisionFact(ctx context.Context, arg HasExternalDe
 	return exists, err
 }
 
-const listCurrentReviewSessions = `-- name: ListCurrentReviewSessions :many
-SELECT id FROM sessions WHERE scope_task_id = ?1 AND scope_generation = ?2
-AND scope_role = 'review' AND scope_review_seq = ?3
-`
-
-type ListCurrentReviewSessionsParams struct {
-	TaskID     sql.NullString `json:"task_id"`
-	Generation int64          `json:"generation"`
-	ReviewSeq  int64          `json:"review_seq"`
-}
-
-func (q *Queries) ListCurrentReviewSessions(ctx context.Context, arg ListCurrentReviewSessionsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listCurrentReviewSessions, arg.TaskID, arg.Generation, arg.ReviewSeq)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listDueTasks = `-- name: ListDueTasks :many
 SELECT id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, acceptance_result FROM tasks WHERE next_check_at <= ?1 AND stopped = 0 AND status = 'in_progress'
 ORDER BY next_check_at, id LIMIT 100
@@ -378,8 +340,8 @@ func (q *Queries) ScheduleTaskWaitCheck(ctx context.Context, arg ScheduleTaskWai
 
 const scopeTaskSession = `-- name: ScopeTaskSession :execrows
 UPDATE sessions SET scope_task_id = ?1, scope_generation = ?2,
-    scope_role = ?3, scope_review_seq = ?4
-WHERE sessions.id = ?5 AND scope_role = ''
+    scope_role = ?3
+WHERE sessions.id = ?4 AND scope_role = ''
     AND NOT EXISTS (SELECT 1 FROM automations a WHERE a.target_session_id = sessions.id)
 `
 
@@ -387,7 +349,6 @@ type ScopeTaskSessionParams struct {
 	TaskID     sql.NullString `json:"task_id"`
 	Generation int64          `json:"generation"`
 	Role       string         `json:"role"`
-	ReviewSeq  int64          `json:"review_seq"`
 	SessionID  int64          `json:"session_id"`
 }
 
@@ -396,7 +357,6 @@ func (q *Queries) ScopeTaskSession(ctx context.Context, arg ScopeTaskSessionPara
 		arg.TaskID,
 		arg.Generation,
 		arg.Role,
-		arg.ReviewSeq,
 		arg.SessionID,
 	)
 	if err != nil {

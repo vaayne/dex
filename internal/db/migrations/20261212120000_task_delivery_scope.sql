@@ -11,8 +11,7 @@ ALTER TABLE tasks ADD COLUMN acceptance_result TEXT NOT NULL DEFAULT '';
 CREATE INDEX task_notice_progress ON outbox_messages(topic_key) WHERE topic_key <> '' AND status = 'pending';
 ALTER TABLE sessions ADD COLUMN scope_task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL;
 ALTER TABLE sessions ADD COLUMN scope_generation INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE sessions ADD COLUMN scope_role TEXT NOT NULL DEFAULT '' CHECK (scope_role IN ('', 'delivery', 'worker', 'review'));
-ALTER TABLE sessions ADD COLUMN scope_review_seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sessions ADD COLUMN scope_role TEXT NOT NULL DEFAULT '' CHECK (scope_role IN ('', 'delivery', 'worker'));
 ALTER TABLE task_external_runs ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE task_waits ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE task_waits ADD COLUMN deadline_at INTEGER;
@@ -27,6 +26,8 @@ CREATE INDEX task_scoped_inputs ON task_inputs(task_id, generation, submission_i
 CREATE INDEX scoped_task_process_source ON background_commands(source_request_id);
 CREATE INDEX scoped_task_monitor_source ON monitors(source_submission_id);
 UPDATE tasks SET attention_reason = 'legacy_scope_unknown' WHERE status IN ('in_progress', 'in_review');
+-- A Bot no longer reviews another Bot's Task. The Owner keeps each pending review.
+UPDATE tasks SET reviewer_kind = 'owner', reviewer_id = '' WHERE reviewer_kind = 'bot';
 
 -- +goose Down
 DROP INDEX task_gate_event;
@@ -42,7 +43,6 @@ ALTER TABLE task_inputs DROP COLUMN generation;
 ALTER TABLE task_waits DROP COLUMN deadline_at;
 ALTER TABLE task_waits DROP COLUMN generation;
 ALTER TABLE task_external_runs DROP COLUMN generation;
-ALTER TABLE sessions DROP COLUMN scope_review_seq;
 ALTER TABLE sessions DROP COLUMN scope_role;
 ALTER TABLE sessions DROP COLUMN scope_generation;
 ALTER TABLE sessions DROP COLUMN scope_task_id;
