@@ -151,6 +151,22 @@ func (h *handler) GetProviderQuota(ctx context.Context, req api.GetProviderQuota
 	return api.GetProviderQuota200JSONResponse(quota), nil
 }
 
+func (h *handler) GetProviderUpdate(ctx context.Context, req api.GetProviderUpdateRequestObject) (api.GetProviderUpdateResponseObject, error) {
+	update, err := h.Settings.ProviderUpdate(ctx, req.ProviderId)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetProviderUpdate200JSONResponse(update), nil
+}
+
+func (h *handler) UpdateProvider(ctx context.Context, req api.UpdateProviderRequestObject) (api.UpdateProviderResponseObject, error) {
+	update, err := h.Settings.UpdateProvider(ctx, req.ProviderId)
+	if err != nil {
+		return nil, err
+	}
+	return api.UpdateProvider200JSONResponse(update), nil
+}
+
 func (h *handler) DeleteProvider(ctx context.Context, req api.DeleteProviderRequestObject) (api.DeleteProviderResponseObject, error) {
 	if err := h.Settings.DeleteProvider(ctx, req.ProviderId); err != nil {
 		return nil, err

@@ -1726,6 +1726,26 @@ export type AcpUsage = {
     };
 };
 
+export type ProviderUpdate = {
+    supported: boolean;
+    /**
+     * The npm package name.
+     */
+    package?: string;
+    /**
+     * The installed version.
+     */
+    current?: string;
+    /**
+     * The latest version on npm.
+     */
+    latest?: string;
+    /**
+     * True when latest is newer than current.
+     */
+    available: boolean;
+};
+
 /**
  * The ACP quota/status snapshot of a CLI. supported is false when the CLI does not report quota.
  *
@@ -4435,6 +4455,76 @@ export type SetProviderResponses = {
 };
 
 export type SetProviderResponse = SetProviderResponses[keyof SetProviderResponses];
+
+export type GetProviderUpdateData = {
+    body?: never;
+    path: {
+        providerId: string;
+    };
+    query?: never;
+    url: '/api/settings/providers/{providerId}/update';
+};
+
+export type GetProviderUpdateErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetProviderUpdateError = GetProviderUpdateErrors[keyof GetProviderUpdateErrors];
+
+export type GetProviderUpdateResponses = {
+    /**
+     * The installed and latest versions.
+     */
+    200: ProviderUpdate;
+};
+
+export type GetProviderUpdateResponse = GetProviderUpdateResponses[keyof GetProviderUpdateResponses];
+
+export type UpdateProviderData = {
+    body?: never;
+    path: {
+        providerId: string;
+    };
+    query?: never;
+    url: '/api/settings/providers/{providerId}/update';
+};
+
+export type UpdateProviderErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type UpdateProviderError = UpdateProviderErrors[keyof UpdateProviderErrors];
+
+export type UpdateProviderResponses = {
+    /**
+     * The versions after the update.
+     */
+    200: ProviderUpdate;
+};
+
+export type UpdateProviderResponse = UpdateProviderResponses[keyof UpdateProviderResponses];
 
 export type GetProviderQuotaData = {
     body?: never;

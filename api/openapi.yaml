@@ -1174,6 +1174,43 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/providers/{providerId}/update:
+    parameters:
+      - name: providerId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getProviderUpdate
+      description: >
+        Checks npm for a newer version of the CLI package of a saved local ACP
+        provider. supported is false when the CLI is not an npm package or runs
+        on a Machine. 404 when the provider is not a saved ACP provider.
+      responses:
+        "200":
+          description: The installed and latest versions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderUpdate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: updateProvider
+      description: >
+        Installs the latest npm version of the CLI package in its current
+        location, then lists the models of the providers again. An ACP adapter
+        package also contains its coding agent.
+      responses:
+        "200":
+          description: The versions after the update.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderUpdate" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/providers/{providerId}/quota:
     parameters:
       - name: providerId
@@ -5371,6 +5408,22 @@ components:
           properties:
             amount: { type: number, format: double }
             currency: { type: string }
+
+    ProviderUpdate:
+      x-go-type: engine.ACPUpdate
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/engine
+      type: object
+      required: [supported, available]
+      properties:
+        supported: { type: boolean }
+        package: { type: string, description: The npm package name. }
+        current: { type: string, description: The installed version. }
+        latest: { type: string, description: The latest version on npm. }
+        available: {
+          type: boolean,
+          description: True when latest is newer than current.,
+        }
 
     ProviderQuota:
       x-go-type: engine.ACPQuota
