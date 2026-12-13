@@ -58,19 +58,11 @@ func (a *Bots) Withdraw(ctx context.Context, ref Ref, requestID string) (Withdra
 	if requestID == "" {
 		return "", fmt.Errorf("%w: request ID is required", ErrInvalidInput)
 	}
-	if err := a.begin(ref.BotID); err != nil {
-		return "", err
-	}
-	defer a.end(ref.BotID)
-	unlock, err := a.lock(ctx, ref)
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return "", err
 	}
-	defer unlock()
-	conversation, err := a.conversation(ctx, ref)
-	if err != nil {
-		return "", err
-	}
+	defer release()
 	h, err := a.harness(ctx, ref.BotID)
 	if err != nil {
 		return "", err

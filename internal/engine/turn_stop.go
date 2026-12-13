@@ -80,19 +80,11 @@ func (a *Bots) StopSession(ctx context.Context, ref Ref) error {
 	if !botIDPattern.MatchString(ref.BotID) || ref.ID <= 0 {
 		return fmt.Errorf("%w: cancellation reference", ErrInvalidInput)
 	}
-	if err := a.beginSessionStop(ref); err != nil {
-		return err
-	}
-	defer a.end(ref.BotID)
-	unlock, err := a.lock(ctx, ref)
+	c, release, err := a.acquireConversation(ctx, ref, true)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	c, err := a.conversation(ctx, ref)
-	if err != nil {
-		return err
-	}
+	defer release()
 	return a.stopSession(ctx, ref, c)
 }
 
@@ -107,19 +99,11 @@ func (a *Bots) StopTask(ctx context.Context, ref Ref, target string) (resultErr 
 	}
 	finish := traceTaskStop(ctx, ref, id)
 	defer func() { finish(resultErr) }()
-	if err := a.begin(ref.BotID); err != nil {
-		return err
-	}
-	defer a.end(ref.BotID)
-	unlock, err := a.lock(ctx, ref)
+	c, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	c, err := a.conversation(ctx, ref)
-	if err != nil {
-		return err
-	}
+	defer release()
 	return a.stopTask(ctx, ref, c, id)
 }
 

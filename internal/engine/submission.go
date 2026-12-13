@@ -58,19 +58,11 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	default:
 		return nil, fmt.Errorf("%w: input kind", ErrInvalidInput)
 	}
-	if err := a.begin(ref.BotID); err != nil {
-		return nil, err
-	}
-	defer a.end(ref.BotID)
-	unlock, err := a.lock(ctx, ref)
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return nil, err
 	}
-	defer unlock()
-	conversation, err := a.conversation(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
+	defer release()
 	// Replay must not change settings or reclassify an existing execution.
 	var existing *durable.SubmissionRecord
 	var agent *harness.AgentState
