@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -53,6 +54,10 @@ type npmHost interface {
 
 var npmPackageName = regexp.MustCompile(`^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$`)
 
+// packageRunners choose the package to run from their arguments, as npx does.
+// Their own package is not the CLI, so Dex does not offer to update it.
+var packageRunners = []string{"npm", "pnpm", "yarn", "bun"}
+
 // findNpmInstall maps a resolved executable path such as
 // <prefix>/lib/node_modules/@scope/name/dist/index.js to its npm package.
 func findNpmInstall(ctx context.Context, host npmHost, program string) (npmInstall, bool) {
@@ -77,7 +82,7 @@ func findNpmInstall(ctx context.Context, host npmHost, program string) (npmInsta
 		Version string `json:"version"`
 	}
 	if json.Unmarshal(raw, &pkg) != nil || pkg.Name != strings.Join(parts[i+1:i+1+n], "/") ||
-		!npmPackageName.MatchString(pkg.Name) || !semver.IsValid("v"+pkg.Version) {
+		!npmPackageName.MatchString(pkg.Name) || slices.Contains(packageRunners, pkg.Name) || !semver.IsValid("v"+pkg.Version) {
 		return npmInstall{}, false
 	}
 	root := strings.Join(parts[:i], "/")

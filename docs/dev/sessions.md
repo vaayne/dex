@@ -227,7 +227,9 @@ dependency, and they do not use the `claude` or `codex` command on PATH. Thus
 the adapter update also updates the agent that ACP turns use. Dex does not run
 `claude update` or `codex update`, because these commands change only the
 standalone CLI. Dex does not check a CLI that npm did not install, such as
-Antigravity.
+Antigravity. Dex also does not check a package runner such as `npx`: it picks
+the package from its arguments, and its own package is `npm`, `pnpm`, `yarn`,
+or `bun`.
 
 ACP turns run on the CLI provider's Runner. API tools use the Session's Runner.
 Changing models does not change the Session Runner or project. When the two
