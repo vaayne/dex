@@ -221,18 +221,17 @@ func (q *Queries) ExpiredTaskWaits(ctx context.Context, arg ExpiredTaskWaitsPara
 
 const fenceTaskScope = `-- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL, stopped = ?1,
-    next_check_at = NULL, attention_reason = ?2, acceptance_result = '', checked_revision = ''
-WHERE id = ?3 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
+    next_check_at = NULL, attention_reason = '', acceptance_result = '', checked_revision = ''
+WHERE id = ?2 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, reviewer_id, review_seq, next_entry_seq, revision, responsible_session_id, generation, stopped, acceptance_criteria, owner_grant_ref, last_milestone_at, next_check_at, attention_reason, checked_revision, acceptance_result, notice_id
 `
 
 type FenceTaskScopeParams struct {
 	Stopped int64  `json:"stopped"`
-	Reason  string `json:"reason"`
 	ID      string `json:"id"`
 }
 
 func (q *Queries) FenceTaskScope(ctx context.Context, arg FenceTaskScopeParams) (Task, error) {
-	row := q.db.QueryRowContext(ctx, fenceTaskScope, arg.Stopped, arg.Reason, arg.ID)
+	row := q.db.QueryRowContext(ctx, fenceTaskScope, arg.Stopped, arg.ID)
 	var i Task
 	err := row.Scan(
 		&i.ID,

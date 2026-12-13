@@ -316,6 +316,8 @@ function TaskPropertyStrip({
   const [statusOpen, setStatusOpen] = useState(false);
   useNativeBackOverlay(statusOpen, () => setStatusOpen(false));
   useNativeBackOverlay(assigneeOpen, () => setAssigneeOpen(false));
+  // Mirrors the server: only Stop or an Owner hold accepts Resume; "delayed" is a notice.
+  const held = task.stopped || (task.attentionReason && task.attentionReason !== "delayed");
   const validNext = nextStatuses(task.status, task.reviewerKind !== "");
   const statusOptions: TaskStatus[] = [task.status, ...validNext];
 
@@ -424,18 +426,9 @@ function TaskPropertyStrip({
             variant="outline"
             size="xs"
             disabled={pending}
-            onClick={() =>
-              onPatch({
-                deliveryAction:
-                  task.stopped || (task.attentionReason && task.attentionReason !== "delayed")
-                    ? "resume"
-                    : "stop",
-              })
-            }
+            onClick={() => onPatch({ deliveryAction: held ? "resume" : "stop" })}
           >
-            {task.stopped || (task.attentionReason && task.attentionReason !== "delayed")
-              ? "Resume delivery"
-              : "Stop delivery"}
+            {held ? "Resume delivery" : "Stop delivery"}
           </Button>
         ) : null}
 

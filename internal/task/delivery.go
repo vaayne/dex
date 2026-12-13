@@ -134,12 +134,11 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task, role str
 // a Runner. The dispatcher reconciles only these recorded Session IDs.
 func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, stopped bool, now int64) (sqlc.Task, error) {
 	q := l.q
-	reason := ""
 	stop := int64(0)
 	if stopped {
-		reason, stop = "stopped", 1
+		stop = 1
 	}
-	updated, err := q.FenceTaskScope(ctx, sqlc.FenceTaskScopeParams{ID: t.ID, Stopped: stop, Reason: reason})
+	updated, err := q.FenceTaskScope(ctx, sqlc.FenceTaskScopeParams{ID: t.ID, Stopped: stop})
 	if err != nil {
 		return updated, err
 	}

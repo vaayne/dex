@@ -142,25 +142,13 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	sessions, err := q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID, PrimaryOnly: false})
-	if err != nil {
-		return Detail{}, err
-	}
 	out := Detail{Entries: entries, Questions: questions, Objects: objects, Waits: waits}
-	out.Task, out.Sessions = task, sessions
-	if len(entries) > 0 && entries[0].Seq == 1 && entries[0].Kind == KindNote && entries[0].MetaJson == `{"brief":true}` {
-		out.Goal = entries[0].Content
-	}
-	out.Work, err = InspectWork(ctx, q, task, "", time.Now().UnixMilli())
-	if err != nil {
+	if out.Summary, err = ReadTaskSummary(ctx, q, task, false); err != nil {
 		return Detail{}, err
 	}
-
-	out.NoticeState, err = noticeState(ctx, q, task)
-	if err != nil {
+	if out.NoticeState, err = noticeState(ctx, q, task); err != nil {
 		return Detail{}, err
 	}
-
 	out.ParentTask, out.Dependencies, err = UpstreamTasks(ctx, q, task)
 	if err != nil {
 		return Detail{}, err

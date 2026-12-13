@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"strings"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -40,11 +39,11 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	if err != nil {
 		return nil, taskError(err)
 	}
-	summary := tasksvc.Summary{Task: row, Goal: strings.TrimSpace(deref(b.Note))}
-	if row.ResponsibleSessionID.Valid {
-		summary.Queued = 1
+	detail, err := h.Tasks.Detail(ctx, row.ID)
+	if err != nil {
+		return nil, err
 	}
-	return api.CreateTask201JSONResponse(taskSummary(summary)), nil
+	return api.CreateTask201JSONResponse(taskSummary(detail.Summary)), nil
 }
 
 func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (api.GetTaskResponseObject, error) {

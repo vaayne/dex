@@ -87,7 +87,7 @@ AND scope_role = 'review' AND scope_review_seq = @review_seq;
 
 -- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL, stopped = @stopped,
-    next_check_at = NULL, attention_reason = @reason, acceptance_result = '', checked_revision = ''
+    next_check_at = NULL, attention_reason = '', acceptance_result = '', checked_revision = ''
 WHERE id = @id RETURNING *;
 
 -- name: CloseScopedTaskWaits :exec
