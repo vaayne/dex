@@ -3137,7 +3137,6 @@ type TaskSummary struct {
 	Key                  string           `json:"key"`
 	LastMilestoneAt      *int64           `json:"lastMilestoneAt,omitempty"`
 	NextCheckAt          *int64           `json:"nextCheckAt,omitempty"`
-	NoticeState          *string          `json:"noticeState,omitempty"`
 	Number               int64            `json:"number"`
 	PrimarySession       *TaskSession     `json:"primarySession,omitempty"`
 	ResponsibleSessionId *int64           `json:"responsibleSessionId,omitempty"`

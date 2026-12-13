@@ -60,10 +60,9 @@ func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			attention := storedTask(t, q, row.ID)
 			var status string
 			var deliverAfter int64
-			if err := conn.QueryRowContext(ctx, `SELECT status, deliver_after FROM outbox_messages WHERE id=?`, attention.NoticeID).Scan(&status, &deliverAfter); err != nil || status != "pending" || deliverAfter != end {
+			if err := conn.QueryRowContext(ctx, `SELECT status, deliver_after FROM outbox_messages WHERE topic_key=? AND id NOT IN ('frozen','final')`, "task-progress:"+row.ID).Scan(&status, &deliverAfter); err != nil || status != "pending" || deliverAfter != end {
 				t.Fatalf("attention did not defer until quiet hours ended: %s, %d, %v", status, deliverAfter, err)
 			}
 			params := tasksvc.UpdateParams{DeliveryAction: "resume"}

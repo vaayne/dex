@@ -316,8 +316,8 @@ function TaskPropertyStrip({
   const [statusOpen, setStatusOpen] = useState(false);
   useNativeBackOverlay(statusOpen, () => setStatusOpen(false));
   useNativeBackOverlay(assigneeOpen, () => setAssigneeOpen(false));
-  // Mirrors the server: only Stop or an Owner hold accepts Resume; "delayed" is a notice.
-  const held = task.stopped || (task.attentionReason && task.attentionReason !== "delayed");
+  // Mirrors the server: only Stop or an Owner hold accepts Resume.
+  const held = task.stopped || !!task.attentionReason;
   const validNext = nextStatuses(task.status, task.reviewerKind !== "");
   const statusOptions: TaskStatus[] = [task.status, ...validNext];
 

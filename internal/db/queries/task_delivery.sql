@@ -112,16 +112,8 @@ WHERE id = @id AND generation = @generation RETURNING *;
 UPDATE tasks SET last_milestone_at = max(last_milestone_at + 1, CAST(@at AS INTEGER)), attention_reason = '',
     next_check_at = min(CAST(@next_check_at AS INTEGER), coalesce((SELECT min(w.deadline_at) FROM task_waits w
       WHERE w.task_id = tasks.id AND w.generation = tasks.generation AND w.closed_at IS NULL AND w.resolved_by IS NULL),
-      CAST(@next_check_at AS INTEGER))), notice_id = ''
+      CAST(@next_check_at AS INTEGER)))
 WHERE tasks.id = @id AND tasks.generation = @generation RETURNING *;
-
--- name: SetTaskNoticeID :exec
-UPDATE tasks SET notice_id = @notice_id WHERE id = @id AND generation = @generation;
-
--- name: TaskNoticeState :one
-SELECT status FROM outbox_messages WHERE outbox_messages.id = @id
-UNION ALL SELECT 'sent' FROM web_notifications WHERE web_notifications.id = @id
-LIMIT 1;
 
 -- name: SupersedeTaskProgress :exec
 UPDATE outbox_messages SET status = 'superseded'

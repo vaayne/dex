@@ -518,7 +518,6 @@ type Task struct {
 	NextCheckAt          sql.NullInt64  `json:"next_check_at"`
 	AttentionReason      string         `json:"attention_reason"`
 	AcceptanceResult     string         `json:"acceptance_result"`
-	NoticeID             string         `json:"notice_id"`
 }
 
 type TaskDependency struct {

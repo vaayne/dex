@@ -58,7 +58,7 @@ func TestUserTaskAcceptanceAndNoticeRollBackAndReplayTogether(t *testing.T) {
 	}
 }
 
-func TestUserGetsOneDelayNoticeWhileDeliveryIsQueued(t *testing.T) {
+func TestUserIsNotNotifiedOrPolledWhileDeliveryIsQueued(t *testing.T) {
 	t.Parallel()
 	s, conn := openTools(t)
 	ctx := t.Context()
@@ -78,8 +78,8 @@ func TestUserGetsOneDelayNoticeWhileDeliveryIsQueued(t *testing.T) {
 		}
 	}
 	var notices, input int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE source_submission_id = 'user' AND body LIKE '%No verified change in 20 minutes%'`).Scan(&notices); err != nil || notices != 1 {
-		t.Fatalf("expected one factual delay notification: %d, %v", notices, err)
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE source_submission_id = 'user' AND body LIKE '%No verified change in 20 minutes%'`).Scan(&notices); err != nil || notices != 0 {
+		t.Fatalf("live delivery must stay quiet: %d, %v", notices, err)
 	}
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = ?`, row.ResponsibleSessionID.Int64).Scan(&input); err != nil || input != 1 {
 		t.Fatalf("queued delivery polled the model or duplicated an input: %d, %v", input, err)

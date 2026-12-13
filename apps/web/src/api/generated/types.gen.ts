@@ -247,7 +247,6 @@ export type TaskSummary = {
     nextCheckAt?: number;
     attentionReason?: string;
     acceptanceResult?: string;
-    noticeState?: string;
     workState?: TaskWorkState;
     work?: TaskWork;
     primarySession?: TaskSession;

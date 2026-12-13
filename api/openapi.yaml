@@ -3409,7 +3409,6 @@ components:
         nextCheckAt: { type: integer, format: int64 }
         attentionReason: { type: string }
         acceptanceResult: { type: string }
-        noticeState: { type: string }
         workState: { $ref: "#/components/schemas/TaskWorkState" }
         work: { $ref: "#/components/schemas/TaskWork" }
         primarySession: { $ref: "#/components/schemas/TaskSession" }

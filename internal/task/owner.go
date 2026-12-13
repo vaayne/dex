@@ -17,7 +17,7 @@ var ErrRevision = errors.New("task changed since you opened it")
 type Summary struct {
 	Task sqlc.Task
 	Work
-	Goal, NoticeState string
+	Goal string
 	Sessions          []sqlc.ListTaskSessionsRow
 }
 
@@ -80,11 +80,7 @@ func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, prima
 }
 
 func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summary, error) {
-	out, err := ReadTaskSummary(ctx, q, task, true)
-	if err == nil {
-		out.NoticeState, err = noticeState(ctx, q, task)
-	}
-	return out, err
+	return ReadTaskSummary(ctx, q, task, true)
 }
 
 func checkTaskReviewer(ctx context.Context, q *sqlc.Queries, kind, id string) error {

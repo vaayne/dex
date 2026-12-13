@@ -8,7 +8,6 @@ ALTER TABLE tasks ADD COLUMN last_milestone_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN next_check_at INTEGER;
 ALTER TABLE tasks ADD COLUMN attention_reason TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN acceptance_result TEXT NOT NULL DEFAULT '';
-ALTER TABLE tasks ADD COLUMN notice_id TEXT NOT NULL DEFAULT '';
 CREATE INDEX task_notice_progress ON outbox_messages(topic_key) WHERE topic_key <> '' AND status = 'pending';
 ALTER TABLE sessions ADD COLUMN scope_task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL;
 ALTER TABLE sessions ADD COLUMN scope_generation INTEGER NOT NULL DEFAULT 0;
@@ -33,7 +32,6 @@ UPDATE tasks SET attention_reason = 'legacy_scope_unknown' WHERE status IN ('in_
 DROP INDEX task_gate_event;
 ALTER TABLE events DROP COLUMN task_gate;
 DROP INDEX task_notice_progress;
-ALTER TABLE tasks DROP COLUMN notice_id;
 DROP INDEX scoped_task_monitor_source;
 DROP INDEX scoped_task_process_source;
 DROP INDEX task_scoped_inputs;

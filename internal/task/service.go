@@ -146,9 +146,6 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 	if out.Summary, err = ReadTaskSummary(ctx, q, task, false); err != nil {
 		return Detail{}, err
 	}
-	if out.NoticeState, err = noticeState(ctx, q, task); err != nil {
-		return Detail{}, err
-	}
 	out.ParentTask, out.Dependencies, err = UpstreamTasks(ctx, q, task)
 	if err != nil {
 		return Detail{}, err
