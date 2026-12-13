@@ -17,8 +17,8 @@ var ErrRevision = errors.New("task changed since you opened it")
 type Summary struct {
 	Task sqlc.Task
 	Work
-	Goal string
-	Sessions          []sqlc.ListTaskSessionsRow
+	Goal     string
+	Sessions []sqlc.ListTaskSessionsRow
 }
 
 type Filter struct {

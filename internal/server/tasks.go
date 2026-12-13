@@ -211,7 +211,6 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	out.Stopped, out.AttentionReason = new(t.Stopped != 0), new(t.AttentionReason)
 	out.AcceptanceResult = new(t.AcceptanceResult)
 
-
 	if state := row.State(t); state != "" {
 		out.WorkState = new(api.TaskWorkState(state))
 		out.Work = &api.TaskWork{Decisions: row.Decisions, Workers: row.Workers, Queued: row.Queued,

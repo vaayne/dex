@@ -117,8 +117,8 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task, role str
 	}
 	brief := struct {
 		Title, Key, ID, Role, Goal, Criteria, Limits, Result string
-		Revision, ReviewSeq                                                   int64
-		Blockers                                                              []Blocker
+		Revision, ReviewSeq                                  int64
+		Blockers                                             []Blocker
 	}{title, FormatKey(t.Number), t.ID, role, goal, t.AcceptanceCriteria,
 		"Task-local decisions and evidence only. No implied authorization for external effects.",
 		t.AcceptanceResult, t.Revision, t.ReviewSeq, blockers[:min(len(blockers), 16)]}

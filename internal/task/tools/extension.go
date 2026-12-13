@@ -65,7 +65,7 @@ type TaskUpdateArgs struct {
 	Title   string `json:"title,omitempty"`
 	Status  string `json:"status,omitempty"`
 	Session string `json:"session,omitempty"`
-	Primary          bool    `json:"primary,omitzero"`
+	Primary bool   `json:"primary,omitzero"`
 }
 
 type TaskPostArgs struct {
