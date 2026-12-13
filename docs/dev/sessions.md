@@ -154,7 +154,7 @@ channel name beside each channel input.
 For a completed run, the last user message in native placement order selects
 one final reply route. If it is a channel input, Dex queues the reply in the
 Outbox. The first input owns that row when it is a user message to the same
-peer, so its Question and file effects stay attached. If the last user message
+peer, so its Question buttons stay attached. If the last user message
 is from Web, the answer stays in Web. A run with no user input, or an answer
 whose input order Dex cannot verify, produces no automatic channel reply.
 Use `notify_user` for explicit delivery. Web input and `session_send` can steer.
@@ -538,9 +538,6 @@ The following tools are outside the ACP MCP catalog:
 - PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools.
 - PiG `codemode` and `tool_search`: they depend on the native tool runtime.
 - `memory_source_read`: it applies only to Dream sessions.
-
-Dex no longer registers `deliver_file`. See the [file upgrade note](files.md#delivery-and-recovery)
-before upgrading a Session that uses it.
 
 ## Web notifications
 

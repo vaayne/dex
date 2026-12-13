@@ -124,7 +124,6 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		return NotifyResult{}, err
 	}
 	sourceID := sql.NullString{String: source.ID, Valid: true}
-	bindLegacyFiles := final && peer != "" && peer == source.Origin && sameChannelAccount(source.ChannelContext, route) && s.channelRoute(peer).LegacyFiles
 	deferrable := !a.Urgent
 	if final && peer != "" {
 		// Count the required replies before choosing the delivery time. The receipt
@@ -135,13 +134,6 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 				return NotifyResult{}, err
 			}
 			deferrable = deferrable && n == 0
-		}
-		if deferrable && bindLegacyFiles {
-			hasFiles, err := q.HasUnboundOutboxFiles(ctx, sourceID)
-			if err != nil {
-				return NotifyResult{}, err
-			}
-			deferrable = !hasFiles
 		}
 	}
 	result, err := notify.EnqueueInTx(ctx, q, notify.Message{
@@ -154,13 +146,6 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		return NotifyResult{}, err
 	}
 	if final {
-		if bindLegacyFiles {
-			if err := bindFileDeliveries(ctx, q, result.ID, source.ID); err != nil {
-				return NotifyResult{}, err
-			}
-		} else if err := q.DeleteUnboundOutboxFiles(ctx, sourceID); err != nil {
-			return NotifyResult{}, err
-		}
 		for _, id := range r.RunInputIDs {
 			if err := q.SetSubmissionExitAction(ctx, sqlc.SetSubmissionExitActionParams{ID: id, ExitAction: "notify_user"}); err != nil {
 				return NotifyResult{}, err
@@ -234,9 +219,6 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 		if len(runIDs) == 0 {
 			if event.AnswerID > 0 {
 				// Run membership/order cannot be verified for this native answer; never guess a destination.
-				if err := q.DeleteUnboundOutboxFiles(ctx, sql.NullString{String: sub.ID, Valid: true}); err != nil {
-					return "", err
-				}
 				return "", nil
 			}
 			runIDs = []string{sub.ID}
@@ -263,7 +245,7 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 		// Pure background runs (no user input) never auto-send to channels; only the last user input
 		// placed in the answering run decides whether the final reply goes to Web or a Channel.
 		// When the Run's source input shares the winning channel destination, let it own the
-		// Outbox row so send_file and ask_user side effects bound to Inputs[0] stay attached.
+		// Outbox row so its question buttons stay attached.
 		var owner *sqlc.Submission
 		if lastUser != nil && lastUser.ReplyChannel != "" && lastUser.ReplyPeer != "" {
 			owner = lastUser
@@ -272,16 +254,7 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 				owner = firstRow
 			}
 		}
-		if owner == nil || owner.ID != sub.ID {
-			if err := q.DeleteUnboundOutboxFiles(ctx, sql.NullString{String: sub.ID, Valid: true}); err != nil {
-				return "", err
-			}
-			return "", nil
-		}
-		if sub.ExitAction == "notify_user" {
-			if err := q.DeleteUnboundOutboxFiles(ctx, sql.NullString{String: sub.ID, Valid: true}); err != nil {
-				return "", err
-			}
+		if owner == nil || owner.ID != sub.ID || sub.ExitAction == "notify_user" {
 			return "", nil
 		}
 		peer := owner.ReplyChannel + ":" + owner.ReplyPeer
@@ -317,9 +290,6 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 			return "", err
 		}
 		if _, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: result.ID}); err != nil {
-			return "", err
-		}
-		if err := bindFileDeliveries(ctx, q, result.ID, sub.ID); err != nil {
 			return "", err
 		}
 		if status == "pending" {
@@ -443,25 +413,6 @@ func latestChannelIngress(ctx context.Context, q *sqlc.Queries, botID string) (s
 		return message, nil
 	}
 	return sqlc.GetLatestChannelMessageRow{ID: command.SourceKey, Peer: command.Peer, ChannelContext: command.ChannelContext, ReceivedAt: command.ReceivedAt}, nil
-}
-
-// sameChannelAccount reports whether the source input came through the account of the route.
-// Files staged for one account must not follow a notification through another account.
-func sameChannelAccount(source string, route ChannelContext) bool {
-	var input ChannelContext
-	return json.Unmarshal([]byte(source), &input) == nil && input.AccountID == route.AccountID
-}
-
-func bindFileDeliveries(ctx context.Context, q *sqlc.Queries, outboxID, sourceID string) error {
-	source := sql.NullString{String: sourceID, Valid: true}
-	if err := q.CreateFileDeliveries(ctx, sqlc.CreateFileDeliveriesParams{OutboxID: outboxID, SubmissionID: source}); err != nil {
-		return err
-	}
-	if err := q.BindFileDeliveries(ctx, source); err != nil {
-		return err
-	}
-	// An unpaired destination has no pending row to own the snapshot.
-	return q.DeleteUnboundOutboxFiles(ctx, source)
 }
 
 // WakeAutomationOutbox nudges channel delivery after commit without waking any conversation.

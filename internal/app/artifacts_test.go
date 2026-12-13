@@ -100,9 +100,6 @@ func TestUserManagesArtifactVersions(t *testing.T) {
 	if err := os.WriteFile(source, []byte("# Original\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if answer := taskTool(t, d, session, "deliver_file", map[string]string{"path": "report.md"}); !strings.Contains(answer, "not available") {
-		t.Fatalf("legacy tool is available on a new turn: %q", answer)
-	}
 	// When one Session publishes the same workspace path twice and the Owner renames it.
 	first := deliverArtifact(t, d, session, "report.md")
 	if err := os.WriteFile(source, []byte("source changed"), 0600); err != nil {

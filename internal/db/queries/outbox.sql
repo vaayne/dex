@@ -58,41 +58,6 @@ WHERE EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = @outbox_id AND o.stat
 -- name: CountOutboxFileSnapshots :one
 SELECT count(*) FROM outbox_files WHERE submission_id = ?;
 
--- name: CreateFileDeliveries :exec
-INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id,
-    kind, peer, channel_context, body, created_at)
-SELECT 'file:' || f.id, 'file:' || f.bot_id || ':' || f.operation_key,
-    o.bot_id, o.session_id, o.source_submission_id,
-    'file', o.peer, o.channel_context, f.name, o.created_at
-FROM outbox_files f JOIN outbox_messages o ON o.id = @outbox_id
-WHERE f.submission_id = @submission_id AND f.outbox_id IS NULL AND o.status = 'pending'
-ORDER BY f.rowid
-ON CONFLICT (event_id, channel, target) DO NOTHING;
-
--- name: BindFileDeliveries :exec
-UPDATE outbox_files SET outbox_id = 'file:' || id
-WHERE submission_id = @submission_id AND outbox_id IS NULL
-  AND EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = 'file:' || outbox_files.id AND o.status = 'pending');
-
--- name: HasUnboundOutboxFiles :one
-SELECT EXISTS (SELECT 1 FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL);
-
--- name: DeleteUnboundOutboxFiles :exec
-DELETE FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL;
-
--- name: QueueOutboxFile :execrows
-INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, name, mime_type, body)
-SELECT @id, c.bot_id, @operation_key, s.id, @name, @mime_type, @body
-FROM submissions s
-JOIN sessions c ON c.id = s.session_id
-JOIN bots a ON a.id = c.bot_id
-WHERE s.id = @submission_id AND s.status = 'pending' AND s.channel_revoked = 0
-  AND s.origin LIKE 'telegram:%'
-  AND c.bot_id = @bot_id AND c.channel_key NOT LIKE 'retired-telegram:%' AND c.execution_id = @execution_id
-  AND c.is_child = 0
-  AND (SELECT count(*) FROM outbox_files f WHERE f.submission_id = s.id AND f.outbox_id IS NULL) < 10
-ON CONFLICT DO NOTHING;
-
 -- name: GetOutboxFile :one
 SELECT operation_key, name, mime_type, length(body) AS size, body FROM outbox_files WHERE outbox_id = ?;
 

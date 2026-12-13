@@ -17,8 +17,6 @@ type ChannelRoute struct {
 	User  bool
 	Owner bool
 	Quote bool
-	// LegacyFiles allows a final notice to settle staged deliver_file snapshots.
-	LegacyFiles bool
 }
 
 // ChannelPolicy is bound before recovery. Write checks use the caller's writer and do not call the network.

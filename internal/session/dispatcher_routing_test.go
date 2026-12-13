@@ -251,7 +251,7 @@ func TestUserWebSteerDuringTelegramRunKeepsAnswerInWebAndPreservesOrderAcrossRes
 	}
 }
 
-func TestUserBackToBackTelegramMessagesKeepFilesAndQuestionButtonsAndWebSteerCleansBlobs(t *testing.T) {
+func TestUserBackToBackTelegramMessagesKeepQuestionButtons(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "bash")
 	ctx := t.Context()
@@ -302,19 +302,7 @@ func TestUserBackToBackTelegramMessagesKeepFilesAndQuestionButtonsAndWebSteerCle
 		t.Fatal(err)
 	}
 
-	// Queue a file snapshot and a question on A1 (the Run's Inputs[0] source input).
-	if _, err := r.q.QueueOutboxFile(ctx, sqlc.QueueOutboxFileParams{
-		ID:           "file-a1",
-		OperationKey: "op-a1",
-		SubmissionID: a1Receipt.ID,
-		BotID:        "bot",
-		ExecutionID:  conv.ExecutionID,
-		Name:         "report.txt",
-		MimeType:     "text/plain",
-		Body:         []byte("hello report"),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	// Queue a question on A1, the first input in the Run.
 	if err := r.q.CreateQuestion(ctx, sqlc.CreateQuestionParams{
 		ID:                 "q-a1",
 		BotID:              "bot",
@@ -353,61 +341,13 @@ func TestUserBackToBackTelegramMessagesKeepFilesAndQuestionButtonsAndWebSteerCle
 		t.Fatalf("A2 outbox rows = %d, err = %v; want 0 (A1 owns the shared Run outbox)", a2Outbox, err)
 	}
 
-	// Then A1 owns the Outbox row as kind=question, and the queued file is bound as pending.
+	// Then A1 owns the Outbox row as kind=question.
 	var kind, status string
-	if err := r.conn.QueryRowContext(ctx, `SELECT kind, status FROM outbox_messages WHERE source_submission_id = ? AND kind != 'file'`, a1Receipt.ID).Scan(&kind, &status); err != nil {
+	if err := r.conn.QueryRowContext(ctx, `SELECT kind, status FROM outbox_messages WHERE source_submission_id = ?`, a1Receipt.ID).Scan(&kind, &status); err != nil {
 		t.Fatalf("expected A1 to own question outbox row: %v", err)
 	}
 	if kind != "question" || status != "pending" {
 		t.Fatalf("A1 outbox = (%q, %q), want (question, pending)", kind, status)
-	}
-	var fileStatus string
-	if err := r.conn.QueryRowContext(ctx, `SELECT status FROM outbox_messages WHERE id = 'file:file-a1'`).Scan(&fileStatus); err != nil || fileStatus != "pending" {
-		t.Fatalf("file outbox status = %q, err = %v; want pending", fileStatus, err)
-	}
-	var unbound int
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL`, a1Receipt.ID).Scan(&unbound); err != nil || unbound != 0 {
-		t.Fatalf("unbound files on A1 = %d, err = %v; want 0", unbound, err)
-	}
-
-	// And when Web steer takes over a Telegram run, unbound files queued on the Telegram input are cleaned up.
-	tgSteerStarted := filepath.Join(dir, "tg-steer-started")
-	tgSteerRelease := filepath.Join(dir, "tg-steer-release")
-	if err := r.service.SubmitMessage(ctx, "bot", "telegram:42", "telegram:123:4", Message{
-		Content:        "touch '" + tgSteerStarted + "'; while [ ! -f '" + tgSteerRelease + "' ]; do sleep 0.05; done; echo tg",
-		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	waitFile(t, tgSteerStarted)
-	tg4, err := r.service.LookupSource(ctx, "bot", "telegram:123:4")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.q.QueueOutboxFile(ctx, sqlc.QueueOutboxFileParams{
-		ID:           "file-tg4",
-		OperationKey: "op-tg4",
-		SubmissionID: tg4.ID,
-		BotID:        "bot",
-		ExecutionID:  conv.ExecutionID,
-		Name:         "leak.txt",
-		MimeType:     "text/plain",
-		Body:         []byte("should be deleted"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	webSteerID := "web:0194f2c0-0000-7000-8000-000000000101"
-	if _, err := r.service.Send(ctx, "bot", MainKey, Message{ID: webSteerID, Content: "echo web-takeover", WhenBusy: "steer"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(tgSteerRelease, []byte("go"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	waitSubSettled(t, r, tg4.ID)
-	waitSubSettled(t, r, webSteerID)
-	var leaked int
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_files WHERE submission_id = ?`, tg4.ID).Scan(&leaked); err != nil || leaked != 0 {
-		t.Fatalf("unbound files after Web takeover = %d, err = %v; want 0", leaked, err)
 	}
 }
 

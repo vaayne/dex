@@ -45,17 +45,6 @@ func (q *Queries) AdvanceOutboxMessage(ctx context.Context, arg AdvanceOutboxMes
 	return result.RowsAffected()
 }
 
-const bindFileDeliveries = `-- name: BindFileDeliveries :exec
-UPDATE outbox_files SET outbox_id = 'file:' || id
-WHERE submission_id = ?1 AND outbox_id IS NULL
-  AND EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = 'file:' || outbox_files.id AND o.status = 'pending')
-`
-
-func (q *Queries) BindFileDeliveries(ctx context.Context, submissionID sql.NullString) error {
-	_, err := q.db.ExecContext(ctx, bindFileDeliveries, submissionID)
-	return err
-}
-
 const countOutboxFileSnapshots = `-- name: CountOutboxFileSnapshots :one
 SELECT count(*) FROM outbox_files WHERE submission_id = ?
 `
@@ -65,28 +54,6 @@ func (q *Queries) CountOutboxFileSnapshots(ctx context.Context, submissionID sql
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const createFileDeliveries = `-- name: CreateFileDeliveries :exec
-INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id,
-    kind, peer, channel_context, body, created_at)
-SELECT 'file:' || f.id, 'file:' || f.bot_id || ':' || f.operation_key,
-    o.bot_id, o.session_id, o.source_submission_id,
-    'file', o.peer, o.channel_context, f.name, o.created_at
-FROM outbox_files f JOIN outbox_messages o ON o.id = ?1
-WHERE f.submission_id = ?2 AND f.outbox_id IS NULL AND o.status = 'pending'
-ORDER BY f.rowid
-ON CONFLICT (event_id, channel, target) DO NOTHING
-`
-
-type CreateFileDeliveriesParams struct {
-	OutboxID     string         `json:"outbox_id"`
-	SubmissionID sql.NullString `json:"submission_id"`
-}
-
-func (q *Queries) CreateFileDeliveries(ctx context.Context, arg CreateFileDeliveriesParams) error {
-	_, err := q.db.ExecContext(ctx, createFileDeliveries, arg.OutboxID, arg.SubmissionID)
-	return err
 }
 
 const createNotificationFile = `-- name: CreateNotificationFile :exec
@@ -104,15 +71,6 @@ type CreateNotificationFileParams struct {
 
 func (q *Queries) CreateNotificationFile(ctx context.Context, arg CreateNotificationFileParams) error {
 	_, err := q.db.ExecContext(ctx, createNotificationFile, arg.Name, arg.NotificationID)
-	return err
-}
-
-const deleteUnboundOutboxFiles = `-- name: DeleteUnboundOutboxFiles :exec
-DELETE FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL
-`
-
-func (q *Queries) DeleteUnboundOutboxFiles(ctx context.Context, submissionID sql.NullString) error {
-	_, err := q.db.ExecContext(ctx, deleteUnboundOutboxFiles, submissionID)
 	return err
 }
 
@@ -274,17 +232,6 @@ func (q *Queries) GetPendingAutomationOutboxPeer(ctx context.Context, eventID st
 	var peer string
 	err := row.Scan(&peer)
 	return peer, err
-}
-
-const hasUnboundOutboxFiles = `-- name: HasUnboundOutboxFiles :one
-SELECT EXISTS (SELECT 1 FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL)
-`
-
-func (q *Queries) HasUnboundOutboxFiles(ctx context.Context, submissionID sql.NullString) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasUnboundOutboxFiles, submissionID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const insertNotificationFileSnapshot = `-- name: InsertNotificationFileSnapshot :execrows
@@ -651,48 +598,6 @@ type MarkOutboxSentParams struct {
 func (q *Queries) MarkOutboxSent(ctx context.Context, arg MarkOutboxSentParams) error {
 	_, err := q.db.ExecContext(ctx, markOutboxSent, arg.DeliveredAt, arg.RemoteIds, arg.ID)
 	return err
-}
-
-const queueOutboxFile = `-- name: QueueOutboxFile :execrows
-INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, name, mime_type, body)
-SELECT ?1, c.bot_id, ?2, s.id, ?3, ?4, ?5
-FROM submissions s
-JOIN sessions c ON c.id = s.session_id
-JOIN bots a ON a.id = c.bot_id
-WHERE s.id = ?6 AND s.status = 'pending' AND s.channel_revoked = 0
-  AND s.origin LIKE 'telegram:%'
-  AND c.bot_id = ?7 AND c.channel_key NOT LIKE 'retired-telegram:%' AND c.execution_id = ?8
-  AND c.is_child = 0
-  AND (SELECT count(*) FROM outbox_files f WHERE f.submission_id = s.id AND f.outbox_id IS NULL) < 10
-ON CONFLICT DO NOTHING
-`
-
-type QueueOutboxFileParams struct {
-	ID           string        `json:"id"`
-	OperationKey string        `json:"operation_key"`
-	Name         string        `json:"name"`
-	MimeType     string        `json:"mime_type"`
-	Body         []byte        `json:"body"`
-	SubmissionID string        `json:"submission_id"`
-	BotID        string        `json:"bot_id"`
-	ExecutionID  sql.NullInt64 `json:"execution_id"`
-}
-
-func (q *Queries) QueueOutboxFile(ctx context.Context, arg QueueOutboxFileParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, queueOutboxFile,
-		arg.ID,
-		arg.OperationKey,
-		arg.Name,
-		arg.MimeType,
-		arg.Body,
-		arg.SubmissionID,
-		arg.BotID,
-		arg.ExecutionID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const recordLateOutboxReceipt = `-- name: RecordLateOutboxReceipt :execrows
