@@ -147,7 +147,9 @@ func TestUserIntervalCatchUpKeepsScheduleAlignment(t *testing.T) {
 			}
 			due := time.UnixMilli(a.NextRuns[0])
 			f.now = due.Add(tc.elapsed)
-			f.routines.Check(ctx)
+			if err := f.routines.Check(ctx); err != nil {
+				t.Fatal(err)
+			}
 			runs, err := f.routines.Runs(ctx, "a", a.ID, 10)
 			if err != nil {
 				t.Fatal(err)

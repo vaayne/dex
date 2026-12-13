@@ -13,7 +13,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -486,22 +485,18 @@ func (s *Service) RunNow(ctx context.Context, botID string, id string) (Run, err
 }
 
 // Check runs each automation whose next time has come, and moves its next time past now.
-func (s *Service) Check(ctx context.Context) {
+func (s *Service) Check(ctx context.Context) error {
 	now := s.now()
 	due, err := s.q.ListDueAutomations(ctx, sql.NullInt64{Int64: now.UnixMilli(), Valid: true})
 	if err != nil {
-		slog.Error("list due automations", "err", err)
-		return
+		return err
 	}
-	err = scheduler.DispatchDue(ctx, due, func(ctx context.Context, row sqlc.Automation) error {
+	return scheduler.DispatchDue(ctx, due, func(ctx context.Context, row sqlc.Automation) error {
 		if err := s.check(ctx, row, now); err != nil {
 			return fmt.Errorf("automation %s: %w", row.ID, err)
 		}
 		return nil
 	})
-	if err != nil && ctx.Err() == nil {
-		slog.Error("run automations", "err", err)
-	}
 }
 
 func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time) error {
@@ -509,13 +504,17 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 	if err := json.Unmarshal([]byte(row.Schedule), &sched); err != nil {
 		return err
 	}
-	loc, err := time.LoadLocation(row.TimeZone)
+	sched, err := sched.clean()
+	if err != nil {
+		return err
+	}
+	loc, err := location(row.TimeZone)
 	if err != nil {
 		return err
 	}
 	// A saved due time is an aligned interval anchor, even after a metadata edit.
 	anchor := time.UnixMilli(row.NextDueAt.Int64)
-	latest := sched.latest(time.UnixMilli(row.NextDueAt.Int64), now, anchor, loc)
+	latest := sched.latest(anchor, now, anchor, loc)
 	input := session.AutomationInput{Expected: row, Skip: session.RoutineSkipMissed}
 	if now.Sub(latest) <= grace {
 		input, err = s.preflight(ctx, row)

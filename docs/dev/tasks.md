@@ -82,7 +82,9 @@ only updates work and recovery state. Stop cancels checks on the retired
 Session. An in-flight check can retain an unconfirmed outcome; Dex does not
 replay it.
 
-Settlement and the existing scheduler inspect current scope, pending inputs,
+At startup and once a minute, the scheduler checks each due Task in its own transaction.
+A failed check does not roll back another Task or its notice.
+Settlement and the scheduler inspect current scope, pending inputs,
 child Sessions, waits, Processes, external leases, and blockers. If no next step
 remains, Dex records one recovery input per generation and verified
 milestone. A check with no next step escalates. Verified progress or Owner

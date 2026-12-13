@@ -54,12 +54,16 @@ INSERT INTO automation_notification_targets (id,bot_id,platform,account_id,peer)
 			case "missed schedule":
 				due := a.NextRuns[0]
 				f.now = time.UnixMilli(due).Add(2 * time.Hour)
-				f.routines.Check(ctx)
+				if err := f.routines.Check(ctx); err != nil {
+					t.Fatal(err)
+				}
 				// Replay the same due time (as if Dex stopped after the run commit but before cursor advance).
 				if _, err = f.conn.ExecContext(ctx, `UPDATE automations SET next_due_at = ? WHERE id = ?`, due, a.ID); err != nil {
 					t.Fatal(err)
 				}
-				f.routines.Check(ctx)
+				if err := f.routines.Check(ctx); err != nil {
+					t.Fatal(err)
+				}
 			case "unavailable Runner":
 				if _, err = f.routines.RunNow(ctx, "a", a.ID); err != nil {
 					t.Fatal(err)

@@ -85,3 +85,37 @@ func TestUserGetsOneDelayNoticeWhileDeliveryIsQueued(t *testing.T) {
 		t.Fatalf("queued delivery polled the model or duplicated an input: %d, %v", input, err)
 	}
 }
+
+func TestUserDueTaskFailureDoesNotRollBackOtherNotices(t *testing.T) {
+	t.Parallel()
+	// Given two queued deliveries at the same deadline.
+	s, conn := openTools(t)
+	ctx := t.Context()
+	for _, name := range []string{"broken", "ready"} {
+		if _, err := s.New(ctx, toolCall("assignee", 1, "user", name), TaskNewArgs{Title: name, Status: tasksvc.StatusInProgress}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().Add(time.Hour)
+	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_one BEFORE INSERT ON task_entries WHEN (SELECT title FROM tasks WHERE id=NEW.task_id)='broken' BEGIN SELECT RAISE(ABORT,'fixture failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	// When one Task cannot commit its fact, the other still notifies the Owner.
+	if err := s.tasks.ReconcileDue(ctx, now); err == nil {
+		t.Fatal("missing Task failure")
+	}
+	var notices int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 1 {
+		t.Fatalf("notices=%d, err=%v", notices, err)
+	}
+	// The failed Task retries alone.
+	if _, err := conn.ExecContext(ctx, `DROP TRIGGER fail_one`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.tasks.ReconcileDue(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 2 {
+		t.Fatalf("notices=%d, err=%v", notices, err)
+	}
+}
