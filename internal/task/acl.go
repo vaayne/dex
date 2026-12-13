@@ -71,9 +71,6 @@ const (
 	OriginSessionResult Origin = "session_result"
 	OriginWake          Origin = "wake"
 	OriginOther         Origin = "other"
-	// OriginNativeResult is the result of a child turn with a native answer. Only Dex writes it, with
-	// the child in result_child_id. It authorizes what OriginSessionResult does and no additional authority.
-	OriginNativeResult Origin = "native_result"
 )
 
 type Action string
@@ -139,7 +136,10 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, 
 	if actor.kind == ActorExternalAgent && origin == OriginUser && action == ActionPost {
 		return actor.bound(ctx, q, task.ID)
 	}
-	if !actor.isBot() || !actor.scoped || actor.scope == botChild || origin == OriginWake || origin == OriginOther {
+	if !actor.isBot() || !actor.scoped || actor.scope == botChild {
+		return false, nil
+	}
+	if origin != OriginUser && origin != OriginTaskWake && origin != OriginSessionResult {
 		return false, nil
 	}
 	bound, err := actor.bound(ctx, q, task.ID)

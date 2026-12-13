@@ -68,38 +68,36 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"session-result", tasksvc.OriginSessionResult},
 		{"wake", tasksvc.OriginWake},
 		{"other", tasksvc.OriginOther},
-		{"native-result", tasksvc.OriginNativeResult},
 	}
 	for _, row := range []struct {
 		name                      string
 		actor                     tasksvc.Actor
 		read                      bool
 		user, wake, result, other string
-		native                    string
 	}{
-		{"owner", tasksvc.Owner, true, "ptfknsrdcl", "", "", "", ""},
-		{"responsible-session", delivery, true, "ptfknsd", "ptfknsd", "ptfknsd", "", "ptfknsd"},
-		{"assignee-main", actorAt(1), true, "c", "", "", "", ""},
-		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, "c", "", "", "", ""},
-		{"unrelated-main", actorAt(2), false, "c", "", "", "", ""},
-		{"linked-main", actorAt(7), false, "c", "", "", "", ""},
-		{"assignee-session", actorAt(6), true, "c", "", "", "", ""},
-		{"linked-bot-session", actorAt(8), false, "c", "", "", "", ""},
-		{"unlinked-assignee-child", actorAt(3), false, "", "", "", "", ""},
-		{"historical-link", actorAt(4), false, "", "", "", "", ""},
-		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", "", ""},
-		{"unrelated-bot-linked-session-id", tasksvc.SessionBot("other", 4), false, "", "", "", "", ""},
-		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "", "", "", ""},
-		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", "", ""},
-		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", "", ""},
-		{"source", tasksvc.Source, false, "", "", "", "", ""},
-		{"system", tasksvc.System, false, "", "", "", "", ""},
+		{"owner", tasksvc.Owner, true, "ptfknsrdcl", "", "", ""},
+		{"responsible-session", delivery, true, "ptfknsd", "ptfknsd", "ptfknsd", ""},
+		{"assignee-main", actorAt(1), true, "c", "", "", ""},
+		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, "c", "", "", ""},
+		{"unrelated-main", actorAt(2), false, "c", "", "", ""},
+		{"linked-main", actorAt(7), false, "c", "", "", ""},
+		{"assignee-session", actorAt(6), true, "c", "", "", ""},
+		{"linked-bot-session", actorAt(8), false, "c", "", "", ""},
+		{"unlinked-assignee-child", actorAt(3), false, "", "", "", ""},
+		{"historical-link", actorAt(4), false, "", "", "", ""},
+		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", ""},
+		{"unrelated-bot-linked-session-id", tasksvc.SessionBot("other", 4), false, "", "", "", ""},
+		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "", "", ""},
+		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", ""},
+		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", ""},
+		{"source", tasksvc.Source, false, "", "", "", ""},
+		{"system", tasksvc.System, false, "", "", "", ""},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			if read, err := tasksvc.CanRead(ctx, q, row.actor, task); err != nil || read != row.read {
 				t.Errorf("CanRead = %v, %v; want %v, nil", read, err, row.read)
 			}
-			permissions := []string{row.user, row.wake, row.result, "", row.other, row.native}
+			permissions := []string{row.user, row.wake, row.result, "", row.other}
 			for i, origin := range origins {
 				for _, action := range actions {
 					target := task
