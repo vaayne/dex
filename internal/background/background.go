@@ -144,6 +144,8 @@ type StartParams struct {
 	EnvKind    runner.Kind
 	// OutputDir holds the output file.
 	OutputDir string
+	// Claim checks the caller in the same writer as the Process row, so a later Stop lists the row.
+	Claim func(context.Context, *sqlc.Queries) error
 }
 
 // ExecEnvOpener acquires an execution environment for a non-local background command. An empty
@@ -338,7 +340,7 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundComm
 	if p.Timeout > 0 {
 		timeoutMs = sql.NullInt64{Int64: p.Timeout.Milliseconds(), Valid: true}
 	}
-	created, err := m.q.CreateBackgroundCommand(ctx, sqlc.CreateBackgroundCommandParams{
+	created, err := m.claimStart(ctx, p, sqlc.CreateBackgroundCommandParams{
 		ID: id, CallKey: p.CallKey, SessionID: p.SessionID, SourceRequestID: p.SourceRequestID, Wake: p.Wake,
 		Label: label, Command: p.Command, Cwd: cwd, OutputPath: output, TimeoutMs: timeoutMs, ProcessStartedAt: m.now().UnixMilli(),
 	})
@@ -369,6 +371,29 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundComm
 	// supervise outlives the tool call that started the command, so it takes no context from it.
 	m.wg.Go(func() { m.supervise(started, p.Timeout) }) //nolint:contextcheck // lifetime is the manager's, not the call's
 	return row, nil
+}
+
+func (m *Manager) claimStart(ctx context.Context, p StartParams, args sqlc.CreateBackgroundCommandParams) (int64, error) {
+	if p.Claim == nil {
+		return m.q.CreateBackgroundCommand(ctx, args)
+	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := m.q.WithTx(tx)
+	if err := q.LockTaskWriter(ctx); err != nil {
+		return 0, err
+	}
+	if err := p.Claim(ctx, q); err != nil {
+		return 0, err
+	}
+	n, err := q.CreateBackgroundCommand(ctx, args)
+	if err != nil || n == 0 {
+		return n, err
+	}
+	return n, tx.Commit()
 }
 
 func (m *Manager) markRunning(ctx context.Context, id string, started *proc) (sqlc.BackgroundCommand, error) {
