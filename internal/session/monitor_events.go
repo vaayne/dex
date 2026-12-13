@@ -39,23 +39,11 @@ func (s *Service) ToolMonitorEvent(ctx context.Context, caller engine.TaskContex
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if !isDeliverySession(conv) {
-		return MonitorInfo{}, tasksvc.ErrForbidden
-	}
-	t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
-	if err != nil {
-		return MonitorInfo{}, errors.Join(tasksvc.ErrForbidden, err)
-	}
 	now := s.now().UnixMilli()
 	ledger := tasksvc.NewLedger(q)
-	_, err = ledger.RegisterWait(ctx, tasksvc.BotForInput(conv, source), tasksvc.OriginTaskWake, t, tasksvc.Wait{
+	row, err := ledger.RegisterWait(ctx, conv, source, tasksvc.Wait{
 		Namespace: a.Namespace, Type: a.EventType, Revision: a.Revision, Deadline: a.DeadlineAt, Object: tasksvc.Object{Type: a.ObjectType, Key: a.ObjectKey},
 	}, now)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
-	row, err := q.FindEventMonitor(ctx, sqlc.FindEventMonitorParams{TaskID: t.ID, Generation: t.Generation,
-		Namespace: a.Namespace, ObjectType: a.ObjectType, ObjectKey: a.ObjectKey, EventType: a.EventType})
 	if err != nil {
 		return MonitorInfo{}, err
 	}

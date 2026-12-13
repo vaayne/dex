@@ -128,56 +128,61 @@ type Link struct {
 	Name string
 }
 
-// RegisterWait records a condition on an existing Source object. Only the
-// current delivery turn can register it. No command is run by this tool.
-func (l *Ledger) RegisterWait(ctx context.Context, actor Actor, origin Origin, t sqlc.Task, wait Wait, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, origin, t, ActionLinkObject); err != nil {
-		return t, err
+// RegisterWait binds a trusted Source condition to the current delivery.
+func (l *Ledger) RegisterWait(ctx context.Context, conv sqlc.Session, source sqlc.Submission, wait Wait, now int64) (sqlc.TaskWait, error) {
+	actor := BotForInput(conv, source)
+	t, err := l.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
+	if err != nil {
+		return sqlc.TaskWait{}, errors.Join(ErrForbidden, err)
+	}
+	if err := authorize(ctx, l.q, actor, OriginTaskWake, t, ActionLinkObject); err != nil {
+		return sqlc.TaskWait{}, err
 	}
 	if !eventKey(wait.Namespace) || !eventKey(wait.Type) || !validObject(wait.Object) || !eventKey(wait.Revision) ||
 		wait.Deadline <= now || wait.Deadline > now+(7*24*time.Hour).Milliseconds() {
-		return t, ErrInvalid
+		return sqlc.TaskWait{}, ErrInvalid
 	}
 	// Source times are strictly positive. A generation-specific negative
 	// boundary admits existing observations without colliding with retained
 	// wait history when the Owner starts a new generation.
 	wait.AfterAt, wait.Alert = -t.Generation, true
-	prior, err := l.q.FindEventMonitor(ctx, sqlc.FindEventMonitorParams{TaskID: t.ID, Generation: t.Generation,
-		Namespace: wait.Namespace, ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, EventType: wait.Type})
+	key := sqlc.FindEventMonitorParams{TaskID: t.ID, Generation: t.Generation,
+		Namespace: wait.Namespace, ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, EventType: wait.Type}
+	prior, err := l.q.FindEventMonitor(ctx, key)
 	if err == nil {
 		// Repeated calls cannot extend the deadline.
 		if prior.Revision != wait.Revision || prior.DeadlineAt.Int64 != wait.Deadline {
-			return t, ErrConflict
+			return sqlc.TaskWait{}, ErrConflict
 		}
-		return t, nil
+		return prior, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return t, err
+		return sqlc.TaskWait{}, err
 	}
 	if err := addWait(ctx, l.q, t.AssigneeBotID, t.ID, wait); err != nil {
-		return t, err
+		return sqlc.TaskWait{}, err
 	}
 	n, err := resolveObservedWaits(ctx, l.q, t, wait.Namespace, wait.Object, wait.Revision, now)
 	if err != nil {
-		return t, err
+		return sqlc.TaskWait{}, err
 	}
 	if len(n) > 0 {
 		t, err = l.verifiedMilestone(ctx, t, now)
 		if err != nil {
-			return t, err
+			return sqlc.TaskWait{}, err
 		}
 		if err := l.RecordAssociation(ctx, System, t, "Required Source condition was already observed on this revision", now); err != nil {
-			return t, err
+			return sqlc.TaskWait{}, err
 		}
-		return l.q.GetTask(ctx, t.ID)
+		return l.q.FindEventMonitor(ctx, key)
 	}
 	if err := l.q.ScheduleTaskWaitCheck(ctx, sqlc.ScheduleTaskWaitCheckParams{ID: t.ID, DeadlineAt: wait.Deadline}); err != nil {
-		return t, err
+		return sqlc.TaskWait{}, err
 	}
 	if err := l.RecordAssociation(ctx, actor, t, "Waiting for "+wait.Type+" on "+wait.Revision, now); err != nil {
-		return t, err
+		return sqlc.TaskWait{}, err
 	}
-	return l.q.GetTask(ctx, t.ID)
+	return l.q.FindEventMonitor(ctx, key)
 }
 
 func resolveObservedWaits(ctx context.Context, q *sqlc.Queries, t sqlc.Task, namespace string, object Object, revision string, now int64) ([]int64, error) {
