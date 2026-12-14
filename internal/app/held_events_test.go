@@ -74,8 +74,8 @@ func TestUserAttachesAndDismissesHeldEvents(t *testing.T) {
 		t.Fatalf("a routed review must not be held: %+v", held.Events)
 	}
 	// An Owner decision is not an alert rule.
-	if got := pendingTaskAlerts(t, d.dataDir(t)); len(got) != 0 {
-		t.Fatalf("a held event alerted Main: %q", got)
+	if got := pendingTaskWakes(t, d.dataDir(t)); len(got) != 0 {
+		t.Fatalf("a held event woke a Session: %q", got)
 	}
 
 	// The badge can count all open holds even when Board shows only the newest page.
