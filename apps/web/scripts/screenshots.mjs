@@ -70,21 +70,75 @@ async function seed() {
   }
 
   const tasks = [
-    ["整理 Q4 用户访谈记录", "in_progress", bots[0].id],
-    ["Rotate staging SSH keys", "ready", ops],
-    ["Draft release notes for v0.9", "backlog", bots[2].id],
-    ["检查家里 NAS 的备份", "ready", bots[3].id],
-    ["Fix flaky e2e test on Android", "in_progress", "default"],
+    {
+      title: "整理 Q4 用户访谈记录",
+      status: "in_progress",
+      assigneeBotId: bots[0].id,
+      note: "归纳 12 位用户的核心痛点与高频工作流，输出一页结论摘要。",
+    },
+    {
+      title: "Rotate staging SSH keys",
+      status: "ready",
+      assigneeBotId: ops,
+      note: "Replace expiring deploy keys across staging hosts and verify runner connectivity.",
+    },
+    {
+      title: "Draft release notes for v0.9",
+      status: "backlog",
+      assigneeBotId: bots[2].id,
+      note: "Highlight Board multi-lane view, Task detail layout, and native shell parity.",
+    },
+    {
+      title: "检查家里 NAS 的备份",
+      status: "ready",
+      assigneeBotId: bots[3].id,
+      note: "核对最近 7 天的增量快照校验结果。",
+    },
+    {
+      title: "Fix flaky e2e test on Android",
+      status: "in_progress",
+      assigneeBotId: "default",
+      note:
+        "Investigate the intermittent timeout in the Android embedded WebView test suite.\n\n" +
+        "1. Reproduce the startup race when the page token arrives after the first history render.\n" +
+        "2. Verify that Board navigation and Task Detail composer stay responsive across orientation changes.\n" +
+        "3. Capture diagnostics when a runner reconnects mid-turn so future regressions are immediately actionable.",
+      acceptanceCriteria:
+        "- Five consecutive runs of the Android e2e suite pass with zero retries.\n" +
+        "- No console errors or uncaught promise rejections in WebView logs.",
+      extraNotes: [
+        "Reproduced the timing window locally under throttled CPU; preparing a targeted fix.",
+        "Added wait-for-readiness telemetry around the Android bridge handshake.",
+      ],
+    },
   ];
 
-  for (const [title, status, assigneeBotId] of tasks) {
-    await j("POST", "/api/tasks", { title, status, assigneeBotId, note: "Seeded for screenshots." });
+  let featuredTaskKey = "";
+
+  for (const item of tasks) {
+    const created = await j("POST", "/api/tasks", {
+      title: item.title,
+      status: item.status,
+      assigneeBotId: item.assigneeBotId,
+      note: item.note,
+      acceptanceCriteria: item.acceptanceCriteria,
+    });
+
+    if (item.extraNotes?.length) {
+      featuredTaskKey = created.key;
+
+      for (const content of item.extraNotes) {
+        await j("POST", `/api/tasks/${created.key}/entries`, { content });
+      }
+    }
   }
+
+  return { featuredTaskKey };
 }
 
 const desktop = { width: 1440, height: 900 };
 
-const shots = [
+const baseShots = [
   ["chat-light", "/b/default", "light", desktop],
   ["chat-dark", "/b/default", "dark", desktop],
   ["board", "/board", "light", desktop],
@@ -97,7 +151,11 @@ if (design) await captureDesign({ origin, out, before, request: j, say });
 else await stock();
 
 async function stock() {
-  await seed();
+  const { featuredTaskKey } = await seed();
+
+  const shots = featuredTaskKey
+    ? [...baseShots, ["task-detail", `/board/${featuredTaskKey}`, "light", desktop]]
+    : baseShots;
 
   const browser = await chromium.launch();
 
@@ -110,6 +168,10 @@ async function stock() {
       await page.getByRole("main").waitFor();
 
       if (path === "/b/default") await page.getByText(/echo: Summarize the/).waitFor();
+      else if (name === "task-detail")
+        await page.getByRole("heading", { name: "Fix flaky e2e test on Android", exact: true }).waitFor();
+      else if (name === "bot-settings")
+        await page.getByRole("heading", { name: "Bot settings", exact: true }).waitFor();
       else
         await page
           .getByRole("heading", { name: name === "board" ? "Board" : "General", exact: true })

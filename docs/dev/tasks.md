@@ -17,9 +17,11 @@ Backlog and Ready stay idle. Creating a Task in progress or moving it to
 criteria. The initial decision and binding commit together.
 
 Open a Task to see its Timeline, evidence, linked Sessions, execution and
-wait state, and delivery result. **Send** goes to the responsible Session;
-**Note only** does not schedule work. A blocker does not count as active work.
-The Outbox tracks notification delivery, not the Task.
+wait state, and delivery result. The Timeline shows entries newest-first with
+the Composer pinned directly above it. **Send** writes to the Timeline and
+delivers the message to the responsible Session; **Note only** records a
+Timeline note without waking the Bot or scheduling work. A blocker does not
+count as active work. The Outbox tracks notification delivery, not the Task.
 
 **Stop delivery** records an Owner command, not a lifecycle status. It
 fences old Session inputs, approvals, waits, and external claims before it

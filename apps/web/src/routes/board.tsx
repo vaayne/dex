@@ -16,7 +16,7 @@ import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/au
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
-import { workLabel, isClosed, statusLabel } from "../lib/tasks";
+import { briefPreview, isClosed, statusLabel, workLabel } from "../lib/tasks";
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
@@ -81,7 +81,8 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
 
   const allTasks = tasks.data?.tasks ?? [];
   const blockedTasks: TaskSummary[] = [];
-  const activeTasks: TaskSummary[] = [];
+  const inProgressTasks: TaskSummary[] = [];
+  const readyTasks: TaskSummary[] = [];
   const laterTasks: TaskSummary[] = [];
   const completedTasks: TaskSummary[] = [];
 
@@ -93,17 +94,45 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
       continue;
     } else if (task.blocked) {
       blockedTasks.push(task);
+    } else if (task.status === "in_progress" || task.status === "in_review") {
+      inProgressTasks.push(task);
+    } else if (task.status === "ready") {
+      readyTasks.push(task);
     } else if (task.status === "backlog") {
       laterTasks.push(task);
-    } else {
-      activeTasks.push(task);
     }
   }
+
+  const openLanes = [
+    {
+      title: "In Progress",
+      tasks: inProgressTasks,
+      dotClass: "size-2 shrink-0 rounded-full bg-green",
+    },
+    {
+      title: "Ready",
+      tasks: readyTasks,
+      dotClass: "size-2 shrink-0 rounded-full border-[1.5px] border-foreground/60",
+    },
+    {
+      title: "Later",
+      tasks: laterTasks,
+      dotClass: "size-2 shrink-0 rounded-full bg-muted-foreground/35",
+    },
+  ].filter((lane) => lane.tasks.length > 0);
+
+  const openLaneGrid =
+    openLanes.length === 1
+      ? openLaneGridClass[1]
+      : openLanes.length === 2
+        ? openLaneGridClass[2]
+        : openLaneGridClass[3];
 
   const hasAnyContent =
     count > 0 ||
     blockedTasks.length > 0 ||
-    activeTasks.length > 0 ||
+    inProgressTasks.length > 0 ||
+    readyTasks.length > 0 ||
     laterTasks.length > 0 ||
     completedTasks.length > 0;
 
@@ -111,6 +140,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
 
   return (
     <FramedPage
+      wide
       headerTitle="Board"
       title="Board"
       actions={
@@ -235,36 +265,39 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
         ) : null}
 
         {blockedTasks.length > 0 ? (
-          <BoardSection title="Blocked" count={blockedTasks.length}>
-            <ul className="divide-y divide-border">
+          <BoardSection
+            title="Blocked"
+            count={blockedTasks.length}
+            dotClass="size-2 shrink-0 rounded-full bg-orange"
+          >
+            <ul className="mt-2.5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {blockedTasks.map((task) => (
-                <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+                <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
               ))}
             </ul>
           </BoardSection>
         ) : null}
 
-        {activeTasks.length > 0 ? (
-          <BoardSection title="Active" count={activeTasks.length}>
-            <ul className="divide-y divide-border">
-              {activeTasks.map((task) => (
-                <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-              ))}
-            </ul>
-          </BoardSection>
+        {openLanes.length > 0 ? (
+          <div className={openLaneGrid}>
+            {openLanes.map((lane) => (
+              <BoardSection
+                key={lane.title}
+                title={lane.title}
+                count={lane.tasks.length}
+                dotClass={lane.dotClass}
+              >
+                <ul className="mt-2.5 space-y-2.5">
+                  {lane.tasks.map((task) => (
+                    <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+                  ))}
+                </ul>
+              </BoardSection>
+            ))}
+          </div>
         ) : null}
 
         <BoardUpdates key={bot ?? "all"} results={results} botOf={botOf} />
-
-        {laterTasks.length > 0 ? (
-          <BoardSection title="Later" count={laterTasks.length}>
-            <ul className="divide-y divide-border">
-              {laterTasks.map((task) => (
-                <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-              ))}
-            </ul>
-          </BoardSection>
-        ) : null}
 
         {tasks.isSuccess && summary.isSuccess && held.isSuccess && !hasAnyContent ? (
           <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
@@ -424,23 +457,31 @@ function BoardUpdates({
   );
 }
 
+const openLaneGridClass = {
+  1: "grid grid-cols-1 gap-5",
+  2: "grid grid-cols-1 gap-5 md:grid-cols-2",
+  3: "grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3",
+} as const;
+
 function BoardSection({
   title,
   count,
   emphasis,
+  dotClass,
   action,
   children,
 }: {
   title: string;
   count: number;
   emphasis?: "needs";
+  dotClass?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const isNeeds = emphasis === "needs";
 
   return (
-    <section aria-label={title}>
+    <section aria-label={title} className="min-w-0">
       <div
         className={
           isNeeds
@@ -449,6 +490,7 @@ function BoardSection({
         }
       >
         <div className="flex items-center gap-2">
+          {dotClass ? <span aria-hidden className={dotClass} /> : null}
           <h2
             className={
               isNeeds ? "text-xs font-semibold text-primary" : "text-xs font-medium text-muted-foreground"
@@ -541,6 +583,61 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
       </form>
       {create.error ? <Failure title="Could not create task" error={create.error} /> : null}
     </div>
+  );
+}
+
+function TaskCard({ task, bot }: { task: TaskSummary; bot: Pick<Bot, "id" | "name"> }) {
+  const hint = taskStatusHint(task);
+  const preview = briefPreview(task.goal);
+
+  return (
+    <li>
+      <Link
+        to="/board/$taskKey"
+        params={{ taskKey: task.key }}
+        data-board-row
+        className={
+          hint.urgent
+            ? "flex min-h-11 flex-col gap-2 rounded-lg border border-orange/40 bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
+            : "flex min-h-11 flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
+        }
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <span aria-hidden className={taskStatusDotClass(task)} />
+            <span className="font-mono text-xs text-muted-foreground">{task.key}</span>
+          </div>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
+          </span>
+        </div>
+
+        <div className="space-y-1">
+          <p className="line-clamp-2 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+            {task.title}
+          </p>
+          {preview ? (
+            <p className="line-clamp-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{preview}</p>
+          ) : null}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <BotAvatar bot={bot} className="size-4 text-xs" />
+            <span className="truncate text-xs text-muted-foreground">{bot.name}</span>
+          </div>
+          <span
+            className={
+              hint.urgent
+                ? "shrink-0 rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
+                : "shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+            }
+          >
+            {hint.label}
+          </span>
+        </div>
+      </Link>
+    </li>
   );
 }
 

@@ -168,9 +168,25 @@ sets the order of the shell and workspace changes.
   and show inherited shared entries alongside Bot overrides), and Archive.
   Show clickable `Bot / Settings / Page` breadcrumbs on both Web and native
   shells.
-- **Board.** Use one quick-add bar. Show Owner reviews only in Needs You.
-  Hide empty lanes and show counts on the remaining lanes. Use compact task
-  rows with a key, status, and assignee. Keep Completed collapsed by default.
+- **Board.** Use a wide page (`max-w-[1120px]`) with one quick-add bar. Show
+  Owner reviews only in Needs You (the single `primary` focal anchor). Render
+  Blocked tasks in a responsive card grid above open lanes. Split open lanes
+  into In Progress, Ready, and Later; hide empty lanes and adapt the column
+  count to the remaining non-empty lanes. Use scannable task cards in open and
+  Blocked lanes (key, relative update time, title, optional one-line goal
+  preview, assignee avatar and name, and status badge). Keep Updates below the
+  board and Completed collapsed by default using compact single-line rows.
+- **Task Detail.** Place a compact Status & Action Bar at the top (Status,
+  Assignee Bot, Reviewer, work state, Blocked badge, Delivery session,
+  Stop/Resume delivery, Updated time, short attention/next-check facts, and
+  Subtask/Dependency triggers). Place Review and Blocker banners at the top of
+  the main column, followed by a standalone Brief card (Result, Goal,
+  Acceptance criteria) that collapses long briefs by default with an explicit
+  toggle, and a unified Activity Stream (pinned Composer above a newest-first
+  Timeline, demoting Composer submit when Review approval is primary). When
+  context exists (parent, subtasks, dependencies, sessions, links, or
+  deliverables), use a wide page with a `20rem` right context rail at `xl` and
+  above; otherwise keep the default single-column width.
 
 ## 6. Motion and verification
 
