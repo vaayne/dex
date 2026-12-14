@@ -110,8 +110,8 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		{"done from copied result field", tasksvc.ErrForbidden, func() error {
 			return update(main("copied-result", "copied-done"), TaskUpdateArgs{ID: solo, Status: "done"})
 		}},
-		{"done from plugin alert", tasksvc.ErrForbidden, func() error {
-			return update(main("alert", "alert-done"), TaskUpdateArgs{ID: solo, Status: "done"})
+		{"done from a result without a child producer", tasksvc.ErrForbidden, func() error {
+			return update(main("foreign-result", "foreign-result-done"), TaskUpdateArgs{ID: solo, Status: "done"})
 		}},
 		{"done from Monitor or Process wake", tasksvc.ErrForbidden, func() error {
 			return update(main("system-wake", "wake-done"), TaskUpdateArgs{ID: solo, Status: "done"})
