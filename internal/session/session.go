@@ -466,6 +466,13 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				return replay(prior)
 			}
 		}
+		// Reject an ACP model on another Runner before the input is stored. Channel input is
+		// stored and settled at admission, as for ErrNoModel, so a channel poll never stalls.
+		if !channelInput {
+			if _, err := s.admissionOptions(ctx, q, bot, conv); errors.Is(err, ErrAcpRunner) {
+				return 0, err
+			}
+		}
 		if m.AnswersQuestion != "" {
 			// A retry of an answer that is stored already must not bind or wrap it again.
 			switch _, err := q.GetSubmission(ctx, m.ID); {
@@ -789,7 +796,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return errStopPending
 	}
 	options, err := s.admissionOptions(ctx, s.q, bot, conv)
-	if err != nil {
+	// A reset does not start the CLI, so it clears a Session whose ACP model is on another Runner.
+	if err != nil && (p.Source != db.SourceReset || !errors.Is(err, ErrAcpRunner)) {
 		return s.admissionError(ctx, p.ID, err)
 	}
 	if p.Source == db.SourceDream {
@@ -998,7 +1006,7 @@ func (s *Service) markAdmitted(ctx context.Context, id string) error {
 }
 
 func (s *Service) admissionError(ctx context.Context, id string, err error) error {
-	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) {
+	if errors.Is(err, engine.ErrInvalidInput) || errors.Is(err, engine.ErrNotFound) || errors.Is(err, ErrNoModel) || errors.Is(err, ErrAcpRunner) {
 		return s.settle(ctx, id, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	return err

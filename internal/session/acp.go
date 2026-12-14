@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -24,29 +25,17 @@ const acpNotRun = "Local ACP did not run this input."
 
 var errAcpNotRun = errors.New("ACP turn not claimed")
 
-var errAcpToolRunner = errors.New("this tool requires the CLI and Session to use the same Runner")
-
-func checkAcpToolRunner(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, cliRunner string) error {
-	bot, err := q.GetBot(ctx, conv.BotID)
-	if err != nil {
-		return err
-	}
-	if effectiveRunner(bot, conv.RunnerID) != cliRunner {
-		return errAcpToolRunner
-	}
-	return nil
-}
+// ErrAcpRunner rejects an ACP model whose CLI runs on another Runner than the Session.
+var ErrAcpRunner = errors.New("the ACP model and the Session use different Runners")
 
 func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, conv sqlc.Session) (engine.Options, error) {
 	options := sessionOptions(bot, conv)
 	p, err := q.GetProvider(ctx, options.Model.Provider)
 	options.ACP = p.Api == "acp"
 	if options.ACP {
-		selected := acpRunnerID(p)
-		if selected != options.RunnerID {
-			options.Cwd = ""
+		if cli := acpRunnerID(p); cli != options.RunnerID {
+			return options, fmt.Errorf("%w: the CLI runs on Runner %q, and this Session uses Runner %q. Select a model on this Runner", ErrAcpRunner, cli, options.RunnerID)
 		}
-		options.RunnerID = selected
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
@@ -56,16 +45,6 @@ func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sql
 
 func acpRunnerID(provider sqlc.Provider) string {
 	return cmp.Or(provider.RunnerID, runner.LocalID)
-}
-
-// QueuedRunnerID reports the configured Runner for input not yet admitted.
-func (s *Service) QueuedRunnerID(ctx context.Context, c Session) string {
-	if s.engine.Catalog.IsACP(c.effectiveProvider) {
-		if provider, err := s.q.GetProvider(ctx, c.effectiveProvider); err == nil {
-			return acpRunnerID(provider)
-		}
-	}
-	return c.EffectiveRunnerID()
 }
 
 type acpTurn struct {

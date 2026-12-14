@@ -82,7 +82,7 @@ test("the owner adds the same CLI on two Machines", async ({ app, browser, scree
       await screen.getByRole("button", "Add provider", { exact: true }).tap();
       const dialog = screen.getByRole("dialog", "Add provider");
       await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
-      await dialog.getByLabel("CLI Runner", { exact: true }).selectOption({ value: machine.id });
+      await dialog.getByLabel("Runner", { exact: true }).selectOption({ value: machine.id });
       await dialog.getByRole("button", "Add Antigravity", { exact: true }).tap();
       await expect(dialog).toHaveCount(0);
       const { data: settings } = await getSettings({ client, throwOnError: true });
@@ -102,7 +102,7 @@ test("the owner adds the same CLI on two Machines", async ({ app, browser, scree
     await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
 
     async function checkAdded(id: string) {
-      await dialog.getByLabel("CLI Runner", { exact: true }).selectOption({ value: id });
+      await dialog.getByLabel("Runner", { exact: true }).selectOption({ value: id });
       await expect(dialog.getByRole("button", "Added Antigravity", { exact: true })).toBeDisabled();
     }
 
@@ -131,11 +131,7 @@ test("the owner adds the same CLI on two Machines", async ({ app, browser, scree
   }
 });
 
-test("the owner keeps the CLI Runner and options when retrying a listing", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("the owner keeps the Runner and options when retrying a listing", async ({ app, browser, screen }) => {
   const providerId = `machine-cli-${Date.now()}`;
   const name = "Machine CLI";
   await app.open("/settings/providers");
@@ -164,7 +160,7 @@ test("the owner keeps the CLI Runner and options when retrying a listing", async
     await screen.getByRole("button", "Add provider", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "Add provider");
     await dialog.getByRole("button", "Local CLI", { exact: true }).tap();
-    const runner = dialog.getByLabel("CLI Runner", { exact: true });
+    const runner = dialog.getByLabel("Runner", { exact: true });
     await expect(runner).toHaveValue("");
     await expect(dialog.getByRole("option", "Build Machine (Offline)", { exact: true })).toHaveCount(1);
     const detected = dialog.getByRole("list", "Detected CLIs");
@@ -196,7 +192,7 @@ test("the owner keeps the CLI Runner and options when retrying a listing", async
     await expect.poll(() => saves[1]?.args).toBe(args);
     await expect.poll(() => saves[1]?.autoApprove).toBe(true);
     await screen.getByRole("button", `Edit ${name}`, { exact: true }).tap();
-    const savedRunner = edit.getByLabel("CLI Runner", { exact: true });
+    const savedRunner = edit.getByLabel("Runner", { exact: true });
     await expect(savedRunner).toHaveValue(machine.id);
     await expect(savedRunner).toBeDisabled();
     await expect(edit.getByLabel("Arguments", { exact: true })).toHaveValue(args);

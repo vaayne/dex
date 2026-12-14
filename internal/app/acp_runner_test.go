@@ -264,7 +264,7 @@ func TestUserResumesAcpSessionOnAMachine(t *testing.T) {
 	}
 }
 
-func TestUserRunsAcpOnItsMachineAndApiInTheSessionProject(t *testing.T) {
+func TestUserRunsAcpOnItsMachineWithAttachments(t *testing.T) {
 	t.Parallel()
 	// Given a provider that loads its models on Laptop with explicit arguments.
 	d := startDex(t, t.TempDir(), "")
@@ -280,10 +280,8 @@ func TestUserRunsAcpOnItsMachineAndApiInTheSessionProject(t *testing.T) {
 		t.Fatalf("preview models: %+v", listed.Models)
 	}
 	saveMachineACP(t, d, m, input)
-	// The CLI uses the Machine workspace, while the Session keeps its Local project.
-	project := t.TempDir()
-	writeFile(t, filepath.Join(project, "local.txt"), "Local project")
-	id := newMachineACPSession(t, d, "local", project)
+	// The Session uses the Machine, so the CLI uses the Machine workspace.
+	id := newMachineACPSession(t, d, m.envID, "")
 	d.send(t, id, "Machine turn")
 	d.watch(t, id).until(t, "Machine reply", answered("new: Machine turn"))
 	log, err := os.ReadFile(filepath.Join(m.botWorkspace("default"), "acp-prompts"))
@@ -292,7 +290,7 @@ func TestUserRunsAcpOnItsMachineAndApiInTheSessionProject(t *testing.T) {
 	}
 	d.waitSettled(t, id)
 
-	// A file goes to the Machine that runs the CLI, not to the Session's Runner.
+	// A file goes to the Machine that runs the Session.
 	file := d.mustUpload(t, "note.txt", []byte("Machine file"))
 	d.must(t, http.MethodPost, sessionPath(id, "messages"), api.MessageInput{
 		Id: uuid.NewV7().String(), Text: "Read it", Attachments: new([]string{file.ID}),
@@ -313,15 +311,18 @@ func TestUserRunsAcpOnItsMachineAndApiInTheSessionProject(t *testing.T) {
 	d.watch(t, id).until(t, "reply after the large file", answered("loaded: Next turn"))
 
 	d.waitSettled(t, id)
-	d.must(t, http.MethodPut, sessionPath(id, "runner"), map[string]string{"runnerId": m.envID}, nil, http.StatusConflict)
-	var saved api.Session
-	d.must(t, http.MethodPatch, sessionPath(id, "settings"), map[string]string{"provider": "faux", "modelId": "bash"}, &saved)
-	if saved.RunnerId == nil || *saved.RunnerId != "local" || saved.Cwd != project {
-		t.Fatalf("Session did not keep its Local project: %+v", saved)
-	}
-	if out := taskTurn(t, d, id, "cat local.txt"); out != "bash: Local project" {
-		t.Fatalf("API tool output: %q", out)
-	}
+}
+
+func TestUserCannotSendAnAcpMessageFromAnotherRunner(t *testing.T) {
+	t.Parallel()
+	// Given an ACP provider on a Machine and a Session on Local.
+	d, m := machineACP(t)
+	id := newMachineACPSession(t, d, "local", "")
+
+	// When the user sends a message, then Dex rejects it and names both Runners.
+	assertACPRequestError(t, d, http.MethodPost, sessionPath(id, "messages"),
+		map[string]string{"id": uuid.NewV7().String(), "text": "hello"}, http.StatusConflict,
+		fmt.Sprintf(`the CLI runs on Runner \"%s\", and this Session uses Runner \"local\"`, m.envID))
 }
 
 func TestUserKeepsAnAcpProviderOnItsMachine(t *testing.T) {
@@ -523,9 +524,9 @@ func TestUserCannotStartAcpWhileThePreviousProcessGroupRuns(t *testing.T) {
 
 func TestUserSeesQueuedAttachmentsWaitForTheAcpRunner(t *testing.T) {
 	t.Parallel()
-	// Given a local Session and an ACP provider on a disconnected Machine.
+	// Given a Session and an ACP provider on a disconnected Machine.
 	d, m := machineACP(t)
-	id := newMachineACPSession(t, d, "", "")
+	id := newMachineACPSession(t, d, m.envID, "")
 	m.disconnect()
 	m.waitOnline(d, false)
 
@@ -549,4 +550,81 @@ func TestUserSeesQueuedAttachmentsWaitForTheAcpRunner(t *testing.T) {
 		}
 	}
 	t.Fatalf("Session %d does not show as offline in navigation: %+v", id, list.Sessions)
+}
+
+func TestUserSeesTelegramInputUnansweredFromAnotherAcpRunner(t *testing.T) {
+	t.Parallel()
+	// Given a Telegram bot whose main Session uses an ACP model on a Machine, while the Session uses Local.
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	m := enrollMachine(t, d)
+	m.connect(d)
+	saveMachineACP(t, d, m, machineACPInput(t, m))
+	d.must(t, http.MethodPut, sessionPath(d.mainSession(t), "settings"), map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+
+	// When the user sends two messages.
+	f.message(1, 42, 7, "first")
+	f.message(2, 42, 7, "second")
+
+	// Then both settle as unanswered with the Runner error, so the second update is still received.
+	conn := sessionDB(t, d)
+	eventually(t, "both Telegram inputs unanswered with the Runner error", func() (bool, any) {
+		rows, err := conn.QueryContext(t.Context(), "SELECT status, COALESCE(reason, '') FROM submissions WHERE origin = 'telegram:7' ORDER BY rowid")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var got []string
+		for rows.Next() {
+			var status, reason string
+			if err := rows.Scan(&status, &reason); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, status+": "+reason)
+		}
+		want := fmt.Sprintf(`unanswered: the ACP model and the Session use different Runners: the CLI runs on Runner "%s", and this Session uses Runner "local". Select a model on this Runner`, m.envID)
+		return len(got) == 2 && got[0] == want && got[1] == want, got
+	})
+}
+
+func TestUserClearsASessionWhoseAcpModelIsOnAnotherRunner(t *testing.T) {
+	t.Parallel()
+	// Given a Session with an answered message that now selects an ACP model on a Machine.
+	d, _ := machineACP(t)
+	d.setModel(t, "echo")
+	id := d.newSession(t).ID
+	d.send(t, id, "old context")
+	w := d.watch(t, id)
+	w.until(t, "old answer", answered("echo: old context"))
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+
+	// When the user clears the Session.
+	d.clearMain(t, id, uuid.NewV7().String())
+
+	// Then the reset runs and the context divider appears.
+	w.until(t, "context divider", func(tr *transcript) bool {
+		return slices.ContainsFunc(tr.items, func(it item) bool { return it.Kind == "boundary" })
+	})
+}
+
+func TestUserCannotCreateAChildSessionOnAnotherAcpRunner(t *testing.T) {
+	t.Parallel()
+	// Given an API Session on Local and an ACP provider on a Machine.
+	d, m := machineACP(t)
+	d.setModel(t, "echo")
+	parent := newParent(t, d)
+	before := len(d.sessions(t))
+
+	// When the Session asks for a child with the ACP model.
+	answer := callSessionTool(t, d, parent, "session_new", map[string]any{
+		"title": "Remote child", "message": "hi", "provider": acpProviderID, "modelId": "default",
+	})
+
+	// Then the tool returns the Runner error and no child Session exists.
+	if want := fmt.Sprintf(`the CLI runs on Runner "%s"`, m.envID); !strings.Contains(strings.ReplaceAll(answer, `\"`, `"`), want) {
+		t.Fatalf("session_new answer = %q; want the Runner error %q", answer, want)
+	}
+	if after := d.sessions(t); len(after) != before {
+		t.Fatalf("Sessions after the rejected session_new: %+v; want %d", after, before)
+	}
 }

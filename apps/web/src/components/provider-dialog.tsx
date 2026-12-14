@@ -347,7 +347,7 @@ export function ProviderDialog({
 
         {isAcp ? (
           <Field
-            label="CLI Runner"
+            label="Runner"
             hint={
               existing
                 ? "Add a new provider to use another Runner."
