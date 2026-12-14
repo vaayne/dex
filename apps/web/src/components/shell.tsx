@@ -35,6 +35,7 @@ import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
 import { syncSavedNativeAppearance, useSystemTheme } from "./theme";
 import { syncSavedNativeChatWidth, useChatWidthSync } from "../lib/chat-width";
+import { QuestionAlerts } from "./question-alerts";
 
 const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
@@ -485,6 +486,7 @@ function FullShell() {
           />
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
+          <QuestionAlerts />
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
               <Outlet />

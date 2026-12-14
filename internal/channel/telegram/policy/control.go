@@ -62,7 +62,14 @@ func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID
 	if err != nil {
 		return err
 	}
-	if !telegramCallbackObject(row) || row.BotID != botID || row.SessionID != sessionID || !row.ConsumedAt.Valid || row.ExpiresAt <= time.Now().UnixMilli() || command.BotID != row.BotID || command.Peer != row.Peer || command.Command != row.Action || command.ChannelKey != conv.ChannelKey || conv.BotID != row.BotID || conv.ExecutionID.Int64 != row.ExecutionID || revision != row.ContextRevision {
+	allowedSession := conv.BotID == row.BotID
+	if !allowedSession && strings.HasPrefix(row.Action, "/answer ") {
+		allowedSession, err = session.InBotTree(ctx, q, row.BotID, conv.ID)
+		if err != nil {
+			return err
+		}
+	}
+	if !telegramCallbackObject(row) || row.BotID != botID || row.SessionID != sessionID || !row.ConsumedAt.Valid || row.ExpiresAt <= time.Now().UnixMilli() || command.BotID != row.BotID || command.Peer != row.Peer || command.Command != row.Action || command.ChannelKey != conv.ChannelKey || !allowedSession || conv.ExecutionID.Int64 != row.ExecutionID || revision != row.ContextRevision {
 		return ErrTelegramUnauthorized
 	}
 	var actor, original session.ChannelContext

@@ -4190,6 +4190,8 @@ components:
           format: int64
           description: When the running session becomes stalled if there is no new activity, in Unix milliseconds.
         question: { $ref: "#/components/schemas/BoardAttentionQuestion" }
+        taskKey: { type: string }
+        taskTitle: { type: string }
     BoardAttentionQuestion:
       type: object
       description: An open question that waits for the Owner.

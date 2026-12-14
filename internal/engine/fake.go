@@ -99,7 +99,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 		case "tool", "tool-report-fail", "direct", "direct-content":
 			// The fixture parses the user prompt as literal arguments, not natural language.
 			text = fakeWithoutTask(text)
-			if strings.HasPrefix(text, "[Monitor due: ") || strings.HasPrefix(text, "[Monitor terminal check: ") {
+			if strings.HasPrefix(text, "[Monitor due: ") || strings.HasPrefix(text, "[Monitor terminal check: ") || strings.HasPrefix(text, answerTextPrefix) {
 				_, text, _ = strings.Cut(text, "\n")
 			}
 			name, argsText, hasArgs := strings.Cut(text, " ")

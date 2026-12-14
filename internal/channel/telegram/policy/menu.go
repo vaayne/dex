@@ -39,6 +39,9 @@ func (p *Policy) RunCommand(ctx context.Context, c sqlc.ChannelCommand, runShare
 	if err != nil {
 		return "", false, err
 	}
+	if rest, ok := strings.CutPrefix(c.Command, "/answer "); ok {
+		return p.runAnswerCommand(ctx, c, rest, identity)
+	}
 	if err := validateTelegramControl(ctx, p.q, c.SourceKey, p.botID, target.ID); err != nil {
 		if errors.Is(err, ErrTelegramUnauthorized) {
 			return "", false, nil
@@ -107,39 +110,61 @@ func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, tar
 		}
 		return "Saved child workflow queued in its existing session.", true, err
 	}
-	if rest, ok := strings.CutPrefix(c.Command, "/answer "); ok {
-		id, option, ok := strings.Cut(rest, " ")
-		if !ok {
-			return "Invalid question choice.", true, nil
-		}
-		question, err := p.q.GetQuestion(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && (question.BotID != p.botID || question.SessionID != target.ID || question.Status != "open") {
+	return "", false, nil
+}
+
+func (p *Policy) runAnswerCommand(ctx context.Context, c sqlc.ChannelCommand, rest string, identity session.ChannelContext) (string, bool, error) {
+	id, option, ok := strings.Cut(rest, " ")
+	if !ok {
+		return "Invalid question choice.", true, nil
+	}
+	if strings.HasPrefix(c.SourceKey, callbackSourcePrefix) {
+		stored, err := p.q.GetQuestion(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
 			return "This question is no longer open in this conversation.", true, nil
 		}
 		if err != nil {
-			return "", true, err
+			return "", false, err
 		}
-		var options []string
-		if err := json.Unmarshal([]byte(question.OptionsJson), &options); err != nil {
-			return "", true, err
-		}
-		index := -1
-		for i := range options {
-			if strconv.Itoa(i) == option {
-				index = i
-				break
+		if err := validateTelegramControl(ctx, p.q, c.SourceKey, p.botID, stored.SessionID); err != nil {
+			if errors.Is(err, ErrTelegramUnauthorized) {
+				return "", false, nil
 			}
+			return "", false, err
 		}
-		if index < 0 {
-			return "Invalid question choice.", true, nil
-		}
-		err = p.sessions.SubmitMessage(ctx, p.botID, c.Peer, c.SourceKey, session.Message{Content: options[index], AnswersQuestion: id, QuestionOnly: true, ChannelContext: identity})
-		if errors.Is(err, session.ErrQuestionClosed) {
-			return "This question is no longer open for this sender.", true, nil
-		}
-		return "Answer queued in the current conversation.", true, err
 	}
-	return "", false, nil
+	question, _, err := p.sessions.QuestionAnswerableFromChannel(ctx, p.q, p.botID, c.Peer, identity, id)
+	if errors.Is(err, ErrTelegramUnauthorized) || errors.Is(err, session.ErrChannelUnauthorized) {
+		return "", false, nil
+	}
+	if errors.Is(err, session.ErrQuestionClosed) {
+		return "This question is no longer open in this conversation.", true, nil
+	}
+	if err != nil {
+		return "", true, err
+	}
+	var options []string
+	if err := json.Unmarshal([]byte(question.OptionsJson), &options); err != nil {
+		return "", true, err
+	}
+	index := -1
+	for i := range options {
+		if strconv.Itoa(i) == option {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return "Invalid question choice.", true, nil
+	}
+	err = p.sessions.SubmitMessage(ctx, p.botID, c.Peer, c.SourceKey, session.Message{Content: options[index], AnswersQuestion: id, QuestionOnly: true, ChannelContext: identity})
+	if errors.Is(err, ErrTelegramUnauthorized) || errors.Is(err, session.ErrChannelUnauthorized) {
+		return "", false, nil
+	}
+	if errors.Is(err, session.ErrQuestionClosed) {
+		return "This question is no longer open for this sender.", true, nil
+	}
+	return "Answer queued in the current conversation.", true, err
 }
 
 func (p *Policy) DecorateCommandReply(ctx context.Context, c sqlc.ChannelCommand, target session.Session, part *channel.Part) error {
@@ -267,7 +292,14 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 	if err != nil {
 		return false, err
 	}
-	if conv.BotID != p.botID || conv.ExecutionID.Int64 != row.ExecutionID || revision != row.ContextRevision {
+	allowedSession := conv.BotID == p.botID
+	if !allowedSession && strings.HasPrefix(row.Action, "/answer ") {
+		allowedSession, err = session.InBotTree(ctx, q, p.botID, conv.ID)
+		if err != nil {
+			return false, err
+		}
+	}
+	if !allowedSession || conv.ExecutionID.Int64 != row.ExecutionID || revision != row.ContextRevision {
 		return false, nil
 	}
 	consumed, err := q.ConsumeTelegramCallback(ctx, sqlc.ConsumeTelegramCallbackParams{ID: id, Now: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}})

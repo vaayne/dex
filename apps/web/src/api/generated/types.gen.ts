@@ -886,6 +886,8 @@ export type BoardAttentionSession = {
      */
     stalledAt?: number;
     question?: BoardAttentionQuestion;
+    taskKey?: string;
+    taskTitle?: string;
 };
 
 /**

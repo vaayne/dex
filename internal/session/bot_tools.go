@@ -115,9 +115,10 @@ func (s *Service) ToolAskDelete(ctx context.Context, r engine.TaskContext, botID
 }
 
 type answerDecision struct {
-	Content  string
-	Outcome  sql.NullString
-	deletion *db.DeletedBot
+	Content            string
+	Outcome            sql.NullString
+	SourceSubmissionID string
+	deletion           *db.DeletedBot
 }
 
 type deleteReservation struct {

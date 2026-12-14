@@ -99,14 +99,36 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 				if err != nil {
 					return 0, err
 				}
-				rows, err := m.q.FreezeOutboxMessage(ctx, sqlc.FreezeOutboxMessageParams{ID: r.ID, RenderedMessage: payload})
+				var rows int64
+				if r.Kind == "question" {
+					rows, err = m.q.FreezeQuestionOutboxMessage(ctx, sqlc.FreezeQuestionOutboxMessageParams{ID: r.ID, RenderedMessage: payload})
+				} else {
+					rows, err = m.q.FreezeOutboxMessage(ctx, sqlc.FreezeOutboxMessageParams{ID: r.ID, RenderedMessage: payload})
+				}
 				if err != nil {
 					return 0, err
 				}
 				if rows == 0 {
+					if r.Kind == "question" {
+						if err := m.q.SupersedeOutboxByID(ctx, r.ID); err != nil {
+							return 0, err
+						}
+					}
 					continue
 				}
 				r.RenderedMessage = payload
+			}
+		}
+		if sendErr == nil && r.Kind == "question" && r.SourceSubmissionID.Valid {
+			qRow, qErr := m.q.GetQuestionBySource(ctx, r.SourceSubmissionID.String)
+			if errors.Is(qErr, sql.ErrNoRows) || (qErr == nil && qRow.Status != "open") {
+				if err := m.q.SupersedeOutboxByID(ctx, r.ID); err != nil {
+					return 0, err
+				}
+				continue
+			}
+			if qErr != nil {
+				return 0, qErr
 			}
 		}
 		progressAt := r.CreatedAt

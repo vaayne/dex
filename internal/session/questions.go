@@ -13,6 +13,7 @@ import (
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 var (
@@ -205,11 +206,68 @@ func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 	if row.Status != "open" {
 		return answerDecision{}, ErrQuestionClosed
 	}
-	d := answerDecision{Content: answerPrefix + row.Text + "\n" + answer}
+	d := answerDecision{Content: answerPrefix + row.Text + "\n" + answer, SourceSubmissionID: row.SourceSubmissionID}
 	if row.Action.Valid {
 		return d, d.decide(ctx, tx, q, row, answer, s.ownerOrigin(origin), reservation, s.now())
 	}
 	return d, nil
+}
+
+// QuestionAnswerableFromChannel verifies that an inbound channel actor can answer questionID.
+// Main sessions keep single-owner channel authorization; non-Main sessions must belong to the
+// bot's session tree and trace their question source back to the same channel bot and peer.
+func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Queries, botID, peer string, identity ChannelContext, questionID string) (sqlc.Question, sqlc.Session, error) {
+	if q == nil {
+		q = s.q
+	}
+	if err := s.checkChannelInput(ctx, q, botID, peer, identity); err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	row, err := q.GetQuestion(ctx, questionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	if err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	if row.Status != "open" {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	conv, err := q.GetSession(ctx, row.SessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	if err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	if conv.ChannelKey == MainKey {
+		if conv.BotID != botID || row.BotID != botID {
+			return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+		}
+		return row, conv, nil
+	}
+	inTree, err := InBotTree(ctx, q, botID, row.SessionID)
+	if err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	if !inTree {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	sourceSub, err := q.GetSubmission(ctx, row.SourceSubmissionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	if err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	route, err := s.resolveChannelRoute(ctx, q, conv, sourceSub)
+	if err != nil {
+		return sqlc.Question{}, sqlc.Session{}, err
+	}
+	if route.revoked || route.botID != botID || route.peer != peer {
+		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
+	}
+	return row, conv, nil
 }
 
 // reopenQuestion opens the question again when its answer was withdrawn before it ran.
@@ -218,9 +276,33 @@ func reopenQuestion(ctx context.Context, q *sqlc.Queries, submissionID string) e
 	return err
 }
 
+func questionLabel(ctx context.Context, q *sqlc.Queries, conv sqlc.Session) (string, error) {
+	if conv.ChannelKey == MainKey {
+		return "", nil
+	}
+	title := strings.TrimSpace(conv.Title)
+	if delivery, err := q.SessionDeliveryTask(ctx, conv.ID); err == nil {
+		key := tasksvc.FormatKey(delivery.Number)
+		if title == "" || title == strings.TrimSpace(delivery.Title) {
+			return "[" + key + "]", nil
+		}
+		return fmt.Sprintf("[%s · %s]", key, title), nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if title != "" {
+		return "[" + title + "]", nil
+	}
+	return fmt.Sprintf("[Session #%d]", conv.ID), nil
+}
+
 // renderQuestion tells the user to reply when the channel can receive a quoted answer.
-func renderQuestion(q sqlc.Question, options []string, botID string, main, quotable bool) string {
+func renderQuestion(q sqlc.Question, options []string, botID, label string, main, quotable bool) string {
 	var b strings.Builder
+	if label != "" {
+		b.WriteString(label)
+		b.WriteString(" ")
+	}
 	b.WriteString(q.Text)
 	b.WriteString("\n")
 	for i, option := range options {
@@ -256,11 +338,19 @@ func (s *Service) withQuestion(ctx context.Context, id string, event engine.Outc
 	if err != nil {
 		return event, err
 	}
-	reply, err := s.q.GetSubmissionReply(ctx, id)
+	sub, err := s.q.GetSubmission(ctx, id)
 	if err != nil {
 		return event, err
 	}
-	rendered := renderQuestion(row, q.Options, row.BotID, conv.ChannelKey == MainKey, s.channelRoute(reply.Origin).Quote)
+	route, err := s.resolveChannelRoute(ctx, s.q, conv, sub)
+	if err != nil {
+		return event, err
+	}
+	label, err := questionLabel(ctx, s.q, conv)
+	if err != nil {
+		return event, err
+	}
+	rendered := renderQuestion(row, q.Options, row.BotID, label, conv.ChannelKey == MainKey, s.channelRoute(route.peer).Quote)
 	if event.Answer != "" {
 		rendered = event.Answer + "\n\n" + rendered
 	}
