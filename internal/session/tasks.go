@@ -42,8 +42,8 @@ func deliveryScope(ctx context.Context, q *sqlc.Queries, c sqlc.Session, receipt
 // Independent inputs have no Task receipt. Never let them bypass delivery
 // ownership, including through a fork, steering or an Automation target.
 func acceptsIndependentInput(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
-	if !Writable(c.ChannelKey) {
-		return false, nil
+	if ok, err := Writable(ctx, q, c); err != nil || !ok {
+		return false, err
 	}
 	scoped, err := inDelivery(ctx, q, c)
 	return !scoped, err

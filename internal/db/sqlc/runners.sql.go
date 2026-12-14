@@ -399,21 +399,6 @@ func (q *Queries) ListRunners(ctx context.Context) ([]Runner, error) {
 	return items, nil
 }
 
-const retireAutomationSession = `-- name: RetireAutomationSession :exec
-UPDATE sessions SET channel_key = ?1 WHERE id = ?2
-`
-
-type RetireAutomationSessionParams struct {
-	ChannelKey string `json:"channel_key"`
-	ID         int64  `json:"id"`
-}
-
-// An Automation Session on another Runner stays readable but can no longer be reused.
-func (q *Queries) RetireAutomationSession(ctx context.Context, arg RetireAutomationSessionParams) error {
-	_, err := q.db.ExecContext(ctx, retireAutomationSession, arg.ChannelKey, arg.ID)
-	return err
-}
-
 const runnerHasAcpProviders = `-- name: RunnerHasAcpProviders :one
 SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api = 'acp')
 `

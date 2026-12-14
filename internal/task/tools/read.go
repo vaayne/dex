@@ -33,7 +33,7 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 	if err != nil {
 		return nil, err
 	}
-	if conv.IsChild != 0 {
+	if conv.ParentID.Valid {
 		return []TaskInfo{}, tx.Commit()
 	}
 	params := sqlc.ListBotTasksParams{BotID: conv.BotID, StatusFilter: status}

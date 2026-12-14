@@ -39,11 +39,11 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			if err := q.CreateBotIfMissing(ctx, sqlc.CreateBotIfMissingParams{ID: botID, Name: "Bot"}); err != nil {
 				t.Fatal(err)
 			}
-			parent, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: botID, ChannelKey: "automation:fixture", Title: "Routine"})
+			parent, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: botID, ChannelKey: "chat:fixture-parent", Title: "Routine"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			child, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{IsChild: 1, BotID: botID, ChannelKey: "chat:fixture", Title: "Child", ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}})
+			child, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{BotID: botID, ChannelKey: "chat:fixture", Title: "Child", ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}})
 			if err != nil {
 				t.Fatal(err)
 			}

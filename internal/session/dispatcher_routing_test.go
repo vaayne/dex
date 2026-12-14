@@ -591,7 +591,6 @@ func TestUserDelegationPermanentAdmissionRejectionReportsOnceToParentWithoutChan
 	ctx := t.Context()
 	parentConv, parentReq := taskParent(t, r)
 	childConv, err := r.q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
-		IsChild:    1,
 		BotID:      "bot",
 		ChannelKey: "chat:child-reject",
 		Title:      "Rejected Child",

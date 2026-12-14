@@ -20,7 +20,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 		{name: "actionable", parentKey: MainKey, action: true},
 		{name: "no action", parentKey: MainKey},
 		{name: "interrupted", parentKey: MainKey, action: true, interrupted: true},
-		{name: "routine parent", parentKey: "automation:local-fixture", action: true},
+		{name: "routine parent", parentKey: "chat:local-fixture", action: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given a parent with a delegated child and a scripted local model for both.
@@ -132,6 +132,18 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 			source, origin := db.SourceUser, "web"
 			if tc.parentKey != MainKey {
 				source, origin = db.SourceAutomation, ""
+			}
+			if source == db.SourceAutomation {
+				parentConv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: tc.parentKey, CreatedAt: 1})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.conn.ExecContext(t.Context(), "INSERT INTO automations (id,bot_id,name,prompt,schedule,time_zone,session,enabled,created_at,updated_at) VALUES ('local-fixture','bot','fixture','p','{}','UTC','reuse',1,1,1)"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.conn.ExecContext(t.Context(), "INSERT INTO automation_runs (id,automation_id,status,created_at,session_id) VALUES ('report-setup','local-fixture','started',1,?)", parentConv.ID); err != nil {
+					t.Fatal(err)
+				}
 			}
 			parent, err := r.service.enqueue(t.Context(), "bot", tc.parentKey, "", source, origin, Message{ID: "report-setup", Content: "Delegate a check; verify its child if action is needed."}, false)
 			if err != nil {

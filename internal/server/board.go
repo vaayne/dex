@@ -60,9 +60,8 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			return nil, err
 		}
 		for _, session := range sessions {
-			_, automationRun := automation.SessionAutomation(session.ChannelKey)
 			// Cross-Bot child sessions appear in both lists. Count them for their own Bot.
-			if session.BotID == "" && !automationRun {
+			if session.BotID == "" && session.AutomationID == "" {
 				sources = append(sources, sessionActivitySource{owner: bot.ID, Session: session})
 			}
 		}
@@ -111,11 +110,11 @@ func sidebarCandidate(c session.Session, state api.SessionActivityState, cutoff 
 	if c.ChannelKey == session.MainKey {
 		return false
 	}
-	if c.IsChild {
+	if c.ParentID != 0 {
 		if !c.HasOwnerMessage {
 			return false
 		}
-	} else if !session.Writable(c.ChannelKey) {
+	} else if !c.Writable {
 		return false
 	}
 	return state != api.SessionActivityStateIdle || c.EndedAt > 0 && c.UpdatedAt >= cutoff

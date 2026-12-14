@@ -2,6 +2,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -55,10 +56,13 @@ func invalid(format string, args ...any) error {
 // caller returns the writable conversation and its authenticated source input.
 func caller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
 	conv, source, err := session.ToolSource(ctx, q, c)
-	if err == nil && !session.Writable(conv.ChannelKey) {
-		err = invalid("Tasks need main or a writable Session")
+	if err != nil {
+		return conv, source, err
 	}
-	return conv, source, err
+	if ok, err := session.Writable(ctx, q, conv); err != nil || !ok {
+		return conv, source, cmp.Or(err, invalid("Tasks need main or a writable Session"))
+	}
+	return conv, source, nil
 }
 
 // readableTask resolves public keys before applying the central ACL. An unknown

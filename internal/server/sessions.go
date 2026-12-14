@@ -11,7 +11,6 @@ import (
 	"uuid"
 
 	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/automation"
 	"github.com/recally-io/dex/internal/session"
 	"github.com/recally-io/dex/internal/upload"
 )
@@ -39,7 +38,8 @@ func sessionView(c session.Session) api.Session {
 	if strings.HasPrefix(c.ChannelKey, "feishu:") {
 		out.Channel = api.SessionChannelFeishu
 	}
-	if id, ok := automation.SessionAutomation(c.ChannelKey); ok {
+	if c.AutomationID != "" {
+		id := c.AutomationID
 		out.Channel, out.AutomationId = api.SessionChannelAutomation, &id
 	}
 	if c.ParentID != 0 {
@@ -282,9 +282,6 @@ func (h *handler) ResolveAcpInteraction(ctx context.Context, req api.ResolveAcpI
 	c, err := h.writableSession(ctx, req.SessionId)
 	if err != nil {
 		return nil, err
-	}
-	if !session.Writable(c.ChannelKey) {
-		return nil, errReadOnly
 	}
 	if err := h.Sessions.ResolveAcpInteraction(botID(ctx), c, *req.Body); err != nil {
 		return nil, err

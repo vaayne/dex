@@ -236,7 +236,13 @@ func TestUserCannotBindAAutomationToAnotherBotOrRestrictedSession(t *testing.T) 
 	d := startDex(t, t.TempDir(), "")
 	main := d.mainSession(t)
 	eligible := d.newSession(t).ID
-	readOnly := sessionFixture(t, d, "automation:readonly", 1)
+	readOnly := sessionFixture(t, d, "chat:automation-readonly", 1)
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO automations (id,bot_id,name,prompt,schedule,time_zone,session,enabled,created_at,updated_at) VALUES ('ro-auto','default','RO','p','{}','UTC','reuse',1,1,1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO automation_runs (id,automation_id,status,created_at,session_id) VALUES ('ro-run','ro-auto','started',1,?)", readOnly); err != nil {
+		t.Fatal(err)
+	}
 	var other apiBot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Other fixture bot"}, &other, http.StatusCreated)
 	var foreign sessionInfo

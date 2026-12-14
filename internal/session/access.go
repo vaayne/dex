@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 )
 
@@ -27,10 +27,13 @@ func botSession(ctx context.Context, q *sqlc.Queries, botID string, id int64) (s
 
 func (s *Service) writableSession(ctx context.Context, botID string, id int64) (sqlc.Session, error) {
 	conv, err := botSession(ctx, s.q, botID, id)
-	if err == nil && !Writable(conv.ChannelKey) {
-		err = ErrNotFound
+	if err != nil {
+		return conv, err
 	}
-	return conv, err
+	if ok, err := Writable(ctx, s.q, conv); err != nil || !ok {
+		return conv, cmp.Or(err, ErrNotFound)
+	}
+	return conv, nil
 }
 
 // Acquire SQLite's writer before reading, so that the checks and the writes of one operation
@@ -104,8 +107,8 @@ func (s *Service) sessionParent(ctx context.Context, r engine.TaskContext) (sqlc
 	if !strings.HasPrefix(r.Key, r.BotID+"/") {
 		return conv, fmt.Errorf("%w: a durable tool key is required", errSessionInvalid)
 	}
-	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return conv, fmt.Errorf("%w: dream sessions cannot manage child sessions", errSessionInvalid)
+	if dreaming, err := inDream(ctx, s.q, conv); err != nil || dreaming {
+		return conv, cmp.Or(err, fmt.Errorf("%w: dream sessions cannot manage child sessions", errSessionInvalid))
 	}
 	return conv, nil
 }

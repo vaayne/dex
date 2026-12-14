@@ -30,6 +30,6 @@ WHERE r.id = ?;
 -- name: GetAutomationOutboxSession :one
 -- An owner for the Outbox FK only. This is not a source input or delivery route.
 SELECT id FROM sessions
-WHERE bot_id = ? AND is_child = 0 AND channel_key NOT LIKE 'retired-telegram:%'
+WHERE bot_id = ? AND parent_id IS NULL AND channel_key NOT LIKE 'retired-telegram:%'
 ORDER BY (channel_key = 'main') DESC, id
 LIMIT 1;

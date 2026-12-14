@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"uuid"
 
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
@@ -42,11 +43,10 @@ func RoutineRemovedRunner(id string) string {
 
 // AutomationInput binds one run record to its durable message intent.
 type AutomationInput struct {
-	Expected   sqlc.Automation
-	Run        sqlc.CreateAutomationRunParams
-	ChannelKey string
-	Target     ScheduledProject
-	Skip       string
+	Expected sqlc.Automation
+	Run      sqlc.CreateAutomationRunParams
+	Target   ScheduledProject
+	Skip     string
 }
 
 // AutomationTargetEligible applies the same rule to saves, admission, and the session picker.
@@ -149,34 +149,53 @@ func (s *Service) EnqueueAutomation(ctx context.Context, in AutomationInput) (Au
 	return out, nil
 }
 
-// bindAutomationSession retains the old history when the Runner changes.
-func bindAutomationSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, in AutomationInput) (sqlc.Session, error) {
-	last, err := q.LastAutomationRunLocation(ctx, conv.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return conv, err
-	}
-	startNew := err == nil && last.RunnerID != in.Target.RunnerID
-	if !startNew && conv.RunnerID != in.Expected.RunnerID {
-		n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.Expected.RunnerID, ID: conv.ID, BotID: in.Expected.BotID})
-		if err != nil {
+// bindAutomationSession resolves the Session owned by an Automation run, retaining old
+// history when the Runner changes or when session mode is "new".
+func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationInput) (sqlc.Session, error) {
+	var conv sqlc.Session
+	startNew := true
+	if in.Expected.Session == "reuse" {
+		prev, err := q.GetLatestAutomationSession(ctx, in.Expected.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return conv, err
 		}
-		startNew = n != 1
+		if err == nil {
+			last, err := q.LastAutomationRunLocation(ctx, prev.ID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return conv, err
+			}
+			startNew = err == nil && last.RunnerID != in.Target.RunnerID
+			if !startNew && prev.RunnerID != in.Expected.RunnerID {
+				n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.Expected.RunnerID, ID: prev.ID, BotID: in.Expected.BotID})
+				if err != nil {
+					return conv, err
+				}
+				startNew = n != 1
+			}
+			if !startNew {
+				conv = prev
+			}
+		}
 	}
 	if startNew {
-		if err := q.RetireAutomationSession(ctx, sqlc.RetireAutomationSessionParams{ChannelKey: in.ChannelKey + ":" + in.Run.ID, ID: conv.ID}); err != nil {
-			return conv, err
-		}
-		conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: in.Expected.BotID, ChannelKey: in.ChannelKey, Title: in.Expected.Name, CreatedAt: in.Run.CreatedAt})
+		var err error
+		conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+			BotID:      in.Expected.BotID,
+			ChannelKey: sessionPrefix + uuid.NewV7().String(),
+			Title:      in.Expected.Name,
+			CreatedAt:  in.Run.CreatedAt,
+		})
 		if err != nil {
 			return conv, err
 		}
-		n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.Expected.RunnerID, ID: conv.ID, BotID: in.Expected.BotID})
-		if err != nil {
-			return conv, err
-		}
-		if n != 1 {
-			return conv, fmt.Errorf("could not set Runner %q for Automation session %d", in.Expected.RunnerID, conv.ID)
+		if conv.RunnerID != in.Expected.RunnerID {
+			n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.Expected.RunnerID, ID: conv.ID, BotID: in.Expected.BotID})
+			if err != nil {
+				return conv, err
+			}
+			if n != 1 {
+				return conv, fmt.Errorf("could not set Runner %q for Automation session %d", in.Expected.RunnerID, conv.ID)
+			}
 		}
 	}
 	return conv, q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: in.Expected.BotID, Cwd: in.Expected.Cwd})
@@ -236,11 +255,13 @@ func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 		return AutomationInputResult{Skip: in.Skip, Created: true}, nil
 	}
 	if current.Session != "session" {
-		conv, err = q.EnsureSession(ctx, sqlc.EnsureSessionParams{BotID: in.Expected.BotID, ChannelKey: in.ChannelKey, Title: in.Expected.Name, CreatedAt: in.Run.CreatedAt})
-		if err != nil {
+		if conv, err = bindAutomationSession(ctx, q, in); err != nil {
 			return AutomationInputResult{}, err
 		}
-		if conv, err = bindAutomationSession(ctx, q, conv, in); err != nil {
+		if err = q.SetAutomationRunSession(ctx, sqlc.SetAutomationRunSessionParams{
+			SessionID: sql.NullInt64{Int64: conv.ID, Valid: true},
+			ID:        in.Run.ID,
+		}); err != nil {
 			return AutomationInputResult{}, err
 		}
 	}

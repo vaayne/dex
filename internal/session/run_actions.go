@@ -116,9 +116,9 @@ func (s *Service) apiActionInput(ctx context.Context, bot sqlc.Bot, conv sqlc.Se
 	if options.ACP {
 		return engine.Input{}, ErrAcpAction
 	}
-	input := inputForSession(conv, options)
+	input, err := inputForSession(ctx, s.q, conv, options)
 	input.Kind, input.Origin = "message", "web"
-	return input, nil
+	return input, err
 }
 
 // compactResult is the operation result of a compaction, keyed by the request ID.

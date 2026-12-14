@@ -109,10 +109,6 @@ UPDATE sessions SET cwd = '' WHERE bot_id = ? AND runner_id = '';
 -- Automations that follow the Bot's Runner use the new Runner's workspace.
 UPDATE automations SET cwd = '' WHERE bot_id = ? AND runner_id = '';
 
--- name: RetireAutomationSession :exec
--- An Automation Session on another Runner stays readable but can no longer be reused.
-UPDATE sessions SET channel_key = @channel_key WHERE id = @id;
-
 -- name: CountPendingBot :one
 SELECT count(*)
 FROM submissions s JOIN sessions c ON c.id = s.session_id

@@ -36,7 +36,7 @@ func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID} }
 func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) (Actor, error) {
 	_, scoped, err := DeliveryTask(ctx, q, conv.ID)
 	return Actor{kind: ActorBot, botID: conv.BotID, sessionID: conv.ID, sourceID: src.ID,
-		child: conv.IsChild != 0, scoped: scoped}, err
+		child: conv.ParentID.Valid, scoped: scoped}, err
 }
 
 func ExternalAgent(executionID string) Actor {

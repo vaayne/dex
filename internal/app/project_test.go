@@ -71,9 +71,29 @@ func TestUserSessionProjectRejectsInvalidPathsAndReadOnlySessions(t *testing.T) 
 			assertProject(t, d, id, "")
 		})
 	}
-	for _, key := range []string{"telegram:7", "task:test", "automation:test", "dream:test"} {
-		t.Run("readonly_"+key, func(t *testing.T) {
-			roID := sessionFixture(t, d, key, 1)
+	for _, tc := range []struct {
+		name, key, owner string
+	}{
+		{"telegram", "telegram:7", ""},
+		{"non_entry", "task:test", ""},
+		{"automation", "chat:automation-test", "automation"},
+		{"dream", "chat:dream-test", "dream"},
+	} {
+		t.Run("readonly_"+tc.name, func(t *testing.T) {
+			roID := sessionFixture(t, d, tc.key, 1)
+			switch tc.owner {
+			case "automation":
+				if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO automations (id,bot_id,name,prompt,schedule,time_zone,session,enabled,created_at,updated_at) VALUES ('ro-proj','default','RO','p','{}','UTC','reuse',1,1,1)"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO automation_runs (id,automation_id,status,created_at,session_id) VALUES ('ro-proj-run','ro-proj','started',1,?)", roID); err != nil {
+					t.Fatal(err)
+				}
+			case "dream":
+				if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,attachments,source,status,created_at) VALUES ('ro-dream',?,'x','[]','dream','done',1)", roID); err != nil {
+					t.Fatal(err)
+				}
+			}
 			// When a user tries to set or clear its project, the API returns 403.
 			for _, path := range []string{t.TempDir(), ""} {
 				d.must(t, http.MethodPut, projectURL(roID), map[string]string{"cwd": path}, nil, http.StatusForbidden)

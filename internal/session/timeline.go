@@ -16,11 +16,28 @@ import (
 
 const MainKey = "main"
 
-// Children, forks and Task deliveries all use ordinary chat keys.
+// A channel key names only the communication entry: Main or a chat. Children,
+// forks, Task deliveries, Dreams and Automations all use ordinary chat keys.
 const sessionPrefix = "chat:"
 
-func Writable(key string) bool {
+func entry(key string) bool {
 	return key == MainKey || strings.HasPrefix(key, sessionPrefix)
+}
+
+// Writable reports whether users and the Bot write to c directly. A Dream or
+// an Automation that owns a Session writes to it alone.
+func Writable(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
+	if !entry(c.ChannelKey) {
+		return false, nil
+	}
+	o, err := q.GetSessionOwner(ctx, c.ID)
+	return err == nil && o.DreamID == "" && o.AutomationID == "", err
+}
+
+// inDream reports whether a Dream owns c. A Dream reads chats and edits memory only.
+func inDream(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
+	o, err := q.GetSessionOwner(ctx, c.ID)
+	return o.DreamID != "", err
 }
 
 // Create reuses an empty Session without opening an execution context or requiring a model.
@@ -239,7 +256,9 @@ func (s *Service) setSession(ctx context.Context, botID string, sessionID int64,
 	if err != nil {
 		return err
 	}
-	if !Writable(session.ChannelKey) && !strings.HasPrefix(session.ChannelKey, "automation:") {
+	if dreaming, err := inDream(ctx, s.q, session); err != nil {
+		return err
+	} else if dreaming || !entry(session.ChannelKey) {
 		return ErrSettingsForbidden
 	}
 	c := update(Settings{Provider: session.ModelProvider, ModelID: session.ModelID, ThinkingLevel: session.ThinkingLevel, AcpMode: session.AcpMode})

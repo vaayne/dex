@@ -50,10 +50,11 @@ type Session struct {
 	effectiveProvider string
 	effectiveRunnerID string
 	// Writable is true when the web UI can send input to the session now. Main, Session and child
-	// sessions are always writable.
+	// sessions are writable. A Session that an Automation owns is not.
 	Writable bool
+	// AutomationID names the Automation that owns this Session, or empty for ordinary chats.
+	AutomationID string
 	// ParentID is the session that created this child session. It is zero for any other session.
-	IsChild  bool
 	ParentID int64
 	// HasOwnerMessage is true when the Session list finds a Web Owner message receipt.
 	HasOwnerMessage bool
@@ -262,15 +263,16 @@ var ErrMessageID = errors.New("the message ID belongs to another input")
 
 // Send accepts Web input only. A destination key never supplies an identity.
 func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message) (int64, error) {
-	if !Writable(channelKey) {
+	if !entry(channelKey) {
 		return 0, ErrNotFound
 	}
 	return s.enqueue(ctx, botID, channelKey, "", db.SourceUser, "web", m, false)
 }
 
-// EnqueueDream isolates the digest and its tools from ordinary user input.
+// EnqueueDream isolates the digest and its tools from ordinary user input. The
+// Dream owns the new Session through its input, whose ID is the Dream ID.
 func (s *Service) EnqueueDream(ctx context.Context, botID, id, content string) error {
-	_, err := s.enqueue(ctx, botID, dream.Channel+id, "", db.SourceDream, "", Message{ID: id, Content: content}, false)
+	_, err := s.enqueue(ctx, botID, sessionPrefix+id, "", db.SourceDream, "", Message{ID: id, Content: content}, false)
 	return err
 }
 
@@ -381,6 +383,11 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		})
 		if err != nil {
 			return 0, err
+		}
+		if source == db.SourceUser {
+			if ok, err := Writable(ctx, q, conv); err != nil || !ok {
+				return 0, cmp.Or(err, ErrNotFound)
+			}
 		}
 		if !channelInput && bot.ModelID == "" && conv.ModelID == "" {
 			return 0, ErrNoModel
@@ -542,7 +549,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				return 0, err
 			}
 		}
-		if strings.HasPrefix(channelKey, sessionPrefix) {
+		if channelKey != MainKey && source != db.SourceDream {
 			if err := q.SetFirstSessionTitle(ctx, sqlc.SetFirstSessionTitleParams{ID: conv.ID, Title: sessionTitle}); err != nil {
 				return 0, err
 			}
@@ -684,7 +691,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-			Writable: Writable(r.ChannelKey), RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, IsChild: r.IsChild != 0, Question: bySession[r.ID],
+			Writable: r.Writable != 0, AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
 			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
 		sessions[i].Ended, sessions[i].EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
@@ -720,7 +727,7 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	c := Session{
 		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		Busy: r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-		Writable: Writable(r.ChannelKey), RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, IsChild: r.IsChild != 0, ExecutionID: r.ExecutionID.Int64, Question: question,
+		Writable: r.Writable != 0, AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom:        forkOrigin(r),
 		effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		RunningSince: r.RunningSince, SeenAt: r.SeenAt,
@@ -784,7 +791,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if err != nil {
 		return s.admissionError(ctx, p.ID, err)
 	}
-	if strings.HasPrefix(p.ChannelKey, dream.Channel) {
+	if p.Source == db.SourceDream {
 		options.Instructions = dream.Instructions(p.BotID, options.Instructions)
 	}
 	ref := engine.Ref{BotID: conv.BotID, ID: conv.ExecutionID.Int64}
@@ -814,7 +821,10 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if err = json.Unmarshal([]byte(current.Attachments), &attachments); err != nil {
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
-	input := inputForSession(conv, options)
+	input, err := inputForSession(ctx, s.q, conv, options)
+	if err != nil {
+		return err
+	}
 	source := current.Source
 	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(source), nativeOrigin(current)
 	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
@@ -994,18 +1004,22 @@ func (s *Service) admissionError(ctx context.Context, id string, err error) erro
 }
 
 // inputForSession derives extension capabilities from the destination, not input authority.
-func inputForSession(conv sqlc.Session, options engine.Options) engine.Input {
+func inputForSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, options engine.Options) (engine.Input, error) {
+	o, err := q.GetSessionOwner(ctx, conv.ID)
+	if err != nil {
+		return engine.Input{}, err
+	}
 	input := engine.Input{
-		Options: options, Child: conv.IsChild != 0, FrontDesk: conv.ChannelKey == MainKey,
-		Automation: strings.HasPrefix(conv.ChannelKey, "automation:"),
+		Options: options, Child: conv.ParentID.Valid, FrontDesk: conv.ChannelKey == MainKey,
+		Automation: o.AutomationID != "",
 	}
 	// Dream entries cite the sessions they read instead of using the chat source.
-	if id, ok := strings.CutPrefix(conv.ChannelKey, dream.Channel); ok {
-		input.Source = "dex:" + conv.BotID + "/dream/" + id
+	if o.DreamID != "" {
+		input.Source = "dex:" + conv.BotID + "/dream/" + o.DreamID
 	} else {
 		input.Source = fmt.Sprintf("dex:%s/chat/%d", conv.BotID, conv.ID)
 	}
-	return input
+	return input, nil
 }
 
 // settleNative records a native outcome. A native abort comes from Withdraw (Stop settles the receipt

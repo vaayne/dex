@@ -27,10 +27,6 @@ import (
 	"github.com/recally-io/dex/internal/session"
 )
 
-// Channel starts the channel key of an automation's sessions: automation:<id> for an automation
-// that reuses its session, and automation:<id>:<run id> for each run of the other automations.
-const Channel = "automation:"
-
 // A missed time older than this is skipped.
 const grace = time.Hour
 
@@ -122,16 +118,6 @@ func New(q *sqlc.Queries, sessions *session.Service, now func() time.Time) *Serv
 		s.wakeOutbox = sessions.WakeAutomationOutbox
 	}
 	return s
-}
-
-// SessionAutomation returns the ID of the automation that started the session with channelKey.
-func SessionAutomation(channelKey string) (string, bool) {
-	rest, ok := strings.CutPrefix(channelKey, Channel)
-	if !ok {
-		return "", false
-	}
-	id, _, _ := strings.Cut(rest, ":")
-	return id, true
 }
 
 func invalid(reason string) error { return fmt.Errorf("%w: %s", ErrInvalid, reason) }
@@ -566,10 +552,6 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 func (s *Service) admit(ctx context.Context, input session.AutomationInput, due sql.NullInt64) (Run, error) {
 	run := Run{ID: uuid.NewV7().String(), DueAt: due.Int64, CreatedAt: s.now().UnixMilli(), Status: "started"}
 	input.Run = sqlc.CreateAutomationRunParams{ID: run.ID, DueAt: due, CreatedAt: run.CreatedAt, Status: run.Status}
-	input.ChannelKey = Channel + input.Expected.ID
-	if input.Expected.Session == "new" {
-		input.ChannelKey += ":" + run.ID
-	}
 	result, err := s.enqueue(ctx, input)
 	if !due.Valid && errors.Is(err, session.ErrAutomationChanged) {
 		// A scheduled run checks again next minute; a manual run tells the caller.

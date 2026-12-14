@@ -97,8 +97,8 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 	if err != nil {
 		return Session{}, err
 	}
-	if !Writable(conv.ChannelKey) {
-		return Session{}, ErrProjectForbidden
+	if ok, err := Writable(ctx, q, conv); err != nil || !ok {
+		return Session{}, cmp.Or(err, ErrProjectForbidden)
 	}
 	if runnerID != "" {
 		if err := checkRunner(ctx, q, runnerID); err != nil {

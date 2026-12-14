@@ -24,7 +24,7 @@ SELECT
     CAST((SELECT count(*) FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending') AS INTEGER) AS pending
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-WHERE c.channel_key NOT LIKE 'dream:%' AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream') AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND (c.parent_id = @parent_id OR (
         CAST(@all_sessions AS INTEGER) = 1
         AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id)
@@ -65,7 +65,7 @@ SELECT s.id, s.session_id, c.bot_id, a.name AS bot_name, c.title, s.content, s.a
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 JOIN bots a ON a.id = c.bot_id
-WHERE s.source IN ('user', 'parent', 'automation', 'dream') AND c.channel_key NOT LIKE 'dream:%' AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE s.source IN ('user', 'parent', 'automation') AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND s.id <> @excluded_turn_id
     AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id)
     AND (CAST(@session_id AS INTEGER) = 0 OR c.id = @session_id)

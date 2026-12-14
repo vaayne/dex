@@ -30,19 +30,24 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	for i, key := range []string{"main", "chat:busy", "automation:busy", "task:queued", "task:running", "task:done", "task:failed", "task:cancelled", "task:interrupted", "chat:empty", "telegram:old", "dream:hidden"} {
+	for i, key := range []string{"main", "chat:busy", "chat:automation-busy", "chat:task-queued", "chat:task-running", "chat:task-done", "chat:task-failed", "chat:task-cancelled", "chat:task-interrupted", "chat:empty", "telegram:old", "chat:dream-hidden"} {
 		id := int64(100 + i)
-		// The migration gives every old task conversation the parent of its task.
+		// A child session belongs to its parent via parent_id.
 		var parent any
-		if strings.HasPrefix(key, "task:") {
+		if strings.HasPrefix(key, "chat:task-") {
 			parent = 100
 		}
-		if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at,is_child) VALUES (?1,'default',?2,?3,1,?3 IS NOT NULL)", id, key, parent); err != nil {
+		if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at) VALUES (?1,'default',?2,?3,1)", id, key, parent); err != nil {
 			t.Fatal(err)
 		}
 		source := db.SourceUser
-		if key == "chat:empty" {
+		switch key {
+		case "chat:empty":
 			source = db.SourceChild
+		case "chat:automation-busy":
+			source = db.SourceAutomation
+		case "chat:dream-hidden":
+			source = db.SourceDream
 		}
 		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES (?,?,'fixture','pending',1,?)", fmt.Sprint(id), id, source); err != nil {
 			t.Fatal(err)
@@ -61,7 +66,7 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 	}
 	// A finished child session that holds a pending user message is active again.
 	for _, stmt := range []string{
-		"INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at,is_child) VALUES (300,'default','chat:continued',100,1,1)",
+		"INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at) VALUES (300,'default','chat:continued',100,1)",
 		"INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES ('300',300,'goal','done',1,'user')",
 		"INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES ('continuation',300,'reply','pending',2,'user')",
 	} {

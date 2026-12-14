@@ -76,6 +76,7 @@ type AutomationRun struct {
 	RunnerID         string         `json:"runner_id"`
 	Cwd              string         `json:"cwd"`
 	NotificationNote string         `json:"notification_note"`
+	SessionID        sql.NullInt64  `json:"session_id"`
 }
 
 type BackgroundCommand struct {
@@ -431,7 +432,6 @@ type Session struct {
 	RunnerID      string        `json:"runner_id"`
 	AcpMode       string        `json:"acp_mode"`
 	SeenAt        int64         `json:"seen_at"`
-	IsChild       int64         `json:"is_child"`
 }
 
 type SessionIDWatermark struct {

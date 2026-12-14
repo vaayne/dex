@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 )
 
@@ -38,7 +37,7 @@ func TestUserDreamDoesNotReceiveArtifactTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	for tick := time.Tick(20 * time.Millisecond); ; {
-		conv, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: DefaultBotID, ChannelKey: dream.Channel + id})
+		conv, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: DefaultBotID, ChannelKey: "chat:" + id})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -47,8 +47,8 @@ WHERE i.submission_id = @id AND t.stopped = 0 AND t.status = 'in_progress';
 -- name: CountTaskWork :one
 -- Independent scalar counts keep one snapshot without multiplying live work rows.
 SELECT
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.is_child = 0) AS INTEGER) AS decisions,
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.is_child = 1) AS INTEGER) AS workers,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NULL) AS INTEGER) AS decisions,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NOT NULL) AS INTEGER) AS workers,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
   CAST((SELECT count(*) FROM task_inputs source JOIN background_commands p ON p.source_request_id = source.submission_id
     WHERE source.task_id = @task_id AND source.generation = @generation AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,

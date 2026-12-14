@@ -2,8 +2,9 @@
 // the chats since the previous dream, adds what repeats across them to the memory, and cleans the
 // memory up.
 //
-// A dream is a hidden chat with one message (channel key Channel + dream ID), so it gets the durable
-// delivery of every message: it survives a restart, and the engine commits its memory changes. The
+// A dream is a hidden chat with one message whose ID is the dream ID. That input relation, not the
+// channel key, makes the chat a dream. It gets the durable delivery of every message: it survives a
+// restart, and the engine commits its memory changes. The
 // dream chat gets Instructions as its system prompt; its message holds only the chats as data. The
 // dreams table records which settled messages each dream read; the next dream starts after the
 // newest done one.
@@ -22,12 +23,9 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
-
-// Channel starts the channel key of a dream. Dreams are chats that the chat list and the API do not
-// show.
-const Channel = "dream:"
 
 const (
 	// One dream reads at most this many messages and bytes of records; the next dream reads the
@@ -91,7 +89,7 @@ func (d *Dreamer) start(ctx context.Context, botID string) error {
 	}
 	for _, p := range pending {
 		// All dreams edit one repo. Ordinary work blocks only its own bot.
-		if p.BotID == botID || strings.HasPrefix(p.ChannelKey, Channel) {
+		if p.BotID == botID || p.Source == db.SourceDream {
 			return nil
 		}
 	}

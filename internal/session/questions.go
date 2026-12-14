@@ -150,7 +150,9 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	if err != nil {
 		return QuestionInfo{}, 0, err
 	}
-	if !Writable(conv.ChannelKey) {
+	if ok, err := Writable(ctx, q, conv); err != nil {
+		return QuestionInfo{}, 0, err
+	} else if !ok {
 		return QuestionInfo{}, 0, fmt.Errorf("%w: only writable Web sessions ask the user", ErrQuestionInvalid)
 	}
 

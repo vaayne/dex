@@ -16,7 +16,6 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
@@ -268,7 +267,7 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		return q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 			BotID: target.ID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: a.Title,
 			ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, Cwd: cwd, RunnerID: environment,
-			ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, IsChild: 1, CreatedAt: now,
+			ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}, CreatedAt: now,
 		})
 	})
 }
@@ -385,10 +384,16 @@ func (s *Service) readable(ctx context.Context, id string) (sqlc.Session, error)
 		return sqlc.Session{}, ErrNotFound
 	}
 	c, err := s.q.GetSession(ctx, n)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && strings.HasPrefix(c.ChannelKey, dream.Channel)) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
-	return c, err
+	if err != nil {
+		return c, err
+	}
+	if dreaming, err := inDream(ctx, s.q, c); err != nil || dreaming {
+		return c, cmp.Or(err, ErrNotFound)
+	}
+	return c, nil
 }
 
 func (s *Service) ToolSessionList(ctx context.Context, r engine.TaskContext, a ListArgs) ([]Info, error) {

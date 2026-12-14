@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -67,8 +68,8 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 	if err != nil {
 		return "", err
 	}
-	if !Writable(conv.ChannelKey) {
-		return "", ErrProjectForbidden
+	if ok, err := Writable(ctx, s.q, conv); err != nil || !ok {
+		return "", cmp.Or(err, ErrProjectForbidden)
 	}
 	if project, ok := engine.AcpProjectForTool(ctx); ok {
 		if err := checkAcpToolRunner(ctx, s.q, conv, project.RunnerID); err != nil {

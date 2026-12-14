@@ -64,10 +64,10 @@ ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;
 
 -- name: CreateRelatedSession :one
--- A child has a parent; a fork retains its source's parent and child flag.
+-- A child has a parent; a fork has forked_from and keeps the parent of its source.
 -- Only a fork with copied history starts with a native execution.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at, is_child)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: SetFirstSessionTitle :exec
@@ -171,10 +171,11 @@ SELECT
     c.runner_id,
     c.created_at,
     c.parent_id,
-    c.is_child,
     c.execution_id,
     -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
     CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
+    CAST((c.channel_key = 'main' OR c.channel_key LIKE 'chat:%') AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = c.id) AS INTEGER) AS writable,
+    CAST(coalesce((SELECT r.automation_id FROM automation_runs r WHERE r.session_id = c.id LIMIT 1), '') AS TEXT) AS automation_id,
     CAST(max(
         c.created_at,
         coalesce(max(s.created_at), c.created_at),
@@ -199,9 +200,10 @@ LEFT JOIN submissions e ON e.id = (
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
 WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id) AND c.channel_key NOT LIKE 'retired-telegram:%'
-    AND (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
-    AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR c.forked_from IS NOT NULL OR EXISTS (
-        SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'dream', 'task')
+    AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+    AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
+        SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'task')
     ))
 GROUP BY c.id
 ORDER BY updated_at DESC, c.id DESC;
@@ -223,10 +225,11 @@ SELECT
     c.runner_id,
     c.created_at,
     c.parent_id,
-    c.is_child,
     c.execution_id,
     -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
     CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
+    CAST((c.channel_key = 'main' OR c.channel_key LIKE 'chat:%') AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = c.id) AS INTEGER) AS writable,
+    CAST(coalesce((SELECT r.automation_id FROM automation_runs r WHERE r.session_id = c.id LIMIT 1), '') AS TEXT) AS automation_id,
     c.forked_from,
     f.title AS forked_from_title,
     f.channel_key AS forked_from_key,
@@ -253,7 +256,7 @@ LEFT JOIN submissions e ON e.id = (
 LEFT JOIN sessions f ON f.id = c.forked_from
 LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
-WHERE c.id = ? AND c.bot_id = ? AND c.channel_key NOT LIKE 'retired-telegram:%' AND c.channel_key NOT LIKE 'dream:%'
+WHERE c.id = ? AND c.bot_id = ? AND c.channel_key NOT LIKE 'retired-telegram:%' AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
 GROUP BY c.id;
 
 -- name: ListProviders :many
@@ -342,7 +345,7 @@ FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE
     c.bot_id = @bot_id
-    AND c.channel_key NOT LIKE 'dream:%' AND c.is_child = 0
+    AND c.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND s.status != 'pending'
@@ -410,14 +413,27 @@ ORDER BY r.created_at DESC, r.id DESC
 LIMIT sqlc.arg(row_limit);
 
 -- name: CountAutomationPending :one
--- The messages without an answer in the sessions of an automation: automation:<id> and
--- automation:<id>:<run id>.
+-- The messages without an answer in any Session that the Automation owns.
 SELECT count(*) FROM submissions s
-JOIN sessions c ON c.id = s.session_id
-WHERE
-    s.status = 'pending'
-    AND (c.channel_key = 'automation:' || CAST(@automation_id AS TEXT)
-        OR c.channel_key LIKE 'automation:' || CAST(@automation_id AS TEXT) || ':%');
+WHERE s.status = 'pending'
+    AND EXISTS (SELECT 1 FROM automation_runs r WHERE r.automation_id = @automation_id AND r.session_id = s.session_id);
+
+-- name: GetSessionOwner :one
+-- The Dream or the Automation that owns a Session. Both are empty for a chat.
+SELECT
+    CAST(coalesce((SELECT ds.id FROM submissions ds WHERE ds.session_id = @id AND ds.source = 'dream' LIMIT 1), '') AS TEXT) AS dream_id,
+    CAST(coalesce((SELECT r.automation_id FROM automation_runs r WHERE r.session_id = @id LIMIT 1), '') AS TEXT) AS automation_id;
+
+-- name: GetLatestAutomationSession :one
+-- The newest Automation-owned Session, for reuse mode.
+SELECT c.* FROM automation_runs r
+JOIN sessions c ON c.id = r.session_id
+WHERE r.automation_id = ? AND r.session_id IS NOT NULL
+ORDER BY r.created_at DESC, r.rowid DESC
+LIMIT 1;
+
+-- name: SetAutomationRunSession :exec
+UPDATE automation_runs SET session_id = @session_id WHERE id = @id;
 
 -- name: ListAutomationTargetCandidates :many
 SELECT * FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' ORDER BY created_at DESC, id DESC;

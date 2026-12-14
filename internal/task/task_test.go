@@ -85,7 +85,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"unlinked-assignee-child", actorAt(3), false, "", "", "", ""},
 		{"historical-link", actorAt(4), false, "", "", "", ""},
 		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", ""},
-		{"unrelated-bot-linked-session-id", botForInput(t, q, sqlc.Session{BotID: "other", ID: 4, IsChild: 1}, sqlc.Submission{}), false, "", "", "", ""},
+		{"unrelated-bot-linked-session-id", botForInput(t, q, sqlc.Session{BotID: "other", ID: 4, ParentID: sql.NullInt64{Int64: 1, Valid: true}}, sqlc.Submission{}), false, "", "", "", ""},
 		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "", "", ""},
 		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", ""},
 		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", ""},
@@ -489,11 +489,11 @@ func openBoardTest(t *testing.T) (*sql.DB, *sqlc.Queries, *tasksvc.Service) {
 	boardExec(t, conn, `INSERT INTO bots (id, name, model_provider, model_id, created_at) VALUES
 		('assignee', 'Assignee', 'faux', 'echo', 1), ('reviewer', 'Reviewer', 'faux', 'echo', 1),
 		('linked', 'Linked', 'faux', 'echo', 1), ('other', 'Other', 'faux', 'echo', 1)`)
-	boardExec(t, conn, `INSERT INTO sessions (id, bot_id, channel_key, created_at, parent_id, is_child) VALUES
-		(1, 'assignee', 'main', 1, NULL, 0), (2, 'other', 'main', 1, NULL, 0), (3, 'assignee', 'chat:child', 1, 1, 1),
-		(4, 'linked', 'chat:linked', 1, 1, 1), (5, 'linked', 'chat:other-child', 1, 2, 1),
-		(6, 'assignee', 'chat:standalone', 1, NULL, 0), (7, 'linked', 'main', 1, NULL, 0),
-		(8, 'linked', 'chat:standalone', 1, NULL, 0)`)
+	boardExec(t, conn, `INSERT INTO sessions (id, bot_id, channel_key, created_at, parent_id) VALUES
+		(1, 'assignee', 'main', 1, NULL), (2, 'other', 'main', 1, NULL), (3, 'assignee', 'chat:child', 1, 1),
+		(4, 'linked', 'chat:linked', 1, 1), (5, 'linked', 'chat:other-child', 1, 2),
+		(6, 'assignee', 'chat:standalone', 1, NULL), (7, 'linked', 'main', 1, NULL),
+		(8, 'linked', 'chat:standalone', 1, NULL)`)
 	return conn, sqlc.New(conn), tasksvc.New(conn, nil)
 }
 

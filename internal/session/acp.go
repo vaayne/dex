@@ -196,7 +196,12 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
 	})
 	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
-	interactive := request.EntryKind == "dex.user" && Writable(turn.session.ChannelKey)
+	// A failed read only turns off interaction; the turn itself is already claimed.
+	writable, err := Writable(ctx, s.q, turn.session)
+	if err != nil && ctx.Err() == nil {
+		receiptTrace(sessionID, id).WarnContext(ctx, "read ACP session owner", "err", err)
+	}
+	interactive := request.EntryKind == "dex.user" && writable
 	web := interactive && turn.source.Source == db.SourceUser && turn.source.Origin == "web"
 	if web || interactive && turn.source.Source == db.SourceParent {
 		hooks.OnInteraction = func(ctx context.Context, ask engine.AcpInteraction) engine.AcpInteractionAnswer {
@@ -205,12 +210,15 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	}
 	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
-		input := inputForSession(turn.session, engine.Options{})
-		input.Origin = nativeOrigin(turn.source)
-		input.Cwd = request.Target.Cwd
-		revoke, err := s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
-			func() engine.TaskContext { return *source.Load() }, &turn.pin)
-		hooks.Revoke = revoke
+		input, err := inputForSession(ctx, s.q, turn.session, engine.Options{})
+		if err == nil {
+			input.Origin = nativeOrigin(turn.source)
+			input.Cwd = request.Target.Cwd
+			var revoke func()
+			revoke, err = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
+				func() engine.TaskContext { return *source.Load() }, &turn.pin)
+			hooks.Revoke = revoke
+		}
 		defer hooks.Revoke()
 		if err != nil && ctx.Err() == nil {
 			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)

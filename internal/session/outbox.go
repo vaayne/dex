@@ -12,7 +12,6 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/notify"
 )
@@ -53,17 +52,21 @@ func (s *Service) CheckNotifySend(ctx context.Context, r engine.TaskContext) (st
 	if err != nil {
 		return "", err
 	}
-	return notifySendDenial(conv, source), nil
+	return notifySendDenial(ctx, s.q, conv, source)
 }
 
-func notifySendDenial(conv sqlc.Session, source sqlc.Submission) string {
-	if source.Source == db.SourceAutomation || strings.HasPrefix(conv.ChannelKey, "automation:") {
-		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result."
+func notifySendDenial(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) (string, error) {
+	o, err := q.GetSessionOwner(ctx, conv.ID)
+	if err != nil {
+		return "", err
 	}
-	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return "dream sessions cannot notify the user"
+	if source.Source == db.SourceAutomation || o.AutomationID != "" {
+		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result.", nil
 	}
-	return ""
+	if o.DreamID != "" {
+		return "dream sessions cannot notify the user", nil
+	}
+	return "", nil
 }
 
 // NotifyResult is the outcome of a queued notice. Artifact names the exact Version that a call with
@@ -169,10 +172,12 @@ func (s *Service) notifySource(ctx context.Context, q *sqlc.Queries, r engine.Ta
 		lookup = s.artifactSource
 	}
 	conv, source, err := lookup(ctx, q, r)
-	if err == nil {
-		if reason := notifySendDenial(conv, source); reason != "" {
-			err = errors.New(reason)
-		}
+	if err != nil {
+		return conv, source, err
+	}
+	reason, err := notifySendDenial(ctx, q, conv, source)
+	if err == nil && reason != "" {
+		err = errors.New(reason)
 	}
 	return conv, source, err
 }

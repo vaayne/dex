@@ -37,7 +37,11 @@ func (s *ToolService) toolCaller(ctx context.Context, q *sqlc.Queries, c engine.
 	if err != nil {
 		return conv, source, err
 	}
-	if !session.Writable(conv.ChannelKey) || session.ToolInput(source, s.userOrigin) != db.SourceUser {
+	writable, err := session.Writable(ctx, q, conv)
+	if err != nil {
+		return conv, source, err
+	}
+	if !writable || session.ToolInput(source, s.userOrigin) != db.SourceUser {
 		return conv, source, fmt.Errorf("%w: automation tools require a user input in a writable session", ErrInvalid)
 	}
 	return conv, source, nil

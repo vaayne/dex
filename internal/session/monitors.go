@@ -119,8 +119,8 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 			ledger = tasksvc.NewLedger(q)
 			info, err = registerTaskMonitor(ctx, q, ledger, conv, source, wait, now.UnixMilli())
 		} else {
-			if conv.IsChild != 0 || !Writable(conv.ChannelKey) {
-				return MonitorInfo{}, errMonitorTarget
+			if ok, err := Writable(ctx, q, conv); err != nil || !ok || conv.ParentID.Valid {
+				return MonitorInfo{}, cmp.Or(err, errMonitorTarget)
 			}
 			if !wait.ValidMonitor(now.UnixMilli()) {
 				return MonitorInfo{}, tasksvc.ErrInvalid

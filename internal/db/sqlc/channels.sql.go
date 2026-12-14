@@ -154,10 +154,11 @@ const listBotActivity = `-- name: ListBotActivity :many
 WITH active AS (
     SELECT c.bot_id, count(*) AS sessions
     FROM sessions c
-    WHERE (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
+    WHERE (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
       AND c.channel_key NOT LIKE 'retired-telegram:%'
-      AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR EXISTS (
-          SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'dream')
+      AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+      AND (c.parent_id IS NOT NULL OR EXISTS (
+          SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation')
       ))
       AND EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending')
     GROUP BY c.bot_id

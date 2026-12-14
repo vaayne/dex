@@ -277,22 +277,28 @@ func TestUserSessionListShowsOrderedSummariesOnly(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	conn := sessionDB(t, d)
 	main := d.mainSession(t)
-	dream := sessionFixture(t, d, "dream:hidden", 900)
+	dream := sessionFixture(t, d, "chat:dream-hidden", 900)
 	_ = sessionFixture(t, d, "chat:empty", 1000)
 	session := sessionFixture(t, d, "chat:listed", 1)
-	automation := sessionFixture(t, d, "automation:listed", 3)
+	automation := sessionFixture(t, d, "chat:automation-listed", 3)
 	channel := sessionFixture(t, d, "telegram:listed", 4)
-	task := sessionFixture(t, d, "task:listed", 5)
-	for _, c := range []struct{ id, at int64 }{{main, 1000}, {dream, 1000}, {session, 200}, {automation, 100}, {channel, 200}, {task, 150}} {
+	task := sessionFixture(t, d, "chat:task-listed", 5)
+	for _, c := range []struct {
+		id, at int64
+		source string
+	}{
+		{main, 1000, "user"}, {dream, 1000, "dream"}, {session, 200, "user"},
+		{automation, 100, "automation"}, {channel, 200, "user"}, {task, 150, "user"},
+	} {
 		id := fmt.Sprint(c.id)
 		if c.id == task {
 			id = "listed-task"
 		}
-		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, source, status, created_at) VALUES (?, ?, 'private transcript', 'null', 'user', 'done', ?)", id, c.id, c.at); err != nil {
+		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, source, status, created_at) VALUES (?, ?, 'private transcript', 'null', ?, 'done', ?)", id, c.id, c.source, c.at); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET parent_id = ?, is_child = 1 WHERE id = ?", session, task); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET parent_id = ? WHERE id = ?", session, task); err != nil {
 		t.Fatal(err)
 	}
 	// When the caller lists Sessions, rows follow activity time with a stable ID tie-break.
@@ -331,7 +337,7 @@ func TestUserSeesSessionActivityThroughSettlement(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	conn := sessionDB(t, d)
 	main := sessionFixture(t, d, "main", 1)
-	task := sessionFixture(t, d, "task:old", 100)
+	task := sessionFixture(t, d, "chat:old", 100)
 	session := sessionFixture(t, d, "chat:newer", 200)
 	tiedSession := sessionFixture(t, d, "chat:tied", 201)
 	for _, c := range []struct{ id, created, settled int64 }{
@@ -341,7 +347,7 @@ func TestUserSeesSessionActivityThroughSettlement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET parent_id = ?, is_child = 1 WHERE id = ?", main, task); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET parent_id = ? WHERE id = ?", main, task); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
