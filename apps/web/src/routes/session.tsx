@@ -779,8 +779,8 @@ function Session({
       ) : null}
       {isAcp && cliRunner !== effectiveRunner ? (
         <p className="mb-2 px-2 text-xs text-muted-foreground">
-          This model runs on {runnerName(cliRunner)}, and this Session works on{" "}
-          {runnerName(effectiveRunner)}. Select a model on {runnerName(effectiveRunner)}.
+          This model runs on {runnerName(cliRunner)}, and this Session works on {runnerName(effectiveRunner)}.
+          Select a model on {runnerName(effectiveRunner)}.
         </p>
       ) : null}
       {isAcp && session.data?.acpHandoff ? (

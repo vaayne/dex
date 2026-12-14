@@ -582,6 +582,9 @@ func TestUserSeesTelegramInputUnansweredFromAnotherAcpRunner(t *testing.T) {
 			}
 			got = append(got, status+": "+reason)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		want := fmt.Sprintf(`unanswered: the ACP model and the Session use different Runners: the CLI runs on Runner "%s", and this Session uses Runner "local". Select a model on this Runner`, m.envID)
 		return len(got) == 2 && got[0] == want && got[1] == want, got
 	})
