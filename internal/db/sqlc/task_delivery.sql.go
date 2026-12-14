@@ -98,7 +98,7 @@ SELECT
     WHERE source.task_id = ?1 AND source.generation = ?2 AND p.kind = 'command'
     AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors m ON m.source_submission_id = source.submission_id
-    WHERE source.task_id = ?1 AND source.generation = ?2 AND m.kind = 'timer'
+    WHERE source.task_id = ?1 AND source.generation = ?2
     AND m.state = 'scheduled') AS INTEGER) AS monitors
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = ?1 AND i.generation = ?2 AND s.status = 'pending' AND s.stop_requested = 0
