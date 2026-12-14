@@ -69,7 +69,7 @@ SELECT o.id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel_con
 FROM outbox_messages o
 JOIN sessions c ON c.id = o.session_id
 LEFT JOIN submissions src ON src.id = o.source_submission_id
-WHERE o.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE o.status = 'pending'
   AND o.bot_id = @bot_id AND o.channel = @channel AND o.deliver_after <= @now
   AND (
       o.kind != 'reply'
@@ -136,7 +136,6 @@ JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
 WHERE o.channel = 'web' AND o.session_id = @session_id AND o.bot_id = @bot_id
-  AND c.channel_key NOT LIKE 'retired-telegram:%'
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
   AND (s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(@after_position AS INTEGER)

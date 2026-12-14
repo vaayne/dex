@@ -155,7 +155,6 @@ WITH active AS (
     SELECT c.bot_id, count(*) AS sessions
     FROM sessions c
     WHERE (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
-      AND c.channel_key NOT LIKE 'retired-telegram:%'
       AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
       AND (c.parent_id IS NOT NULL OR EXISTS (
           SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation')

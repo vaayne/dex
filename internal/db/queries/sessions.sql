@@ -24,7 +24,7 @@ SELECT
     CAST((SELECT count(*) FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending') AS INTEGER) AS pending
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream') AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id = @parent_id OR (
         CAST(@all_sessions AS INTEGER) = 1
         AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id)
@@ -65,7 +65,7 @@ SELECT s.id, s.session_id, c.bot_id, a.name AS bot_name, c.title, s.content, s.a
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 JOIN bots a ON a.id = c.bot_id
-WHERE s.source IN ('user', 'parent', 'automation') AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE s.source IN ('user', 'parent', 'automation')
     AND s.id <> @excluded_turn_id
     AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id)
     AND (CAST(@session_id AS INTEGER) = 0 OR c.id = @session_id)
@@ -96,13 +96,12 @@ SELECT DISTINCT c.id, c.bot_id, c.execution_id
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND s.parent_request_id IS NOT NULL
-    AND c.parent_id IS NOT NULL AND c.execution_id IS NOT NULL AND c.channel_key NOT LIKE 'retired-telegram:%'
+    AND c.parent_id IS NOT NULL AND c.execution_id IS NOT NULL
 ORDER BY c.id;
 
 -- name: ListChannelChildren :many
 SELECT * FROM sessions
 WHERE parent_id = @parent_id AND bot_id = @bot_id
-    AND channel_key NOT LIKE 'retired-telegram:%'
 ORDER BY id DESC
 LIMIT 50;
 
@@ -125,7 +124,7 @@ UNION SELECT id FROM sessions WHERE abort_pending = 1;
 -- name: ListRecoveryParentInputStops :many
 SELECT s.id, c.bot_id, c.execution_id
 FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.stop_requested = 1 AND s.status = 'pending' AND c.execution_id IS NOT NULL AND c.channel_key NOT LIKE 'retired-telegram:%';
+WHERE s.stop_requested = 1 AND s.status = 'pending' AND c.execution_id IS NOT NULL;
 
 -- name: ListParentInputStops :many
 SELECT id FROM submissions WHERE session_id = ? AND stop_requested = 1 AND status = 'pending' ORDER BY rowid;
@@ -146,5 +145,5 @@ WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.seen_at < coa
 INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context, when_busy)
 SELECT @id, c.id, @content, 'null', @id, s.origin, 'wake', 'pending', @created_at, s.channel_context, 'followUp'
 FROM submissions s JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
-WHERE s.id = @source_id AND c.id = @session_id AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE s.id = @source_id AND c.id = @session_id
 ON CONFLICT DO NOTHING;

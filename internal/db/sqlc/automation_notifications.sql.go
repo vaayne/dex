@@ -41,7 +41,7 @@ func (q *Queries) GetAutomationOutboxInfo(ctx context.Context, id string) (GetAu
 
 const getAutomationOutboxSession = `-- name: GetAutomationOutboxSession :one
 SELECT id FROM sessions
-WHERE bot_id = ? AND parent_id IS NULL AND channel_key NOT LIKE 'retired-telegram:%'
+WHERE bot_id = ? AND parent_id IS NULL
 ORDER BY (channel_key = 'main') DESC, id
 LIMIT 1
 `

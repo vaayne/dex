@@ -41,7 +41,6 @@ RETURNING *;
 INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, created_at)
 VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-    WHERE sessions.channel_key NOT LIKE 'retired-telegram:%'
 RETURNING *;
 
 -- name: EnsureEmptySession :one
@@ -74,14 +73,10 @@ RETURNING *;
 UPDATE sessions SET title = ? WHERE id = ? AND title = '';
 
 -- name: GetSession :one
-SELECT * FROM sessions WHERE id = ? AND channel_key NOT LIKE 'retired-telegram:%';
-
--- name: GetSessionForStop :one
--- Startup also stops retired sessions that still have a native execution.
 SELECT * FROM sessions WHERE id = ?;
 
 -- name: GetSessionByKey :one
-SELECT * FROM sessions WHERE bot_id = ? AND channel_key = ? AND channel_key NOT LIKE 'retired-telegram:%';
+SELECT * FROM sessions WHERE bot_id = ? AND channel_key = ?;
 
 -- name: SetSessionSettings :exec
 UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?, acp_mode = ?
@@ -148,7 +143,7 @@ SELECT
     c.channel_key
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
-WHERE s.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)
+WHERE s.status = 'pending' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)
 ORDER BY (s.source = 'task'), s.rowid;
 
 -- name: ListSessionSummaries :many
@@ -199,7 +194,7 @@ LEFT JOIN submissions e ON e.id = (
     SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
 )
-WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id) AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id)
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id IS NOT NULL OR c.forked_from IS NOT NULL OR EXISTS (
@@ -256,7 +251,7 @@ LEFT JOIN submissions e ON e.id = (
 LEFT JOIN sessions f ON f.id = c.forked_from
 LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
-WHERE c.id = ? AND c.bot_id = ? AND c.channel_key NOT LIKE 'retired-telegram:%' AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+WHERE c.id = ? AND c.bot_id = ? AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
 GROUP BY c.id;
 
 -- name: ListProviders :many
@@ -346,7 +341,6 @@ JOIN sessions c ON c.id = s.session_id
 WHERE
     c.bot_id = @bot_id
     AND c.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
-    AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND s.status != 'pending'
     AND (s.settled_at > @after_settled_at OR (s.settled_at = @after_settled_at AND s.id > @after_id))
@@ -436,7 +430,7 @@ LIMIT 1;
 UPDATE automation_runs SET session_id = @session_id WHERE id = @id;
 
 -- name: ListAutomationTargetCandidates :many
-SELECT * FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' ORDER BY created_at DESC, id DESC;
+SELECT * FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC;
 
 -- name: CountBoundAutomationPending :one
 SELECT count(*) FROM automation_runs r
