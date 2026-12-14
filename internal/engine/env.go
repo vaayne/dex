@@ -31,6 +31,10 @@ func bashDefaultTimeout(timeoutSeconds float64) func(any) (any, error) {
 
 type bashEnvKey struct{}
 
+// toolSessionEnvKey lets an explicitly targeted runner tool reuse the same
+// bash environment preparation as the session-bound coding tools.
+type toolSessionEnvKey struct{}
+
 func CommandVaultSchema() map[string]any {
 	return map[string]any{"type": "boolean", "description": "Give the command, its child processes, and the Runner every effective vault secret. Explicit env takes priority. Default: false."}
 }
@@ -46,9 +50,13 @@ func codingTools(session func(context.Context, durable.ConversationId) (sessionE
 		}
 		if tool.Name == "bash" {
 			bash := tools.CreateBashTool(&tools.BashToolOptions{Prepare: func(ctx context.Context, execution *tools.BashExecution, api durable.ToolExecutionApi) error {
-				s, err := session(ctx, api.ConversationId())
-				if err != nil {
-					return err
+				s, ok := ctx.Value(toolSessionEnvKey{}).(sessionEnv)
+				if !ok {
+					var err error
+					s, err = session(ctx, api.ConversationId())
+					if err != nil {
+						return err
+					}
 				}
 				execution.InheritEnv = s.Inherit
 				execution.Env = make(map[string]string, len(s.Vars)+1)

@@ -486,11 +486,13 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	}
 	code := durablecode.CreateExtension(durablecode.ToolOptions{Sandbox: a.codeSandbox, Models: new(false), InlineBudget: new(0)})
 	code.Tools[0].Description += "\n\nUse tool_search and call tools directly for Owner approval or to end a turn."
+	coding := codingTools(session, a.config.BashTimeout, loaded.Vault)
+	runnerCoding := runnerCodingTools(botID, acpTools, envs, coding)
 	skills := files.skillExtension(acpTools, envs, builtinSkills)
 	skills.Sections = append(skills.Sections, acpTools.ExposeSection(DexSkillSection("dex-skill", "extensions", "")))
 	builtins := []*Extension{
 		sessionTraceExtension(botID), compactionExtension(), toolSearchExtension(),
-		codingTools(session, a.config.BashTimeout, loaded.Vault), vaultExtension(botID, loaded.Vault, acpTools),
+		coding, runnerCoding, vaultExtension(botID, loaded.Vault, acpTools),
 		a.memory.Extension(botID, acpTools, func(ctx context.Context, id durable.ConversationId) (string, error) {
 			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
 		}), skills, code,

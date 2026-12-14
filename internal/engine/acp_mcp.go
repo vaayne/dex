@@ -325,11 +325,11 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID st
 	if len(tools) == 0 {
 		return func() {}, nil
 	}
+	ctx = context.WithValue(ctx, acpToolProjectKey{}, AcpToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""})
 	prompt, err := resource.acp.renderPrompt(ctx, extensions, tools, source().ConversationID)
 	if err != nil {
 		return func() {}, err
 	}
-	ctx = context.WithValue(ctx, acpToolProjectKey{}, AcpToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""})
 	servers, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir)
 	if len(servers) != 0 {
 		pin.MCPServers, pin.DexPrompt, pin.DexRouting = servers, prompt, acpToolRouting(tools)

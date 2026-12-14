@@ -3,5 +3,11 @@ package engine
 import "github.com/recally-io/dex/internal/vault"
 
 func BuiltInSchemaExtensions() []*Extension {
-	return []*Extension{toolSearchExtension(), codingTools(nil, 0, vault.Snapshot{}), (&memoryRepo{}).Extension("bot", AcpTools{}, nil)}
+	coding := codingTools(nil, 0, vault.Snapshot{})
+	return []*Extension{
+		toolSearchExtension(),
+		coding,
+		runnerCodingTools("bot", AcpTools{}, nil, coding),
+		(&memoryRepo{}).Extension("bot", AcpTools{}, nil),
+	}
 }
