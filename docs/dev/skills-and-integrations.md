@@ -22,7 +22,7 @@ It checks each path and returns up to eight existing directories.
 The Session picker uses these routes because a remote browser cannot select host paths.
 
 `PUT /api/bots/{botId}/sessions/{sessionId}/project` changes the cwd for the
-next message. Main, separate Web sessions, and child sessions can set it. The API and `set_project`
+next message. Main, separate Web sessions, and child sessions can set it. The API and `session_set_cwd`
 tool share one path validator: trim, expand `~` or `~/`, require an existing
 absolute directory, and clean the path. Empty clears the override.
 The foreground tool writes control state before it commits native

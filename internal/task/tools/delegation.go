@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -24,53 +23,4 @@ func (s *Service) Split(ctx context.Context, c engine.TaskContext, a TaskSplitAr
 		}
 		return taskInfo(ctx, q, child)
 	})
-}
-
-type WorkloadItem struct {
-	TaskInfo
-	InReview      bool   `json:"inReview"`
-	PendingAction string `json:"pendingAction"`
-}
-
-func (s *Service) MyWorkload(ctx context.Context, c engine.TaskContext, _ struct{}) ([]WorkloadItem, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := s.q.WithTx(tx)
-	conv, _, err := caller(ctx, q, c)
-	if err != nil {
-		return nil, err
-	}
-	if conv.ParentID.Valid {
-		return nil, tasksvc.ErrForbidden
-	}
-	tasks, err := q.ListBotWorkload(ctx, conv.BotID)
-	if err != nil {
-		return nil, err
-	}
-	items := make([]WorkloadItem, 0, len(tasks))
-	for _, task := range tasks {
-		item := WorkloadItem{TaskInfo: summary(task), InReview: task.Status == tasksvc.StatusInReview}
-		item.Title, err = tasksvc.ModelTitle(ctx, q, task)
-		if err != nil {
-			return nil, err
-		}
-		blockers, err := tasksvc.ComputeBlockers(ctx, q, task)
-		if err != nil {
-			return nil, err
-		}
-		item.Blocked = len(blockers) > 0
-		switch {
-		case item.InReview:
-			item.PendingAction = "wait_for_review"
-		case item.Blocked:
-			item.PendingAction = "check_blockers"
-		default:
-			item.PendingAction = "work"
-		}
-		items = append(items, item)
-	}
-	return items, tx.Commit()
 }

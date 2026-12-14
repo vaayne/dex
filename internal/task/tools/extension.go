@@ -11,13 +11,12 @@ import (
 
 // TaskTools record work on Tasks. They never start, steer, or stop a session.
 type TaskTools struct {
-	List     func(context.Context, engine.TaskContext, TaskListArgs) ([]TaskInfo, error)
-	Read     func(context.Context, engine.TaskContext, TaskReadArgs) (TaskDetail, error)
-	New      func(context.Context, engine.TaskContext, TaskNewArgs) (TaskInfo, error)
-	Update   func(context.Context, engine.TaskContext, TaskUpdateArgs) (TaskInfo, error)
-	Post     func(context.Context, engine.TaskContext, TaskPostArgs) (TaskEntryInfo, error)
-	Split    func(context.Context, engine.TaskContext, TaskSplitArgs) (TaskInfo, error)
-	Workload func(context.Context, engine.TaskContext, struct{}) ([]WorkloadItem, error)
+	List   func(context.Context, engine.TaskContext, TaskListArgs) ([]TaskInfo, error)
+	Read   func(context.Context, engine.TaskContext, TaskReadArgs) (TaskDetail, error)
+	New    func(context.Context, engine.TaskContext, TaskNewArgs) (TaskInfo, error)
+	Update func(context.Context, engine.TaskContext, TaskUpdateArgs) (TaskInfo, error)
+	Post   func(context.Context, engine.TaskContext, TaskPostArgs) (TaskEntryInfo, error)
+	Split  func(context.Context, engine.TaskContext, TaskSplitArgs) (TaskInfo, error)
 }
 
 type TaskListArgs struct {
@@ -185,8 +184,6 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 				"parentId": id, "title": str, "assigneeBotId": str, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:3]...),
 				"dependsOn": map[string]any{"type": "array", "items": id}, "reviewer": reviewer,
 			}), handlers.Split != nil, handlers.Split).AcpNative(botID, acp, false),
-		engine.NewContextJSONTool("task_my_workload", "List open Tasks assigned to this Bot.",
-			engine.ObjectSchema(nil, map[string]any{}), handlers.Workload != nil, handlers.Workload).AcpNative(botID, acp, true),
 		engine.NewContextJSONTool("task_list", "List up to 50 Tasks visible to this Bot, newest update first. The default status filter is open.",
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).AcpNative(botID, acp, true),
 		engine.NewContextJSONTool("task_new", "Create a Task on the Board only when asked. Ready is inert. In progress starts a dedicated delivery Session; send any follow-up there and do not dispatch a duplicate from this Session.",

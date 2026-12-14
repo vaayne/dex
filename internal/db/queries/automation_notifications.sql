@@ -25,12 +25,15 @@ WHERE b.id = ?;
 UPDATE bots SET primary_notification_target = ? WHERE id = ?;
 
 -- name: GetAutomationOutboxInfo :one
-SELECT a.name, a.bot_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer
+-- The run ID is the ID of its submission, which keeps the final answer of the run.
+SELECT a.name, a.bot_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer,
+    CAST(COALESCE(s.answer, '') AS TEXT) AS answer
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
 JOIN bots bot ON bot.id = a.bot_id
 JOIN configured_channel_addresses b ON b.bot_id = a.bot_id AND b.id =
     CASE a.notification_route WHEN 'default' THEN bot.primary_notification_target WHEN 'target' THEN a.notification_target END
+LEFT JOIN submissions s ON s.id = r.id
 WHERE r.id = ?;
 
 -- name: GetAutomationOutboxSession :one

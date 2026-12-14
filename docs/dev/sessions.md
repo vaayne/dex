@@ -502,12 +502,12 @@ get the bridge.
 
 The catalog includes these platform tools when the native selection permits them:
 
-- Tasks: `task_read`, `task_post`, `task_split`, `task_my_workload`,
-  `task_list`, `task_new`, `task_update`. Children report to their parent
+- Tasks: `task_read`, `task_post`, `task_split`, `task_list`, `task_new`,
+  `task_update`. Children report to their parent
   without direct access to Board tools.
 - Sessions and projects: `session_new`, `session_send`, `session_fork`,
   `session_list`, `session_read`, `session_search`, `runner_list`,
-  `set_project`. An ACP child queues a message sent with `mode: steer`. A project
+  `session_set_cwd`. An ACP child queues a message sent with `mode: steer`. A project
   change applies to inputs admitted after the change. The active CLI keeps its
   current directory.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
@@ -531,7 +531,7 @@ The catalog includes these platform tools when the native selection permits them
   directly. A relative `cwd` resolves from the frozen project. A Monitor check
   command requires the Session's current Runner and project to match the turn.
   Use the canonical project path without symbolic links. A process and
-  `set_project` also require the same Runner. A Monitor without a command does
+  `session_set_cwd` also require the same Runner. A Monitor without a command does
   not need to open the Session Runner.
 
 Dex gives each MCP call a new operation key. A write can succeed even if its

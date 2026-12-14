@@ -145,60 +145,6 @@ func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]T
 	return items, nil
 }
 
-const listBotWorkload = `-- name: ListBotWorkload :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.status NOT IN ('done', 'cancelled')
-AND t.assignee_bot_id = ?1
-ORDER BY t.updated_at DESC, t.number DESC
-`
-
-func (q *Queries) ListBotWorkload(ctx context.Context, botID string) ([]Task, error) {
-	rows, err := q.db.QueryContext(ctx, listBotWorkload, botID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Task{}
-	for rows.Next() {
-		var i Task
-		if err := rows.Scan(
-			&i.ID,
-			&i.AssigneeBotID,
-			&i.Title,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Number,
-			&i.Status,
-			&i.ParentTaskID,
-			&i.AuthorizedByRootID,
-			&i.CreatorKind,
-			&i.CreatorID,
-			&i.ReviewerKind,
-			&i.ReviewSeq,
-			&i.NextEntrySeq,
-			&i.Revision,
-			&i.ResponsibleSessionID,
-			&i.Generation,
-			&i.Stopped,
-			&i.AcceptanceCriteria,
-			&i.LastMilestoneAt,
-			&i.NextCheckAt,
-			&i.AttentionReason,
-			&i.AcceptanceResult,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTaskSessions = `-- name: ListTaskSessions :many
 SELECT c.id AS session_id, c.bot_id, a.name AS bot_name, c.title, s.linked_at,
   CAST(coalesce((SELECT CASE WHEN p.status = 'pending' THEN 'running' WHEN p.status = 'done' THEN 'completed'

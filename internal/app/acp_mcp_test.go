@@ -491,9 +491,9 @@ func TestUserChangesProjectForLaterAcpInputs(t *testing.T) {
 	// When the CLI changes the project, Dex saves the new directory for later inputs.
 	first := d.send(t, id, "Change project")
 	active := awaitAcpMCP(t, oldProject, "resume")
-	result := callAcpTool(t, connectAcpMCP(t, active), "set_project", map[string]any{"path": newProject})
+	result := callAcpTool(t, connectAcpMCP(t, active), "session_set_cwd", map[string]any{"path": newProject})
 	if text := acpMCPText(t, result); result.IsError || !strings.Contains(text, "inputs admitted after this change") {
-		t.Fatalf("set_project failed: %s", text)
+		t.Fatalf("session_set_cwd failed: %s", text)
 	}
 	finishAcpMCP(t, oldRelease, d, first)
 

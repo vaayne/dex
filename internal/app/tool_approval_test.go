@@ -212,7 +212,7 @@ func TestUserDoesNotGetApprovalForForbiddenBoundRoutineNotification(t *testing.T
 	}
 
 	// A bound run cannot request approval for a send it is not allowed to perform.
-	answer := run(`notify_user {"content":"Ready","path":"report.txt"}`)
+	answer := run(`notify_user {"content":"Ready","artifactId":"report","version":1}`)
 	if q := d.question(t, main); q != nil {
 		t.Fatalf("forbidden send created an approval: %+v", q)
 	}

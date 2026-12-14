@@ -119,6 +119,11 @@ completed report has `duplicate: true`. Both run records remain. Deduplication
 records repeated findings; it does not prevent or undo actions. The runs API
 exposes these fields in the automation's run history.
 
+A `changed` run that is not a duplicate queues one Outbox entry with kind
+`automation`. Its body is the Automation name and outcome, then the full final
+answer of the run. If the answer is empty, Dex uses the report summary, and then
+the failure reason. Channel delivery splits a long body into parts.
+
 Failed runs and runs skipped due to no model, a missing or unavailable
 Runner, or a missed schedule can queue an alert in the channel
 Outbox with kind `automation`. A skip due to a busy Automation does not queue one. Dex compares the

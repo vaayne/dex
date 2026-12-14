@@ -20,7 +20,7 @@ func TestUserNotifyFileFollowsSelectedTelegramRoute(t *testing.T) {
 	d.setModel(t, "tool")
 
 	// When the model sends the text and file in one notification.
-	wx.batch("1", wxText(1, "owner", `notify_user {"content":"Report ready","path":"report.txt","channel":"telegram"}`))
+	wx.batch("1", wxText(1, "owner", `notify_user {"content":"Report ready","publish":"report.txt","channel":"telegram"}`))
 
 	// Then both parts go to Telegram, and the file is also in Artifacts.
 	waitSend(t, "selected Telegram text", func() []channelSend { return tgSends(tg) }, channelSend{Peer: "telegram:42", Text: "Report ready"})
@@ -45,7 +45,7 @@ func TestUserNotifyFileFallsBackToDexArtifacts(t *testing.T) {
 	d.setModel(t, "tool")
 
 	// When a Web turn sends a file to that destination.
-	d.send(t, d.mainSession(t), `notify_user {"content":"Notes ready","path":"notes.txt","channel":"wechat"}`)
+	d.send(t, d.mainSession(t), `notify_user {"content":"Notes ready","publish":"notes.txt","channel":"wechat"}`)
 
 	// Then the destination tells the user where to find the file without assuming a public Dex address.
 	eventually(t, "published notes", func() (bool, any) { got := listArtifacts(t, d, "default"); return len(got) == 1, got })
@@ -73,7 +73,7 @@ func TestUserNotifyFileKeepsQuietHoursAndReplacesPendingAttachment(t *testing.T)
 	main := d.mainSession(t)
 	conn := sessionDB(t, d)
 	telegramSource(t, data, "draft.txt", []byte("old report"))
-	d.send(t, main, `notify_user {"content":"Draft ready","path":"draft.txt","topicKey":"report","channel":"telegram","final":false}`)
+	d.send(t, main, `notify_user {"content":"Draft ready","publish":"draft.txt","topicKey":"report","channel":"telegram","final":false}`)
 	d.awaitIdle(t, main)
 	var draftID string
 	eventually(t, "both parts of the draft wait until the same time", func() (bool, any) {
@@ -93,7 +93,7 @@ WHERE p.body = 'Draft ready' AND p.status = 'pending' AND f.status = 'pending'
 WHEN NEW.kind = 'file' AND NEW.body = 'broken.txt'
 BEGIN UPDATE outbox_messages SET status = 'failed' WHERE id = NEW.id; END`)
 	telegramSource(t, data, "broken.txt", []byte("broken update"))
-	answer := taskTurn(t, d, main, `notify_user {"content":"Broken update","path":"broken.txt","topicKey":"report","channel":"telegram","final":false}`)
+	answer := taskTurn(t, d, main, `notify_user {"content":"Broken update","publish":"broken.txt","topicKey":"report","channel":"telegram","final":false}`)
 	if !strings.Contains(answer, "native attachment route was denied") {
 		t.Fatalf("expected route denial, got %q", answer)
 	}
@@ -110,7 +110,7 @@ WHERE body IN ('Draft ready', 'draft.txt') AND status = 'pending'`); got != 2 {
 
 	// When the report is ready, replace the unsent draft with a new file.
 	telegramSource(t, data, "final.txt", []byte("final report"))
-	d.send(t, main, `notify_user {"content":"Final ready","path":"final.txt","topicKey":"report","channel":"telegram","urgent":true}`)
+	d.send(t, main, `notify_user {"content":"Final ready","publish":"final.txt","topicKey":"report","channel":"telegram","urgent":true}`)
 	waitSend(t, "final report text", func() []channelSend { return tgSends(tg) }, channelSend{Peer: "telegram:42", Text: "Final ready"})
 	if media := nextTelegramMedia(t, tg.mediaSent); media.Name != "final.txt" || media.Body != "final report" {
 		t.Fatalf("final attachment = %+v", media)
@@ -135,7 +135,7 @@ func TestUserNotifyEmptyFileUsesArtifactInsteadOfNativeAttachment(t *testing.T) 
 	d.setModel(t, "tool")
 
 	// When the bot sends the empty file, the text points to the published artifact.
-	d.send(t, d.mainSession(t), `notify_user {"content":"Empty report","path":"empty.txt","channel":"telegram"}`)
+	d.send(t, d.mainSession(t), `notify_user {"content":"Empty report","publish":"empty.txt","channel":"telegram"}`)
 	tg.next(t) // A successful send is sufficient; Telegram may escape punctuation.
 	if got := tgSends(tg); len(got) != 1 || !strings.Contains(got[0].Text, "Artifacts") || !strings.Contains(got[0].Text, "/versions/1") {
 		t.Fatalf("empty file notification = %+v", got)
@@ -156,7 +156,6 @@ func TestUserBoundAutomationCanPublishButCannotBypassNotificationsOff(t *testing
 	d := startTelegram(t, tg, data, 42)
 	d.setModel(t, "tool")
 	main := d.mainSession(t)
-	telegramSource(t, data, "blocked.txt", []byte("private result"))
 	telegramSource(t, data, "routine.txt", []byte("published result"))
 	run := func(prompt string) {
 		t.Helper()
@@ -169,7 +168,7 @@ func TestUserBoundAutomationCanPublishButCannotBypassNotificationsOff(t *testing
 	}
 
 	// The direct send is denied. The Automation can publish a Version and copy it.
-	run(`notify_user {"content":"Do not send","path":"blocked.txt","channel":"telegram"}`)
+	run(`notify_user {"content":"Do not send","artifactId":"blocked","version":1,"channel":"telegram"}`)
 	if got := listArtifacts(t, d, "default"); len(got) != 0 {
 		t.Fatalf("denied send published %+v", got)
 	}
@@ -245,7 +244,7 @@ func TestUserNotificationFileFollowsCompleteMultipartText(t *testing.T) {
 
 			// When the owner requests text and an attachment in one tool call.
 			body := "- 首片标记\n" + strings.Repeat("- 甲\n", 255) + "- 末片标记"
-			f.message(1, 42, 42, "notify_user "+taskJSON(t, map[string]string{"content": body, "path": "report.txt"}))
+			f.message(1, 42, 42, "notify_user "+taskJSON(t, map[string]string{"content": body, "publish": "report.txt"}))
 			if first := f.next(t); !strings.Contains(first.Text, "首片标记") {
 				t.Fatalf("first delivery missing its marker: %d bytes", len(first.Text))
 			}
@@ -277,5 +276,64 @@ func TestUserNotificationFileFollowsCompleteMultipartText(t *testing.T) {
 				t.Fatalf("attachment requests=%d, want %d", got, wantFiles)
 			}
 		})
+	}
+}
+
+func TestUserNotifySendsThePublishedVersionWithItsType(t *testing.T) {
+	t.Parallel()
+	// Given Quiet Hours that hold a Telegram notice, and a CSV file in the workspace.
+	data := t.TempDir()
+	tg := newFakeTelegram(t)
+	d := startTelegram(t, tg, data, 42)
+	now := time.Now().UTC()
+	d.must(t, http.MethodPut, "/api/settings/quiet-hours", map[string]string{
+		"start": now.Add(-time.Hour).Format("15:04"), "end": now.Add(time.Hour).Format("15:04"), "timezone": "UTC",
+	}, nil)
+	d.setModel(t, "tool")
+	main := d.mainSession(t)
+	telegramSource(t, data, "report.csv", []byte("name,count\ndex,2\n"))
+
+	// When the Bot publishes the file, then notifies with its artifactId and version.
+	d.send(t, main, `notify_user {"content":"Report ready","publish":"report.csv","channel":"telegram","final":false}`)
+	d.awaitIdle(t, main)
+
+	// Then the queued file names that Version and keeps the type that the Version stored.
+	published := artifactNamed(t, d, "default", "report.csv")
+	var artifactID, mimeType string
+	var version int
+	if err := sessionDB(t, d).QueryRowContext(t.Context(), `SELECT artifact_id, artifact_version, mime_type FROM outbox_files`).Scan(&artifactID, &version, &mimeType); err != nil {
+		t.Fatal(err)
+	}
+	// Byte sniffing gives text/plain. Only the stored type of the Version is text/csv.
+	if artifactID != published.ID || version != 1 || published.Version != 1 || !strings.HasPrefix(mimeType, "text/csv") {
+		t.Fatalf("queued file = %s v%d %q, published = %+v", artifactID, version, mimeType, published)
+	}
+}
+
+func TestUserNotifyAttachesOnlyAPublishedVersion(t *testing.T) {
+	t.Parallel()
+	// Given a Web session without published Artifacts.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	main := d.mainSession(t)
+
+	// When the Bot attaches a file by path, by half of a Version reference, or by a missing Version.
+	for _, tc := range []struct{ args, want string }{
+		{`{"content":"Ready","path":"report.txt"}`, "path"},
+		{`{"content":"Ready","artifactId":"missing"}`, "requires both artifactId and version"},
+		{`{"content":"Ready","version":1}`, "requires both artifactId and version"},
+		{`{"content":"Ready","artifactId":"missing","version":1}`, "publish the file with artifact_publish first"},
+	} {
+		got := taskTurn(t, d, main, "notify_user "+tc.args)
+		// Then each call fails with a reason, and nothing is queued or published.
+		if !strings.HasPrefix(got, "tool error:") || !strings.Contains(got, tc.want) {
+			t.Fatalf("notify_user %s = %q, want an error with %q", tc.args, got, tc.want)
+		}
+	}
+	if got := listArtifacts(t, d, "default"); len(got) != 0 {
+		t.Fatalf("Artifacts = %+v", got)
+	}
+	if n := count(t, sessionDB(t, d), "SELECT count(*) FROM outbox_messages"); n != 0 {
+		t.Fatalf("queued %d notices", n)
 	}
 }

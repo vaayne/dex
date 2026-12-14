@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"mime/multipart"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -93,7 +94,9 @@ func (b *Bot) sendFile(ctx context.Context, peer string, file *channel.File) (st
 
 func fileMethod(file *channel.File) (string, string) {
 	method, field := "sendDocument", "document"
-	switch file.MimeType {
+	// The stored type can come from the file name. Telegram rejects media that its bytes do not match.
+	kind := http.DetectContentType(file.Body)
+	switch kind {
 	case "audio/mpeg":
 		method, field = "sendAudio", "audio"
 	case "application/ogg", "audio/ogg":
@@ -108,9 +111,9 @@ func fileMethod(file *channel.File) (string, string) {
 	case "image/gif":
 		method, field = "sendAnimation", "animation"
 	}
-	if file.Size <= 10<<20 && (file.MimeType == "image/png" || file.MimeType == "image/jpeg") {
+	if file.Size <= 10<<20 && (kind == "image/png" || kind == "image/jpeg") {
 		decode := png.DecodeConfig
-		if file.MimeType == "image/jpeg" {
+		if kind == "image/jpeg" {
 			decode = jpeg.DecodeConfig
 		}
 		config, err := decode(bytes.NewReader(file.Body))

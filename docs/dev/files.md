@@ -106,11 +106,14 @@ nothing to do. Any other upgrade error stops startup and keeps the old files.
 An installed native app from before this change cannot use the new routes.
 Upgrade it together with the server.
 
-Call `notify_user` with `content` and optionally `path` to send a notice and
-publish its file in one step. A notice result has `artifact: {id, version, url}`.
-A replay has no `artifact`. `notify_user` does not take `publishOnly`. A saved
-call with `publishOnly` gets a tool error, and the model uses `artifact_publish`.
-Dex cannot send an earlier Version with `notify_user`.
+To send a file, call `artifact_publish` first. Then call `notify_user` with
+`content`, `artifactId`, and `version`. Give both `artifactId` and `version`, or
+neither. `notify_user` does not publish: a missing Version is a tool error that
+tells the model to publish first. A retry sends the same Version again. A notice
+result has `artifact: {id, version, url, name}` for the Version that it sent. A
+replay has no `artifact`. The queued `outbox_files` row keeps `artifact_id`,
+`artifact_version`, and the stored MIME type of that Version. `notify_user` does
+not take `path` or `publishOnly`.
 
 Child sessions and Automation runs publish and read Artifacts, but they cannot
 send. A run bound to Main or a Web Session sees the full `notify_user` schema,

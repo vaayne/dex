@@ -4,10 +4,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -176,15 +178,33 @@ func TestUserCanNotifyWithFileWhileBoundAutomationQueues(t *testing.T) {
 	var requests atomic.Int32
 	boundary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		if requests.Add(1) == 1 {
+		call := func(name, arguments string) {
+			args, _ := json.Marshal(arguments)
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"`+name+`_1","type":"function","function":{"name":"`+name+`","arguments":`+string(args)+`}}]},"finish_reason":null}]}`+"\n\n"+
+				`data: {"id":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+		}
+		switch requests.Add(1) {
+		case 1:
 			close(started)
 			select {
 			case <-release:
 			case <-r.Context().Done():
 				return
 			}
-			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"file_1","type":"function","function":{"name":"notify_user","arguments":"{\"content\":\"Ready\",\"path\":\"report.txt\"}"}}]},"finish_reason":null}]}`+"\n\n"+
-				`data: {"id":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+			call("tool_search", `{"query":"artifact_publish"}`)
+			return
+		case 2:
+			call("artifact_publish", `{"path":"report.txt"}`)
+			return
+		case 3:
+			// The tool result of artifact_publish names the Version to attach.
+			body, _ := io.ReadAll(r.Body)
+			match := regexp.MustCompile(`\\"id\\":\\"([^\\"]+)\\"`).FindSubmatch(body)
+			if match == nil {
+				http.Error(w, "no published artifact in the request", http.StatusBadRequest)
+				return
+			}
+			call("notify_user", `{"content":"Ready","artifactId":"`+string(match[1])+`","version":1}`)
 			return
 		}
 		_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"checked"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")

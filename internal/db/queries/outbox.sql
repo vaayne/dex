@@ -50,8 +50,8 @@ FROM outbox_messages o WHERE o.id = @notification_id AND o.status = 'pending';
 
 -- name: InsertNotificationFileSnapshot :execrows
 -- A pairing trigger can fail the file row before the snapshot exists.
-INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, outbox_id, name, mime_type, body)
-SELECT @id, @bot_id, @operation_key, @submission_id, @outbox_id, @name, @mime_type, @body
+INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, outbox_id, name, mime_type, body, artifact_id, artifact_version)
+SELECT @id, @bot_id, @operation_key, @submission_id, @outbox_id, @name, @mime_type, @body, @artifact_id, @artifact_version
 WHERE EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = @outbox_id AND o.status = 'pending');
 
 -- name: CountOutboxFileSnapshots :one

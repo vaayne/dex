@@ -287,14 +287,16 @@ type OutboxDeliveryDiagnostic struct {
 }
 
 type OutboxFile struct {
-	ID           string         `json:"id"`
-	BotID        string         `json:"bot_id"`
-	OperationKey string         `json:"operation_key"`
-	SubmissionID sql.NullString `json:"submission_id"`
-	OutboxID     sql.NullString `json:"outbox_id"`
-	Name         string         `json:"name"`
-	MimeType     string         `json:"mime_type"`
-	Body         []byte         `json:"body"`
+	ID              string         `json:"id"`
+	BotID           string         `json:"bot_id"`
+	OperationKey    string         `json:"operation_key"`
+	SubmissionID    sql.NullString `json:"submission_id"`
+	OutboxID        sql.NullString `json:"outbox_id"`
+	Name            string         `json:"name"`
+	MimeType        string         `json:"mime_type"`
+	Body            []byte         `json:"body"`
+	ArtifactID      sql.NullString `json:"artifact_id"`
+	ArtifactVersion sql.NullInt64  `json:"artifact_version"`
 }
 
 type OutboxMessage struct {

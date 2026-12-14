@@ -198,7 +198,7 @@ export function toolLocation(tool: ToolItem) {
 
 // Targets use the exact argument names in the native tool schemas.
 const nativeActions = new Map<string, Action>([
-  ["notify_user", ["Notifying user", "Notified user", "notify user", "topicKey", "content", "path"]],
+  ["notify_user", ["Notifying user", "Notified user", "notify user", "topicKey", "content"]],
   ["session_report", ["Reporting to parent", "Reported to parent", "report to parent", "content"]],
   ["monitor_create", ["Starting monitor", "Started monitor", "start monitor", "label", "prompt"]],
   ["monitor_list", ["Listing monitors", "Listed monitors", "list monitors"]],
@@ -241,7 +241,7 @@ export function versionRef(tool: ToolItem): VersionRef | undefined {
   if (!publish && dex !== "notify_user") return undefined;
 
   // The JSON is untrusted, so every use checks the type at run time.
-  let data: { url?: unknown; name?: unknown; artifact?: { url?: unknown } | null } | null;
+  let data: { url?: unknown; name?: unknown; artifact?: { url?: unknown; name?: unknown } | null } | null;
 
   try {
     data = JSON.parse(tool.output.slice(tool.output.indexOf("{"), tool.output.lastIndexOf("}") + 1));
@@ -254,7 +254,7 @@ export function versionRef(tool: ToolItem): VersionRef | undefined {
 
   if (!match) return undefined;
 
-  const name = publish ? data?.name : compactPath(arg(tool, "path"));
+  const name = publish ? data?.name : data?.artifact?.name;
 
   return {
     id: match[1]!,

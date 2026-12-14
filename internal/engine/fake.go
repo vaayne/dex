@@ -117,6 +117,9 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 				}
 				return fakeText(prefix + strings.TrimSpace(ai.ContentText(result.Content, ""))), nil
 			}
+			if name == "notify_user" && strings.Contains(argsText, `"publish"`) {
+				return fakePublishThenNotify(t, last, argsText)
+			}
 			_, afterResult := last.(ai.ToolResultMessage)
 			if (m.ID == "tool" || m.ID == "tool-report-fail") && !afterResult && !fakeExposed(t, name) {
 				return fakeCall("tool_search", map[string]any{"query": name}), nil
@@ -248,6 +251,35 @@ func fakeText(text string) ai.AssistantMessage {
 }
 func fakeCall(name string, args map[string]any) ai.AssistantMessage {
 	return ai.FauxAssistantMessage(ai.FauxContentBlocks{ai.FauxToolCall(name, args, nil)}, ai.FauxAssistantMessageOptions{StopReason: "toolUse"})
+}
+
+// fakePublishThenNotify runs `notify_user {"publish": <path>, ...}` as a model does: it publishes the
+// file with artifact_publish, then sends notify_user with that artifactId and version.
+func fakePublishThenNotify(t ai.TranscriptContext, last ai.Message, argsText string) (ai.AssistantMessage, error) {
+	args := map[string]any{}
+	if err := json.Unmarshal([]byte(argsText), &args); err != nil {
+		return ai.AssistantMessage{}, fmt.Errorf("faux/tool requires JSON arguments")
+	}
+	if result, ok := last.(ai.ToolResultMessage); ok && result.ToolName == "artifact_publish" {
+		text := strings.TrimSpace(ai.ContentText(result.Content, ""))
+		if result.IsError {
+			return fakeText("tool error: " + text), nil
+		}
+		var published struct {
+			ID      string `json:"id"`
+			Version int    `json:"version"`
+		}
+		if err := json.Unmarshal([]byte(text), &published); err != nil {
+			return ai.AssistantMessage{}, err
+		}
+		delete(args, "publish")
+		args["artifactId"], args["version"] = published.ID, published.Version
+		return fakeCall("notify_user", args), nil
+	}
+	if !fakeExposed(t, "artifact_publish") {
+		return fakeCall("tool_search", map[string]any{"query": "artifact_publish"}), nil
+	}
+	return fakeCall("artifact_publish", map[string]any{"path": args["publish"]}), nil
 }
 
 // fakeReportSeries can hold a child after its first progress receipt so the browser can inspect it.

@@ -72,10 +72,14 @@ func TestUserBoundAutomationCannotSendThroughAnInteractiveToolRegistration(t *te
 		t.Fatal(err)
 	}
 	// A stale full tool registration must still reject text and attachment sends.
-	for _, path := range []string{"", "report.txt"} {
-		id, err := r.service.ToolNotifyUser(ctx, call, NotifyUserArgs{Content: "Do not send", Path: path, Channel: "telegram"})
+	for _, artifactID := range []string{"", "report"} {
+		args := NotifyUserArgs{Content: "Do not send", Channel: "telegram"}
+		if artifactID != "" {
+			args.ArtifactID, args.Version = artifactID, 1
+		}
+		id, err := r.service.ToolNotifyUser(ctx, call, args)
 		if id != "" || err == nil || !strings.Contains(err.Error(), "artifact_publish") {
-			t.Fatalf("Automation send with path %q = (%q, %v), want artifact_publish hint", path, id, err)
+			t.Fatalf("Automation send with artifact %q = (%q, %v), want artifact_publish hint", artifactID, id, err)
 		}
 	}
 }

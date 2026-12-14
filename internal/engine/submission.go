@@ -452,7 +452,7 @@ func inputText(input Input, workspace string) string {
 	text.WriteString("Attached files:")
 	for _, attachment := range input.Attachments {
 		text.WriteString("\n- ")
-		// Uploads stay in the workspace. An absolute path keeps working after set_project changes
+		// Uploads stay in the workspace. An absolute path keeps working after session_set_cwd changes
 		// the cwd, also later in the same run.
 		text.WriteString(runner.JoinTargetPath(workspace, filepath.ToSlash(attachment.Path)))
 	}
