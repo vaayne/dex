@@ -236,14 +236,14 @@ func TestUserDoesNotGetApprovalForForbiddenBoundRoutineNotification(t *testing.T
 	if !strings.Contains(q.Text, "Check this notification first.") || !slices.Contains(q.Options, "Allow notify_user once") {
 		t.Fatalf("wrong approval question: %+v", q)
 	}
-	if n := count(t, conn, `SELECT count(*) FROM web_notifications`); n != 0 {
+	if n := count(t, conn, `SELECT count(*) FROM outbox_messages WHERE channel = 'web'`); n != 0 {
 		t.Fatalf("queued %d notifications before approval", n)
 	}
 	id := d.answer(t, main, q.ID, "Allow notify_user once", http.StatusAccepted)
 	if answer := waitAnswer(t, d, id); !strings.Contains(answer, "Queued via Outbox") {
 		t.Fatalf("approved send did not queue: %q", answer)
 	}
-	if n := count(t, conn, `SELECT count(*) FROM web_notifications WHERE body = 'Owner notice'`); n != 1 {
+	if n := count(t, conn, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body = 'Owner notice'`); n != 1 {
 		t.Fatalf("approved send queued %d notices, want 1", n)
 	}
 }

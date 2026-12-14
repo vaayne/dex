@@ -157,13 +157,8 @@ func TestUserAutomationOutboxSkipsUnchanged(t *testing.T) {
 	if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.q.InsertAutomationNotificationTarget(t.Context(), sqlc.InsertAutomationNotificationTargetParams{
-		ID: "tgt-1", BotID: "bot", Platform: "telegram", AccountID: "123", Peer: "telegram:42",
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := r.q.SetPrimaryNotificationTarget(t.Context(), sqlc.SetPrimaryNotificationTargetParams{
-		PrimaryNotificationTargetID: sql.NullString{String: "tgt-1", Valid: true}, ID: "bot",
+		PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true}, ID: "bot",
 	}); err != nil {
 		t.Fatal(err)
 	}

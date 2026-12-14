@@ -24,10 +24,7 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: "bot", WechatBotID: "wx", Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.q.InsertAutomationNotificationTarget(ctx, sqlc.InsertAutomationNotificationTargetParams{ID: "tg", BotID: "bot", Platform: "telegram", AccountID: "123", Peer: "telegram:42"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{ID: "bot", PrimaryNotificationTargetID: sql.NullString{String: "tg", Valid: true}}); err != nil {
+	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{ID: "bot", PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true}}); err != nil {
 		t.Fatal(err)
 	}
 	// Staged input reaches the shared write path with its adapter check.
@@ -142,7 +139,7 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		t.Fatal(err)
 	}
 	var before int
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages`).Scan(&before); err != nil {
+	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel <> 'web'`).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	webID, err := notify(webCall, "")
@@ -153,10 +150,10 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		t.Fatalf("channel source after revocation: %v", err)
 	}
 	var after, notices int
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages`).Scan(&after); err != nil {
+	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel <> 'web'`).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE id = ?`, webID).Scan(&notices); err != nil {
+	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND id = ?`, webID).Scan(&notices); err != nil {
 		t.Fatal(err)
 	}
 	if after != before || notices != 1 {

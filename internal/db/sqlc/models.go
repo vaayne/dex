@@ -34,30 +34,22 @@ type AcpBinding struct {
 }
 
 type Automation struct {
-	ID                   string         `json:"id"`
-	BotID                string         `json:"bot_id"`
-	Name                 string         `json:"name"`
-	Prompt               string         `json:"prompt"`
-	Schedule             string         `json:"schedule"`
-	TimeZone             string         `json:"time_zone"`
-	Enabled              int64          `json:"enabled"`
-	NextDueAt            sql.NullInt64  `json:"next_due_at"`
-	CreatedAt            int64          `json:"created_at"`
-	UpdatedAt            int64          `json:"updated_at"`
-	Cwd                  string         `json:"cwd"`
-	NotificationRoute    string         `json:"notification_route"`
-	NotificationTargetID sql.NullString `json:"notification_target_id"`
-	RunnerID             string         `json:"runner_id"`
-	Session              string         `json:"session"`
-	TargetSessionID      sql.NullInt64  `json:"target_session_id"`
-}
-
-type AutomationNotificationTarget struct {
-	ID        string `json:"id"`
-	BotID     string `json:"bot_id"`
-	Platform  string `json:"platform"`
-	AccountID string `json:"account_id"`
-	Peer      string `json:"peer"`
+	ID                 string         `json:"id"`
+	BotID              string         `json:"bot_id"`
+	Name               string         `json:"name"`
+	Prompt             string         `json:"prompt"`
+	Schedule           string         `json:"schedule"`
+	TimeZone           string         `json:"time_zone"`
+	Enabled            int64          `json:"enabled"`
+	NextDueAt          sql.NullInt64  `json:"next_due_at"`
+	CreatedAt          int64          `json:"created_at"`
+	UpdatedAt          int64          `json:"updated_at"`
+	Cwd                string         `json:"cwd"`
+	NotificationRoute  string         `json:"notification_route"`
+	RunnerID           string         `json:"runner_id"`
+	Session            string         `json:"session"`
+	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
+	NotificationTarget sql.NullString `json:"notification_target"`
 }
 
 type AutomationRun struct {
@@ -100,19 +92,19 @@ type BackgroundCommand struct {
 }
 
 type Bot struct {
-	ID                          string         `json:"id"`
-	Name                        string         `json:"name"`
-	ModelProvider               string         `json:"model_provider"`
-	ModelID                     string         `json:"model_id"`
-	Instructions                string         `json:"instructions"`
-	CreatedAt                   int64          `json:"created_at"`
-	ThinkingLevel               string         `json:"thinking_level"`
-	PrimaryNotificationTargetID sql.NullString `json:"primary_notification_target_id"`
-	RunnerID                    string         `json:"runner_id"`
-	RunnerSandboxID             string         `json:"runner_sandbox_id"`
-	FallbackProvider            string         `json:"fallback_provider"`
-	FallbackModelID             string         `json:"fallback_model_id"`
-	ContextWindow               sql.NullInt64  `json:"context_window"`
+	ID                        string         `json:"id"`
+	Name                      string         `json:"name"`
+	ModelProvider             string         `json:"model_provider"`
+	ModelID                   string         `json:"model_id"`
+	Instructions              string         `json:"instructions"`
+	CreatedAt                 int64          `json:"created_at"`
+	ThinkingLevel             string         `json:"thinking_level"`
+	RunnerID                  string         `json:"runner_id"`
+	RunnerSandboxID           string         `json:"runner_sandbox_id"`
+	FallbackProvider          string         `json:"fallback_provider"`
+	FallbackModelID           string         `json:"fallback_model_id"`
+	ContextWindow             sql.NullInt64  `json:"context_window"`
+	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
 }
 
 type BotDeletion struct {
@@ -162,6 +154,7 @@ type ConfiguredChannelAddress struct {
 	Platform  string      `json:"platform"`
 	AccountID string      `json:"account_id"`
 	Peer      interface{} `json:"peer"`
+	ID        interface{} `json:"id"`
 }
 
 type Dream struct {
@@ -684,16 +677,6 @@ type VaultEntry struct {
 type VaultRevision struct {
 	ID  int64 `json:"id"`
 	Rev int64 `json:"rev"`
-}
-
-type WebNotification struct {
-	ID                 string `json:"id"`
-	EventID            string `json:"event_id"`
-	BotID              string `json:"bot_id"`
-	SessionID          int64  `json:"session_id"`
-	SourceSubmissionID string `json:"source_submission_id"`
-	Body               string `json:"body"`
-	CreatedAt          int64  `json:"created_at"`
 }
 
 type WechatRuntime struct {

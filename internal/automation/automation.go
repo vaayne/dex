@@ -271,7 +271,7 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 	}
 	_, err = s.q.UpdateAutomation(ctx, sqlc.UpdateAutomationParams{
 		Cwd: row.Cwd, Name: row.Name, Prompt: row.Prompt, Schedule: row.Schedule, TimeZone: row.TimeZone,
-		Session: row.Session, Enabled: row.Enabled, NextDueAt: row.NextDueAt, NotificationRoute: row.NotificationRoute, NotificationTargetID: row.NotificationTargetID,
+		Session: row.Session, Enabled: row.Enabled, NextDueAt: row.NextDueAt, NotificationRoute: row.NotificationRoute, NotificationTarget: row.NotificationTarget,
 		RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID, UpdatedAt: row.UpdatedAt, ID: row.ID, BotID: botID,
 	})
 	if err != nil {
@@ -306,7 +306,7 @@ func (s *Service) applyNotification(ctx context.Context, row *sqlc.Automation, n
 		return nil
 	}
 	if n.Mode == "target" {
-		if _, err := s.q.GetAutomationNotificationTarget(ctx, sqlc.GetAutomationNotificationTargetParams{ID: n.TargetID, BotID: row.BotID}); err != nil {
+		if _, err := s.q.GetConfiguredChannelAddress(ctx, sqlc.GetConfiguredChannelAddressParams{ID: n.TargetID, BotID: row.BotID}); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return invalid("notification target not found")
 			}
@@ -314,7 +314,7 @@ func (s *Service) applyNotification(ctx context.Context, row *sqlc.Automation, n
 		}
 	}
 	row.NotificationRoute = n.Mode
-	row.NotificationTargetID = sql.NullString{String: n.TargetID, Valid: n.TargetID != ""}
+	row.NotificationTarget = sql.NullString{String: n.TargetID, Valid: n.TargetID != ""}
 	return nil
 }
 
@@ -409,7 +409,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Automation, error) 
 
 func (s *Service) view(ctx context.Context, row sqlc.Automation) (Automation, error) {
 	a := Automation{
-		Notification: &Notification{Mode: row.NotificationRoute, TargetID: row.NotificationTargetID.String},
+		Notification: &Notification{Mode: row.NotificationRoute, TargetID: row.NotificationTarget.String},
 		Cwd:          row.Cwd, Name: row.Name, Prompt: row.Prompt, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled == 1, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID.Int64,
 		ID: row.ID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}

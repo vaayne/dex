@@ -31,8 +31,7 @@ ON CONFLICT (event_id, channel, target) DO NOTHING;
 -- name: FindNotificationReceipt :one
 -- A notification event keeps its first destination, even if settings change before replay.
 SELECT o.id FROM outbox_messages o WHERE o.event_id = @event_id
-UNION ALL
-SELECT n.id FROM web_notifications n WHERE n.event_id = @event_id
+ORDER BY (o.channel = 'web') ASC, o.rowid ASC
 LIMIT 1;
 
 -- name: GetOutboxMessage :one
@@ -108,7 +107,7 @@ WHERE id = @id AND status IN ('pending', 'failed');
 -- name: ListRecentDeliveredOutbox :many
 SELECT id, kind, peer, topic_key, body, reason, delivered_at, created_at
 FROM outbox_messages
-WHERE session_id = @session_id AND status = 'sent' AND kind NOT IN ('reply', 'control', 'feedback', 'file')
+WHERE session_id = @session_id AND status = 'sent' AND channel <> 'web' AND kind NOT IN ('reply', 'control', 'feedback', 'file')
 ORDER BY coalesce(delivered_at, created_at) DESC, rowid DESC
 LIMIT 5;
 
@@ -128,26 +127,21 @@ WHERE s.session_id = @session_id AND s.status = 'pending' AND s.source = 'user'
   AND s.channel_revoked = 0
 ON CONFLICT DO NOTHING;
 
--- name: InsertWebNotification :exec
-INSERT INTO web_notifications (id, event_id, bot_id, session_id, source_submission_id, body, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (event_id) DO NOTHING;
-
 -- name: ListTimelineNotifications :many
 -- The submission is the trusted origin even when a Web task also has a channel target.
 -- rowid is only a live read position; history sends the durable ID as its cursor.
 SELECT CAST(o.rowid AS INTEGER) AS position, o.id, o.body, o.created_at
-FROM web_notifications o
+FROM outbox_messages o
 JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session_id
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
-WHERE o.session_id = @session_id AND o.bot_id = @bot_id
- AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE o.channel = 'web' AND o.session_id = @session_id AND o.bot_id = @bot_id
+  AND c.channel_key NOT LIKE 'retired-telegram:%'
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
   AND (s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(@after_position AS INTEGER)
-  AND (CAST(@before_id AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM web_notifications prior
-      WHERE prior.id = @before_id AND prior.session_id = @session_id AND prior.bot_id = @bot_id))
+  AND (CAST(@before_id AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
+      WHERE prior.id = @before_id AND prior.channel = 'web' AND prior.session_id = @session_id AND prior.bot_id = @bot_id))
 ORDER BY o.rowid DESC
 LIMIT @page_size;
 

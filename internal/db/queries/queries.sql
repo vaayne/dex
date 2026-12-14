@@ -358,13 +358,13 @@ SELECT id FROM bots ORDER BY id;
 
 -- name: CreateAutomation :exec
 INSERT INTO automations (
-    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, notification_target_id, runner_id, session, target_session_id
+    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateAutomation :execrows
 UPDATE automations SET
     cwd = ?, name = ?, prompt = ?, schedule = ?, time_zone = ?, session = ?, enabled = ?, next_due_at = ?,
-    notification_route = ?, notification_target_id = ?, runner_id = ?, updated_at = ?, target_session_id = ?
+    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?
 WHERE id = ? AND bot_id = ?;
 
 -- name: GetAutomation :one

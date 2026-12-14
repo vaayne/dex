@@ -96,30 +96,6 @@ func (s *SetupService) State(ctx context.Context, botID string) (state string, p
 	return view.Status.State, len(view.AllowedUsers) != 0, err
 }
 
-// NotificationPeers returns the authorized destinations for the saved account.
-func (s *SetupService) NotificationPeers(ctx context.Context, botID string) (string, []string, error) {
-	row, err := s.q.GetTelegramSettings(ctx, botID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil, nil
-	}
-	if err != nil {
-		return "", nil, err
-	}
-	account, _, ok := strings.Cut(row.Token, ":")
-	if _, err := strconv.ParseUint(account, 10, 64); !ok || err != nil {
-		return "", nil, fmt.Errorf("%w: invalid Telegram bot identity", ErrInvalid)
-	}
-	users, err := parseUsers(row.AllowedUsers)
-	if err != nil {
-		return "", nil, err
-	}
-	peers := make([]string, len(users))
-	for i, user := range users {
-		peers[i] = "telegram:" + strconv.FormatInt(user, 10)
-	}
-	return account, peers, nil
-}
-
 // FingerprintLocked detects changes to the saved account or pairing before approval.
 func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sha256.Size]byte, error) {
 	row, err := s.q.GetTelegramSettings(ctx, botID)

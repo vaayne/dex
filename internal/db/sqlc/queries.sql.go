@@ -109,27 +109,27 @@ func (q *Queries) CreateAccessTokenIfMissing(ctx context.Context, token string) 
 
 const createAutomation = `-- name: CreateAutomation :exec
 INSERT INTO automations (
-    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, notification_target_id, runner_id, session, target_session_id
+    id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateAutomationParams struct {
-	ID                   string         `json:"id"`
-	BotID                string         `json:"bot_id"`
-	Name                 string         `json:"name"`
-	Prompt               string         `json:"prompt"`
-	Schedule             string         `json:"schedule"`
-	TimeZone             string         `json:"time_zone"`
-	Enabled              int64          `json:"enabled"`
-	NextDueAt            sql.NullInt64  `json:"next_due_at"`
-	CreatedAt            int64          `json:"created_at"`
-	UpdatedAt            int64          `json:"updated_at"`
-	Cwd                  string         `json:"cwd"`
-	NotificationRoute    string         `json:"notification_route"`
-	NotificationTargetID sql.NullString `json:"notification_target_id"`
-	RunnerID             string         `json:"runner_id"`
-	Session              string         `json:"session"`
-	TargetSessionID      sql.NullInt64  `json:"target_session_id"`
+	ID                 string         `json:"id"`
+	BotID              string         `json:"bot_id"`
+	Name               string         `json:"name"`
+	Prompt             string         `json:"prompt"`
+	Schedule           string         `json:"schedule"`
+	TimeZone           string         `json:"time_zone"`
+	Enabled            int64          `json:"enabled"`
+	NextDueAt          sql.NullInt64  `json:"next_due_at"`
+	CreatedAt          int64          `json:"created_at"`
+	UpdatedAt          int64          `json:"updated_at"`
+	Cwd                string         `json:"cwd"`
+	NotificationRoute  string         `json:"notification_route"`
+	RunnerID           string         `json:"runner_id"`
+	Session            string         `json:"session"`
+	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
+	NotificationTarget sql.NullString `json:"notification_target"`
 }
 
 func (q *Queries) CreateAutomation(ctx context.Context, arg CreateAutomationParams) error {
@@ -146,10 +146,10 @@ func (q *Queries) CreateAutomation(ctx context.Context, arg CreateAutomationPara
 		arg.UpdatedAt,
 		arg.Cwd,
 		arg.NotificationRoute,
-		arg.NotificationTargetID,
 		arg.RunnerID,
 		arg.Session,
 		arg.TargetSessionID,
+		arg.NotificationTarget,
 	)
 	return err
 }
@@ -192,7 +192,7 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 const createBot = `-- name: CreateBot :one
 INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, runner_id, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window
+RETURNING id, name, model_provider, model_id, instructions, created_at, thinking_level, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target
 `
 
 type CreateBotParams struct {
@@ -230,12 +230,12 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.Instructions,
 		&i.CreatedAt,
 		&i.ThinkingLevel,
-		&i.PrimaryNotificationTargetID,
 		&i.RunnerID,
 		&i.RunnerSandboxID,
 		&i.FallbackProvider,
 		&i.FallbackModelID,
 		&i.ContextWindow,
+		&i.PrimaryNotificationTarget,
 	)
 	return i, err
 }
@@ -621,7 +621,7 @@ func (q *Queries) GetAccessToken(ctx context.Context) (string, error) {
 }
 
 const getAutomation = `-- name: GetAutomation :one
-SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, notification_target_id, runner_id, session, target_session_id FROM automations WHERE id = ? AND bot_id = ?
+SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target FROM automations WHERE id = ? AND bot_id = ?
 `
 
 type GetAutomationParams struct {
@@ -645,10 +645,10 @@ func (q *Queries) GetAutomation(ctx context.Context, arg GetAutomationParams) (A
 		&i.UpdatedAt,
 		&i.Cwd,
 		&i.NotificationRoute,
-		&i.NotificationTargetID,
 		&i.RunnerID,
 		&i.Session,
 		&i.TargetSessionID,
+		&i.NotificationTarget,
 	)
 	return i, err
 }
@@ -682,7 +682,7 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRu
 }
 
 const getBot = `-- name: GetBot :one
-SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window FROM bots WHERE id = ?
+SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target FROM bots WHERE id = ?
 `
 
 func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
@@ -696,12 +696,12 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 		&i.Instructions,
 		&i.CreatedAt,
 		&i.ThinkingLevel,
-		&i.PrimaryNotificationTargetID,
 		&i.RunnerID,
 		&i.RunnerSandboxID,
 		&i.FallbackProvider,
 		&i.FallbackModelID,
 		&i.ContextWindow,
+		&i.PrimaryNotificationTarget,
 	)
 	return i, err
 }
@@ -1298,7 +1298,7 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 }
 
 const listAutomations = `-- name: ListAutomations :many
-SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, notification_target_id, runner_id, session, target_session_id FROM automations WHERE bot_id = ? ORDER BY created_at, id
+SELECT id, bot_id, name, prompt, schedule, time_zone, enabled, next_due_at, created_at, updated_at, cwd, notification_route, runner_id, session, target_session_id, notification_target FROM automations WHERE bot_id = ? ORDER BY created_at, id
 `
 
 func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automation, error) {
@@ -1323,10 +1323,10 @@ func (q *Queries) ListAutomations(ctx context.Context, botID string) ([]Automati
 			&i.UpdatedAt,
 			&i.Cwd,
 			&i.NotificationRoute,
-			&i.NotificationTargetID,
 			&i.RunnerID,
 			&i.Session,
 			&i.TargetSessionID,
+			&i.NotificationTarget,
 		); err != nil {
 			return nil, err
 		}
@@ -1369,7 +1369,7 @@ func (q *Queries) ListBotIDs(ctx context.Context) ([]string, error) {
 }
 
 const listBots = `-- name: ListBots :many
-SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, primary_notification_target_id, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window FROM bots ORDER BY created_at, id
+SELECT id, name, model_provider, model_id, instructions, created_at, thinking_level, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target FROM bots ORDER BY created_at, id
 `
 
 // Startup starts channels for these bots.
@@ -1390,12 +1390,12 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 			&i.Instructions,
 			&i.CreatedAt,
 			&i.ThinkingLevel,
-			&i.PrimaryNotificationTargetID,
 			&i.RunnerID,
 			&i.RunnerSandboxID,
 			&i.FallbackProvider,
 			&i.FallbackModelID,
 			&i.ContextWindow,
+			&i.PrimaryNotificationTarget,
 		); err != nil {
 			return nil, err
 		}
@@ -1493,7 +1493,7 @@ func (q *Queries) ListDreamInput(ctx context.Context, arg ListDreamInputParams) 
 }
 
 const listDueAutomations = `-- name: ListDueAutomations :many
-SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.notification_target_id, a.runner_id, a.session, a.target_session_id FROM automations a JOIN bots b ON b.id = a.bot_id
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target FROM automations a JOIN bots b ON b.id = a.bot_id
 WHERE a.enabled = 1 AND a.next_due_at <= ? ORDER BY a.next_due_at
 `
 
@@ -1519,10 +1519,10 @@ func (q *Queries) ListDueAutomations(ctx context.Context, nextDueAt sql.NullInt6
 			&i.UpdatedAt,
 			&i.Cwd,
 			&i.NotificationRoute,
-			&i.NotificationTargetID,
 			&i.RunnerID,
 			&i.Session,
 			&i.TargetSessionID,
+			&i.NotificationTarget,
 		); err != nil {
 			return nil, err
 		}
@@ -2167,26 +2167,26 @@ func (q *Queries) SettleSubmission(ctx context.Context, arg SettleSubmissionPara
 const updateAutomation = `-- name: UpdateAutomation :execrows
 UPDATE automations SET
     cwd = ?, name = ?, prompt = ?, schedule = ?, time_zone = ?, session = ?, enabled = ?, next_due_at = ?,
-    notification_route = ?, notification_target_id = ?, runner_id = ?, updated_at = ?, target_session_id = ?
+    notification_route = ?, notification_target = ?, runner_id = ?, updated_at = ?, target_session_id = ?
 WHERE id = ? AND bot_id = ?
 `
 
 type UpdateAutomationParams struct {
-	Cwd                  string         `json:"cwd"`
-	Name                 string         `json:"name"`
-	Prompt               string         `json:"prompt"`
-	Schedule             string         `json:"schedule"`
-	TimeZone             string         `json:"time_zone"`
-	Session              string         `json:"session"`
-	Enabled              int64          `json:"enabled"`
-	NextDueAt            sql.NullInt64  `json:"next_due_at"`
-	NotificationRoute    string         `json:"notification_route"`
-	NotificationTargetID sql.NullString `json:"notification_target_id"`
-	RunnerID             string         `json:"runner_id"`
-	UpdatedAt            int64          `json:"updated_at"`
-	TargetSessionID      sql.NullInt64  `json:"target_session_id"`
-	ID                   string         `json:"id"`
-	BotID                string         `json:"bot_id"`
+	Cwd                string         `json:"cwd"`
+	Name               string         `json:"name"`
+	Prompt             string         `json:"prompt"`
+	Schedule           string         `json:"schedule"`
+	TimeZone           string         `json:"time_zone"`
+	Session            string         `json:"session"`
+	Enabled            int64          `json:"enabled"`
+	NextDueAt          sql.NullInt64  `json:"next_due_at"`
+	NotificationRoute  string         `json:"notification_route"`
+	NotificationTarget sql.NullString `json:"notification_target"`
+	RunnerID           string         `json:"runner_id"`
+	UpdatedAt          int64          `json:"updated_at"`
+	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
+	ID                 string         `json:"id"`
+	BotID              string         `json:"bot_id"`
 }
 
 func (q *Queries) UpdateAutomation(ctx context.Context, arg UpdateAutomationParams) (int64, error) {
@@ -2200,7 +2200,7 @@ func (q *Queries) UpdateAutomation(ctx context.Context, arg UpdateAutomationPara
 		arg.Enabled,
 		arg.NextDueAt,
 		arg.NotificationRoute,
-		arg.NotificationTargetID,
+		arg.NotificationTarget,
 		arg.RunnerID,
 		arg.UpdatedAt,
 		arg.TargetSessionID,

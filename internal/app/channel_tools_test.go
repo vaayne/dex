@@ -160,17 +160,12 @@ func TestUserManagesChannelsOnlyThroughOwnerReview(t *testing.T) {
 		t.Fatalf("did not clear primary: %s", got)
 	}
 
-	// A revoked target cannot be selected. Reusing its ID for another allowed peer cannot revive the approval.
+	// A revoked target cannot be selected, even when another peer is added later.
 	removed := channelApprovalPath(t, request(bot.ID, "set_notification_target", target.ID))
 	reused := channelApprovalPath(t, request(bot.ID, "set_notification_target", target.ID))
 	setTelegram(42)
 	reviewChannelChange(t, d, owner, http.MethodPost, removed, "", http.StatusConflict)
 	setTelegram(42, 44)
-	conn := sessionDB(t, d)
-	if _, err := conn.ExecContext(t.Context(), `INSERT INTO automation_notification_targets (id, bot_id, platform, account_id, peer)
-		SELECT ?, bot_id, 'telegram', substr(token, 1, instr(token, ':') - 1), 'telegram:44' FROM telegram_settings WHERE bot_id = ?`, target.ID, bot.ID); err != nil {
-		t.Fatal(err)
-	}
 	reviewChannelChange(t, d, owner, http.MethodPost, reused, "", http.StatusConflict)
 	if got := primary(); got != "" {
 		t.Fatalf("a stale approval selected a primary destination: %s", got)

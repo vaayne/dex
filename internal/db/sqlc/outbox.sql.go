@@ -91,8 +91,7 @@ func (q *Queries) FailOutboxMessage(ctx context.Context, arg FailOutboxMessagePa
 
 const findNotificationReceipt = `-- name: FindNotificationReceipt :one
 SELECT o.id FROM outbox_messages o WHERE o.event_id = ?1
-UNION ALL
-SELECT n.id FROM web_notifications n WHERE n.event_id = ?1
+ORDER BY (o.channel = 'web') ASC, o.rowid ASC
 LIMIT 1
 `
 
@@ -350,35 +349,6 @@ func (q *Queries) InsertStoppedOutboxForSession(ctx context.Context, arg InsertS
 	return err
 }
 
-const insertWebNotification = `-- name: InsertWebNotification :exec
-INSERT INTO web_notifications (id, event_id, bot_id, session_id, source_submission_id, body, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (event_id) DO NOTHING
-`
-
-type InsertWebNotificationParams struct {
-	ID                 string `json:"id"`
-	EventID            string `json:"event_id"`
-	BotID              string `json:"bot_id"`
-	SessionID          int64  `json:"session_id"`
-	SourceSubmissionID string `json:"source_submission_id"`
-	Body               string `json:"body"`
-	CreatedAt          int64  `json:"created_at"`
-}
-
-func (q *Queries) InsertWebNotification(ctx context.Context, arg InsertWebNotificationParams) error {
-	_, err := q.db.ExecContext(ctx, insertWebNotification,
-		arg.ID,
-		arg.EventID,
-		arg.BotID,
-		arg.SessionID,
-		arg.SourceSubmissionID,
-		arg.Body,
-		arg.CreatedAt,
-	)
-	return err
-}
-
 const listPendingOutboxMessages = `-- name: ListPendingOutboxMessages :many
 SELECT o.id, o.session_id, o.source_submission_id, o.kind, o.peer, o.channel_context,
        o.reason, o.created_at, o.rendered_message, o.attempts, o.retry_at, o.error
@@ -468,7 +438,7 @@ func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPending
 const listRecentDeliveredOutbox = `-- name: ListRecentDeliveredOutbox :many
 SELECT id, kind, peer, topic_key, body, reason, delivered_at, created_at
 FROM outbox_messages
-WHERE session_id = ?1 AND status = 'sent' AND kind NOT IN ('reply', 'control', 'feedback', 'file')
+WHERE session_id = ?1 AND status = 'sent' AND channel <> 'web' AND kind NOT IN ('reply', 'control', 'feedback', 'file')
 ORDER BY coalesce(delivered_at, created_at) DESC, rowid DESC
 LIMIT 5
 `
@@ -518,17 +488,17 @@ func (q *Queries) ListRecentDeliveredOutbox(ctx context.Context, sessionID int64
 
 const listTimelineNotifications = `-- name: ListTimelineNotifications :many
 SELECT CAST(o.rowid AS INTEGER) AS position, o.id, o.body, o.created_at
-FROM web_notifications o
+FROM outbox_messages o
 JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session_id
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
-WHERE o.session_id = ?1 AND o.bot_id = ?2
- AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE o.channel = 'web' AND o.session_id = ?1 AND o.bot_id = ?2
+  AND c.channel_key NOT LIKE 'retired-telegram:%'
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
   AND (s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(?3 AS INTEGER)
-  AND (CAST(?4 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM web_notifications prior
-      WHERE prior.id = ?4 AND prior.session_id = ?1 AND prior.bot_id = ?2))
+  AND (CAST(?4 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
+      WHERE prior.id = ?4 AND prior.channel = 'web' AND prior.session_id = ?1 AND prior.bot_id = ?2))
 ORDER BY o.rowid DESC
 LIMIT ?5
 `

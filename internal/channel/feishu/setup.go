@@ -109,18 +109,6 @@ func (s *SetupService) State(ctx context.Context, botID string) (state string, p
 	return view.Status, view.Paired, err
 }
 
-// Owner returns the current notification recipient, or empty values when unpaired.
-func (s *SetupService) Owner(ctx context.Context, botID string) (account, owner string, err error) {
-	row, err := s.q.GetFeishuSettings(ctx, botID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
-	}
-	if err != nil || row.OwnerID == "" {
-		return "", "", err
-	}
-	return row.AppID, row.OwnerID, nil
-}
-
 // FingerprintLocked detects changes to credentials, pairing, or a registration before approval.
 func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sha256.Size]byte, error) {
 	row, err := s.q.GetFeishuSettings(ctx, botID)

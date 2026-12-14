@@ -19,13 +19,11 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.q.InsertAutomationNotificationTarget(ctx, sqlc.InsertAutomationNotificationTargetParams{
-		ID: "target", BotID: conv.BotID, Platform: "telegram", AccountID: "123", Peer: "telegram:42",
-	}); err != nil {
+	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: conv.BotID, Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{
-		ID: conv.BotID, PrimaryNotificationTargetID: sql.NullString{String: "target", Valid: true},
+		ID: conv.BotID, PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true},
 	}); err != nil {
 		t.Fatal(err)
 	}

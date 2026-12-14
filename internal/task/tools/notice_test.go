@@ -34,7 +34,7 @@ func TestUserTaskAcceptanceAndNoticeRollBackAndReplayTogether(t *testing.T) {
 	}
 	c.Key += "/accepted"
 	a := TaskUpdateArgs{ID: task.ID, Status: "done", Result: "Actual result met the criteria"}
-	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_notice BEFORE INSERT ON web_notifications BEGIN SELECT RAISE(ABORT, 'fixture notice failure'); END`); err != nil {
+	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_notice BEFORE INSERT ON outbox_messages WHEN NEW.channel = 'web' BEGIN SELECT RAISE(ABORT, 'fixture notice failure'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Update(ctx, c, a); err == nil {
@@ -53,7 +53,7 @@ func TestUserTaskAcceptanceAndNoticeRollBackAndReplayTogether(t *testing.T) {
 	}
 	var notices int
 	var sessionID int64
-	if err := conn.QueryRowContext(ctx, `SELECT count(*), max(session_id) FROM web_notifications WHERE source_submission_id = 'user'`).Scan(&notices, &sessionID); err != nil || notices != 1 || sessionID != 1 {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*), max(session_id) FROM outbox_messages WHERE channel = 'web' AND source_submission_id = 'user'`).Scan(&notices, &sessionID); err != nil || notices != 1 || sessionID != 1 {
 		t.Fatalf("want one notice on the original Owner route: count=%d Session=%d, %v", notices, sessionID, err)
 	}
 }
@@ -78,7 +78,7 @@ func TestUserGetsOneDelayNoticeWhileDeliveryIsQueued(t *testing.T) {
 		}
 	}
 	var notices, input int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE source_submission_id = 'user' AND body LIKE '%No verified change in 20 minutes%'`).Scan(&notices); err != nil || notices != 1 {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND source_submission_id = 'user' AND body LIKE '%No verified change in 20 minutes%'`).Scan(&notices); err != nil || notices != 1 {
 		t.Fatalf("expected one factual delay notification: %d, %v", notices, err)
 	}
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = ?`, row.ResponsibleSessionID.Int64).Scan(&input); err != nil || input != 1 {
@@ -105,7 +105,7 @@ func TestUserDueTaskFailureDoesNotRollBackOtherNotices(t *testing.T) {
 		t.Fatal("missing Task failure")
 	}
 	var notices int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 1 {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 1 {
 		t.Fatalf("notices=%d, err=%v", notices, err)
 	}
 	// The failed Task retries alone.
@@ -115,7 +115,7 @@ func TestUserDueTaskFailureDoesNotRollBackOtherNotices(t *testing.T) {
 	if err := s.tasks.ReconcileDue(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 2 {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 2 {
 		t.Fatalf("notices=%d, err=%v", notices, err)
 	}
 }

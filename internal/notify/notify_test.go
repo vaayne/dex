@@ -140,7 +140,7 @@ INSERT INTO submissions (id, session_id, content, status, origin, created_at) VA
 		t.Fatalf("sendable messages = %+v, error = %v", pending, err)
 	}
 	web, err := inTx.ListTimelineNotifications(ctx, sqlc.ListTimelineNotificationsParams{BotID: "bot", SessionID: 1, PageSize: 10})
-	if err != nil || len(web) != 1 || web[0].ID != "notice" || web[0].CreatedAt != now.UnixMilli() {
+	if err != nil || len(web) != 1 || web[0].ID != "web:notice" || web[0].CreatedAt != now.UnixMilli() {
 		t.Fatalf("Web notices = %+v, error = %v", web, err)
 	}
 	if err := tx.Commit(); err != nil {

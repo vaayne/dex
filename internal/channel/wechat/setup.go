@@ -93,15 +93,6 @@ func (s *SetupService) State(ctx context.Context, botID string) (state string, p
 	return view.Status.State, view.Enabled, err
 }
 
-// Owner returns the current notification recipient, or empty values when unpaired.
-func (s *SetupService) Owner(ctx context.Context, botID string) (account, owner string, err error) {
-	row, err := s.q.GetWechatSettings(ctx, botID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
-	}
-	return row.WechatBotID, row.Owner, err
-}
-
 // FingerprintLocked detects changes to credentials or QR login before approval.
 func (s *SetupService) FingerprintLocked(ctx context.Context, botID string) ([sha256.Size]byte, error) {
 	row, err := s.q.GetWechatSettings(ctx, botID)

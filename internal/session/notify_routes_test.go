@@ -92,13 +92,8 @@ func TestUserReceivesDistinctNotificationsFromTheSameRun(t *testing.T) {
 	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: "bot", WechatBotID: "wx", Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.q.InsertAutomationNotificationTarget(ctx, sqlc.InsertAutomationNotificationTargetParams{
-		ID: "tg", BotID: "bot", Platform: "telegram", AccountID: "123", Peer: "telegram:42",
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{
-		ID: "bot", PrimaryNotificationTargetID: sql.NullString{String: "tg", Valid: true},
+		ID: "bot", PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true},
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -253,7 +253,7 @@ func TestUserRoutineSkipsATargetInvalidatedDuringPreflight(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
-INSERT INTO automation_notification_targets (id,bot_id,platform,account_id,peer) VALUES ('primary','a','telegram','123','telegram:42'); UPDATE bots SET primary_notification_target_id='primary' WHERE id='a'`); err != nil {
+UPDATE bots SET primary_notification_target='123/telegram:42' WHERE id='a'`); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := f.conn.ExecContext(ctx, `INSERT INTO runners (id,name,kind,config,secret,created_at,updated_at) VALUES ('box','box','ssh','{"host":"box.internal"}','',0,0)`); err != nil {

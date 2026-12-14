@@ -51,7 +51,7 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 	defer cancel()
 	var receipt, body string
 	for tick := time.Tick(20 * time.Millisecond); ; {
-		err := a.db.QueryRowContext(ctx, `SELECT id, body FROM web_notifications WHERE source_submission_id = ?`, requestID).Scan(&receipt, &body)
+		err := a.db.QueryRowContext(ctx, `SELECT id, body FROM outbox_messages WHERE channel = 'web' AND source_submission_id = ?`, requestID).Scan(&receipt, &body)
 		if err == nil {
 			break
 		}
@@ -90,7 +90,7 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 		t.Fatalf("replay recreated the deleted artifact: %v", err)
 	}
 	var notices int
-	if err := a.db.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE source_submission_id = ?`, requestID).Scan(&notices); err != nil || notices != 1 {
+	if err := a.db.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND source_submission_id = ?`, requestID).Scan(&notices); err != nil || notices != 1 {
 		t.Fatalf("replay left %d Web notices, want 1: %v", notices, err)
 	}
 }

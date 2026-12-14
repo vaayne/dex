@@ -2,6 +2,7 @@
 package notify
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -109,13 +110,20 @@ func EnqueueInTx(ctx context.Context, q *sqlc.Queries, msg Message) (Result, err
 		if file := msg.Attachment; file != nil {
 			body = "[Download artifact](<" + file.URL + ">)\n\n" + body
 		}
-		if err := q.InsertWebNotification(ctx, sqlc.InsertWebNotificationParams{
-			ID: msg.ID, EventID: msg.EventID, BotID: msg.BotID, SessionID: msg.SessionID,
-			SourceSubmissionID: msg.SourceSubmissionID.String, Body: body, CreatedAt: msg.Now.UnixMilli(),
-		}); err != nil {
+		webID := msg.ID
+		if msg.Peer != "" {
+			webID = "web:" + msg.ID
+		}
+		now := msg.Now.UnixMilli()
+		n, err := q.InsertOutboxMessage(ctx, sqlc.InsertOutboxMessageParams{
+			ID: webID, EventID: msg.EventID, BotID: msg.BotID, SessionID: msg.SessionID,
+			SourceSubmissionID: msg.SourceSubmissionID, Kind: cmp.Or(msg.Kind, "proactive"), Peer: "web:timeline",
+			Body: body, Status: "sent", CreatedAt: now, DeliveredAt: sql.NullInt64{Int64: now, Valid: true},
+		})
+		if err != nil {
 			return Result{}, err
 		}
-		inserted = true
+		inserted = inserted || n != 0
 	}
 	if !inserted {
 		return Result{}, nil

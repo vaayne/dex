@@ -10,37 +10,13 @@ import (
 	"database/sql"
 )
 
-const getAutomationNotificationTarget = `-- name: GetAutomationNotificationTarget :one
-SELECT id, bot_id, platform, account_id, peer FROM automation_notification_targets WHERE id = ? AND bot_id = ?
-`
-
-type GetAutomationNotificationTargetParams struct {
-	ID    string `json:"id"`
-	BotID string `json:"bot_id"`
-}
-
-func (q *Queries) GetAutomationNotificationTarget(ctx context.Context, arg GetAutomationNotificationTargetParams) (AutomationNotificationTarget, error) {
-	row := q.db.QueryRowContext(ctx, getAutomationNotificationTarget, arg.ID, arg.BotID)
-	var i AutomationNotificationTarget
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.Platform,
-		&i.AccountID,
-		&i.Peer,
-	)
-	return i, err
-}
-
 const getAutomationOutboxInfo = `-- name: GetAutomationOutboxInfo :one
-SELECT a.name, a.bot_id, t.account_id, t.peer
+SELECT a.name, a.bot_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
 JOIN bots bot ON bot.id = a.bot_id
-JOIN automation_notification_targets t ON t.bot_id = a.bot_id AND t.id =
-    CASE a.notification_route WHEN 'default' THEN bot.primary_notification_target_id WHEN 'target' THEN a.notification_target_id END
-JOIN configured_channel_addresses b ON b.bot_id = t.bot_id AND b.platform = t.platform
-    AND b.account_id = t.account_id AND b.peer = t.peer
+JOIN configured_channel_addresses b ON b.bot_id = a.bot_id AND b.id =
+    CASE a.notification_route WHEN 'default' THEN bot.primary_notification_target WHEN 'target' THEN a.notification_target END
 WHERE r.id = ?
 `
 
@@ -78,15 +54,30 @@ func (q *Queries) GetAutomationOutboxSession(ctx context.Context, botID string) 
 	return id, err
 }
 
-const getPrimaryNotificationTarget = `-- name: GetPrimaryNotificationTarget :one
-SELECT t.id, t.bot_id, t.platform, t.account_id, t.peer FROM bots a JOIN automation_notification_targets t
-ON t.id = a.primary_notification_target_id AND t.bot_id = a.id
-WHERE a.id = ?
+const getConfiguredChannelAddress = `-- name: GetConfiguredChannelAddress :one
+SELECT CAST(id AS TEXT) AS id, CAST(bot_id AS TEXT) AS bot_id,
+       CAST(platform AS TEXT) AS platform, CAST(account_id AS TEXT) AS account_id,
+       CAST(peer AS TEXT) AS peer
+FROM configured_channel_addresses
+WHERE id = ? AND bot_id = ?
 `
 
-func (q *Queries) GetPrimaryNotificationTarget(ctx context.Context, id string) (AutomationNotificationTarget, error) {
-	row := q.db.QueryRowContext(ctx, getPrimaryNotificationTarget, id)
-	var i AutomationNotificationTarget
+type GetConfiguredChannelAddressParams struct {
+	ID    interface{} `json:"id"`
+	BotID string      `json:"bot_id"`
+}
+
+type GetConfiguredChannelAddressRow struct {
+	ID        string `json:"id"`
+	BotID     string `json:"bot_id"`
+	Platform  string `json:"platform"`
+	AccountID string `json:"account_id"`
+	Peer      string `json:"peer"`
+}
+
+func (q *Queries) GetConfiguredChannelAddress(ctx context.Context, arg GetConfiguredChannelAddressParams) (GetConfiguredChannelAddressRow, error) {
+	row := q.db.QueryRowContext(ctx, getConfiguredChannelAddress, arg.ID, arg.BotID)
+	var i GetConfiguredChannelAddressRow
 	err := row.Scan(
 		&i.ID,
 		&i.BotID,
@@ -97,12 +88,16 @@ func (q *Queries) GetPrimaryNotificationTarget(ctx context.Context, id string) (
 	return i, err
 }
 
-const insertAutomationNotificationTarget = `-- name: InsertAutomationNotificationTarget :exec
-INSERT INTO automation_notification_targets (id, bot_id, platform, account_id, peer)
-VALUES (?, ?, ?, ?, ?)
+const getPrimaryNotificationTarget = `-- name: GetPrimaryNotificationTarget :one
+SELECT CAST(a.id AS TEXT) AS id, CAST(a.bot_id AS TEXT) AS bot_id,
+       CAST(a.platform AS TEXT) AS platform, CAST(a.account_id AS TEXT) AS account_id,
+       CAST(a.peer AS TEXT) AS peer
+FROM bots b
+JOIN configured_channel_addresses a ON a.id = b.primary_notification_target AND a.bot_id = b.id
+WHERE b.id = ?
 `
 
-type InsertAutomationNotificationTargetParams struct {
+type GetPrimaryNotificationTargetRow struct {
 	ID        string `json:"id"`
 	BotID     string `json:"bot_id"`
 	Platform  string `json:"platform"`
@@ -110,30 +105,45 @@ type InsertAutomationNotificationTargetParams struct {
 	Peer      string `json:"peer"`
 }
 
-func (q *Queries) InsertAutomationNotificationTarget(ctx context.Context, arg InsertAutomationNotificationTargetParams) error {
-	_, err := q.db.ExecContext(ctx, insertAutomationNotificationTarget,
-		arg.ID,
-		arg.BotID,
-		arg.Platform,
-		arg.AccountID,
-		arg.Peer,
+func (q *Queries) GetPrimaryNotificationTarget(ctx context.Context, id string) (GetPrimaryNotificationTargetRow, error) {
+	row := q.db.QueryRowContext(ctx, getPrimaryNotificationTarget, id)
+	var i GetPrimaryNotificationTargetRow
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.Platform,
+		&i.AccountID,
+		&i.Peer,
 	)
-	return err
+	return i, err
 }
 
-const listAutomationNotificationTargets = `-- name: ListAutomationNotificationTargets :many
-SELECT id, bot_id, platform, account_id, peer FROM automation_notification_targets WHERE bot_id = ? ORDER BY platform, peer, id
+const listConfiguredChannelAddresses = `-- name: ListConfiguredChannelAddresses :many
+SELECT CAST(id AS TEXT) AS id, CAST(bot_id AS TEXT) AS bot_id,
+       CAST(platform AS TEXT) AS platform, CAST(account_id AS TEXT) AS account_id,
+       CAST(peer AS TEXT) AS peer
+FROM configured_channel_addresses
+WHERE bot_id = ?
+ORDER BY platform, peer, id
 `
 
-func (q *Queries) ListAutomationNotificationTargets(ctx context.Context, botID string) ([]AutomationNotificationTarget, error) {
-	rows, err := q.db.QueryContext(ctx, listAutomationNotificationTargets, botID)
+type ListConfiguredChannelAddressesRow struct {
+	ID        string `json:"id"`
+	BotID     string `json:"bot_id"`
+	Platform  string `json:"platform"`
+	AccountID string `json:"account_id"`
+	Peer      string `json:"peer"`
+}
+
+func (q *Queries) ListConfiguredChannelAddresses(ctx context.Context, botID string) ([]ListConfiguredChannelAddressesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listConfiguredChannelAddresses, botID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AutomationNotificationTarget{}
+	items := []ListConfiguredChannelAddressesRow{}
 	for rows.Next() {
-		var i AutomationNotificationTarget
+		var i ListConfiguredChannelAddressesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.BotID,
@@ -155,16 +165,16 @@ func (q *Queries) ListAutomationNotificationTargets(ctx context.Context, botID s
 }
 
 const setPrimaryNotificationTarget = `-- name: SetPrimaryNotificationTarget :execrows
-UPDATE bots SET primary_notification_target_id = ? WHERE id = ?
+UPDATE bots SET primary_notification_target = ? WHERE id = ?
 `
 
 type SetPrimaryNotificationTargetParams struct {
-	PrimaryNotificationTargetID sql.NullString `json:"primary_notification_target_id"`
-	ID                          string         `json:"id"`
+	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
+	ID                        string         `json:"id"`
 }
 
 func (q *Queries) SetPrimaryNotificationTarget(ctx context.Context, arg SetPrimaryNotificationTargetParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setPrimaryNotificationTarget, arg.PrimaryNotificationTargetID, arg.ID)
+	result, err := q.db.ExecContext(ctx, setPrimaryNotificationTarget, arg.PrimaryNotificationTarget, arg.ID)
 	if err != nil {
 		return 0, err
 	}
