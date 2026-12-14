@@ -128,18 +128,18 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 	}
 	// A wait without an alert resolves silently.
 	if got := review("quiet", quiet, false); got.ResolvedWaits != 1 || got.Alerted {
-		t.Fatalf("a wait without an alert alerted Main: %+v", got)
+		t.Fatalf("a wait without an alert woke the delivery Session: %+v", got)
 	}
 	// A record-only event and an event on a closed Task resolve nothing and alert nobody.
 	if got := review("outsider", loud, true); got.ResolvedWaits != 0 || got.Alerted {
-		t.Fatalf("a record-only event alerted Main: %+v", got)
+		t.Fatalf("a record-only event woke the delivery Session: %+v", got)
 	}
 	if got := review("late", closed, false); got.ResolvedWaits != 0 || got.Alerted {
-		t.Fatalf("an event on a closed Task alerted Main: %+v", got)
+		t.Fatalf("an event on a closed Task woke the delivery Session: %+v", got)
 	}
 	// An unmatched event has no Task and so no alert.
 	if got := review("stray", tasksvc.Object{Type: "proposal", Key: "unknown"}, false); got.Disposition != "unmatched" || got.Alerted {
-		t.Fatalf("an unmatched event alerted Main: %+v", got)
+		t.Fatalf("an unmatched event woke the delivery Session: %+v", got)
 	}
 	if len(*woken) != 0 {
 		t.Fatalf("Main was woken: %v", *woken)

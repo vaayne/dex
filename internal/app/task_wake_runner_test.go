@@ -59,7 +59,7 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 	if got := pending(); got != 1 {
 		t.Fatalf("delivery must keep one pending start decision: %d", got)
 	}
-	// A pending alert can start a cold open. Wait so shutdown cannot interrupt Git init.
+	// A pending Task wake can start a cold open. Wait so shutdown cannot interrupt Git init.
 	eventually(t, "Delivery execution to initialize before restart", func() (bool, any) {
 		var ready bool
 		err := conn.QueryRowContext(t.Context(), `SELECT EXISTS (SELECT 1 FROM sessions
@@ -94,15 +94,15 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 		}
 	}()
 
-	// Then Delivery settles the saved alert. Open the transcript after settlement so
+	// Then Delivery settles the saved Task wake. Open the transcript after settlement so
 	// this test does not depend on live events during the cold start.
-	var alertID string
-	if err := conn.QueryRowContext(t.Context(), `SELECT s.id FROM submissions s JOIN task_inputs i ON i.submission_id = s.id WHERE s.kind = 'task_wake' AND instr(s.content, 'assigned') > 0`).Scan(&alertID); err != nil {
+	var wakeID string
+	if err := conn.QueryRowContext(t.Context(), `SELECT s.id FROM submissions s JOIN task_inputs i ON i.submission_id = s.id WHERE s.kind = 'task_wake' AND instr(s.content, 'assigned') > 0`).Scan(&wakeID); err != nil {
 		t.Fatal(err)
 	}
-	waitResultSubmission(t, conn, alertID, "done")
+	waitResultSubmission(t, conn, wakeID, "done")
 	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE kind = 'task_wake' AND instr(content, 'assigned') > 0`); got != 1 {
-		t.Fatalf("Delivery has %d Task alerts, want one", got)
+		t.Fatalf("Delivery has %d Task wakes, want one", got)
 	}
 	w := d.watch(t, chat)
 	w.until(t, "the settled transcript snapshot", func(tr *transcript) bool { return tr.snapshots > 0 })
@@ -113,7 +113,7 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 		}
 	}
 	if answers != 1 {
-		t.Fatalf("Delivery answered the Task alert %d times, want one: %+v", answers, w.tr.items)
+		t.Fatalf("Delivery answered the Task wake %d times, want one: %+v", answers, w.tr.items)
 	}
 	t.Logf("artifact: delivery items=%+v", w.tr.items)
 }
