@@ -159,6 +159,10 @@ func TestAcpGrantServesModernAndLegacyMCPClients(t *testing.T) {
 			t.Fatalf("%s: bridge failed: %v", name, err)
 		}
 		lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+		// The bridge sends the lines at once, so the fast tool reply can come first.
+		if len(lines) == 2 && strings.Contains(lines[0], `"id":2`) {
+			lines[0], lines[1] = lines[1], lines[0]
+		}
 		var first struct {
 			Result struct {
 				SupportedVersions []string                  `json:"supportedVersions"`
