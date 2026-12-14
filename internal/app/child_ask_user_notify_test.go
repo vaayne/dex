@@ -480,23 +480,22 @@ func TestUserAnsweredOrStoppedChildQuestionSupersedesOutboxAndRejectsStaleButton
 		t.Fatalf("stale button landed in child1: %d -> %d", beforeChildSubs, got)
 	}
 
-	// 2) Now fail Telegram sends so a child's question outbox freezes and stays pending, then Stop the child.
+	// 2) Now fail Telegram sends before spawning so the child's question outbox freezes and stays pending, then Stop the child.
+	f.failSend.Store(true)
 	f.message(3, 42, 42, childJSON(t, map[string]any{
 		"tool": "session_new", "title": "Stopped Before Send",
 		"message":  `ask_user {"question":"Stop me before send?","options":["Go","Stop"]}`,
 		"provider": "faux", "modelId": "tool",
 	}))
-	telegramNextContaining(t, f, "spawn:")
-	f.failSend.Store(true)
 	child2 := awaitChildSessionByTitle(t, conn, mainID, "Stopped Before Send")
 	q2 := d.awaitQuestion(t, child2, "open")
-	eventually(t, "frozen pending question outbox", func() (bool, any) {
-		var status, rendered string
-		err := conn.QueryRowContext(t.Context(), `SELECT status, rendered_message FROM outbox_messages WHERE id = ?`, "question:"+q2.ID).Scan(&status, &rendered)
-		return err == nil && status == "pending" && rendered != "", fmt.Sprintf("status=%q rendered=%d err=%v", status, len(rendered), err)
+	eventually(t, "pending question outbox", func() (bool, any) {
+		var status string
+		err := conn.QueryRowContext(t.Context(), `SELECT status FROM outbox_messages WHERE id = ?`, "question:"+q2.ID).Scan(&status)
+		return err == nil && status == "pending", fmt.Sprintf("status=%q err=%v", status, err)
 	})
 
-	// Stop child2 via HTTP API -> pending frozen question outbox must become superseded!
+	// Stop child2 via HTTP API -> pending question outbox must become superseded and never send after recovery.
 	d.must(t, http.MethodPost, "/api/bots/default/sessions/"+strconv.FormatInt(child2, 10)+"/abort", nil, nil)
 	d.awaitNoQuestion(t, child2)
 	var outboxStatus string
@@ -505,5 +504,13 @@ func TestUserAnsweredOrStoppedChildQuestionSupersedesOutboxAndRejectsStaleButton
 	}
 	if outboxStatus != "superseded" {
 		t.Fatalf("stopped child question outbox status = %q, want superseded", outboxStatus)
+	}
+	f.failSend.Store(false)
+	telegramNextContaining(t, f, "spawn:")
+	if err := conn.QueryRowContext(t.Context(), `SELECT status FROM outbox_messages WHERE id = ?`, "question:"+q2.ID).Scan(&outboxStatus); err != nil {
+		t.Fatal(err)
+	}
+	if outboxStatus != "superseded" {
+		t.Fatalf("stopped child question outbox status after flush = %q, want superseded", outboxStatus)
 	}
 }
