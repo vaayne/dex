@@ -29,8 +29,9 @@ storage, and execution boundaries.
   the Session and the input that caused it in `questions`.
 - **Automation**: A schedule that sends a prompt to its own Session
   or a bound Session. A run requires an explicit outcome report.
-- **Project**: The selected working directory (`cwd`) for a Session or
-  Automation. It provides project skills and `<cwd>/AGENTS.md`.
+- **Project**: The working directory (`cwd`) of a Session or Automation on its
+  Runner. An empty Project means the Bot workspace. It provides project skills
+  and `<cwd>/AGENTS.md`.
 
 ## Views and navigation
 
@@ -65,9 +66,17 @@ storage, and execution boundaries.
 
 ## Setup and connections
 
-- **Runner**: Where tools and commands execute. **Local** uses the control
-  host. A **Machine** uses SSH or an Outbound connection from `dex-agent`.
-  A **Sandbox** uses E2B Cloud, Local Docker / VM, or a custom endpoint.
+- **Runner**: A machine where tools and commands execute. **Local** uses the
+  control host. A **Machine** uses SSH or an Outbound connection from
+  `dex-agent`. A **Sandbox** uses E2B Cloud, Local Docker / VM, or a custom
+  endpoint. Each Runner has a **Bot workspace**, the default directory of the
+  Bot on that Runner.
+- **Location model**: A Session works in one place: its Runner and its
+  Project. The model selects only who does the work there: Dex with its file
+  and shell tools (API model), or a CLI that is installed on that Runner (ACP
+  model). To work on another Runner, use `runner_read`, `runner_write`,
+  `runner_edit`, or `runner_bash`. A relative path in these tools starts in the
+  Bot workspace of the target Runner.
 - **Secrets**: Shared or Bot-level Vault entries and 1Password configuration.
   Dex decrypts Vault references on the control host. The Runner's `op` tool
   resolves 1Password references. See [Security](architecture.md#security).

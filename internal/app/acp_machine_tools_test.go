@@ -130,11 +130,11 @@ func TestUserSyncsSkillsAndArtifactsToThePinnedAcpMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	release := holdAcpMCP(t, workspace)
-	id := newMachineACPSession(t, d, "local", t.TempDir())
+	id := newMachineACPSession(t, d, m.envID, "")
 	turn := d.send(t, id, "Create a skill")
 	client := connectAcpMCP(t, awaitAcpMCPFor(t, workspace, "resume", exe))
 
-	// The provider pins this turn to the Machine even though the Session selected Local.
+	// The Session and the provider use the same Machine.
 	writeFile(t, filepath.Join(workspace, "report.txt"), "machine report")
 	var published deliveredArtifact
 	text := requireAcpToolText(t, client, "artifact_publish", map[string]any{"path": "report.txt"})

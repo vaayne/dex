@@ -34,7 +34,7 @@ func (h *handler) sessionActivities(ctx context.Context, sources []sessionActivi
 		if view.State == "" {
 			view.State = api.SessionActivityStateIdle
 		}
-		if view.State == api.SessionActivityStateQueued && h.Envs.Status(ctx, s.owner, h.Sessions.QueuedRunnerID(ctx, s.Session)) == "offline" {
+		if view.State == api.SessionActivityStateQueued && h.Envs.Status(ctx, s.owner, s.EffectiveRunnerID()) == "offline" {
 			view.State = api.SessionActivityStateOffline
 		}
 		if s.ExecutionID != 0 && (view.State == api.SessionActivityStateRunning || view.State == api.SessionActivityStateIdle) {

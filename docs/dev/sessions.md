@@ -161,8 +161,8 @@ Channel, Automation, and Dream inputs use `followUp`.
 
 ## Local ACP CLI providers
 
-In **Settings → Providers → Add provider**, select **Local CLI**. Set **CLI
-Runner** to **Local** or an Outbound Machine. Dex lists models and runs the
+In **Settings → Providers → Add provider**, select **Local CLI**. Set **Runner**
+to **Local** or an Outbound Machine. Dex lists models and runs the
 CLI on this Runner. An Outbound Machine needs a `dex-agent` with the `spawn`
 and `spawn-args` capabilities. SSH and E2B do not support ACP.
 
@@ -241,10 +241,15 @@ Antigravity. Dex also does not check a package runner such as `npx`: it picks
 the package from its arguments, and its own package is `npm`, `pnpm`, `yarn`,
 or `bun`.
 
-ACP turns run on the CLI provider's Runner. API tools use the Session's Runner.
-Changing models does not change the Session Runner or project. When the two
-Runners differ, the CLI uses the Bot workspace on its Runner. When they match,
-the CLI uses the Session project if it has one. An Automation still checks its
+A Session works in one place, its Runner and its project. API and ACP models
+both work there. See the [location model](glossary.md#setup-and-connections).
+An ACP provider is bound to one Runner, so its models work only in Sessions on
+that Runner. Otherwise Dex rejects a Web or API message (HTTP 409) and names
+both Runners. `session_new` and `session_send` return the same error. Channel
+input gets the error as the reason of an unanswered result. A reset still
+clears the Session. Dex does not move the Session to fit the model. An existing
+Session on another Runner gets this error on its next message. An Automation
+checks its
 configured or bound Session Runner for availability before it submits input.
 
 A Dex Session keeps one CLI session at a time. Dex starts a new CLI process
@@ -379,7 +384,7 @@ ACP accepts ordinary messages, Process and Monitor wakes, child results,
 and scoped Task decisions. Tool search and `call_tool` use the same Task
 binding, approval, and Stop checks as API execution. ACP-native tools keep
 the CLI's configured permissions; this gate only covers Dex tools.
-Dex stages attachments in the Bot workspace on the CLI Runner. The CLI can
+Dex stages attachments in the Bot workspace on the Session Runner. The CLI can
 read attachments that Dex sends as paths with its own tools. If that Runner
 is offline before the copy, the message waits and later messages wait behind
 it. A Machine accepts files up to 16 MiB. A larger file fails the message. Each placed input starts one CLI turn. A pending system input waits
@@ -461,7 +466,8 @@ when the bridge is available. On ACP v2, the CLI must also advertise
 `capabilities.session.mcp.stdio`. A Machine needs a version of `dex-agent`
 that reports its bridge command and URL.
 
-The server lists three tools. Claude adds the `mcp__dex__` prefix to their names.
+The server lists three meta tools and the Runner tools. Claude adds the
+`mcp__dex__` prefix to their names.
 
 - `tool_search` finds tools by name or purpose. It shows their exact names and
   input signatures. It returns up to 8 matches by default and accepts a limit
@@ -473,6 +479,20 @@ The server lists three tools. Claude adds the `mcp__dex__` prefix to their names
   does not receive images from tools. It can run for 60 seconds by default.
   The `// @options:` header can set `timeout_ms`, up to 10 minutes. If no VM is
   available, use `call_tool`.
+- `runner_read`, `runner_write`, `runner_edit`, and `runner_bash` are direct
+  tools. The model does not need `tool_search` to find them. They work on the
+  Runner named by `runnerId`, and they also work through `call_tool` and
+  `codemode`. `runner_read` is marked read-only. They use the same schema check,
+  tool policy, and Owner approval as `call_tool`. They use the same PiG
+  implementation as the native tools, so `runner_read` returns images and
+  `runner_bash` applies the same environment, Vault, timeout, and output
+  limits.
+
+A relative path in a Runner tool starts in the Bot workspace of the target
+Runner, also on the Session Runner. Use absolute paths for projects.
+
+An ACP `runner_bash` returns its output when the command ends. The MCP bridge
+has no live output here. Use `monitor_create` for long work.
 
 Dex selects platform tools from the Bot's native extensions and applies the
 additions and removals for the input. The catalog also includes user MCP tools
@@ -531,10 +551,9 @@ The catalog includes these platform tools when the native selection permits them
 - Monitors: `monitor_create`, `monitor_list`, `monitor_stop`. A process uses the
   turn's frozen project as its default. An absolute `cwd` sets the directory
   directly. A relative `cwd` resolves from the frozen project. A Monitor check
-  command requires the Session's current Runner and project to match the turn.
-  Use the canonical project path without symbolic links. A process and
-  `session_set_cwd` also require the same Runner. A Monitor without a command does
-  not need to open the Session Runner.
+  command requires the Session's current project to match the turn.
+  Use the canonical project path without symbolic links. A Monitor without a
+  command does not need to open the Session Runner.
 
 Dex gives each MCP call a new operation key. A write can succeed even if its
 response is lost. MCP writes do not have exactly-once delivery. Do not retry a
@@ -570,7 +589,7 @@ The following tools are outside the ACP MCP catalog:
 - `mcp_server_*`: server management needs Bot reload and configuration masking support.
 - `automation_report`: the ACP prompt does not supply the required reporting instructions.
 - Plugin tools: permission checks require a native tool call to pin the plugin.
-- PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools.
+- PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools. Use `runner_*` for an explicit Runner.
 - PiG `codemode` and `tool_search`: they depend on the native tool runtime.
 - `memory_source_read`: it applies only to Dream sessions.
 

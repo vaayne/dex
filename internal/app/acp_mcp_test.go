@@ -320,7 +320,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture-marker")
 			writeFile(t, filepath.Join(dir, "memory", "agents", "default", "MEMORY.md"), "agent-memory-fixture-marker")
 			writeFile(t, filepath.Join(project, "AGENTS.md"), "project-fixture-marker")
-			// When the CLI lists tools, it sees only the three entry points.
+			// When the CLI lists tools, it sees the three entry points and the direct Runner tools.
 			finish := start(acpProviderID, "default", project)
 			client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
 			list, err := client.ListTools(t.Context(), nil)
@@ -331,12 +331,12 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			for _, tool := range list.Tools {
 				got = append(got, tool.Name)
 				readOnly := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
-				if readOnly != (tool.Name == "tool_search") {
+				if readOnly != (tool.Name == "tool_search" || tool.Name == "runner_read") {
 					t.Errorf("wrong read-only hint for %s", tool.Name)
 				}
 			}
 			slices.Sort(got)
-			if fixed := []string{"call_tool", "codemode", "tool_search"}; !slices.Equal(got, fixed) {
+			if fixed := []string{"call_tool", "codemode", "runner_bash", "runner_edit", "runner_read", "runner_write", "tool_search"}; !slices.Equal(got, fixed) {
 				t.Fatalf("ACP tools = %v; want %v", got, fixed)
 			}
 			// Then search exposes each eligible tool and no excluded tool by its exact name.

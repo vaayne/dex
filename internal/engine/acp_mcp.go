@@ -64,6 +64,13 @@ func (a AcpTools) Expose(native *durable.ToolRegistration, tool ContextJSONTool,
 	return native
 }
 
+// exposeRich adds a direct ACP tool whose executor returns the native result, with images.
+func (a AcpTools) exposeRich(native *durable.ToolRegistration, tool ContextJSONTool, readOnly bool, rich func(context.Context, map[string]any) (durable.ToolExecutionResult, error)) {
+	if a.tools != nil {
+		a.tools[native] = acpMCPTool{tool: tool, readOnly: readOnly, rich: rich}
+	}
+}
+
 // ExposeSection shares this prompt section with ACP. It does not share other
 // sections with the same key.
 func (a AcpTools) ExposeSection(section *durable.PromptSection) *durable.PromptSection {
@@ -165,6 +172,9 @@ type acpMCPTool struct {
 	tool      ContextJSONTool
 	readOnly  bool
 	validator *schema.Validator
+	// rich runs a validated call and returns the native result. A tool with rich is also
+	// a direct tool on the Dex MCP server.
+	rich func(context.Context, map[string]any) (durable.ToolExecutionResult, error)
 }
 
 type acpCatalog struct {

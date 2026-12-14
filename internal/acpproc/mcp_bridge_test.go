@@ -1,12 +1,17 @@
 package acpproc_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json/v2"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/recally-io/dex/internal/acpproc"
@@ -38,13 +43,10 @@ func TestAcpMCPBridgeFallsBackFromDiscoverProbeAndListsTools(t *testing.T) {
 {"jsonrpc":"2.0","method":"notifications/initialized","params":{}}
 {"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}
 `
-	var output strings.Builder
-	if err := acpproc.RunAcpMCPBridge(t.Context(), strings.NewReader(calls), &output, ts.URL, acpproc.AcpMCPTokenPrefix+"test"); err != nil {
-		t.Fatalf("bridge failed after pre-initialize discover error: %v", err)
-	}
-	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	output := runBridgeLikeClient(t, ts.URL, calls)
+	lines := strings.Split(strings.TrimSpace(output), "\n")
 	if len(lines) != 3 {
-		t.Fatalf("expected 3 JSON-RPC replies (discover error, initialize, tools/list), got %d:\n%s", len(lines), output.String())
+		t.Fatalf("expected 3 JSON-RPC replies (discover error, initialize, tools/list), got %d:\n%s", len(lines), output)
 	}
 	var discover struct {
 		ID    int `json:"id"`
@@ -101,13 +103,10 @@ func TestAcpMCPBridgeServesModernClient(t *testing.T) {
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memory_read","arguments":{},` + meta + `}}
 {"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"` + uri + `",` + meta + `}}
 `
-	var output strings.Builder
-	if err := acpproc.RunAcpMCPBridge(t.Context(), strings.NewReader(calls), &output, ts.URL, acpproc.AcpMCPTokenPrefix+"test"); err != nil {
-		t.Fatalf("bridge failed: %v", err)
-	}
-	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	output := runBridgeLikeClient(t, ts.URL, calls)
+	lines := strings.Split(strings.TrimSpace(output), "\n")
 	if len(lines) != 4 {
-		t.Fatalf("expected 4 JSON-RPC replies, got %d:\n%s", len(lines), output.String())
+		t.Fatalf("expected 4 JSON-RPC replies, got %d:\n%s", len(lines), output)
 	}
 	for i, line := range lines {
 		var reply struct {
@@ -135,4 +134,113 @@ func TestAcpMCPBridgeRejectsNonJSONRPCBadRequest(t *testing.T) {
 	if output.Len() != 0 {
 		t.Fatalf("expected no forwarded stdout on non-JSON-RPC 400, got %q", output.String())
 	}
+}
+
+func TestAcpMCPBridgeSlowCallDoesNotBlockLaterRequest(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	slowSeen := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg struct {
+			ID int `json:"id"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &msg)
+		if msg.ID == 1 {
+			close(slowSeen)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"protocolVersion":"2025-11-25"}}`, msg.ID)
+	}))
+	defer ts.Close()
+	// Release the held request before ts.Close waits for it, also when the test fails early.
+	releaseSlow := sync.OnceFunc(func() { close(release) })
+	defer releaseSlow()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := acpproc.RunAcpMCPBridge(t.Context(), inR, outW, ts.URL, acpproc.AcpMCPTokenPrefix+"test")
+		_ = outW.Close()
+		done <- err
+	}()
+	lines := make(chan string, 2)
+	go func() {
+		defer close(lines)
+		scanner := bufio.NewScanner(outR)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+	}()
+	next := func() string {
+		select {
+		case line := <-lines:
+			return line
+		case <-time.After(10 * time.Second):
+			t.Fatal("timed out waiting for a bridge reply")
+			return ""
+		}
+	}
+
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"slow"}}`+"\n")
+	select {
+	case <-slowSeen:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the slow request did not reach the server")
+	}
+	// A sequential bridge does not read stdin while the slow request runs, so do not block on this write.
+	go func() { _, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`+"\n") }()
+	if line := next(); !strings.Contains(line, `"id":2`) {
+		t.Fatalf("expected the fast reply first, got %s", line)
+	}
+	releaseSlow()
+	if line := next(); !strings.Contains(line, `"id":1`) {
+		t.Fatalf("expected the slow reply after release, got %s", line)
+	}
+	_ = inW.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the bridge did not stop at EOF")
+	}
+}
+
+// runBridgeLikeClient sends one request at a time and waits for its reply, as an MCP client
+// does during the handshake. The bridge answers concurrent requests in completion order.
+func runBridgeLikeClient(t *testing.T, url, calls string) string {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := acpproc.RunAcpMCPBridge(t.Context(), inR, outW, url, acpproc.AcpMCPTokenPrefix+"test")
+		_ = outW.Close()
+		done <- err
+	}()
+	replies := bufio.NewReader(outR)
+	var output strings.Builder
+	for line := range strings.SplitSeq(strings.TrimSpace(calls), "\n") {
+		_, _ = io.WriteString(inW, line+"\n")
+		if strings.Contains(line, `"id"`) {
+			reply, err := replies.ReadString('\n')
+			if err != nil {
+				t.Fatalf("read reply: %v", err)
+			}
+			output.WriteString(reply)
+		}
+	}
+	_ = inW.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("bridge failed: %v", err)
+	}
+	return output.String()
 }

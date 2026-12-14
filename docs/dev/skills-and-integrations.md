@@ -9,7 +9,7 @@ Session's Runner. The narrowest level wins. Dex reads equal real paths once
 at the narrower level. It does not search the user's home for skills.
 
 Dex saves each Session's `cwd` in `control.sqlite`. If empty, the Session
-uses the Runner's workspace. A child can inherit its parent's directory only
+uses the Bot workspace on its Runner. A child can inherit its parent's directory only
 on the same Runner. At admission, Dex adds the directory's `AGENTS.md` after
 the Bot's instructions. The `project` section names the execution directory.
 

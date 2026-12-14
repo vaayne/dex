@@ -327,6 +327,9 @@ func (s *Service) sendChildTurn(ctx context.Context, r engine.TaskContext, paren
 	if err != nil {
 		return Ref{}, err
 	}
+	if _, err := s.admissionOptions(ctx, q, bot, child); errors.Is(err, ErrAcpRunner) {
+		return Ref{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Ref{}, err
 	}

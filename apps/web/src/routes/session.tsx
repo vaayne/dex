@@ -777,10 +777,10 @@ function Session({
           <Failure title="Could not clear context" error={clear.error} />
         </div>
       ) : null}
-      {isAcp && session.data?.cwd && cliRunner !== effectiveRunner ? (
+      {isAcp && cliRunner !== effectiveRunner ? (
         <p className="mb-2 px-2 text-xs text-muted-foreground">
-          The CLI uses the Bot workspace on {runnerName(cliRunner)}. The Session project stays on{" "}
-          {runnerName(effectiveRunner)}.
+          This model runs on {runnerName(cliRunner)}, and this Session works on {runnerName(effectiveRunner)}.
+          Select a model on {runnerName(effectiveRunner)}.
         </p>
       ) : null}
       {isAcp && session.data?.acpHandoff ? (

@@ -208,7 +208,7 @@ function ProviderCard({
   const rows: [string, ReactNode][] = [];
 
   if (isAcp) {
-    rows.push(["CLI Runner", p.runnerId && p.runnerId !== "local" ? (machine?.name ?? p.runnerId) : "Local"]);
+    rows.push(["Runner", p.runnerId && p.runnerId !== "local" ? (machine?.name ?? p.runnerId) : "Local"]);
     rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
 
     if (p.args) rows.push(["Arguments", <Mono key="a">{p.args}</Mono>]);

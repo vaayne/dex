@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 const (
@@ -31,24 +32,56 @@ func RunAcpMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	lines := bufio.NewScanner(in)
-	lines.Buffer(make([]byte, 4096), AcpMCPMessageLimit)
-	var version string
-	for lines.Scan() {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(lines.Bytes()))
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex // guards version, firstErr and writes to out
+		version  string
+		firstErr error
+	)
+	// fail records the first fatal error and cancels the other requests.
+	fail := func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if firstErr == nil {
+			firstErr = err
+			cancel()
+		}
+	}
+	// write sends one reply line. Lines never interleave, and none is written after a fatal error.
+	write := func(line []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		if firstErr != nil {
+			return
+		}
+		if _, err := fmt.Fprintf(out, "%s\n", line); err != nil {
+			firstErr = err
+			cancel()
+		}
+	}
+	// Each message runs on its own goroutine, so a slow tool call does not delay other calls.
+	send := func(line []byte) {
+		defer wg.Done()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(line))
 		if err != nil {
-			return err
+			fail(err)
+			return
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Accept", "application/json, text/event-stream")
 		req.Header.Set("Content-Type", "application/json")
-		method, metaVersion, name, named := requestHeaders(lines.Bytes())
+		method, metaVersion, name, named := requestHeaders(line)
+		mu.Lock()
+		known := version
+		mu.Unlock()
 		if metaVersion != "" {
 			// MCP 2026-07-28 requests (such as the server/discover probe of Codex and
 			// Antigravity) carry their own version, and the header must match it.
 			req.Header.Set("MCP-Protocol-Version", metaVersion)
-		} else if version != "" {
-			req.Header.Set("MCP-Protocol-Version", version)
+		} else if known != "" {
+			req.Header.Set("MCP-Protocol-Version", known)
 		}
 		if method != "" {
 			// Required from MCP 2026-07-28. Older versions ignore it.
@@ -62,47 +95,85 @@ func RunAcpMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			return err
+			fail(err)
+			return
 		}
 		body, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if err != nil {
-			return err
+			fail(err)
+			return
 		}
 		switch resp.StatusCode {
 		case http.StatusAccepted, http.StatusNoContent:
 			// A notification has no JSON-RPC reply.
-			continue
+			return
 		case http.StatusOK:
 		case http.StatusBadRequest:
 			// Forward JSON-RPC errors (such as pre-initialize probe rejections like server/discover)
 			// so stdio clients can fall back to initialize instead of losing the bridge.
 			if compact, ok := jsonRPCErrorLine(body); ok {
-				if _, err := fmt.Fprintf(out, "%s\n", compact); err != nil {
-					return err
-				}
-				continue
+				write(compact)
+				return
 			}
-			return fmt.Errorf("MCP bridge request returned HTTP %d", resp.StatusCode)
+			fail(fmt.Errorf("MCP bridge request returned HTTP %d", resp.StatusCode))
+			return
 		default:
-			return fmt.Errorf("MCP bridge request returned HTTP %d", resp.StatusCode)
+			fail(fmt.Errorf("MCP bridge request returned HTTP %d", resp.StatusCode))
+			return
 		}
-		if version == "" {
+		// MCP clients wait for the initialize reply before they send other requests,
+		// so the version is set before any request that needs it.
+		mu.Lock()
+		needVersion := version == ""
+		mu.Unlock()
+		if needVersion {
 			var init struct {
 				Result struct {
 					ProtocolVersion string `json:"protocolVersion"`
 				} `json:"result"`
 			}
 			if err := json.Unmarshal(body, &init); err != nil {
-				return fmt.Errorf("read Dex MCP initialization: %w", err)
+				fail(fmt.Errorf("read Dex MCP initialization: %w", err))
+				return
 			}
-			version = init.Result.ProtocolVersion
+			mu.Lock()
+			if version == "" {
+				version = init.Result.ProtocolVersion
+			}
+			mu.Unlock()
 		}
-		if _, err := fmt.Fprintf(out, "%s\n", bytes.TrimSpace(body)); err != nil {
-			return err
-		}
+		write(bytes.TrimSpace(body))
 	}
-	return lines.Err()
+
+	// Read stdin on its own goroutine so that a fatal error ends the bridge
+	// while the read is blocked. The goroutine ends with the process.
+	scanned := make(chan error, 1)
+	go func() {
+		lines := bufio.NewScanner(in)
+		lines.Buffer(make([]byte, 4096), AcpMCPMessageLimit)
+		for lines.Scan() && ctx.Err() == nil {
+			wg.Add(1)
+			go send(bytes.Clone(lines.Bytes()))
+		}
+		scanned <- lines.Err()
+	}()
+	var scanErr error
+	select {
+	case scanErr = <-scanned:
+		// At EOF, wait for in-flight requests and write their replies.
+		wg.Wait()
+	case <-ctx.Done():
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if firstErr != nil {
+		return firstErr
+	}
+	if scanErr != nil {
+		return scanErr
+	}
+	return ctx.Err()
 }
 
 func jsonRPCErrorLine(body []byte) ([]byte, bool) {
