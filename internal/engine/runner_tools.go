@@ -10,8 +10,10 @@ import (
 	"sync"
 
 	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/MichaelKinsy/PiG/chord/output"
 	"github.com/MichaelKinsy/PiG/durable"
 	durableenv "github.com/MichaelKinsy/PiG/durable/env"
+	"github.com/MichaelKinsy/PiG/durable/harness"
 	"github.com/recally-io/dex/internal/runner"
 )
 
@@ -52,9 +54,11 @@ func runnerTool(botID string, acp AcpTools, envs *environments, base *durable.To
 	name := "runner_" + base.Name
 	description := "Run " + base.Name + " on the selected Runner. " + base.Description
 	schema := runnerToolSchema(base.Parameters)
-	return newContextTextTool(name, description, schema, true, func(ctx context.Context, _ TaskContext, args map[string]any) (string, error) {
+	reg := newContextTextTool(name, description, schema, true, func(ctx context.Context, _ TaskContext, args map[string]any) (string, error) {
 		return executeRunnerTool(ctx, args, envs, base)
 	}).AcpNative(botID, acp, base.Name == "read")
+	reg.Replay = base.Replay
+	return reg
 }
 
 func executeRunnerTool(ctx context.Context, args map[string]any, envs *environments, base *durable.ToolRegistration) (string, error) {
@@ -82,7 +86,7 @@ func executeRunnerTool(ctx context.Context, args map[string]any, envs *environme
 	if err != nil {
 		return "", err
 	}
-	api := &runnerToolAPI{env: acpTextEnv{targetEnv}}
+	api := newRunnerToolAPI(acpTextEnv{targetEnv}, base)
 	ctx = context.WithValue(ctx, toolSessionEnvKey{}, target)
 	result, err := base.Execute(ctx, args, api)
 	if err != nil {
@@ -155,9 +159,26 @@ func (e acpTextEnv) OpenBinaryReader(ctx context.Context, path string, opts *dur
 type runnerToolAPI struct {
 	durable.ToolExecutionApi
 	env         durableenv.ExecutionEnv
+	window      *durableenv.ShellOutputWindow
 	mu          sync.Mutex
-	output      strings.Builder
+	output      *output.OutputBuffer
 	diagnostics []durable.ToolDiagnostic
+}
+
+func newRunnerToolAPI(env durableenv.ExecutionEnv, base *durable.ToolRegistration) *runnerToolAPI {
+	limits := harness.ToolOutputLimits(base)
+	api := &runnerToolAPI{
+		env:    env,
+		output: output.NewOutputBuffer(limits),
+	}
+	if limits.Retain == string(durable.RetainTail) {
+		api.window = &durableenv.ShellOutputWindow{
+			MaxBytes:       limits.MaxBytes,
+			MaxLines:       limits.MaxLines,
+			BytesPerSecond: output.ProgressBytesPerSecond,
+		}
+	}
+	return api
 }
 
 func (a *runnerToolAPI) Env() durableenv.ExecutionEnv { return a.env }
@@ -166,23 +187,24 @@ func (a *runnerToolAPI) Agent(context.Context) (durable.Agent, error) {
 	return durable.Agent{}, errors.New("runner tools cannot read images; use a UTF-8 text file")
 }
 
-func (a *runnerToolAPI) Output(chunk any, _ ...durableenv.ShellOutputSkip) {
+func (a *runnerToolAPI) Output(chunk any, skipped ...durableenv.ShellOutputSkip) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	switch typed := chunk.(type) {
-	case string:
-		a.output.WriteString(typed)
-	case []byte:
-		a.output.Write(typed)
+	var skip *output.OutputSkip
+	if len(skipped) > 0 {
+		s := output.OutputSkip(skipped[0])
+		skip = &s
 	}
+	_, _ = a.output.Push(chunk, skip)
 }
 
-func (a *runnerToolAPI) OutputWindow() *durableenv.ShellOutputWindow { return nil }
+func (a *runnerToolAPI) OutputWindow() *durableenv.ShellOutputWindow { return a.window }
 
 func (a *runnerToolAPI) RetainedOutput() (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.output.String(), false
+	snapshot := a.output.Snapshot()
+	return snapshot.Text, snapshot.DroppedBytes > 0
 }
 
 func (a *runnerToolAPI) Diagnostic(d durable.ToolDiagnostic) {

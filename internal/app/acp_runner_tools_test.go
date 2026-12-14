@@ -94,6 +94,13 @@ func TestUserCallsRunnerToolsFromAcp(t *testing.T) {
 		t.Fatalf("runner_bash=%q", got)
 	}
 
+	// Large bash output uses the same tail window and spill diagnostic as native bash.
+	if got := requireAcpToolText(t, client, "runner_bash", map[string]any{
+		"runnerId": "local", "command": "seq 1 3000",
+	}); !strings.Contains(got, "3000") || strings.HasPrefix(got, "1\n") || !strings.Contains(got, "Full output: ") {
+		t.Fatalf("runner_bash did not retain tail with spill path: len=%d", len(got))
+	}
+
 	// Non-zero exit returns an error with both output and exit code.
 	failed := callAcpTool(t, client, "runner_bash", map[string]any{
 		"runnerId": "local", "command": "printf 'boom\\n'; exit 7",
