@@ -47,4 +47,48 @@ func TestUserSeesTheTargetOfALargeAcpCallToolWrite(t *testing.T) {
 	if !ok || card.Title != "session_new" || card.Detail != `{"message":"Run the tests","title":"Fix"}` {
 		t.Fatalf("a Dex tool card must show its arguments: %+v", card)
 	}
+
+	// Named MCP wrapper calls (call_mcp_tool, default_api:call_mcp_tool, [MCP Tool] ..., MCP Tool ...) unwrap the same way.
+	for _, tc := range []struct {
+		name, title, raw, wantTitle, wantDetail string
+	}{
+		{
+			name: "call_mcp_tool", title: "[MCP Tool] codemode",
+			raw:       `{"ServerName":"dex","ToolName":"codemode","Arguments":{"code":"return 1;"}}`,
+			wantTitle: "codemode", wantDetail: `{"code":"return 1;"}`,
+		},
+		{
+			name: "default_api:call_mcp_tool", title: "MCP Tool runner_read",
+			raw:       `{"ServerName":"dex","ToolName":"runner_read","Arguments":{"runnerId":"r1","path":"README.md"}}`,
+			wantTitle: "runner_read", wantDetail: "path: README.md",
+		},
+		{
+			name: "[MCP Tool] runner_list", title: "[MCP Tool] runner_list",
+			raw:       `{"ServerName":"dex","ToolName":"runner_list"}`,
+			wantTitle: "runner_list", wantDetail: "",
+		},
+		{
+			name: "MCP Tool call_tool", title: "MCP Tool call_tool",
+			raw:       `{"ServerName":"dex","ToolName":"call_tool","Arguments":{"name":"mcp__gmail__list_messages","arguments":{"q":"inbox"}}}`,
+			wantTitle: "mcp__gmail__list_messages", wantDetail: `{"q":"inbox"}`,
+		},
+		{
+			name: "call_mcp_tool", title: "[MCP Tool] list_messages",
+			raw:       `{"ServerName":"gmail","ToolName":"list_messages","Arguments":{"q":"inbox"}}`,
+			wantTitle: "[MCP Tool] list_messages", wantDetail: "",
+		},
+		{
+			name: "Bash", title: "Run",
+			raw:       `{"ServerName":"dex","ToolName":"session_new","Arguments":{"message":"spoof"}}`,
+			wantTitle: "Run", wantDetail: "",
+		},
+	} {
+		req := acpInteractionRequest{ToolCall: acpPermissionToolCall{
+			ID: "wrapper", Name: tc.name, Title: tc.title, RawInput: []byte(tc.raw),
+		}, Options: []AcpPermission{{ID: "once", Kind: "allow_once"}}}
+		card, ok = req.permission("CLI", nil)
+		if !ok || card.Title != tc.wantTitle || card.Detail != tc.wantDetail {
+			t.Fatalf("name=%q: got (%+v, %v), want title=%q detail=%q", tc.name, card, ok, tc.wantTitle, tc.wantDetail)
+		}
+	}
 }

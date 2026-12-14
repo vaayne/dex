@@ -9,11 +9,21 @@ test("only edit-capable tools can interpret text as a patch", () => {
   const output = "@@ -1 +1 @@\n-old\n+new";
   const args = { oldText: "old", newText: "new" };
 
-  for (const name of ["read", "memory_read", "bash", "write", "delete", "move"]) {
+  for (const name of [
+    "read",
+    "memory_read",
+    "runner_read",
+    "bash",
+    "runner_bash",
+    "write",
+    "runner_write",
+    "delete",
+    "move",
+  ]) {
     expect(toolDiff({ ...edit, name, output, args })).toBeNull();
   }
 
-  for (const name of ["edit", "memory_edit", "skill_edit"]) {
+  for (const name of ["edit", "memory_edit", "skill_edit", "runner_edit"]) {
     expect(toolDiff({ ...edit, name, output, args })).not.toBeNull();
     expect(toolDiff({ ...edit, name, output, args, status: "error" })).toBeNull();
   }

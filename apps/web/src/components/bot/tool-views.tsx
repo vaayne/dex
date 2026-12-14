@@ -12,7 +12,7 @@ import {
   toolDiff,
   type DiffLine,
 } from "../../lib/tool-details";
-import { arg, isEditTool, toolKind } from "../../lib/tools";
+import { arg, isEditTool, toolKind, toolRunnerId } from "../../lib/tools";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { HighlightedLines, Markdown } from "./markdown-view";
@@ -236,12 +236,15 @@ export function ToolDetails({
   const generic = !terminal && !edit && kind !== "read" && kind !== "write" && kind !== "plan";
   const headerAction = terminal && command ? undefined : commandAction;
 
+  const runnerId = toolRunnerId(tool);
+
   const extra = notice
     ? ""
     : Object.entries(tool.args)
         .flatMap(([key, value]) => {
           if (
             (path && key === "path") ||
+            (runnerId && key === "runnerId") ||
             (terminal && command && (key === "command" || key === "description" || key === "timeout")) ||
             (written !== undefined && key === "content") ||
             (diff && diffKeys.has(key))
