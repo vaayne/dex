@@ -36,19 +36,6 @@ ORDER BY s.linked_at, c.id;
 INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (@task_id, @session_id, @linked_at)
 ON CONFLICT DO NOTHING;
 
--- name: ListTaskSessionExecutions :many
-SELECT * FROM (
-  SELECT s.task_id, t.number AS task_number, c.id AS session_id, c.bot_id, s.linked_at,
-    CAST(coalesce((SELECT CASE WHEN p.status = 'pending' THEN 'running' WHEN p.status = 'done' THEN 'completed'
-      WHEN p.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END
-    FROM submissions p WHERE p.session_id = c.id AND p.source = 'parent' ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state
-  FROM task_sessions s JOIN tasks t ON t.id = s.task_id JOIN sessions c ON c.id = s.session_id
-  WHERE CAST(@task_id AS TEXT) = '' OR s.task_id = @task_id
-) WHERE CAST(@state_filter AS TEXT) = '' OR state = @state_filter;
-
--- name: HasTaskExternalExecution :one
-SELECT EXISTS (SELECT 1 FROM task_external_runs WHERE task_id = @task_id AND id = @id);
-
 -- name: ListTaskTimeline :many
 SELECT en.id, en.seq, en.kind, en.tag, en.actor_kind, en.actor_bot_id, en.actor_execution_id,
   CAST(CASE WHEN en.trust = 'external' THEN '' ELSE en.content END AS TEXT) AS content,

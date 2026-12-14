@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { Bot, TaskExecution, Runner, RunnerTestResult, SshHostEntry } from "../api/generated/types.gen";
+import type { Bot, Runner, RunnerTestResult, SshHostEntry } from "../api/generated/types.gen";
 import {
   deleteRunnerMutation,
   discoverSshConfigOptions,
@@ -10,7 +9,6 @@ import {
   getSettingsOptions,
   revokeRunnerMutation,
   listBotsOptions,
-  listTaskExecutionsOptions,
   listRunnersOptions,
   testRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -47,12 +45,6 @@ export function Runners() {
   const healthQuery = useQuery(getHealthOptions());
   const botsQuery = useQuery(listBotsOptions());
   const sshConfigQuery = useQuery(discoverSshConfigOptions());
-
-  const externalRuns = useQuery({
-    ...listTaskExecutionsOptions({ query: { kind: "external_agent", state: "running" } }),
-    enabled: query.data?.runners.some((env) => env.kind === "runner") ?? false,
-    refetchInterval: 5000,
-  });
 
   const [dialog, setDialog] = useState<Runner | "new" | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -122,8 +114,6 @@ export function Runners() {
               env={env}
               serverVersion={serverVersion}
               users={usersByEnv.get(env.id) ?? []}
-              externalRuns={externalRuns.data?.executions.filter((run) => run.runnerId === env.id) ?? []}
-              externalRunsUnavailable={externalRuns.isError}
               sshHosts={sshHosts}
               onEdit={() => setDialog(env)}
               onRemove={() => setRemoveTarget(env)}
@@ -197,8 +187,6 @@ function RunnerCard({
   env,
   serverVersion,
   users,
-  externalRuns,
-  externalRunsUnavailable,
   sshHosts,
   onEdit,
   onRemove,
@@ -206,8 +194,6 @@ function RunnerCard({
   env: Runner;
   serverVersion?: string;
   users: Bot[];
-  externalRuns: TaskExecution[];
-  externalRunsUnavailable: boolean;
   sshHosts: SshHostEntry[];
   onEdit: () => void;
   onRemove: () => void;
@@ -274,28 +260,6 @@ function RunnerCard({
     rows.push([
       "Connection",
       online ? (runner?.os && runner.arch ? `Online (${runner.os}/${runner.arch})` : "Online") : "Offline",
-    ]);
-
-    rows.push([
-      "Active external runs",
-      externalRunsUnavailable ? (
-        "Could not load runs"
-      ) : externalRuns.length === 0 ? (
-        "None"
-      ) : (
-        <ul key="external-runs" className="flex flex-col gap-1">
-          {externalRuns.map((run) =>
-            run.taskKey ? (
-              <li key={run.id}>
-                <Link to="/board/$taskKey" params={{ taskKey: run.taskKey }} className="underline">
-                  {run.taskKey}
-                </Link>
-                {run.harness ? ` · ${run.harness}` : null}
-              </li>
-            ) : null,
-          )}
-        </ul>
-      ),
     ]);
 
     if (runner?.online) {

@@ -8,20 +8,17 @@ import {
   ChevronDown,
   ExternalLink,
   FileText,
-  GitBranch,
   Link2,
   ListTree,
   MessageSquare,
   MoreHorizontal,
   Plus,
-  Terminal,
   UserCheck,
 } from "lucide-react";
 import {
   getTaskOptions,
   listArtifactVersionsOptions,
   listBotsOptions,
-  listTaskExecutionsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import {
   addTaskDependency,
@@ -36,7 +33,6 @@ import type {
   Bot,
   TaskDetail,
   TaskEntry,
-  TaskExecution,
   TaskLink,
   TaskQuestion,
   TaskRef,
@@ -122,14 +118,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
   };
 
   const assignee = botOf(task.assigneeBotId);
-
-  const externalRunsQuery = useQuery({
-    ...listTaskExecutionsOptions({ query: { taskKey: task.key, kind: "external_agent" } }),
-    refetchInterval: ({ state }) =>
-      state.data?.executions.some((run) => run.state === "running") ? 5000 : false,
-  });
-
-  const externalRuns = externalRunsQuery.data?.executions ?? [];
 
   const patchTask = useMutation({
     mutationFn: async (changes: TaskUpdate) => {
@@ -217,21 +205,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
 
         <BlockerActionCard detail={detail} />
 
-        {externalRunsQuery.isError ? (
-          <Failure
-            title="Could not load external runs"
-            error={externalRunsQuery.error}
-            retry={() => void externalRunsQuery.refetch()}
-          />
-        ) : null}
-
-        <TaskContextCards
-          detail={detail}
-          externalRuns={externalRuns}
-          open={open}
-          canSplit={detail.canSplit}
-          onOpenDialog={setDialog}
-        />
+        <TaskContextCards detail={detail} open={open} canSplit={detail.canSplit} onOpenDialog={setDialog} />
 
         <TaskTimeline entries={detail.entries} botOf={botOf} />
 
@@ -662,13 +636,11 @@ function waitState(wait: TaskWait, open: boolean) {
 
 function TaskContextCards({
   detail,
-  externalRuns,
   open,
   canSplit,
   onOpenDialog,
 }: {
   detail: TaskDetail;
-  externalRuns: TaskExecution[];
   open: boolean;
   canSplit: boolean;
   onOpenDialog: (dialog: ActiveDialog) => void;
@@ -684,7 +656,7 @@ function TaskContextCards({
   const hasHierarchy =
     Boolean(detail.parentTask) || detail.subtasks.length > 0 || detail.dependencies.length > 0;
 
-  const hasRuns = detail.sessions.length > 0 || externalRuns.length > 0;
+  const hasRuns = detail.sessions.length > 0;
   const hasLinks = detail.links.length > 0;
   const deliverables = taskDeliverables(detail.entries);
 
@@ -731,61 +703,6 @@ function TaskContextCards({
                       <span aria-hidden>·</span>
                       <span className="capitalize">{session.state}</span>
                     </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
-          {externalRuns.length > 0 ? (
-            <section
-              aria-label="External runs"
-              className={detail.sessions.length > 0 ? "border-t border-border p-3.5" : "p-3.5"}
-            >
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <Terminal className="size-3.5" aria-hidden />
-                <span>External runs</span>
-                <span className="font-mono">{externalRuns.length}</span>
-              </div>
-              <ul className="divide-y divide-border/70">
-                {externalRuns.map((run) => (
-                  <li key={run.id} className="space-y-1 py-2 text-sm first:pt-0 last:pb-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        aria-hidden
-                        className={
-                          run.state === "running"
-                            ? "size-2 shrink-0 rounded-full bg-green"
-                            : run.state === "failed" || run.state === "stale"
-                              ? "size-2 shrink-0 rounded-full bg-red"
-                              : "size-2 shrink-0 rounded-full bg-muted-foreground/35"
-                        }
-                      />
-                      <span className="font-medium text-foreground">{run.harness ?? "External agent"}</span>
-                      <Badge variant="outline" className="capitalize">
-                        {run.state}
-                      </Badge>
-                      {run.gitBranch ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
-                          <GitBranch className="size-3" aria-hidden />
-                          {run.gitBranch}
-                        </span>
-                      ) : null}
-                      {run.lastHeartbeatAt ? (
-                        <span className="ml-auto text-xs text-muted-foreground">
-                          Heartbeat {formatDistanceToNow(run.lastHeartbeatAt, { addSuffix: true })}
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {run.runnerName ? `Registered Runner: ${run.runnerName}` : "No registered Runner"}
-                    </p>
-                    {run.hostname || run.workspacePath ? (
-                      <p className="break-all font-mono text-xs text-muted-foreground">
-                        Reported host: {run.hostname ?? "unknown"} · Workspace:{" "}
-                        {run.workspacePath ?? "unknown"}
-                      </p>
-                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -1031,7 +948,7 @@ function TaskTimeline({
               );
             }
 
-            const isExternal = entry.trust === "external" || entry.actorKind === "external_agent";
+            const isExternal = entry.trust === "external";
             const bot = entry.trust === "agent" && entry.actorBotId ? botOf(entry.actorBotId) : null;
 
             const authorLabel = isExternal

@@ -147,12 +147,6 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, stopped bool, n
 	if err := q.CloseScopedTaskWaits(ctx, sqlc.CloseScopedTaskWaitsParams{ID: t.ID, Generation: t.Generation, At: at}); err != nil {
 		return updated, err
 	}
-	if err := q.RevokeScopedTaskTokens(ctx, sqlc.RevokeScopedTaskTokensParams{ID: t.ID, At: at}); err != nil {
-		return updated, err
-	}
-	if err := q.StaleScopedExternalRuns(ctx, sqlc.StaleScopedExternalRunsParams{ID: t.ID, At: at}); err != nil {
-		return updated, err
-	}
 	return updated, l.retireSessions(ctx, ids, now)
 }
 

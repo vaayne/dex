@@ -36,9 +36,8 @@ func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status
 	entry.Seq = task.NextEntrySeq
 	entry.ActorKind = actor.kind
 	entry.ActorBotID = actor.botID
-	entry.ActorExecutionID = actor.executionID
 	switch actor.kind {
-	case ActorBot, ActorExternalAgent, ActorSystem:
+	case ActorBot, ActorSystem:
 		entry.Trust = TrustAgent
 	case ActorExternal:
 		entry.Trust = TrustExternal

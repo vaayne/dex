@@ -107,7 +107,7 @@ func New(cfg Config) http.Handler {
 				return
 			}
 			// Decoder errors can quote a value with the wrong JSON type.
-			if taskExternalPath(r) || taskTokenResponse(r) || strings.HasPrefix(r.URL.Path, "/api/settings/plugins") || strings.HasSuffix(r.URL.Path, "/vault") || strings.HasSuffix(r.URL.Path, "/oauth") || strings.HasSuffix(r.URL.Path, "/integrations/mcp") {
+			if strings.HasPrefix(r.URL.Path, "/api/settings/plugins") || strings.HasSuffix(r.URL.Path, "/vault") || strings.HasSuffix(r.URL.Path, "/oauth") || strings.HasSuffix(r.URL.Path, "/integrations/mcp") {
 				writeError(w, http.StatusBadRequest, "the request is not valid")
 				return
 			}
@@ -128,9 +128,7 @@ func New(cfg Config) http.Handler {
 				status = http.StatusConflict
 			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull):
 				status = http.StatusServiceUnavailable
-			case errors.Is(err, tasksvc.ErrTaskToken):
-				status = http.StatusUnauthorized
-			case errors.Is(err, session.ErrProcessStateUnknown), errors.Is(err, session.ErrAcpInteractionClosed), errors.Is(err, tasksvc.ErrClaimLost), errors.Is(err, sysops.ErrBusy), errors.Is(err, sysops.ErrUnsupported), errors.Is(err, tasksvc.ErrConflict):
+			case errors.Is(err, session.ErrProcessStateUnknown), errors.Is(err, session.ErrAcpInteractionClosed), errors.Is(err, sysops.ErrBusy), errors.Is(err, sysops.ErrUnsupported), errors.Is(err, tasksvc.ErrConflict):
 				status = http.StatusConflict
 			case errors.Is(err, tasksvc.ErrRevision):
 				status = http.StatusPreconditionFailed

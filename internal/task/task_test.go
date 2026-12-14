@@ -24,8 +24,6 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 	// Given a user-authorized Task with a reviewer, a linked Session and an external run.
 	task := createBoardTestTask(t, svc, "Review the patch", "in_progress", "reviewer")
 	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?, 4, 1)`, task.ID)
-	boardExec(t, conn, `INSERT INTO task_external_runs (id, task_id, bot_id, harness, started_at)
-		VALUES ('external-run', ?, 'linked', 'codex', 1)`, task.ID)
 	task = storedTask(t, q, task.ID)
 	unrelated := createBoardTestTask(t, svc, "Unrelated task", "ready", "")
 	boardExec(t, conn, `UPDATE tasks SET creator_kind = 'source', authorized_by_root_id = NULL WHERE id = ?`, unrelated.ID)
@@ -86,9 +84,6 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"historical-link", actorAt(4), false, "", "", "", ""},
 		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", ""},
 		{"unrelated-bot-linked-session-id", botForInput(ctx, t, q, sqlc.Session{BotID: "other", ID: 4, ParentID: sql.NullInt64{Int64: 1, Valid: true}}, sqlc.Submission{}), false, "", "", "", ""},
-		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "", "", ""},
-		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", ""},
-		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", ""},
 		{"source", tasksvc.Source, false, "", "", "", ""},
 		{"system", tasksvc.System, false, "", "", "", ""},
 	} {
@@ -114,7 +109,6 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 
 	for name, actor := range map[string]tasksvc.Actor{
 		"linked-session": actorAt(4),
-		"external-run":   tasksvc.ExternalAgent("external-run"),
 	} {
 		if read, err := tasksvc.CanRead(ctx, q, actor, unrelated); err != nil || read {
 			t.Errorf("%s read other Task = %v, %v; want false, nil", name, read, err)

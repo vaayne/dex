@@ -512,38 +512,6 @@ type TaskEntry struct {
 	CreatedAt        int64          `json:"created_at"`
 }
 
-type TaskExecutionToken struct {
-	TokenHash   string        `json:"token_hash"`
-	TaskID      string        `json:"task_id"`
-	ExecutionID string        `json:"execution_id"`
-	LeaseEpoch  int64         `json:"lease_epoch"`
-	RevokedAt   sql.NullInt64 `json:"revoked_at"`
-	CreatedAt   int64         `json:"created_at"`
-	DispatchID  string        `json:"dispatch_id"`
-}
-
-type TaskExternalRun struct {
-	ID                string        `json:"id"`
-	TaskID            string        `json:"task_id"`
-	BotID             string        `json:"bot_id"`
-	Harness           string        `json:"harness"`
-	RunnerID          string        `json:"runner_id"`
-	HostMetaJson      string        `json:"host_meta_json"`
-	WorkspacePath     string        `json:"workspace_path"`
-	GitBranch         string        `json:"git_branch"`
-	ExternalSessionID string        `json:"external_session_id"`
-	State             string        `json:"state"`
-	LeaseEpoch        int64         `json:"lease_epoch"`
-	LeaseExpiresAt    sql.NullInt64 `json:"lease_expires_at"`
-	LeaseTtlMs        int64         `json:"lease_ttl_ms"`
-	LastHeartbeatAt   sql.NullInt64 `json:"last_heartbeat_at"`
-	DispatchID        string        `json:"dispatch_id"`
-	RunnerEnrollment  string        `json:"runner_enrollment"`
-	StartedAt         int64         `json:"started_at"`
-	EndedAt           sql.NullInt64 `json:"ended_at"`
-	Generation        int64         `json:"generation"`
-}
-
 type TaskInput struct {
 	SubmissionID string `json:"submission_id"`
 	TaskID       string `json:"task_id"`

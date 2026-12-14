@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/recally-io/dex/internal/db"
@@ -104,21 +103,6 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 			return "", 0, err
 		}
 		if e.TaskID.String != t.ID || !e.TrustedBotID.Valid {
-			return "", 0, errMonitorTarget
-		}
-		return wake.ID, 1, nil
-	}
-
-	if key, ok := strings.CutPrefix(item.CauseID, "external:"); ok {
-		entryID, err := strconv.ParseInt(key, 10, 64)
-		if err != nil {
-			return "", 0, errMonitorTarget
-		}
-		ok, err := q.HasExternalDecisionFact(ctx, sqlc.HasExternalDecisionFactParams{TaskID: t.ID, Generation: t.Generation, EntryID: entryID})
-		if err != nil {
-			return "", 0, err
-		}
-		if !ok {
 			return "", 0, errMonitorTarget
 		}
 		return wake.ID, 1, nil

@@ -215,7 +215,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	if state := row.State(t); state != "" {
 		out.WorkState = new(api.TaskWorkState(state))
 		out.Work = &api.TaskWork{Decisions: row.Decisions, Workers: row.Workers, Queued: row.Queued,
-			Processes: row.Processes, Monitors: row.Monitors, External: row.External}
+			Processes: row.Processes, Monitors: row.Monitors}
 	}
 	return out
 }

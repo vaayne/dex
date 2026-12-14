@@ -12,13 +12,12 @@ import (
 
 // Actor is the authenticated identity, separate from the source of the run input.
 type Actor struct {
-	kind        string
-	botID       string
-	child       bool
-	sessionID   int64
-	executionID string
-	sourceID    string
-	scoped      bool
+	kind      string
+	botID     string
+	child     bool
+	sessionID int64
+	sourceID  string
+	scoped    bool
 }
 
 var (
@@ -39,21 +38,16 @@ func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sq
 		child: conv.ParentID.Valid, scoped: scoped}, err
 }
 
-func ExternalAgent(executionID string) Actor {
-	return Actor{kind: ActorExternalAgent, executionID: executionID}
-}
-
 type Action string
 
 const (
-	ActionPost             Action = "post"
-	ActionDispatchExternal Action = "dispatch_external"
-	ActionLinkObject       Action = "link_object"
-	ActionTransition       Action = "transition"
-	ActionComplete         Action = "complete"
-	ActionSubmitReview     Action = "submit_review"
-	ActionReview           Action = "review"
-	ActionSplit            Action = "split"
+	ActionPost         Action = "post"
+	ActionLinkObject   Action = "link_object"
+	ActionTransition   Action = "transition"
+	ActionComplete     Action = "complete"
+	ActionSubmitReview Action = "submit_review"
+	ActionReview       Action = "review"
+	ActionSplit        Action = "split"
 
 	ActionCreateTopLevel Action = "create_top_level"
 	ActionOwnerLifecycle Action = "owner_lifecycle"
@@ -68,18 +62,14 @@ func (a Actor) isAssignee(task sqlc.Task) bool {
 }
 
 func (a Actor) bound(ctx context.Context, q *sqlc.Queries, taskID string) (bool, error) {
-	switch {
-	case a.isBot() && a.scoped && !a.child && a.sourceID != "":
-		t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: a.sourceID, SessionID: a.sessionID})
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		return t.ID == taskID, err
-	case a.kind == ActorExternalAgent && a.executionID != "":
-		return q.HasTaskExternalExecution(ctx, sqlc.HasTaskExternalExecutionParams{TaskID: taskID, ID: a.executionID})
-	default:
+	if !a.isBot() || !a.scoped || a.child || a.sourceID == "" {
 		return false, nil
 	}
+	t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: a.sourceID, SessionID: a.sessionID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return t.ID == taskID, err
 }
 
 func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) (bool, error) {
@@ -99,9 +89,6 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 	}
 	if action == ActionCreateTopLevel {
 		return user && actor.isBot() && !actor.child && !actor.scoped, nil
-	}
-	if actor.kind == ActorExternalAgent && source == db.SourceUser && action == ActionPost {
-		return actor.bound(ctx, q, task.ID)
 	}
 	if !actor.isBot() || actor.child {
 		return false, nil
@@ -128,7 +115,7 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 		return true, nil
 	case ActionSplit:
 		return task.AuthorizedByRootID.Valid, nil
-	case ActionDispatchExternal, ActionReview, ActionCreateTopLevel, ActionOwnerLifecycle:
+	case ActionReview, ActionCreateTopLevel, ActionOwnerLifecycle:
 		return false, nil
 	}
 	return false, nil

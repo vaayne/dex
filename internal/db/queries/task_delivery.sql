@@ -53,9 +53,7 @@ SELECT
   CAST((SELECT count(*) FROM task_inputs source JOIN background_commands p ON p.source_request_id = source.submission_id
     WHERE source.task_id = @task_id AND source.generation = @generation AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors m ON m.source_submission_id = source.submission_id
-    WHERE source.task_id = @task_id AND source.generation = @generation AND m.state = 'scheduled') AS INTEGER) AS monitors,
-  CAST((SELECT count(*) FROM task_external_runs r WHERE r.task_id = @task_id AND r.generation = @generation
-    AND r.state = 'running' AND r.lease_expires_at > @at) AS INTEGER) AS external
+    WHERE source.task_id = @task_id AND source.generation = @generation AND m.state = 'scheduled') AS INTEGER) AS monitors
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = @task_id AND i.generation = @generation AND s.status = 'pending' AND s.stop_requested = 0
     AND s.id <> @exclude_id;
@@ -92,12 +90,6 @@ WHERE id = @id RETURNING *;
 -- name: CloseScopedTaskWaits :exec
 UPDATE task_waits SET closed_at = @at WHERE task_id = @id AND generation = @generation AND closed_at IS NULL AND resolved_by IS NULL;
 
--- name: RevokeScopedTaskTokens :exec
-UPDATE task_execution_tokens SET revoked_at = @at WHERE task_id = @id AND revoked_at IS NULL;
-
--- name: StaleScopedExternalRuns :exec
-UPDATE task_external_runs SET state = 'stale', ended_at = @at WHERE task_id = @id AND state = 'running';
-
 -- name: ExpiredTaskWaits :one
 SELECT count(*) FROM task_waits WHERE task_id = @id AND generation = @generation
     AND deadline_at <= @at AND closed_at IS NULL AND resolved_by IS NULL;
@@ -120,8 +112,3 @@ WHERE topic_key = @topic_key AND status = 'pending' AND rendered_message = '';
 
 -- name: ScheduleTaskWaitCheck :exec
 UPDATE tasks SET next_check_at = min(coalesce(next_check_at, CAST(@deadline_at AS INTEGER)), CAST(@deadline_at AS INTEGER)) WHERE id = @id;
-
--- name: HasExternalDecisionFact :one
-SELECT EXISTS (SELECT 1 FROM task_entries e JOIN task_external_runs r ON r.id = e.meta_json ->> '$.executionId'
-WHERE e.id = @entry_id AND e.task_id = @task_id AND e.kind = 'execution' AND r.generation = @generation
-  AND e.meta_json ->> '$.state' IN ('completed', 'failed', 'stale'));
