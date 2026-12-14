@@ -51,8 +51,9 @@ Session holds, and reopen a Done or Cancelled Task to Ready. They cannot take
 over a running delivery or accept it. A delivery Session can cancel its own
 Task. A reopen or cancel fences the old generation: it clears the responsible
 Session, closes its waits, and stops the old Session. A stopped Task needs an
-Owner resume. Acceptance (Done or In Review) and the review decision stay with
-the Owner. Children cannot change the Task status.
+Owner resume. Recording acceptance (Done or In Review) follows the delivery rule: the Owner
+or the delivery Session that holds the Task. Only the Owner makes the review
+decision. Children cannot change the Task status.
 A historical Session link, report, external token, or raw Monitor wake grants no decision
 right. Scope must still be current in each mutation transaction.
 
