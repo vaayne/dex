@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json/v2"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -32,7 +33,13 @@ func checkAcpToolCancellation(t *testing.T, code bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(bridge)
+	// The bridge sends each stdin line at once, so the test feeds initialize and the tool call
+	// together. It must not shut down the server while initialize is still on the way.
+	finished := make(chan struct{}, 3)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bridge.ServeHTTP(w, r)
+		finished <- struct{}{}
+	}))
 	defer server.Close()
 	started := make(chan struct{})
 	exited := make(chan struct{})
@@ -80,6 +87,14 @@ func checkAcpToolCancellation(t *testing.T, code bool) {
 		t.Fatalf("bridge ended before the tool started: %v", err)
 	case <-clientCtx.Done():
 		t.Fatal("the tool did not start")
+	}
+	// Wait for initialize and notifications/initialized; the tool call is still running.
+	for range 2 {
+		select {
+		case <-finished:
+		case <-clientCtx.Done():
+			t.Fatal("initialize did not finish")
+		}
 	}
 
 	if code {
@@ -144,6 +159,10 @@ func TestAcpGrantServesModernAndLegacyMCPClients(t *testing.T) {
 			t.Fatalf("%s: bridge failed: %v", name, err)
 		}
 		lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+		// The bridge sends the lines at once, so the fast tool reply can come first.
+		if len(lines) == 2 && strings.Contains(lines[0], `"id":2`) {
+			lines[0], lines[1] = lines[1], lines[0]
+		}
 		var first struct {
 			Result struct {
 				SupportedVersions []string                  `json:"supportedVersions"`
