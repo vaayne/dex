@@ -777,6 +777,14 @@ records whether it is progress or final. This does not
 notify the user or grant channel authority. A final report (the default) must
 be the sole tool call of its round and ends the child turn.
 
+Because that report already carried the outcome, the settlement of the same
+turn does not queue an empty `session_result` beside it: the report marks every
+input that run settles, and a completed settlement of a marked turn stores
+nothing. Text beside the reporting tool call is not an answer of its own, so it
+does not change that. A progress report leaves the turn unmarked, so its
+settlement still sends the result, and so does a failed or interrupted
+settlement, because the report did not carry that outcome.
+
 A committed report stays in the parent's input queue after restart. Replay
 of the report does not queue a second input.
 

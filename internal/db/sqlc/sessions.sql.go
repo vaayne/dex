@@ -117,7 +117,7 @@ func (q *Queries) FinishParentInputStop(ctx context.Context, id string) error {
 }
 
 const getChildWorkflowSource = `-- name: GetChildWorkflowSource :one
-SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.source FROM submissions s
+SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.source, s.reported_final FROM submissions s
 WHERE s.session_id = ?1 AND s.parent_request_id IS NOT NULL
 ORDER BY s.rowid LIMIT 1
 `
@@ -149,6 +149,7 @@ func (q *Queries) GetChildWorkflowSource(ctx context.Context, childID int64) (Su
 		&i.ExitAction,
 		&i.ReceivedAt,
 		&i.Source,
+		&i.ReportedFinal,
 	)
 	return i, err
 }
@@ -604,6 +605,20 @@ type MarkSessionSeenParams struct {
 // The Owner saw the Session. Only a turn that ended after the last visit changes the row.
 func (q *Queries) MarkSessionSeen(ctx context.Context, arg MarkSessionSeenParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markSessionSeen, arg.SeenAt, arg.ID, arg.BotID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markSubmissionReportedFinal = `-- name: MarkSubmissionReportedFinal :execrows
+UPDATE submissions SET reported_final = 1 WHERE id = ?1 AND reported_final = 0
+`
+
+// A final report ends its turn and already carried the outcome to the parent, so the settlement of
+// that turn must not repeat it as an empty result.
+func (q *Queries) MarkSubmissionReportedFinal(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markSubmissionReportedFinal, id)
 	if err != nil {
 		return 0, err
 	}

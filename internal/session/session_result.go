@@ -51,6 +51,13 @@ func sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sq
 	if !send {
 		return 0, nil
 	}
+	// A final report ends the turn and already carried its outcome to the parent. A completed
+	// settlement would only repeat it: what the run still holds as an answer is the text beside
+	// the tool call that reported, not an answer of its own. A failed or interrupted settlement
+	// still sends its result, because the report did not cover it.
+	if outcome == "done" && sub.ReportedFinal != 0 {
+		return 0, nil
+	}
 	turn := sub.ID
 	id := "result:" + turn
 	if !sub.ParentRequestID.Valid {
@@ -179,6 +186,19 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	}
 	if parent == 0 {
 		return "", ErrTaskConflict
+	}
+	if report == "final" {
+		// The report ended the run. Mark every input that run settled, so none of their settlements
+		// queues the same outcome again; a steered input is not the one that reported.
+		inputs := r.RunInputIDs
+		if len(inputs) == 0 {
+			inputs = []string{source.ID}
+		}
+		for _, input := range inputs {
+			if _, err := q.MarkSubmissionReportedFinal(ctx, input); err != nil {
+				return "", err
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return "", err

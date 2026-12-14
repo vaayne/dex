@@ -89,6 +89,11 @@ JOIN sessions c ON c.id = turn.session_id
 WHERE turn.id = @turn_id AND c.parent_id IS NOT NULL
 ON CONFLICT (result_child_id, native_answer_id) DO NOTHING;
 
+-- name: MarkSubmissionReportedFinal :execrows
+-- A final report ends its turn and already carried the outcome to the parent, so the settlement of
+-- that turn must not repeat it as an empty result.
+UPDATE submissions SET reported_final = 1 WHERE id = @id AND reported_final = 0;
+
 -- name: ListRecoveryChildren :many
 -- The child sessions with a pending parent turn. Recovery reads the native state of each pending
 -- input, because the admission receipt and the native admission are not one transaction.
