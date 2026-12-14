@@ -24,9 +24,9 @@ const actionCompact = "compact"
 // Stop of oneself would run after the turn it should interrupt.
 var errActionSelf = errors.New("a session cannot stop itself: session_stop interrupts a child, and this turn ends first")
 
-// ErrAcpCompact means that the CLI lists its commands and has no compact command. Dex sends no
-// command that the CLI does not advertise, because the CLI would read it as ordinary text.
-var ErrAcpCompact = errors.New("the CLI of this session lists no compact command; switch the session to an API model to compact it")
+// ErrAcpCompact means that the CLI advertises no compact command. Dex sends no command that the CLI
+// does not advertise, because the CLI would read it as ordinary text.
+var ErrAcpCompact = errors.New("the CLI of this session advertises no compact command; switch the session to an API model to compact it")
 
 // ErrAcpCompactOwner means that a caller without an Owner input asked to compact an ACP session. A
 // CLI compaction arrives as an input of that session, and the turn it runs would hold Owner authority.
@@ -133,7 +133,7 @@ func (s *Service) queueCompact(ctx context.Context, r engine.TaskContext, caller
 				return ErrAcpCompactOwner
 			}
 		}
-		args, err := json.Marshal(CompactArgs{Instructions: instructions})
+		args, err := json.Marshal(queuedCompact{Instructions: instructions, Owner: owner})
 		if err != nil {
 			return err
 		}
@@ -157,8 +157,7 @@ func (s *Service) queueCompact(ctx context.Context, r engine.TaskContext, caller
 	if err != nil {
 		return ActionRef{}, err
 	}
-	// The row exists only because the turn that saved it could ask for an ACP compaction, so applying
-	// it keeps that authority rather than inventing a new one.
+	// The row keeps the authority of this turn, and the session may have settled already.
 	s.WakeSession(caller.ID)
 	ref, err := s.ref(ctx, s.q, caller)
 	return ActionRef{Ref: ref, Message: "The compaction is queued: it runs after this turn settles. Use no other tool to make it run."}, err
@@ -171,7 +170,7 @@ func (s *Service) compactNow(ctx context.Context, target sqlc.Session, instructi
 
 // submitAcpCompact sends the compact command of the CLI as the next input of an ACP session. The
 // runtime already treats such a prompt as a compaction, so this sends exactly what a user types. A
-// CLI that advertises its commands without one is an error: the prompt would reach the model.
+// CLI that advertises no compact command is an error: the prompt would reach the model as text.
 func (s *Service) submitAcpCompact(ctx context.Context, target sqlc.Session, options engine.Options, instructions, requestID string) error {
 	if !acceptsAcpCompact(s.engine.Catalog.ACPCommands(options.Model.Provider)) {
 		return ErrAcpCompact
@@ -203,19 +202,23 @@ func compactInputID(requestID string) string {
 	return "compact:" + requestID
 }
 
-// acceptsAcpCompact reports whether the CLI can take the compact command. An advertised list is
-// authoritative. A CLI that advertises no commands leaves the prompt to its adapter, which is how a
-// typed /compact already arrives.
+// acceptsAcpCompact reports whether the CLI can take the compact command. Only an advertised compact
+// command is proof: an empty list means the CLI has not reported its commands yet, and a CLI reads a
+// command it does not know as ordinary text, which would run the summary instructions as a prompt.
 func acceptsAcpCompact(commands []engine.ACPCommand) bool {
-	if len(commands) == 0 {
-		return true
-	}
 	for _, command := range commands {
 		if strings.TrimPrefix(command.Name, "/") == "compact" {
 			return true
 		}
 	}
 	return false
+}
+
+// queuedCompact is the row of a queued compaction. It keeps the authority of the turn that saved it,
+// because applying the row later must not grant authority that turn did not have.
+type queuedCompact struct {
+	Instructions string `json:"instructions,omitempty"`
+	Owner        bool   `json:"owner,omitempty"`
 }
 
 // applySessionActions runs the queued actions of one session in the order they were saved. The
@@ -244,8 +247,12 @@ func (s *Service) applySessionActions(ctx context.Context, id int64) {
 			slog.WarnContext(ctx, "apply session action", "session", id, "action", row.Action, "reason", err.Error())
 		}
 		if !done {
-			// Nothing else wakes this session: the input that would have is what the action waits for.
-			s.retrySession(ctx, id)
+			// A row that waits for the input of its session needs no retry: delivering that input
+			// settles, and the settlement dispatches again. A retry would hold the gate of the session
+			// behind a backoff and delay the very input the row waits for.
+			if err != nil {
+				s.retrySession(ctx, id)
+			}
 			return
 		}
 		if err := s.q.DeleteSessionAction(ctx, row.Key); err != nil {
@@ -279,17 +286,18 @@ func (s *Service) runSessionAction(ctx context.Context, row sqlc.SessionAction) 
 	}
 	switch row.Action {
 	case actionCompact:
-		var args CompactArgs
+		var args queuedCompact
 		if err := json.Unmarshal([]byte(row.Args), &args); err != nil {
 			return true, fmt.Errorf("decode the arguments: %w", err)
 		}
-		// The row exists only because an Owner input saved it, when the ACP path needed that check.
-		err := s.compactNow(ctx, conv, strings.TrimSpace(args.Instructions), row.Key, true)
+		// The row carries the authority of the turn that saved it: a turn without an Owner input
+		// could not compact a CLI session, and applying the row cannot add that authority.
+		err := s.compactNow(ctx, conv, strings.TrimSpace(args.Instructions), row.Key, args.Owner)
 		switch {
 		case err == nil:
 			return true, nil
 		case errors.Is(err, ErrNothingToCompact), errors.Is(err, ErrNotFound), errors.Is(err, ErrNoModel),
-			errors.Is(err, ErrAcpCompact), errors.Is(err, ErrAcpAction):
+			errors.Is(err, ErrAcpCompact), errors.Is(err, ErrAcpAction), errors.Is(err, ErrAcpCompactOwner):
 			return true, err
 		default:
 			return false, err

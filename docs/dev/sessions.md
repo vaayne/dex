@@ -310,10 +310,12 @@ require an API model. The Runner of a started Session cannot change.
 
 In Web, type `/` to see Dex commands. `/clear` and `/new` start a new
 context. If the CLI reports slash commands, Web lists them and sends commands
-that Dex does not own as ordinary messages. If the CLI lists `/compact`, Web sends it to the CLI. If the CLI completes
-`/compact` with no reply text, Dex records `Context compacted.` as the reply.
-Otherwise Dex `/compact` requires an API model. To send slash text as a message
-without a command list, put a space before `/`.
+that Dex does not own as ordinary messages. A CLI that advertises `/compact`
+returns it as an ordinary message too, and Dex records `Context compacted.`
+as the reply when the CLI finishes that command with no text. A CLI that
+advertises no compact command cannot compact through Dex: `/compact` then
+requires an API model. To send slash text as a message without a command list,
+put a space before `/`.
 
 Dex keeps the latest mode and command lists per provider in memory. Discovery
 reads only the response to `session/new` and updates that arrive before it. A
@@ -691,18 +693,17 @@ writing child separate files or directories. The tools are:
   mode `steer` joins the current run after its current tool step, and mode
   `queue` (the default) runs after it.
 - `session_stop` interrupts a child at once: its turn stops and the input it has
-  not admitted is withdrawn. It takes no target, so it never stops this
-  conversation, and a session that names itself is rejected: a queued Stop would
-  run after the turn that asked for it. The side effects of the interrupted turn
-  stay. If the child is the delivery session of an open Board task, Stop also
-  stops that task.
+  not admitted is withdrawn. It never stops this conversation, and a session
+  that names itself is rejected: a queued Stop would run after the turn that
+  asked for it. The side effects of the interrupted turn stay.
 - `session_compact` summarizes the older context of a session without touching
   its model, Runner, or workspace. Without `session` it compacts this
   conversation, and that runs after the current turn settles. With `session` it
   starts at once for a child. `instructions` say what the summary must keep. A
-  compaction of an ACP session sends the CLI's own compact command, which runs as
-  the next turn of that session: only an Owner input may ask for it, so the Owner
-  compacts an ACP child from Web instead.
+  compaction of an ACP session sends the compact command that the CLI
+  advertises, and that command runs as the next turn of that session: only an
+  Owner input may ask for it, so the Owner compacts an ACP child from Web
+  instead.
 - `session_fork` branches a child up to a finished answer, with the same parent.
 - `session_list` returns up to 20 Sessions. It lists the caller's children
   across Bots. Scope `all` also lists other Sessions, except Dreams. `bot` selects those
@@ -745,13 +746,18 @@ tool key, and the call returns at once.
   a restart consumes the rows that survived.
 - One row applies per pass, and a row is deleted as soon as it applies. A key that
   exists already queues nothing, so a replayed tool call applies once.
-- A session that is gone or no longer writable drops its rows. A CLI without a
-  compact command reports `ErrAcpCompact` and drops its row rather than sending a
-  command that the CLI would read as text.
+- A session that is gone or no longer writable drops its rows. A CLI that
+  advertises no compact command, or has not reported its commands yet, reports
+  `ErrAcpCompact` and drops its row rather than sending a command that the CLI
+  would read as text.
 - The compaction of an ACP session runs as the next turn of that session, so a
   caller without an Owner input reports `ErrAcpCompactOwner` and queues nothing.
   Otherwise a delegated turn would make the next turn of the CLI an Owner turn.
-  The Owner compacts such a session from Web, where the input is its own.
+  The row keeps the authority of the turn that saved it, so applying it cannot
+  add that authority later. The Owner compacts such a session from Web, where the
+  input is its own.
+- Stop deletes the rows of its target: the input it has not admitted includes a
+  queued compaction, which would otherwise run right after the Stop.
 
 The queue is not a general scheduler. Stop stays immediate, because a Stop that
 waited for the end of the turn would arrive after the work it should interrupt.

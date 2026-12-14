@@ -47,6 +47,16 @@ func (q *Queries) DeleteSessionAction(ctx context.Context, key string) error {
 	return err
 }
 
+const deleteSessionActionsForSession = `-- name: DeleteSessionActionsForSession :exec
+DELETE FROM session_actions WHERE session_id = ?
+`
+
+// Stop withdraws what its target has not admitted, and a queued action is such an input.
+func (q *Queries) DeleteSessionActionsForSession(ctx context.Context, sessionID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteSessionActionsForSession, sessionID)
+	return err
+}
+
 const getSessionAction = `-- name: GetSessionAction :one
 SELECT "key", session_id, "action", args, created_at FROM session_actions WHERE key = ?
 `

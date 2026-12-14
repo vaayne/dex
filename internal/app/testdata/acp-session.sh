@@ -29,7 +29,8 @@ while IFS= read -r request; do
       : > "$session.acp"
       phase=new
       next=$((request_id + 1))
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":%s}}\n' "$request_id" "$session" "$options" ;;
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":%s}}\n' "$request_id" "$session" "$options"
+      update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact the context"}]}' ;;
     *'"method":"session/resume"'*)
       case "$request" in *'"replayFrom"'*) exit 1 ;; esac
       if [ -f acp-capture-mcp ]; then printf '%s\n' "$request" > acp-mcp-resume; fi
@@ -56,6 +57,7 @@ while IFS= read -r request; do
       fi
       update '{"sessionUpdate":"state_update","state":"'"$state"'","background":[]}'
       printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":%s}}\n' "$request_id" "$options"
+      update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact the context"}]}'
       next=$((request_id + 1)) ;;
     *'"method":"session/set_config_option"'*'"sessionId":"'"$session"'"'*)
       case "$request" in *'"id":'"$next"','*'"type":"id"'*) ;; *) exit 1 ;; esac

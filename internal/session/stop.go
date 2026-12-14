@@ -88,6 +88,11 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 	if _, err := q.StopSessionSubmissions(ctx, sqlc.StopSessionSubmissionsParams{SessionID: c.ID, Now: now}); err != nil {
 		return "", err
 	}
+	// A queued action is input this session has not admitted either. Keeping it would compact the
+	// session, or start a compact turn of the CLI, right after the Owner stopped it.
+	if err := q.DeleteSessionActionsForSession(ctx, c.ID); err != nil {
+		return "", err
+	}
 	if err := db.RequestSessionStop(ctx, q, c.ID, now.Int64); err != nil {
 		return "", err
 	}

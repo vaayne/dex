@@ -303,3 +303,30 @@ func TestUserClearsCompactedContext(t *testing.T) {
 	// Then the model sees neither the compact view nor the kept turns.
 	w.until(t, "fresh context only", answered(`context: ["fresh context"]`))
 }
+
+func TestUserSessionCompactAppliesAfterTheTurn(t *testing.T) {
+	t.Parallel()
+	// Given a Web session where the model compacts its own conversation.
+	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "tool")
+	sessionID := d.newSession(t).ID
+	w := d.watch(t, sessionID)
+	d.send(t, sessionID, `session_compact {"instructions":"keep the words"}`)
+
+	// Then the tool saves one row while the turn runs.
+	w.until(t, "queued compaction", func(tr *transcript) bool {
+		return slices.ContainsFunc(tr.items, func(it item) bool {
+			return it.Kind == "tool" && it.Name == "session_compact" && it.Status == "done" &&
+				strings.Contains(it.Output, "queued")
+		})
+	})
+
+	// And the row applies after the turn settled, without another input.
+	w.until(t, "compaction after the turn", compaction("nothing"))
+	// It applied after the turn that queued it, never inside that turn.
+	tool := slices.IndexFunc(w.tr.items, func(it item) bool { return it.Kind == "tool" && it.Name == "session_compact" })
+	boundary := slices.IndexFunc(w.tr.items, func(it item) bool { return it.Boundary == "compaction" })
+	if tool < 0 || boundary < tool {
+		t.Fatalf("compaction order: tool %d, boundary %d", tool, boundary)
+	}
+}

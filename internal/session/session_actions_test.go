@@ -74,6 +74,12 @@ func TestUserSessionStopInterruptsAChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A queued action of the child is input it has not admitted either.
+	if _, err := r.q.CreateSessionAction(t.Context(), sqlc.CreateSessionActionParams{
+		Key: "bot/child-compact", SessionID: childID, Action: actionCompact, Args: `{}`, CreatedAt: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	// Stop refuses the calling session, because this turn would end before it applied.
 	call.Key = "bot/stop-self"
 	if _, err := r.service.ToolSessionStop(t.Context(), call, StopArgs{Session: strconv.FormatInt(parent, 10)}); !errors.Is(err, errActionSelf) {
@@ -94,6 +100,9 @@ func TestUserSessionStopInterruptsAChild(t *testing.T) {
 	}
 	if pending != 0 {
 		t.Fatalf("stopped child still has %d pending inputs", pending)
+	}
+	if rows, err := r.q.ListSessionActions(t.Context(), childID); err != nil || len(rows) != 0 {
+		t.Fatalf("the stopped child kept its queued actions: %+v, %v", rows, err)
 	}
 	// Another conversation cannot stop a child of this one.
 	if err := r.q.CreateBotIfMissing(t.Context(), sqlc.CreateBotIfMissingParams{ID: "other", Name: "Other"}); err != nil {
@@ -116,12 +125,19 @@ func TestUserSessionStopInterruptsAChild(t *testing.T) {
 	}
 }
 
-func TestAcpCompactKeepsTheAuthorityOfItsCaller(t *testing.T) {
-	t.Parallel()
-	// Given a parent session of a CLI provider.
-	r := startNative(t, "echo")
+// acpParent makes the Main session of the bot use a CLI provider that advertises a compact command.
+func acpParent(t *testing.T, r *nativeTest) (int64, engine.TaskContext) {
+	t.Helper()
 	if _, err := r.conn.ExecContext(t.Context(), `INSERT INTO providers (id, name, api, command, created_at) VALUES ('cli', 'Local', 'acp', 'acp', 1)`); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := r.service.engine.Catalog.ConfigureAsync(t.Context(), []engine.ProviderSettings{
+		{ID: "cli", Name: "Local", API: "acp", Command: "acp", Models: []string{"default"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.service.engine.Catalog.UpdateACPRuntime("cli", false, nil, []engine.ACPCommand{{Name: "compact"}}) {
+		t.Fatal("the catalog did not keep the command list of the CLI")
 	}
 	if err := r.q.UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{ID: "bot", Name: "Bot", ModelProvider: "cli", ModelID: "default", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
@@ -130,6 +146,16 @@ func TestAcpCompactKeepsTheAuthorityOfItsCaller(t *testing.T) {
 	if err := r.q.SetSessionSettings(t.Context(), sqlc.SetSessionSettingsParams{ID: parent, BotID: "bot", ModelProvider: "cli", ModelID: "default", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
+	return parent, call
+}
+
+// TestAcpCompactKeepsTheAuthorityOfItsCaller checks the delegated turn of a CLI session. The Owner
+// path needs the compact command that the CLI advertises, and a delegated one is refused before it.
+func TestAcpCompactKeepsTheAuthorityOfItsCaller(t *testing.T) {
+	t.Parallel()
+	// Given a parent session of a CLI provider that advertises a compact command.
+	r := startNative(t, "echo")
+	parent, call := acpParent(t, r)
 	// A delegated turn is the caller, which is how a child asks on behalf of its parent.
 	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "delegated", SessionID: parent, Content: "compact yourself", Attachments: "null", Source: db.SourceParent, CreatedAt: 2}); err != nil {
 		t.Fatal(err)
@@ -179,12 +205,51 @@ func TestAcpCompactNeedsTheAdvertisedCommand(t *testing.T) {
 	if !acceptsAcpCompact(commands) {
 		t.Fatal("an advertised compact command was not found")
 	}
-	// A CLI that lists its commands without a compact command would read the prompt as text.
+	// A CLI that advertises no compact command would read the prompt as text.
 	if acceptsAcpCompact([]engine.ACPCommand{{Name: "/clear"}}) {
 		t.Fatal("a CLI without a compact command was accepted")
 	}
-	// A CLI that lists no commands leaves the prompt to its adapter, like a typed input.
-	if !acceptsAcpCompact(nil) {
-		t.Fatal("a CLI that advertises no commands was rejected")
+	// A CLI that has not reported its commands yet advertises no compact command either.
+	if acceptsAcpCompact(nil) {
+		t.Fatal("a CLI that advertises no commands was accepted")
+	}
+}
+
+// TestAcpCompactRejectsARowWithoutOwnerAuthority checks the row a delegated turn could have saved.
+// Applying it must not make the next turn of the CLI an Owner turn.
+func TestAcpCompactRejectsARowWithoutOwnerAuthority(t *testing.T) {
+	t.Parallel()
+	// Given a CLI session with a row that carries no Owner authority, as a delegated turn saves none.
+	r := startNative(t, "echo")
+	parent, _ := acpParent(t, r)
+	if _, err := r.q.CreateSessionAction(t.Context(), sqlc.CreateSessionActionParams{
+		Key: "bot/compact-1", SessionID: parent, Action: actionCompact,
+		Args: `{"instructions":"keep the names"}`, CreatedAt: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.q.SettleSubmission(t.Context(), sqlc.SettleSubmissionParams{
+		Status: "done", Answer: sql.NullString{String: "echo: delegate", Valid: true}, SettledAt: sql.NullInt64{Int64: 2, Valid: true}, ID: "source",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the row applies, then it reports the missing authority and drops without sending a command.
+	rows, err := r.q.ListSessionActions(t.Context(), parent)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("queued actions: %+v, %v", rows, err)
+	}
+	done, err := r.service.runSessionAction(t.Context(), rows[0])
+	if !done || !errors.Is(err, ErrAcpCompactOwner) {
+		t.Fatalf("a row without Owner authority applied: done=%v, err=%v", done, err)
+	}
+	r.service.applySessionActions(t.Context(), parent)
+	if rows, err := r.q.ListSessionActions(t.Context(), parent); err != nil || len(rows) != 0 {
+		t.Fatalf("the row did not drop: %+v, %v", rows, err)
+	}
+	if rows, err := r.q.ListPendingSubmissions(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	} else if len(rows) != 0 {
+		t.Fatalf("a delegated row sent %d inputs: %+v", len(rows), rows)
 	}
 }

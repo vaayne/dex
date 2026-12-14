@@ -15,3 +15,7 @@ SELECT DISTINCT session_id FROM session_actions ORDER BY session_id;
 
 -- name: DeleteSessionAction :exec
 DELETE FROM session_actions WHERE key = ?;
+
+-- name: DeleteSessionActionsForSession :exec
+-- Stop withdraws what its target has not admitted, and a queued action is such an input.
+DELETE FROM session_actions WHERE session_id = ?;
