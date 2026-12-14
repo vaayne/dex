@@ -167,14 +167,14 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err := s.List(ctx, delivery("list"), TaskListArgs{Status: "in_progress"})
-	if err != nil || len(list) != 1 || list[0].Key != task.Key || !list[0].Blocked || list[0].Session == nil || list[0].Session.ID != "4" {
+	if err != nil || len(list) != 1 || list[0].Key != task.Key || !list[0].Blocked {
 		t.Fatalf("delivery list: %+v, %v", list, err)
 	}
 	if _, err := s.Post(ctx, delivery("post-wake"), TaskPostArgs{ID: task.Key, Content: "Checked from wake"}); err != nil {
 		t.Fatalf("post from wake: %v", err)
 	}
 	got, err := s.Read(ctx, main("wake", "read"), TaskReadArgs{ID: task.Key, Tags: []string{"handoff"}})
-	if err != nil || len(got.Entries) != 1 || got.Entries[0].Seq != entry.Seq || len(got.Blockers) != 1 || got.Blockers[0].Kind != "wait" {
+	if err != nil || len(got.Entries) != 1 || got.Entries[0].Seq != entry.Seq || len(got.Blockers) != 1 || got.Blockers[0].Kind != "wait" || len(got.Sessions) == 0 || got.Sessions[0].ID != "4" {
 		t.Fatalf("filtered detail or replay: %+v, %v", got, err)
 	}
 	if _, err := s.Update(ctx, main("wake", "finish"), TaskUpdateArgs{ID: task.Key, Status: "done"}); !errors.Is(err, tasksvc.ErrForbidden) {

@@ -172,7 +172,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 				}
 			}
 			var outboxBefore, outboxAfter int
-			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages`).Scan(&outboxBefore); err != nil {
+			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages WHERE channel <> 'web'`).Scan(&outboxBefore); err != nil {
 				t.Fatal(err)
 			}
 
@@ -208,12 +208,12 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 			if got.Status != "done" || got.ResultChildID.Int64 != childTurn.SessionID || got.Origin != "" || got.Source != db.SourceChild {
 				t.Fatalf("parent did not finish handling the report: %+v", got)
 			}
-			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages`).Scan(&outboxAfter); err != nil {
+			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages WHERE channel <> 'web'`).Scan(&outboxAfter); err != nil {
 				t.Fatal(err)
 			}
 			if tc.interrupted {
 				var kind, peer, body string
-				err := r.conn.QueryRowContext(t.Context(), `SELECT kind, peer, body FROM outbox_messages WHERE source_submission_id = ?`, reportID).Scan(&kind, &peer, &body)
+				err := r.conn.QueryRowContext(t.Context(), `SELECT kind, peer, body FROM outbox_messages WHERE source_submission_id = ? AND channel <> 'web'`, reportID).Scan(&kind, &peer, &body)
 				if err != nil || got.ExitAction != "notify_user" || outboxAfter != outboxBefore+1 || kind != "proactive" || peer != "telegram:42" || body != notice {
 					t.Fatalf("expected one explicit notification at the default destination, got exit=%q kind=%q peer=%q body=%q new rows=%d err=%v", got.ExitAction, kind, peer, body, outboxAfter-outboxBefore, err)
 				}

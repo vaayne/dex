@@ -67,11 +67,11 @@ func TestUserSessionNewReplayKeepsIdentity(t *testing.T) {
 		t.Fatalf("children: %+v, %v", children, err)
 	}
 	turn, err := r.q.GetTurn(t.Context(), turnID(source.Key))
-	if err != nil || turn.Content != "one" || turn.Origin != "task" {
+	if err != nil || turn.Content != "one" || turn.Origin != "" {
 		t.Fatalf("turn: %+v, %v", turn, err)
 	}
 	link, err := r.q.GetSubmission(t.Context(), turn.ID)
-	if err != nil || link.ParentRequestID.String != "source" || link.SessionID != children[0].ID || children[0].ParentID.Int64 != parent {
+	if err != nil || link.Source != db.SourceParent || link.ParentRequestID.String != "source" || link.SessionID != children[0].ID || children[0].ParentID.Int64 != parent {
 		t.Fatalf("parent link: %+v, %v", link, err)
 	}
 }

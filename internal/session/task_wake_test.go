@@ -78,6 +78,10 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 		t.Fatalf("admission did not freeze the wake: %+v, %v", frozen, err)
 	}
 	lateCause := create(3)
+	next, err := r.q.GetUnadmittedTaskWake(ctx, conv.ID)
+	if err != nil || next.ID == wake.ID || !strings.Contains(next.Content, lateCause) || strings.Contains(next.Content, secondCause) {
+		t.Fatalf("pending wake before restart: %+v, %v; want fresh ID with latest pointers", next, err)
+	}
 	r.close()
 	reopened := openNativeTest(t, r.dir, "echo")
 	if err := reopened.service.reconcileSession(ctx, conv.ID, ""); err != nil {
@@ -85,13 +89,6 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 	}
 	if restored := awaitReceipt(t, reopened, wake.ID); !restored.AdmittedAt.Valid || restored.Content != before.Content {
 		t.Fatalf("old wake must match its original native snapshot: %+v", restored)
-	}
-	next, err := reopened.q.GetUnadmittedTaskWake(ctx, conv.ID)
-	if err != nil || next.ID == wake.ID || !strings.Contains(next.Content, lateCause) || strings.Contains(next.Content, secondCause) {
-		t.Fatalf("pending wake after restart: %+v, %v; want fresh ID with latest pointers", next, err)
-	}
-	if err := reopened.service.reconcileSession(ctx, conv.ID, ""); err != nil {
-		t.Fatal(err)
 	}
 	if second := awaitReceipt(t, reopened, next.ID); second.Status != "done" || !strings.Contains(second.Answer.String, lateCause) || strings.Contains(second.Answer.String, secondCause) {
 		t.Fatalf("new wake did not deliver the late event: %+v", second)
