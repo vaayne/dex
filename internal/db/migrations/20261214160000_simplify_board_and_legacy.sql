@@ -3,8 +3,12 @@
 DELETE FROM question_messages WHERE question_id IN (SELECT id FROM questions WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%'));
 DELETE FROM questions WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%');
 DELETE FROM outbox_files WHERE outbox_id IN (SELECT id FROM outbox_messages WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%'));
-DELETE FROM outbox_messages WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%')
-    OR source_submission_id IN (SELECT id FROM submissions WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%'));
+DELETE FROM outbox_messages WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%');
+-- Keep a live message that named a retired input as its cause; the reference, not the message, is dead.
+UPDATE outbox_messages SET source_submission_id = NULL
+    WHERE source_submission_id IN (SELECT id FROM submissions WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%'));
+-- A Monitor or background command cannot wake or resume without its source submission, and both
+-- columns are NOT NULL, so these rows go with the input that created them.
 DELETE FROM monitors WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%')
     OR source_submission_id IN (SELECT id FROM submissions WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%'))
     OR root_request_id IN (SELECT id FROM submissions WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%'));
@@ -14,8 +18,7 @@ DELETE FROM acp_attempts WHERE submission_id IN (SELECT id FROM submissions WHER
 DELETE FROM acp_bindings WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%');
 DELETE FROM main_turn_stops WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%');
 DELETE FROM telegram_queue_acknowledgements WHERE submission_id IN (SELECT id FROM submissions WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%'));
-DELETE FROM operations WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%')
-    OR source_request_id IN (SELECT id FROM submissions WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%'));
+DELETE FROM operations WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%');
 UPDATE sessions SET parent_id = NULL WHERE parent_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%');
 UPDATE sessions SET forked_from = NULL WHERE forked_from IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%');
 UPDATE submissions SET parent_request_id = NULL WHERE parent_request_id IN (SELECT id FROM submissions WHERE session_id IN (SELECT id FROM sessions WHERE channel_key LIKE 'retired-telegram:%'));
