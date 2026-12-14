@@ -60,7 +60,7 @@ func TestUserMaintenanceRejectsWebInputWithoutSavingIt(t *testing.T) {
 	if err := r.service.AcquireMaintenance(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "rejected-web", "wait"); !errors.Is(err, engine.ErrMaintenance) {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "rejected-web", Content: "wait"}); !errors.Is(err, engine.ErrMaintenance) {
 		t.Fatalf("maintenance rejection: %v", err)
 	}
 	if _, err := r.q.GetSubmission(t.Context(), "rejected-web"); !errors.Is(err, sql.ErrNoRows) {
@@ -69,7 +69,7 @@ func TestUserMaintenanceRejectsWebInputWithoutSavingIt(t *testing.T) {
 	if err := r.service.ReleaseMaintenance(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "rejected-web", "retry"); err != nil {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "rejected-web", Content: "retry"}); err != nil {
 		t.Fatal(err)
 	}
 	if sub := awaitReceipt(t, r, "rejected-web"); sub.Answer.String != "echo: retry" {

@@ -1,12 +1,15 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -17,7 +20,7 @@ func (s *Service) DirectChildren(ctx context.Context, botID string, target Sessi
 	if err != nil {
 		return nil, err
 	}
-	if parent.BotID != botID || parent.IsChild != 0 || parent.ChannelKey != target.ChannelKey {
+	if parent.BotID != botID || parent.ParentID.Valid || parent.ChannelKey != target.ChannelKey {
 		return nil, ErrChannelUnauthorized
 	}
 	children, err := s.q.ListChannelChildren(ctx, sqlc.ListChannelChildrenParams{BotID: parent.BotID, ParentID: sql.NullInt64{Int64: parent.ID, Valid: true}})
@@ -55,7 +58,7 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 	if err != nil {
 		return err
 	}
-	if parent.BotID != botID || parent.IsChild != 0 || parent.ChannelKey != target.ChannelKey {
+	if parent.BotID != botID || parent.ParentID.Valid || parent.ChannelKey != target.ChannelKey {
 		return ErrChannelUnauthorized
 	}
 	child, err := s.childOf(ctx, q, parent, id)
@@ -80,19 +83,25 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 	if err := json.Unmarshal([]byte(original.ChannelContext), &actor); err != nil {
 		return err
 	}
-	if original.SessionID != parent.ID || original.Origin != peer || original.ChannelRevoked != 0 || actor.AccountID != identity.AccountID || actor.SenderID != identity.SenderID {
+	if original.Source != db.SourceUser || original.SessionID != parent.ID || original.Origin != peer || original.ChannelRevoked != 0 || actor.AccountID != identity.AccountID || actor.SenderID != identity.SenderID {
 		return fmt.Errorf("%w: only the initiating actor can resume this saved child", ErrChannelUnauthorized)
 	}
-	_, err = q.CreateParentTurn(ctx, sqlc.CreateParentTurnParams{ID: turnID(turnKey), SessionID: child.ID, Content: message, WhenBusy: "followUp", ParentRequestID: sql.NullString{String: original.ID, Valid: true}, CreatedAt: s.now().UnixMilli()})
+	for _, c := range []sqlc.Session{child, parent} {
+		if ok, err := acceptsIndependentInput(ctx, q, c); err != nil || !ok {
+			return cmp.Or(err, ErrTaskConflict)
+		}
+	}
+	err = insertParentTurn(ctx, q, turnID(turnKey), child.ID, original.ID, message, "followUp", s.now().UnixMilli())
+	if errors.Is(err, errRepeatedTurn) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.activityChanged()
-	s.signal(child.ID)
 	s.signal(parent.ID)
-	s.Wake()
+	s.WakeSession(child.ID)
 	return nil
 }

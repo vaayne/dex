@@ -110,7 +110,7 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 		if err := q.UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{ID: id, Name: id, ModelProvider: "dream-fixture", ModelID: "echo", ThinkingLevel: "off"}); err != nil {
 			t.Fatal(err)
 		}
-		sessionID, err := chats.Post(t.Context(), id, "chat:first", "", id+"-first", id+" evidence")
+		sessionID, err := chats.Send(t.Context(), id, "chat:first", session.Message{ID: id + "-first", Content: id + " evidence"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,10 +118,10 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 		waitDone(id + "-first")
 	}
 	now.Add((25 * time.Hour).Milliseconds())
-	if _, err := chats.Post(t.Context(), "busy", "chat:active", "", "busy-pending", "working"); err != nil {
+	if _, err := chats.Send(t.Context(), "busy", "chat:active", session.Message{ID: "busy-pending", Content: "working"}); err != nil {
 		t.Fatal(err)
 	}
-	d := dream.New(q, chats.Post, 24*time.Hour, clock)
+	d := dream.New(q, chats.EnqueueDream, 24*time.Hour, clock)
 
 	// When concurrent checks run, only the idle bot gets one dream.
 	var checks sync.WaitGroup
@@ -150,7 +150,7 @@ func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {
 	// Then the unfinished dream blocks another bot even after its foreground input settles.
 	close(busyRelease)
 	waitDone("busy-pending")
-	dream.New(q, chats.Post, 24*time.Hour, clock).Check(t.Context())
+	dream.New(q, chats.EnqueueDream, 24*time.Hour, clock).Check(t.Context())
 	if _, err := q.LatestDream(t.Context(), "busy"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("parallel dream admitted: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestUserDreamClipsLongMessageAndCapsBatchBytes(t *testing.T) {
 		id := fmt.Sprintf("msg-%02d", i)
 		createdAt := int64(100 + i)
 		if _, err := q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
-			ID: id, SessionID: conv.ID, Content: content, Attachments: "null", Origin: "web", Producer: "user", Kind: "message", CreatedAt: createdAt,
+			ID: id, SessionID: conv.ID, Content: content, Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: createdAt,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -211,9 +211,9 @@ func TestUserDreamClipsLongMessageAndCapsBatchBytes(t *testing.T) {
 		}
 	}
 	var posted string
-	d := dream.New(q, func(_ context.Context, _, _, _, _, content string) (int64, error) {
+	d := dream.New(q, func(_ context.Context, _, _, content string) error {
 		posted = content
-		return conv.ID, nil
+		return nil
 	}, time.Hour, func() time.Time { return time.UnixMilli(100).Add(2 * time.Hour) })
 	d.Check(t.Context())
 	if !strings.HasPrefix(posted, dream.Header) || !utf8.ValidString(posted) {

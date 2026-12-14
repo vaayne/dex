@@ -22,7 +22,7 @@ type channelSend struct {
 func assertNoStoredInput(t *testing.T, d *dex) {
 	t.Helper()
 	var count int
-	if err := sessionDB(t, d).QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE kind='message'").Scan(&count); err != nil {
+	if err := sessionDB(t, d).QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE source = 'user'").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
@@ -139,7 +139,7 @@ func TestUserChannelMainSharesContextAndRoutesReplies(t *testing.T) {
 			e.wait(t, "context: "+string(wantContext))
 			var id string
 			var conversation int64
-			if err := conn.QueryRowContext(t.Context(), "SELECT id, session_id FROM submissions WHERE origin=? AND kind='message'", e.peer).Scan(&id, &conversation); err != nil {
+			if err := conn.QueryRowContext(t.Context(), "SELECT id, session_id FROM submissions WHERE origin=? AND source = 'user'", e.peer).Scan(&id, &conversation); err != nil {
 				t.Fatal(err)
 			}
 			if conversation != main {
@@ -222,7 +222,7 @@ func TestUserChannelMainTaskResultsFollowTheirSource(t *testing.T) {
 			// The channel receives the front desk's reply while the child is still running.
 			var requestID string
 			eventually(t, "channel request", func() (bool, any) {
-				err := conn.QueryRowContext(t.Context(), "SELECT id FROM submissions WHERE origin=? AND kind='message'", e.peer).Scan(&requestID)
+				err := conn.QueryRowContext(t.Context(), "SELECT id FROM submissions WHERE origin=? AND source = 'user'", e.peer).Scan(&requestID)
 				return err == nil, err
 			})
 			initial := waitResultSubmission(t, conn, requestID, "done")
@@ -382,7 +382,7 @@ func TestUserChannelMainClearRefusesBusyAndDeduplicates(t *testing.T) {
 	f.message(3, 42, 7, "printf after-clear")
 	waitTaskChannelText(t, f, "bash: after-clear")
 	var count int
-	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE kind='context_reset' AND session_id=?", main).Scan(&count); err != nil {
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE source = 'reset' AND session_id=?", main).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 1 {
@@ -395,7 +395,7 @@ func TestUserChannelMainClearRefusesBusyAndDeduplicates(t *testing.T) {
 	}
 	startDex(t, dir, f.srv.URL)
 	waitTaskChannelText(t, f, "Context cleared.")
-	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE kind='context_reset' AND session_id=?", main).Scan(&count); err != nil {
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE source = 'reset' AND session_id=?", main).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 1 {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -65,8 +66,9 @@ func Lookup(ctx context.Context, q *sqlc.Queries, key string) (sqlc.Task, error)
 }
 
 // ReadTaskSummary loads the shared facts. The Owner views add the notice state;
-// model tools still apply their own title and Timeline trust filters.
-func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, primaryOnly bool) (Summary, error) {
+// model tools still apply their own title and Timeline trust filters. Only a
+// detail view needs the linked Sessions.
+func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, sessions bool) (Summary, error) {
 	out := Summary{Task: task}
 	var err error
 	if out.Work, err = InspectWork(ctx, q, task, "", time.Now().UnixMilli()); err != nil {
@@ -75,12 +77,14 @@ func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, prima
 	if out.Goal, err = q.GetTaskGoal(ctx, task.ID); err != nil {
 		return out, err
 	}
-	out.Sessions, err = q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID, PrimaryOnly: primaryOnly})
+	if sessions {
+		out.Sessions, err = q.ListTaskSessions(ctx, task.ID)
+	}
 	return out, err
 }
 
 func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summary, error) {
-	return ReadTaskSummary(ctx, q, task, true)
+	return ReadTaskSummary(ctx, q, task, false)
 }
 
 func checkRevision(task sqlc.Task, expected *int64) error {
@@ -143,14 +147,14 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 			return sqlc.Task{}, err
 		}
 		if title != task.Title {
-			task, err = l.Rename(ctx, Owner, OriginUser, task, title, now)
+			task, err = l.Rename(ctx, Owner, db.SourceUser, task, title, now)
 			if err != nil {
 				return sqlc.Task{}, err
 			}
 		}
 	}
 	if p.Status != nil && *p.Status != task.Status {
-		task, err = l.TransitionStatus(ctx, Owner, OriginUser, task, *p.Status, now)
+		task, err = l.TransitionStatus(ctx, Owner, db.SourceUser, task, *p.Status, now)
 		if err != nil {
 			return sqlc.Task{}, err
 		}
@@ -243,13 +247,13 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 	return task, restartDelivery, err
 }
 
-func (s *Service) Review(ctx context.Context, actor Actor, origin Origin, key, decision string, seq int64, note string) (out Summary, err error) {
+func (s *Service) Review(ctx context.Context, actor Actor, source string, key, decision string, seq int64, note string) (out Summary, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		task, err := Lookup(ctx, l.q, key)
 		if err != nil {
 			return err
 		}
-		task, err = l.Review(ctx, actor, origin, task, decision, seq, note, now)
+		task, err = l.Review(ctx, actor, source, task, decision, seq, note, now)
 		if err != nil {
 			return err
 		}

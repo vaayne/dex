@@ -95,9 +95,9 @@ func (s *Service) write(ctx context.Context, change func(*Ledger, int64) error) 
 	return nil
 }
 
-func (s *Service) CreateTask(ctx context.Context, actor Actor, origin Origin, p CreateTaskParams) (task sqlc.Task, err error) {
+func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams) (task sqlc.Task, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
-		task, err = l.CreateTask(ctx, actor, origin, p, now)
+		task, err = l.CreateTask(ctx, actor, source, p, now)
 		return err
 	})
 	return task, err
@@ -143,7 +143,7 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 		return Detail{}, err
 	}
 	out := Detail{Entries: entries, Questions: questions, Objects: objects, Waits: waits}
-	if out.Summary, err = ReadTaskSummary(ctx, q, task, false); err != nil {
+	if out.Summary, err = ReadTaskSummary(ctx, q, task, true); err != nil {
 		return Detail{}, err
 	}
 	out.ParentTask, out.Dependencies, err = UpstreamTasks(ctx, q, task)
@@ -170,7 +170,7 @@ func ModelTitle(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (string, e
 	return "Source Task " + FormatKey(task.Number), err
 }
 
-func (s *Service) PostEntry(ctx context.Context, actor Actor, origin Origin, key string, p PostEntryParams, revision *int64) (entry sqlc.TaskEntry, err error) {
+func (s *Service) PostEntry(ctx context.Context, actor Actor, source string, key string, p PostEntryParams, revision *int64) (entry sqlc.TaskEntry, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		task, err := Lookup(ctx, l.q, key)
 		if err != nil {
@@ -179,16 +179,16 @@ func (s *Service) PostEntry(ctx context.Context, actor Actor, origin Origin, key
 		if err := checkRevision(task, revision); err != nil {
 			return err
 		}
-		entry, err = l.PostEntry(ctx, actor, origin, task, p, now)
+		entry, err = l.PostEntry(ctx, actor, source, task, p, now)
 		return err
 	})
 	return entry, err
 }
 
 // TransitionStatus applies a Task transition and records any review wake in the same transaction.
-func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, origin Origin, task sqlc.Task, status string, now int64) (sqlc.Task, error) {
+func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, source string, task sqlc.Task, status string, now int64) (sqlc.Task, error) {
 	action, valid := transition(task, status)
-	if err := authorize(ctx, l.q, actor, origin, task, action); err != nil {
+	if err := authorize(ctx, l.q, actor, source, task, action); err != nil {
 		return sqlc.Task{}, err
 	}
 	if !valid {
@@ -231,8 +231,8 @@ func transition(task sqlc.Task, to string) (Action, bool) {
 }
 
 // Review records the decision and any Assignee wake in the same transaction.
-func (l *Ledger) Review(ctx context.Context, actor Actor, origin Origin, task sqlc.Task, decision string, reviewSeq int64, feedback string, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, origin, task, ActionReview); err != nil {
+func (l *Ledger) Review(ctx context.Context, actor Actor, source string, task sqlc.Task, decision string, reviewSeq int64, feedback string, now int64) (sqlc.Task, error) {
+	if err := authorize(ctx, l.q, actor, source, task, ActionReview); err != nil {
 		return sqlc.Task{}, err
 	}
 	if task.Stopped != 0 || task.Status != StatusInReview || decision == ReviewApprove && reviewSeq != task.ReviewSeq {

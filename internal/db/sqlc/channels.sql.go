@@ -154,17 +154,18 @@ const listBotActivity = `-- name: ListBotActivity :many
 WITH active AS (
     SELECT c.bot_id, count(*) AS sessions
     FROM sessions c
-    WHERE (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
+    WHERE (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
       AND c.channel_key NOT LIKE 'retired-telegram:%'
-      AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR EXISTS (
-          SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.kind = 'message'
+      AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
+      AND (c.parent_id IS NOT NULL OR EXISTS (
+          SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation')
       ))
       AND EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending')
     GROUP BY c.bot_id
 ), enabled AS (
     SELECT bot_id, count(*) AS automations FROM automations WHERE enabled = 1 GROUP BY bot_id
 )
-SELECT a.id, a.name, a.model_provider, a.model_id, a.instructions, a.created_at, a.thinking_level, a.primary_notification_target_id, a.runner_id, a.runner_sandbox_id, a.fallback_provider, a.fallback_model_id, a.context_window, CAST(coalesce(active.sessions, 0) AS INTEGER) AS active_sessions,
+SELECT a.id, a.name, a.model_provider, a.model_id, a.instructions, a.created_at, a.thinking_level, a.runner_id, a.runner_sandbox_id, a.fallback_provider, a.fallback_model_id, a.context_window, a.primary_notification_target, CAST(coalesce(active.sessions, 0) AS INTEGER) AS active_sessions,
     CAST(coalesce(enabled.automations, 0) AS INTEGER) AS enabled_automations,
     CAST(EXISTS (SELECT 1 FROM automations automation
         JOIN automation_runs r ON r.id = (SELECT latest.id FROM automation_runs latest
@@ -198,12 +199,12 @@ func (q *Queries) ListBotActivity(ctx context.Context) ([]ListBotActivityRow, er
 			&i.Bot.Instructions,
 			&i.Bot.CreatedAt,
 			&i.Bot.ThinkingLevel,
-			&i.Bot.PrimaryNotificationTargetID,
 			&i.Bot.RunnerID,
 			&i.Bot.RunnerSandboxID,
 			&i.Bot.FallbackProvider,
 			&i.Bot.FallbackModelID,
 			&i.Bot.ContextWindow,
+			&i.Bot.PrimaryNotificationTarget,
 			&i.ActiveSessions,
 			&i.EnabledAutomations,
 			&i.AutomationFailed,

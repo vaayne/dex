@@ -8,9 +8,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
 )
 
 func TestUserDreamDoesNotReceiveArtifactTools(t *testing.T) {
@@ -30,15 +28,16 @@ func TestUserDreamDoesNotReceiveArtifactTools(t *testing.T) {
 	// When the Dream model reports its available tools.
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	id, err := a.bots.sessions.Send(ctx, DefaultBotID, dream.Channel+"artifact-permissions", session.Message{
-		ID: "dream-artifact-permissions", Content: "List your tools.",
-		Settings: session.Settings{Provider: "faux", ModelID: "tool-names"},
-	})
-	if err != nil {
+	q := sqlc.New(a.db)
+	if err := q.UpdateBotSettings(ctx, sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: "tool-names"}); err != nil {
+		t.Fatal(err)
+	}
+	const id = "artifact-permissions"
+	if err := a.bots.sessions.EnqueueDream(ctx, DefaultBotID, id, "List your tools."); err != nil {
 		t.Fatal(err)
 	}
 	for tick := time.Tick(20 * time.Millisecond); ; {
-		conv, err := sqlc.New(a.db).GetSession(ctx, id)
+		conv, err := q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: DefaultBotID, ChannelKey: "chat:" + id})
 		if err != nil {
 			t.Fatal(err)
 		}

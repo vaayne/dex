@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -18,47 +19,47 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.q.InsertAutomationNotificationTarget(ctx, sqlc.InsertAutomationNotificationTargetParams{
-		ID: "target", BotID: conv.BotID, Platform: "telegram", AccountID: "123", Peer: "telegram:42",
-	}); err != nil {
+	if _, err := r.q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{BotID: conv.BotID, Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{
-		ID: conv.BotID, PrimaryNotificationTargetID: sql.NullString{String: "target", Valid: true},
+		ID: conv.BotID, PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: conv.BotID, Title: "Sign-in"})
+	task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: conv.BotID, Title: "Sign-in", Status: tasksvc.StatusInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery, err := r.q.GetSession(ctx, task.ResponsibleSessionID.Int64)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		id, kind, origin, exit, want string
-		linked                       bool
+		id, source, origin, exit, want string
+		linked                         bool
 	}{
-		{"task-web", "message", "web", "ask_user", "", true},
-		{"task-channel", "message", "telegram:17", "ask_user", "telegram:17", true},
-		{"ordinary-question", "message", "web", "ask_user", "", false},
-		{"ordinary-reply", "message", "web", "", "", true},
-		// Both legacy alerts and Task wakes are system inputs. Their questions stay in Web.
-		{"task-alert", "session_result", "web", "ask_user", "", true},
-		{"board-wake", "task_wake", "web", "ask_user", "", true},
+		{"task-web", db.SourceUser, "web", "ask_user", "", true},
+		{"channel", db.SourceUser, "telegram:17", "ask_user", "telegram:17", false},
+		{"ordinary-question", db.SourceUser, "web", "ask_user", "", false},
+		{"ordinary-reply", db.SourceUser, "web", "", "", true},
+		// System inputs never inherit a paired reply address.
+		{"child-result", db.SourceChild, "web", "ask_user", "", true},
 	}
 	for _, tc := range cases {
-		producer, replyChannel, replyPeer := inboxIdentity(tc.origin)
-		if tc.kind == "session_result" || tc.kind == "task_wake" {
-			producer, replyChannel, replyPeer = "plugin", "", ""
+		target := conv
+		if tc.linked {
+			target = delivery
 		}
 		_, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-			ID: tc.id, SessionID: conv.ID, Kind: tc.kind, Origin: tc.origin,
-			Producer: producer, ReplyChannel: replyChannel, ReplyPeer: replyPeer,
+			ID: tc.id, SessionID: target.ID, Source: tc.source, Origin: tc.origin,
 			Content: "input", Attachments: "null", CreatedAt: 1,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if tc.linked {
-			if err := r.q.AssociateTaskInput(ctx, sqlc.AssociateTaskInputParams{SubmissionID: tc.id, TaskID: task.ID}); err != nil {
+			if err := tasksvc.BindInput(ctx, r.q, tc.id); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -67,9 +68,17 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 			t.Fatal(err)
 		}
 		sub.ExitAction = tc.exit
-		peer, err := writeOutboxOnSettle(ctx, r.q, sub, conv, engine.Outcome{Status: "done", Answer: "Choose one."}, 2)
+		peer, err := writeOutboxOnSettle(ctx, r.q, sub, target, engine.Outcome{Status: "done", Answer: "Choose one."}, 2)
 		if err != nil || peer != tc.want {
 			t.Fatalf("%s: peer=%q, want %q; %v", tc.id, peer, tc.want, err)
 		}
+	}
+	wake, err := r.q.GetUnadmittedTaskWake(ctx, delivery.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake.ExitAction = "ask_user"
+	if peer, err := writeOutboxOnSettle(ctx, r.q, wake, delivery, engine.Outcome{Status: "done", Answer: "Choose one."}, 2); err != nil || peer != "" {
+		t.Fatalf("Task wake: peer=%q, want none; %v", peer, err)
 	}
 }

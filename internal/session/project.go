@@ -1,8 +1,8 @@
 package session
 
 import (
+	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -47,35 +47,36 @@ func ProjectPath(path string) (string, error) {
 	return path, nil
 }
 
-// resolveProjectPath validates and normalizes a project path inside an execution environment of
-// the bot. An empty runnerID selects the environment of the bot.
-func (s *Service) resolveProjectPath(ctx context.Context, botID, runnerID, path string) (string, error) {
-	return s.engine.ResolveProjectPath(ctx, botID, runnerID, path)
-}
-
 // SetProject saves control state first. API changes apply on the next submit.
 func (s *Service) SetProject(ctx context.Context, botID string, id int64, path string) (string, error) {
+	return s.setProject(ctx, botID, id, path, nil)
+}
+
+func (s *Service) setProject(ctx context.Context, botID string, id int64, path string, caller *engine.TaskContext) (string, error) {
 	release, err := s.enterNative(botID)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", engine.ErrBusy, err)
 	}
 	defer release()
-	conv, err := s.q.GetSession(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && conv.BotID != botID) {
-		return "", ErrNotFound
+	var conv sqlc.Session
+	if caller == nil {
+		conv, err = botSession(ctx, s.q, botID, id)
+	} else {
+		conv, _, err = liveToolSource(ctx, s.q, *caller)
+		id = conv.ID
 	}
 	if err != nil {
 		return "", err
 	}
-	if !acceptsInput(conv.ChannelKey, conv.IsChild) {
-		return "", ErrProjectForbidden
+	if ok, err := Writable(ctx, s.q, conv); err != nil || !ok {
+		return "", cmp.Or(err, ErrProjectForbidden)
 	}
 	if project, ok := engine.AcpProjectForTool(ctx); ok {
 		if err := checkAcpToolRunner(ctx, s.q, conv, project.RunnerID); err != nil {
 			return "", err
 		}
 	}
-	path, err = s.resolveProjectPath(ctx, botID, conv.RunnerID, path)
+	path, err = s.engine.ResolveProjectPath(ctx, botID, conv.RunnerID, path)
 	if err != nil {
 		return "", err
 	}
@@ -86,6 +87,15 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if caller != nil {
+		current, _, err := liveToolSource(ctx, q, *caller)
+		if err != nil {
+			return "", err
+		}
+		if current.ID != id {
+			return "", errSessionInvalid
+		}
+	}
 	if err := q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{Cwd: path, ID: id, BotID: botID}); err != nil {
 		return "", err
 	}
@@ -97,11 +107,7 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 }
 
 func (s *Service) ToolSetProject(ctx context.Context, source engine.TaskContext, path string) (string, error) {
-	conv, err := s.toolCaller(ctx, source)
-	if err != nil {
-		return "", err
-	}
-	return s.SetProject(ctx, source.BotID, conv.ID, path)
+	return s.setProject(ctx, source.BotID, 0, path, &source)
 }
 
 // RecentProjects reads activity once and filters paths that do not exist in the environment of the

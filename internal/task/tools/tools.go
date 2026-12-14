@@ -2,6 +2,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -54,36 +55,14 @@ func invalid(format string, args ...any) error {
 
 // caller returns the writable conversation and its authenticated source input.
 func caller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
-	conv, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: c.BotID, ExecutionID: sql.NullInt64{Int64: c.ConversationID, Valid: true}})
-	if err != nil {
-		return conv, sqlc.Submission{}, err
-	}
-	if !session.Writable(conv.ChannelKey) {
-		return conv, sqlc.Submission{}, invalid("Tasks need main or a writable Session")
-	}
-	source, err := q.GetSubmission(ctx, c.SourceRequestID)
+	conv, source, err := session.ToolSource(ctx, q, c)
 	if err != nil {
 		return conv, source, err
 	}
-	if source.SessionID != conv.ID {
-		return conv, source, invalid("the run does not belong to this conversation")
+	if ok, err := session.Writable(ctx, q, conv); err != nil || !ok {
+		return conv, source, cmp.Or(err, invalid("Tasks need main or a writable Session"))
 	}
 	return conv, source, nil
-}
-
-func (s *Service) taskOrigin(source sqlc.Submission) tasksvc.Origin {
-	switch {
-	case source.Kind == "message" && (source.Origin == "web" || s.channelUserOrigin != nil && s.channelUserOrigin(source.Origin)):
-		return tasksvc.OriginUser
-	case source.Kind == "task_wake":
-		return tasksvc.OriginTaskWake
-	case source.Producer == session.ProducerSubSession && (source.Kind == "session_result" || source.Kind == "message" && source.ParentRequestID.Valid):
-		return tasksvc.OriginSessionResult
-	case source.Kind == "wake":
-		return tasksvc.OriginWake
-	default:
-		return tasksvc.OriginOther
-	}
 }
 
 // readableTask resolves public keys before applying the central ACL. An unknown
@@ -104,7 +83,7 @@ func readableTask(ctx context.Context, q *sqlc.Queries, actor tasksvc.Actor, id 
 }
 
 // mutate commits the change, its wake pointers, and its replay result together.
-func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action string, change func(*sqlc.Queries, *tasksvc.Ledger, tasksvc.Actor, tasksvc.Origin, int64) (R, error)) (R, error) {
+func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action string, change func(*sqlc.Queries, *tasksvc.Ledger, tasksvc.Actor, string, int64) (R, error)) (R, error) {
 	var zero R
 	if c.Key == "" || !strings.HasPrefix(c.Key, c.BotID+"/") {
 		return zero, invalid("a durable tool key is required")
@@ -122,7 +101,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err != nil {
 		return zero, err
 	}
-	prior, err := q.GetTaskToolOperation(ctx, c.Key)
+	prior, err := q.GetOperation(ctx, c.Key)
 	if err == nil {
 		if prior.BotID != c.BotID || prior.SessionID != conv.ID || prior.SourceRequestID != source.ID || prior.Action != action {
 			return zero, invalid("the tool key belongs to another operation")
@@ -134,11 +113,15 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if !errors.Is(err, sql.ErrNoRows) {
 		return zero, err
 	}
-	if source.Status != "pending" || source.StopRequested != 0 || source.ChannelRevoked != 0 {
-		return zero, tasksvc.ErrForbidden
+	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
+		return zero, errors.Join(tasksvc.ErrForbidden, err)
+	}
+	actor, err := tasksvc.BotForInput(ctx, q, conv, source)
+	if err != nil {
+		return zero, err
 	}
 	ledger := tasksvc.NewLedger(q)
-	result, err := change(q, ledger, tasksvc.BotForInput(conv, source), s.taskOrigin(source), s.now().UnixMilli())
+	result, err := change(q, ledger, actor, session.ToolInput(source, s.channelUserOrigin), s.now().UnixMilli())
 	if err != nil {
 		return zero, err
 	}
@@ -146,7 +129,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err != nil {
 		return zero, err
 	}
-	if err := q.CreateTaskToolOperation(ctx, sqlc.CreateTaskToolOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: source.ID, Action: action, Result: string(data)}); err != nil {
+	if _, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: source.ID, Action: action, Result: string(data)}); err != nil {
 		return zero, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -157,8 +140,8 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 }
 
 func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) (TaskInfo, error) {
-	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
-		task, err := l.CreateTask(ctx, actor, origin, tasksvc.CreateTaskParams{
+	return mutate(ctx, s, c, "new", func(_ *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
+		task, err := l.CreateTask(ctx, actor, source, tasksvc.CreateTaskParams{
 			AssigneeBotID: c.BotID, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
 		if errors.Is(err, tasksvc.ErrForbidden) {
@@ -171,12 +154,12 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 }
 
 func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs) (TaskEntryInfo, error) {
-	return mutate(ctx, s, c, "post", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskEntryInfo, error) {
+	return mutate(ctx, s, c, "post", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskEntryInfo, error) {
 		task, err := readableTask(ctx, q, actor, a.ID)
 		if err != nil {
 			return TaskEntryInfo{}, err
 		}
-		entry, err := l.PostEntry(ctx, actor, origin, task, tasksvc.PostEntryParams{Kind: a.Kind, Tag: a.Tag, Content: a.Content}, now)
+		entry, err := l.PostEntry(ctx, actor, source, task, tasksvc.PostEntryParams{Kind: a.Kind, Tag: a.Tag, Content: a.Content}, now)
 		return TaskEntryInfo{ID: entry.ID, Seq: entry.Seq, Kind: entry.Kind, Tag: entry.Tag, Trust: entry.Trust, CreatedAt: entry.CreatedAt}, err
 	})
 }
@@ -189,13 +172,10 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			return TaskInfo{}, invalid("the title has 1 to 160 characters")
 		}
 	}
-	if a.Primary && a.Session == "" {
-		return TaskInfo{}, invalid("primary requires a session")
-	}
 	if title == "" && a.Status == "" && a.Session == "" {
 		return TaskInfo{}, invalid("give at least one field to change")
 	}
-	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
+	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		task, err := readableTask(ctx, q, actor, a.ID)
 		if err != nil {
 			return TaskInfo{}, err
@@ -204,7 +184,7 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			if title != "" || a.Session != "" {
 				return TaskInfo{}, invalid("acceptance is a separate decision")
 			}
-			task, err = l.VerifyAcceptance(ctx, actor, origin, task, a.Status, a.Result, now)
+			task, err = l.VerifyAcceptance(ctx, actor, source, task, a.Status, a.Result, now)
 			if err != nil {
 				return TaskInfo{}, err
 			}
@@ -215,12 +195,12 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			if a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) {
 				return TaskInfo{}, fmt.Errorf("%w: only the Owner can cancel or reopen a Task", tasksvc.ErrForbidden)
 			}
-			if task, err = l.TransitionStatus(ctx, actor, origin, task, a.Status, now); err != nil {
+			if task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now); err != nil {
 				return TaskInfo{}, err
 			}
 		}
 		if title != "" && title != task.Title {
-			if task, err = l.Rename(ctx, actor, origin, task, title, now); err != nil {
+			if task, err = l.Rename(ctx, actor, source, task, title, now); err != nil {
 				return TaskInfo{}, err
 			}
 		}
@@ -229,10 +209,10 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			if err != nil {
 				return TaskInfo{}, invalid("session is the ID of a child session of this conversation")
 			}
-			if err := tasksvc.AuthorizeSessionLink(ctx, q, actor, origin, task, childID); err != nil {
+			if err := tasksvc.AuthorizeSessionLink(ctx, q, actor, source, task, childID); err != nil {
 				return TaskInfo{}, err
 			}
-			if err := l.LinkSession(ctx, actor, task, childID, a.Primary, now); err != nil {
+			if err := l.LinkSession(ctx, actor, task, childID, now); err != nil {
 				return TaskInfo{}, err
 			}
 			if task, err = q.GetTask(ctx, task.ID); err != nil {
@@ -244,12 +224,12 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 }
 
 // linkObject links one external object to a Task under the link authorization and returns the changed Task.
-func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
+func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64, taskID string, l tasksvc.Link) (sqlc.Task, error) {
 	task, err := readableTask(ctx, q, actor, taskID)
 	if err != nil {
 		return task, err
 	}
-	allowed, err := tasksvc.CanLinkPluginObject(ctx, q, actor, origin, task)
+	allowed, err := tasksvc.CanLinkPluginObject(ctx, q, actor, source, task)
 	if err != nil {
 		return task, err
 	}

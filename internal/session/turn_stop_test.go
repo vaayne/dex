@@ -13,7 +13,7 @@ func TestUserMainStopIntentRecoversWithoutNewInput(t *testing.T) {
 	// Given Main is running, all its pending inputs already have native waiters.
 	r := startNative(t, "bash")
 	marker := filepath.Join(r.dir, "started")
-	id, err := r.service.Post(t.Context(), "bot", MainKey, "", "active", "touch '"+marker+"'; exec sleep 60")
+	id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "active", Content: "touch '" + marker + "'; exec sleep 60"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestUserStaleMainStopIntentDoesNotBlockFollowingInput(t *testing.T) {
 	t.Parallel()
 	// Given Main has a persisted Stop intent whose target can no longer match its execution.
 	r := startNative(t, "echo")
-	id, err := r.service.Post(t.Context(), "bot", MainKey, "", "first", "hello")
+	id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "first", Content: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestUserStaleMainStopIntentDoesNotBlockFollowingInput(t *testing.T) {
 		stops, err := r.q.ListMainTurnStops(t.Context(), id)
 		return err == nil && len(stops) == 0
 	})
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "after", "next"); err != nil {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "after", Content: "next"}); err != nil {
 		t.Fatal(err)
 	}
 	if sub := awaitReceipt(t, r, "after"); sub.Status != "done" || sub.Answer.String != "echo: next" {

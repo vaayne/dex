@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -17,7 +18,7 @@ func TestUserSystemTurnDoesNotSendAnImplicitReply(t *testing.T) {
 	// Given a done System Turn (session_result) without notify_user or ask_user.
 	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
 		ID: "sys-quiet-1", SessionID: conv, Content: "session result payload",
-		Attachments: "null", Origin: "telegram:42", Producer: "plugin", Kind: "session_result", CreatedAt: 1,
+		Attachments: "null", Origin: "telegram:42", Source: db.SourceChild, CreatedAt: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestUserSystemTurnDoesNotSendAnImplicitReply(t *testing.T) {
 	// When a System Turn settles with an unhandled failure (e.g. model_error).
 	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
 		ID: "sys-fail-1", SessionID: conv, Content: "session result payload",
-		Attachments: "null", Origin: "telegram:42", Producer: "plugin", Kind: "session_result", CreatedAt: 2,
+		Attachments: "null", Origin: "telegram:42", Source: db.SourceChild, CreatedAt: 2,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func TestUserNotifyUserSupersedesPendingTopicAndRecentOutbox(t *testing.T) {
 	}
 	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
 		ID: "sys-notify-src", SessionID: conv, Content: "wake",
-		Attachments: "null", Origin: "telegram:42", Producer: "scheduler", Kind: "wake", CreatedAt: 1,
+		Attachments: "null", Origin: "telegram:42", Source: db.SourceWake, CreatedAt: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func TestUserNotifyUserSupersedesPendingTopicAndRecentOutbox(t *testing.T) {
 	}
 	if !row.ExecutionID.Valid {
 		// Ensure execution exists for toolCaller.
-		if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "seed-exec", "hello"); err != nil {
+		if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "seed-exec", Content: "hello"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.service.admit(t.Context(), taskInput(t, r, "seed-exec")); err != nil {
@@ -145,7 +146,7 @@ func TestUserChildReportsToParentFromSystemTurn(t *testing.T) {
 	}
 	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
 		ID: "child-bg-wake", SessionID: childID, Content: "bg done",
-		Attachments: "null", Origin: "web", Producer: "scheduler", Kind: "wake", CreatedAt: 1,
+		Attachments: "null", Origin: "web", Source: db.SourceWake, CreatedAt: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestUserChildReportsToParentFromSystemTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sub.SessionID != parent || sub.Kind != "session_result" || !strings.Contains(sub.Content, "explicit child escalation") {
+	if sub.SessionID != parent || sub.Source != db.SourceChild || !strings.Contains(sub.Content, "explicit child escalation") {
 		t.Fatalf("unexpected parent report submission: %+v", sub)
 	}
 }

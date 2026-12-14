@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -18,7 +19,7 @@ func TestUserSystemTurnToolsRejectBotMutations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	userID, err := r.service.Post(t.Context(), "bot", MainKey, "", "u-root", "hello")
+	userID, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "u-root", Content: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,10 +33,9 @@ func TestUserSystemTurnToolsRejectBotMutations(t *testing.T) {
 	for _, tc := range []struct {
 		id     string
 		origin string
-		kind   string
 	}{
-		{id: "monitor:t1:fire", origin: "monitor", kind: "wake"},
-		{id: "background:b1:end", origin: "task", kind: "wake"},
+		{id: "monitor:t1:fire", origin: "web"},
+		{id: "background:b1:end", origin: ""},
 	} {
 		if _, err := r.service.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
 			ID:          tc.id,
@@ -43,8 +43,7 @@ func TestUserSystemTurnToolsRejectBotMutations(t *testing.T) {
 			Content:     "system event",
 			Attachments: "null",
 			Origin:      tc.origin,
-			Producer:    "plugin",
-			Kind:        tc.kind,
+			Source:      db.SourceWake,
 			CreatedAt:   r.service.now().UnixMilli(),
 		}); err != nil {
 			t.Fatal(err)
@@ -64,32 +63,17 @@ func TestUserSystemTurnToolsRejectBotMutations(t *testing.T) {
 func TestUserMonitorFireCommitBeforeWakeRecoversOnce(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
-	main, err := r.service.Main(t.Context(), "bot")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "u-monitor-rec", "start"); err != nil {
-		t.Fatal(err)
-	}
-	awaitReceipt(t, r, "u-monitor-rec")
-	conv, err := r.service.q.GetSession(t.Context(), main.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	now := time.Now().UTC()
 	r.service.now = func() time.Time { return now }
-	call := engine.TaskContext{
-		BotID:           "bot",
-		ConversationID:  conv.ExecutionID.Int64,
-		SourceRequestID: "u-monitor-rec",
-		Key:             "bot/t-rec-1",
-	}
+	_, call := taskParent(t, r)
 	info, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 120, Prompt: "recover once"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	if err := r.service.settle(t.Context(), call.SourceRequestID, engine.Outcome{Status: "done", Answer: "scheduled"}); err != nil {
+		t.Fatal(err)
+	}
 	// Advance clock past due_at and fire the monitor.
 	now = now.Add(3 * time.Minute)
 	if err := r.service.FireDueMonitors(t.Context()); err != nil {
@@ -128,7 +112,7 @@ func TestUserMonitorFireCommitBeforeWakeRecoversOnce(t *testing.T) {
 func TestUserTopLevelLostAdmissionReceiptReconcilesWithoutDuplicateOutbox(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
-	sessionID, err := r.service.Post(t.Context(), "bot", MainKey, "", "u-lost-admit", "ping")
+	sessionID, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "u-lost-admit", Content: "ping"})
 	if err != nil {
 		t.Fatal(err)
 	}

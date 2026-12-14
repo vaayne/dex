@@ -3,6 +3,7 @@ package session
 import (
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -18,7 +19,7 @@ func TestUserCanManageChannelsFromWebAndPairedPrivateSession(t *testing.T) {
 	// When the owner uses a private chat, alone or in a shared run, the tools stay available.
 	for _, origin := range []string{"telegram:7", "feishu:ou_1", "wechat:wx"} {
 		if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
-			ID: origin, SessionID: id, Content: "manage channels", Attachments: "null", Origin: origin, Producer: ProducerUser, Kind: "message", CreatedAt: 2,
+			ID: origin, SessionID: id, Content: "manage channels", Attachments: "null", Origin: origin, Source: db.SourceUser, CreatedAt: 2,
 		}); err != nil {
 			t.Fatal(err)
 		}

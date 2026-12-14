@@ -296,7 +296,7 @@ func acpInputLabel(kind string) string {
 		return "Task wake: "
 	case "dex.wake":
 		return "Wake: "
-	case "dex.session_result", legacyResultEntry:
+	case "dex.session_result":
 		return "Session result: "
 	default:
 		return "User: "

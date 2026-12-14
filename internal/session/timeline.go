@@ -16,11 +16,28 @@ import (
 
 const MainKey = "main"
 
-// Keep the stored channel key prefix for existing Web sessions.
+// A channel key names only the communication entry: Main or a chat. Children,
+// forks, Task deliveries, Dreams and Automations all use ordinary chat keys.
 const sessionPrefix = "chat:"
 
-func Writable(key string) bool {
+func entry(key string) bool {
 	return key == MainKey || strings.HasPrefix(key, sessionPrefix)
+}
+
+// Writable reports whether users and the Bot write to c directly. A Dream or
+// an Automation that owns a Session writes to it alone.
+func Writable(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
+	if !entry(c.ChannelKey) {
+		return false, nil
+	}
+	o, err := q.GetSessionOwner(ctx, c.ID)
+	return err == nil && o.DreamID == "" && o.AutomationID == "", err
+}
+
+// inDream reports whether a Dream owns c. A Dream reads chats and edits memory only.
+func inDream(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
+	o, err := q.GetSessionOwner(ctx, c.ID)
+	return o.DreamID != "", err
 }
 
 // Create reuses an empty Session without opening an execution context or requiring a model.
@@ -97,7 +114,7 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		return ErrNotFound
 	}
 	if sub, err := s.q.GetSubmission(ctx, requestID); err == nil {
-		if sub.SessionID != sessionID || sub.Kind != "context_reset" || sub.Content != handoff {
+		if sub.SessionID != sessionID || sub.Source != db.SourceReset || sub.Content != handoff {
 			return ErrResetID
 		}
 		return nil
@@ -123,15 +140,11 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		}
 		// Take the writer before reading. Input and session result inserts use the same SQLite writer.
 		// Native calls run after this transaction so settlement can acquire the writer.
-		tx, err := s.db.BeginTx(ctx, nil)
+		tx, q, err := s.writeTransaction(ctx)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, "UPDATE submissions SET id = id WHERE 0"); err != nil {
-			return err
-		}
-		q := s.q.WithTx(tx)
 		if channel {
 			if err := s.checkChannelCommand(ctx, q, strings.TrimPrefix(requestID, "channel:"), botID, sessionID); err != nil {
 				return err
@@ -147,9 +160,8 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		if pending != 0 {
 			return ErrSessionBusy
 		}
-		producer, replyChannel, replyPeer := inboxIdentity(origin)
 		created, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-			ID: requestID, SessionID: sessionID, Content: handoff, Attachments: "null", Origin: origin, Producer: producer, ReplyChannel: replyChannel, ReplyPeer: replyPeer, Kind: "context_reset", CreatedAt: s.now().UnixMilli(),
+			ID: requestID, SessionID: sessionID, Content: handoff, Attachments: "null", Origin: origin, Source: db.SourceReset, CreatedAt: s.now().UnixMilli(),
 		})
 		if err != nil {
 			return err
@@ -189,30 +201,11 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 	return nil
 }
 
-func inputOrigin(key string) string {
-	switch {
-	case Writable(key):
-		return "web"
-	case strings.HasPrefix(key, "automation:"):
-		return "automation"
-	case strings.HasPrefix(key, "dream:"):
-		return "dream"
-	default:
-		peer, _, _ := strings.Cut(key, "/")
-		return peer
-	}
-}
-
 // ErrSettingsForbidden is a settings change for a session that takes no input and is not an automation.
 var ErrSettingsForbidden = errors.New("this session is read-only; its model cannot change")
 
 // SetSession replaces the settings that the session overrides. The next message of the session uses them.
 func (s *Service) SetSession(ctx context.Context, botID string, sessionID int64, c Settings) error {
-	release, err := s.enterNative(botID)
-	if err != nil {
-		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
-	}
-	defer release()
 	return s.setSession(ctx, botID, sessionID, func(Settings) Settings { return c })
 }
 
@@ -252,16 +245,23 @@ func (s *Service) setSession(ctx context.Context, botID string, sessionID int64,
 		return err
 	}
 	defer unlock()
+	release, err := s.enterNative(botID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
 	// One rule with SetProject: a session that accepts input accepts settings. Automation sessions
 	// take no input but keep their own model for the next run.
-	session, err := s.Get(ctx, botID, sessionID)
+	session, err := botSession(ctx, s.q, botID, sessionID)
 	if err != nil {
 		return err
 	}
-	if !session.Writable && !strings.HasPrefix(session.ChannelKey, "automation:") {
+	if dreaming, err := inDream(ctx, s.q, session); err != nil {
+		return err
+	} else if dreaming || !entry(session.ChannelKey) {
 		return ErrSettingsForbidden
 	}
-	c := update(session.Settings)
+	c := update(Settings{Provider: session.ModelProvider, ModelID: session.ModelID, ThinkingLevel: session.ThinkingLevel, AcpMode: session.AcpMode})
 	if s.checkSettings != nil {
 		if err := s.checkSettings(ctx, c); err != nil {
 			return err

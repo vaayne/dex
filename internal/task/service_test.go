@@ -20,11 +20,11 @@ func TestUserTracksWorkAcrossTaskLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(conn, nil)
-	task, err := s.CreateTask(ctx, Owner, OriginUser, CreateTaskParams{AssigneeBotID: "default", Title: "Fix login"})
+	task, err := s.CreateTask(ctx, Owner, db.SourceUser, CreateTaskParams{AssigneeBotID: "default", Title: "Fix login"})
 	if err != nil || task.Status != StatusReady {
 		t.Fatalf("create: %+v, %v", task, err)
 	}
-	if _, err := s.PostEntry(ctx, Owner, OriginUser, task.ID, PostEntryParams{Content: "PR is ready for review"}, nil); err != nil {
+	if _, err := s.PostEntry(ctx, Owner, db.SourceUser, task.ID, PostEntryParams{Content: "PR is ready for review"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.UpdateTask(ctx, task.ID, UpdateParams{Status: new(StatusCancelled)}); err != nil {

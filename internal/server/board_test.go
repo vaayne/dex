@@ -13,7 +13,7 @@ func TestUserKeepsIdleWorkThroughTheSevenDayBoundary(t *testing.T) {
 	// Given a regular Session whose last input ended, measured at a fixed time.
 	now := time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC)
 	cutoff := now.Add(-7 * 24 * time.Hour).UnixMilli()
-	c := session.Session{ChannelKey: "chat:work", EndedAt: cutoff - 1}
+	c := session.Session{ChannelKey: "chat:work", Writable: true, EndedAt: cutoff - 1}
 
 	// When its last activity reaches exactly 168 hours, then it remains eligible until the next millisecond.
 	for _, tt := range []struct {

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
@@ -24,7 +25,7 @@ func TestUserTaskDependenciesWakeWhenUpstreamChanges(t *testing.T) {
 	parent := createBoardTestTask(t, svc, "Release", tasksvc.StatusReady, "")
 	split := func(title string, dependsOn ...string) tasksvc.Summary {
 		t.Helper()
-		out, err := svc.SplitTask(ctx, tasksvc.Owner, tasksvc.OriginUser, parent.ID, tasksvc.SplitTaskParams{
+		out, err := svc.SplitTask(ctx, tasksvc.Owner, db.SourceUser, parent.ID, tasksvc.SplitTaskParams{
 			Title: title, Status: tasksvc.StatusInProgress, DependsOn: dependsOn,
 		}, nil)
 		if err != nil {
@@ -97,7 +98,7 @@ func TestUserTaskDependenciesWakeWhenUpstreamChanges(t *testing.T) {
 	var downstreamSignals int
 	for _, id := range wakes {
 		if id == 1 {
-			t.Fatal("a dependency change woke Main")
+			t.Fatal("a dependency change woke a Session")
 		}
 		if id == target {
 			downstreamSignals++
@@ -114,7 +115,7 @@ func TestUserTaskDependenciesRejectCyclesAcrossConcurrentEdits(t *testing.T) {
 	parent := createBoardTestTask(t, svc, "Release", "", "")
 	split := func(title string, edges ...string) string {
 		t.Helper()
-		child, err := svc.SplitTask(ctx, tasksvc.Owner, tasksvc.OriginUser, parent.ID, tasksvc.SplitTaskParams{Title: title, DependsOn: edges}, nil)
+		child, err := svc.SplitTask(ctx, tasksvc.Owner, db.SourceUser, parent.ID, tasksvc.SplitTaskParams{Title: title, DependsOn: edges}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,8 +10,42 @@ import (
 	"database/sql"
 )
 
+const getBotSession = `-- name: GetBotSession :one
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions
+WHERE id = ?1 AND bot_id = ?2 AND channel_key NOT LIKE 'retired-telegram:%'
+`
+
+type GetBotSessionParams struct {
+	SessionID int64  `json:"session_id"`
+	BotID     string `json:"bot_id"`
+}
+
+func (q *Queries) GetBotSession(ctx context.Context, arg GetBotSessionParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, getBotSession, arg.SessionID, arg.BotID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.AcpMode,
+		&i.SeenAt,
+	)
+	return i, err
+}
+
 const getSessionByExecution = `-- name: GetSessionByExecution :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' AND execution_id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' AND execution_id = ?
 `
 
 type GetSessionByExecutionParams struct {
@@ -39,47 +73,6 @@ func (q *Queries) GetSessionByExecution(ctx context.Context, arg GetSessionByExe
 		&i.RunnerID,
 		&i.AcpMode,
 		&i.SeenAt,
-		&i.IsChild,
-		&i.ScopeTaskID,
-		&i.ScopeGeneration,
-	)
-	return i, err
-}
-
-const getSessionToStop = `-- name: GetSessionToStop :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation FROM sessions
-WHERE id = ?1 AND bot_id = ?2 AND channel_key NOT LIKE 'retired-telegram:%'
-`
-
-type GetSessionToStopParams struct {
-	SessionID int64  `json:"session_id"`
-	BotID     string `json:"bot_id"`
-}
-
-// Stop acts on one session only. Its child sessions keep running.
-func (q *Queries) GetSessionToStop(ctx context.Context, arg GetSessionToStopParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, getSessionToStop, arg.SessionID, arg.BotID)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.ChannelKey,
-		&i.ExecutionID,
-		&i.CreatedAt,
-		&i.Title,
-		&i.ModelProvider,
-		&i.ModelID,
-		&i.ThinkingLevel,
-		&i.AbortPending,
-		&i.Cwd,
-		&i.ForkedFrom,
-		&i.ParentID,
-		&i.RunnerID,
-		&i.AcpMode,
-		&i.SeenAt,
-		&i.IsChild,
-		&i.ScopeTaskID,
-		&i.ScopeGeneration,
 	)
 	return i, err
 }

@@ -22,39 +22,29 @@ SELECT EXISTS (SELECT 1 FROM task_entries
   WHERE task_id = @task_id AND kind = 'status' AND trust <> 'external' AND content = @title);
 
 -- name: ListTaskSessions :many
-SELECT c.id AS session_id, s.bot_id AS bot_id, a.name AS bot_name, c.title, s.is_primary, s.started_at AS linked_at, s.state, s.ended_at
-FROM task_sessions s JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = s.bot_id
-WHERE s.task_id = @task_id AND (NOT CAST(@primary_only AS BOOLEAN) OR s.is_primary = 1)
-ORDER BY s.is_primary DESC, s.started_at, c.id;
+-- The state is the outcome of the latest parent turn of the linked Session.
+SELECT c.id AS session_id, c.bot_id, a.name AS bot_name, c.title, s.linked_at,
+  CAST(coalesce((SELECT CASE WHEN p.status = 'pending' THEN 'running' WHEN p.status = 'done' THEN 'completed'
+      WHEN p.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END
+    FROM submissions p WHERE p.session_id = c.id AND p.source = 'parent' ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state
+FROM task_sessions s JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = c.bot_id
+WHERE s.task_id = @task_id
+ORDER BY s.linked_at, c.id;
 
--- name: LinkTaskSession :one
--- Keep the original timestamp and child turn on replay. The first link becomes primary.
-INSERT INTO task_sessions (id, task_id, session_id, bot_id, is_primary, started_at, turn_request_id)
-SELECT 'session:' || @task_id || ':' || c.id, @task_id, c.id, c.bot_id,
-  NOT EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = @task_id AND s.is_primary = 1), @linked_at,
-  COALESCE((SELECT s.id FROM submissions s WHERE s.session_id = c.id AND s.kind = 'message'
-    AND s.parent_request_id IS NOT NULL AND c.parent_id IS NOT NULL ORDER BY s.rowid LIMIT 1), '')
-FROM sessions c WHERE c.id = @session_id
-ON CONFLICT DO NOTHING RETURNING *;
-
--- name: GetTaskSession :one
-SELECT * FROM task_sessions WHERE task_id = ? AND session_id = ?;
+-- name: LinkTaskSession :execrows
+-- A replay keeps the original timestamp.
+INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (@task_id, @session_id, @linked_at)
+ON CONFLICT DO NOTHING;
 
 -- name: ListTaskSessionExecutions :many
-SELECT sqlc.embed(s), t.number AS task_number
-FROM task_sessions s JOIN tasks t ON t.id = s.task_id
-WHERE (CAST(@task_id AS TEXT) = '' OR s.task_id = @task_id)
-  AND (CAST(@state_filter AS TEXT) = '' OR s.state = @state_filter);
-
--- name: ClearTaskPrimarySession :exec
-UPDATE task_sessions SET is_primary = 0 WHERE task_id = ? AND is_primary = 1;
-
--- name: PromoteTaskSession :exec
-UPDATE task_sessions SET is_primary = 1 WHERE id = ?;
-
--- name: HasTaskBotExecution :one
-SELECT EXISTS (SELECT 1 FROM task_sessions WHERE task_id = @task_id AND bot_id = @bot_id
-  AND session_id = CAST(@session_id AS INTEGER));
+SELECT * FROM (
+  SELECT s.task_id, t.number AS task_number, c.id AS session_id, c.bot_id, s.linked_at,
+    CAST(coalesce((SELECT CASE WHEN p.status = 'pending' THEN 'running' WHEN p.status = 'done' THEN 'completed'
+      WHEN p.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END
+    FROM submissions p WHERE p.session_id = c.id AND p.source = 'parent' ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state
+  FROM task_sessions s JOIN tasks t ON t.id = s.task_id JOIN sessions c ON c.id = s.session_id
+  WHERE CAST(@task_id AS TEXT) = '' OR s.task_id = @task_id
+) WHERE CAST(@state_filter AS TEXT) = '' OR state = @state_filter;
 
 -- name: HasTaskExternalExecution :one
 SELECT EXISTS (SELECT 1 FROM task_external_runs WHERE task_id = @task_id AND id = @id);
@@ -75,10 +65,3 @@ AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = en.task_id AND r.
   AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = en.seq)
 ORDER BY priority, sort_seq
 LIMIT @max_rows;
-
--- name: GetTaskToolOperation :one
-SELECT * FROM task_tool_operations WHERE key = ?;
-
--- name: CreateTaskToolOperation :exec
-INSERT INTO task_tool_operations (key, bot_id, session_id, source_request_id, action, result)
-VALUES (?, ?, ?, ?, ?, ?);

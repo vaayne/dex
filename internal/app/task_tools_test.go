@@ -46,15 +46,15 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 		t.Fatalf("expected the new Task to begin with a bot entry: %+v", detail)
 	}
 
-	// When an owner input of the Task starts a child session, the child becomes the primary Session.
+	// When an owner input of the Task starts a child session, the Task links the child.
 	start := map[string]string{"id": uuid.NewV7().String(), "taskId": task.ID, "text": "session_new " + taskJSON(t, map[string]string{
 		"title": "Login work", "message": "Implement login", "provider": "faux", "modelId": "echo",
 	})}
 	d.setModel(t, "tool")
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", task.ResponsibleSessionID), start, nil, http.StatusAccepted)
-	eventually(t, "the Task links its primary Session", func() (bool, any) {
+	eventually(t, "the Task links the child Session", func() (bool, any) {
 		d.must(t, http.MethodGet, path, nil, &detail)
-		return detail.Task.PrimarySession != nil && detail.Task.PrimarySession.Title == "Login work", detail.Task.PrimarySession
+		return len(detail.Sessions) == 1 && detail.Sessions[0].Title == "Login work", detail.Sessions
 	})
 	// Delivery can be idle before the child result arrives. Wait for that result to settle
 	// before the next tool interaction, so it cannot consume the owner's answer wait.
@@ -65,13 +65,13 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 		err := conn.QueryRowContext(t.Context(), `SELECT status FROM submissions WHERE id = ?`, work.ResultID).Scan(&status)
 		return err == nil && status != "pending", fmt.Sprintf("status=%s err=%v", status, err)
 	})
-	child := fmt.Sprint(detail.Task.PrimarySession.SessionId)
+	child := fmt.Sprint(detail.Sessions[0].SessionId)
 
 	// When delivery records progress, and the Owner attaches a held event of the PR to the Task.
 	var updated tasktools.TaskInfo
 	taskToolJSON(t, d, task.ResponsibleSessionID, "task_update", map[string]any{"id": task.Key, "session": child}, &updated)
-	if updated.Session == nil || updated.Session.ID != child {
-		t.Fatalf("task_update must keep the child as primary Session: %+v", updated)
+	if len(updated.Sessions) != 1 || updated.Sessions[0].ID != child {
+		t.Fatalf("task_update must keep the single child link: %+v", updated)
 	}
 	var appended tasktools.TaskEntryInfo
 	taskToolJSON(t, d, task.ResponsibleSessionID, "task_post", map[string]string{"id": task.Key, "content": "PR #2 is open"}, &appended)

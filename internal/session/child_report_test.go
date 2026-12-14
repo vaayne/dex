@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -19,7 +20,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 		{name: "actionable", parentKey: MainKey, action: true},
 		{name: "no action", parentKey: MainKey},
 		{name: "interrupted", parentKey: MainKey, action: true, interrupted: true},
-		{name: "routine parent", parentKey: "automation:local-fixture", action: true},
+		{name: "routine parent", parentKey: "chat:local-fixture", action: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given a parent with a delegated child and a scripted local model for both.
@@ -128,7 +129,23 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 			}
 			provider.SetResponses(steps)
 
-			parent, err := r.service.Post(t.Context(), "bot", tc.parentKey, "Parent", "report-setup", "Delegate a check; verify its child if action is needed.")
+			source, origin := db.SourceUser, "web"
+			if tc.parentKey != MainKey {
+				source, origin = db.SourceAutomation, ""
+			}
+			if source == db.SourceAutomation {
+				parentConv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: tc.parentKey, CreatedAt: 1})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.conn.ExecContext(t.Context(), "INSERT INTO automations (id,bot_id,name,prompt,schedule,time_zone,session,enabled,created_at,updated_at) VALUES ('local-fixture','bot','fixture','p','{}','UTC','reuse',1,1,1)"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.conn.ExecContext(t.Context(), "INSERT INTO automation_runs (id,automation_id,status,created_at,session_id) VALUES ('report-setup','local-fixture','started',1,?)", parentConv.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			parent, err := r.service.enqueue(t.Context(), "bot", tc.parentKey, "", source, origin, Message{ID: "report-setup", Content: "Delegate a check; verify its child if action is needed."}, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -150,26 +167,19 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 				if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
 					t.Fatal(err)
 				}
-				if err := r.q.InsertAutomationNotificationTarget(t.Context(), sqlc.InsertAutomationNotificationTargetParams{ID: "target", BotID: "bot", Platform: "telegram", AccountID: "123", Peer: "telegram:42"}); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := r.q.SetPrimaryNotificationTarget(t.Context(), sqlc.SetPrimaryNotificationTargetParams{ID: "bot", PrimaryNotificationTargetID: sql.NullString{String: "target", Valid: true}}); err != nil {
+				if _, err := r.q.SetPrimaryNotificationTarget(t.Context(), sqlc.SetPrimaryNotificationTargetParams{ID: "bot", PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true}}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			var outboxBefore, outboxAfter int
-			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages`).Scan(&outboxBefore); err != nil {
+			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages WHERE channel <> 'web'`).Scan(&outboxBefore); err != nil {
 				t.Fatal(err)
 			}
 
 			// When a child System Turn reports to its direct parent, rather than to a channel.
 			const wakeID = "local-child-wake"
-			origin := "telegram:42"
-			if tc.interrupted {
-				origin = "task" // The interrupted wake is internal and has no channel route.
-			}
 			if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
-				ID: wakeID, SessionID: childTurn.SessionID, Content: "Local check finished.", Attachments: "null", Origin: origin, Producer: "plugin", Kind: "wake", CreatedAt: 1,
+				ID: wakeID, SessionID: childTurn.SessionID, Content: "Local check finished.", Attachments: "null", Origin: "telegram:42", Source: db.SourceWake, CreatedAt: 1,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +195,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 					t.Fatal(err)
 				}
 				awaitReceipt(t, r, wakeID)
-				if err := r.conn.QueryRowContext(t.Context(), `SELECT id FROM submissions WHERE session_id = ? AND id LIKE 'report:%' AND kind = 'session_result'`, parent).Scan(&reportID); err != nil {
+				if err := r.conn.QueryRowContext(t.Context(), `SELECT id FROM submissions WHERE session_id = ? AND id LIKE 'report:%' AND source = 'child'`, parent).Scan(&reportID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -195,15 +205,15 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 
 			// Then normal reports remain silent; an interrupted report may explicitly notify after verification.
 			got := awaitReceipt(t, r, reportID)
-			if got.Status != "done" {
+			if got.Status != "done" || got.ResultChildID.Int64 != childTurn.SessionID || got.Origin != "" || got.Source != db.SourceChild {
 				t.Fatalf("parent did not finish handling the report: %+v", got)
 			}
-			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages`).Scan(&outboxAfter); err != nil {
+			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages WHERE channel <> 'web'`).Scan(&outboxAfter); err != nil {
 				t.Fatal(err)
 			}
 			if tc.interrupted {
 				var kind, peer, body string
-				err := r.conn.QueryRowContext(t.Context(), `SELECT kind, peer, body FROM outbox_messages WHERE source_submission_id = ?`, reportID).Scan(&kind, &peer, &body)
+				err := r.conn.QueryRowContext(t.Context(), `SELECT kind, peer, body FROM outbox_messages WHERE source_submission_id = ? AND channel <> 'web'`, reportID).Scan(&kind, &peer, &body)
 				if err != nil || got.ExitAction != "notify_user" || outboxAfter != outboxBefore+1 || kind != "proactive" || peer != "telegram:42" || body != notice {
 					t.Fatalf("expected one explicit notification at the default destination, got exit=%q kind=%q peer=%q body=%q new rows=%d err=%v", got.ExitAction, kind, peer, body, outboxAfter-outboxBefore, err)
 				}

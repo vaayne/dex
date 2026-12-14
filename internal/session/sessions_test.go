@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -17,11 +18,11 @@ func taskParent(t *testing.T, r *nativeTest) (int64, engine.TaskContext) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := r.service.execution(t.Context(), c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+	ref, err := r.service.createExecution(t.Context(), c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "source", SessionID: c.ID, Content: "delegate", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1})
+	_, err = r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "source", SessionID: c.ID, Content: "delegate", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,11 +67,11 @@ func TestUserSessionNewReplayKeepsIdentity(t *testing.T) {
 		t.Fatalf("children: %+v, %v", children, err)
 	}
 	turn, err := r.q.GetTurn(t.Context(), turnID(source.Key))
-	if err != nil || turn.Content != "one" || turn.Origin != "task" {
+	if err != nil || turn.Content != "one" || turn.Origin != "" {
 		t.Fatalf("turn: %+v, %v", turn, err)
 	}
-	link, err := r.q.GetTurnParent(t.Context(), turn.ID)
-	if err != nil || link.ParentRequestID.String != "source" || link.ParentID.Int64 != parent {
+	link, err := r.q.GetSubmission(t.Context(), turn.ID)
+	if err != nil || link.Source != db.SourceParent || link.ParentRequestID.String != "source" || link.SessionID != children[0].ID || children[0].ParentID.Int64 != parent {
 		t.Fatalf("parent link: %+v, %v", link, err)
 	}
 }
@@ -128,15 +129,15 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	// When another bot writes to the child, the child is not found. It can read the child.
-	otherRef, err := r.service.execution(t.Context(), other.ID, "other", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+	otherRef, err := r.service.createExecution(t.Context(), other.ID, "other", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "other-source", SessionID: other.ID, Content: "go", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "other-source", SessionID: other.ID, Content: "go", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	foreign := engine.TaskContext{BotID: "other", ConversationID: otherRef.ID, SourceRequestID: "other-source", Key: "other/send"}
-	if _, err := r.service.ToolSessionSend(t.Context(), foreign, SendArgs{ID: child.ID, Message: "hi"}); !errors.Is(err, ErrSessionNotFound) {
+	if _, err := r.service.ToolSessionSend(t.Context(), foreign, SendArgs{ID: child.ID, Message: "hi"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign send: %v", err)
 	}
 	// Reading is open to any bot.
@@ -152,7 +153,7 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	childRef, err := r.service.execution(t.Context(), conv.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+	childRef, err := r.service.createExecution(t.Context(), conv.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +167,7 @@ func TestUserSessionToolsStayWithinTheParent(t *testing.T) {
 		t.Fatalf("send to grandchild: %v", err)
 	}
 	asChild.Key = "bot/child-send-self"
-	if _, err := r.service.ToolSessionSend(t.Context(), asChild, SendArgs{ID: child.ID, Message: "no"}); !errors.Is(err, ErrSessionNotFound) {
+	if _, err := r.service.ToolSessionSend(t.Context(), asChild, SendArgs{ID: child.ID, Message: "no"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("send to self: %v", err)
 	}
 	// A child may read.
@@ -223,5 +224,35 @@ func TestUserConcurrentSessionForkWithOneKeyCreatesOneFork(t *testing.T) {
 	var count int
 	if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions WHERE parent_id = ?`, parent).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("children of the parent: %d, %v", count, err)
+	}
+}
+
+func TestUserChildSendReplayReturnsTheOriginalDestination(t *testing.T) {
+	t.Parallel()
+	r := startNative(t, "echo")
+	ctx := t.Context()
+	_, call := taskParent(t, r)
+	// Given two children and one committed send to the first.
+	first, err := r.service.ToolSessionNew(ctx, call, NewArgs{Title: "One", Message: "start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call.Key = "bot/second"
+	second, err := r.service.ToolSessionNew(ctx, call, NewArgs{Title: "Two", Message: "start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call.Key = "bot/send"
+	if _, err := r.service.ToolSessionSend(ctx, call, SendArgs{ID: first.ID, Message: "follow up"}); err != nil {
+		t.Fatal(err)
+	}
+	// When a replay names the other child, it must not claim to have sent work there.
+	got, err := r.service.ToolSessionSend(ctx, call, SendArgs{ID: second.ID, Message: "new work"})
+	if err != nil || got.ID != first.ID {
+		t.Fatalf("replayed destination: %+v, %v", got, err)
+	}
+	page, err := r.service.ToolSessionRead(ctx, call, ReadArgs{ID: second.ID})
+	if err != nil || len(page.Turns) != 1 {
+		t.Fatalf("other child: %+v, %v", page, err)
 	}
 }

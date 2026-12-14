@@ -20,5 +20,5 @@ WHERE id = @id AND consumed_at IS NULL AND expires_at > @now AND message_id <> '
 
 -- name: TelegramContextRevision :one
 SELECT CAST(coalesce((SELECT id FROM submissions
-WHERE session_id = @session_id AND kind = 'context_reset'
+WHERE session_id = @session_id AND source = 'reset'
 ORDER BY rowid DESC LIMIT 1), '') AS TEXT);

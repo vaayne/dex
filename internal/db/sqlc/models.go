@@ -34,30 +34,22 @@ type AcpBinding struct {
 }
 
 type Automation struct {
-	ID                   string         `json:"id"`
-	BotID                string         `json:"bot_id"`
-	Name                 string         `json:"name"`
-	Prompt               string         `json:"prompt"`
-	Schedule             string         `json:"schedule"`
-	TimeZone             string         `json:"time_zone"`
-	Enabled              int64          `json:"enabled"`
-	NextDueAt            sql.NullInt64  `json:"next_due_at"`
-	CreatedAt            int64          `json:"created_at"`
-	UpdatedAt            int64          `json:"updated_at"`
-	Cwd                  string         `json:"cwd"`
-	NotificationRoute    string         `json:"notification_route"`
-	NotificationTargetID sql.NullString `json:"notification_target_id"`
-	RunnerID             string         `json:"runner_id"`
-	Session              string         `json:"session"`
-	TargetSessionID      sql.NullInt64  `json:"target_session_id"`
-}
-
-type AutomationNotificationTarget struct {
-	ID        string `json:"id"`
-	BotID     string `json:"bot_id"`
-	Platform  string `json:"platform"`
-	AccountID string `json:"account_id"`
-	Peer      string `json:"peer"`
+	ID                 string         `json:"id"`
+	BotID              string         `json:"bot_id"`
+	Name               string         `json:"name"`
+	Prompt             string         `json:"prompt"`
+	Schedule           string         `json:"schedule"`
+	TimeZone           string         `json:"time_zone"`
+	Enabled            int64          `json:"enabled"`
+	NextDueAt          sql.NullInt64  `json:"next_due_at"`
+	CreatedAt          int64          `json:"created_at"`
+	UpdatedAt          int64          `json:"updated_at"`
+	Cwd                string         `json:"cwd"`
+	NotificationRoute  string         `json:"notification_route"`
+	RunnerID           string         `json:"runner_id"`
+	Session            string         `json:"session"`
+	TargetSessionID    sql.NullInt64  `json:"target_session_id"`
+	NotificationTarget sql.NullString `json:"notification_target"`
 }
 
 type AutomationRun struct {
@@ -76,15 +68,7 @@ type AutomationRun struct {
 	RunnerID         string         `json:"runner_id"`
 	Cwd              string         `json:"cwd"`
 	NotificationNote string         `json:"notification_note"`
-}
-
-type AutomationToolOperation struct {
-	Key             string `json:"key"`
-	BotID           string `json:"bot_id"`
-	SessionID       int64  `json:"session_id"`
-	SourceRequestID string `json:"source_request_id"`
-	Action          string `json:"action"`
-	Result          string `json:"result"`
+	SessionID        sql.NullInt64  `json:"session_id"`
 }
 
 type BackgroundCommand struct {
@@ -108,19 +92,19 @@ type BackgroundCommand struct {
 }
 
 type Bot struct {
-	ID                          string         `json:"id"`
-	Name                        string         `json:"name"`
-	ModelProvider               string         `json:"model_provider"`
-	ModelID                     string         `json:"model_id"`
-	Instructions                string         `json:"instructions"`
-	CreatedAt                   int64          `json:"created_at"`
-	ThinkingLevel               string         `json:"thinking_level"`
-	PrimaryNotificationTargetID sql.NullString `json:"primary_notification_target_id"`
-	RunnerID                    string         `json:"runner_id"`
-	RunnerSandboxID             string         `json:"runner_sandbox_id"`
-	FallbackProvider            string         `json:"fallback_provider"`
-	FallbackModelID             string         `json:"fallback_model_id"`
-	ContextWindow               sql.NullInt64  `json:"context_window"`
+	ID                        string         `json:"id"`
+	Name                      string         `json:"name"`
+	ModelProvider             string         `json:"model_provider"`
+	ModelID                   string         `json:"model_id"`
+	Instructions              string         `json:"instructions"`
+	CreatedAt                 int64          `json:"created_at"`
+	ThinkingLevel             string         `json:"thinking_level"`
+	RunnerID                  string         `json:"runner_id"`
+	RunnerSandboxID           string         `json:"runner_sandbox_id"`
+	FallbackProvider          string         `json:"fallback_provider"`
+	FallbackModelID           string         `json:"fallback_model_id"`
+	ContextWindow             sql.NullInt64  `json:"context_window"`
+	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
 }
 
 type BotDeletion struct {
@@ -165,17 +149,12 @@ type ChannelWebhookQueue struct {
 	Payload    []byte `json:"payload"`
 }
 
-type CompactReceipt struct {
-	ID           string `json:"id"`
-	SessionID    int64  `json:"session_id"`
-	Instructions string `json:"instructions"`
-}
-
 type ConfiguredChannelAddress struct {
 	BotID     string      `json:"bot_id"`
 	Platform  string      `json:"platform"`
 	AccountID string      `json:"account_id"`
 	Peer      interface{} `json:"peer"`
+	ID        interface{} `json:"id"`
 }
 
 type Dream struct {
@@ -228,14 +207,6 @@ type FeishuSetting struct {
 	Reactions         sql.NullInt64 `json:"reactions"`
 	VerificationToken string        `json:"verification_token"`
 	EncryptKey        string        `json:"encrypt_key"`
-}
-
-type ForkReceipt struct {
-	ID          string `json:"id"`
-	SourceID    int64  `json:"source_id"`
-	EntryID     int64  `json:"entry_id"`
-	BeforeEntry int64  `json:"before_entry"`
-	ForkID      int64  `json:"fork_id"`
 }
 
 type MainTurnStop struct {
@@ -296,6 +267,15 @@ type OnePassword struct {
 	ConnectHost         string `json:"connect_host"`
 	ConnectToken        string `json:"connect_token"`
 	ServiceAccountToken string `json:"service_account_token"`
+}
+
+type Operation struct {
+	Key             string `json:"key"`
+	BotID           string `json:"bot_id"`
+	SessionID       int64  `json:"session_id"`
+	SourceRequestID string `json:"source_request_id"`
+	Action          string `json:"action"`
+	Result          string `json:"result"`
 }
 
 type OutboxDeliveryDiagnostic struct {
@@ -400,7 +380,6 @@ type Question struct {
 	ActionBotID        sql.NullString `json:"action_bot_id"`
 	ApproveText        sql.NullString `json:"approve_text"`
 	Outcome            sql.NullString `json:"outcome"`
-	Queued             int64          `json:"queued"`
 	Approval           sql.NullString `json:"approval"`
 }
 
@@ -430,25 +409,22 @@ type RunnerPairing struct {
 }
 
 type Session struct {
-	ID              int64          `json:"id"`
-	BotID           string         `json:"bot_id"`
-	ChannelKey      string         `json:"channel_key"`
-	ExecutionID     sql.NullInt64  `json:"execution_id"`
-	CreatedAt       int64          `json:"created_at"`
-	Title           string         `json:"title"`
-	ModelProvider   string         `json:"model_provider"`
-	ModelID         string         `json:"model_id"`
-	ThinkingLevel   string         `json:"thinking_level"`
-	AbortPending    int64          `json:"abort_pending"`
-	Cwd             string         `json:"cwd"`
-	ForkedFrom      sql.NullInt64  `json:"forked_from"`
-	ParentID        sql.NullInt64  `json:"parent_id"`
-	RunnerID        string         `json:"runner_id"`
-	AcpMode         string         `json:"acp_mode"`
-	SeenAt          int64          `json:"seen_at"`
-	IsChild         int64          `json:"is_child"`
-	ScopeTaskID     sql.NullString `json:"scope_task_id"`
-	ScopeGeneration int64          `json:"scope_generation"`
+	ID            int64         `json:"id"`
+	BotID         string        `json:"bot_id"`
+	ChannelKey    string        `json:"channel_key"`
+	ExecutionID   sql.NullInt64 `json:"execution_id"`
+	CreatedAt     int64         `json:"created_at"`
+	Title         string        `json:"title"`
+	ModelProvider string        `json:"model_provider"`
+	ModelID       string        `json:"model_id"`
+	ThinkingLevel string        `json:"thinking_level"`
+	AbortPending  int64         `json:"abort_pending"`
+	Cwd           string        `json:"cwd"`
+	ForkedFrom    sql.NullInt64 `json:"forked_from"`
+	ParentID      sql.NullInt64 `json:"parent_id"`
+	RunnerID      string        `json:"runner_id"`
+	AcpMode       string        `json:"acp_mode"`
+	SeenAt        int64         `json:"seen_at"`
 }
 
 type SessionIDWatermark struct {
@@ -477,12 +453,9 @@ type Submission struct {
 	ChannelRevoked  int64          `json:"channel_revoked"`
 	RequiredReplyID string         `json:"required_reply_id"`
 	StopRequested   int64          `json:"stop_requested"`
-	Producer        string         `json:"producer"`
-	ReplyChannel    string         `json:"reply_channel"`
-	ReplyPeer       string         `json:"reply_peer"`
 	ExitAction      string         `json:"exit_action"`
-	Kind            string         `json:"kind"`
 	ReceivedAt      int64          `json:"received_at"`
+	Source          string         `json:"source"`
 }
 
 type SystemSetting struct {
@@ -589,24 +562,9 @@ type TaskObject struct {
 }
 
 type TaskSession struct {
-	ID            string        `json:"id"`
-	TaskID        string        `json:"task_id"`
-	BotID         string        `json:"bot_id"`
-	SessionID     int64         `json:"session_id"`
-	TurnRequestID string        `json:"turn_request_id"`
-	IsPrimary     int64         `json:"is_primary"`
-	State         string        `json:"state"`
-	StartedAt     int64         `json:"started_at"`
-	EndedAt       sql.NullInt64 `json:"ended_at"`
-}
-
-type TaskToolOperation struct {
-	Key             string `json:"key"`
-	BotID           string `json:"bot_id"`
-	SessionID       int64  `json:"session_id"`
-	SourceRequestID string `json:"source_request_id"`
-	Action          string `json:"action"`
-	Result          string `json:"result"`
+	TaskID    string `json:"task_id"`
+	SessionID int64  `json:"session_id"`
+	LinkedAt  int64  `json:"linked_at"`
 }
 
 type TaskWait struct {
@@ -623,12 +581,6 @@ type TaskWait struct {
 	ClosedAt   sql.NullInt64  `json:"closed_at"`
 	Generation int64          `json:"generation"`
 	DeadlineAt sql.NullInt64  `json:"deadline_at"`
-}
-
-type TaskWakeAdmissionSnapshot struct {
-	SubmissionID string         `json:"submission_id"`
-	Content      string         `json:"content"`
-	TaskID       sql.NullString `json:"task_id"`
 }
 
 type TelegramAlbumMember struct {
@@ -725,16 +677,6 @@ type VaultEntry struct {
 type VaultRevision struct {
 	ID  int64 `json:"id"`
 	Rev int64 `json:"rev"`
-}
-
-type WebNotification struct {
-	ID                 string `json:"id"`
-	EventID            string `json:"event_id"`
-	BotID              string `json:"bot_id"`
-	SessionID          int64  `json:"session_id"`
-	SourceSubmissionID string `json:"source_submission_id"`
-	Body               string `json:"body"`
-	CreatedAt          int64  `json:"created_at"`
 }
 
 type WechatRuntime struct {

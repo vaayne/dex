@@ -9,7 +9,7 @@ cannot select another bot. Business validation checks the calling execution
 and input before it exposes automation data or changes. These tools require a
 user turn in Main or a top-level Web session.
 
-Updates are partial. An enabled-only update pauses or resumes an automation
+Tool updates are partial. A metadata edit keeps the next due time. An enabled-only update pauses or resumes an automation
 without replacing its prompt or project directory. Creation copies the calling Session's saved project and Runner selection.
 An explicit change of Runner clears the project unless the call also sets it. A run result includes
 its session ID so the bot can link to the saved transcript. Tool results name
@@ -29,10 +29,10 @@ Automations and runs in `control.sqlite`. One scheduler job checks all Bots
 every minute. It considers only the newest missed time. If it is more than
 one hour old, the job records it as skipped.
 `Check` posts the prompt of each automation whose
-`next_due_at` has come, as a message to its session (`automation:<id>`, or
-`automation:<id>:<run id>` for a new session each run), or to a saved existing
-session, and moves `next_due_at` past now. The message uses normal durable
-delivery.
+`next_due_at` has come, as a message to an Automation-owned session (recorded
+in `automation_runs.session_id`, either reused or fresh per run), or to a saved
+existing session, and moves `next_due_at` past now. The message uses normal
+durable delivery.
 
 In `session` mode, the Automation stores the ID of a writable Session
 of its own Bot, including a child Session. Deleting the Session clears the reference. Both a save and the input writer
@@ -45,25 +45,26 @@ The Automation API and tools select a Runner with `runnerId`. An empty value
 follows the bot. `local` or an SSH Machine ID from `runner_list` pins the Runner.
 The owner cannot select
 a Sandbox or Outbound Machine as an explicit override. A run never falls back to
-another machine. Before a run, outside any transaction, `Preflight` resolves the
+another machine. Before a run, outside any transaction, preflight resolves the
 effective Runner. A removed Runner skips the run. Preflight opens an SSH
 Runner with a 15-second timeout. It does not open a Sandbox or an Outbound
 Machine. In `session` mode, the Automation uses the target Session's Runner
 and project without changing them. Preflight checks if its Runner is online.
-The input transaction checks the Runner and Automation again under the writer
+The input transaction checks the Runner revision, project and Automation again under the writer
 lock. If they changed after preflight, a manual run returns `409` and a
 scheduled run is checked again the next minute. A change of Runner without a
 new `cwd` clears the project. A Bot's Runner change also clears the project
 for Automations that follow it.
 
 Each run stores its effective Runner and project (`automation_runs.runner_id`
-and `cwd`). A reused Session (`automation:<id>`) continues only if the last run
-has the same recorded Runner. Otherwise Dex gives the old Session a
-run-specific key (`automation:<id>:<run id>`) and starts a new Session. The old
-transcript stays readable.
+and `cwd`) and, for owned sessions, `automation_runs.session_id`. A reused
+Session continues only if the last run has the same recorded Runner. Otherwise
+Dex starts a new Session and links the new run to it. The old transcript stays
+readable and read-only.
 
-The `automation_notification_targets` table stores authorized recipients. The
-`automation_tool_operations` table stores committed tool results for replay.
+The `configured_channel_addresses` view defines authorized recipients directly
+from channel settings. The shared `operations` table stores committed tool
+results for replay.
 A user can select a primary notification target for each bot. Each automation can
 turn notifications off, follow the primary target, or select another authorized
 recipient of that bot. If an update omits the notification field, Dex keeps the saved value. The

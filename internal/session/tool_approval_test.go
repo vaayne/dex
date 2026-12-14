@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -25,11 +26,11 @@ func webSession(t *testing.T, r *nativeTest, source string) (int64, engine.TaskC
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := r.service.execution(t.Context(), c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+	ref, err := r.service.createExecution(t.Context(), c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: source, SessionID: c.ID, Content: "file it", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: source, SessionID: c.ID, Content: "file it", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	return c.ID, engine.TaskContext{BotID: "bot", ConversationID: ref.ID, SourceRequestID: source, RunInputIDs: []string{source}, Key: "bot/" + source + "-call"}
@@ -49,7 +50,7 @@ func ownerAnswer(t *testing.T, r *nativeTest, sessionID int64, r0 engine.TaskCon
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: id, SessionID: sessionID, Content: d.Content, Attachments: "null", Origin: origin, Producer: ProducerUser, Kind: "message", CreatedAt: 2}); err != nil {
+	if _, err := q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: id, SessionID: sessionID, Content: d.Content, Attachments: "null", Origin: origin, Source: db.SourceUser, CreatedAt: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := q.AnswerQuestion(t.Context(), sqlc.AnswerQuestionParams{ID: questionID, BotID: "bot", SessionID: sessionID, SubmissionID: sql.NullString{String: id, Valid: true}, Outcome: d.Outcome}); err != nil || n != 1 {

@@ -12,13 +12,13 @@ Dex 给用户的体验是“始终在线”，但底层 **Bot 绝大部分时间
 
 源文件：[always-on-cycle.zh.html](../assets/src/always-on-cycle.zh.html)。
 
-| 核心原语           | Dex 对应实现                                           | 在闭环中的职责                                                        |
-| ------------------ | ------------------------------------------------------ | --------------------------------------------------------------------- |
-| **Event Inbox**    | `control.sqlite` `submissions` + PiG `pi.inbox`        | 所有触发源统一去重入队，按 Session 严格 FIFO 消费。                   |
-| **Timers**         | Automations、Monitors、Dreams、后台进程                | 无需人工发消息，按周期、脚本变化或进程退出自动唤醒。                  |
-| **Memory & Board** | 全局/私有 `memory/` Git 仓库 + `tasks` 账本            | 跨轮次保留用户记忆（每 24h Dream 整理）与结构化任务状态。             |
-| **Permissions**    | 按会话角色裁剪工具、Task ACL、`ask_user` 挂起          | 约束无人值守行为，高风险或需决策时暂停等待 Owner 确认。               |
-| **Outbox**         | `outbox_messages`、`outbox_files`、`web_notifications` | 默认静默防打扰：渠道对话原路回发，系统轮次仅显式 `notify_user` 外发。 |
+| 核心原语           | Dex 对应实现                                    | 在闭环中的职责                                                        |
+| ------------------ | ----------------------------------------------- | --------------------------------------------------------------------- |
+| **Event Inbox**    | `control.sqlite` `submissions` + PiG `pi.inbox` | 所有触发源统一去重入队，按 Session 严格 FIFO 消费。                   |
+| **Timers**         | Automations、Monitors、Dreams、后台进程         | 无需人工发消息，按周期、脚本变化或进程退出自动唤醒。                  |
+| **Memory & Board** | 全局/私有 `memory/` Git 仓库 + `tasks` 账本     | 跨轮次保留用户记忆（每 24h Dream 整理）与结构化任务状态。             |
+| **Permissions**    | 按会话角色裁剪工具、Task ACL、`ask_user` 挂起   | 约束无人值守行为，高风险或需决策时暂停等待 Owner 确认。               |
+| **Outbox**         | `outbox_messages`、`outbox_files`               | 默认静默防打扰：渠道对话原路回发，系统轮次仅显式 `notify_user` 外发。 |
 
 ## 2. 核心架构：三条不可妥协的硬边界
 
@@ -55,11 +55,11 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 源文件：[task-board.zh.html](../assets/src/task-board.zh.html)。
 
 - **Task ≠ Session**：Task 仅作为跨 Bot 共享账本关联会话，不接管执行；转派只改变后续唤醒目标。
-- **防抖合并 `task_wake`**：每个 Main 至多保留 1 条待准入的 `task_wake`（只带任务指针，Main 醒来按需 `task_read`），避免事件风暴刷屏。
+- **只在交付 Session 合并 `task_wake`**：Dex 只为 Task 当前负责的交付 Session 合并待准入的决策输入，Main 保持独立。
 
 Web Shell 通过 `GET /api/events/stream` 接收 Bot、Session、Board、Automation 和 Artifact 的缓存刷新提示。业务服务在控制库提交后发布；文件与渠道运行状态在变更完成后发布。内存 broker 为每个连接合并主题，不等待客户端读取。
 
-这条流没有事件 ID，也不重放。每次收到 `ready`，Web 都刷新所有受覆盖的查询，补上断线期间的变更。Session 转录流与支持游标的 `GET /api/tasks/events` 保持独立。直接修改产物目录的文件，要等下次查询才会显示。
+这条流没有事件 ID，也不重放。每次收到 `ready`，Web 都刷新所有受覆盖的查询，补上断线期间的变更。Session 转录流保持独立。直接修改产物目录的文件，要等下次查询才会显示。
 
 ## 5. Agent Loop 与核心扩展生态
 

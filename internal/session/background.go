@@ -5,9 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/recally-io/dex/internal/background"
@@ -20,43 +20,22 @@ import (
 // before the service runs.
 func (s *Service) ConfigureBackground(m *background.Manager) { s.background = m }
 
-// WakeSession admits the inputs that a background command stored for a session.
-func (s *Service) WakeSession(sessionID int64) {
-	s.activityChanged()
-	s.signal(sessionID)
-	s.Wake()
-}
-
 func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a ProcessStartArgs) (MonitorInfo, error) {
 	if s.background == nil {
 		return MonitorInfo{}, errors.New("background commands are unavailable")
 	}
-	conv, err := s.toolCaller(ctx, r)
-	if err != nil {
-		return MonitorInfo{}, err
-	}
 	// Starting a Process can prepare remote output before the starting row exists.
-	release, err := s.enterNative(conv.BotID)
+	release, err := s.enterNative(r.BotID)
 	if err != nil {
 		return MonitorInfo{}, err
 	}
 	defer release()
-	s.monitorMu.Lock()
-	defer s.monitorMu.Unlock()
-	source, err := liveSource(ctx, s.q, r)
+	conv, _, replay, err := monitorCaller(ctx, s.q, r, "process")
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if existing, err := s.q.GetBackgroundCommandByKey(ctx, r.Key); err == nil {
-		return processInfo(existing), nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return MonitorInfo{}, err
-	}
-	if _, _, err := s.monitorChain(ctx, s.q, source); err != nil {
-		return MonitorInfo{}, err
-	}
-	if err := checkMonitorCapacity(ctx, s.q, conv.ID); err != nil {
-		return MonitorInfo{}, err
+	if replay != nil {
+		return *replay, nil
 	}
 	env := make(map[string]string, len(a.BaseEnv)+len(a.Env))
 	maps.Copy(env, a.BaseEnv)
@@ -75,8 +54,17 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
 	}
 	params.Claim = func(ctx context.Context, q *sqlc.Queries) error {
-		_, err := liveSource(ctx, q, r)
-		return err
+		current, source, replay, err := monitorCaller(ctx, q, r, "process")
+		if err != nil {
+			return err
+		}
+		if replay != nil || current.ID != conv.ID || current.Cwd != conv.Cwd || current.RunnerID != conv.RunnerID {
+			return errMonitorTarget
+		}
+		if _, _, err := s.monitorChain(ctx, q, source); err != nil {
+			return err
+		}
+		return checkMonitorCapacity(ctx, q, current.ID)
 	}
 	row, err := s.background.Start(ctx, params)
 
@@ -86,7 +74,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	// A stop can run between the check above and the stored row: it lists no command, and the new
 	// command would run on. The row exists now, so a stop that commits later lists it. If the stop
 	// committed before, the source is no longer live: end the command at once.
-	_, err = liveSource(ctx, s.q, r)
+	_, _, err = liveToolSource(ctx, s.q, r)
 	if err != nil {
 		if _, stopErr := s.background.Stop(context.WithoutCancel(ctx), conv.ID, row.ID); stopErr != nil {
 			err = errors.Join(err, stopErr)
@@ -124,26 +112,64 @@ func (s *Service) stopBackground(ctx context.Context, sessions []int64) {
 	}
 }
 
-// FinishTaskProcess replaces raw callbacks for a scoped Process. An active
-// waiter already observes the result and settlement will reconcile its turn.
-func FinishTaskProcess(ctx context.Context, q *sqlc.Queries, row sqlc.BackgroundCommand, waiter bool, output string, now int64) (bool, int64, error) {
-	conv, err := q.GetSession(ctx, row.SessionID)
+// StoreProcessWake routes results under the same writer as the Process.
+// An exit belongs to the current Task decision. A line batch, like any
+// other follow-up, stays in the originating Session and needs its scope.
+func StoreProcessWake(ctx context.Context, q *sqlc.Queries, wake sqlc.CreateSessionWakeParams, terminal bool) (int64, error) {
+	conv, err := q.GetSession(ctx, wake.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return true, 0, nil
+		return 0, nil
 	}
-	if err != nil || !hasDeliveryScope(conv) {
-		return false, 0, err
+	if err != nil {
+		return 0, err
 	}
-	if waiter || row.Reason == "stop" {
-		return true, 0, nil
+	scoped, err := deliveryScope(ctx, q, conv, wake.SourceID)
+	if err != nil {
+		return 0, err
 	}
-	ledger := tasksvc.NewLedger(q)
-	if row.Wake == background.WakeNone {
-		target, err := ledger.ReconcileReceipt(ctx, row.SourceRequestID, now)
-		return true, target, err
+	if scoped {
+		if terminal {
+			ledger := tasksvc.NewLedger(q)
+			if wake.ID == "" {
+				return ledger.ReconcileReceipt(ctx, wake.SourceID, wake.CreatedAt)
+			}
+			return ledger.QueueTerminal(ctx, wake.SourceID, tasksvc.WakeItem{Reason: tasksvc.WakeProcessEnded, CauseID: wake.ID, Output: wake.Content}, wake.CreatedAt)
+		}
+		if _, err := q.TaskForScopedReceipt(ctx, wake.SourceID); errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		} else if err != nil {
+			return 0, err
+		}
 	}
-	target, err := ledger.QueueTerminal(ctx, row.SourceRequestID, tasksvc.WakeItem{
-		Reason: tasksvc.WakeProcessEnded, CauseID: "background:" + row.ID + ":end", Output: fmt.Sprintf("Process %s; exit=%d (known=%t); reason=%s\n%s", row.State, row.ExitStatus.Int64, row.ExitStatus.Valid, row.Reason, output),
-	}, now)
-	return true, target, err
+	if wake.ID == "" {
+		return 0, nil
+	}
+	n, err := q.CreateSessionWake(ctx, wake)
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	if scoped {
+		if err := tasksvc.BindInput(ctx, q, wake.ID); err != nil {
+			return 0, err
+		}
+	}
+	return conv.ID, nil
+}
+
+// A saved Process can outlive its Session turn. Check the producer, not
+// just the event prefix, before admitting either kind of follow-up.
+func processForWake(ctx context.Context, q *sqlc.Queries, event string) (sqlc.BackgroundCommand, error) {
+	key, ok := strings.CutPrefix(event, "background:")
+	id, suffix, found := strings.Cut(key, ":")
+	if !ok || !found || suffix == "" {
+		return sqlc.BackgroundCommand{}, errMonitorTarget
+	}
+	row, err := q.GetBackgroundCommand(ctx, id)
+	if err != nil {
+		return row, err
+	}
+	if row.State == background.StateUnknown || row.Reason == "stop" || row.Wake == background.WakeNone || (suffix == "end" && !row.EndedAt.Valid) || (suffix != "end" && row.Wake != background.WakeLines) {
+		return row, errMonitorTarget
+	}
+	return row, nil
 }

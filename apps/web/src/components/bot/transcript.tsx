@@ -904,9 +904,7 @@ function TranscriptItem({
     }
 
     case "session_result":
-      if (!item.alert) return <ResultLine item={item} />;
-
-      return <SystemMarker>Task alert · {item.title}</SystemMarker>;
+      return <ResultLine item={item} />;
     case "wake": {
       const diagnostic = item.reason && item.status !== "stopped" && item.status !== "exited";
 
@@ -1300,7 +1298,7 @@ function SystemSection({
 
   const label =
     item.kind === "session_result"
-      ? `${item.alert ? "Task alert" : "Session result"}: ${item.title}`
+      ? `Session result: ${item.title}`
       : item.kind === "wake"
         ? `Wake: ${item.title}`
         : item.title;

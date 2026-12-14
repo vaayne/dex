@@ -153,34 +153,6 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (i
 	return result.RowsAffected()
 }
 
-const createMonitorSubmission = `-- name: CreateMonitorSubmission :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, channel_context, when_busy)
-SELECT ?1, t.session_id, ?2, 'null', ?1, root.origin, 'scheduler', '', '', 'wake', 'pending', ?3, root.channel_context, 'followUp'
-FROM monitors t JOIN submissions root ON root.id = t.root_request_id
-WHERE t.id = ?4
-ON CONFLICT DO NOTHING
-`
-
-type CreateMonitorSubmissionParams struct {
-	ID        string `json:"id"`
-	Content   string `json:"content"`
-	CreatedAt int64  `json:"created_at"`
-	MonitorID string `json:"monitor_id"`
-}
-
-func (q *Queries) CreateMonitorSubmission(ctx context.Context, arg CreateMonitorSubmissionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, createMonitorSubmission,
-		arg.ID,
-		arg.Content,
-		arg.CreatedAt,
-		arg.MonitorID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const finishMonitor = `-- name: FinishMonitor :execrows
 UPDATE monitors
 SET state = ?1, fire_submission_id = coalesce(?2, fire_submission_id),
@@ -422,7 +394,7 @@ func (q *Queries) ListMonitorsBySession(ctx context.Context, sessionID int64) ([
 
 const listPendingMonitorEvents = `-- name: ListPendingMonitorEvents :many
 SELECT s.id FROM monitors m JOIN submissions s ON s.session_id = m.session_id
-WHERE m.id = ? AND s.kind = 'wake' AND s.source_key = s.id
+WHERE m.id = ? AND s.source = 'wake' AND s.source_key = s.id
   AND (s.status = 'pending' OR (s.status = 'unanswered' AND s.reason = 'aborted'))
   AND (s.id = m.fire_submission_id OR substr(s.id, 1, length(m.id) + 9) = 'monitor:' || m.id || ':')
 ORDER BY s.rowid

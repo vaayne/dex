@@ -30,7 +30,7 @@ func TestUserWithoutStagingBindingCannotAdmitStagedChannelInput(t *testing.T) {
 		}
 	}
 	// Then an ordinary web message still uses the normal receipt path.
-	if id, err := r.service.Post(t.Context(), "bot", MainKey, "", "web-input", "hello"); err != nil || id == 0 {
+	if id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "web-input", Content: "hello"}); err != nil || id == 0 {
 		t.Fatalf("web input: session=%d err=%v", id, err)
 	}
 }
@@ -63,7 +63,7 @@ func TestUserSourceReceiptBelongsToItsBotBeforeAdmission(t *testing.T) {
 		t.Fatalf("stored source=%+v err=%v", stored, err)
 	}
 	// Then another bot cannot use that receipt or its preview reference.
-	if foreign, err := r.service.LookupSource(t.Context(), "other", "owned-source"); !errors.Is(err, ErrSessionNotFound) || foreign.ID != "" {
+	if foreign, err := r.service.LookupSource(t.Context(), "other", "owned-source"); !errors.Is(err, ErrNotFound) || foreign.ID != "" {
 		t.Fatalf("foreign source=%+v err=%v", foreign, err)
 	}
 	// Receipt existence is global, but it returns no bot or preview reference.
@@ -82,7 +82,7 @@ func TestUserSourceReceiptBelongsToItsBotBeforeAdmission(t *testing.T) {
 		t.Fatalf("cancelled lookup=%v", err)
 	}
 	// Stopping the input keeps the receipt but removes the pending preview state.
-	if err := r.service.CancelSession(t.Context(), "bot", stored.SessionID); err != nil {
+	if err := r.service.cancelSession(t.Context(), "bot", stored.SessionID, nil); err != nil {
 		t.Fatal(err)
 	}
 	stopped, err := r.service.LookupSource(t.Context(), "bot", "owned-source")

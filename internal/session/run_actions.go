@@ -1,7 +1,9 @@
 package session
 
 import (
+	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -32,13 +34,6 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 // Only Continue starts new work. Compact can summarize an existing delivery,
 // including when the Owner supplied no instructions.
 func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, requestID string, compact *string) error {
-	c, err := s.Get(ctx, botID, sessionID)
-	if err != nil {
-		return err
-	}
-	if !c.Writable {
-		return ErrNotFound
-	}
 	unlock, err := s.lockSession(ctx, sessionID)
 	if err != nil {
 		return err
@@ -52,12 +47,14 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	if s.leaseUntil.Load() != 0 {
 		return engine.ErrMaintenance
 	}
-	conv, err := s.q.GetSession(ctx, sessionID)
+	conv, err := s.writableSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
 	}
-	if compact == nil && !acceptsIndependentInput(conv) {
-		return ErrTaskConflict
+	if compact == nil {
+		if scoped, err := inDelivery(ctx, s.q, conv); err != nil || scoped {
+			return cmp.Or(err, ErrTaskConflict)
+		}
 	}
 	if conv.AbortPending != 0 {
 		return ErrSessionBusy
@@ -83,16 +80,22 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	} else {
 		instructions := *compact
 		if requestID != "" {
-			created, err := s.q.CreateCompactReceipt(ctx, sqlc.CreateCompactReceiptParams{ID: requestID, SessionID: sessionID, Instructions: instructions})
+			result, err := json.Marshal(compactResult{Instructions: instructions})
+			if err != nil {
+				return err
+			}
+			created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
 			if err != nil {
 				return err
 			}
 			if created == 0 {
-				receipt, err := s.q.GetCompactReceipt(ctx, requestID)
+				receipt, err := s.q.GetOperation(ctx, requestID)
 				if err != nil {
 					return err
 				}
-				if receipt.SessionID != sessionID || receipt.Instructions != instructions {
+				var prior compactResult
+				if receipt.Action != "compact" || receipt.SessionID != sessionID ||
+					json.Unmarshal([]byte(receipt.Result), &prior) != nil || prior.Instructions != instructions {
 					return ErrOperationID
 				}
 			}
@@ -113,7 +116,12 @@ func (s *Service) apiActionInput(ctx context.Context, bot sqlc.Bot, conv sqlc.Se
 	if options.ACP {
 		return engine.Input{}, ErrAcpAction
 	}
-	input := inputForSession(conv, options)
+	input, err := inputForSession(ctx, s.q, conv, options)
 	input.Kind, input.Origin = "message", "web"
-	return input, nil
+	return input, err
+}
+
+// compactResult is the operation result of a compaction, keyed by the request ID.
+type compactResult struct {
+	Instructions string `json:"instructions"`
 }

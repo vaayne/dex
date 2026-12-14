@@ -3,6 +3,7 @@ package session
 import (
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -22,12 +23,12 @@ func TestUserAnswerDedupIsScopedToChild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ref, err := r.service.execution(t.Context(), parent.ID, bot, engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+		ref, err := r.service.createExecution(t.Context(), parent.ID, bot, engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		source := bot + "-source"
-		if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: source, SessionID: parent.ID, Content: "delegate", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+		if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: source, SessionID: parent.ID, Content: "delegate", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 			t.Fatal(err)
 		}
 		call := engine.TaskContext{BotID: bot, ConversationID: ref.ID, SourceRequestID: source, Key: bot + "/scope"}
@@ -40,7 +41,7 @@ func TestUserAnswerDedupIsScopedToChild(t *testing.T) {
 		}
 		awaitReceipt(t, r, turn)
 		var count int
-		if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE id = ? AND kind = 'session_result'`, "result:"+turn).Scan(&count); err != nil {
+		if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE id = ? AND source = 'child'`, "result:"+turn).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if count != 1 {

@@ -189,8 +189,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		hub          *live.Hub
 		bots         *channelRegistry
 	)
-	bg := background.New(conn, time.Now, cfg.Background, func(id int64) { sessions.WakeSession(id) })
-	bg.ConfigureScopedCompletion(session.FinishTaskProcess)
+	wakeSession := func(id int64) { sessions.WakeSession(id) }
+	bg := background.New(conn, time.Now, cfg.Background, session.StoreProcessWake, wakeSession)
 	// A previous run owned the processes of running commands. This must precede any new command.
 	if err := bg.Recover(ctx); err != nil {
 		cancel()
@@ -198,7 +198,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, conn.Close())
 	}
 	changes := new(change.Broker)
-	tasks := tasksvc.New(conn, func(id int64) { sessions.WakeSession(id) })
+	tasks := tasksvc.New(conn, wakeSession)
 	tasks.SetOnPeer(func(peer string) {
 		if bots != nil {
 			bots.Notify(peer)
@@ -316,7 +316,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 						session.Extension(id, rt.AcpTools, sessionHandlers), session.ReadExtension(id, rt.AcpTools, sessionHandlers),
 						session.MonitorExtension(rt, session.MonitorTools{
 							StartProcess: sessions.ToolProcessStart,
-							Set:          sessions.ToolMonitorSet, Event: sessions.ToolMonitorEvent, List: sessions.ToolMonitorList, Stop: sessions.ToolMonitorStop,
+							Set:          sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Stop: sessions.ToolMonitorStop,
 						}),
 					},
 					"memory": {session.WorkLoopExtension(rt.AcpTools)},
@@ -383,6 +383,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return h.Close(context.WithoutCancel(ctx))
 	})
 	routineTools = automation.NewToolService(conn, automations, sessions.WakeSession)
+	routineTools.ConfigureChannelOrigins(sessions.UserOrigin)
 	hub = live.New(sessions, native)
 	bots = &channelRegistry{ctx: runCtx, db: conn, sessions: sessions, changes: changes, managers: make(map[string]*botChannels)}
 	sessions.ConfigureChannelReceipts(bots.reactionIntake, bots.reactionAdmission)
@@ -437,17 +438,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	if err := sessions.RecoverSessions(ctx); err != nil {
 		return nil, err
 	}
-	if err := tasks.ReconcileDue(ctx, time.Now()); err != nil {
-		return nil, err
-	}
-	if err := jobs.Every("task-due-checks", time.Minute, func(ctx context.Context) {
-		if err := tasks.ReconcileDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			slog.Warn("check Task delivery", "err", err)
-		}
-	}); err != nil {
-		return nil, err
-	}
-
 	discovery, err := prefs.RegisterStartupProviders(runCtx)
 	if err != nil {
 		return nil, err
@@ -636,19 +626,28 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		}
 	})
 	every := cmp.Or(cfg.DreamEvery, 24*time.Hour)
-	dreamer := dream.New(q, sessions.Post, every, time.Now)
+	dreamer := dream.New(q, sessions.EnqueueDream, every, time.Now)
 	if err := jobs.Every("dream", min(every, time.Hour), dreamer.Check); err != nil {
 		return nil, err
 	}
-	if err := jobs.Every("automations", cmp.Or(cfg.AutomationCheck, time.Minute), automations.Check); err != nil {
-		return nil, err
-	}
-	if err := jobs.Every("followup-monitors", min(cmp.Or(cfg.AutomationCheck, 5*time.Second), 5*time.Second), func(ctx context.Context) {
-		if err := sessions.FireDueMonitors(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("fire due followup monitors", "err", err)
+	// Each durable scan runs at startup and on its own ticker. A failed
+	// item remains due; a slow Runner probe cannot hold another scan.
+	for _, job := range []struct {
+		name   string
+		period time.Duration
+		scan   func(context.Context) error
+	}{
+		{"task-due-checks", time.Minute, func(ctx context.Context) error { return tasks.ReconcileDue(ctx, time.Now()) }},
+		{"automations", cmp.Or(cfg.AutomationCheck, time.Minute), automations.Check},
+		{"monitors", min(cmp.Or(cfg.AutomationCheck, 5*time.Second), 5*time.Second), sessions.FireDueMonitors},
+	} {
+		if err := jobs.Every(job.name, job.period, func(ctx context.Context) {
+			if err := job.scan(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("dispatch due work", "job", job.name, "err", err)
+			}
+		}); err != nil {
+			return nil, err
 		}
-	}); err != nil {
-		return nil, err
 	}
 	if err := jobs.Every("channel-webhook-prune", time.Hour, func(ctx context.Context) {
 		cutoff := time.Now().Add(-(channel.WebhookRetention + channel.WebhookFutureSkew)).UnixMilli()

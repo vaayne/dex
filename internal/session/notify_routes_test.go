@@ -6,10 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-func TestUserReceivesRequiredUrgentAndFileNoticesDuringQuietHours(t *testing.T) {
+func TestUserReceivesRequiredAndUrgentNoticesDuringQuietHours(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	ctx := t.Context()
@@ -22,21 +23,10 @@ func TestUserReceivesRequiredUrgentAndFileNoticesDuringQuietHours(t *testing.T) 
 	if err := r.q.SetQuietHours(ctx, sqlc.SetQuietHoursParams{QuietHoursStart: "23:00", QuietHoursEnd: "08:00", QuietHoursTimezone: "UTC"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, src := range []struct{ id, kind, producer string }{
-		{"channel-input", "message", ProducerUser}, {"file-wake", "wake", "scheduler"},
-	} {
-		if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-			ID: src.id, SessionID: conv, Origin: "telegram:42", Kind: src.kind, Content: src.id, Producer: src.producer,
-			Attachments: "null", ChannelContext: `{"accountId":"123"}`,
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if n, err := r.q.QueueOutboxFile(ctx, sqlc.QueueOutboxFileParams{
-		ID: "attachment", OperationKey: "op", Name: "report.txt", MimeType: "text/plain", Body: []byte("report"),
-		SubmissionID: "file-wake", BotID: "bot", ExecutionID: sql.NullInt64{Int64: call.ConversationID, Valid: true},
-	}); err != nil || n != 1 {
-		t.Fatalf("stage attachment: rows = %d, error = %v", n, err)
+	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+		ID: "channel-input", SessionID: conv, Origin: "telegram:42", Source: db.SourceUser, Content: "question", Attachments: "null", ChannelContext: `{"accountId":"123"}`,
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Given an active window, send a final notice from Web and notices that cannot wait.
@@ -48,7 +38,6 @@ func TestUserReceivesRequiredUrgentAndFileNoticesDuringQuietHours(t *testing.T) 
 		{"web-source", "source", false, now.Add(8 * time.Hour).UnixMilli()},
 		{"urgent", "source", true, 0},
 		{"required", "channel-input", false, 0},
-		{"files", "file-wake", false, 0},
 	} {
 		call.Key, call.SourceRequestID, call.RunInputIDs = tc.key, tc.source, []string{tc.source}
 		id, err := r.service.ToolNotifyUser(ctx, call, NotifyUserArgs{Content: tc.key, Channel: "telegram", Urgent: tc.urgent})
@@ -64,10 +53,6 @@ func TestUserReceivesRequiredUrgentAndFileNoticesDuringQuietHours(t *testing.T) 
 	if err != nil || receipt.RequiredReplyID != "notify:required" {
 		t.Fatalf("required reply: %+v; error = %v", receipt, err)
 	}
-	file, err := r.q.GetOutboxMessage(ctx, "file:attachment")
-	if err != nil || file.DeliverAfter != 0 || file.Status != "pending" {
-		t.Fatalf("attachment: %+v; error = %v", file, err)
-	}
 }
 
 func TestUserBoundAutomationCannotSendThroughAnInteractiveToolRegistration(t *testing.T) {
@@ -81,8 +66,8 @@ func TestUserBoundAutomationCannotSendThroughAnInteractiveToolRegistration(t *te
 	// The Session is Main, but the source receipt belongs to the Automation.
 	call.SourceRequestID = "bound-automation"
 	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID: call.SourceRequestID, SessionID: conv, Origin: "automation", Producer: ProducerScheduler,
-		Kind: "message", Content: "Bound run", Attachments: "[]",
+		ID: call.SourceRequestID, SessionID: conv, Origin: "", Source: db.SourceAutomation,
+		Content: "Bound run", Attachments: "[]",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,13 +92,8 @@ func TestUserReceivesDistinctNotificationsFromTheSameRun(t *testing.T) {
 	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: "bot", WechatBotID: "wx", Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.q.InsertAutomationNotificationTarget(ctx, sqlc.InsertAutomationNotificationTargetParams{
-		ID: "tg", BotID: "bot", Platform: "telegram", AccountID: "123", Peer: "telegram:42",
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{
-		ID: "bot", PrimaryNotificationTargetID: sql.NullString{String: "tg", Valid: true},
+		ID: "bot", PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true},
 	}); err != nil {
 		t.Fatal(err)
 	}

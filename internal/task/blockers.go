@@ -6,19 +6,17 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-// Blocker describes an sibling dependency, unresolved wait, or open Task question. A queue
-// position starts at 1 in the question's Main and is 0 outside that queue.
+// Blocker describes a sibling dependency, unresolved wait, or open Task question.
 type Blocker struct {
-	Kind          string `json:"kind"`
-	TaskKey       string `json:"taskKey,omitempty"`
-	WaitID        int64  `json:"waitId,omitzero"`
-	Namespace     string `json:"namespace,omitempty"`
-	ObjectType    string `json:"objectType,omitempty"`
-	ObjectKey     string `json:"objectKey,omitempty"`
-	EventType     string `json:"eventType,omitempty"`
-	QuestionID    string `json:"questionId,omitempty"`
-	Question      string `json:"question,omitempty"`
-	QueuePosition int64  `json:"queuePosition,omitzero"`
+	Kind       string `json:"kind"`
+	TaskKey    string `json:"taskKey,omitempty"`
+	WaitID     int64  `json:"waitId,omitzero"`
+	Namespace  string `json:"namespace,omitempty"`
+	ObjectType string `json:"objectType,omitempty"`
+	ObjectKey  string `json:"objectKey,omitempty"`
+	EventType  string `json:"eventType,omitempty"`
+	QuestionID string `json:"questionId,omitempty"`
+	Question   string `json:"question,omitempty"`
 }
 
 // ComputeBlockers derives the current blockers without changing the Task.
@@ -31,7 +29,7 @@ func ComputeBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) ([]Bl
 	if err != nil {
 		return nil, err
 	}
-	questions, err := q.ListTaskQuestionBlockers(ctx, task.ID)
+	questions, err := q.ListTaskQuestions(ctx, task.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +47,7 @@ func ComputeBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) ([]Bl
 		blockers = append(blockers, Blocker{Kind: "wait", WaitID: w.ID, Namespace: w.Namespace, ObjectType: w.ObjectType, ObjectKey: w.ObjectKey, EventType: w.EventType})
 	}
 	for _, q := range questions {
-		blockers = append(blockers, Blocker{Kind: "question", QuestionID: q.ID, Question: q.Text, QueuePosition: q.QueuePosition})
+		blockers = append(blockers, Blocker{Kind: "question", QuestionID: q.ID, Question: q.Text})
 	}
 	return blockers, nil
 }

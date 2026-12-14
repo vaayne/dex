@@ -5,6 +5,17 @@ through child sessions.
 
 ## Sessions
 
+Main is the Bot's default communication endpoint. Its front-desk instructions
+and channel controls do not confer user authority. All Sessions admit a durable
+submission through the same queue. The producer, kind and parent reference
+identify the source. A wake can inherit a Web or channel route without becoming
+a user request. A tool must still check the route and the live receipt where required.
+
+Automation and Monitor scans dispatch independent due items in order and stop
+starting work on cancellation. They retain separate deadlines and replay rules.
+After commit, scheduled inputs and Process results signal the same Session queue.
+Stop and recovery share the delivery gate. A busy gate never blocks another Session.
+
 Control stores the parent of a child session in `sessions.parent_id` and the
 turn that created work for it in `submissions.parent_request_id`. A child session is a
 Session that a parent session created. It keeps bash and all coding tools, and the user
@@ -124,18 +135,17 @@ See [Web routes and state](../../apps/web/AGENTS.md#routes-and-state) and
 
 ## Input and replies
 
-Every enqueue writes `submissions.origin` with the Inbox intent metadata:
-`submissions.producer` (`user`, `sub_session`, `scheduler`, or `plugin`) and
-optional `reply_channel` / `reply_peer` (populated only for direct channel `user`
-inputs; Web and background inputs leave them empty). Web input in Main and other Web sessions uses `web`.
+Every enqueue writes `submissions.source` (`user`, `parent`, `child`,
+`automation`, `dream`, `wake`, `task`, or `reset`) and `submissions.origin` for
+the reply route. Web input in Main and other Web sessions uses `web`.
 Channel input uses the exact peer, such as `telegram:7`, and always enters main.
-Automation, parent turns to a child session, and dream input use `automation`, `task`, and `dream`.
-Retrying the same request ID with a different session, kind, content,
-attachments, mode, producer, or reply address is rejected as a conflict.
+Delegated, scheduled, dream, and Task inputs leave `origin` empty.
+Retrying the same request ID with a different session, source, content,
+attachments, mode, or reply address is rejected as a conflict.
 A channel input also saves the account and peer that received it. Pairing is
-checked at intake. A child result can retain the origin for attribution or an
-explicit follow-up; its normal output does not enter the Outbox. An ordinary
-Web reply also stays in Web.
+checked at intake. Child results and reports keep `source = 'child'` and never
+use the originating channel as a reply route. Their normal output does not enter
+the Outbox. An ordinary Web reply also stays in Web.
 The engine stores origin with native input metadata. One projection exposes it
 in queued input, snapshots, live events, and history pages. The web shows the
 channel name beside each channel input.
@@ -143,7 +153,7 @@ channel name beside each channel input.
 For a completed run, the last user message in native placement order selects
 one final reply route. If it is a channel input, Dex queues the reply in the
 Outbox. The first input owns that row when it is a user message to the same
-peer, so its Question and file effects stay attached. If the last user message
+peer, so its Question buttons stay attached. If the last user message
 is from Web, the answer stays in Web. A run with no user input, or an answer
 whose input order Dex cannot verify, produces no automatic channel reply.
 Use `notify_user` for explicit delivery. Web input and `session_send` can steer.
@@ -562,9 +572,6 @@ The following tools are outside the ACP MCP catalog:
 - PiG `codemode` and `tool_search`: they depend on the native tool runtime.
 - `memory_source_read`: it applies only to Dream sessions.
 
-Dex no longer registers `deliver_file`. See the [file upgrade note](files.md#delivery-and-recovery)
-before upgrading a Session that uses it.
-
 ## Web notifications
 
 Main and Web sessions display explicit `notify_user` output when the stored source
@@ -585,7 +592,8 @@ file row and its snapshot in the same transaction as the text row. It checks
 for replay before it replaces a pending notice on the same topic, and reads
 global Quiet Hours in that transaction.
 
-The Web stream reads a recent page from `web_notifications` when it connects.
+The Web stream reads a recent page from `outbox_messages` (`channel = 'web'`)
+when it connects.
 A committed notice wakes the stream. Older notices use a notification ID cursor
 in session history, separate from the native entry cursor. The Web client merges
 pages and live updates by notification ID. If a newer notice with the same
@@ -812,13 +820,11 @@ The web places one card for each child Session ID at its first reference in
 loaded history. A completed session tool or a saved result can identify the
 child. The progress count opens a collapsed list of reports by child turn. The
 separate **View session** action opens the child's read-only transcript in the
-side panel or full-width view on narrow screens. Older receipts identify
-explicit reports but do not say if a report ended its turn. The web puts their
-text in the same list without guessing whether they are final.
+side panel or full-width view on narrow screens.
 
 Final reports and turn outcomes stay at their positions in the conversation.
 A successful outcome without a report has no marker when the child has a card.
-The transcript keeps the engine event and any parent reply. Failures and alerts
+The transcript keeps the engine event and any parent reply. Failures and interruptions
 keep their own markers. A result or wake without a marker shows its title on the
 folded trace. If its turn fails, the marker stays. In the child transcript, `session_report` remains a "Reported to
 parent" tool step and keeps its System Turn trace unfolded. Channels have no

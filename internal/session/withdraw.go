@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/recally-io/dex/internal/change"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -26,13 +27,6 @@ type WithdrawnMessage struct {
 // input is still queued; the receipt then settles as withdrawn and keeps its request ID and
 // source key. A repeated call returns the same message.
 func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, id string) (WithdrawnMessage, error) {
-	c, err := s.Get(ctx, botID, sessionID)
-	if err != nil {
-		return WithdrawnMessage{}, err
-	}
-	if !c.Writable {
-		return WithdrawnMessage{}, ErrNotFound
-	}
 	unlock, err := s.lockSession(ctx, sessionID)
 	if err != nil {
 		return WithdrawnMessage{}, err
@@ -44,8 +38,12 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	if s.leaseUntil.Load() != 0 {
 		return WithdrawnMessage{}, engine.ErrMaintenance
 	}
+	conv, err := s.writableSession(ctx, botID, sessionID)
+	if err != nil {
+		return WithdrawnMessage{}, err
+	}
 	sub, err := s.q.GetSubmission(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && (sub.SessionID != sessionID || sub.Kind != "message")) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (sub.SessionID != sessionID || nativeKind(sub.Source) != "message")) {
 		return WithdrawnMessage{}, ErrNotFound
 	}
 	if err != nil {
@@ -72,10 +70,6 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	}
 	// Without a native conversation the input cannot have been admitted. The delivery lock keeps
 	// admission from starting meanwhile.
-	conv, err := s.q.GetSession(ctx, sessionID)
-	if err != nil {
-		return WithdrawnMessage{}, err
-	}
 	if conv.ExecutionID.Valid {
 		outcome, err := s.engine.Withdraw(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, id)
 		if err != nil {
@@ -100,11 +94,6 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 		// A settlement that raced with the withdrawal ran the input.
 		return WithdrawnMessage{}, ErrAlreadyStarted
 	}
-	if conv.ParentID.Valid {
-		if err := q.ProjectTaskChildSession(ctx, conv.ID); err != nil {
-			return WithdrawnMessage{}, err
-		}
-	}
 	if err := reopenQuestion(ctx, q, id); err != nil {
 		return WithdrawnMessage{}, err
 	}
@@ -114,7 +103,7 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	receiptTrace(sessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", "withdrawn")
 	s.sessionGate(sessionID).acpBlocked.Store(false)
 	s.activityChanged()
-	if sub.Origin == "automation" {
+	if sub.Source == db.SourceAutomation {
 		s.Changes.Publish(change.TopicAutomations)
 	}
 	s.signal(sessionID)

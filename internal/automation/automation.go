@@ -8,13 +8,11 @@
 package automation
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,16 +20,12 @@ import (
 
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
-
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/scheduler"
 	"github.com/recally-io/dex/internal/session"
 )
-
-// Channel starts the channel key of an automation's sessions: automation:<id> for an automation
-// that reuses its session, and automation:<id>:<run id> for each run of the other automations.
-const Channel = "automation:"
 
 // A missed time older than this is skipped.
 const grace = time.Hour
@@ -124,16 +118,6 @@ func New(q *sqlc.Queries, sessions *session.Service, now func() time.Time) *Serv
 		s.wakeOutbox = sessions.WakeAutomationOutbox
 	}
 	return s
-}
-
-// SessionAutomation returns the ID of the automation that started the session with channelKey.
-func SessionAutomation(channelKey string) (string, bool) {
-	rest, ok := strings.CutPrefix(channelKey, Channel)
-	if !ok {
-		return "", false
-	}
-	id, _, _ := strings.Cut(rest, ":")
-	return id, true
 }
 
 func invalid(reason string) error { return fmt.Errorf("%w: %s", ErrInvalid, reason) }
@@ -261,7 +245,7 @@ func (s *Service) Create(ctx context.Context, botID string, in Input) (Automatio
 	return s.view(ctx, row)
 }
 
-// Update changes an automation. Its next time counts from now, so a change never runs a past time.
+// Update restarts the clock only when the schedule, zone or enabled flag changes.
 func (s *Service) Update(ctx context.Context, botID string, id string, in Input) (Automation, error) {
 	in, loc, err := clean(in)
 	if err != nil {
@@ -287,7 +271,7 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 	}
 	_, err = s.q.UpdateAutomation(ctx, sqlc.UpdateAutomationParams{
 		Cwd: row.Cwd, Name: row.Name, Prompt: row.Prompt, Schedule: row.Schedule, TimeZone: row.TimeZone,
-		Session: row.Session, Enabled: row.Enabled, NextDueAt: row.NextDueAt, NotificationRoute: row.NotificationRoute, NotificationTargetID: row.NotificationTargetID,
+		Session: row.Session, Enabled: row.Enabled, NextDueAt: row.NextDueAt, NotificationRoute: row.NotificationRoute, NotificationTarget: row.NotificationTarget,
 		RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID, UpdatedAt: row.UpdatedAt, ID: row.ID, BotID: botID,
 	})
 	if err != nil {
@@ -322,7 +306,7 @@ func (s *Service) applyNotification(ctx context.Context, row *sqlc.Automation, n
 		return nil
 	}
 	if n.Mode == "target" {
-		if _, err := s.q.GetAutomationNotificationTarget(ctx, sqlc.GetAutomationNotificationTargetParams{ID: n.TargetID, BotID: row.BotID}); err != nil {
+		if _, err := s.q.GetConfiguredChannelAddress(ctx, sqlc.GetConfiguredChannelAddressParams{ID: n.TargetID, BotID: row.BotID}); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return invalid("notification target not found")
 			}
@@ -330,7 +314,7 @@ func (s *Service) applyNotification(ctx context.Context, row *sqlc.Automation, n
 		}
 	}
 	row.NotificationRoute = n.Mode
-	row.NotificationTargetID = sql.NullString{String: n.TargetID, Valid: n.TargetID != ""}
+	row.NotificationTarget = sql.NullString{String: n.TargetID, Valid: n.TargetID != ""}
 	return nil
 }
 
@@ -340,11 +324,15 @@ func fill(row *sqlc.Automation, in Input, loc *time.Location, now time.Time) err
 	if err != nil {
 		return err
 	}
-	if in.Enabled && in.Schedule.Kind == "once" && !time.UnixMilli(in.Schedule.At).After(now) {
+	sameSchedule := row.Schedule == string(sched) && row.TimeZone == in.TimeZone && (row.Enabled == 1) == in.Enabled
+	if !sameSchedule && in.Enabled && in.Schedule.Kind == "once" && !time.UnixMilli(in.Schedule.At).After(now) {
 		return invalid("the time is in the past")
 	}
 	row.Cwd, row.RunnerID, row.TargetSessionID = in.Cwd, in.RunnerID, targetID(in)
 	row.Name, row.Prompt, row.Schedule, row.TimeZone, row.Session = in.Name, in.Prompt, string(sched), in.TimeZone, in.Session
+	if sameSchedule {
+		return nil
+	}
 	row.Enabled, row.NextDueAt = 0, sql.NullInt64{}
 	if in.Enabled {
 		row.Enabled = 1
@@ -385,9 +373,23 @@ func (s *Service) get(ctx context.Context, botID string, id string) (sqlc.Automa
 	return row, err
 }
 
-// ListTargetCandidates returns the bot's existing sessions for the Automation picker.
+// ListTargetCandidates returns the bot's sessions that can be an Automation target.
 func (s *Service) ListTargetCandidates(ctx context.Context, botID string) ([]sqlc.Session, error) {
-	return s.q.ListAutomationTargetCandidates(ctx, botID)
+	rows, err := s.q.ListAutomationTargetCandidates(ctx, botID)
+	if err != nil {
+		return nil, err
+	}
+	targets := rows[:0]
+	for _, row := range rows {
+		ok, err := session.AutomationTargetEligible(ctx, s.q, row, botID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			targets = append(targets, row)
+		}
+	}
+	return targets, nil
 }
 
 // List returns all automations, oldest first.
@@ -407,7 +409,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Automation, error) 
 
 func (s *Service) view(ctx context.Context, row sqlc.Automation) (Automation, error) {
 	a := Automation{
-		Notification: &Notification{Mode: row.NotificationRoute, TargetID: row.NotificationTargetID.String},
+		Notification: &Notification{Mode: row.NotificationRoute, TargetID: row.NotificationTarget.String},
 		Cwd:          row.Cwd, Name: row.Name, Prompt: row.Prompt, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled == 1, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID.Int64,
 		ID: row.ID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
@@ -475,22 +477,26 @@ func (s *Service) RunNow(ctx context.Context, botID string, id string) (Run, err
 	if err != nil {
 		return Run{}, err
 	}
-	return s.admit(ctx, row, sql.NullInt64{}, "", nil)
+	input, err := s.preflight(ctx, row)
+	if err != nil {
+		return Run{}, err
+	}
+	return s.admit(ctx, input, sql.NullInt64{})
 }
 
 // Check runs each automation whose next time has come, and moves its next time past now.
-func (s *Service) Check(ctx context.Context) {
+func (s *Service) Check(ctx context.Context) error {
 	now := s.now()
 	due, err := s.q.ListDueAutomations(ctx, sql.NullInt64{Int64: now.UnixMilli(), Valid: true})
 	if err != nil {
-		slog.Error("list due automations", "err", err)
-		return
+		return err
 	}
-	for _, row := range due {
-		if err := s.check(ctx, row, now); err != nil && ctx.Err() == nil {
-			slog.Error("run automation", "automation", row.ID, "err", err)
+	return scheduler.DispatchDue(ctx, due, func(ctx context.Context, row sqlc.Automation) error {
+		if err := s.check(ctx, row, now); err != nil {
+			return fmt.Errorf("automation %s: %w", row.ID, err)
 		}
-	}
+		return nil
+	})
 }
 
 func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time) error {
@@ -498,20 +504,27 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 	if err := json.Unmarshal([]byte(row.Schedule), &sched); err != nil {
 		return err
 	}
-	loc, err := time.LoadLocation(row.TimeZone)
+	sched, err := sched.clean()
+	if err != nil {
+		return err
+	}
+	loc, err := location(row.TimeZone)
 	if err != nil {
 		return err
 	}
 	// A saved due time is an aligned interval anchor, even after a metadata edit.
 	anchor := time.UnixMilli(row.NextDueAt.Int64)
-	latest := sched.latest(time.UnixMilli(row.NextDueAt.Int64), now, anchor, loc)
-	var skip string
-	if now.Sub(latest) > grace {
-		skip = session.RoutineSkipMissed
+	latest := sched.latest(anchor, now, anchor, loc)
+	input := session.AutomationInput{Expected: row, Skip: session.RoutineSkipMissed}
+	if now.Sub(latest) <= grace {
+		input, err = s.preflight(ctx, row)
+		if err != nil {
+			return err
+		}
 	}
 	// The run comes before the next time: a crash between them repeats the check, which finds the
 	// run and does not store it again.
-	_, err = s.admit(ctx, row, sql.NullInt64{Int64: latest.UnixMilli(), Valid: true}, skip, nil)
+	_, err = s.admit(ctx, input, sql.NullInt64{Int64: latest.UnixMilli(), Valid: true})
 	// A schedule or Bot removed during the claim no longer runs.
 	if errors.Is(err, session.ErrAutomationChanged) || errors.Is(err, db.ErrBotMissing) {
 		return nil
@@ -535,49 +548,10 @@ func (s *Service) check(ctx context.Context, row sqlc.Automation, now time.Time)
 	return nil
 }
 
-// admit stores a run for due, skipped with the reason skip, or when the bot has no model, a run
-// of the automation is busy, or its Runner cannot be used. An existing scheduled run creates
-// no new input. A nil pre checks the Runner here; the check does network I/O, so it never
-// runs in a transaction.
-func (s *Service) admit(ctx context.Context, row sqlc.Automation, due sql.NullInt64, skip string, pre *Target) (Run, error) {
-	if skip == "" && row.Session != "session" {
-		bot, err := s.q.GetBot(ctx, row.BotID)
-		if err != nil {
-			return Run{}, err
-		}
-		busy, err := s.q.CountAutomationPending(ctx, row.ID)
-		if err != nil {
-			return Run{}, err
-		}
-		switch {
-		case bot.ModelID == "":
-			skip = session.RoutineSkipNoModel
-		case busy > 0:
-			skip = session.RoutineSkipBusy
-		}
-	}
-	run := Run{ID: uuid.NewV7().String(), DueAt: due.Int64, CreatedAt: s.now().UnixMilli(), Status: "started", Reason: skip}
-	params := sqlc.CreateAutomationRunParams{
-		ID: run.ID, AutomationID: row.ID, DueAt: due, Status: run.Status,
-		CreatedAt: run.CreatedAt,
-	}
-	if skip != "" {
-		// A predetermined skip needs no Runner probe. Store it in the same transaction
-		// as any alert, including when a tool started the Automation.
-		pre = &Target{Skip: skip}
-	} else if pre == nil {
-		t, err := s.Preflight(ctx, row)
-		if err != nil {
-			return Run{}, err
-		}
-		pre = &t
-	}
-	key := Channel + row.ID
-	if row.Session == "new" {
-		key += ":" + run.ID
-	}
-	// The input stores row only while row is current: the preflight gives an edit time to commit.
-	input := session.AutomationInput{Run: params, BotID: row.BotID, ChannelKey: key, Title: row.Name, Content: row.Prompt, Cwd: row.Cwd, RunnerID: row.RunnerID, Target: pre.ID, Skip: pre.Skip, Expected: &row}
+// admit writes the exact preflight snapshot, including skipped runs and their alerts.
+func (s *Service) admit(ctx context.Context, input session.AutomationInput, due sql.NullInt64) (Run, error) {
+	run := Run{ID: uuid.NewV7().String(), DueAt: due.Int64, CreatedAt: s.now().UnixMilli(), Status: "started"}
+	input.Run = sqlc.CreateAutomationRunParams{ID: run.ID, DueAt: due, CreatedAt: run.CreatedAt, Status: run.Status}
 	result, err := s.enqueue(ctx, input)
 	if !due.Valid && errors.Is(err, session.ErrAutomationChanged) {
 		// A scheduled run checks again next minute; a manual run tells the caller.
@@ -592,59 +566,26 @@ func (s *Service) admit(ctx context.Context, row sqlc.Automation, due sql.NullIn
 	return run, err
 }
 
-// Target is the effective Runner of a run, checked before the run is stored. Skip is the
-// reason when the run cannot use it.
-type Target struct {
-	ID, Skip string
-}
-
-// Preflight resolves the effective Runner of a run of row and checks that it can be used.
-// The input transaction compares the Runner again, so a change in between does not admit a
-// run on a Runner that it did not check.
-func (s *Service) Preflight(ctx context.Context, row sqlc.Automation) (Target, error) {
-	bot, err := s.q.GetBot(ctx, row.BotID)
-	if err != nil {
-		return Target{}, err
+// Preflight performs network I/O outside the input transaction. Never open a
+// Sandbox or Outbound Machine here: that would start the run's work.
+func (s *Service) preflight(ctx context.Context, row sqlc.Automation) (session.AutomationInput, error) {
+	_, project, skip, err := session.ResolveAutomation(ctx, s.q, row)
+	target := session.AutomationInput{Expected: row, Target: project, Skip: skip}
+	if err != nil || skip != "" {
+		return target, err
 	}
-	runnerID := row.RunnerID
-	if row.Session == "session" {
-		conv, err := session.AutomationTarget(ctx, s.q, row.BotID, row.TargetSessionID)
-		if errors.Is(err, session.ErrAutomationTarget) {
-			return Target{Skip: err.Error()}, nil
+	if project.Kind == runner.KindSSH && s.probe != nil {
+		if err := s.probe(ctx, row.BotID, project.RunnerID); err != nil {
+			// Never store host details or credentials from a probe error.
+			if ctx.Err() != nil {
+				return session.AutomationInput{}, ctx.Err()
+			}
+			target.Skip = session.RoutineUnavailableRunner(project.Name)
+			return target, nil
 		}
-		if err != nil {
-			return Target{}, err
-		}
-		runnerID = conv.RunnerID
 	}
-	id := cmp.Or(runnerID, bot.RunnerID, runner.LocalID)
-	skip, err := s.unavailable(ctx, row.BotID, id)
-	if skip == "" && err == nil && row.Session == "session" && s.status != nil && s.status(ctx, row.BotID, id) != "available" {
-		skip = session.RoutineUnavailableRunner(id)
+	if row.Session == "session" && s.status != nil && s.status(ctx, row.BotID, project.RunnerID) != "available" {
+		target.Skip = session.RoutineUnavailableRunner(project.RunnerID)
 	}
-	return Target{ID: id, Skip: skip}, err
-}
-
-// unavailable returns a skip reason instead of letting the run use a different
-// Runner. It probes SSH only. Local is always available. Opening an E2B Sandbox
-// or an Outbound Machine would start the run's work.
-func (s *Service) unavailable(ctx context.Context, botID, id string) (string, error) {
-	if id == runner.LocalID {
-		return "", nil
-	}
-	env, err := s.q.GetRunner(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return session.RoutineRemovedRunner(id), nil
-	}
-	if err != nil || runner.Kind(env.Kind) != runner.KindSSH || s.probe == nil {
-		return "", err
-	}
-	if err := s.probe(ctx, botID, id); err != nil {
-		// Probe errors can contain host details or credentials. Do not store or send them.
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return session.RoutineUnavailableRunner(env.Name), nil
-	}
-	return "", nil
+	return target, nil
 }

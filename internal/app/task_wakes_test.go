@@ -32,7 +32,7 @@ func TestUserStartsASourceTaskWithoutGivingItsTextAuthority(t *testing.T) {
 	w := d.watch(t, *task.ResponsibleSessionId)
 
 	var answer item
-	w.until(t, "the answer to the Task alert", func(tr *transcript) bool {
+	w.until(t, "the answer to the Task wake", func(tr *transcript) bool {
 		i := slices.IndexFunc(tr.items, func(it item) bool { return strings.HasPrefix(it.Text, "context: ") })
 		if i >= 0 {
 			answer = tr.items[i]
@@ -53,10 +53,10 @@ func TestUserStartsASourceTaskWithoutGivingItsTextAuthority(t *testing.T) {
 			t.Fatalf("the Task wake contains %q: %s", text, answer.Text)
 		}
 	}
-	// A second delivery of the same change adds no second alert.
+	// A second delivery of the same change adds no second Task wake.
 	deliverWebhook(t, d, source, secret, "issue-1-again", issue)
 	conn := sessionDB(t, d)
-	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE kind = 'task_wake' AND session_id = ? AND instr(content, 'assigned') > 0`, *task.ResponsibleSessionId); got != 1 {
+	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE source = 'task' AND session_id = ? AND instr(content, 'assigned') > 0`, *task.ResponsibleSessionId); got != 1 {
 		t.Fatalf("a redelivery duplicated the start decision: %d", got)
 	}
 }

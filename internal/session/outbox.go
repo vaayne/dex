@@ -7,34 +7,21 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/notify"
-	tasksvc "github.com/recally-io/dex/internal/task"
 )
-
-func boolPtrOrTrue(v *bool) bool {
-	if v == nil {
-		return true
-	}
-	return *v
-}
 
 func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
 	conv, source, err := liveToolSource(ctx, q, r)
 	if err != nil {
 		return conv, source, err
 	}
-	if source.ChannelRevoked != 0 {
-		return conv, source, ErrChannelUnauthorized
-	}
-	if source.Producer == ProducerUser && isChannelOrigin(source.Origin) {
+	if source.Source == db.SourceUser && isChannelOrigin(source.Origin) {
 		var input ChannelContext
 		if err := json.Unmarshal([]byte(source.ChannelContext), &input); err != nil {
 			return conv, source, err
@@ -47,7 +34,7 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 }
 
 func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission, channel string) (string, ChannelContext, bool, error) {
-	writeWeb := channel == "" && (source.Origin == "web" || source.Producer != ProducerUser)
+	writeWeb := channel == "" && (source.Origin == "web" || source.Source != db.SourceUser)
 	peer, route, err := s.notificationRoute(ctx, q, conv, channel)
 	if errors.Is(err, errLatestChannelUnauthorized) && writeWeb {
 		// Never fall back to an older channel or the static default. Keep the Web notice only.
@@ -61,21 +48,25 @@ func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv s
 
 // CheckNotifySend returns the reason a caller cannot send, before a tool policy can ask for approval.
 func (s *Service) CheckNotifySend(ctx context.Context, r engine.TaskContext) (string, error) {
-	conv, source, err := toolSource(ctx, s.q, r)
+	conv, source, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return "", err
 	}
-	return notifySendDenial(conv, source), nil
+	return notifySendDenial(ctx, s.q, conv, source)
 }
 
-func notifySendDenial(conv sqlc.Session, source sqlc.Submission) string {
-	if source.Origin == "automation" || strings.HasPrefix(conv.ChannelKey, "automation:") {
-		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result."
+func notifySendDenial(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) (string, error) {
+	o, err := q.GetSessionOwner(ctx, conv.ID)
+	if err != nil {
+		return "", err
 	}
-	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return "dream sessions cannot notify the user"
+	if source.Source == db.SourceAutomation || o.AutomationID != "" {
+		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result.", nil
 	}
-	return ""
+	if o.DreamID != "" {
+		return "dream sessions cannot notify the user", nil
+	}
+	return "", nil
 }
 
 // NotifyResult is the outcome of a queued notice. Artifact names the exact Version that a call with
@@ -93,7 +84,7 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		return NotifyResult{}, errors.New("notify_user requires non-empty content to send")
 	}
 	eventID := "notify:" + r.Key
-	final := boolPtrOrTrue(a.Final)
+	final := boolDefaultTrue(a.Final)
 	var attachment *notify.Attachment
 	var ref *ArtifactRef
 	hasFile := a.Path != ""
@@ -137,7 +128,6 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		return NotifyResult{}, err
 	}
 	sourceID := sql.NullString{String: source.ID, Valid: true}
-	bindLegacyFiles := final && peer != "" && peer == source.Origin && sameChannelAccount(source.ChannelContext, route) && s.channelRoute(peer).LegacyFiles
 	deferrable := !a.Urgent
 	if final && peer != "" {
 		// Count the required replies before choosing the delivery time. The receipt
@@ -148,13 +138,6 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 				return NotifyResult{}, err
 			}
 			deferrable = deferrable && n == 0
-		}
-		if deferrable && bindLegacyFiles {
-			hasFiles, err := q.HasUnboundOutboxFiles(ctx, sourceID)
-			if err != nil {
-				return NotifyResult{}, err
-			}
-			deferrable = !hasFiles
 		}
 	}
 	result, err := notify.EnqueueInTx(ctx, q, notify.Message{
@@ -167,13 +150,6 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		return NotifyResult{}, err
 	}
 	if final {
-		if bindLegacyFiles {
-			if err := bindFileDeliveries(ctx, q, result.ID, source.ID); err != nil {
-				return NotifyResult{}, err
-			}
-		} else if err := q.DeleteUnboundOutboxFiles(ctx, sourceID); err != nil {
-			return NotifyResult{}, err
-		}
 		for _, id := range r.RunInputIDs {
 			if err := q.SetSubmissionExitAction(ctx, sqlc.SetSubmissionExitActionParams{ID: id, ExitAction: "notify_user"}); err != nil {
 				return NotifyResult{}, err
@@ -191,98 +167,19 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 }
 
 func (s *Service) notifySource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, hasFile bool) (sqlc.Session, sqlc.Submission, error) {
-	lookup := toolSource
+	lookup := liveToolSource
 	if hasFile {
 		lookup = s.artifactSource
 	}
 	conv, source, err := lookup(ctx, q, r)
-	if err == nil {
-		if reason := notifySendDenial(conv, source); reason != "" {
-			err = errors.New(reason)
-		}
+	if err != nil {
+		return conv, source, err
+	}
+	reason, err := notifySendDenial(ctx, q, conv, source)
+	if err == nil && reason != "" {
+		err = errors.New(reason)
 	}
 	return conv, source, err
-}
-
-// ToolReportParent writes a report wake for the direct parent session.
-func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a ReportParentArgs) (string, error) {
-	if strings.TrimSpace(a.Content) == "" {
-		return "", errors.New("session_report requires non-empty content")
-	}
-	tx, q, err := s.writeTransaction(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = tx.Rollback() }()
-	conv, err := toolCallerIn(ctx, q, r)
-	if err != nil {
-		return "", err
-	}
-	source, err := q.GetSubmission(ctx, r.SourceRequestID)
-	if err != nil {
-		return "", err
-	}
-	bodyText, cut := cutRunes(a.Content, textLimit)
-	if cut {
-		bodyText += fmt.Sprintf("\n[The report is cut. Read the child session with session_read: id %d.]", conv.ID)
-	}
-	if !conv.ParentID.Valid {
-		return "", errors.New("only child sessions can report to a parent")
-	}
-	if err := db.SessionBotExists(ctx, q, conv.ParentID.Int64); err != nil {
-		return "", err
-	}
-	report := "progress"
-	if boolDefaultTrue(a.Final) {
-		report = "final"
-	}
-	body := sessionResult{
-		Session: strconv.FormatInt(conv.ID, 10),
-		Report:  report,
-		Title:   conv.Title,
-		Turn:    source.ID,
-		Outcome: "done",
-		Answer:  bodyText,
-	}
-	content, err := json.Marshal(struct {
-		Result sessionResult `json:"session-result"`
-	}{body})
-	if err != nil {
-		return "", err
-	}
-	// A replay uses the original tool task key. The insert ignores that same ID.
-	resultID := "report:" + r.Key
-	now := s.now().UnixMilli()
-	parent, scoped, err := scopedResultTarget(ctx, q, conv.ID, conv.ParentID.Int64, source.ID)
-	if err != nil {
-		return "", err
-	}
-	if parent == 0 || scoped && (source.Status != "pending" || source.StopRequested != 0) {
-		return "", ErrTaskConflict
-	}
-	if n, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID:          resultID,
-		SessionID:   conv.ParentID.Int64,
-		Content:     string(content),
-		Attachments: "null",
-		Origin:      cmp.Or(source.Origin, "web"),
-		Producer:    ProducerSubSession,
-		Kind:        "session_result",
-		CreatedAt:   now,
-	}); err != nil {
-		return "", err
-	} else if scoped && n != 0 {
-		if err := tasksvc.BindInput(ctx, q, resultID); err != nil {
-			return "", err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return "", err
-	}
-	s.activityChanged()
-	s.signal(conv.ParentID.Int64)
-	s.Wake()
-	return resultID, nil
 }
 
 func (s *Service) ToolRecentOutbox(ctx context.Context, ref engine.Ref) ([]OutboxSummary, error) {
@@ -315,161 +212,94 @@ func (s *Service) ToolRecentOutbox(ctx context.Context, ref engine.Ref) ([]Outbo
 	return out, nil
 }
 
-func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
-	if sub.ExitAction == "ask_user" {
-		question, err := q.GetQuestionBySource(ctx, sub.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", err
-		}
-		if question.Queued != 0 {
-			return "", nil
-		}
+// The last user in native placement order chooses the reply route. Keep
+// question buttons on the first input when it shares that destination.
+func ownsReply(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, event engine.Outcome) (bool, error) {
+	ids := event.RunInputIDs
+	if len(ids) == 0 {
+		// Never guess the route of a native Answer without its input order.
+		return event.AnswerID == 0, nil
 	}
-	// Priority 1: delegated child inputs only report back to their parent session, never directly to a channel.
-	if sub.ParentRequestID.Valid {
-		return "", nil
-	}
-	if event.Status == "done" {
-		if sub.Kind != "message" {
-			return "", nil
-		}
-		runIDs := event.RunInputIDs
-		if len(runIDs) == 0 {
-			if event.AnswerID > 0 {
-				// Run membership/order cannot be verified for this native answer; never guess a destination.
-				if err := q.DeleteUnboundOutboxFiles(ctx, sql.NullString{String: sub.ID, Valid: true}); err != nil {
-					return "", err
-				}
-				return "", nil
-			}
-			runIDs = []string{sub.ID}
-		}
-		var firstRow *sqlc.Submission
-		var lastUser *sqlc.Submission
-		for i, rid := range runIDs {
-			row, err := q.GetSubmission(ctx, rid)
+	var first, last sqlc.Submission
+	for i, id := range ids {
+		row := sub
+		if id != sub.ID {
+			var err error
+			row, err = q.GetSubmission(ctx, id)
 			if errors.Is(err, sql.ErrNoRows) {
-				continue
+				return false, nil
 			}
 			if err != nil {
-				return "", err
+				return false, err
 			}
+		}
+		if row.SessionID != sub.SessionID {
+			return false, nil
+		}
+		if row.Source == db.SourceUser {
 			if i == 0 {
-				cp := row
-				firstRow = &cp
+				first = row
 			}
-			if row.Producer == ProducerUser && row.Kind == "message" {
-				cp := row
-				lastUser = &cp
-			}
+			last = row
 		}
-		// Pure background runs (no user input) never auto-send to channels; only the last user input
-		// placed in the answering run decides whether the final reply goes to Web or a Channel.
-		// When the Run's source input shares the winning channel destination, let it own the
-		// Outbox row so send_file and ask_user side effects bound to Inputs[0] stay attached.
-		var owner *sqlc.Submission
-		if lastUser != nil && lastUser.ReplyChannel != "" && lastUser.ReplyPeer != "" {
-			owner = lastUser
-			if firstRow != nil && firstRow.Producer == ProducerUser && firstRow.Kind == "message" &&
-				firstRow.ReplyChannel == lastUser.ReplyChannel && firstRow.ReplyPeer == lastUser.ReplyPeer {
-				owner = firstRow
-			}
-		}
-		if owner == nil || owner.ID != sub.ID {
-			if err := q.DeleteUnboundOutboxFiles(ctx, sql.NullString{String: sub.ID, Valid: true}); err != nil {
-				return "", err
-			}
-			return "", nil
-		}
+	}
+	if first.Origin == last.Origin {
+		return first.ID == sub.ID, nil
+	}
+	return last.ID == sub.ID, nil
+}
+
+func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
+	// Web, delegated and system inputs never produce implicit channel replies.
+	if sub.Source != db.SourceUser || !isChannelOrigin(sub.Origin) {
+		return "", nil
+	}
+	peer := sub.Origin
+	msg := notify.Message{
+		ID: sub.ID, EventID: "reply:" + conv.BotID + ":" + sub.ID, BotID: conv.BotID, SessionID: conv.ID,
+		SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true}, Kind: "reply", Peer: peer,
+		ChannelContext: sub.ChannelContext, Now: time.UnixMilli(now),
+	}
+	if event.Status == "done" {
 		if sub.ExitAction == "notify_user" {
-			if err := q.DeleteUnboundOutboxFiles(ctx, sql.NullString{String: sub.ID, Valid: true}); err != nil {
-				return "", err
-			}
 			return "", nil
 		}
-		peer := owner.ReplyChannel + ":" + owner.ReplyPeer
-		kind := "reply"
+		if owns, err := ownsReply(ctx, q, sub, event); err != nil || !owns {
+			return "", err
+		}
 		if sub.ExitAction == "ask_user" {
-			kind = "question"
+			msg.Kind = "question"
 		} else if _, err := q.GetQuestionBySource(ctx, sub.ID); err == nil {
-			kind = "question"
+			msg.Kind = "question"
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return "", err
 		}
-		identity := sub.ChannelContext
-		eventID := "reply:" + conv.BotID + ":" + sub.ID
+		msg.Body = event.Answer
 		if event.AnswerID > 0 {
-			eventID = fmt.Sprintf("reply:%s:%d:%d", conv.BotID, conv.ID, event.AnswerID)
+			msg.EventID = fmt.Sprintf("reply:%s:%d:%d", conv.BotID, conv.ID, event.AnswerID)
 		}
-		status, deliveredAt := outboxInitialStatus(peer, sub.ChannelRevoked, now)
-		result, err := notify.EnqueueInTx(ctx, q, notify.Message{
-			ID:                 sub.ID,
-			EventID:            eventID,
-			BotID:              conv.BotID,
-			SessionID:          conv.ID,
-			SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
-			Kind:               kind,
-			Peer:               peer,
-			ChannelContext:     identity,
-			Body:               event.Answer,
-			Status:             status,
-			Now:                time.UnixMilli(now),
-			DeliveredAt:        deliveredAt,
-		})
-		if err != nil {
-			return "", err
+		if sub.ChannelRevoked != 0 {
+			msg.Status = "failed"
 		}
-		if _, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: result.ID}); err != nil {
-			return "", err
-		}
-		if err := bindFileDeliveries(ctx, q, result.ID, sub.ID); err != nil {
-			return "", err
-		}
-		if status == "pending" {
-			return peer, nil
-		}
-		return "", nil
-	}
-
-	if sub.Kind == "message" && sub.Producer == ProducerUser && sub.ReplyChannel != "" && sub.ReplyPeer != "" {
+	} else {
 		if event.Reason == "withdrawn" || event.Reason == "stopped" || event.Reason == "aborted" || sub.ChannelRevoked != 0 {
 			return "", nil
 		}
-		peer := sub.ReplyChannel + ":" + sub.ReplyPeer
-		status, deliveredAt := outboxInitialStatus(peer, sub.ChannelRevoked, now)
-		if _, err := notify.EnqueueInTx(ctx, q, notify.Message{
-			ID:                 sub.ID,
-			EventID:            "reply:" + conv.BotID + ":" + sub.ID,
-			BotID:              conv.BotID,
-			SessionID:          conv.ID,
-			SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
-			Kind:               "reply",
-			Peer:               peer,
-			ChannelContext:     sub.ChannelContext,
-			Reason:             event.Reason,
-			Status:             status,
-			Now:                time.UnixMilli(now),
-			DeliveredAt:        deliveredAt,
-		}); err != nil {
+		msg.Reason = event.Reason
+	}
+	result, err := notify.EnqueueInTx(ctx, q, msg)
+	if err != nil {
+		return "", err
+	}
+	if event.Status == "done" {
+		if _, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: sub.ID, OutboxID: result.ID}); err != nil {
 			return "", err
 		}
-		if status == "pending" {
-			return peer, nil
-		}
+	}
+	if sub.ChannelRevoked != 0 {
 		return "", nil
 	}
-
-	return "", nil
-}
-
-func outboxInitialStatus(peer string, channelRevoked int64, now int64) (string, sql.NullInt64) {
-	if peer == "" {
-		return "sent", sql.NullInt64{Int64: now, Valid: true}
-	}
-	if channelRevoked != 0 {
-		return "failed", sql.NullInt64{}
-	}
-	return "pending", sql.NullInt64{}
+	return peer, nil
 }
 
 var errLatestChannelUnauthorized = errors.New("the latest channel input is no longer authorized; specify a paired channel")
@@ -480,7 +310,7 @@ var errLatestChannelUnauthorized = errors.New("the latest channel input is no lo
 // a later revocation of that sender still cancels the pending delivery.
 func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, channel string) (string, ChannelContext, error) {
 	if channel == "" {
-		latest, err := latestChannelIngress(ctx, q, conv.BotID)
+		latest, err := q.GetLatestChannelIngress(ctx, conv.BotID)
 		if errors.Is(err, sql.ErrNoRows) {
 			target, err := q.GetPrimaryNotificationTarget(ctx, conv.BotID)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -522,49 +352,6 @@ func (s *Service) notificationRoute(ctx context.Context, q *sqlc.Queries, conv s
 		}
 	}
 	return "", ChannelContext{}, errors.New("notification channel is not paired")
-}
-
-// latestChannelIngress returns the newer of the latest direct channel message and the latest
-// completed shared channel command. In the same millisecond, the message wins.
-func latestChannelIngress(ctx context.Context, q *sqlc.Queries, botID string) (sqlc.GetLatestChannelMessageRow, error) {
-	message, err := q.GetLatestChannelMessage(ctx, botID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return message, err
-	}
-	found := err == nil
-	command, err := q.GetLatestChannelCommand(ctx, botID)
-	if errors.Is(err, sql.ErrNoRows) {
-		if !found {
-			return message, sql.ErrNoRows
-		}
-		return message, nil
-	}
-	if err != nil {
-		return message, err
-	}
-	if found && message.ReceivedAt >= command.ReceivedAt {
-		return message, nil
-	}
-	return sqlc.GetLatestChannelMessageRow{ID: command.SourceKey, Peer: command.Peer, ChannelContext: command.ChannelContext, ReceivedAt: command.ReceivedAt}, nil
-}
-
-// sameChannelAccount reports whether the source input came through the account of the route.
-// Files staged for one account must not follow a notification through another account.
-func sameChannelAccount(source string, route ChannelContext) bool {
-	var input ChannelContext
-	return json.Unmarshal([]byte(source), &input) == nil && input.AccountID == route.AccountID
-}
-
-func bindFileDeliveries(ctx context.Context, q *sqlc.Queries, outboxID, sourceID string) error {
-	source := sql.NullString{String: sourceID, Valid: true}
-	if err := q.CreateFileDeliveries(ctx, sqlc.CreateFileDeliveriesParams{OutboxID: outboxID, SubmissionID: source}); err != nil {
-		return err
-	}
-	if err := q.BindFileDeliveries(ctx, source); err != nil {
-		return err
-	}
-	// An unpaired destination has no pending row to own the snapshot.
-	return q.DeleteUnboundOutboxFiles(ctx, source)
 }
 
 // WakeAutomationOutbox nudges channel delivery after commit without waking any conversation.

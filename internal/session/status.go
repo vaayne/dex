@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"database/sql"
-	"strings"
 
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -35,7 +34,7 @@ func (s *Service) Status(botID string, c Session) Status {
 		return Status{State: StatusRunning, Since: c.RunningSince}
 	case c.Busy:
 		return Status{State: StatusQueued}
-	case c.IsChild || !strings.HasPrefix(c.ChannelKey, sessionPrefix) || c.EndedAt <= c.SeenAt:
+	case c.ParentID != 0 || c.ChannelKey == MainKey || !c.Writable || c.EndedAt <= c.SeenAt:
 		return Status{}
 	}
 	switch c.Ended {

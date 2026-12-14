@@ -3,13 +3,13 @@ SELECT * FROM questions WHERE tool_operation_key = ?;
 
 -- name: CreateQuestion :exec
 INSERT INTO questions (id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, created_at,
-    action, action_bot_id, approve_text, queued, approval)
+    action, action_bot_id, approve_text, approval)
 VALUES (@id, @bot_id, @session_id, @source_submission_id, @tool_operation_key, @text, @options_json, 'open', @created_at,
-    @action, @action_bot_id, @approve_text, @queued, @approval);
+    @action, @action_bot_id, @approve_text, @approval);
 
 -- name: GetCurrentQuestion :one
 -- The question that waits for the user, or whose answer waits in the queue.
-SELECT * FROM questions WHERE session_id = ? AND queued = 0 AND status IN ('open', 'answered')
+SELECT * FROM questions WHERE session_id = ? AND status IN ('open', 'answered')
 ORDER BY rowid DESC LIMIT 1;
 
 -- name: ListCurrentQuestions :many
@@ -18,19 +18,7 @@ SELECT q.* FROM questions q
 JOIN sessions c ON c.id = q.session_id
 LEFT JOIN sessions p ON p.id = c.parent_id
 WHERE (q.bot_id = @bot_id OR p.bot_id = @bot_id)
-  AND q.queued = 0 AND q.status IN ('open', 'answered');
-
--- name: PromoteQueuedQuestion :one
-UPDATE questions SET queued = 0
-WHERE id = (
-  SELECT q.id FROM questions q JOIN submissions s ON s.id = q.source_submission_id
-  WHERE q.session_id = @session_id AND q.queued = 1 AND q.status = 'open' AND s.status = 'done'
-  ORDER BY q.rowid LIMIT 1
-) AND NOT EXISTS (
-  SELECT 1 FROM questions current WHERE current.session_id = @session_id
-  AND current.queued = 0 AND current.status IN ('open', 'answered')
-)
-RETURNING *;
+  AND q.status IN ('open', 'answered');
 
 -- name: GetQuestion :one
 SELECT * FROM questions WHERE id = ?;

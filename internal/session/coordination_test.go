@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/mcptest"
@@ -27,7 +28,7 @@ func warmOtherBot(t *testing.T, r *nativeTest) {
 	if err := r.q.UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{ID: "other", Name: "Other", ModelProvider: "faux", ModelID: "echo", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.Post(t.Context(), "other", MainKey, "", "warm", "ready"); err != nil {
+	if _, err := r.service.Send(t.Context(), "other", MainKey, Message{ID: "warm", Content: "ready"}); err != nil {
 		t.Fatal(err)
 	}
 	awaitReceipt(t, r, "warm")
@@ -78,7 +79,7 @@ func TestUserWarmBotSendCompletesDuringOtherBotLoading(t *testing.T) {
 				if reload {
 					loaded <- r.service.ReloadExtensions(ctx, "bot")
 				} else {
-					_, err := r.service.Post(ctx, "bot", MainKey, "", "cold", "cold")
+					_, err := r.service.Send(ctx, "bot", MainKey, Message{ID: "cold", Content: "cold"})
 					loaded <- err
 				}
 			}()
@@ -95,7 +96,7 @@ func TestUserWarmBotSendCompletesDuringOtherBotLoading(t *testing.T) {
 			sendDone := make(chan struct{})
 			go func() {
 				defer close(sendDone)
-				_, err := r.service.Post(sendCtx, "other", MainKey, "", "independent", "hello")
+				_, err := r.service.Send(sendCtx, "other", MainKey, Message{ID: "independent", Content: "hello"})
 				sent <- err
 			}()
 			defer func() { release(); <-sendDone }()
@@ -189,7 +190,7 @@ func TestUserCancelledWaitForSharedReloadKeepsOrderedDurableInputs(t *testing.T)
 	for _, id := range []string{"first", "second"} {
 		sendCtx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		sent := make(chan error, 1)
-		go func() { _, err := r.service.Post(sendCtx, "bot", MainKey, "", id, id); sent <- err }()
+		go func() { _, err := r.service.Send(sendCtx, "bot", MainKey, Message{ID: id, Content: id}); sent <- err }()
 		select {
 		case err := <-sent:
 			if err != nil {
@@ -291,7 +292,7 @@ func TestUserMaintenanceConfirmationOrdersWebReceiptCreation(t *testing.T) {
 	sendDone := make(chan struct{})
 	go func() {
 		defer close(sendDone)
-		_, err := r.service.Post(t.Context(), "bot", MainKey, "", "before-lease", "before")
+		_, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "before-lease", Content: "before"})
 		sent <- err
 	}()
 	defer func() { releaseOnce(); <-sendDone }()
@@ -304,7 +305,7 @@ func TestUserMaintenanceConfirmationOrdersWebReceiptCreation(t *testing.T) {
 	if err := r.service.AcquireMaintenance(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "after-lease", "after"); !errors.Is(err, engine.ErrMaintenance) {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "after-lease", Content: "after"}); !errors.Is(err, engine.ErrMaintenance) {
 		t.Fatalf("confirmed maintenance: %v", err)
 	}
 	if _, err := r.q.GetSubmission(t.Context(), "after-lease"); !errors.Is(err, sql.ErrNoRows) {
@@ -388,7 +389,7 @@ func TestUserTaskResultWakeRunsWhileOtherBotLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "source", SessionID: parent.ID, Content: "delegate", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "source", SessionID: parent.ID, Content: "delegate", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	marker, taskRelease := filepath.Join(r.dir, "task-started"), filepath.Join(r.dir, "task-release")
@@ -411,7 +412,7 @@ func TestUserTaskResultWakeRunsWhileOtherBotLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "cold", SessionID: cold.ID, Content: "cold", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 2}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "cold", SessionID: cold.ID, Content: "cold", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 2}); err != nil {
 		t.Fatal(err)
 	}
 	entered, release := holdBotMCP(t, r)
@@ -442,5 +443,22 @@ func TestUserTaskResultWakeRunsWhileOtherBotLoads(t *testing.T) {
 	// Then the parent receives the saved answer before the other bot opens.
 	if sub := receipt(t, r, resultID); !sub.AdmittedAt.Valid || !strings.Contains(sub.Answer.String, "saved report") {
 		t.Fatalf("parent result: %+v", sub)
+	}
+}
+
+func TestUserRetryNowAdmitsWaitingInputWithoutWaitingForBackoff(t *testing.T) {
+	t.Parallel()
+	// Given a pending receipt held behind a long resource retry.
+	r := startNative(t, "echo")
+	id, call := taskParent(t, r)
+	s := r.service
+	gate := s.sessionGate(id)
+	gate.retry.delay = 30 * time.Second
+	s.retrySession(t.Context(), id)
+	runReconciler(t, r)
+	// When the Runner returns, the receipt must run before the retry timer.
+	s.RetryNow()
+	if got := awaitReceipt(t, r, call.SourceRequestID); got.Answer.String != "echo: delegate" {
+		t.Fatalf("receipt after reconnect: %+v", got)
 	}
 }

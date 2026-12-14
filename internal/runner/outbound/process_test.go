@@ -17,6 +17,7 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/recally-io/dex/internal/session"
 )
 
 func TestUserRunsAnotherBotsToolDuringAnOutboundProcess(t *testing.T) {
@@ -37,7 +38,7 @@ func TestUserRunsAnotherBotsToolDuringAnOutboundProcess(t *testing.T) {
 	}
 	seed(`INSERT INTO bots (id,name,model_provider,model_id,created_at) VALUES ('alpha','Alpha','faux','echo',1),('beta','Beta','faux','echo',1)`)
 	seed(`INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (1,'alpha','main',1),(2,'beta','main',1)`)
-	if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: "input", SessionID: 1, Origin: "web", Producer: "user", Kind: "message", Content: "start", CreatedAt: 1}); err != nil {
+	if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: "input", SessionID: 1, Origin: "web", Source: db.SourceUser, Content: "start", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	seed(`INSERT INTO runners (id,name,kind,config,created_at,updated_at) VALUES ('remote','Remote','runner','{}',1,1)`)
@@ -78,7 +79,7 @@ func TestUserRunsAnotherBotsToolDuringAnOutboundProcess(t *testing.T) {
 	receive(ctx, t, online)
 
 	// Given a Process on one Bot that cannot exit until another Bot writes a marker.
-	bg := background.New(dbConn, time.Now, background.Limits{}, nil)
+	bg := background.New(dbConn, time.Now, background.Limits{}, session.StoreProcessWake, nil)
 	defer bg.Close()
 	bg.ConfigureEnvOpener(func(ctx context.Context, bot, machine, cwd string, values map[string]string) (env.ExecutionEnv, string, runner.Kind, func(), error) {
 		h, err := manager.Open(ctx, bot, machine)

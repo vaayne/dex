@@ -20,7 +20,7 @@ func TestUserStopDuringModelDiscoveryKeepsCancellationDurable(t *testing.T) {
 	// Given stored native work and a cold engine waiting for model discovery.
 	r := startNative(t, "bash")
 	starts := filepath.Join(r.dir, "starts")
-	sessionID, err := r.service.Post(t.Context(), "bot", MainKey, "", "stored", "echo start >> "+starts+"; while :; do sleep 1; done")
+	sessionID, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "stored", Content: "echo start >> " + starts + "; while :; do sleep 1; done"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestUserStopDuringModelDiscoveryKeepsCancellationDurable(t *testing.T) {
 	// When Stop runs before discovery completes, it saves cancellation and returns.
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if err = service.CancelSession(ctx, "bot", sessionID); err != nil {
+	if err = service.cancelSession(ctx, "bot", sessionID, nil); err != nil {
 		t.Fatalf("durable Stop rejected while discovering models: %v", err)
 	}
 	saved, err := r.q.GetSession(t.Context(), sessionID)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/vault/vaulttest"
@@ -17,7 +18,7 @@ func TestUserStopCancelsActiveRunAfterClientDisconnect(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "bash")
 	marker := filepath.Join(r.dir, "started")
-	id, err := r.service.Post(t.Context(), "bot", MainKey, "", "running", "touch "+marker+"; sleep 60")
+	id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "running", Content: "touch " + marker + "; sleep 60"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +27,7 @@ func TestUserStopCancelsActiveRunAfterClientDisconnect(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	r.service.changed = func(int64) { cancel() }
-	if err = r.service.CancelSession(ctx, "bot", id); err != nil {
+	if err = r.service.cancelSession(ctx, "bot", id, nil); err != nil {
 		t.Fatal(err)
 	}
 	sub := receipt(t, r, "running")
@@ -49,12 +50,12 @@ func TestUserMaintenanceStopDefersColdCancellationUntilRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "bash"}, ThinkingLevel: "off"}
-	ref, err := r.service.execution(t.Context(), c.ID, "bot", options)
+	ref, err := r.service.createExecution(t.Context(), c.ID, "bot", options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Given stored native work whose next start would repeat an external action.
-	_, err = r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "cold", SessionID: c.ID, Content: "stored work", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1})
+	_, err = r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "cold", SessionID: c.ID, Content: "stored work", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestUserMaintenanceStopDefersColdCancellationUntilRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	// When Stop withdraws the input during maintenance, cancellation stays durable.
-	if err = service.CancelSession(t.Context(), "bot", c.ID); err != nil {
+	if err = service.cancelSession(t.Context(), "bot", c.ID, nil); err != nil {
 		t.Fatalf("durable Stop rejected during maintenance: %v", err)
 	}
 	saved, err := r.q.GetSession(t.Context(), c.ID)

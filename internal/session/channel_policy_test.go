@@ -38,9 +38,7 @@ func bindTestChannelPolicy(s *Service) {
 func testChannelRoute(peer string) ChannelRoute {
 	platform, _, _ := strings.Cut(peer, ":")
 	switch platform {
-	case "telegram":
-		return ChannelRoute{User: true, Owner: true, Quote: true, LegacyFiles: true}
-	case "feishu":
+	case "telegram", "feishu":
 		return ChannelRoute{User: true, Owner: true, Quote: true}
 	case "wechat":
 		return ChannelRoute{User: true, Owner: true}

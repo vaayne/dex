@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -9,19 +10,30 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 )
 
-var (
-	ErrSessionNotFound = errors.New("session not found")
-	errSessionInvalid  = errors.New("invalid session request")
-)
+var errSessionInvalid = errors.New("invalid session request")
 
-// acceptsInput is the one rule for user input, project and model changes. Main and top-level Web sessions
-// always accept it, and so does a child session: a person may write to it while it runs.
-func acceptsInput(key string, child int64) bool {
-	return child != 0 || Writable(key)
+// botSession is the control row for an operation, not a UI projection. Use the
+// writer's queries when ownership and the operation must share a snapshot.
+func botSession(ctx context.Context, q *sqlc.Queries, botID string, id int64) (sqlc.Session, error) {
+	conv, err := q.GetBotSession(ctx, sqlc.GetBotSessionParams{BotID: botID, SessionID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return conv, err
+}
+
+func (s *Service) writableSession(ctx context.Context, botID string, id int64) (sqlc.Session, error) {
+	conv, err := botSession(ctx, s.q, botID, id)
+	if err != nil {
+		return conv, err
+	}
+	if ok, err := Writable(ctx, s.q, conv); err != nil || !ok {
+		return conv, cmp.Or(err, ErrNotFound)
+	}
+	return conv, nil
 }
 
 // Acquire SQLite's writer before reading, so that the checks and the writes of one operation
@@ -37,17 +49,9 @@ func (s *Service) writeTransaction(ctx context.Context) (*sql.Tx, *sqlc.Queries,
 	return tx, s.q.WithTx(tx), nil
 }
 
-// toolCaller validates the execution owner of a tool call and returns its conversation.
-func (s *Service) toolCaller(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
-	return toolCallerIn(ctx, s.q, r)
-}
-
-func toolCallerIn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, error) {
-	conv, _, err := toolSource(ctx, q, r)
-	return conv, err
-}
-
-func toolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
+// ToolSource binds a native or ACP invocation to its initiating receipt. A committed
+// tool operation may replay after settlement. CheckToolWrite gates new work only.
+func ToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
 	conv, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: r.BotID, ExecutionID: sql.NullInt64{Int64: r.ConversationID, Valid: true}})
 	if err != nil {
 		return conv, sqlc.Submission{}, err
@@ -59,31 +63,34 @@ func toolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sql
 	return conv, source, err
 }
 
-// liveSource returns the input that started the caller's run while it is still active.
-func liveSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Submission, error) {
-	_, source, err := liveToolSource(ctx, q, r)
-	return source, err
-}
-
 func liveToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
-	if err := db.RequireBotExists(ctx, q, r.BotID); err != nil {
-		return sqlc.Session{}, sqlc.Submission{}, err
-	}
-	conv, source, err := toolSource(ctx, q, r)
-	if err == nil && (source.Status != "pending" || source.StopRequested != 0) {
-		err = fmt.Errorf("%w: the source run is no longer active", errSessionInvalid)
-	}
+	conv, source, err := ToolSource(ctx, q, r)
 	if err == nil {
-		err = checkRunScope(ctx, q, conv, source.ID)
+		err = CheckToolWrite(ctx, q, conv, source)
 	}
 	return conv, source, err
+}
+
+// CheckToolWrite checks the pair read by ToolSource in the caller's transaction.
+// The caller still owns its operation-specific policy (e.g. Owner or Task ACL).
+func CheckToolWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) error {
+	if source.SessionID != conv.ID || source.Status != "pending" || source.StopRequested != 0 {
+		return fmt.Errorf("%w: the source run is no longer active", errSessionInvalid)
+	}
+	if source.ChannelRevoked != 0 {
+		return ErrChannelUnauthorized
+	}
+	if err := db.RequireBotExists(ctx, q, conv.BotID); err != nil {
+		return err
+	}
+	return checkRunScope(ctx, q, conv, source.ID)
 }
 
 // A stopped delivery may still have a pending submission. Use the caller's
 // transaction so Stop cannot race the write that starts more work.
 func checkRunScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id string) error {
-	if !hasDeliveryScope(conv) {
-		return nil
+	if scoped, err := deliveryScope(ctx, q, conv, id); err != nil || !scoped {
+		return err
 	}
 	if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: id, SessionID: conv.ID}); err != nil {
 		return errors.Join(ErrTaskConflict, err)
@@ -93,12 +100,15 @@ func checkRunScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id s
 
 // sessionParent returns the caller that owns its direct child sessions. Dreams cannot delegate.
 func (s *Service) sessionParent(ctx context.Context, r engine.TaskContext) (sqlc.Session, error) {
-	conv, err := s.toolCaller(ctx, r)
+	conv, _, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return conv, err
 	}
-	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return conv, fmt.Errorf("%w: dream sessions cannot manage child sessions", errSessionInvalid)
+	if !strings.HasPrefix(r.Key, r.BotID+"/") {
+		return conv, fmt.Errorf("%w: a durable tool key is required", errSessionInvalid)
+	}
+	if dreaming, err := inDream(ctx, s.q, conv); err != nil || dreaming {
+		return conv, cmp.Or(err, fmt.Errorf("%w: dream sessions cannot manage child sessions", errSessionInvalid))
 	}
 	return conv, nil
 }

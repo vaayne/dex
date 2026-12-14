@@ -258,7 +258,7 @@ func TestUserChannelCommandSwitchesImplicitNotificationOnce(t *testing.T) {
 	d.send(t, main, `notify_user {"content":"after disconnect"}`)
 	d.awaitIdle(t, main)
 	var channelRows, webRows int
-	if err := conn.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM outbox_messages WHERE body = 'after disconnect'), (SELECT count(*) FROM web_notifications WHERE body = 'after disconnect')`).Scan(&channelRows, &webRows); err != nil {
+	if err := conn.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM outbox_messages WHERE channel <> 'web' AND body = 'after disconnect'), (SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body = 'after disconnect')`).Scan(&channelRows, &webRows); err != nil {
 		t.Fatal(err)
 	}
 	if channelRows != 0 || webRows != 1 {

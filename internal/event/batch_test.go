@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/task"
@@ -38,7 +39,7 @@ func TestUserBatchRejectsInvalidSecondEventBeforeAnyWrite(t *testing.T) {
 	assertRowCount(ctx, t, conn, "event_receipts", 0)
 	assertUpdateChannel(ctx, t, sqlc.New(conn), "stable")
 	if len(*woken) != 0 {
-		t.Fatalf("invalid batch woke Main: %v", *woken)
+		t.Fatalf("invalid batch woke a Session: %v", *woken)
 	}
 }
 
@@ -70,7 +71,7 @@ func TestUserBatchSavesCallerStateForDuplicateDeliveries(t *testing.T) {
 	assertRowCount(ctx, t, conn, "event_receipts", 2)
 	assertUpdateChannel(ctx, t, sqlc.New(conn), "prerelease")
 	if len(*woken) != 0 {
-		t.Fatalf("a duplicate woke Main: %v", *woken)
+		t.Fatalf("a duplicate woke a Session: %v", *woken)
 	}
 }
 
@@ -79,7 +80,7 @@ func TestUserBatchCommitsBeforeDeliveringOnlyTheExistingTaskDecision(t *testing.
 	ctx := t.Context()
 	s, tasks, conn, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	seedBatchBot(t, conn)
-	target, err := tasks.CreateTask(ctx, task.Owner, task.OriginUser, task.CreateTaskParams{AssigneeBotID: "bot", Title: "Existing Task", Status: task.StatusInProgress})
+	target, err := tasks.CreateTask(ctx, task.Owner, db.SourceUser, task.CreateTaskParams{AssigneeBotID: "bot", Title: "Existing Task", Status: task.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +164,7 @@ func TestUserBatchDoesNotCreateTaskForSeveralObjects(t *testing.T) {
 	assertRowCount(ctx, t, conn, "tasks", 0)
 	assertRowCount(ctx, t, conn, "event_holds", 1)
 	if len(*woken) != 0 {
-		t.Fatalf("unmatched event woke Main: %v", *woken)
+		t.Fatalf("unmatched event woke a Session: %v", *woken)
 	}
 }
 

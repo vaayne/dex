@@ -291,7 +291,7 @@ func TestUserSourceTasksDoNotInterruptBusyACPSession(t *testing.T) {
 		t.Fatalf("Board wake passed the owner: %+v", wire)
 	}
 	finishAcpMCP(t, release, d, follow)
-	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE kind = 'task_wake'`); got != 0 {
+	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE source = 'task'`); got != 0 {
 		t.Fatalf("Source-created Ready Tasks interrupted an unrelated ACP session: %d", got)
 	}
 }

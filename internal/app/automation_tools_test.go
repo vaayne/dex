@@ -114,7 +114,7 @@ func TestUserManagesAutomationsThroughSession(t *testing.T) {
 func savedRoutineCaller(t *testing.T, conn *sql.DB, action string) engine.TaskContext {
 	t.Helper()
 	var c engine.TaskContext
-	err := conn.QueryRowContext(t.Context(), `SELECT o.bot_id,c.execution_id,o.source_request_id,o.key FROM automation_tool_operations o JOIN sessions c ON c.id=o.session_id WHERE action=? ORDER BY o.rowid DESC LIMIT 1`, action).Scan(&c.BotID, &c.ConversationID, &c.SourceRequestID, &c.Key)
+	err := conn.QueryRowContext(t.Context(), `SELECT o.bot_id,c.execution_id,o.source_request_id,o.key FROM operations o JOIN sessions c ON c.id=o.session_id WHERE action=? ORDER BY o.rowid DESC LIMIT 1`, action).Scan(&c.BotID, &c.ConversationID, &c.SourceRequestID, &c.Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestUserAutomationToolReplayReturnsCommittedMutationsAfterRestart(t *testin
 		}
 	}
 	// Then there remains exactly one routine and one run/input intent.
-	for _, query := range []string{"SELECT count(*) FROM automations", "SELECT count(*) FROM automation_runs", "SELECT count(*) FROM submissions WHERE origin='automation'"} {
+	for _, query := range []string{"SELECT count(*) FROM automations", "SELECT count(*) FROM automation_runs", "SELECT count(*) FROM submissions WHERE source = 'automation'"} {
 		var n int
 		if err := conn.QueryRowContext(t.Context(), query).Scan(&n); err != nil || n != 1 {
 			t.Fatalf("%s: %d %v", query, n, err)
@@ -205,16 +205,16 @@ func TestUserAutomationBusinessBoundaryRejectsUntrustedSources(t *testing.T) {
 	wrong = source
 	wrong.ConversationID++
 	reject(wrong)
-	for _, kind := range []string{"session_result", "wake", "task_wake", "context_reset"} {
-		if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET kind=? WHERE id=?", kind, source.SourceRequestID); err != nil {
+	for _, kind := range []string{"parent", "child", "automation", "dream", "wake", "task", "reset"} {
+		if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET source=? WHERE id=?", kind, source.SourceRequestID); err != nil {
 			t.Fatal(err)
 		}
 		reject(source)
 	}
-	if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET kind='message' WHERE id=?", source.SourceRequestID); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET source = 'user' WHERE id=?", source.SourceRequestID); err != nil {
 		t.Fatal(err)
 	}
-	for _, origin := range []string{"automation", "task", "dream"} {
+	for _, origin := range []string{"", "unknown:channel"} {
 		if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET origin=? WHERE id=?", origin, source.SourceRequestID); err != nil {
 			t.Fatal(err)
 		}
@@ -240,7 +240,7 @@ func TestUserAutomationMutationFailurePreservesCauseAndRollsBack(t *testing.T) {
 	args := map[string]any{"name": "Atomic", "prompt": "check", "schedule": map[string]any{"kind": "every", "minutes": 30}, "timeZone": "UTC"}
 	fail := func(action string) {
 		t.Helper()
-		_, err := conn.ExecContext(t.Context(), `CREATE TRIGGER fail_routine_receipt BEFORE INSERT ON automation_tool_operations WHEN NEW.action='`+action+`' BEGIN SELECT RAISE(ABORT,'routine receipt write failed'); END`)
+		_, err := conn.ExecContext(t.Context(), `CREATE TRIGGER fail_routine_receipt BEFORE INSERT ON operations WHEN NEW.action='`+action+`' BEGIN SELECT RAISE(ABORT,'routine receipt write failed'); END`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -272,7 +272,7 @@ func TestUserAutomationMutationFailurePreservesCauseAndRollsBack(t *testing.T) {
 	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM automation_runs").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("partial run: %d %v", n, err)
 	}
-	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE origin='automation'").Scan(&n); err != nil || n != 0 {
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE source = 'automation'").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("partial input: %d %v", n, err)
 	}
 	dropFailure()

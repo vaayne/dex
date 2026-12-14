@@ -27,8 +27,8 @@ func delegationReviewer(mode string) (string, error) {
 	return "", nil
 }
 
-func (l *Ledger) SplitTask(ctx context.Context, actor Actor, origin Origin, parent sqlc.Task, p SplitTaskParams, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, origin, parent, ActionSplit); err != nil {
+func (l *Ledger) SplitTask(ctx context.Context, actor Actor, source string, parent sqlc.Task, p SplitTaskParams, now int64) (sqlc.Task, error) {
+	if err := authorize(ctx, l.q, actor, source, parent, ActionSplit); err != nil {
 		return sqlc.Task{}, err
 	}
 	if !IsOpenStatus(parent.Status) {
@@ -171,7 +171,7 @@ func (l *Ledger) notifyDependents(ctx context.Context, before, after sqlc.Task, 
 	return nil
 }
 
-func (s *Service) SplitTask(ctx context.Context, actor Actor, origin Origin, key string, p SplitTaskParams, revision *int64) (out Summary, err error) {
+func (s *Service) SplitTask(ctx context.Context, actor Actor, source string, key string, p SplitTaskParams, revision *int64) (out Summary, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		parent, err := Lookup(ctx, l.q, key)
 		if err != nil {
@@ -180,7 +180,7 @@ func (s *Service) SplitTask(ctx context.Context, actor Actor, origin Origin, key
 		if err := checkRevision(parent, revision); err != nil {
 			return err
 		}
-		child, err := l.SplitTask(ctx, actor, origin, parent, p, now)
+		child, err := l.SplitTask(ctx, actor, source, parent, p, now)
 		if err != nil {
 			return err
 		}

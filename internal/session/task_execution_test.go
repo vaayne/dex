@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -24,12 +25,12 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 			// Given a Task that its delivery Session delegates to a child.
 			ctx := t.Context()
 			r := startNative(t, "echo")
-			task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Prepare draft", Status: tasksvc.StatusInProgress})
+			task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Prepare draft", Status: tasksvc.StatusInProgress})
 			if err != nil {
 				t.Fatal(err)
 			}
 			parent := task.ResponsibleSessionID.Int64
-			ref, err := r.service.execution(ctx, parent, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
+			ref, err := r.service.createExecution(ctx, parent, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "echo"}, ThinkingLevel: "off"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -53,16 +54,22 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				t.Fatal(err)
 			}
 			turn := turnID(source.Key)
-			getExecution := func() sqlc.TaskSession {
+			getExecution := func() sqlc.ListTaskSessionsRow {
 				t.Helper()
-				row, err := r.q.GetTaskSession(ctx, sqlc.GetTaskSessionParams{TaskID: task.ID, SessionID: childID})
+				rows, err := r.q.ListTaskSessions(ctx, task.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				return row
+				for _, row := range rows {
+					if row.SessionID == childID {
+						return row
+					}
+				}
+				t.Fatalf("child %d is not linked to the Task: %+v", childID, rows)
+				return sqlc.ListTaskSessionsRow{}
 			}
-			if row := getExecution(); row.TurnRequestID != turn || row.State != "running" || row.EndedAt.Valid {
-				t.Errorf("new execution: turn=%q state=%q ended=%v, want %q running and no end time", row.TurnRequestID, row.State, row.EndedAt, turn)
+			if row := getExecution(); row.State != "running" {
+				t.Errorf("new execution state = %q, want running", row.State)
 			}
 			countEntries := func() int {
 				t.Helper()
@@ -77,7 +84,7 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 			// When the child finishes, fails, or is stopped or withdrawn before admission.
 			switch tc.reason {
 			case "stopped":
-				if err := r.service.CancelSession(ctx, "bot", childID); err != nil {
+				if err := r.service.Stop(ctx, "bot", childID, nil); err != nil {
 					t.Fatal(err)
 				}
 			case "withdrawn":
@@ -105,7 +112,7 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				if _, err := r.service.ToolSessionSend(ctx, followUp, SendArgs{ID: child.ID, Message: "Revise draft"}); err != nil {
 					t.Fatal(err)
 				}
-				if err := r.service.CancelSession(ctx, "bot", childID); err != nil {
+				if err := r.service.Stop(ctx, "bot", childID, nil); err != nil {
 					t.Fatal(err)
 				}
 				last = receipt(t, r, turnID(followUp.Key))
@@ -114,19 +121,19 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				}
 			}
 
-			// Then the execution reflects the latest bound turn and its end time.
+			// Then the execution state reflects the latest parent turn.
 			state := tc.state
 			if last.ID != sub.ID {
 				state = "cancelled"
 			}
-			if row := getExecution(); row.TurnRequestID != last.ID || row.State != state || !row.EndedAt.Valid || row.EndedAt != last.SettledAt {
-				t.Errorf("settled execution: turn=%q state=%q ended=%v, want %q %s %v", row.TurnRequestID, row.State, row.EndedAt, last.ID, state, last.SettledAt)
+			if row := getExecution(); row.State != state {
+				t.Errorf("settled execution state = %q, want %s", row.State, state)
 			}
 			if after := countEntries(); after != before {
 				t.Errorf("settlement or replay wrote %d Task ledger entries", after-before)
 			}
 			var results, wakes int
-			err = r.conn.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE kind = 'session_result' AND session_id = ?), count(*) FILTER (WHERE kind = 'task_wake') FROM submissions`, parent).Scan(&results, &wakes)
+			err = r.conn.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE source = 'child' AND session_id = ?), count(*) FILTER (WHERE source = 'task') FROM submissions`, parent).Scan(&results, &wakes)
 			if err != nil || results != tc.results || wakes != 1 {
 				t.Fatalf("parent got %d child results and %d Task wakes, want %d and 1 (start only) (query: %v)", results, wakes, tc.results, err)
 			}

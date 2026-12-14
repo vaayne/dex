@@ -20,7 +20,7 @@ func TestUserWebSteerMovesChannelRunReplyToWeb(t *testing.T) {
 	e.send(run.command)
 	run.waitStarted(t)
 	var first string
-	if err := conn.QueryRowContext(t.Context(), "SELECT id FROM submissions WHERE origin=? AND kind='message'", e.peer).Scan(&first); err != nil {
+	if err := conn.QueryRowContext(t.Context(), "SELECT id FROM submissions WHERE origin=? AND source = 'user'", e.peer).Scan(&first); err != nil {
 		t.Fatal(err)
 	}
 	steer := uuid.NewV7().String()
@@ -60,18 +60,18 @@ func TestUserSteerCannotGrantBotAuthorityToChildResult(t *testing.T) {
 	}
 	content := "bash " + string(args)
 	// The faux model reads the child result as a gated bash command.
-	if _, err := conn.ExecContext(t.Context(), `CREATE TRIGGER gate_child_result AFTER INSERT ON submissions WHEN NEW.kind='session_result' BEGIN UPDATE submissions SET content=`+"'"+strings.ReplaceAll(content, "'", "''")+"'"+` WHERE id=NEW.id; END`); err != nil {
+	if _, err := conn.ExecContext(t.Context(), `CREATE TRIGGER gate_child_result AFTER INSERT ON submissions WHEN NEW.source = 'child' BEGIN UPDATE submissions SET content=`+"'"+strings.ReplaceAll(content, "'", "''")+"'"+` WHERE id=NEW.id; END`); err != nil {
 		t.Fatal(err)
 	}
 	d.setModel(t, "tool")
 	child.open()
 	run.waitStarted(t)
-	var resultID, origin, kind string
-	if err := conn.QueryRowContext(t.Context(), "SELECT id, origin, kind FROM submissions WHERE session_id=? AND kind='session_result'", main).Scan(&resultID, &origin, &kind); err != nil {
+	var resultID, origin string
+	if err := conn.QueryRowContext(t.Context(), "SELECT id, origin FROM submissions WHERE session_id=? AND source = 'child'", main).Scan(&resultID, &origin); err != nil {
 		t.Fatal(err)
 	}
-	if origin != "task" || kind != "session_result" {
-		t.Fatalf("child result = %s %s", origin, kind)
+	if origin != "" {
+		t.Fatalf("child result route = %q", origin)
 	}
 	steer := uuid.NewV7().String()
 	sendMode(t, d, main, steer, `bot_create {"name":"Unauthorized","provider":"faux","modelId":"echo"}`, "steer", http.StatusAccepted)

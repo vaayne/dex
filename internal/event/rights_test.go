@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/task"
 )
 
@@ -13,7 +14,7 @@ func TestUserGetsOnlyTheGrantedEventEffects(t *testing.T) {
 	store, tasks, conn, _ := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	seedBatchBot(t, conn)
 	// Given a linked object with an open wait.
-	target, err := tasks.CreateTask(ctx, task.Owner, task.OriginUser, task.CreateTaskParams{AssigneeBotID: "bot", Title: "Target"})
+	target, err := tasks.CreateTask(ctx, task.Owner, db.SourceUser, task.CreateTaskParams{AssigneeBotID: "bot", Title: "Target"})
 	if err != nil {
 		t.Fatal(err)
 	}

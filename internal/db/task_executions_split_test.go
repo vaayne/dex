@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/pressly/goose/v3"
-	"github.com/recally-io/dex/internal/db/sqlc"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
@@ -106,20 +105,9 @@ func TestUserKeepsTaskSessionsAndExternalTokensAcrossUpgrade(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// After the delivery-scope migration, an unscoped historical link is not projected as live work.
-	q := sqlc.New(conn)
-	const sessionOutcome = `SELECT json_array(turn_request_id, state, ended_at) FROM task_sessions WHERE id = 'session:first'`
-	if err := q.ProjectTaskChildSession(ctx, 2); err != nil {
-		t.Fatal(err)
-	}
-	assertTaskBoardRows(t, conn, sessionOutcome, `["first","running",null]`)
-	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'done', settled_at = 70 WHERE id = 'first'`); err != nil {
-		t.Fatal(err)
-	}
-	if err := q.ProjectTaskChildSession(ctx, 2); err != nil {
-		t.Fatal(err)
-	}
-	assertTaskBoardRows(t, conn, sessionOutcome, `["first","running",null]`)
+	// The current schema keeps each historical link and its time. The link state is derived on read.
+	assertTaskBoardRows(t, conn, `SELECT json_array(task_id, session_id, linked_at) FROM task_sessions ORDER BY session_id`,
+		`["task",1,4]`, `["task",2,2]`, `["task",3,3]`)
 
 	// Tokens can no longer refer to a Session. Deleting an external run removes its tokens.
 	_, err = conn.ExecContext(ctx, `INSERT INTO task_execution_tokens (token_hash, task_id, execution_id, lease_epoch, created_at)

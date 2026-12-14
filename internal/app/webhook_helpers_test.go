@@ -61,30 +61,30 @@ func deliverWebhook(t *testing.T, d *dex, source api.PluginSource, secret, deliv
 	signedPluginDelivery(t, d, source.HookPath, secret, delivery, taskJSON(t, e), http.StatusNoContent)
 }
 
-// pendingTaskAlerts returns the content of the Task wakes Main has not handled.
-func pendingTaskAlerts(t *testing.T, dir string) []string {
+// pendingTaskWakes returns the content of the Task wakes that no Session has handled.
+func pendingTaskWakes(t *testing.T, dir string) []string {
 	t.Helper()
 	conn, err := db.Open(t.Context(), filepath.Join(dir, "control.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	rows, err := conn.QueryContext(t.Context(), `SELECT s.content FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE c.channel_key = 'main' AND s.kind = 'task_wake' AND s.status = 'pending' ORDER BY s.created_at`)
+	rows, err := conn.QueryContext(t.Context(), `SELECT content FROM submissions
+WHERE source = 'task' AND status = 'pending' ORDER BY created_at`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	var alerts []string
+	var wakes []string
 	for rows.Next() {
 		var content string
 		if err := rows.Scan(&content); err != nil {
 			t.Fatal(err)
 		}
-		alerts = append(alerts, content)
+		wakes = append(wakes, content)
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	return alerts
+	return wakes
 }

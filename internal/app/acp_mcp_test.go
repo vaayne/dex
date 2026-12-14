@@ -738,7 +738,7 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 	}
 	eventually(t, "one scoped process result", func() (bool, any) {
 		var total, raw int
-		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE kind = 'task_wake' AND instr(content, 'process_ended') > 0), count(*) FILTER (WHERE kind = 'wake') FROM submissions WHERE session_id = ?`, id).Scan(&total, &raw)
+		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE source = 'task' AND instr(content, 'process_ended') > 0), count(*) FILTER (WHERE source = 'wake') FROM submissions WHERE session_id = ?`, id).Scan(&total, &raw)
 		return err == nil && total == 1 && raw == 0, fmt.Sprintf("scoped=%d raw=%d err=%v", total, raw, err)
 	})
 	if body, err := os.ReadFile(out); err != nil || string(body) != "verified" {

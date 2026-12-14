@@ -45,11 +45,11 @@ func CheckExtension(botID string, report func(context.Context, engine.TaskContex
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			id, err := invocation.Source(ctx)
+			source, err := invocation.Source(ctx)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			if err = report(ctx, engine.TaskContext{BotID: botID, ConversationID: invocation.ConversationID(), SourceRequestID: id}, args); err != nil {
+			if err = report(ctx, source, args); err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "Automation report saved."}}}, nil

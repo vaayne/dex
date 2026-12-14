@@ -47,11 +47,11 @@ func pendingTelegramConclusion(t *testing.T) (*Manager, *sql.DB) {
 INSERT INTO bots (id,name,model_provider,model_id,created_at) VALUES ('fixture-bot','Fixture','','',1);
 INSERT INTO telegram_settings (bot_id,token,allowed_users) VALUES ('fixture-bot','123:fixture','42');
 INSERT INTO sessions (id,bot_id,channel_key,title,created_at) VALUES (1,'fixture-bot','main','Main',1),(2,'fixture-bot','child','Child',1);
-UPDATE sessions SET parent_id=1, is_child=1 WHERE id=2;
-INSERT INTO submissions (id,session_id,content,status,source_key,origin,kind,channel_context,created_at) VALUES
-    ('original',1,'Delegate','done','original-key','telegram:42','message','{"accountId":"123","senderId":"42"}',1),
-    ('child-turn',2,'Do work','done',NULL,'task','message','{}',2),
-    ('result:child-turn',1,'Canonical result','done',NULL,'telegram:42','session_result','{"accountId":"123","senderId":"42"}',3);
+UPDATE sessions SET parent_id=1 WHERE id=2;
+INSERT INTO submissions (id,session_id,content,status,source_key,origin,source,channel_context,created_at) VALUES
+    ('original',1,'Delegate','done','original-key','telegram:42','user','{"accountId":"123","senderId":"42"}',1),
+    ('child-turn',2,'Do work','done',NULL,'','parent','{}',2),
+    ('result:child-turn',1,'Canonical result','done',NULL,'telegram:42','child','{"accountId":"123","senderId":"42"}',3);
 UPDATE submissions SET parent_request_id='original' WHERE id='child-turn';
 INSERT INTO outbox_messages (id,event_id,bot_id,session_id,source_submission_id,kind,peer,channel_context,body,created_at)
 VALUES ('final','notify:child-turn','fixture-bot',1,'result:child-turn','proactive','telegram:42','{"accountId":"123","senderId":"42"}','Reviewed conclusion',4);`); err != nil {

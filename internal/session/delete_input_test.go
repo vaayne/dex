@@ -53,7 +53,7 @@ func TestUserDeletedBotRejectsSchedulerSnapshot(t *testing.T) {
 	if err := dbtest.DeleteBot(t.Context(), r.conn, "bot"); err != nil {
 		t.Fatal(err)
 	}
-	result, err := r.service.EnqueueAutomation(t.Context(), AutomationInput{Expected: &snapshot, BotID: "bot", ChannelKey: "automation:auto:run", Content: snapshot.Prompt,
+	result, err := r.service.EnqueueAutomation(t.Context(), AutomationInput{Expected: snapshot,
 		Run: sqlc.CreateAutomationRunParams{ID: "run", AutomationID: snapshot.ID, Status: "started", DueAt: snapshot.NextDueAt, CreatedAt: now}})
 	if !errors.Is(err, db.ErrBotMissing) || result.Created {
 		t.Fatalf("created=%v err=%v, want ErrBotMissing", result.Created, err)

@@ -35,6 +35,10 @@ delivery Session. For independent feedback, use `session_new`. A child
 can report findings but cannot approve the Task. Dex does not compare
 results with a Git head. Check the current revision before submission.
 
+Ordinary follow-ups in the delivery Session stay in its transcript. Messages
+explicitly addressed to the Task and answers to pending questions also appear
+on the Timeline. Both paths keep their Task binding for authorization and Stop.
+
 ## Session admission and access
 
 Each scoped input binds one Task generation and one Session before native
@@ -78,7 +82,9 @@ only updates work and recovery state. Stop cancels checks on the retired
 Session. An in-flight check can retain an unconfirmed outcome; Dex does not
 replay it.
 
-Settlement and the existing scheduler inspect current scope, pending inputs,
+At startup and once a minute, the scheduler checks each due Task in its own transaction.
+A failed check does not roll back another Task or its notice.
+Settlement and the scheduler inspect current scope, pending inputs,
 child Sessions, waits, Processes, external leases, and blockers. If no next step
 remains, Dex records one recovery input per generation and verified
 milestone. A check with no next step escalates. Verified progress or Owner
@@ -98,7 +104,9 @@ and channel revocation checks; transport retries do not retry work.
 `tasks` stores the projection and the responsible Session reference.
 `task_inputs` binds submissions to the Task generation. `task_sessions`
 records linked history, not authority. The append-only `task_entries` Timeline
-records provenance and evidence. The initial brief in the Timeline supplies
+records provenance and evidence. It does not copy Session history: a plain
+Session link stays in `task_sessions`, and only a change of primary Session is
+a Timeline decision. The initial brief in the Timeline supplies
 the Task goal. Dependencies link siblings. Event Monitors use the existing
 `task_waits` and Source event tables; they do not add a polling loop. The native
 store owns admission and results. See [Architecture](architecture.md).

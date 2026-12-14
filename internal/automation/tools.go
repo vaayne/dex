@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/recally-io/dex/internal/change"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
@@ -16,29 +17,32 @@ import (
 
 // ToolService owns source authority and atomic receipts for durable tool replay.
 type ToolService struct {
-	db      *sql.DB
-	service *Service
-	wake    func(int64)
+	db         *sql.DB
+	service    *Service
+	wake       func(int64)
+	userOrigin func(string) bool
 }
 
 func NewToolService(db *sql.DB, service *Service, wake func(int64)) *ToolService {
 	return &ToolService{db: db, service: service, wake: wake}
 }
 
-func toolCaller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
-	conv, err := q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: c.BotID, ExecutionID: sql.NullInt64{Int64: c.ConversationID, Valid: true}})
-	if err != nil {
-		return conv, sqlc.Submission{}, err
-	}
-	if !session.Writable(conv.ChannelKey) {
-		return conv, sqlc.Submission{}, fmt.Errorf("%w: automations require Main or a writable session", ErrInvalid)
-	}
-	source, err := q.GetSubmission(ctx, c.SourceRequestID)
+// ConfigureChannelOrigins binds the same user-route checks as the Task tools.
+func (s *ToolService) ConfigureChannelOrigins(userOrigin func(string) bool) {
+	s.userOrigin = userOrigin
+}
+
+func (s *ToolService) toolCaller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {
+	conv, source, err := session.ToolSource(ctx, q, c)
 	if err != nil {
 		return conv, source, err
 	}
-	if source.SessionID != conv.ID || source.Kind != "message" || source.Origin == "automation" || source.Origin == "task" || source.Origin == "dream" {
-		return conv, source, fmt.Errorf("%w: automation tools require a user input in this conversation", ErrInvalid)
+	writable, err := session.Writable(ctx, q, conv)
+	if err != nil {
+		return conv, source, err
+	}
+	if !writable || session.ToolInput(source, s.userOrigin) != db.SourceUser {
+		return conv, source, fmt.Errorf("%w: automation tools require a user input in a writable session", ErrInvalid)
 	}
 	return conv, source, nil
 }
@@ -56,7 +60,7 @@ func toolView(a Automation) ToolInfo {
 }
 
 func (s *ToolService) List(ctx context.Context, c engine.TaskContext) ([]ToolInfo, error) {
-	if _, _, err := toolCaller(ctx, s.service.q, c); err != nil {
+	if _, _, err := s.toolCaller(ctx, s.service.q, c); err != nil {
 		return nil, err
 	}
 	rows, err := s.service.List(ctx, c.BotID)
@@ -72,7 +76,7 @@ func (s *ToolService) List(ctx context.Context, c engine.TaskContext) ([]ToolInf
 }
 
 func (s *ToolService) Get(ctx context.Context, c engine.TaskContext, id string) (ToolInfo, error) {
-	if _, _, err := toolCaller(ctx, s.service.q, c); err != nil {
+	if _, _, err := s.toolCaller(ctx, s.service.q, c); err != nil {
 		return ToolInfo{}, err
 	}
 	a, err := s.service.Get(ctx, c.BotID, id)
@@ -91,37 +95,47 @@ func (s *ToolService) Get(ctx context.Context, c engine.TaskContext, id string) 
 	return out, nil
 }
 
+// operation returns a committed result before checking liveness. Run uses it
+// before network I/O as well as under the writer, where the final check belongs.
+func (s *ToolService) operation(ctx context.Context, q *sqlc.Queries, c engine.TaskContext, action string, out any) (sqlc.Session, bool, error) {
+	if c.Key == "" || !strings.HasPrefix(c.Key, c.BotID+"/") {
+		return sqlc.Session{}, false, invalid("a durable tool key is required")
+	}
+	conv, source, err := s.toolCaller(ctx, q, c)
+	if err != nil {
+		return conv, false, err
+	}
+	prior, err := q.GetOperation(ctx, c.Key)
+	if err == nil {
+		if prior.BotID != c.BotID || prior.SessionID != conv.ID || prior.SourceRequestID != source.ID || prior.Action != action {
+			return conv, false, invalid("tool key belongs to another operation")
+		}
+		return conv, true, json.Unmarshal([]byte(prior.Result), out)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return conv, false, err
+	}
+	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
+		return conv, false, errors.Join(ErrInvalid, err)
+	}
+	return conv, false, nil
+}
+
 // mutate returns the committed result even when replay occurs after input settlement.
 // A new mutation must still have an active source; the writer lock orders it with Stop.
 func (s *ToolService) mutate(ctx context.Context, c engine.TaskContext, action string, invoke func(*Service, sqlc.Session) (any, error), out any) error {
-	if c.Key == "" || !strings.HasPrefix(c.Key, c.BotID+"/") {
-		return invalid("a durable tool key is required")
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.service.q.WithTx(tx)
-	if err = q.LockAutomationTools(ctx); err != nil {
+	if err = q.LockOperations(ctx); err != nil {
 		return err
 	}
-	conv, source, err := toolCaller(ctx, q, c)
-	if err != nil {
+	conv, replay, err := s.operation(ctx, q, c, action, out)
+	if err != nil || replay {
 		return err
-	}
-	prior, err := q.GetAutomationToolOperation(ctx, c.Key)
-	if err == nil {
-		if prior.BotID != c.BotID || prior.SessionID != conv.ID || prior.SourceRequestID != source.ID || prior.Action != action {
-			return invalid("tool key belongs to another operation")
-		}
-		return json.Unmarshal([]byte(prior.Result), out)
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if source.Status != "pending" {
-		return invalid("the source run is no longer active")
 	}
 	local := &Service{
 		q: q,
@@ -138,7 +152,7 @@ func (s *ToolService) mutate(ctx context.Context, c engine.TaskContext, action s
 	if err != nil {
 		return err
 	}
-	if err = q.CreateAutomationToolOperation(ctx, sqlc.CreateAutomationToolOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: source.ID, Action: action, Result: string(data)}); err != nil {
+	if _, err = q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: c.SourceRequestID, Action: action, Result: string(data)}); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -219,47 +233,7 @@ func (s *ToolService) Update(ctx context.Context, c engine.TaskContext, p ToolPa
 		}
 		in := a.Input
 		applyPatch(&in, p)
-		// A non-scheduling edit must preserve the current cursor.
-		// Explicitly setting an already equal schedule is also a no-op for timing.
-		cleanIn, _, err := clean(in)
-		if err != nil {
-			return nil, err
-		}
-		before, err := json.Marshal(a.Schedule)
-		if err != nil {
-			return nil, err
-		}
-		after, err := json.Marshal(cleanIn.Schedule)
-		if err != nil {
-			return nil, err
-		}
-		if string(before) == string(after) && a.TimeZone == cleanIn.TimeZone && a.Enabled == cleanIn.Enabled {
-			row, err := local.get(ctx, c.BotID, p.ID)
-			if err != nil {
-				return nil, err
-			}
-			if err := local.applyNotification(ctx, &row, cleanIn.Notification); err != nil {
-				return nil, err
-			}
-			if err := local.checkRunner(ctx, cleanIn.RunnerID, row.RunnerID); err != nil {
-				return nil, err
-			}
-			if err := local.checkTarget(ctx, c.BotID, cleanIn); err != nil {
-				return nil, err
-			}
-			row.Cwd, row.RunnerID, row.TargetSessionID = cleanIn.Cwd, cleanIn.RunnerID, targetID(cleanIn)
-			row.Name = cleanIn.Name
-			row.Prompt = cleanIn.Prompt
-			row.Session = cleanIn.Session
-			row.UpdatedAt = local.now().UnixMilli()
-			_, err = local.q.UpdateAutomation(ctx, sqlc.UpdateAutomationParams{Cwd: row.Cwd, Name: row.Name, Prompt: row.Prompt, Schedule: row.Schedule, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled, NextDueAt: row.NextDueAt, NotificationRoute: row.NotificationRoute, NotificationTargetID: row.NotificationTargetID, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID, UpdatedAt: row.UpdatedAt, ID: row.ID, BotID: row.BotID})
-			if err != nil {
-				return nil, err
-			}
-			a, err = local.view(ctx, row)
-			return toolView(a), err
-		}
-		a, err = local.Update(ctx, c.BotID, p.ID, cleanIn)
+		a, err = local.Update(ctx, c.BotID, p.ID, in)
 		return toolView(a), err
 	}, &out)
 	return out, err
@@ -267,29 +241,22 @@ func (s *ToolService) Update(ctx context.Context, c engine.TaskContext, p ToolPa
 
 func (s *ToolService) Run(ctx context.Context, c engine.TaskContext, id string) (ToolRun, error) {
 	var out ToolRun
+	if _, replay, err := s.operation(ctx, s.service.q, c, "run", &out); err != nil || replay {
+		return out, err
+	}
 	// The Runner check does network I/O. The tool does it before the transaction
 	// and the input transaction compares the Runner again. The transaction checks
 	// if the Automation exists so a retry of a stored call can still replay.
-	var pre *Target
-	var preRow sqlc.Automation
-	if row, err := s.service.get(ctx, c.BotID, id); err == nil {
-		t, err := s.service.Preflight(ctx, row)
-		if err != nil {
-			return out, err
-		}
-		pre, preRow = &t, row
+	row, preErr := s.service.get(ctx, c.BotID, id)
+	var input session.AutomationInput
+	if preErr == nil {
+		input, preErr = s.service.preflight(ctx, row)
 	}
 	err := s.mutate(ctx, c, "run", func(local *Service, _ sqlc.Session) (any, error) {
-		row, err := local.get(ctx, c.BotID, id)
-		if err != nil {
-			return nil, err
+		if preErr != nil {
+			return nil, preErr
 		}
-		// The writer can confirm the Runner, but two sessions can share it. Do not
-		// redirect a tool run to a replacement target selected during preflight.
-		if row.Session == "session" && pre != nil && row.TargetSessionID.Valid && (preRow.Session != row.Session || preRow.TargetSessionID != row.TargetSessionID) {
-			return nil, fmt.Errorf("%w: the automation target changed during its check; run it again", engine.ErrBusy)
-		}
-		r, err := local.admit(ctx, row, sql.NullInt64{}, "", pre)
+		r, err := local.admit(ctx, input, sql.NullInt64{})
 		return toolRun(r), err
 	}, &out)
 	return out, err

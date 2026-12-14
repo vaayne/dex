@@ -197,7 +197,10 @@ func (s *Service) ConfirmChannelChange(ctx context.Context, id string) (err erro
 		return ErrChannelApproval
 	}
 	conv, err := s.q.GetSession(ctx, p.session)
-	if err != nil || conv.BotID != p.caller || conv.IsChild != 0 || !session.Writable(conv.ChannelKey) {
+	if err != nil || conv.BotID != p.caller || conv.ParentID.Valid {
+		return ErrChannelApproval
+	}
+	if ok, err := session.Writable(ctx, s.q, conv); err != nil || !ok {
 		return ErrChannelApproval
 	}
 	if db.RequireBotExists(ctx, s.q, p.caller) != nil || db.RequireBotExists(ctx, s.q, p.BotID) != nil {

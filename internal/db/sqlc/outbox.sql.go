@@ -45,17 +45,6 @@ func (q *Queries) AdvanceOutboxMessage(ctx context.Context, arg AdvanceOutboxMes
 	return result.RowsAffected()
 }
 
-const bindFileDeliveries = `-- name: BindFileDeliveries :exec
-UPDATE outbox_files SET outbox_id = 'file:' || id
-WHERE submission_id = ?1 AND outbox_id IS NULL
-  AND EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = 'file:' || outbox_files.id AND o.status = 'pending')
-`
-
-func (q *Queries) BindFileDeliveries(ctx context.Context, submissionID sql.NullString) error {
-	_, err := q.db.ExecContext(ctx, bindFileDeliveries, submissionID)
-	return err
-}
-
 const countOutboxFileSnapshots = `-- name: CountOutboxFileSnapshots :one
 SELECT count(*) FROM outbox_files WHERE submission_id = ?
 `
@@ -65,28 +54,6 @@ func (q *Queries) CountOutboxFileSnapshots(ctx context.Context, submissionID sql
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const createFileDeliveries = `-- name: CreateFileDeliveries :exec
-INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id,
-    kind, peer, channel_context, body, created_at)
-SELECT 'file:' || f.id, 'file:' || f.bot_id || ':' || f.operation_key,
-    o.bot_id, o.session_id, o.source_submission_id,
-    'file', o.peer, o.channel_context, f.name, o.created_at
-FROM outbox_files f JOIN outbox_messages o ON o.id = ?1
-WHERE f.submission_id = ?2 AND f.outbox_id IS NULL AND o.status = 'pending'
-ORDER BY f.rowid
-ON CONFLICT (event_id, channel, target) DO NOTHING
-`
-
-type CreateFileDeliveriesParams struct {
-	OutboxID     string         `json:"outbox_id"`
-	SubmissionID sql.NullString `json:"submission_id"`
-}
-
-func (q *Queries) CreateFileDeliveries(ctx context.Context, arg CreateFileDeliveriesParams) error {
-	_, err := q.db.ExecContext(ctx, createFileDeliveries, arg.OutboxID, arg.SubmissionID)
-	return err
 }
 
 const createNotificationFile = `-- name: CreateNotificationFile :exec
@@ -107,15 +74,6 @@ func (q *Queries) CreateNotificationFile(ctx context.Context, arg CreateNotifica
 	return err
 }
 
-const deleteUnboundOutboxFiles = `-- name: DeleteUnboundOutboxFiles :exec
-DELETE FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL
-`
-
-func (q *Queries) DeleteUnboundOutboxFiles(ctx context.Context, submissionID sql.NullString) error {
-	_, err := q.db.ExecContext(ctx, deleteUnboundOutboxFiles, submissionID)
-	return err
-}
-
 const failOutboxMessage = `-- name: FailOutboxMessage :exec
 UPDATE outbox_messages SET status = 'failed', retry_at = 0, error = ?1
 WHERE status = 'pending' AND (id = ?2 OR (kind = 'file' AND id = 'file:' || ?2))
@@ -133,8 +91,7 @@ func (q *Queries) FailOutboxMessage(ctx context.Context, arg FailOutboxMessagePa
 
 const findNotificationReceipt = `-- name: FindNotificationReceipt :one
 SELECT o.id FROM outbox_messages o WHERE o.event_id = ?1
-UNION ALL
-SELECT n.id FROM web_notifications n WHERE n.event_id = ?1
+ORDER BY (o.channel = 'web') ASC, o.rowid ASC
 LIMIT 1
 `
 
@@ -276,17 +233,6 @@ func (q *Queries) GetPendingAutomationOutboxPeer(ctx context.Context, eventID st
 	return peer, err
 }
 
-const hasUnboundOutboxFiles = `-- name: HasUnboundOutboxFiles :one
-SELECT EXISTS (SELECT 1 FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL)
-`
-
-func (q *Queries) HasUnboundOutboxFiles(ctx context.Context, submissionID sql.NullString) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasUnboundOutboxFiles, submissionID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const insertNotificationFileSnapshot = `-- name: InsertNotificationFileSnapshot :execrows
 INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, outbox_id, name, mime_type, body)
 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
@@ -386,7 +332,7 @@ INSERT INTO outbox_messages (
 SELECT s.id, 'reply:' || ?1 || ':' || s.id, ?1, s.session_id, s.id,
     'reply', s.origin, s.channel_context, 'stopped', 'pending', ?2
 FROM submissions s
-WHERE s.session_id = ?3 AND s.status = 'pending' AND s.kind = 'message'
+WHERE s.session_id = ?3 AND s.status = 'pending' AND s.source = 'user'
   AND (s.origin LIKE 'telegram:%' OR s.origin LIKE 'feishu:%' OR s.origin LIKE 'wechat:%')
   AND s.channel_revoked = 0
 ON CONFLICT DO NOTHING
@@ -400,35 +346,6 @@ type InsertStoppedOutboxForSessionParams struct {
 
 func (q *Queries) InsertStoppedOutboxForSession(ctx context.Context, arg InsertStoppedOutboxForSessionParams) error {
 	_, err := q.db.ExecContext(ctx, insertStoppedOutboxForSession, arg.BotID, arg.Now, arg.SessionID)
-	return err
-}
-
-const insertWebNotification = `-- name: InsertWebNotification :exec
-INSERT INTO web_notifications (id, event_id, bot_id, session_id, source_submission_id, body, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (event_id) DO NOTHING
-`
-
-type InsertWebNotificationParams struct {
-	ID                 string `json:"id"`
-	EventID            string `json:"event_id"`
-	BotID              string `json:"bot_id"`
-	SessionID          int64  `json:"session_id"`
-	SourceSubmissionID string `json:"source_submission_id"`
-	Body               string `json:"body"`
-	CreatedAt          int64  `json:"created_at"`
-}
-
-func (q *Queries) InsertWebNotification(ctx context.Context, arg InsertWebNotificationParams) error {
-	_, err := q.db.ExecContext(ctx, insertWebNotification,
-		arg.ID,
-		arg.EventID,
-		arg.BotID,
-		arg.SessionID,
-		arg.SourceSubmissionID,
-		arg.Body,
-		arg.CreatedAt,
-	)
 	return err
 }
 
@@ -446,7 +363,7 @@ WHERE o.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%'
           SELECT 1 FROM submissions p JOIN sessions pc ON pc.id = p.session_id
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
-            AND p.kind = 'message' AND p.channel_revoked = 0
+            AND p.source = 'user' AND p.channel_revoked = 0
             AND pc.bot_id = o.bot_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
@@ -521,7 +438,7 @@ func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPending
 const listRecentDeliveredOutbox = `-- name: ListRecentDeliveredOutbox :many
 SELECT id, kind, peer, topic_key, body, reason, delivered_at, created_at
 FROM outbox_messages
-WHERE session_id = ?1 AND status = 'sent' AND kind NOT IN ('reply', 'control', 'feedback', 'file')
+WHERE session_id = ?1 AND status = 'sent' AND channel <> 'web' AND kind NOT IN ('reply', 'control', 'feedback', 'file')
 ORDER BY coalesce(delivered_at, created_at) DESC, rowid DESC
 LIMIT 5
 `
@@ -571,17 +488,17 @@ func (q *Queries) ListRecentDeliveredOutbox(ctx context.Context, sessionID int64
 
 const listTimelineNotifications = `-- name: ListTimelineNotifications :many
 SELECT CAST(o.rowid AS INTEGER) AS position, o.id, o.body, o.created_at
-FROM web_notifications o
+FROM outbox_messages o
 JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session_id
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
-WHERE o.session_id = ?1 AND o.bot_id = ?2
- AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE o.channel = 'web' AND o.session_id = ?1 AND o.bot_id = ?2
+  AND c.channel_key NOT LIKE 'retired-telegram:%'
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
-  AND (s.origin = 'web' OR s.producer <> 'user')
+  AND (s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(?3 AS INTEGER)
-  AND (CAST(?4 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM web_notifications prior
-      WHERE prior.id = ?4 AND prior.session_id = ?1 AND prior.bot_id = ?2))
+  AND (CAST(?4 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
+      WHERE prior.id = ?4 AND prior.channel = 'web' AND prior.session_id = ?1 AND prior.bot_id = ?2))
 ORDER BY o.rowid DESC
 LIMIT ?5
 `
@@ -653,48 +570,6 @@ func (q *Queries) MarkOutboxSent(ctx context.Context, arg MarkOutboxSentParams) 
 	return err
 }
 
-const queueOutboxFile = `-- name: QueueOutboxFile :execrows
-INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, name, mime_type, body)
-SELECT ?1, c.bot_id, ?2, s.id, ?3, ?4, ?5
-FROM submissions s
-JOIN sessions c ON c.id = s.session_id
-JOIN bots a ON a.id = c.bot_id
-WHERE s.id = ?6 AND s.status = 'pending' AND s.channel_revoked = 0
-  AND s.origin LIKE 'telegram:%'
-  AND c.bot_id = ?7 AND c.channel_key NOT LIKE 'retired-telegram:%' AND c.execution_id = ?8
-  AND c.is_child = 0
-  AND (SELECT count(*) FROM outbox_files f WHERE f.submission_id = s.id AND f.outbox_id IS NULL) < 10
-ON CONFLICT DO NOTHING
-`
-
-type QueueOutboxFileParams struct {
-	ID           string        `json:"id"`
-	OperationKey string        `json:"operation_key"`
-	Name         string        `json:"name"`
-	MimeType     string        `json:"mime_type"`
-	Body         []byte        `json:"body"`
-	SubmissionID string        `json:"submission_id"`
-	BotID        string        `json:"bot_id"`
-	ExecutionID  sql.NullInt64 `json:"execution_id"`
-}
-
-func (q *Queries) QueueOutboxFile(ctx context.Context, arg QueueOutboxFileParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, queueOutboxFile,
-		arg.ID,
-		arg.OperationKey,
-		arg.Name,
-		arg.MimeType,
-		arg.Body,
-		arg.SubmissionID,
-		arg.BotID,
-		arg.ExecutionID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const recordLateOutboxReceipt = `-- name: RecordLateOutboxReceipt :execrows
 UPDATE outbox_messages
 SET remote_ids = json_insert(remote_ids, '$[#]', json_object('id', CAST(?1 AS TEXT), 'kind', CAST(?2 AS TEXT)))
@@ -734,7 +609,7 @@ func (q *Queries) SetOutboxError(ctx context.Context, arg SetOutboxErrorParams) 
 
 const setRequiredChannelReply = `-- name: SetRequiredChannelReply :execrows
 UPDATE submissions SET required_reply_id = ?1
-WHERE id = ?2 AND kind = 'message'
+WHERE id = ?2 AND source = 'user'
   AND (origin LIKE 'telegram:%' OR origin LIKE 'feishu:%')
 `
 

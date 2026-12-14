@@ -77,9 +77,9 @@ func (q *Queries) ConsumeQuestion(ctx context.Context, arg ConsumeQuestionParams
 
 const createQuestion = `-- name: CreateQuestion :exec
 INSERT INTO questions (id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, created_at,
-    action, action_bot_id, approve_text, queued, approval)
+    action, action_bot_id, approve_text, approval)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'open', ?8,
-    ?9, ?10, ?11, ?12, ?13)
+    ?9, ?10, ?11, ?12)
 `
 
 type CreateQuestionParams struct {
@@ -94,7 +94,6 @@ type CreateQuestionParams struct {
 	Action             sql.NullString `json:"action"`
 	ActionBotID        sql.NullString `json:"action_bot_id"`
 	ApproveText        sql.NullString `json:"approve_text"`
-	Queued             int64          `json:"queued"`
 	Approval           sql.NullString `json:"approval"`
 }
 
@@ -111,7 +110,6 @@ func (q *Queries) CreateQuestion(ctx context.Context, arg CreateQuestionParams) 
 		arg.Action,
 		arg.ActionBotID,
 		arg.ApproveText,
-		arg.Queued,
 		arg.Approval,
 	)
 	return err
@@ -134,7 +132,7 @@ func (q *Queries) DismissQuestions(ctx context.Context, arg DismissQuestionsPara
 }
 
 const getCurrentQuestion = `-- name: GetCurrentQuestion :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE session_id = ? AND queued = 0 AND status IN ('open', 'answered')
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE session_id = ? AND status IN ('open', 'answered')
 ORDER BY rowid DESC LIMIT 1
 `
 
@@ -158,14 +156,13 @@ func (q *Queries) GetCurrentQuestion(ctx context.Context, sessionID int64) (Ques
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
 }
 
 const getQuestion = `-- name: GetQuestion :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE id = ?
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE id = ?
 `
 
 func (q *Queries) GetQuestion(ctx context.Context, id string) (Question, error) {
@@ -187,14 +184,13 @@ func (q *Queries) GetQuestion(ctx context.Context, id string) (Question, error) 
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
 }
 
 const getQuestionByAnswer = `-- name: GetQuestionByAnswer :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE answer_submission_id = ?
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE answer_submission_id = ?
 `
 
 func (q *Queries) GetQuestionByAnswer(ctx context.Context, answerSubmissionID sql.NullString) (Question, error) {
@@ -216,7 +212,6 @@ func (q *Queries) GetQuestionByAnswer(ctx context.Context, answerSubmissionID sq
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
@@ -240,7 +235,7 @@ func (q *Queries) GetQuestionByMessage(ctx context.Context, arg GetQuestionByMes
 }
 
 const getQuestionByOperation = `-- name: GetQuestionByOperation :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE tool_operation_key = ?
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE tool_operation_key = ?
 `
 
 func (q *Queries) GetQuestionByOperation(ctx context.Context, toolOperationKey string) (Question, error) {
@@ -262,14 +257,13 @@ func (q *Queries) GetQuestionByOperation(ctx context.Context, toolOperationKey s
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
 }
 
 const getQuestionBySource = `-- name: GetQuestionBySource :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE source_submission_id = ? ORDER BY rowid LIMIT 1
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE source_submission_id = ? ORDER BY rowid LIMIT 1
 `
 
 func (q *Queries) GetQuestionBySource(ctx context.Context, sourceSubmissionID string) (Question, error) {
@@ -291,18 +285,17 @@ func (q *Queries) GetQuestionBySource(ctx context.Context, sourceSubmissionID st
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
 }
 
 const listCurrentQuestions = `-- name: ListCurrentQuestions :many
-SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.queued, q.approval FROM questions q
+SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval FROM questions q
 JOIN sessions c ON c.id = q.session_id
 LEFT JOIN sessions p ON p.id = c.parent_id
 WHERE (q.bot_id = ?1 OR p.bot_id = ?1)
-  AND q.queued = 0 AND q.status IN ('open', 'answered')
+  AND q.status IN ('open', 'answered')
 `
 
 // Match the Bot and cross-Bot children in ListSessionSummaries.
@@ -331,7 +324,6 @@ func (q *Queries) ListCurrentQuestions(ctx context.Context, botID string) ([]Que
 			&i.ActionBotID,
 			&i.ApproveText,
 			&i.Outcome,
-			&i.Queued,
 			&i.Approval,
 		); err != nil {
 			return nil, err
@@ -345,44 +337,6 @@ func (q *Queries) ListCurrentQuestions(ctx context.Context, botID string) ([]Que
 		return nil, err
 	}
 	return items, nil
-}
-
-const promoteQueuedQuestion = `-- name: PromoteQueuedQuestion :one
-UPDATE questions SET queued = 0
-WHERE id = (
-  SELECT q.id FROM questions q JOIN submissions s ON s.id = q.source_submission_id
-  WHERE q.session_id = ?1 AND q.queued = 1 AND q.status = 'open' AND s.status = 'done'
-  ORDER BY q.rowid LIMIT 1
-) AND NOT EXISTS (
-  SELECT 1 FROM questions current WHERE current.session_id = ?1
-  AND current.queued = 0 AND current.status IN ('open', 'answered')
-)
-RETURNING id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval
-`
-
-func (q *Queries) PromoteQueuedQuestion(ctx context.Context, sessionID int64) (Question, error) {
-	row := q.db.QueryRowContext(ctx, promoteQueuedQuestion, sessionID)
-	var i Question
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.SessionID,
-		&i.SourceSubmissionID,
-		&i.ToolOperationKey,
-		&i.Text,
-		&i.OptionsJson,
-		&i.Status,
-		&i.AnswerSubmissionID,
-		&i.CreatedAt,
-		&i.SettledAt,
-		&i.Action,
-		&i.ActionBotID,
-		&i.ApproveText,
-		&i.Outcome,
-		&i.Queued,
-		&i.Approval,
-	)
-	return i, err
 }
 
 const reopenQuestion = `-- name: ReopenQuestion :execrows

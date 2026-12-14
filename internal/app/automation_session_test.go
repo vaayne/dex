@@ -222,7 +222,7 @@ func TestUserCanNotifyWithFileWhileBoundAutomationQueues(t *testing.T) {
 	conn := sessionDB(t, d)
 	waitResultSubmission(t, conn, userInput, "done")
 	var notice string
-	if err := conn.QueryRowContext(t.Context(), `SELECT body FROM web_notifications WHERE source_submission_id = ?`, userInput).Scan(&notice); err != nil || !strings.Contains(notice, "/api/artifacts/") {
+	if err := conn.QueryRowContext(t.Context(), `SELECT body FROM outbox_messages WHERE channel = 'web' AND source_submission_id = ?`, userInput).Scan(&notice); err != nil || !strings.Contains(notice, "/api/artifacts/") {
 		t.Fatalf("user's file notice = %q, %v", notice, err)
 	}
 	if _, body := readArtifact(t, d, "default", "report.txt"); string(body) != "user report" {
@@ -236,7 +236,13 @@ func TestUserCannotBindAAutomationToAnotherBotOrRestrictedSession(t *testing.T) 
 	d := startDex(t, t.TempDir(), "")
 	main := d.mainSession(t)
 	eligible := d.newSession(t).ID
-	readOnly := sessionFixture(t, d, "automation:readonly", 1)
+	readOnly := sessionFixture(t, d, "chat:automation-readonly", 1)
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO automations (id,bot_id,name,prompt,schedule,time_zone,session,enabled,created_at,updated_at) VALUES ('ro-auto','default','RO','p','{}','UTC','reuse',1,1,1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO automation_runs (id,automation_id,status,created_at,session_id) VALUES ('ro-run','ro-auto','started',1,?)", readOnly); err != nil {
+		t.Fatal(err)
+	}
 	var other apiBot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Other fixture bot"}, &other, http.StatusCreated)
 	var foreign sessionInfo
@@ -293,7 +299,7 @@ func TestUserSeesAAutomationSkipWhenItsSessionIsGone(t *testing.T) {
 		t.Fatalf("deleted target survived in binding: %+v", binding)
 	}
 	var count int
-	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE origin = 'automation'").Scan(&count); err != nil || count != 0 {
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE source = 'automation'").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("stored inputs = %d, %v", count, err)
 	}
 }

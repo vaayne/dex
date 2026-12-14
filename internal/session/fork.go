@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"uuid"
@@ -28,23 +29,16 @@ type Origin struct {
 // A non-empty runnerID (local or an SSH environment) selects the environment of the fork;
 // empty keeps the selection of the source.
 func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int64, before bool, requestID, runnerID string) (Session, error) {
-	c, err := s.Get(ctx, botID, sessionID)
+	conv, err := s.writableSession(ctx, botID, sessionID)
 	if err != nil {
 		return Session{}, err
 	}
-	if !c.Writable {
-		return Session{}, ErrNotFound
-	}
-	conv, err := s.q.GetSession(ctx, sessionID)
-	if err != nil {
-		return Session{}, err
-	}
-	if !acceptsIndependentInput(conv) {
-		return Session{}, ErrTaskConflict
+	if scoped, err := inDelivery(ctx, s.q, conv); err != nil || scoped {
+		return Session{}, cmp.Or(err, ErrTaskConflict)
 	}
 	target := cmp.Or(runnerID, conv.RunnerID)
 	if requestID != "" {
-		if receipt, err := s.q.GetForkReceipt(ctx, requestID); err == nil {
+		if receipt, err := s.q.GetOperation(ctx, requestID); err == nil {
 			return s.forkReplay(ctx, botID, receipt, sessionID, entryID, before, target)
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return Session{}, err
@@ -59,7 +53,11 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	var store func(context.Context, *sqlc.Queries, sqlc.Session) error
 	if requestID != "" {
 		store = func(ctx context.Context, q *sqlc.Queries, fork sqlc.Session) error {
-			created, err := q.CreateForkReceipt(ctx, sqlc.CreateForkReceiptParams{ID: requestID, SourceID: sessionID, EntryID: entryID, BeforeEntry: boolInt(before), ForkID: fork.ID})
+			result, err := json.Marshal(forkResult{EntryID: entryID, Before: before, ForkID: fork.ID})
+			if err != nil {
+				return err
+			}
+			created, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: fork.BotID, SessionID: sessionID, Action: "fork", Result: string(result)})
 			if err == nil && created == 0 {
 				return errRepeatedFork
 			}
@@ -68,7 +66,7 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	}
 	fork, err := s.fork(ctx, conv, entryID, before, target, store)
 	if errors.Is(err, errRepeatedFork) {
-		receipt, err := s.q.GetForkReceipt(ctx, requestID)
+		receipt, err := s.q.GetOperation(ctx, requestID)
 		if err != nil {
 			return Session{}, err
 		}
@@ -85,20 +83,29 @@ var ErrOperationID = errors.New("the operation ID belongs to another request")
 
 var errRepeatedFork = errors.New("fork receipt already exists")
 
+// forkResult is the operation result of a fork, keyed by the request ID.
+type forkResult struct {
+	EntryID int64 `json:"entryId"`
+	Before  bool  `json:"before"`
+	ForkID  int64 `json:"forkId"`
+}
+
 // forkReplay returns the fork of receipt when the retry asks for the same fork. A fork cannot
 // change its environment, so its row tells the environment that the first call selected.
-func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.ForkReceipt, sessionID, entryID int64, before bool, runnerID string) (Session, error) {
-	if receipt.SourceID != sessionID || receipt.EntryID != entryID || receipt.BeforeEntry != boolInt(before) {
+func (s *Service) forkReplay(ctx context.Context, botID string, receipt sqlc.Operation, sessionID, entryID int64, before bool, runnerID string) (Session, error) {
+	var prior forkResult
+	if receipt.Action != "fork" || receipt.SessionID != sessionID || json.Unmarshal([]byte(receipt.Result), &prior) != nil ||
+		prior.EntryID != entryID || prior.Before != before {
 		return Session{}, ErrOperationID
 	}
-	fork, err := s.q.GetSession(ctx, receipt.ForkID)
+	fork, err := s.q.GetSession(ctx, prior.ForkID)
 	if err != nil {
 		return Session{}, err
 	}
 	if fork.RunnerID != runnerID {
 		return Session{}, ErrOperationID
 	}
-	return s.Get(ctx, botID, receipt.ForkID)
+	return s.Get(ctx, botID, prior.ForkID)
 }
 
 // fork copies the history of conv into a new Session that has the parent of conv and runs in
@@ -110,6 +117,11 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if s.leaseUntil.Load() != 0 {
 		return sqlc.Session{}, engine.ErrMaintenance
 	}
+	release, err := s.enterNative(conv.BotID)
+	if err != nil {
+		return sqlc.Session{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
 	if !conv.ExecutionID.Valid {
 		return sqlc.Session{}, fmt.Errorf("%w: entry %d is not in this session", engine.ErrInvalidInput, entryID)
 	}
@@ -157,10 +169,17 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if effectiveRunner(bot, conv.RunnerID) != from || effectiveRunner(bot, runnerID) != to {
 		return sqlc.Session{}, fmt.Errorf("%w: the environment of the bot changed during the fork; fork again", engine.ErrBusy)
 	}
-	fork, err := q.CreateFork(ctx, sqlc.CreateForkParams{
+	current, err := botSession(ctx, q, conv.BotID, conv.ID)
+	if err != nil {
+		return sqlc.Session{}, err
+	}
+	if current.ParentID != conv.ParentID {
+		return sqlc.Session{}, ErrTaskConflict
+	}
+	fork, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 		BotID: conv.BotID, ChannelKey: sessionPrefix + uuid.NewV7().String(), Title: title,
 		ModelProvider: conv.ModelProvider, ModelID: conv.ModelID, ThinkingLevel: conv.ThinkingLevel, AcpMode: conv.AcpMode, Cwd: cwd, RunnerID: runnerID,
-		ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: copied}, ForkedFrom: sql.NullInt64{Int64: conv.ID, Valid: true}, ParentID: conv.ParentID, IsChild: conv.IsChild,
+		ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: copied}, ForkedFrom: sql.NullInt64{Int64: conv.ID, Valid: true}, ParentID: conv.ParentID,
 		CreatedAt: s.now().UnixMilli(),
 	})
 	if err != nil {

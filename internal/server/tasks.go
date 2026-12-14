@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
@@ -31,7 +32,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	if b == nil {
 		return nil, errInvalid
 	}
-	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{
+	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
 		ReviewerKind:       stringValue(b.ReviewerKind),
 		AcceptanceCriteria: deref(b.AcceptanceCriteria),
@@ -78,7 +79,7 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		out.Blockers[i] = api.TaskBlocker{
 			Kind: api.TaskBlockerKind(b.Kind), Namespace: optional(b.Namespace), ObjectType: optional(b.ObjectType),
 			ObjectKey: optional(b.ObjectKey), EventType: optional(b.EventType), QuestionId: optional(b.QuestionID),
-			TaskKey: optional(b.TaskKey), Question: optional(b.Question), WaitId: nonzero(b.WaitID), QueuePosition: nonzero(b.QueuePosition),
+			TaskKey: optional(b.TaskKey), Question: optional(b.Question), WaitId: nonzero(b.WaitID),
 		}
 	}
 	for i, q := range detail.Questions {
@@ -90,7 +91,7 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 			options = []string{}
 		}
 		out.Questions[i] = api.TaskQuestion{
-			Id: q.ID, Text: q.Text, Options: options, Queued: q.Queued != 0, BotId: q.BotID, SessionId: q.SessionID,
+			Id: q.ID, Text: q.Text, Options: options, BotId: q.BotID, SessionId: q.SessionID,
 		}
 	}
 	return out, nil
@@ -121,7 +122,7 @@ func (h *handler) SplitTask(ctx context.Context, req api.SplitTaskRequestObject)
 	if b.DependsOn != nil {
 		dependencies = *b.DependsOn
 	}
-	row, err := h.Tasks.SplitTask(ctx, tasksvc.Owner, tasksvc.OriginUser, req.TaskKey, tasksvc.SplitTaskParams{
+	row, err := h.Tasks.SplitTask(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, tasksvc.SplitTaskParams{
 		Title: b.Title, AssigneeBotID: deref(b.AssigneeBotId), Note: deref(b.Note),
 		Status: stringValue(b.Status), Reviewer: stringValue(b.Reviewer), DependsOn: dependencies,
 	}, rev)
@@ -170,7 +171,7 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 	if b == nil || rev != nil && *rev < 0 {
 		return nil, errInvalid
 	}
-	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, tasksvc.OriginUser, req.TaskKey, tasksvc.PostEntryParams{
+	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, tasksvc.PostEntryParams{
 		Kind: stringValue(b.Kind), Tag: stringValue(b.Tag), Content: b.Content,
 	}, rev)
 	if err != nil {
@@ -189,7 +190,7 @@ func (h *handler) ReviewTask(ctx context.Context, req api.ReviewTaskRequestObjec
 	if b.ReviewSeq != nil {
 		seq = *b.ReviewSeq
 	}
-	row, err := h.Tasks.Review(ctx, tasksvc.Owner, tasksvc.OriginUser, req.TaskKey, string(b.Decision), seq, deref(b.Note))
+	row, err := h.Tasks.Review(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, string(b.Decision), seq, deref(b.Note))
 	if err != nil {
 		return nil, taskError(err)
 	}
@@ -216,21 +217,14 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 		out.Work = &api.TaskWork{Decisions: row.Decisions, Workers: row.Workers, Queued: row.Queued,
 			Processes: row.Processes, Monitors: row.Monitors, External: row.External}
 	}
-	if len(row.Sessions) > 0 && row.Sessions[0].IsPrimary == 1 {
-		out.PrimarySession = new(taskSession(row.Sessions[0]))
-	}
 	return out
 }
 
 func taskSession(s sqlc.ListTaskSessionsRow) api.TaskSession {
-	out := api.TaskSession{
+	return api.TaskSession{
 		SessionId: s.SessionID, BotId: s.BotID, BotName: s.BotName, Title: s.Title,
-		IsPrimary: s.IsPrimary == 1, LinkedAt: s.LinkedAt, State: api.TaskSessionState(s.State),
+		LinkedAt: s.LinkedAt, State: api.TaskSessionState(s.State),
 	}
-	if s.EndedAt.Valid {
-		out.EndedAt = new(s.EndedAt.Int64)
-	}
-	return out
 }
 
 func taskEntry(e sqlc.TaskEntry) (api.TaskEntry, error) {

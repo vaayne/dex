@@ -61,7 +61,7 @@ func readWake(t *testing.T, wake sqlc.Submission) tasksvc.WakePayload {
 func assertWakeCount(t *testing.T, conn *sql.DB, want int) {
 	t.Helper()
 	var got int
-	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE kind = 'task_wake'`).Scan(&got); err != nil || got != want {
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE source = 'task'`).Scan(&got); err != nil || got != want {
 		t.Fatalf("wake count = %d, %v; want %d", got, err, want)
 	}
 }

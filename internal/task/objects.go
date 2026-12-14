@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -136,12 +137,15 @@ func (w Wait) ValidMonitor(now int64) bool {
 
 // RegisterWait binds a trusted Source condition to the current delivery.
 func (l *Ledger) RegisterWait(ctx context.Context, conv sqlc.Session, source sqlc.Submission, wait Wait, now int64) (sqlc.TaskWait, error) {
-	actor := BotForInput(conv, source)
+	actor, err := BotForInput(ctx, l.q, conv, source)
+	if err != nil {
+		return sqlc.TaskWait{}, err
+	}
 	t, err := l.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
 	if err != nil {
 		return sqlc.TaskWait{}, errors.Join(ErrForbidden, err)
 	}
-	if err := authorize(ctx, l.q, actor, OriginTaskWake, t, ActionLinkObject); err != nil {
+	if err := authorize(ctx, l.q, actor, db.SourceTask, t, ActionLinkObject); err != nil {
 		return sqlc.TaskWait{}, err
 	}
 	if !wait.ValidMonitor(now) {

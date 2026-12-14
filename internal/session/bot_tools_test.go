@@ -50,7 +50,7 @@ func askDelete(t *testing.T, r *nativeTest, source engine.TaskContext) QuestionI
 // answer sends an answer through the receipt path with the given origin.
 func answer(t *testing.T, r *nativeTest, questionID, origin, text string) error {
 	t.Helper()
-	_, err := r.service.enqueue(t.Context(), "bot", MainKey, "", origin, Message{ID: "answer-" + origin + "-" + text, Content: text, AnswersQuestion: questionID}, false)
+	_, err := r.service.enqueue(t.Context(), "bot", MainKey, "", db.SourceUser, origin, Message{ID: "answer-" + origin + "-" + text, Content: text, AnswersQuestion: questionID}, false)
 	return err
 }
 
@@ -196,7 +196,7 @@ func TestUserCannotDeleteDefaultSelfAndBusyBots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "busy-input", SessionID: busySession.ID, Content: "work", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "busy-input", SessionID: busySession.ID, Content: "work", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := ask("bot/busy", "coder"); !errors.Is(err, db.ErrBotBusy) {
@@ -218,7 +218,7 @@ func TestUserCannotDeleteBotThatBecameBusyAfterQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "busy-input", SessionID: busySession.ID, Content: "work", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "busy-input", SessionID: busySession.ID, Content: "work", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := answer(t, r, q.ID, "web", approve); err != nil {
@@ -265,31 +265,31 @@ func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	type conversation struct {
-		key, origin string
-		change      bool
-		want        bool
+		key, origin, owner string
+		change             bool
+		want               bool
 	}
 	var next int64 = 1000
 	for _, c := range []conversation{
-		{"main", "web", true, true},
-		{"chat:one", "telegram:7", true, true},
-		{"chat:two", "feishu:ou_1", true, true},
-		{"chat:three", "wechat:wx", true, true},
-		{"main", "task", true, false},
-		{"main", "automation", true, false},
-		{"main", "dream", true, false},
-		{"main", "unknown", true, false},
-		{"task:child", "web", true, false},
-		{"automation:run", "automation", true, false},
-		{"dream:one", "dream", true, false},
+		{"main", "web", "", true, true},
+		{"chat:one", "telegram:7", "", true, true},
+		{"chat:two", "feishu:ou_1", "", true, true},
+		{"chat:three", "wechat:wx", "", true, true},
+		{"main", "task", "", true, false},
+		{"main", "automation", "", true, false},
+		{"main", "dream", "", true, false},
+		{"main", "unknown", "", true, false},
+		{"task:child", "web", "", true, false},
+		{"chat:automation-run", "", "automation", true, false},
+		{"chat:dream-one", "", "dream", true, false},
 		// Reading is allowed in Main, a Session, and an automation session.
-		{"main", "task", false, true},
-		{"automation:run", "automation", false, true},
-		{"task:child", "task", false, false},
-		{"dream:one", "dream", false, false},
+		{"main", "task", "", false, true},
+		{"chat:automation-run", "", "automation", false, true},
+		{"task:child", "task", "", false, false},
+		{"chat:dream-one", "", "dream", false, false},
 	} {
 		next++
-		t.Run(fmt.Sprintf("%s %s change=%v", c.key, c.origin, c.change), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s %s owner=%s change=%v", c.key, c.origin, c.owner, c.change), func(t *testing.T) {
 			conv, err := r.q.EnsureSession(t.Context(), sqlc.EnsureSessionParams{BotID: "bot", ChannelKey: c.key, CreatedAt: 1})
 			if err != nil {
 				t.Fatal(err)
@@ -298,7 +298,21 @@ func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := fmt.Sprintf("input-%d", next)
-			if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: id, SessionID: conv.ID, Content: "x", Attachments: "null", Origin: c.origin, Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+			source := db.SourceUser
+			switch c.owner {
+			case "dream":
+				source = db.SourceDream
+			case "automation":
+				source = db.SourceAutomation
+				autoID := fmt.Sprintf("auto-%d", next)
+				if _, err := r.conn.ExecContext(t.Context(), "INSERT INTO automations (id,bot_id,name,prompt,schedule,time_zone,session,enabled,created_at,updated_at) VALUES (?,'bot','fixture','p','{}','UTC','reuse',1,1,1)", autoID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.conn.ExecContext(t.Context(), "INSERT INTO automation_runs (id,automation_id,status,created_at,session_id) VALUES (?,?,'started',1,?)", id, autoID, conv.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: id, SessionID: conv.ID, Content: "x", Attachments: "null", Origin: c.origin, Source: source, CreatedAt: 1}); err != nil {
 				t.Fatal(err)
 			}
 			err = r.service.ToolBotCaller(t.Context(), engine.TaskContext{BotID: "bot", ConversationID: next, SourceRequestID: id}, c.change)
@@ -332,7 +346,7 @@ func TestUserCanManageBotsFromAChildButDelegatedInputCannot(t *testing.T) {
 	if _, err := r.conn.ExecContext(t.Context(), "UPDATE sessions SET execution_id = 7000 WHERE id = ?", row.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "child-followup", SessionID: row.ID, Content: "change a bot", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "child-followup", SessionID: row.ID, Content: "change a bot", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	caller := engine.TaskContext{BotID: "bot", ConversationID: 7000, SourceRequestID: turnID(source.Key)}

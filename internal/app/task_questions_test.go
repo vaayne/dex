@@ -31,8 +31,8 @@ func TestUserAnswersQuestionsInIndependentTaskSessions(t *testing.T) {
 		var detail api.TaskDetail
 		d.must(t, http.MethodGet, tasks+"/"+task.Id, nil, &detail)
 		q := detail.Questions[0]
-		if q.Text != text || q.Queued {
-			t.Fatalf("%s: question %+v, expected no shared queue", title, q)
+		if q.Text != text {
+			t.Fatalf("%s: question %+v", title, q)
 		}
 		return task, q.Id
 	}

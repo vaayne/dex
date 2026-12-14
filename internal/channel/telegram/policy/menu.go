@@ -102,7 +102,7 @@ func (p *Policy) telegramCommand(ctx context.Context, c sqlc.ChannelCommand, tar
 		id, message, _ := strings.Cut(strings.TrimSpace(rest), " ")
 		// Keep the turn key of existing commands so they cannot queue a second turn after upgrade.
 		err := p.sessions.ResumeChildFromSource(ctx, p.botID, target, c.Peer, c.SourceKey, "telegram-workflow:"+c.SourceKey, id, message, identity)
-		if errors.Is(err, ErrTelegramUnauthorized) || errors.Is(err, session.ErrChannelUnauthorized) || errors.Is(err, session.ErrSessionNotFound) {
+		if errors.Is(err, ErrTelegramUnauthorized) || errors.Is(err, session.ErrChannelUnauthorized) || errors.Is(err, session.ErrNotFound) {
 			return "This saved child is not available to this sender in the current conversation.", true, nil
 		}
 		return "Saved child workflow queued in its existing session.", true, err
@@ -232,7 +232,7 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := p.q.WithTx(tx)
-	if err := q.LockAutomationTools(ctx); err != nil {
+	if err := q.LockOperations(ctx); err != nil {
 		return false, err
 	}
 	row, err := q.GetTelegramCallback(ctx, id)

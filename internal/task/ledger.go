@@ -70,8 +70,8 @@ type CreateTaskParams struct {
 	ReviewerKind       string
 }
 
-func (l *Ledger) CreateTask(ctx context.Context, actor Actor, origin Origin, p CreateTaskParams, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, origin, sqlc.Task{}, ActionCreateTopLevel); err != nil {
+func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
+	if err := authorize(ctx, l.q, actor, source, sqlc.Task{}, ActionCreateTopLevel); err != nil {
 		return sqlc.Task{}, err
 	}
 	return l.createTask(ctx, actor, p, sqlc.Task{}, now)
@@ -165,8 +165,8 @@ type PostEntryParams struct {
 	Content string
 }
 
-func (l *Ledger) PostEntry(ctx context.Context, actor Actor, origin Origin, task sqlc.Task, p PostEntryParams, now int64) (sqlc.TaskEntry, error) {
-	if err := authorize(ctx, l.q, actor, origin, task, ActionPost); err != nil {
+func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task sqlc.Task, p PostEntryParams, now int64) (sqlc.TaskEntry, error) {
+	if err := authorize(ctx, l.q, actor, source, task, ActionPost); err != nil {
 		return sqlc.TaskEntry{}, err
 	}
 	if p.Kind == "" {
@@ -204,8 +204,8 @@ func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, 
 }
 
 // Rename changes the title without changing the Task status or review version.
-func (l *Ledger) Rename(ctx context.Context, actor Actor, origin Origin, task sqlc.Task, title string, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, origin, task, ActionRename); err != nil {
+func (l *Ledger) Rename(ctx context.Context, actor Actor, source string, task sqlc.Task, title string, now int64) (sqlc.Task, error) {
+	if err := authorize(ctx, l.q, actor, source, task, ActionRename); err != nil {
 		return sqlc.Task{}, err
 	}
 	updated, _, err := l.append(ctx, actor, task, task.Status, title, task.ReviewSeq,
@@ -238,38 +238,17 @@ func (l *Ledger) recordExternal(ctx context.Context, task sqlc.Task, content, ev
 	return updated, err
 }
 
-// LinkSession links an authorized Session and, if requested, makes it primary.
-// It leaves a replay of an existing link and role unchanged.
-func (l *Ledger) LinkSession(ctx context.Context, actor Actor, task sqlc.Task, sessionID int64, promote bool, now int64) error {
-	exec, err := l.q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: task.ID, SessionID: sessionID, LinkedAt: now})
-	added := err == nil
-	if errors.Is(err, sql.ErrNoRows) {
-		exec, err = l.q.GetTaskSession(ctx, sqlc.GetTaskSessionParams{TaskID: task.ID, SessionID: sessionID})
-	}
-	if err != nil {
+// LinkSession links an authorized Session to a Task as history. The link
+// grants no scope; the responsible Session alone defines the delivery. A new
+// link is a Timeline fact; a replay changes nothing.
+func (l *Ledger) LinkSession(ctx context.Context, actor Actor, task sqlc.Task, sessionID int64, now int64) error {
+	n, err := l.q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: task.ID, SessionID: sessionID, LinkedAt: now})
+	if err != nil || n == 0 {
 		return err
-	}
-	// A scoped follow-up replaces the linked Session’s live execution projection.
-	if err := l.q.ProjectTaskChildSession(ctx, sessionID); err != nil {
-		return err
-	}
-	changePrimary := promote && exec.IsPrimary == 0
-	if !added && !changePrimary {
-		return nil
-	}
-	if changePrimary {
-		if err := l.q.ClearTaskPrimarySession(ctx, task.ID); err != nil {
-			return err
-		}
-		if err := l.q.PromoteTaskSession(ctx, exec.ID); err != nil {
-			return err
-		}
 	}
 	meta, err := json.Marshal(struct {
-		ExecutionID string `json:"executionID"`
-		SessionID   int64  `json:"conversationID"`
-		Primary     bool   `json:"primary"`
-	}{exec.ID, sessionID, changePrimary || exec.IsPrimary == 1})
+		SessionID int64 `json:"conversationID"`
+	}{sessionID})
 	if err != nil {
 		return err
 	}

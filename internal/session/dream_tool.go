@@ -2,11 +2,9 @@ package session
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"strings"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -17,20 +15,20 @@ func (s *Service) ToolReadDreamMessage(ctx context.Context, caller engine.TaskCo
 	if args.Offset < 0 || (args.Field != "user" && args.Field != "answer") {
 		return DreamMessagePage{}, denied
 	}
-	conv, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: caller.BotID, ExecutionID: sql.NullInt64{Int64: caller.ConversationID, Valid: true}})
-	if err != nil || !strings.HasPrefix(conv.ChannelKey, dream.Channel) {
-		return DreamMessagePage{}, denied
-	}
-	source, err := s.q.GetSubmission(ctx, caller.SourceRequestID)
-	if err != nil || source.SessionID != conv.ID || source.Status != "pending" || !dream.ContainsMessage(source.Content, args.MessageID) {
+	// Only the input of a Dream has the dream source, and only a Dream Session receives it.
+	_, source, err := liveToolSource(ctx, s.q, caller)
+	if err != nil || source.Source != db.SourceDream || !dream.ContainsMessage(source.Content, args.MessageID) {
 		return DreamMessagePage{}, denied
 	}
 	message, err := s.q.GetSubmission(ctx, args.MessageID)
-	if err != nil || message.Kind != "message" || message.Status == "pending" {
+	if err != nil || nativeKind(message.Source) != "message" || message.Status == "pending" {
 		return DreamMessagePage{}, denied
 	}
 	owner, err := s.q.GetSession(ctx, message.SessionID)
-	if err != nil || owner.BotID != caller.BotID || strings.HasPrefix(owner.ChannelKey, dream.Channel) || owner.IsChild != 0 {
+	if err != nil || owner.BotID != caller.BotID || owner.ParentID.Valid {
+		return DreamMessagePage{}, denied
+	}
+	if dreaming, err := inDream(ctx, s.q, owner); err != nil || dreaming {
 		return DreamMessagePage{}, denied
 	}
 	text := message.Content

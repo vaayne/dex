@@ -72,7 +72,7 @@ type acpTurn struct {
 	session sqlc.Session
 	pin     engine.AcpBinding
 	prompt  engine.AcpPrompt
-	origin  string
+	source  sqlc.Submission
 	receipt *sqlc.AcpAttempt
 	report  engine.AcpMetadata
 }
@@ -137,7 +137,7 @@ func (s *Service) steerAcp(ctx context.Context, ref engine.Ref, sessionID int64,
 		return
 	}
 	if err := active.send(id, text, func() error {
-		if err := s.checkAdmission(ctx, id); err != nil {
+		if err := checkAdmission(ctx, s.q, id); err != nil {
 			return err
 		}
 		return s.q.ClaimAcpAttempt(ctx, sqlc.ClaimAcpAttemptParams{SubmissionID: id})
@@ -196,19 +196,29 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
 	})
 	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
-	if (turn.origin == "web" || turn.origin == "task") && request.EntryKind == "dex.user" && Writable(turn.session.ChannelKey) {
+	// A failed read only turns off interaction; the turn itself is already claimed.
+	writable, err := Writable(ctx, s.q, turn.session)
+	if err != nil && ctx.Err() == nil {
+		receiptTrace(sessionID, id).WarnContext(ctx, "read ACP session owner", "err", err)
+	}
+	interactive := request.EntryKind == "dex.user" && writable
+	web := interactive && turn.source.Source == db.SourceUser && turn.source.Origin == "web"
+	if web || interactive && turn.source.Source == db.SourceParent {
 		hooks.OnInteraction = func(ctx context.Context, ask engine.AcpInteraction) engine.AcpInteractionAnswer {
 			return s.waitAcpInteraction(ctx, request.Ref.BotID, sessionID, ask)
 		}
 	}
 	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
-		input := inputForSession(turn.session, engine.Options{})
-		input.Origin = turn.origin
-		input.Cwd = request.Target.Cwd
-		revoke, err := s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
-			func() engine.TaskContext { return *source.Load() }, &turn.pin)
-		hooks.Revoke = revoke
+		input, err := inputForSession(ctx, s.q, turn.session, engine.Options{})
+		if err == nil {
+			input.Origin = nativeOrigin(turn.source)
+			input.Cwd = request.Target.Cwd
+			var revoke func()
+			revoke, err = s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
+				func() engine.TaskContext { return *source.Load() }, &turn.pin)
+			hooks.Revoke = revoke
+		}
 		defer hooks.Revoke()
 		if err != nil && ctx.Err() == nil {
 			receiptTrace(sessionID, id).WarnContext(ctx, "check ACP tool scope", "err", err)
@@ -263,7 +273,11 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 	}
 	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
-	if turn.origin == "web" && request.EntryKind == "dex.user" && Writable(turn.session.ChannelKey) && stream.Next != nil {
+	independent, err := acceptsIndependentInput(ctx, s.q, turn.session)
+	if err != nil && ctx.Err() == nil {
+		hooks.Log.WarnContext(ctx, "read ACP independent input scope", "err", err)
+	}
+	if web && independent && stream.Next != nil {
 		target := *request.Target
 		hooks.OnSteerable = func(send engine.AcpSteer) {
 			s.acpSteers.Store(request.Ref, acpSteer{target: target, send: send})
@@ -316,19 +330,14 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 
 func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (acpTurn, error) {
 	ref, id := request.Ref, request.RequestID
-	conv, err := s.q.GetSessionByExecution(ctx, sqlc.GetSessionByExecutionParams{BotID: ref.BotID, ExecutionID: sql.NullInt64{Int64: ref.ID, Valid: true}})
-	if err != nil {
-		return acpTurn{}, err
+	conv, p, err := ToolSource(ctx, s.q, engine.TaskContext{BotID: ref.BotID, ConversationID: ref.ID, SourceRequestID: id})
+	turn := acpTurn{session: conv, source: p}
+	if errors.Is(err, errSessionInvalid) {
+		return turn, errAcpNotRun
 	}
-	turn := acpTurn{session: conv}
-	p, err := s.q.GetSubmission(ctx, id)
 	if err != nil {
 		return turn, err
 	}
-	if p.SessionID != conv.ID {
-		return turn, errAcpNotRun
-	}
-	turn.origin = p.Origin
 	// Read the receipt before any host or history work, including after a restart.
 	if receipt, err := s.q.GetAcpAttempt(ctx, id); err == nil {
 		turn.receipt = &receipt
@@ -339,7 +348,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	if request.Target == nil {
 		return turn, errAcpNotRun
 	}
-	if err := s.checkAdmission(ctx, id); err != nil {
+	if err := checkAdmission(ctx, s.q, id); err != nil {
 		return turn, errAcpNotRun
 	}
 	target := *request.Target
@@ -413,7 +422,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return turn, err
 	}
-	if err := s.checkAdmissionIn(ctx, q, id); err != nil {
+	if err := checkAdmission(ctx, q, id); err != nil {
 		return turn, err
 	}
 	if err := db.RequireBotExists(ctx, q, ref.BotID); err != nil {

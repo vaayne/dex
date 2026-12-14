@@ -100,7 +100,7 @@ func (r childRef) conversation(t *testing.T) int64 {
 
 func resultRows(t *testing.T, conn *sql.DB, parent int64) []resultRow {
 	t.Helper()
-	rows, err := conn.QueryContext(t.Context(), `SELECT id, status, content, coalesce(answer, '') FROM submissions WHERE session_id = ? AND kind = 'session_result' ORDER BY rowid`, parent)
+	rows, err := conn.QueryContext(t.Context(), `SELECT id, status, content, coalesce(answer, '') FROM submissions WHERE session_id = ? AND source = 'child' ORDER BY rowid`, parent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ type childTurnRow struct {
 
 func childTurns(t *testing.T, conn *sql.DB, child int64) []childTurnRow {
 	t.Helper()
-	rows, err := conn.QueryContext(t.Context(), `SELECT id, status, coalesce(reason, ''), coalesce(answer, ''), coalesce(parent_request_id, '') FROM submissions WHERE session_id = ? AND kind = 'message' ORDER BY rowid`, child)
+	rows, err := conn.QueryContext(t.Context(), `SELECT id, status, coalesce(reason, ''), coalesce(answer, ''), coalesce(parent_request_id, '') FROM submissions WHERE session_id = ? AND source = 'parent' ORDER BY rowid`, child)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,8 +485,8 @@ func TestUserSessionReadReturnsOnlyInputsAndAnswers(t *testing.T) {
 	d.must(t, http.MethodGet, "/api/bots/"+other.ID+"/sessions/main", nil, &otherMain)
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/%s/sessions/%d/messages", other.ID, otherMain.ID), map[string]string{"id": uuid.NewV7().String(), "text": "other bot secret"}, nil, http.StatusAccepted)
 	d.watchPath(t, fmt.Sprintf("/api/bots/%s/sessions/%d/events", other.ID, otherMain.ID)).until(t, "other answer", answeredWith("echo: other bot secret"))
-	dream := sessionFixture(t, d, "dream:private", 1)
-	if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, kind, status, created_at) VALUES ('dream-turn', ?, 'dream input', 'null', 'message', 'done', 2)", dream); err != nil {
+	dream := sessionFixture(t, d, "chat:dream-private", 1)
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, source, status, created_at) VALUES ('dream-turn', ?, 'dream input', 'null', 'dream', 'done', 2)", dream); err != nil {
 		t.Fatal(err)
 	}
 	reader := d.newSession(t).ID

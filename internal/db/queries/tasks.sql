@@ -38,9 +38,6 @@ RETURNING *;
 -- name: GetTaskEntry :one
 SELECT * FROM task_entries WHERE task_id = ? AND seq = ?;
 
--- name: AssociateTaskInput :exec
-INSERT INTO task_inputs (submission_id, task_id) VALUES (?, ?);
-
 -- name: TaskForInput :one
 SELECT task_id FROM task_inputs WHERE submission_id = ?;
 
@@ -55,18 +52,6 @@ ORDER BY q.rowid;
 -- name: TaskForQuestion :one
 SELECT i.task_id FROM task_inputs i JOIN questions q ON q.source_submission_id = i.submission_id
 WHERE q.id = @question_id AND q.session_id = @session_id;
-
--- name: ListTaskQuestionBlockers :many
-SELECT q.id, q.text, CAST(CASE WHEN c.channel_key = 'main' THEN 1 + (
-  SELECT count(*) FROM questions prior JOIN submissions ps ON ps.id = prior.source_submission_id
-  WHERE prior.status = 'open' AND ps.status = 'done' AND prior.session_id = q.session_id
-    AND (prior.queued, prior.rowid) < (q.queued, q.rowid)
-) ELSE 0 END AS INTEGER) AS queue_position
-FROM questions q JOIN task_inputs i ON i.submission_id = q.source_submission_id
-JOIN submissions s ON s.id = q.source_submission_id JOIN sessions c ON c.id = q.session_id
-WHERE i.task_id = @task_id AND i.generation = (SELECT generation FROM tasks WHERE id = i.task_id)
-    AND q.status = 'open' AND s.status = 'done'
-ORDER BY q.queued, q.rowid;
 
 -- name: GetTaskGoal :one
 SELECT CAST(coalesce((SELECT e.content FROM task_entries e

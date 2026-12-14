@@ -150,11 +150,6 @@ can add another Version.
 A restart does not send a confirmed file again. A crash after Telegram accepts
 the file but before its receipt commits can repeat the file.
 
-Dex no longer registers `deliver_file`. Use `artifact_publish` to publish files
-and `notify_user` to send them. Before upgrading, wait for any turn that uses the
-old tool to end. Saved Sessions can continue after the upgrade. Dex still settles
-and cleans up file snapshots that were already staged.
-
 ### Telegram
 
 Telegram sends valid PNG and JPEG results as photos when they meet the photo limits:

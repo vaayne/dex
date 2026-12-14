@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-// Actor is the authenticated identity, separate from the run origin.
+// Actor is the authenticated identity, separate from the source of the run input.
 type Actor struct {
 	kind        string
 	botID       string
@@ -30,25 +31,17 @@ var (
 func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID} }
 
 // BotForInput preserves the exact source for transaction-local authorization.
-// Main and ordinary conversations have the same Board policy.
-func BotForInput(conv sqlc.Session, src sqlc.Submission) Actor {
+// Main and ordinary conversations have the same Board policy. A Session in a
+// Task delivery is scoped to that delivery.
+func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) (Actor, error) {
+	_, scoped, err := DeliveryTask(ctx, q, conv.ID)
 	return Actor{kind: ActorBot, botID: conv.BotID, sessionID: conv.ID, sourceID: src.ID,
-		child: conv.IsChild != 0, scoped: conv.ScopeGeneration != 0}
+		child: conv.ParentID.Valid, scoped: scoped}, err
 }
 
 func ExternalAgent(executionID string) Actor {
 	return Actor{kind: ActorExternalAgent, executionID: executionID}
 }
-
-type Origin string
-
-const (
-	OriginUser          Origin = "user"
-	OriginTaskWake      Origin = "task_wake"
-	OriginSessionResult Origin = "session_result"
-	OriginWake          Origin = "wake"
-	OriginOther         Origin = "other"
-)
 
 type Action string
 
@@ -96,18 +89,18 @@ func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) 
 	return actor.bound(ctx, q, task.ID)
 }
 
-// CanWrite checks role and run origin. Call it inside the transaction that applies the action.
+// CanWrite checks role and the source of the run input. Call it inside the transaction that applies the action.
 // Event routing uses the configured Source rule instead of the general creation path.
-func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, task sqlc.Task, action Action) (bool, error) {
+func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task, action Action) (bool, error) {
 	owner := actor.kind == ActorOwner
-	user := origin == OriginUser
+	user := source == db.SourceUser
 	if owner {
 		return user && (action != ActionSplit || task.AuthorizedByRootID.Valid), nil
 	}
 	if action == ActionCreateTopLevel {
 		return user && actor.isBot() && !actor.child && !actor.scoped, nil
 	}
-	if actor.kind == ActorExternalAgent && origin == OriginUser && action == ActionPost {
+	if actor.kind == ActorExternalAgent && source == db.SourceUser && action == ActionPost {
 		return actor.bound(ctx, q, task.ID)
 	}
 	if !actor.isBot() || actor.child {
@@ -123,7 +116,7 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, 
 		}
 		return false, nil
 	}
-	if origin != OriginUser && origin != OriginTaskWake && origin != OriginSessionResult {
+	if source != db.SourceUser && source != db.SourceTask && source != db.SourceChild {
 		return false, nil
 	}
 	bound, err := actor.bound(ctx, q, task.ID)
@@ -143,11 +136,11 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, 
 
 // CanLinkPluginObject preserves linking from a selected Source on a direct, live
 // user turn without authorizing general writes to an unstarted Task.
-func CanLinkPluginObject(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, task sqlc.Task) (bool, error) {
-	if allowed, err := CanWrite(ctx, q, actor, origin, task, ActionLinkObject); allowed || err != nil {
+func CanLinkPluginObject(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
+	if allowed, err := CanWrite(ctx, q, actor, source, task, ActionLinkObject); allowed || err != nil {
 		return allowed, err
 	}
-	if origin != OriginUser || actor.child || actor.scoped || !actor.isAssignee(task) || task.Stopped != 0 ||
+	if source != db.SourceUser || actor.child || actor.scoped || !actor.isAssignee(task) || task.Stopped != 0 ||
 		task.Generation != 1 || task.ResponsibleSessionID.Valid || (task.Status != StatusReady && task.Status != StatusBacklog) {
 		return false, nil
 	}
@@ -162,14 +155,14 @@ func (a Actor) directUser(ctx context.Context, q *sqlc.Queries) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return source.SessionID == a.sessionID && source.Kind == "message" && source.Producer == "user" &&
-		!source.ParentRequestID.Valid && source.Status == "pending" && source.StopRequested == 0 && source.ChannelRevoked == 0, nil
+	return source.SessionID == a.sessionID && source.Source == db.SourceUser &&
+		source.Status == "pending" && source.StopRequested == 0 && source.ChannelRevoked == 0, nil
 }
 
 // AuthorizeSessionLink checks both the Task and the parent of the Session to link.
 // The child can belong to another Bot; its parent still controls the link.
-func AuthorizeSessionLink(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, task sqlc.Task, sessionID int64) error {
-	if err := authorize(ctx, q, actor, origin, task, ActionLinkSession); err != nil {
+func AuthorizeSessionLink(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task, sessionID int64) error {
+	if err := authorize(ctx, q, actor, source, task, ActionLinkSession); err != nil {
 		return err
 	}
 	if actor.kind == ActorOwner {
@@ -193,8 +186,8 @@ func AuthorizeSessionLink(ctx context.Context, q *sqlc.Queries, actor Actor, ori
 	return nil
 }
 
-func authorize(ctx context.Context, q *sqlc.Queries, actor Actor, origin Origin, task sqlc.Task, action Action) error {
-	ok, err := CanWrite(ctx, q, actor, origin, task, action)
+func authorize(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task, action Action) error {
+	ok, err := CanWrite(ctx, q, actor, source, task, action)
 	if err == nil && !ok {
 		return ErrForbidden
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/runner"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
@@ -16,7 +17,7 @@ func TestUserExternalLeaseAndResume(t *testing.T) {
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
 	task := createBoardTestTask(t, svc, "Build", "in_progress", "")
-	issue, err := svc.AttachExternalExecution(ctx, tasksvc.Owner, tasksvc.OriginUser, task.ID, tasksvc.ExternalParams{Harness: "custom"})
+	issue, err := svc.AttachExternalExecution(ctx, tasksvc.Owner, db.SourceUser, task.ID, tasksvc.ExternalParams{Harness: "custom"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func TestUserExternalLeaseAndResume(t *testing.T) {
 	if err != nil || e.State != "stale" {
 		t.Fatalf("expired execution: %+v %v", e, err)
 	}
-	resumed, err := svc.ResumeExternalExecution(ctx, tasksvc.Owner, tasksvc.OriginUser, e.ID, tasksvc.ExternalParams{})
+	resumed, err := svc.ResumeExternalExecution(ctx, tasksvc.Owner, db.SourceUser, e.ID, tasksvc.ExternalParams{})
 	if err != nil || resumed.Execution.State != "running" || resumed.Execution.LeaseEpoch != 2 {
 		t.Fatalf("resume state/epoch: %s/%d: %v", resumed.Execution.State, resumed.Execution.LeaseEpoch, err)
 	}
@@ -88,7 +89,7 @@ func TestUserResumesManagedExternalRunOnlyOnItsOriginalEnrollment(t *testing.T) 
 	enroll()
 	p := tasksvc.ExternalParams{Harness: "custom", RunnerID: "runner", WorkspacePath: "/project", ExternalSessionID: "harness-session", DispatchID: "dispatch-first"}
 	call := func(taskID, executionID string, p tasksvc.ExternalParams) (tasksvc.ExternalIssue, error) {
-		return svc.DispatchExternalExecution(ctx, tasksvc.Owner, tasksvc.OriginUser, taskID, executionID, p)
+		return svc.DispatchExternalExecution(ctx, tasksvc.Owner, db.SourceUser, taskID, executionID, p)
 	}
 	first, err := call(task.ID, "", p)
 	if err != nil {

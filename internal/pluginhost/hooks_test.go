@@ -75,7 +75,7 @@ func newHookHost(t *testing.T) *hookHost {
 	s.now = func() time.Time { return h.clock }
 	s.fetchClient = h.feed.srv.Client()
 	s.hookRetry = time.Minute
-	created, err := tasks.CreateTask(ctx, task.Owner, task.OriginUser, task.CreateTaskParams{AssigneeBotID: "default", Title: "Ship"})
+	created, err := tasks.CreateTask(ctx, task.Owner, db.SourceUser, task.CreateTaskParams{AssigneeBotID: "default", Title: "Ship"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func (h *hookHost) enable(name string, on bool) {
 // note commits one Task change and returns its entry ID.
 func (h *hookHost) note(content string) int64 {
 	h.t.Helper()
-	entry, err := h.tasks.PostEntry(h.t.Context(), task.Owner, task.OriginUser, h.key, task.PostEntryParams{Content: content}, nil)
+	entry, err := h.tasks.PostEntry(h.t.Context(), task.Owner, db.SourceUser, h.key, task.PostEntryParams{Content: content}, nil)
 	if err != nil {
 		h.t.Fatal(err)
 	}

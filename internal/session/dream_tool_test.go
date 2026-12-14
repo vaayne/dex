@@ -19,9 +19,9 @@ func TestUserDreamUsesNativeToolToReadItsEvidence(t *testing.T) {
 	}
 	for _, query := range []string{
 		`INSERT INTO sessions (id, bot_id, channel_key, title, created_at) VALUES (101, 'bot', 'chat:original', '', 1)`,
-		`INSERT INTO sessions (id, bot_id, channel_key, title, created_at, execution_id) VALUES (102, 'bot', 'dream:run', '', 1, ?)`,
-		`INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, kind, status, created_at, settled_at) VALUES ('original', 101, 'correction', '[]', NULL, 'web', 'message', 'done', 1, 2)`,
-		`INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, kind, status, created_at) VALUES ('run', 102, ?, '[]', NULL, 'dream', 'message', 'pending', 3)`,
+		`INSERT INTO sessions (id, bot_id, channel_key, title, created_at, execution_id) VALUES (102, 'bot', 'chat:dream-run', '', 1, ?)`,
+		`INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, settled_at) VALUES ('original', 101, 'correction', '[]', NULL, 'web', 'user', 'done', 1, 2)`,
+		`INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at) VALUES ('run', 102, ?, '[]', NULL, '', 'dream', 'pending', 3)`,
 	} {
 		var err error
 		switch {
@@ -56,9 +56,9 @@ func TestUserDreamReadsOnlyItsOwnIncludedMessage(t *testing.T) {
 	long := strings.Repeat("记", 4000) + "CORRECTION" + strings.Repeat("忆", 100)
 	for _, query := range []string{
 		`INSERT INTO sessions (id, bot_id, channel_key, title, created_at) VALUES (101, 'bot', 'chat:original', '', 1)`,
-		`INSERT INTO sessions (id, bot_id, channel_key, title, created_at, execution_id) VALUES (102, 'bot', 'dream:run', '', 1, 102)`,
-		`INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, kind, status, created_at, settled_at) VALUES ('original', 101, ?, '[]', NULL, 'web', 'message', 'done', 1, 2)`,
-		`INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, kind, status, created_at) VALUES ('run', 102, ?, '[]', NULL, 'dream', 'message', 'pending', 3)`,
+		`INSERT INTO sessions (id, bot_id, channel_key, title, created_at, execution_id) VALUES (102, 'bot', 'chat:dream-run', '', 1, 102)`,
+		`INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, settled_at) VALUES ('original', 101, ?, '[]', NULL, 'web', 'user', 'done', 1, 2)`,
+		`INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at) VALUES ('run', 102, ?, '[]', NULL, '', 'dream', 'pending', 3)`,
 	} {
 		var err error
 		switch {

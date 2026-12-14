@@ -203,7 +203,19 @@ func (a *Bots) settle(key string, fn func()) {
 	})
 }
 
-func (a *Bots) lock(ctx context.Context, ref Ref) (func(), error) {
+// acquireConversation holds one operation across the wait, native lookup and
+// mutation. Only a whole-Session Stop can open during maintenance: it also
+// fences recovery so Resume cannot race the abort.
+func (a *Bots) acquireConversation(ctx context.Context, ref Ref, wholeSessionStop bool) (harness.Conversation, func(), error) {
+	var err error
+	if wholeSessionStop {
+		err = a.beginSessionStop(ref)
+	} else {
+		err = a.begin(ref.BotID)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	a.mu.Lock()
 	gate := a.serial[ref]
 	if gate == nil {
@@ -213,10 +225,17 @@ func (a *Bots) lock(ctx context.Context, ref Ref) (func(), error) {
 	a.mu.Unlock()
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		a.end(ref.BotID)
+		return nil, nil, ctx.Err()
 	case gate <- struct{}{}:
-		return func() { <-gate }, nil
 	}
+	release := func() { <-gate; a.end(ref.BotID) }
+	conversation, err := a.conversation(ctx, ref)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return conversation, release, nil
 }
 
 // RecoveryWithdrawal identifies an exact queued request to remove before resume.
@@ -824,19 +843,11 @@ func checkIdleIn(tx durable.Tx, id durable.ConversationId) error {
 }
 
 func (a *Bots) CheckIdle(ctx context.Context, ref Ref) error {
-	if err := a.begin(ref.BotID); err != nil {
-		return err
-	}
-	defer a.end(ref.BotID)
-	unlock, err := a.lock(ctx, ref)
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	conversation, err := a.conversation(ctx, ref)
-	if err != nil {
-		return err
-	}
+	defer release()
 	return a.checkIdle(ctx, conversation)
 }
 
@@ -846,19 +857,11 @@ func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) er
 	if requestID == "" {
 		return fmt.Errorf("%w: reset request ID", ErrInvalidInput)
 	}
-	if err := a.begin(ref.BotID); err != nil {
-		return err
-	}
-	defer a.end(ref.BotID)
-	unlock, err := a.lock(ctx, ref)
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	conversation, err := a.conversation(ctx, ref)
-	if err != nil {
-		return err
-	}
+	defer release()
 	var existing *durable.SubmissionRecord
 	_, err = conversation.Commit(ctx, func(tx durable.Tx) (any, error) {
 		var err error
@@ -895,19 +898,11 @@ func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input In
 	if input.Model.ModelID == "" {
 		return ErrNoModel
 	}
-	if err := a.begin(ref.BotID); err != nil {
-		return err
-	}
-	defer a.end(ref.BotID)
-	unlock, err := a.lock(ctx, ref)
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	conversation, err := a.conversation(ctx, ref)
-	if err != nil {
-		return err
-	}
+	defer release()
 	// The user can choose another model after a model error; the continued run uses it.
 	if err := a.configureAPI(ctx, ref, conversation, input, false); err != nil {
 		return err
@@ -948,19 +943,11 @@ func (a *Bots) Compact(ctx context.Context, ref Ref, instructions, requestID str
 	if input.Model.ModelID == "" {
 		return ErrNoModel
 	}
-	if err := a.begin(ref.BotID); err != nil {
-		return err
-	}
-	defer a.end(ref.BotID)
-	unlock, err := a.lock(ctx, ref)
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	conversation, err := a.conversation(ctx, ref)
-	if err != nil {
-		return err
-	}
+	defer release()
 	// The summary uses the conversation model, so it must be the chat's current choice.
 	if err := a.configureAPI(ctx, ref, conversation, input, false); err != nil {
 		return err

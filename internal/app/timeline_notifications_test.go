@@ -77,9 +77,9 @@ func TestUserSeesWebChildAndMonitorNotificationsInTheirOrigin(t *testing.T) {
 
 	// Given more notices than fit in the snapshot, the earliest real child conclusion is paged.
 	if _, err := conn.ExecContext(t.Context(), `WITH RECURSIVE fixture(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM fixture WHERE n < 31)
-		INSERT INTO web_notifications (id, event_id, bot_id, session_id, source_submission_id, body, created_at)
-		SELECT 'fixture-'||n, 'tool:fixture-'||n, bot_id, session_id, source_submission_id, 'Fixture notice', created_at+n
-		FROM web_notifications CROSS JOIN fixture WHERE id = ?`, child.Id); err != nil {
+		INSERT INTO outbox_messages (id, event_id, bot_id, session_id, source_submission_id, kind, peer, body, status, created_at, delivered_at)
+		SELECT 'fixture-'||n, 'tool:fixture-'||n, bot_id, session_id, source_submission_id, 'proactive', 'web:timeline', 'Fixture notice', 'sent', created_at+n, created_at+n
+		FROM outbox_messages CROSS JOIN fixture WHERE id = ?`, child.Id); err != nil {
 		t.Fatal(err)
 	}
 	w := d.watch(t, sessionID)

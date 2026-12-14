@@ -183,7 +183,7 @@ func TestUserRefreshesContentOnlyForNewAdmission(t *testing.T) {
 func assertBoardWakeMark(t *testing.T, items []Item, id string, queued bool) {
 	t.Helper()
 	item, ok := find(items, id)
-	if !ok || item.Kind != "task_wake" || item.Title != "Task wake" || item.Alert || item.Text != "" || item.ChildSessionID != 0 || item.Queued != queued {
+	if !ok || item.Kind != "task_wake" || item.Title != "Task wake" || item.Text != "" || item.ChildSessionID != 0 || item.Queued != queued {
 		t.Fatalf("Task wake mark: found=%t item=%+v, want unlinked system mark (queued=%t)", ok, item, queued)
 	}
 }

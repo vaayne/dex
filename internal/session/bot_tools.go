@@ -213,15 +213,6 @@ func (d *answerDecision) decide(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 	if err != nil {
 		return err
 	}
-	for _, mainID := range deleted.DismissedMainSessionIDs {
-		main, err := q.GetSession(ctx, mainID)
-		if err != nil {
-			return err
-		}
-		if err := promoteTaskQuestion(ctx, q, main, now.UnixMilli()); err != nil {
-			return err
-		}
-	}
 	ledger := tasksvc.NewLedger(q)
 	for _, taskID := range deleted.UnblockedTaskIDs {
 		task, err := q.GetTask(ctx, taskID)
@@ -245,24 +236,27 @@ func (d *answerDecision) setOutcome(outcome string) {
 // ToolBotCaller checks the source of a bot tool call. Reading needs Main, a Web Session,
 // or an automation session. Changing a bot also needs an Owner input in that conversation.
 func (s *Service) ToolBotCaller(ctx context.Context, r engine.TaskContext, change bool) error {
-	conv, err := s.toolCaller(ctx, r)
+	conv, source, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return err
 	}
 	if !change {
-		if !Writable(conv.ChannelKey) && !strings.HasPrefix(conv.ChannelKey, "automation:") {
+		if dreaming, err := inDream(ctx, s.q, conv); err != nil {
+			return err
+		} else if dreaming || !entry(conv.ChannelKey) {
 			return fmt.Errorf("%w: bot tools need Main, a Session, or an automation session", errBotCaller)
 		}
 		return nil
 	}
-	if !Writable(conv.ChannelKey) {
+	if ok, err := Writable(ctx, s.q, conv); err != nil {
+		return err
+	} else if !ok {
 		return fmt.Errorf("%w: changing a bot needs Main or a Session", errBotCaller)
 	}
-	source, err := s.q.GetSubmission(ctx, r.SourceRequestID)
-	if err != nil {
-		return err
+	if err := CheckToolWrite(ctx, s.q, conv, source); err != nil {
+		return errors.Join(errBotCaller, err)
 	}
-	if source.SessionID != conv.ID || source.Kind != "message" || !s.ownerOrigin(source.Origin) {
+	if !s.ownerInput(source) {
 		return fmt.Errorf("%w: changing a bot needs a user input in this conversation", errBotCaller)
 	}
 	return nil

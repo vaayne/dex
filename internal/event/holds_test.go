@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -18,11 +19,11 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 	if _, err := sqlc.New(conn).CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	review, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Review the change"})
+	review, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Review the change"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Other work"})
+	other, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Other work"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 		t.Fatalf("Board must list the two held events: %+v, %v", listed, err)
 	}
 
-	closed, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Done"})
+	closed, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Done"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 	}
 	waits := detail.Waits
 	if len(waits) != 1 || waits[0].ResolvedBy.Valid || len(*woken) != 0 {
-		t.Fatalf("an owner decision must not resolve a wait or alert Main: %+v, woken %v", waits, *woken)
+		t.Fatalf("an owner decision must not resolve a wait or wake a Session: %+v, woken %v", waits, *woken)
 	}
 	if len(detail.Entries) != 5 || detail.Entries[3].EventID.String != unmatched || detail.Entries[4].EventID.String != conflict.EventID {
 		t.Fatalf("the Task timeline must show both events: %+v", detail.Entries)

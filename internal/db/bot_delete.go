@@ -98,13 +98,12 @@ type DeleteBotOptions struct {
 }
 
 type DeletedBot struct {
-	BotID                   string
-	Name                    string
-	RunnerID                string
-	RunnerSandboxID         string
-	LegacyVaultFiles        []string
-	DismissedMainSessionIDs []int64
-	UnblockedTaskIDs        []string
+	BotID            string
+	Name             string
+	RunnerID         string
+	RunnerSandboxID  string
+	LegacyVaultFiles []string
+	UnblockedTaskIDs []string
 }
 
 func collectDeleteRows[T any](ctx context.Context, conn *sql.Tx, query string, args ...any) ([]T, error) {
@@ -170,8 +169,7 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 	if err := detachBotSessions(ctx, tx, id); err != nil {
 		return d, err
 	}
-	d.DismissedMainSessionIDs, err = dismissBotQuestions(ctx, tx, opts)
-	if err != nil {
+	if err := dismissBotQuestions(ctx, tx, opts); err != nil {
 		return d, err
 	}
 	d.UnblockedTaskIDs, err = detachBotTasks(ctx, tx, d, now)
@@ -215,21 +213,15 @@ func detachBotSessions(ctx context.Context, tx *sql.Tx, id string) error {
 		`UPDATE sessions SET forked_from = NULL WHERE bot_id <> ?1 AND forked_from IN `+botSessions,
 		`UPDATE submissions SET result_child_id = NULL WHERE session_id NOT IN `+botSessions+` AND result_child_id IN `+botSessions,
 		`UPDATE submissions SET parent_request_id = NULL WHERE session_id NOT IN `+botSessions+` AND parent_request_id IN `+botSubmissions,
-		`DELETE FROM fork_receipts WHERE source_id IN `+botSessions+` OR fork_id IN `+botSessions,
 		`UPDATE plugin_sources SET task_bot_id = '', generation = generation + 1 WHERE task_bot_id = ?1`,
 	)
 }
 
-func dismissBotQuestions(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) ([]int64, error) {
-	const scoped = `q.action_bot_id = ?1 AND q.id <> ?2 AND q.status IN ('open', 'answered') AND q.session_id NOT IN ` + botSessions
-	ids, err := collectDeleteRows[int64](ctx, tx, `SELECT DISTINCT q.session_id FROM questions q JOIN sessions c ON c.id = q.session_id
-		WHERE q.queued = 0 AND c.channel_key = 'main' AND `+scoped+` ORDER BY q.session_id`, opts.BotID, opts.ExcludeQuestionID)
-	if err != nil {
-		return nil, err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE questions AS q SET status = 'dismissed', settled_at = ?3 WHERE `+scoped,
+func dismissBotQuestions(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) error {
+	_, err := tx.ExecContext(ctx, `UPDATE questions SET status = 'dismissed', settled_at = ?3
+		WHERE action_bot_id = ?1 AND id <> ?2 AND status IN ('open', 'answered') AND session_id NOT IN `+botSessions,
 		opts.BotID, opts.ExcludeQuestionID, opts.Now.UnixMilli())
-	return ids, err
+	return err
 }
 
 func detachBotTasks(ctx context.Context, tx *sql.Tx, d DeletedBot, now int64) ([]string, error) {
@@ -264,22 +256,11 @@ func detachBotTasks(ctx context.Context, tx *sql.Tx, d DeletedBot, now int64) ([
 			return nil, err
 		}
 	}
-	primary, err := collectDeleteRows[string](ctx, tx, `SELECT task_id FROM task_sessions WHERE is_primary = 1
-		AND (bot_id = ?1 OR session_id IN `+botSessions+`) AND task_id NOT IN `+botTasks, id)
-	if err != nil {
-		return nil, err
-	}
 	if err := execDeleteStatements(ctx, tx, id,
-		`DELETE FROM task_sessions WHERE bot_id = ?1 OR session_id IN `+botSessions,
+		`DELETE FROM task_sessions WHERE session_id IN `+botSessions,
 		`DELETE FROM task_external_runs WHERE bot_id = ?1`,
 	); err != nil {
 		return nil, err
-	}
-	for _, taskID := range primary {
-		if _, err := tx.ExecContext(ctx, `UPDATE task_sessions SET is_primary = 1 WHERE id = (
-			SELECT id FROM task_sessions WHERE task_id = ? ORDER BY started_at, id LIMIT 1)`, taskID); err != nil {
-			return nil, err
-		}
 	}
 	return unblocked, filterDeletedTaskWakes(ctx, tx, id, now)
 }
@@ -301,8 +282,7 @@ func filterDeletedTaskWakes(ctx context.Context, tx *sql.Tx, id string, now int6
 	ids, err := collectDeleteRows[string](ctx, tx, `UPDATE submissions AS s SET content = json_set(content, '$.items', (
 		SELECT json_group_array(json(item.value)) FROM json_each(s.content, '$.items') item
 		WHERE item.value ->> 'taskKey' NOT IN `+deletedKeys+`
-	)) WHERE s.session_id NOT IN `+botSessions+` AND s.kind = 'task_wake' AND s.status = 'pending' AND s.admitted_at IS NULL
-	AND NOT EXISTS (SELECT 1 FROM task_wake_admission_snapshots snap WHERE snap.submission_id = s.id)
+	)) WHERE s.session_id NOT IN `+botSessions+` AND s.source = 'task' AND s.status = 'pending' AND s.admitted_at IS NULL
 	AND EXISTS (SELECT 1 FROM json_each(s.content, '$.items') WHERE value ->> 'taskKey' IN `+deletedKeys+`)
 	RETURNING id`, id)
 	if err != nil {
@@ -323,14 +303,12 @@ func filterDeletedTaskWakes(ctx context.Context, tx *sql.Tx, id string, now int6
 			return err
 		}
 	}
-	// A snapshot is an exact replay receipt, even if admission did not complete before a crash.
-	return execDeleteStatements(ctx, tx, id, `UPDATE task_wake_admission_snapshots SET task_id = NULL WHERE task_id IN `+botTasks)
+	return nil
 }
 
 func removeBotTasks(ctx context.Context, tx *sql.Tx, id string) error {
 	return execDeleteStatements(ctx, tx, id,
 		`DELETE FROM task_inputs WHERE task_id IN `+botTasks+` OR submission_id IN `+botSubmissions,
-		`DELETE FROM task_wake_admission_snapshots WHERE submission_id IN `+botSubmissions,
 		`DELETE FROM task_sessions WHERE task_id IN `+botTasks,
 		`DELETE FROM task_external_runs WHERE task_id IN `+botTasks,
 		`DELETE FROM task_objects WHERE task_id IN `+botTasks,
@@ -379,23 +357,19 @@ func removeBotRecords(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM telegram_callbacks WHERE bot_id = ?1`,
 		`DELETE FROM channel_webhook_queue WHERE bot_id = ?1`,
 		`DELETE FROM channel_commands WHERE bot_id = ?1`,
-		`DELETE FROM automation_notification_targets WHERE bot_id = ?1`,
-		`DELETE FROM automation_tool_operations WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_request_id IN `+botSubmissions,
 		`DELETE FROM automation_runs WHERE automation_id IN (SELECT id FROM automations WHERE bot_id = ?1)`,
 		`DELETE FROM automations WHERE bot_id = ?1`,
 		`DELETE FROM question_messages WHERE bot_id = ?1 OR question_id IN (SELECT id FROM questions WHERE session_id IN `+botSessions+`)`,
 		`DELETE FROM questions WHERE session_id IN `+botSessions,
-		`DELETE FROM web_notifications WHERE bot_id = ?1 OR session_id IN `+botSessions,
 		`DELETE FROM outbox_files WHERE bot_id = ?1`,
 		`DELETE FROM outbox_messages WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_submission_id IN `+botSubmissions,
 		`DELETE FROM monitors WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_submission_id IN `+botSubmissions+` OR root_request_id IN `+botSubmissions,
 		`DELETE FROM background_commands WHERE session_id IN `+botSessions+` OR source_request_id IN `+botSubmissions,
-		`DELETE FROM compact_receipts WHERE session_id IN `+botSessions,
 		`DELETE FROM acp_attempts WHERE submission_id IN `+botSubmissions,
 		`DELETE FROM acp_bindings WHERE session_id IN `+botSessions,
 		`DELETE FROM main_turn_stops WHERE session_id IN `+botSessions,
 		`DELETE FROM telegram_queue_acknowledgements WHERE submission_id IN `+botSubmissions,
-		`DELETE FROM task_tool_operations WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_request_id IN `+botSubmissions,
+		`DELETE FROM operations WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_request_id IN `+botSubmissions,
 		`DELETE FROM dreams WHERE bot_id = ?1 OR id IN `+botSubmissions,
 		`DELETE FROM submissions WHERE session_id IN `+botSessions,
 		`DELETE FROM sessions WHERE bot_id = ?1`,

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -23,10 +24,7 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	if err := r.q.SetWechatSettings(ctx, sqlc.SetWechatSettingsParams{BotID: "bot", WechatBotID: "wx", Owner: "owner"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.q.InsertAutomationNotificationTarget(ctx, sqlc.InsertAutomationNotificationTargetParams{ID: "tg", BotID: "bot", Platform: "telegram", AccountID: "123", Peer: "telegram:42"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{ID: "bot", PrimaryNotificationTargetID: sql.NullString{String: "tg", Valid: true}}); err != nil {
+	if _, err := r.q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{ID: "bot", PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true}}); err != nil {
 		t.Fatal(err)
 	}
 	// Staged input reaches the shared write path with its adapter check.
@@ -84,10 +82,10 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		t.Fatal(err)
 	}
 	for _, sub := range []sqlc.CreateSubmissionParams{
-		{ID: "other-bot", SessionID: other.ID, Origin: "wechat:owner", Producer: ProducerUser, ReplyChannel: "wechat", ReplyPeer: "owner", Kind: "message", ChannelContext: `{"accountId":"wx"}`},
-		{ID: "web-later", SessionID: convID, Origin: "web", Producer: ProducerUser, Kind: "message"},
-		{ID: "wake-later", SessionID: convID, Origin: "telegram:43", Producer: "plugin", Kind: "wake"},
-		{ID: "result-later", SessionID: convID, Origin: "task", Producer: ProducerSubSession, Kind: "session_result"},
+		{ID: "other-bot", SessionID: other.ID, Origin: "wechat:owner", Source: db.SourceUser, ChannelContext: `{"accountId":"wx"}`},
+		{ID: "web-later", SessionID: convID, Origin: "web", Source: db.SourceUser},
+		{ID: "wake-later", SessionID: convID, Origin: "telegram:43", Source: db.SourceWake},
+		{ID: "result-later", SessionID: convID, Origin: "", Source: db.SourceChild},
 	} {
 		sub.Content, sub.Attachments, sub.CreatedAt = "later", "null", r.service.now().UnixMilli()
 		if _, err := r.q.CreateSubmission(ctx, sub); err != nil {
@@ -101,6 +99,22 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 	tgCall := webCall
 	tgCall.SourceRequestID = sourceID(t, r, "telegram:123:43:1")
 	want("Telegram peer 43", webCall, "telegram:43", `{"accountId":"123","senderId":"43"}`)
+
+	// A command received at exactly the same time cannot replace that message.
+	input, err := r.q.GetSubmission(ctx, tgCall.SourceRequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{
+		BotID: "bot", SourceKey: "tied-command", Peer: "telegram:42", ChannelKey: MainKey,
+		Command: "/help", ChannelContext: `{"accountId":"123"}`, ReceivedAt: input.ReceivedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.CompleteChannelCommand(ctx, sqlc.CompleteChannelCommandParams{SourceKey: "tied-command", Answer: "help"}); err != nil {
+		t.Fatal(err)
+	}
+	want("command tie", webCall, "telegram:43", `{"accountId":"123","senderId":"43"}`)
 
 	// When the owner switches to WeChat, an older album stored later does not switch back.
 	accept("wechat:owner", "wechat:wx:1", "wx", "owner", Message{})
@@ -125,7 +139,7 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		t.Fatal(err)
 	}
 	var before int
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages`).Scan(&before); err != nil {
+	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel <> 'web'`).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
 	webID, err := notify(webCall, "")
@@ -136,10 +150,10 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		t.Fatalf("channel source after revocation: %v", err)
 	}
 	var after, notices int
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages`).Scan(&after); err != nil {
+	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel <> 'web'`).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE id = ?`, webID).Scan(&notices); err != nil {
+	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND id = ?`, webID).Scan(&notices); err != nil {
 		t.Fatal(err)
 	}
 	if after != before || notices != 1 {

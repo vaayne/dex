@@ -1,14 +1,8 @@
--- name: CreateChildSession :one
--- A child session is a Session with a parent. Its first turn is stored in the same transaction.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at, is_child)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-RETURNING *;
-
 -- name: CreateParentTurn :execrows
--- A turn that the parent session sends. The origin task keeps the turn out of user channels
+-- A turn that the parent session sends. It has no reply route, so it stays out of user channels
 -- and routine creation. A turn whose ID exists already is not stored again.
-INSERT INTO submissions (id, session_id, content, attachments, origin, producer, reply_channel, reply_peer, kind, when_busy, parent_request_id, status, created_at)
-VALUES (@id, @session_id, @content, 'null', 'task', 'sub_session', '', '', 'message', @when_busy, @parent_request_id, 'pending', @created_at)
+INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at)
+VALUES (@id, @session_id, @content, 'null', '', 'parent', @when_busy, @parent_request_id, 'pending', @created_at)
 ON CONFLICT DO NOTHING;
 
 -- name: ListSessions :many
@@ -30,7 +24,7 @@ SELECT
     CAST((SELECT count(*) FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending') AS INTEGER) AS pending
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-WHERE c.channel_key NOT LIKE 'dream:%' AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream') AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND (c.parent_id = @parent_id OR (
         CAST(@all_sessions AS INTEGER) = 1
         AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id)
@@ -44,7 +38,7 @@ SELECT CAST(count(*) AS INTEGER) FROM submissions WHERE session_id = ? AND statu
 -- name: LatestTurn :one
 SELECT s.id, s.origin, s.status, s.reason, s.answer, s.created_at, s.settled_at
 FROM submissions s
-WHERE s.session_id = ? AND s.kind = 'message'
+WHERE s.session_id = ? AND s.source IN ('user', 'parent', 'automation', 'dream')
 ORDER BY s.rowid DESC LIMIT 1;
 
 -- name: GetTurn :one
@@ -53,13 +47,13 @@ ORDER BY s.rowid DESC LIMIT 1;
 -- and ListTurns does not list it.
 SELECT s.id, s.session_id, s.content, s.origin, s.status, s.reason, s.answer, s.created_at, s.settled_at
 FROM submissions s
-WHERE s.id = ? AND (s.kind = 'message' OR (s.kind = 'wake' AND s.id LIKE 'background:%'));
+WHERE s.id = ? AND (s.source IN ('user', 'parent', 'automation', 'dream') OR (s.source = 'wake' AND s.id LIKE 'background:%'));
 
 -- name: ListTurns :many
 -- The turns of a session, newest first. A non-empty before is the turn ID that the page follows.
 SELECT s.id, s.content, s.origin, s.status, s.reason, s.answer, s.created_at, s.settled_at
 FROM submissions s
-WHERE s.session_id = @session_id AND s.kind = 'message'
+WHERE s.session_id = @session_id AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND (CAST(@before AS TEXT) = '' OR s.rowid < (SELECT x.rowid FROM submissions x WHERE x.id = @before))
 ORDER BY s.rowid DESC
 LIMIT @max_rows;
@@ -71,7 +65,7 @@ SELECT s.id, s.session_id, c.bot_id, a.name AS bot_name, c.title, s.content, s.a
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 JOIN bots a ON a.id = c.bot_id
-WHERE s.kind = 'message' AND c.channel_key NOT LIKE 'dream:%' AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE s.source IN ('user', 'parent', 'automation') AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND s.id <> @excluded_turn_id
     AND (CAST(@all_bots AS INTEGER) = 1 OR c.bot_id = @bot_id)
     AND (CAST(@session_id AS INTEGER) = 0 OR c.id = @session_id)
@@ -85,19 +79,11 @@ WHERE s.kind = 'message' AND c.channel_key NOT LIKE 'dream:%' AND c.channel_key 
 ORDER BY s.rowid DESC
 LIMIT @max_rows;
 
--- name: GetTurnParent :one
--- The parent link of a settled turn and what its result needs. No row means that the turn is not
--- a parent turn.
-SELECT s.parent_request_id, s.created_at, c.id AS child_id, c.title, c.parent_id
-FROM submissions s
-JOIN sessions c ON c.id = s.session_id
-WHERE s.id = ? AND s.parent_request_id IS NOT NULL AND c.parent_id IS NOT NULL;
-
 -- name: CreateTurnResult :execrows
--- The result of a parent turn goes to the parent session as an internal sub_session input
--- with no inherited channel origin. The ID follows the turn, so a replay does not store a second result.
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, result_child_id, native_answer_id, channel_context, channel_revoked)
-SELECT @id, c.parent_id, @content, 'null', @id, 'task', 'sub_session', '', '', 'session_result', 'pending', @created_at, c.id, sqlc.narg(native_answer_id), '{}', 0
+-- The result of a parent turn goes to the parent session as a child input
+-- with no reply route. The ID follows the turn, so a replay does not store a second result.
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id, native_answer_id, channel_context, channel_revoked)
+SELECT @id, c.parent_id, @content, 'null', @id, '', 'child', 'pending', @created_at, c.id, sqlc.narg(native_answer_id), '{}', 0
 FROM submissions turn
 JOIN sessions c ON c.id = turn.session_id
 WHERE turn.id = @turn_id AND c.parent_id IS NOT NULL
@@ -132,8 +118,9 @@ WHERE session_id = ? AND status = 'pending'
 ORDER BY rowid;
 
 -- name: ListStopPendingSessions :many
-SELECT DISTINCT session_id FROM submissions WHERE stop_requested = 1 AND status = 'pending'
-UNION SELECT session_id FROM main_turn_stops;
+SELECT session_id FROM submissions WHERE stop_requested = 1 AND status = 'pending'
+UNION SELECT session_id FROM main_turn_stops
+UNION SELECT id FROM sessions WHERE abort_pending = 1;
 
 -- name: ListRecoveryParentInputStops :many
 SELECT s.id, c.bot_id, c.execution_id
@@ -152,3 +139,12 @@ UPDATE sessions SET seen_at = @seen_at
 WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.seen_at < coalesce(
     (SELECT max(s.settled_at) FROM submissions s WHERE s.session_id = sessions.id), 0
 );
+
+-- name: CreateSessionWake :execrows
+-- Process and Monitor events inherit the source route, never its reply or
+-- parent authority. The event ID, not a new request ID, fences retries.
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context, when_busy)
+SELECT @id, c.id, @content, 'null', @id, s.origin, 'wake', 'pending', @created_at, s.channel_context, 'followUp'
+FROM submissions s JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
+WHERE s.id = @source_id AND c.id = @session_id AND c.channel_key NOT LIKE 'retired-telegram:%'
+ON CONFLICT DO NOTHING;

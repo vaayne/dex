@@ -9,8 +9,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/notify"
+	"github.com/recally-io/dex/internal/scheduler"
 )
 
 // Work is the projection of durable work in one Task generation. Blockers
@@ -90,15 +92,29 @@ func (l *Ledger) ReconcileReceipt(ctx context.Context, id string, now int64) (in
 
 // ReconcileDue checks only indexed due work, not every open Task or Session.
 func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
-	return s.write(ctx, func(l *Ledger, _ int64) error {
-		tasks, err := l.q.ListDueTasks(ctx, externalTime(now.UnixMilli()))
-		if err != nil {
-			return err
-		}
-		for _, t := range tasks {
-			if err := l.reconcile(ctx, t, now.UnixMilli(), true); err != nil {
+	at := now.UnixMilli()
+	tasks, err := s.q.ListDueTasks(ctx, externalTime(at))
+	if err != nil {
+		return err
+	}
+	return scheduler.DispatchDue(ctx, tasks, func(ctx context.Context, snapshot sqlc.Task) error {
+		// Commit each Task and its notices independently. A new generation or
+		// milestone can move the check between the indexed scan and this writer.
+		err := s.write(ctx, func(l *Ledger, _ int64) error {
+			current, err := l.q.GetTask(ctx, snapshot.ID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
 				return err
 			}
+			if current.Generation != snapshot.Generation || !current.NextCheckAt.Valid || current.NextCheckAt.Int64 > at {
+				return nil
+			}
+			return l.reconcile(ctx, current, at, true)
+		})
+		if err != nil {
+			return fmt.Errorf("task %s: %w", snapshot.ID, err)
 		}
 		return nil
 	})
@@ -194,7 +210,7 @@ func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64,
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	if err != nil || sub.Producer != "user" || sub.ChannelRevoked != 0 {
+	if err != nil || sub.Source != db.SourceUser || sub.ChannelRevoked != 0 {
 		return err
 	}
 	conv, err := l.q.GetSession(ctx, sub.SessionID)
@@ -202,8 +218,8 @@ func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64,
 		return err
 	}
 	peer, topic := "", ""
-	if sub.ReplyChannel != "" && sub.ReplyPeer != "" {
-		peer = sub.ReplyChannel + ":" + sub.ReplyPeer
+	if sub.Origin != "web" {
+		peer = sub.Origin
 	}
 	if kind == "delay" || kind == "attention" {
 		topic = "task-progress:" + t.ID

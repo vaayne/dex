@@ -111,7 +111,7 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 	var parents []int64
 	for _, in := range settled {
 		if in.outcome.Reason == "stopped" {
-			if err := stopParentInput(ctx, q, c.ID, in.id, s.now().UnixMilli()); err != nil {
+			if err := stopParentInput(ctx, q, in.id, s.now().UnixMilli()); err != nil {
 				return err
 			}
 			continue
@@ -121,12 +121,12 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 		if in.outcome.Reason == "interrupted" {
 			count = withdrawn
 		}
-		_, parent, _, err := s.settleIn(ctx, q, ledger, in.id, in.outcome, count)
+		result, err := s.settleIn(ctx, q, ledger, in.id, in.outcome, count)
 		if err != nil {
 			return err
 		}
-		if parent != 0 {
-			parents = append(parents, parent)
+		if result.parent != 0 {
+			parents = append(parents, result.parent)
 		}
 	}
 	if interrupted {

@@ -715,7 +715,6 @@ func (e SessionResultItemKind) Valid() bool {
 // Defines values for SessionResultItemReportKind.
 const (
 	Final    SessionResultItemReportKind = "final"
-	Legacy   SessionResultItemReportKind = "legacy"
 	Progress SessionResultItemReportKind = "progress"
 )
 
@@ -723,8 +722,6 @@ const (
 func (e SessionResultItemReportKind) Valid() bool {
 	switch e {
 	case Final:
-		return true
-	case Legacy:
 		return true
 	case Progress:
 		return true
@@ -2706,9 +2703,7 @@ type SessionQuestionStatus string
 
 // SessionResultItem Marks a child session result or an explicit report. Automatic answers stay in the child session.
 type SessionResultItem struct {
-	// Alert True for a saved legacy Task alert.
-	Alert *bool  `json:"alert,omitempty"`
-	At    *int64 `json:"at,omitempty"`
+	At *int64 `json:"at,omitempty"`
 
 	// ChildSessionId The child session ID, when the saved result includes it.
 	ChildSessionId *int64 `json:"childSessionId,omitempty"`
@@ -2725,7 +2720,7 @@ type SessionResultItem struct {
 	// Reason Why the turn failed or stopped.
 	Reason *string `json:"reason,omitempty"`
 
-	// ReportKind Only set for an explicit report. Legacy reports did not record whether they ended the turn.
+	// ReportKind Only set for an explicit report.
 	ReportKind *SessionResultItemReportKind `json:"reportKind,omitempty"`
 
 	// Status The outcome of the child session turn.
@@ -2739,7 +2734,7 @@ type SessionResultItem struct {
 // SessionResultItemKind defines model for SessionResultItem.Kind.
 type SessionResultItemKind string
 
-// SessionResultItemReportKind Only set for an explicit report. Legacy reports did not record whether they ended the turn.
+// SessionResultItemReportKind Only set for an explicit report.
 type SessionResultItemReportKind string
 
 // SessionSettings The settings that a session overrides. An absent field follows the bot's setting. provider and modelId are both present or both absent.
@@ -2911,16 +2906,15 @@ type SystemUpdateChannel string
 
 // TaskBlocker defines model for TaskBlocker.
 type TaskBlocker struct {
-	EventType     *string         `json:"eventType,omitempty"`
-	Kind          TaskBlockerKind `json:"kind"`
-	Namespace     *string         `json:"namespace,omitempty"`
-	ObjectKey     *string         `json:"objectKey,omitempty"`
-	ObjectType    *string         `json:"objectType,omitempty"`
-	Question      *string         `json:"question,omitempty"`
-	QuestionId    *string         `json:"questionId,omitempty"`
-	QueuePosition *int64          `json:"queuePosition,omitempty"`
-	TaskKey       *string         `json:"taskKey,omitempty"`
-	WaitId        *int64          `json:"waitId,omitempty"`
+	EventType  *string         `json:"eventType,omitempty"`
+	Kind       TaskBlockerKind `json:"kind"`
+	Namespace  *string         `json:"namespace,omitempty"`
+	ObjectKey  *string         `json:"objectKey,omitempty"`
+	ObjectType *string         `json:"objectType,omitempty"`
+	Question   *string         `json:"question,omitempty"`
+	QuestionId *string         `json:"questionId,omitempty"`
+	TaskKey    *string         `json:"taskKey,omitempty"`
+	WaitId     *int64          `json:"waitId,omitempty"`
 }
 
 // TaskBlockerKind defines model for TaskBlocker.Kind.
@@ -3093,7 +3087,6 @@ type TaskQuestion struct {
 	BotId     string   `json:"botId"`
 	Id        string   `json:"id"`
 	Options   []string `json:"options"`
-	Queued    bool     `json:"queued"`
 	SessionId int64    `json:"sessionId"`
 	Text      string   `json:"text"`
 }
@@ -3119,12 +3112,10 @@ type TaskReviewDecision string
 // TaskReviewerKind defines model for TaskReviewerKind.
 type TaskReviewerKind string
 
-// TaskSession defines model for TaskSession.
+// TaskSession A Session linked to a Task as history. The state is the outcome of its latest parent turn.
 type TaskSession struct {
 	BotId     string           `json:"botId"`
 	BotName   string           `json:"botName"`
-	EndedAt   *int64           `json:"endedAt,omitempty"`
-	IsPrimary bool             `json:"isPrimary"`
 	LinkedAt  int64            `json:"linkedAt"`
 	SessionId int64            `json:"sessionId"`
 	State     TaskSessionState `json:"state"`
@@ -3168,7 +3159,6 @@ type TaskSummary struct {
 	LastMilestoneAt      *int64           `json:"lastMilestoneAt,omitempty"`
 	NextCheckAt          *int64           `json:"nextCheckAt,omitempty"`
 	Number               int64            `json:"number"`
-	PrimarySession       *TaskSession     `json:"primarySession,omitempty"`
 	ResponsibleSessionId *int64           `json:"responsibleSessionId,omitempty"`
 	ReviewSeq            int64            `json:"reviewSeq"`
 	ReviewerKind         TaskReviewerKind `json:"reviewerKind"`

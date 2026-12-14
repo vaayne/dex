@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/vault/vaulttest"
@@ -40,8 +41,7 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 		Content:     `{"session-result":{"session":"2","title":"Worker","turn":"child-1","outcome":"done","answer":"ok"}}`,
 		Attachments: "null",
 		Origin:      "telegram:42",
-		Producer:    ProducerSubSession,
-		Kind:        "session_result",
+		Source:      db.SourceChild,
 		CreatedAt:   10,
 	}); err != nil {
 		t.Fatal(err)
@@ -67,11 +67,8 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 		Content:        "check status",
 		Attachments:    "[]",
 		Origin:         "telegram:42",
-		Producer:       ProducerUser,
-		ReplyChannel:   "telegram",
-		ReplyPeer:      "42",
+		Source:         db.SourceUser,
 		ChannelContext: `{"accountId":"123","senderId":"42"}`,
-		Kind:           "message",
 		CreatedAt:      20,
 	}); err != nil {
 		t.Fatal(err)
@@ -83,8 +80,7 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 		Content:     `{"session-result":{"session":"2","title":"Worker","turn":"child-2","outcome":"done","answer":"ok"}}`,
 		Attachments: "null",
 		Origin:      "telegram:42",
-		Producer:    ProducerSubSession,
-		Kind:        "session_result",
+		Source:      db.SourceChild,
 		CreatedAt:   21,
 	}); err != nil {
 		t.Fatal(err)
@@ -112,31 +108,27 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 		t.Fatalf("background input in mixed run wrote %d outbox rows, want 0", count)
 	}
 
-	// Given an answer whose run membership cannot be verified (AnswerID > 0, empty RunInputIDs).
-	unverifiedID := "tg:123:42:11"
-	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID:             unverifiedID,
-		SessionID:      conv,
-		Content:        "mystery",
-		Attachments:    "[]",
-		Origin:         "telegram:42",
-		Producer:       ProducerUser,
-		ReplyChannel:   "telegram",
-		ReplyPeer:      "42",
-		ChannelContext: `{"accountId":"123","senderId":"42"}`,
-		Kind:           "message",
-		CreatedAt:      30,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.service.settle(ctx, unverifiedID, engine.Outcome{Status: "done", Answer: "unverified", AnswerID: 300}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE source_submission_id = ?`, unverifiedID).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 {
-		t.Fatalf("unverified run membership wrote %d outbox rows, want 0", count)
+	// Missing inputs could hide a Web steer. Neither an empty nor a partial
+	// native order is sufficient to choose a channel.
+	for _, tc := range []struct {
+		id    string
+		order []string
+	}{
+		{"tg-empty", nil},
+		{"tg-partial", []string{"tg-partial", "missing"}},
+	} {
+		if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+			ID: tc.id, SessionID: conv, Content: "mystery", Attachments: "[]", Origin: "telegram:42",
+			Source: db.SourceUser, ChannelContext: `{"accountId":"123","senderId":"42"}`, CreatedAt: 30,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.service.settle(ctx, tc.id, engine.Outcome{Status: "done", Answer: "unverified", AnswerID: 300, RunInputIDs: tc.order}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE source_submission_id = ?`, tc.id).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("%s: outbox rows = %d, want 0: %v", tc.id, count, err)
+		}
 	}
 }
 
@@ -251,7 +243,7 @@ func TestUserWebSteerDuringTelegramRunKeepsAnswerInWebAndPreservesOrderAcrossRes
 	}
 }
 
-func TestUserBackToBackTelegramMessagesKeepFilesAndQuestionButtonsAndWebSteerCleansBlobs(t *testing.T) {
+func TestUserBackToBackTelegramMessagesKeepQuestionButtons(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "bash")
 	ctx := t.Context()
@@ -302,19 +294,7 @@ func TestUserBackToBackTelegramMessagesKeepFilesAndQuestionButtonsAndWebSteerCle
 		t.Fatal(err)
 	}
 
-	// Queue a file snapshot and a question on A1 (the Run's Inputs[0] source input).
-	if _, err := r.q.QueueOutboxFile(ctx, sqlc.QueueOutboxFileParams{
-		ID:           "file-a1",
-		OperationKey: "op-a1",
-		SubmissionID: a1Receipt.ID,
-		BotID:        "bot",
-		ExecutionID:  conv.ExecutionID,
-		Name:         "report.txt",
-		MimeType:     "text/plain",
-		Body:         []byte("hello report"),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	// Queue a question on A1, the first input in the Run.
 	if err := r.q.CreateQuestion(ctx, sqlc.CreateQuestionParams{
 		ID:                 "q-a1",
 		BotID:              "bot",
@@ -353,61 +333,13 @@ func TestUserBackToBackTelegramMessagesKeepFilesAndQuestionButtonsAndWebSteerCle
 		t.Fatalf("A2 outbox rows = %d, err = %v; want 0 (A1 owns the shared Run outbox)", a2Outbox, err)
 	}
 
-	// Then A1 owns the Outbox row as kind=question, and the queued file is bound as pending.
+	// Then A1 owns the Outbox row as kind=question.
 	var kind, status string
-	if err := r.conn.QueryRowContext(ctx, `SELECT kind, status FROM outbox_messages WHERE source_submission_id = ? AND kind != 'file'`, a1Receipt.ID).Scan(&kind, &status); err != nil {
+	if err := r.conn.QueryRowContext(ctx, `SELECT kind, status FROM outbox_messages WHERE source_submission_id = ?`, a1Receipt.ID).Scan(&kind, &status); err != nil {
 		t.Fatalf("expected A1 to own question outbox row: %v", err)
 	}
 	if kind != "question" || status != "pending" {
 		t.Fatalf("A1 outbox = (%q, %q), want (question, pending)", kind, status)
-	}
-	var fileStatus string
-	if err := r.conn.QueryRowContext(ctx, `SELECT status FROM outbox_messages WHERE id = 'file:file-a1'`).Scan(&fileStatus); err != nil || fileStatus != "pending" {
-		t.Fatalf("file outbox status = %q, err = %v; want pending", fileStatus, err)
-	}
-	var unbound int
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_files WHERE submission_id = ? AND outbox_id IS NULL`, a1Receipt.ID).Scan(&unbound); err != nil || unbound != 0 {
-		t.Fatalf("unbound files on A1 = %d, err = %v; want 0", unbound, err)
-	}
-
-	// And when Web steer takes over a Telegram run, unbound files queued on the Telegram input are cleaned up.
-	tgSteerStarted := filepath.Join(dir, "tg-steer-started")
-	tgSteerRelease := filepath.Join(dir, "tg-steer-release")
-	if err := r.service.SubmitMessage(ctx, "bot", "telegram:42", "telegram:123:4", Message{
-		Content:        "touch '" + tgSteerStarted + "'; while [ ! -f '" + tgSteerRelease + "' ]; do sleep 0.05; done; echo tg",
-		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	waitFile(t, tgSteerStarted)
-	tg4, err := r.service.LookupSource(ctx, "bot", "telegram:123:4")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.q.QueueOutboxFile(ctx, sqlc.QueueOutboxFileParams{
-		ID:           "file-tg4",
-		OperationKey: "op-tg4",
-		SubmissionID: tg4.ID,
-		BotID:        "bot",
-		ExecutionID:  conv.ExecutionID,
-		Name:         "leak.txt",
-		MimeType:     "text/plain",
-		Body:         []byte("should be deleted"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	webSteerID := "web:0194f2c0-0000-7000-8000-000000000101"
-	if _, err := r.service.Send(ctx, "bot", MainKey, Message{ID: webSteerID, Content: "echo web-takeover", WhenBusy: "steer"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(tgSteerRelease, []byte("go"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	waitSubSettled(t, r, tg4.ID)
-	waitSubSettled(t, r, webSteerID)
-	var leaked int
-	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_files WHERE submission_id = ?`, tg4.ID).Scan(&leaked); err != nil || leaked != 0 {
-		t.Fatalf("unbound files after Web takeover = %d, err = %v; want 0", leaked, err)
 	}
 }
 
@@ -450,7 +382,7 @@ func TestUserChannelClearWritesZeroOutboxRows(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var pending int
-		if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE kind = 'context_reset' AND status = 'pending'`).Scan(&pending); err != nil {
+		if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE source = 'reset' AND status = 'pending'`).Scan(&pending); err != nil {
 			t.Fatal(err)
 		}
 		if pending == 0 {
@@ -542,7 +474,7 @@ func TestCrashBeforeControlSettleHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, err := r.service.execution(ctx, c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "bash"}, ThinkingLevel: "off"})
+	ref, err := r.service.createExecution(ctx, c.ID, "bot", engine.Options{Model: engine.ModelRef{Provider: "faux", ModelID: "bash"}, ThinkingLevel: "off"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -555,14 +487,13 @@ func TestCrashBeforeControlSettleHelper(t *testing.T) {
 	// Persist Control pending submissions without settling them, then submit directly to PiG.
 	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
 		ID: tgID, SessionID: conv.ID, Content: gateCmd, Attachments: "[]",
-		Origin: "telegram:42", Producer: ProducerUser, ReplyChannel: "telegram", ReplyPeer: "42",
-		ChannelContext: `{"accountId":"123","senderId":"42"}`, Kind: "message", CreatedAt: 10,
+		Origin: "telegram:42", Source: db.SourceUser, ChannelContext: `{"accountId":"123","senderId":"42"}`, CreatedAt: 10,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
 		ID: webID, SessionID: conv.ID, Content: "echo crash-b", Attachments: "[]",
-		Origin: "web", Producer: ProducerUser, Kind: "message", WhenBusy: "steer", CreatedAt: 11,
+		Origin: "web", Source: db.SourceUser, WhenBusy: "steer", CreatedAt: 11,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +590,7 @@ func TestUserDelegationPermanentAdmissionRejectionReportsOnceToParentWithoutChan
 	r := startNative(t, "echo")
 	ctx := t.Context()
 	parentConv, parentReq := taskParent(t, r)
-	childConv, err := r.q.CreateChildSession(ctx, sqlc.CreateChildSessionParams{
+	childConv, err := r.q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{
 		BotID:      "bot",
 		ChannelKey: "chat:child-reject",
 		Title:      "Rejected Child",
@@ -691,8 +622,8 @@ func TestUserDelegationPermanentAdmissionRejectionReportsOnceToParentWithoutChan
 	if err != nil {
 		t.Fatalf("expected parent failure result: %v", err)
 	}
-	if res.SessionID != parentConv || res.Producer != ProducerSubSession || res.ReplyChannel != "" || res.ReplyPeer != "" {
-		t.Fatalf("parent result = (conv=%d producer=%q reply=%q:%q), want (conv=%d sub_session '')", res.SessionID, res.Producer, res.ReplyChannel, res.ReplyPeer, parentConv)
+	if res.SessionID != parentConv || res.Source != db.SourceChild || res.Origin != "" {
+		t.Fatalf("parent result = (conv=%d source=%q origin=%q), want (conv=%d child '')", res.SessionID, res.Source, res.Origin, parentConv)
 	}
 	var outboxCount int
 	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE source_submission_id = ?`, turnID).Scan(&outboxCount); err != nil {

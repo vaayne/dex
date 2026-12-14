@@ -12,10 +12,9 @@ import (
 
 const activeTaskInput = `-- name: ActiveTaskInput :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
-WHERE s.id = ?1 AND c.id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
-    AND c.scope_task_id = t.id AND c.scope_generation = t.generation AND t.stopped = 0 AND t.status = 'in_progress'
-    AND (c.is_child = 1 OR (t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id))
+JOIN submissions s ON s.id = i.submission_id
+WHERE s.id = ?1 AND s.session_id = ?2 AND s.status = 'pending' AND s.stop_requested = 0
+    AND t.stopped = 0 AND t.status = 'in_progress'
 `
 
 type ActiveTaskInputParams struct {
@@ -23,6 +22,7 @@ type ActiveTaskInputParams struct {
 	SessionID int64  `json:"session_id"`
 }
 
+// The generation of the binding is the fence: a new generation never matches an old input.
 func (q *Queries) ActiveTaskInput(ctx context.Context, arg ActiveTaskInputParams) (Task, error) {
 	row := q.db.QueryRowContext(ctx, activeTaskInput, arg.ID, arg.SessionID)
 	var i Task
@@ -54,16 +54,20 @@ func (q *Queries) ActiveTaskInput(ctx context.Context, arg ActiveTaskInputParams
 	return i, err
 }
 
-const bindScopedTaskInput = `-- name: BindScopedTaskInput :execrows
+const bindTaskInput = `-- name: BindTaskInput :execrows
 INSERT INTO task_inputs (submission_id, task_id, generation)
-SELECT s.id, c.scope_task_id, c.scope_generation FROM submissions s JOIN sessions c ON c.id = s.session_id
-JOIN tasks t ON t.id = c.scope_task_id AND t.generation = c.scope_generation
-WHERE s.id = ?1 AND t.stopped = 0 AND t.status = 'in_progress'
-    AND (c.is_child = 1 OR (t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id))
+SELECT CAST(?1 AS TEXT), t.id, t.generation FROM tasks t
+WHERE t.id = ?2 AND t.generation = ?3 AND t.stopped = 0 AND t.status = 'in_progress'
 `
 
-func (q *Queries) BindScopedTaskInput(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, bindScopedTaskInput, id)
+type BindTaskInputParams struct {
+	ID         string `json:"id"`
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+}
+
+func (q *Queries) BindTaskInput(ctx context.Context, arg BindTaskInputParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, bindTaskInput, arg.ID, arg.TaskID, arg.Generation)
 	if err != nil {
 		return 0, err
 	}
@@ -87,8 +91,8 @@ func (q *Queries) CloseScopedTaskWaits(ctx context.Context, arg CloseScopedTaskW
 
 const countTaskWork = `-- name: CountTaskWork :one
 SELECT
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.is_child = 0) AS INTEGER) AS decisions,
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.is_child = 1) AS INTEGER) AS workers,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NULL) AS INTEGER) AS decisions,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NOT NULL) AS INTEGER) AS workers,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
   CAST((SELECT count(*) FROM task_inputs source JOIN background_commands p ON p.source_request_id = source.submission_id
     WHERE source.task_id = ?1 AND source.generation = ?2 AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
@@ -98,7 +102,7 @@ SELECT
     AND r.state = 'running' AND r.lease_expires_at > ?3) AS INTEGER) AS external
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = ?1 AND i.generation = ?2 AND s.status = 'pending' AND s.stop_requested = 0
-    AND c.scope_generation = i.generation AND c.scope_task_id = i.task_id AND s.id <> ?4
+    AND s.id <> ?4
 `
 
 type CountTaskWorkParams struct {
@@ -269,16 +273,17 @@ func (q *Queries) ListDueTasks(ctx context.Context, at sql.NullInt64) ([]Task, e
 }
 
 const listTaskScopeSessions = `-- name: ListTaskScopeSessions :many
-SELECT id FROM sessions WHERE scope_task_id = ?1 AND scope_generation = ?2
+WITH RECURSIVE tree(id) AS (
+    SELECT t.responsible_session_id FROM tasks t WHERE t.id = ?1 AND t.responsible_session_id IS NOT NULL
+    UNION ALL
+    SELECT c.id FROM sessions c JOIN tree ON c.parent_id = tree.id
+)
+SELECT CAST(id AS INTEGER) AS id FROM tree
 `
 
-type ListTaskScopeSessionsParams struct {
-	TaskID     sql.NullString `json:"task_id"`
-	Generation int64          `json:"generation"`
-}
-
-func (q *Queries) ListTaskScopeSessions(ctx context.Context, arg ListTaskScopeSessionsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listTaskScopeSessions, arg.TaskID, arg.Generation)
+// Read it before the fence clears the responsible Session.
+func (q *Queries) ListTaskScopeSessions(ctx context.Context, taskID string) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listTaskScopeSessions, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -328,24 +333,46 @@ func (q *Queries) ScheduleTaskWaitCheck(ctx context.Context, arg ScheduleTaskWai
 	return err
 }
 
-const scopeTaskSession = `-- name: ScopeTaskSession :execrows
-UPDATE sessions SET scope_task_id = ?1, scope_generation = ?2
-WHERE sessions.id = ?3 AND scope_generation = 0
-    AND NOT EXISTS (SELECT 1 FROM automations a WHERE a.target_session_id = sessions.id)
+const sessionDeliveryTask = `-- name: SessionDeliveryTask :one
+WITH RECURSIVE line(id, parent_id) AS (
+    SELECT c.id, c.parent_id FROM sessions c WHERE c.id = ?1
+    UNION ALL
+    SELECT p.id, p.parent_id FROM sessions p JOIN line ON p.id = line.parent_id
+)
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM line JOIN tasks t ON t.responsible_session_id = line.id LIMIT 1
 `
 
-type ScopeTaskSessionParams struct {
-	TaskID     sql.NullString `json:"task_id"`
-	Generation int64          `json:"generation"`
-	SessionID  int64          `json:"session_id"`
-}
-
-func (q *Queries) ScopeTaskSession(ctx context.Context, arg ScopeTaskSessionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, scopeTaskSession, arg.TaskID, arg.Generation, arg.SessionID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+// A Session belongs to the delivery of the Task whose responsible Session is
+// this Session or one of its ancestors. A fence clears the responsible Session.
+func (q *Queries) SessionDeliveryTask(ctx context.Context, sessionID int64) (Task, error) {
+	row := q.db.QueryRowContext(ctx, sessionDeliveryTask, sessionID)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.AssigneeBotID,
+		&i.Title,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Number,
+		&i.Status,
+		&i.ParentTaskID,
+		&i.AuthorizedByRootID,
+		&i.CreatorKind,
+		&i.CreatorID,
+		&i.ReviewerKind,
+		&i.ReviewSeq,
+		&i.NextEntrySeq,
+		&i.Revision,
+		&i.ResponsibleSessionID,
+		&i.Generation,
+		&i.Stopped,
+		&i.AcceptanceCriteria,
+		&i.LastMilestoneAt,
+		&i.NextCheckAt,
+		&i.AttentionReason,
+		&i.AcceptanceResult,
+	)
+	return i, err
 }
 
 const setTaskAcceptance = `-- name: SetTaskAcceptance :one
@@ -539,7 +566,7 @@ func (q *Queries) SupersedeTaskProgress(ctx context.Context, topicKey string) er
 }
 
 const taskCreationSource = `-- name: TaskCreationSource :one
-SELECT source_request_id FROM task_tool_operations
+SELECT source_request_id FROM operations
 WHERE action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = ?1
 LIMIT 1
 `
@@ -553,9 +580,7 @@ func (q *Queries) TaskCreationSource(ctx context.Context, taskID string) (string
 
 const taskForScopedReceipt = `-- name: TaskForScopedReceipt :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
-WHERE i.submission_id = ?1 AND c.scope_task_id = t.id AND c.scope_generation = t.generation
-    AND t.stopped = 0 AND t.status = 'in_progress'
+WHERE i.submission_id = ?1 AND t.stopped = 0 AND t.status = 'in_progress'
 `
 
 func (q *Queries) TaskForScopedReceipt(ctx context.Context, id string) (Task, error) {
@@ -612,7 +637,7 @@ func (q *Queries) TaskGrantSelection(ctx context.Context, arg TaskGrantSelection
 }
 
 const taskRecoveryStatus = `-- name: TaskRecoveryStatus :one
-SELECT status FROM submissions WHERE id = ?1 AND session_id = ?2 AND kind = 'task_wake'
+SELECT status FROM submissions WHERE id = ?1 AND session_id = ?2 AND source = 'task'
 `
 
 type TaskRecoveryStatusParams struct {

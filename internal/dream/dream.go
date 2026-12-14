@@ -2,8 +2,9 @@
 // the chats since the previous dream, adds what repeats across them to the memory, and cleans the
 // memory up.
 //
-// A dream is a hidden chat with one message (channel key Channel + dream ID), so it gets the durable
-// delivery of every message: it survives a restart, and the engine commits its memory changes. The
+// A dream is a hidden chat with one message whose ID is the dream ID. That input relation, not the
+// channel key, makes the chat a dream. It gets the durable delivery of every message: it survives a
+// restart, and the engine commits its memory changes. The
 // dream chat gets Instructions as its system prompt; its message holds only the chats as data. The
 // dreams table records which settled messages each dream read; the next dream starts after the
 // newest done one.
@@ -22,12 +23,9 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
-
-// Channel starts the channel key of a dream. Dreams are chats that the chat list and the API do not
-// show.
-const Channel = "dream:"
 
 const (
 	// One dream reads at most this many messages and bytes of records; the next dream reads the
@@ -45,7 +43,7 @@ const Header = "Chats since the previous dream, one JSON record per message, old
 // Dreamer starts dreams for all bots, one at a time in the shared memory repo.
 type Dreamer struct {
 	q     *sqlc.Queries
-	post  func(ctx context.Context, botID, channelKey, title, id, content string) (int64, error)
+	post  func(ctx context.Context, botID, id, content string) error
 	mu    sync.Mutex // serializes checks; pending submissions serialize dreams across checks
 	every time.Duration
 	now   func() time.Time
@@ -53,7 +51,7 @@ type Dreamer struct {
 
 // New returns a Dreamer that starts at most one dream per bot in each period every.
 // The bot must have a model and an unread message that settled at least every ago.
-func New(q *sqlc.Queries, post func(ctx context.Context, botID, channelKey, title, id, content string) (int64, error), every time.Duration, now func() time.Time) *Dreamer {
+func New(q *sqlc.Queries, post func(ctx context.Context, botID, id, content string) error, every time.Duration, now func() time.Time) *Dreamer {
 	return &Dreamer{q: q, post: post, every: every, now: now}
 }
 
@@ -91,7 +89,7 @@ func (d *Dreamer) start(ctx context.Context, botID string) error {
 	}
 	for _, p := range pending {
 		// All dreams edit one repo. Ordinary work blocks only its own bot.
-		if p.BotID == botID || strings.HasPrefix(p.ChannelKey, Channel) {
+		if p.BotID == botID || p.Source == db.SourceDream {
 			return nil
 		}
 	}
@@ -139,8 +137,7 @@ func (d *Dreamer) start(ctx context.Context, botID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = d.post(ctx, botID, Channel+id, "", id, text)
-	return err
+	return d.post(ctx, botID, id, text)
 }
 
 // record is one message in a dream. JSON keeps the text of a chat inside its fields, whatever the

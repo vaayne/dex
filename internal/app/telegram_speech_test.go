@@ -294,7 +294,7 @@ func TestUserRevokedTelegramSpeechCannotAdmitItsStagedAudio(t *testing.T) {
 	eventually(t, "revoked staging released without native input", func() (bool, any) {
 		n := count(t, conn, "SELECT count(*) FROM telegram_effects WHERE kind='stt' AND state='discarded' AND input_json='{}'")
 		uploads := uploadCount(t, data)
-		inputs := count(t, conn, "SELECT count(*) FROM submissions WHERE kind='message'")
+		inputs := count(t, conn, "SELECT count(*) FROM submissions WHERE source = 'user'")
 		return n == 1 && uploads == 0 && inputs == 0, []int{n, uploads, inputs}
 	})
 	// Regranting the same actor does not revive the withdrawn update or send its audio again.

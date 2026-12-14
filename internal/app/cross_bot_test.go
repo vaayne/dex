@@ -457,8 +457,8 @@ func TestUserSessionSearchCoversOneBotOrAllBots(t *testing.T) {
 	s := startBots(t)
 	inA := s.echoSession("default", "zebra in bot a")
 	inB := s.echoSession(s.b.ID, "zebra in bot b")
-	dream := sessionFixture(t, s.d, "dream:private", 1)
-	if _, err := sessionDB(t, s.d).ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, kind, status, created_at) VALUES ('dream-zebra', ?, 'dream zebra', 'null', 'message', 'done', 2)", dream); err != nil {
+	dream := sessionFixture(t, s.d, "chat:dream-private", 1)
+	if _, err := sessionDB(t, s.d).ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, source, status, created_at) VALUES ('dream-zebra', ?, 'dream zebra', 'null', 'dream', 'done', 2)", dream); err != nil {
 		t.Fatal(err)
 	}
 	searcher := s.session("default")

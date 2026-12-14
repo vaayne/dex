@@ -43,13 +43,13 @@ func TestUserSessionDiagnosticsSeparateQueuedStartAndStop(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prior) })
 	r := startNative(t, "bash")
 	marker := filepath.Join(r.dir, "started")
-	id, err := r.service.Post(t.Context(), "bot", MainKey, "", "first-private-id", "# command-canary\ntouch '"+marker+"'; exec sleep 60")
+	id, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "first-private-id", Content: "# command-canary\ntouch '" + marker + "'; exec sleep 60"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { _, err := os.Stat(marker); return err == nil })
 	const next = "next-private-id"
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", next, "printf 'output-canary'"); err != nil {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: next, Content: "printf 'output-canary'"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "reject-private-id", Content: "reject-canary", WhenBusy: "reject"}); !errors.Is(err, engine.ErrBusy) {
@@ -100,7 +100,7 @@ func TestUserSessionDiagnosticsSeparateQueuedStartAndStop(t *testing.T) {
 	if err := r.q.UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{ID: "bot", Name: "Bot", ModelProvider: "faux", ModelID: "tool", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.service.Post(t.Context(), "bot", MainKey, "", "timeout-private-id", `bash {"command":"# timeout-canary\nexec sleep 5","timeout":0.1}`); err != nil {
+	if _, err := r.service.Send(t.Context(), "bot", MainKey, Message{ID: "timeout-private-id", Content: `bash {"command":"# timeout-canary\nexec sleep 5","timeout":0.1}`}); err != nil {
 		t.Fatal(err)
 	}
 	_ = awaitReceipt(t, r, "timeout-private-id")

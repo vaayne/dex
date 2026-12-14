@@ -10,6 +10,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/session"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -36,9 +37,9 @@ func (s *Service) PluginReceipt(ctx context.Context, c engine.TaskContext, actio
 	if err != nil {
 		return PluginResult{}, false, err
 	}
-	prior, err := s.q.GetTaskToolOperation(ctx, c.Key)
+	prior, err := s.q.GetOperation(ctx, c.Key)
 	if errors.Is(err, sql.ErrNoRows) {
-		return PluginResult{}, false, nil
+		return PluginResult{}, false, session.CheckToolWrite(ctx, s.q, conv, source)
 	}
 	if err != nil {
 		return PluginResult{}, false, err
@@ -55,12 +56,12 @@ func (s *Service) PluginReceipt(ctx context.Context, c engine.TaskContext, actio
 // transaction. check runs first in the transaction. An error from check or from a link
 // commits nothing.
 func (s *Service) RecordPlugin(ctx context.Context, c engine.TaskContext, action string, result PluginResult, links []PluginLink, check func(context.Context, *sqlc.Queries) error) (PluginResult, error) {
-	return mutate(ctx, s, c, action, func(q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (PluginResult, error) {
+	return mutate(ctx, s, c, action, func(q *sqlc.Queries, ledger *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (PluginResult, error) {
 		if err := check(ctx, q); err != nil {
 			return PluginResult{}, err
 		}
 		for _, l := range links {
-			task, err := linkObject(ctx, q, ledger, actor, origin, now, l.TaskID, l.Link)
+			task, err := linkObject(ctx, q, ledger, actor, source, now, l.TaskID, l.Link)
 			if err != nil {
 				return PluginResult{}, err
 			}

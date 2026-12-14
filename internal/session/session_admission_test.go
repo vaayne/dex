@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
@@ -61,7 +62,7 @@ func TestUserRejectModeInputWaitsForEnvironmentReset(t *testing.T) {
 	r := startNative(t, "echo")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if _, err := r.service.Post(ctx, "bot", MainKey, "", "before-reset", "before reset"); err != nil {
+	if _, err := r.service.Send(ctx, "bot", MainKey, Message{ID: "before-reset", Content: "before reset"}); err != nil {
 		t.Fatal(err)
 	}
 	awaitReceipt(t, r, "before-reset")
@@ -128,7 +129,7 @@ func TestUserColdBotAdmitsLocalSessionWhileDefaultOpenWaits(t *testing.T) {
 	defer release()
 	mainDone := make(chan error, 1)
 	go func() {
-		_, err := r.service.Post(ctx, "bot", MainKey, "", "waiting-default", "default")
+		_, err := r.service.Send(ctx, "bot", MainKey, Message{ID: "waiting-default", Content: "default"})
 		mainDone <- err
 	}()
 	select {
@@ -139,7 +140,7 @@ func TestUserColdBotAdmitsLocalSessionWhileDefaultOpenWaits(t *testing.T) {
 
 	// When the user sends input to the local Session, it admits before Main can proceed.
 	sendCtx, stop := context.WithTimeout(ctx, 2*time.Second)
-	_, err = r.service.Post(sendCtx, "bot", local.ChannelKey, "", "independent-local", "local")
+	_, err = r.service.Send(sendCtx, "bot", local.ChannelKey, Message{ID: "independent-local", Content: "local"})
 	stop()
 	if err != nil || !receipt(t, r, "independent-local").AdmittedAt.Valid {
 		t.Fatalf("local Session did not admit while default open stalled: %v", err)
@@ -201,7 +202,7 @@ func TestUserSameBotSessionsAdmitWhileChildWaitsForEnvironment(t *testing.T) {
 	}
 
 	// When more input reaches the child, Main and another session can admit first.
-	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: "second", SessionID: id, Content: "second", Origin: "web", Producer: ProducerUser, Attachments: "null", Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: "second", SessionID: id, Content: "second", Origin: "web", Source: db.SourceUser, Attachments: "null", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range []struct {
@@ -209,7 +210,7 @@ func TestUserSameBotSessionsAdmitWhileChildWaitsForEnvironment(t *testing.T) {
 		key, request string
 	}{{parent, MainKey, "main-independent"}, {other.ID, other.ChannelKey, "session-independent"}} {
 		sendCtx, stop := context.WithTimeout(ctx, 2*time.Second)
-		got, err := r.service.Post(sendCtx, "bot", target.key, "", target.request, target.request)
+		got, err := r.service.Send(sendCtx, "bot", target.key, Message{ID: target.request, Content: target.request})
 		stop()
 		if err != nil || got != target.id || !receipt(t, r, target.request).AdmittedAt.Valid {
 			t.Fatalf("%s did not admit before child release: id=%d err=%v", target.request, got, err)

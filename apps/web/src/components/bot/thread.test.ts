@@ -625,20 +625,6 @@ test("user sees a child report to its parent as a step, never as a thread line",
   expect(malformedHtml).not.toContain("Internal trace (silent)");
 });
 
-test("user sees a Task alert on Main with the Task title", async () => {
-  const items: Item[] = [
-    { kind: "session_result", id: "task-alert:e1", title: "GitHub issue #1", alert: true },
-  ];
-
-  const html = await render(
-    createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
-  );
-
-  expect(html).toContain("Task alert");
-  expect(html).toContain("GitHub issue #1");
-  expect(html).not.toContain("Background command");
-});
-
 test("user keeps one child card in the original position while reports accumulate by turn", async () => {
   const title = "Inspect the build";
 
@@ -662,7 +648,6 @@ test("user keeps one child card in the original position while reports accumulat
     { kind: "user", id: "user", text: "Owner message remains here." },
     report("report:3", "second", "Third milestone"),
     report("report:4", "second", "Fourth milestone"),
-    { kind: "session_result", id: "alert", title: "Review required", alert: true },
     {
       kind: "session_result",
       id: "result",
@@ -688,12 +673,11 @@ test("user keeps one child card in the original position while reports accumulat
   expect(html.indexOf("Parent answer remains here.")).toBeLessThan(
     html.indexOf("Owner message remains here."),
   );
-  expect(html.indexOf("Task alert · Review required")).toBeLessThan(html.indexOf(" failed</h3>"));
   expect(html.match(/ failed<\/h3>/g)).toHaveLength(1);
   expect(html).not.toContain("build failed");
 });
 
-test("user can open a child introduced by an older report and still sees a later failure", async () => {
+test("user can open a child introduced by a progress report and still sees a later failure", async () => {
   const client = seeded();
 
   client.setQueryData(listSessionsOptions({ path: { botId: "default" } }).queryKey, {
@@ -708,7 +692,7 @@ test("user can open a child introduced by an older report and still sees a later
   };
 
   const items: Item[] = [
-    { ...result, id: "report:legacy", reportKind: "legacy", text: "Older report", childTurnId: "old" },
+    { ...result, id: "report:old", reportKind: "progress", text: "Older report", childTurnId: "old" },
     { ...result, id: "result:old", childTurnId: "old" },
     { ...result, id: "report:final", reportKind: "final", text: "Preview ready", childTurnId: "new" },
     { ...result, id: "result:new", childTurnId: "new" },
@@ -723,8 +707,7 @@ test("user can open a child introduced by an older report and still sees a later
 
   expect(html).toContain('href="/b/ops/s/7"');
   expect(html.match(/View session/g)).toHaveLength(1);
-  expect(html).toContain("1 report");
-  expect(html).not.toContain("1 progress report");
+  expect(html).toContain("1 progress report");
   expect(html).not.toContain("Publish preview</span> completed");
   expect(html.match(/Preview ready/g)).toHaveLength(1);
   expect(html.indexOf("Preview ready")).toBeLessThan(html.indexOf("Please confirm"));

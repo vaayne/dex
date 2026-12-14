@@ -10,67 +10,9 @@ import (
 	"database/sql"
 )
 
-const createChildSession = `-- name: CreateChildSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, parent_id, created_at, is_child)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation
-`
-
-type CreateChildSessionParams struct {
-	BotID         string        `json:"bot_id"`
-	ChannelKey    string        `json:"channel_key"`
-	Title         string        `json:"title"`
-	ModelProvider string        `json:"model_provider"`
-	ModelID       string        `json:"model_id"`
-	ThinkingLevel string        `json:"thinking_level"`
-	Cwd           string        `json:"cwd"`
-	RunnerID      string        `json:"runner_id"`
-	ParentID      sql.NullInt64 `json:"parent_id"`
-	CreatedAt     int64         `json:"created_at"`
-}
-
-// A child session is a Session with a parent. Its first turn is stored in the same transaction.
-func (q *Queries) CreateChildSession(ctx context.Context, arg CreateChildSessionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, createChildSession,
-		arg.BotID,
-		arg.ChannelKey,
-		arg.Title,
-		arg.ModelProvider,
-		arg.ModelID,
-		arg.ThinkingLevel,
-		arg.Cwd,
-		arg.RunnerID,
-		arg.ParentID,
-		arg.CreatedAt,
-	)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.ChannelKey,
-		&i.ExecutionID,
-		&i.CreatedAt,
-		&i.Title,
-		&i.ModelProvider,
-		&i.ModelID,
-		&i.ThinkingLevel,
-		&i.AbortPending,
-		&i.Cwd,
-		&i.ForkedFrom,
-		&i.ParentID,
-		&i.RunnerID,
-		&i.AcpMode,
-		&i.SeenAt,
-		&i.IsChild,
-		&i.ScopeTaskID,
-		&i.ScopeGeneration,
-	)
-	return i, err
-}
-
 const createParentTurn = `-- name: CreateParentTurn :execrows
-INSERT INTO submissions (id, session_id, content, attachments, origin, producer, reply_channel, reply_peer, kind, when_busy, parent_request_id, status, created_at)
-VALUES (?1, ?2, ?3, 'null', 'task', 'sub_session', '', '', 'message', ?4, ?5, 'pending', ?6)
+INSERT INTO submissions (id, session_id, content, attachments, origin, source, when_busy, parent_request_id, status, created_at)
+VALUES (?1, ?2, ?3, 'null', '', 'parent', ?4, ?5, 'pending', ?6)
 ON CONFLICT DO NOTHING
 `
 
@@ -83,7 +25,7 @@ type CreateParentTurnParams struct {
 	CreatedAt       int64          `json:"created_at"`
 }
 
-// A turn that the parent session sends. The origin task keeps the turn out of user channels
+// A turn that the parent session sends. It has no reply route, so it stays out of user channels
 // and routine creation. A turn whose ID exists already is not stored again.
 func (q *Queries) CreateParentTurn(ctx context.Context, arg CreateParentTurnParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createParentTurn,
@@ -100,9 +42,41 @@ func (q *Queries) CreateParentTurn(ctx context.Context, arg CreateParentTurnPara
 	return result.RowsAffected()
 }
 
+const createSessionWake = `-- name: CreateSessionWake :execrows
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context, when_busy)
+SELECT ?1, c.id, ?2, 'null', ?1, s.origin, 'wake', 'pending', ?3, s.channel_context, 'followUp'
+FROM submissions s JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
+WHERE s.id = ?4 AND c.id = ?5 AND c.channel_key NOT LIKE 'retired-telegram:%'
+ON CONFLICT DO NOTHING
+`
+
+type CreateSessionWakeParams struct {
+	ID        string `json:"id"`
+	Content   string `json:"content"`
+	CreatedAt int64  `json:"created_at"`
+	SourceID  string `json:"source_id"`
+	SessionID int64  `json:"session_id"`
+}
+
+// Process and Monitor events inherit the source route, never its reply or
+// parent authority. The event ID, not a new request ID, fences retries.
+func (q *Queries) CreateSessionWake(ctx context.Context, arg CreateSessionWakeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createSessionWake,
+		arg.ID,
+		arg.Content,
+		arg.CreatedAt,
+		arg.SourceID,
+		arg.SessionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createTurnResult = `-- name: CreateTurnResult :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, result_child_id, native_answer_id, channel_context, channel_revoked)
-SELECT ?1, c.parent_id, ?2, 'null', ?1, 'task', 'sub_session', '', '', 'session_result', 'pending', ?3, c.id, ?4, '{}', 0
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, result_child_id, native_answer_id, channel_context, channel_revoked)
+SELECT ?1, c.parent_id, ?2, 'null', ?1, '', 'child', 'pending', ?3, c.id, ?4, '{}', 0
 FROM submissions turn
 JOIN sessions c ON c.id = turn.session_id
 WHERE turn.id = ?5 AND c.parent_id IS NOT NULL
@@ -117,8 +91,8 @@ type CreateTurnResultParams struct {
 	TurnID         string        `json:"turn_id"`
 }
 
-// The result of a parent turn goes to the parent session as an internal sub_session input
-// with no inherited channel origin. The ID follows the turn, so a replay does not store a second result.
+// The result of a parent turn goes to the parent session as a child input
+// with no reply route. The ID follows the turn, so a replay does not store a second result.
 func (q *Queries) CreateTurnResult(ctx context.Context, arg CreateTurnResultParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createTurnResult,
 		arg.ID,
@@ -143,7 +117,7 @@ func (q *Queries) FinishParentInputStop(ctx context.Context, id string) error {
 }
 
 const getChildWorkflowSource = `-- name: GetChildWorkflowSource :one
-SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.producer, s.reply_channel, s.reply_peer, s.exit_action, s.kind, s.received_at FROM submissions s
+SELECT s.id, s.session_id, s.content, s.status, s.answer, s.reason, s.created_at, s.settled_at, s.source_key, s.attachments, s.origin, s.admitted_at, s.when_busy, s.parent_request_id, s.result_child_id, s.native_answer_id, s.channel_context, s.channel_revoked, s.required_reply_id, s.stop_requested, s.exit_action, s.received_at, s.source FROM submissions s
 WHERE s.session_id = ?1 AND s.parent_request_id IS NOT NULL
 ORDER BY s.rowid LIMIT 1
 `
@@ -172,12 +146,9 @@ func (q *Queries) GetChildWorkflowSource(ctx context.Context, childID int64) (Su
 		&i.ChannelRevoked,
 		&i.RequiredReplyID,
 		&i.StopRequested,
-		&i.Producer,
-		&i.ReplyChannel,
-		&i.ReplyPeer,
 		&i.ExitAction,
-		&i.Kind,
 		&i.ReceivedAt,
+		&i.Source,
 	)
 	return i, err
 }
@@ -185,7 +156,7 @@ func (q *Queries) GetChildWorkflowSource(ctx context.Context, childID int64) (Su
 const getTurn = `-- name: GetTurn :one
 SELECT s.id, s.session_id, s.content, s.origin, s.status, s.reason, s.answer, s.created_at, s.settled_at
 FROM submissions s
-WHERE s.id = ? AND (s.kind = 'message' OR (s.kind = 'wake' AND s.id LIKE 'background:%'))
+WHERE s.id = ? AND (s.source IN ('user', 'parent', 'automation', 'dream') OR (s.source = 'wake' AND s.id LIKE 'background:%'))
 `
 
 type GetTurnRow struct {
@@ -220,40 +191,10 @@ func (q *Queries) GetTurn(ctx context.Context, id string) (GetTurnRow, error) {
 	return i, err
 }
 
-const getTurnParent = `-- name: GetTurnParent :one
-SELECT s.parent_request_id, s.created_at, c.id AS child_id, c.title, c.parent_id
-FROM submissions s
-JOIN sessions c ON c.id = s.session_id
-WHERE s.id = ? AND s.parent_request_id IS NOT NULL AND c.parent_id IS NOT NULL
-`
-
-type GetTurnParentRow struct {
-	ParentRequestID sql.NullString `json:"parent_request_id"`
-	CreatedAt       int64          `json:"created_at"`
-	ChildID         int64          `json:"child_id"`
-	Title           string         `json:"title"`
-	ParentID        sql.NullInt64  `json:"parent_id"`
-}
-
-// The parent link of a settled turn and what its result needs. No row means that the turn is not
-// a parent turn.
-func (q *Queries) GetTurnParent(ctx context.Context, id string) (GetTurnParentRow, error) {
-	row := q.db.QueryRowContext(ctx, getTurnParent, id)
-	var i GetTurnParentRow
-	err := row.Scan(
-		&i.ParentRequestID,
-		&i.CreatedAt,
-		&i.ChildID,
-		&i.Title,
-		&i.ParentID,
-	)
-	return i, err
-}
-
 const latestTurn = `-- name: LatestTurn :one
 SELECT s.id, s.origin, s.status, s.reason, s.answer, s.created_at, s.settled_at
 FROM submissions s
-WHERE s.session_id = ? AND s.kind = 'message'
+WHERE s.session_id = ? AND s.source IN ('user', 'parent', 'automation', 'dream')
 ORDER BY s.rowid DESC LIMIT 1
 `
 
@@ -283,7 +224,7 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 }
 
 const listChannelChildren = `-- name: ListChannelChildren :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at, is_child, scope_task_id, scope_generation FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions
 WHERE parent_id = ?1 AND bot_id = ?2
     AND channel_key NOT LIKE 'retired-telegram:%'
 ORDER BY id DESC
@@ -321,9 +262,6 @@ func (q *Queries) ListChannelChildren(ctx context.Context, arg ListChannelChildr
 			&i.RunnerID,
 			&i.AcpMode,
 			&i.SeenAt,
-			&i.IsChild,
-			&i.ScopeTaskID,
-			&i.ScopeGeneration,
 		); err != nil {
 			return nil, err
 		}
@@ -493,7 +431,7 @@ SELECT
     CAST((SELECT count(*) FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending') AS INTEGER) AS pending
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-WHERE c.channel_key NOT LIKE 'dream:%' AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream') AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND (c.parent_id = ?1 OR (
         CAST(?2 AS INTEGER) = 1
         AND (CAST(?3 AS INTEGER) = 1 OR c.bot_id = ?4)
@@ -564,8 +502,9 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 }
 
 const listStopPendingSessions = `-- name: ListStopPendingSessions :many
-SELECT DISTINCT session_id FROM submissions WHERE stop_requested = 1 AND status = 'pending'
+SELECT session_id FROM submissions WHERE stop_requested = 1 AND status = 'pending'
 UNION SELECT session_id FROM main_turn_stops
+UNION SELECT id FROM sessions WHERE abort_pending = 1
 `
 
 func (q *Queries) ListStopPendingSessions(ctx context.Context) ([]int64, error) {
@@ -594,7 +533,7 @@ func (q *Queries) ListStopPendingSessions(ctx context.Context) ([]int64, error) 
 const listTurns = `-- name: ListTurns :many
 SELECT s.id, s.content, s.origin, s.status, s.reason, s.answer, s.created_at, s.settled_at
 FROM submissions s
-WHERE s.session_id = ?1 AND s.kind = 'message'
+WHERE s.session_id = ?1 AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND (CAST(?2 AS TEXT) = '' OR s.rowid < (SELECT x.rowid FROM submissions x WHERE x.id = ?2))
 ORDER BY s.rowid DESC
 LIMIT ?3
@@ -688,7 +627,7 @@ SELECT s.id, s.session_id, c.bot_id, a.name AS bot_name, c.title, s.content, s.a
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 JOIN bots a ON a.id = c.bot_id
-WHERE s.kind = 'message' AND c.channel_key NOT LIKE 'dream:%' AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE s.source IN ('user', 'parent', 'automation') AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND s.id <> ?1
     AND (CAST(?2 AS INTEGER) = 1 OR c.bot_id = ?3)
     AND (CAST(?4 AS INTEGER) = 0 OR c.id = ?4)

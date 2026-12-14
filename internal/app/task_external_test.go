@@ -123,13 +123,13 @@ func TestUserExternalTaskTokenOnlyActsOnItsExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := q.LinkTaskSession(t.Context(), sqlc.LinkTaskSessionParams{TaskID: first.Id, SessionID: conv.ID, LinkedAt: initial.Execution.StartedAt + 1})
-	if err != nil {
+	if _, err := q.LinkTaskSession(t.Context(), sqlc.LinkTaskSessionParams{TaskID: first.Id, SessionID: conv.ID, LinkedAt: initial.Execution.StartedAt + 1}); err != nil {
 		t.Fatal(err)
 	}
 	listPath := "/api/tasks/executions?taskKey=" + first.Key
 	request("GET", listPath, owner, "", 200, &list)
-	if len(list.Executions) != 2 || list.Executions[0].Id != link.ID || list.Executions[1].Id != initial.Execution.Id {
+	wantLinkID := fmt.Sprintf("session:%s:%d", first.Id, conv.ID)
+	if len(list.Executions) != 2 || list.Executions[0].Id != wantLinkID || list.Executions[1].Id != initial.Execution.Id {
 		t.Fatalf("combined execution list: %+v", list)
 	}
 	request("GET", listPath+"&kind=dex_session&state=running", owner, "", 200, &list)

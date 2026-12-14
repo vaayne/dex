@@ -8,12 +8,12 @@ import (
 
 // VerifyAcceptance records the Bot's stated result, not a deduction from command
 // exit status or a report. The Bot owns verification; a Reviewer can check it.
-func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, origin Origin, t sqlc.Task, status, result string, now int64) (sqlc.Task, error) {
+func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, source string, t sqlc.Task, status, result string, now int64) (sqlc.Task, error) {
 	action, valid := transition(t, status)
 	if !valid || action != ActionComplete && action != ActionSubmitReview {
 		return t, ErrInvalid
 	}
-	if err := authorize(ctx, l.q, actor, origin, t, action); err != nil {
+	if err := authorize(ctx, l.q, actor, source, t, action); err != nil {
 		return t, err
 	}
 	if t.Stopped != 0 {
@@ -40,7 +40,7 @@ func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, origin Origi
 	if err != nil {
 		return t, err
 	}
-	t, err = l.TransitionStatus(ctx, actor, origin, t, status, now)
+	t, err = l.TransitionStatus(ctx, actor, source, t, status, now)
 	if err != nil {
 		return t, err
 	}

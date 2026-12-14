@@ -29,7 +29,7 @@ func TestUserRoutineScheduleAndRunnerFailuresAlertButBusyDoesNot(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
-INSERT INTO automation_notification_targets (id,bot_id,platform,account_id,peer) VALUES ('primary','a','telegram','123','telegram:42'); UPDATE bots SET primary_notification_target_id='primary' WHERE id='a'`); err != nil {
+UPDATE bots SET primary_notification_target='123/telegram:42' WHERE id='a'`); err != nil {
 				t.Fatal(err)
 			}
 			in := routineInput()
@@ -54,12 +54,16 @@ INSERT INTO automation_notification_targets (id,bot_id,platform,account_id,peer)
 			case "missed schedule":
 				due := a.NextRuns[0]
 				f.now = time.UnixMilli(due).Add(2 * time.Hour)
-				f.routines.Check(ctx)
+				if err := f.routines.Check(ctx); err != nil {
+					t.Fatal(err)
+				}
 				// Replay the same due time (as if Dex stopped after the run commit but before cursor advance).
 				if _, err = f.conn.ExecContext(ctx, `UPDATE automations SET next_due_at = ? WHERE id = ?`, due, a.ID); err != nil {
 					t.Fatal(err)
 				}
-				f.routines.Check(ctx)
+				if err := f.routines.Check(ctx); err != nil {
+					t.Fatal(err)
+				}
 			case "unavailable Runner":
 				if _, err = f.routines.RunNow(ctx, "a", a.ID); err != nil {
 					t.Fatal(err)
@@ -100,7 +104,7 @@ func TestUserRoutineDoesNotCreateSessionToOwnAnAlert(t *testing.T) {
 	f := newRoutineFixture(t)
 	ctx := t.Context()
 	if _, err := f.conn.ExecContext(ctx, `INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('a', '123:fixture', '42');
-INSERT INTO automation_notification_targets (id,bot_id,platform,account_id,peer) VALUES ('primary','a','telegram','123','telegram:42'); UPDATE bots SET primary_notification_target_id='primary', model_id='' WHERE id='a'`); err != nil {
+UPDATE bots SET primary_notification_target='123/telegram:42', model_id='' WHERE id='a'`); err != nil {
 		t.Fatal(err)
 	}
 	in := routineInput()

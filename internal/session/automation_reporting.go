@@ -1,16 +1,14 @@
 package session
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json/v2"
 	"errors"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/change"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -18,15 +16,11 @@ import (
 
 // ToolReportCheck stores a provisional report. Settlement decides the final outcome.
 func (s *Service) ToolReportCheck(ctx context.Context, caller engine.TaskContext, report CheckReport) error {
-	_, err := s.toolCaller(ctx, caller)
+	_, source, err := ToolSource(ctx, s.q, caller)
 	if err != nil {
 		return err
 	}
-	source, err := s.q.GetSubmission(ctx, caller.SourceRequestID)
-	if err != nil {
-		return err
-	}
-	if source.Origin != "automation" || source.Kind != "message" {
+	if source.Source != db.SourceAutomation {
 		return errors.New("automation_report is only available during an Automation run")
 	}
 	report.Summary = strings.TrimSpace(report.Summary)
@@ -72,117 +66,83 @@ func routineExecutionReason(reason string) string {
 	}
 }
 
-// settleInput commits the receipt, the Automation result, and the result for the parent Session in one
-// control transaction. It returns the parent session that got a result (or zero) and any channel
-// peer woken by an Outbox write.
-func (s *Service) settleInput(ctx context.Context, id string, event engine.Outcome) (changed, parent int64, outboxPeer string, err error) {
+// settlement carries only the signals to publish after the receipt commits.
+// A zero sessionID means Stop or another worker already settled the input.
+type settlement struct {
+	sessionID, parent int64
+	outboxPeer        string
+	automation        bool
+}
+
+func (s *Service) settleInput(ctx context.Context, id string, event engine.Outcome) (settlement, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, 0, "", err
+		return settlement{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
 	ledger := tasksvc.NewLedger(q)
-	changed, parent, outboxPeer, err = s.settleIn(ctx, q, ledger, id, event, 0)
-	if err != nil || changed == 0 {
-		return 0, 0, "", err
+	result, err := s.settleIn(ctx, q, ledger, id, event, 0)
+	if err != nil || result.sessionID == 0 {
+		return settlement{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, 0, "", err
+		return settlement{}, err
 	}
 	s.tasks.Notify(ledger)
 	s.activityChanged()
-	return changed, parent, outboxPeer, nil
+	return result, nil
 }
 
 // settleIn writes the outcome of one input in the transaction of q.
-func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, id string, event engine.Outcome, withdrawn int) (changed, parent int64, outboxPeer string, err error) {
-	changed, err = q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: id, Status: event.Status, Answer: sql.NullString{String: event.Answer, Valid: event.Status == "done"}, Reason: sql.NullString{String: event.Reason, Valid: event.Reason != ""}, SettledAt: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}})
-	if err != nil || changed == 0 {
-		return 0, 0, "", err
+func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, id string, event engine.Outcome, withdrawn int) (settlement, error) {
+	now := s.now().UnixMilli()
+	sub, err := q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: id, Status: event.Status, Answer: sql.NullString{String: event.Answer, Valid: event.Status == "done"}, Reason: sql.NullString{String: event.Reason, Valid: event.Reason != ""}, SettledAt: sql.NullInt64{Int64: now, Valid: true}})
+	if errors.Is(err, sql.ErrNoRows) {
+		return settlement{}, nil
 	}
-	sub, err := q.GetSubmission(ctx, id)
 	if err != nil {
-		return 0, 0, "", err
+		return settlement{}, err
 	}
 	conv, err := q.GetSession(ctx, sub.SessionID)
 	if err != nil {
-		return 0, 0, "", err
+		return settlement{}, err
 	}
-	// Project the child outcome before checking whether any Task lost its holder.
-	if conv.ParentID.Valid {
-		if err := q.ProjectTaskChildSession(ctx, conv.ID); err != nil {
-			return 0, 0, "", err
-		}
-	}
+	result := settlement{sessionID: conv.ID, automation: sub.Source == db.SourceAutomation}
 	// An answer that ran closes its question. One that never produced a reply opens it again.
 	if event.Status == "done" {
-		err = q.ConsumeQuestion(ctx, sqlc.ConsumeQuestionParams{SubmissionID: sql.NullString{String: id, Valid: true}, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}})
+		err = q.ConsumeQuestion(ctx, sqlc.ConsumeQuestionParams{SubmissionID: sql.NullString{String: id, Valid: true}, Now: sql.NullInt64{Int64: now, Valid: true}})
 	} else {
 		err = reopenQuestion(ctx, q, id)
 	}
 	if err != nil {
-		return 0, 0, "", err
+		return settlement{}, err
 	}
-	reason := routineExecutionReason(event.Reason)
-	if err = q.FinalizeAutomationRun(ctx, sqlc.FinalizeAutomationRunParams{ID: id, ExecutionStatus: event.Status, Failure: reason}); err != nil {
-		return 0, 0, "", err
-	}
-	if !routineCanceled(event.Status, event.Reason) {
-		if err = queueAutomationOutbox(ctx, q, id, conv.ID, s.now().UnixMilli()); err != nil {
-			return 0, 0, "", err
+	if result.automation {
+		reason := routineExecutionReason(event.Reason)
+		if err = q.FinalizeAutomationRun(ctx, sqlc.FinalizeAutomationRunParams{ID: id, ExecutionStatus: event.Status, Failure: reason}); err != nil {
+			return settlement{}, err
+		}
+		if !routineCanceled(event.Status, event.Reason) {
+			if err = queueAutomationOutbox(ctx, q, id, conv.ID, now); err != nil {
+				return settlement{}, err
+			}
 		}
 	}
-	if outboxPeer, err = writeOutboxOnSettle(ctx, q, sub, conv, event, s.now().UnixMilli()); err != nil {
-		return 0, 0, "", err
+	if result.outboxPeer, err = writeOutboxOnSettle(ctx, q, sub, conv, event, now); err != nil {
+		return settlement{}, err
 	}
-	if conv.ChannelKey == MainKey {
-		if err := promoteTaskQuestion(ctx, q, conv, s.now().UnixMilli()); err != nil {
-			return 0, 0, "", err
+	if conv.ParentID.Valid {
+		if result.parent, err = sendResult(ctx, q, conv, sub, event, withdrawn); err != nil {
+			return settlement{}, err
 		}
 	}
-	if parent, err = s.sendResult(ctx, q, id, event, withdrawn); err != nil {
-		return 0, 0, "", err
-	}
-	if parent == 0 && !hasDeliveryScope(conv) && conv.ParentID.Valid && !sub.ParentRequestID.Valid && sub.Origin != "automation" && !s.UserOrigin(sub.Origin) && event.Status == "unanswered" && event.Reason != "stopped" && event.Reason != "withdrawn" && event.Reason != "aborted" {
-		if exists, err := q.SessionBotExists(ctx, conv.ParentID.Int64); err != nil {
-			return 0, 0, "", err
-		} else if exists {
-			body := sessionResult{
-				Session:   strconv.FormatInt(conv.ID, 10),
-				Title:     conv.Title,
-				Turn:      sub.ID,
-				Outcome:   "failed",
-				Reason:    event.Reason,
-				Withdrawn: withdrawn,
-			}
-			if event.Reason == "interrupted" {
-				body.Outcome = "interrupted"
-			}
-			encoded, merr := json.Marshal(struct {
-				Result sessionResult `json:"session-result"`
-			}{body})
-			if merr != nil {
-				return 0, 0, "", merr
-			}
-			if _, cerr := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-				ID:          "err:" + sub.ID,
-				SessionID:   conv.ParentID.Int64,
-				Content:     string(encoded),
-				Attachments: "null",
-				Origin:      cmp.Or(sub.Origin, "web"),
-				Producer:    ProducerSubSession,
-				Kind:        "session_result",
-				CreatedAt:   s.now().UnixMilli(),
-			}); cerr != nil {
-				return 0, 0, "", cerr
-			}
-			parent = conv.ParentID.Int64
+	if scoped, err := deliveryScope(ctx, q, conv, id); err != nil {
+		return settlement{}, err
+	} else if scoped {
+		if _, err := ledger.ReconcileReceipt(ctx, id, now); err != nil {
+			return settlement{}, err
 		}
 	}
-	if _, err := ledger.ReconcileReceipt(ctx, id, s.now().UnixMilli()); err != nil {
-		return 0, 0, "", err
-	}
-
-	return changed, parent, outboxPeer, nil
+	return result, nil
 }

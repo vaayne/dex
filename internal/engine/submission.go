@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -59,19 +58,11 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 	default:
 		return nil, fmt.Errorf("%w: input kind", ErrInvalidInput)
 	}
-	if err := a.begin(ref.BotID); err != nil {
-		return nil, err
-	}
-	defer a.end(ref.BotID)
-	unlock, err := a.lock(ctx, ref)
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return nil, err
 	}
-	defer unlock()
-	conversation, err := a.conversation(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
+	defer release()
 	// Replay must not change settings or reclassify an existing execution.
 	var existing *durable.SubmissionRecord
 	var agent *harness.AgentState
@@ -342,17 +333,6 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 	return nil
 }
 
-func (a *Bots) inputExtensionEdit(botID string, input Input) ExtensionEdit {
-	if a.config.InputExtensions == nil {
-		return ExtensionEdit{}
-	}
-	edit := a.config.InputExtensions(input)
-	if edit.Plugins {
-		edit.Add = append(edit.Add, a.pluginExtensions(botID)...)
-	}
-	return edit
-}
-
 // configureAPI applies the API configuration. An action keeps the saved tool
 // selection unless it switches from ACP, which has no API tool selection.
 func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, admitting bool) error {
@@ -360,7 +340,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 	var edit ExtensionEdit
 	if admitting {
 		change = botChange(input.Options)
-		edit = a.inputExtensionEdit(ref.BotID, input)
+		edit = a.inputExtensionEdit(input, ref.BotID)
 	} else {
 		change = a.botChange(ctx, ref, input.Options)
 	}
@@ -380,30 +360,10 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 			}
 			change.Extensions = harness.Cleared[harness.ExtensionChange]()
 			if !admitting {
-				edit = a.inputExtensionEdit(ref.BotID, input)
+				edit = a.inputExtensionEdit(input, ref.BotID)
 			}
 		}
-		if len(edit.RemoveWhenIdle) != 0 {
-			live, err := durable.TxDoc[harness.LiveState](tx, harness.LiveDoc, id)
-			if err != nil {
-				return nil, err
-			}
-			retire := edit.RemoveWhenIdle
-			if live.Has("run") {
-				// PiG resolves a recovered call against the current agent, including
-				// extensions inherited from the old default list.
-				retire = nil
-				if selected := state.Extensions; selected != nil {
-					for _, name := range edit.RemoveWhenIdle {
-						if selected.Exact && !slices.Contains(selected.Names, name) || !selected.Exact && slices.Contains(selected.Remove, name) {
-							retire = append(retire, name)
-						}
-					}
-				}
-			}
-			edit.Remove = append(edit.Remove, retire...)
-		}
-		if len(edit.Add) != 0 || len(edit.Remove) != 0 || len(edit.RemoveWhenIdle) != 0 {
+		if len(edit.Add) != 0 || len(edit.Remove) != 0 {
 			change.Extensions = harness.SetTo(harness.ExtensionChange{Edit: edit.native()})
 		}
 		return nil, harness.Configure(tx, id, change)
@@ -513,11 +473,6 @@ func answerText(messages []ai.Message) string {
 	return text.String()
 }
 
-const (
-	legacyResultKind  = "task_result"
-	legacyResultEntry = "dex." + legacyResultKind
-)
-
 func inputEntryKind(input Input) string {
 	switch input.Kind {
 	case "session_result", "wake", "task_wake":
@@ -527,10 +482,9 @@ func inputEntryKind(input Input) string {
 	}
 }
 
-// isDexInputEntry also recognizes input already saved in state.sqlite before the split.
 func isDexInputEntry(kind string) bool {
 	switch kind {
-	case "dex.user", "dex.session_result", "dex.wake", "dex.task_wake", legacyResultEntry:
+	case "dex.user", "dex.session_result", "dex.wake", "dex.task_wake":
 		return true
 	default:
 		return false

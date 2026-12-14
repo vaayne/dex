@@ -7,43 +7,7 @@ package sqlc
 
 import (
 	"context"
-	"database/sql"
 )
-
-const clearTaskPrimarySession = `-- name: ClearTaskPrimarySession :exec
-UPDATE task_sessions SET is_primary = 0 WHERE task_id = ? AND is_primary = 1
-`
-
-func (q *Queries) ClearTaskPrimarySession(ctx context.Context, taskID string) error {
-	_, err := q.db.ExecContext(ctx, clearTaskPrimarySession, taskID)
-	return err
-}
-
-const createTaskToolOperation = `-- name: CreateTaskToolOperation :exec
-INSERT INTO task_tool_operations (key, bot_id, session_id, source_request_id, action, result)
-VALUES (?, ?, ?, ?, ?, ?)
-`
-
-type CreateTaskToolOperationParams struct {
-	Key             string `json:"key"`
-	BotID           string `json:"bot_id"`
-	SessionID       int64  `json:"session_id"`
-	SourceRequestID string `json:"source_request_id"`
-	Action          string `json:"action"`
-	Result          string `json:"result"`
-}
-
-func (q *Queries) CreateTaskToolOperation(ctx context.Context, arg CreateTaskToolOperationParams) error {
-	_, err := q.db.ExecContext(ctx, createTaskToolOperation,
-		arg.Key,
-		arg.BotID,
-		arg.SessionID,
-		arg.SourceRequestID,
-		arg.Action,
-		arg.Result,
-	)
-	return err
-}
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
@@ -81,68 +45,6 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, number int64) (Task, erro
 	return i, err
 }
 
-const getTaskSession = `-- name: GetTaskSession :one
-SELECT id, task_id, bot_id, session_id, turn_request_id, is_primary, state, started_at, ended_at FROM task_sessions WHERE task_id = ? AND session_id = ?
-`
-
-type GetTaskSessionParams struct {
-	TaskID    string `json:"task_id"`
-	SessionID int64  `json:"session_id"`
-}
-
-func (q *Queries) GetTaskSession(ctx context.Context, arg GetTaskSessionParams) (TaskSession, error) {
-	row := q.db.QueryRowContext(ctx, getTaskSession, arg.TaskID, arg.SessionID)
-	var i TaskSession
-	err := row.Scan(
-		&i.ID,
-		&i.TaskID,
-		&i.BotID,
-		&i.SessionID,
-		&i.TurnRequestID,
-		&i.IsPrimary,
-		&i.State,
-		&i.StartedAt,
-		&i.EndedAt,
-	)
-	return i, err
-}
-
-const getTaskToolOperation = `-- name: GetTaskToolOperation :one
-SELECT "key", bot_id, session_id, source_request_id, "action", result FROM task_tool_operations WHERE key = ?
-`
-
-func (q *Queries) GetTaskToolOperation(ctx context.Context, key string) (TaskToolOperation, error) {
-	row := q.db.QueryRowContext(ctx, getTaskToolOperation, key)
-	var i TaskToolOperation
-	err := row.Scan(
-		&i.Key,
-		&i.BotID,
-		&i.SessionID,
-		&i.SourceRequestID,
-		&i.Action,
-		&i.Result,
-	)
-	return i, err
-}
-
-const hasTaskBotExecution = `-- name: HasTaskBotExecution :one
-SELECT EXISTS (SELECT 1 FROM task_sessions WHERE task_id = ?1 AND bot_id = ?2
-  AND session_id = CAST(?3 AS INTEGER))
-`
-
-type HasTaskBotExecutionParams struct {
-	TaskID    string `json:"task_id"`
-	BotID     string `json:"bot_id"`
-	SessionID int64  `json:"session_id"`
-}
-
-func (q *Queries) HasTaskBotExecution(ctx context.Context, arg HasTaskBotExecutionParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasTaskBotExecution, arg.TaskID, arg.BotID, arg.SessionID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasTaskExternalExecution = `-- name: HasTaskExternalExecution :one
 SELECT EXISTS (SELECT 1 FROM task_external_runs WHERE task_id = ?1 AND id = ?2)
 `
@@ -176,38 +78,24 @@ func (q *Queries) HasTaskTitleEntry(ctx context.Context, arg HasTaskTitleEntryPa
 	return exists, err
 }
 
-const linkTaskSession = `-- name: LinkTaskSession :one
-INSERT INTO task_sessions (id, task_id, session_id, bot_id, is_primary, started_at, turn_request_id)
-SELECT 'session:' || ?1 || ':' || c.id, ?1, c.id, c.bot_id,
-  NOT EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = ?1 AND s.is_primary = 1), ?2,
-  COALESCE((SELECT s.id FROM submissions s WHERE s.session_id = c.id AND s.kind = 'message'
-    AND s.parent_request_id IS NOT NULL AND c.parent_id IS NOT NULL ORDER BY s.rowid LIMIT 1), '')
-FROM sessions c WHERE c.id = ?3
-ON CONFLICT DO NOTHING RETURNING id, task_id, bot_id, session_id, turn_request_id, is_primary, state, started_at, ended_at
+const linkTaskSession = `-- name: LinkTaskSession :execrows
+INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?1, ?2, ?3)
+ON CONFLICT DO NOTHING
 `
 
 type LinkTaskSessionParams struct {
 	TaskID    string `json:"task_id"`
-	LinkedAt  int64  `json:"linked_at"`
 	SessionID int64  `json:"session_id"`
+	LinkedAt  int64  `json:"linked_at"`
 }
 
-// Keep the original timestamp and child turn on replay. The first link becomes primary.
-func (q *Queries) LinkTaskSession(ctx context.Context, arg LinkTaskSessionParams) (TaskSession, error) {
-	row := q.db.QueryRowContext(ctx, linkTaskSession, arg.TaskID, arg.LinkedAt, arg.SessionID)
-	var i TaskSession
-	err := row.Scan(
-		&i.ID,
-		&i.TaskID,
-		&i.BotID,
-		&i.SessionID,
-		&i.TurnRequestID,
-		&i.IsPrimary,
-		&i.State,
-		&i.StartedAt,
-		&i.EndedAt,
-	)
-	return i, err
+// A replay keeps the original timestamp.
+func (q *Queries) LinkTaskSession(ctx context.Context, arg LinkTaskSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, linkTaskSession, arg.TaskID, arg.SessionID, arg.LinkedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const listBotTasks = `-- name: ListBotTasks :many
@@ -328,10 +216,14 @@ func (q *Queries) ListBotWorkload(ctx context.Context, botID string) ([]Task, er
 }
 
 const listTaskSessionExecutions = `-- name: ListTaskSessionExecutions :many
-SELECT s.id, s.task_id, s.bot_id, s.session_id, s.turn_request_id, s.is_primary, s.state, s.started_at, s.ended_at, t.number AS task_number
-FROM task_sessions s JOIN tasks t ON t.id = s.task_id
-WHERE (CAST(?1 AS TEXT) = '' OR s.task_id = ?1)
-  AND (CAST(?2 AS TEXT) = '' OR s.state = ?2)
+SELECT task_id, task_number, session_id, bot_id, linked_at, state FROM (
+  SELECT s.task_id, t.number AS task_number, c.id AS session_id, c.bot_id, s.linked_at,
+    CAST(coalesce((SELECT CASE WHEN p.status = 'pending' THEN 'running' WHEN p.status = 'done' THEN 'completed'
+      WHEN p.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END
+    FROM submissions p WHERE p.session_id = c.id AND p.source = 'parent' ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state
+  FROM task_sessions s JOIN tasks t ON t.id = s.task_id JOIN sessions c ON c.id = s.session_id
+  WHERE CAST(?1 AS TEXT) = '' OR s.task_id = ?1
+) WHERE CAST(?2 AS TEXT) = '' OR state = ?2
 `
 
 type ListTaskSessionExecutionsParams struct {
@@ -340,8 +232,12 @@ type ListTaskSessionExecutionsParams struct {
 }
 
 type ListTaskSessionExecutionsRow struct {
-	TaskSession TaskSession `json:"task_session"`
-	TaskNumber  int64       `json:"task_number"`
+	TaskID     string `json:"task_id"`
+	TaskNumber int64  `json:"task_number"`
+	SessionID  int64  `json:"session_id"`
+	BotID      string `json:"bot_id"`
+	LinkedAt   int64  `json:"linked_at"`
+	State      string `json:"state"`
 }
 
 func (q *Queries) ListTaskSessionExecutions(ctx context.Context, arg ListTaskSessionExecutionsParams) ([]ListTaskSessionExecutionsRow, error) {
@@ -354,16 +250,12 @@ func (q *Queries) ListTaskSessionExecutions(ctx context.Context, arg ListTaskSes
 	for rows.Next() {
 		var i ListTaskSessionExecutionsRow
 		if err := rows.Scan(
-			&i.TaskSession.ID,
-			&i.TaskSession.TaskID,
-			&i.TaskSession.BotID,
-			&i.TaskSession.SessionID,
-			&i.TaskSession.TurnRequestID,
-			&i.TaskSession.IsPrimary,
-			&i.TaskSession.State,
-			&i.TaskSession.StartedAt,
-			&i.TaskSession.EndedAt,
+			&i.TaskID,
 			&i.TaskNumber,
+			&i.SessionID,
+			&i.BotID,
+			&i.LinkedAt,
+			&i.State,
 		); err != nil {
 			return nil, err
 		}
@@ -379,30 +271,27 @@ func (q *Queries) ListTaskSessionExecutions(ctx context.Context, arg ListTaskSes
 }
 
 const listTaskSessions = `-- name: ListTaskSessions :many
-SELECT c.id AS session_id, s.bot_id AS bot_id, a.name AS bot_name, c.title, s.is_primary, s.started_at AS linked_at, s.state, s.ended_at
-FROM task_sessions s JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = s.bot_id
-WHERE s.task_id = ?1 AND (NOT CAST(?2 AS BOOLEAN) OR s.is_primary = 1)
-ORDER BY s.is_primary DESC, s.started_at, c.id
+SELECT c.id AS session_id, c.bot_id, a.name AS bot_name, c.title, s.linked_at,
+  CAST(coalesce((SELECT CASE WHEN p.status = 'pending' THEN 'running' WHEN p.status = 'done' THEN 'completed'
+      WHEN p.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END
+    FROM submissions p WHERE p.session_id = c.id AND p.source = 'parent' ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state
+FROM task_sessions s JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = c.bot_id
+WHERE s.task_id = ?1
+ORDER BY s.linked_at, c.id
 `
 
-type ListTaskSessionsParams struct {
-	TaskID      string `json:"task_id"`
-	PrimaryOnly bool   `json:"primary_only"`
-}
-
 type ListTaskSessionsRow struct {
-	SessionID int64         `json:"session_id"`
-	BotID     string        `json:"bot_id"`
-	BotName   string        `json:"bot_name"`
-	Title     string        `json:"title"`
-	IsPrimary int64         `json:"is_primary"`
-	LinkedAt  int64         `json:"linked_at"`
-	State     string        `json:"state"`
-	EndedAt   sql.NullInt64 `json:"ended_at"`
+	SessionID int64  `json:"session_id"`
+	BotID     string `json:"bot_id"`
+	BotName   string `json:"bot_name"`
+	Title     string `json:"title"`
+	LinkedAt  int64  `json:"linked_at"`
+	State     string `json:"state"`
 }
 
-func (q *Queries) ListTaskSessions(ctx context.Context, arg ListTaskSessionsParams) ([]ListTaskSessionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTaskSessions, arg.TaskID, arg.PrimaryOnly)
+// The state is the outcome of the latest parent turn of the linked Session.
+func (q *Queries) ListTaskSessions(ctx context.Context, taskID string) ([]ListTaskSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTaskSessions, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -415,10 +304,8 @@ func (q *Queries) ListTaskSessions(ctx context.Context, arg ListTaskSessionsPara
 			&i.BotID,
 			&i.BotName,
 			&i.Title,
-			&i.IsPrimary,
 			&i.LinkedAt,
 			&i.State,
-			&i.EndedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -522,13 +409,4 @@ func (q *Queries) ListTaskTimeline(ctx context.Context, arg ListTaskTimelinePara
 		return nil, err
 	}
 	return items, nil
-}
-
-const promoteTaskSession = `-- name: PromoteTaskSession :exec
-UPDATE task_sessions SET is_primary = 1 WHERE id = ?
-`
-
-func (q *Queries) PromoteTaskSession(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, promoteTaskSession, id)
-	return err
 }

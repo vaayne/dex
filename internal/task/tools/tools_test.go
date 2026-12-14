@@ -32,23 +32,22 @@ func openTools(t *testing.T) (*Service, *sql.DB) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, execution_id, created_at, parent_id, is_child) VALUES
-		(1, 'assignee', 'main', 1, 1, NULL, 0), (2, 'reviewer', 'main', 2, 1, NULL, 0), (3, 'other', 'main', 3, 1, NULL, 0),
-		(4, 'other', 'chat:child', 4, 1, 1, 1), (5, 'assignee', 'chat:top', 5, 1, NULL, 0), (6, 'reviewer', 'chat:top', 6, 1, NULL, 0)`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, execution_id, created_at, parent_id) VALUES
+		(1, 'assignee', 'main', 1, 1, NULL), (2, 'reviewer', 'main', 2, 1, NULL), (3, 'other', 'main', 3, 1, NULL),
+		(4, 'other', 'chat:child', 4, 1, 1), (5, 'assignee', 'chat:top', 5, 1, NULL), (6, 'reviewer', 'chat:top', 6, 1, NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer) VALUES
-		('user', 1, 'x', 'pending', 1, 'message', 'web', 'user'),
-		('result', 1, 'x', 'done', 1, 'session_result', 'task', 'sub_session'),
-		('alert', 1, 'x', 'done', 1, 'session_result', 'web', 'plugin'),
-		('wake', 1, 'x', 'done', 1, 'task_wake', 'web', 'plugin'),
-		('system-wake', 1, 'x', 'done', 1, 'wake', 'web', 'scheduler'),
-		('reviewer-user', 2, 'x', 'done', 1, 'message', 'web', 'user'),
-		('reviewer-wake', 2, 'x', 'done', 1, 'task_wake', 'web', 'plugin'),
-		('other-user', 3, 'x', 'done', 1, 'message', 'web', 'user'),
-		('child-user', 4, 'x', 'done', 1, 'message', 'web', 'user'),
-		('session-user', 5, 'x', 'done', 1, 'message', 'web', 'user'),
-		('reviewer-session-user', 6, 'x', 'done', 1, 'message', 'web', 'user')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin) VALUES
+		('user', 1, 'x', 'pending', 1, 'user', 'web'),
+		('result', 1, 'x', 'done', 1, 'child', ''),
+		('wake', 1, 'x', 'done', 1, 'task', ''),
+		('system-wake', 1, 'x', 'done', 1, 'wake', 'web'),
+		('reviewer-user', 2, 'x', 'done', 1, 'user', 'web'),
+		('reviewer-wake', 2, 'x', 'done', 1, 'task', ''),
+		('other-user', 3, 'x', 'done', 1, 'user', 'web'),
+		('child-user', 4, 'x', 'done', 1, 'user', 'web'),
+		('session-user', 5, 'x', 'done', 1, 'user', 'web'),
+		('reviewer-session-user', 6, 'x', 'done', 1, 'user', 'web')`); err != nil {
 		t.Fatal(err)
 	}
 	s := New(conn)
@@ -87,31 +86,31 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET parent_id = ? WHERE id = 4`, row.ResponsibleSessionID.Int64); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := s.Update(ctx, delivery("link-child"), TaskUpdateArgs{ID: task.Key, Session: "4", Primary: true}); err != nil || info.Session == nil || info.Session.BotID != "other" {
-		t.Fatalf("link cross-Bot child: %+v, %v", info, err)
+	if _, err := s.Update(ctx, delivery("link-child"), TaskUpdateArgs{ID: task.Key, Session: "4"}); err != nil {
+		t.Fatalf("link cross-Bot child: %v", err)
+	}
+	if links, err := sqlc.New(conn).ListTaskSessions(ctx, row.ID); err != nil || len(links) != 1 || links[0].BotID != "other" {
+		t.Fatalf("linked Sessions: %+v, %v", links, err)
 	}
 	if _, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("link alone granted a child read: %v", err)
 	}
-	// A legacy question can associate a pending answer without granting authority.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer)
-		VALUES ('legacy-answer', 4, 'x', 'pending', 1, 'message', 'web', 'user')`); err != nil {
+	// A pending input from before binding must not acquire Task authority.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin)
+		VALUES ('prior-input', 4, 'x', 'pending', 1, 'user', 'web')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := sqlc.New(conn).AssociateTaskInput(ctx, sqlc.AssociateTaskInputParams{SubmissionID: "legacy-answer", TaskID: task.ID}); err != nil {
-		t.Fatal(err)
-	}
-	bindToolWorker(t, conn, row, 4, "child-user")
+	bindToolWorker(t, conn, "child-user")
 	if info, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("scoped child read: %+v, %v", info, err)
 	}
 
-	legacy := toolCall("other", 4, "legacy-answer", "legacy")
-	if _, err := s.Read(ctx, legacy, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("first binding retroactively granted a legacy answer: %v", err)
+	prior := toolCall("other", 4, "prior-input", "prior")
+	if _, err := s.Read(ctx, prior, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("first binding retroactively granted a prior input: %v", err)
 	}
-	if list, err := s.List(ctx, legacy, TaskListArgs{}); err != nil || len(list) != 0 {
-		t.Fatalf("first binding made a legacy Task visible in list: %+v, %v", list, err)
+	if list, err := s.List(ctx, prior, TaskListArgs{}); err != nil || len(list) != 0 {
+		t.Fatalf("first binding made a prior Task visible in list: %+v, %v", list, err)
 	}
 
 	for _, tc := range []struct {
@@ -141,13 +140,6 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 			_, err := s.Post(ctx, main("system-wake", "post-system-wake"), TaskPostArgs{ID: task.Key, Content: "No"})
 			return err
 		}},
-		{"post from plugin alert", tasksvc.ErrForbidden, func() error {
-			_, err := s.Post(ctx, main("alert", "post-alert"), TaskPostArgs{ID: task.Key, Content: "No"})
-			return err
-		}},
-		{"link from plugin alert", tasksvc.ErrForbidden, func() error {
-			return pluginLink(ctx, s, main("alert", "link-alert"), task.Key, link)
-		}},
 		{"read by another Main", ErrInvalid, func() error {
 			_, err := s.Read(ctx, toolCall("other", 3, "other-user", "read"), TaskReadArgs{ID: task.Key})
 			return err
@@ -175,14 +167,14 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err := s.List(ctx, delivery("list"), TaskListArgs{Status: "in_progress"})
-	if err != nil || len(list) != 1 || list[0].Key != task.Key || !list[0].Blocked || list[0].Session == nil || list[0].Session.ID != "4" {
+	if err != nil || len(list) != 1 || list[0].Key != task.Key || !list[0].Blocked {
 		t.Fatalf("delivery list: %+v, %v", list, err)
 	}
 	if _, err := s.Post(ctx, delivery("post-wake"), TaskPostArgs{ID: task.Key, Content: "Checked from wake"}); err != nil {
 		t.Fatalf("post from wake: %v", err)
 	}
 	got, err := s.Read(ctx, main("wake", "read"), TaskReadArgs{ID: task.Key, Tags: []string{"handoff"}})
-	if err != nil || len(got.Entries) != 1 || got.Entries[0].Seq != entry.Seq || len(got.Blockers) != 1 || got.Blockers[0].Kind != "wait" {
+	if err != nil || len(got.Entries) != 1 || got.Entries[0].Seq != entry.Seq || len(got.Blockers) != 1 || got.Blockers[0].Kind != "wait" || len(got.Sessions) == 0 || got.Sessions[0].ID != "4" {
 		t.Fatalf("filtered detail or replay: %+v, %v", got, err)
 	}
 	if _, err := s.Update(ctx, main("wake", "finish"), TaskUpdateArgs{ID: task.Key, Status: "done"}); !errors.Is(err, tasksvc.ErrForbidden) {
@@ -194,7 +186,7 @@ func TestUserTaskReadPaginatesWithoutChangingSharedState(t *testing.T) {
 	s, conn := openTools(t)
 	ctx := t.Context()
 	call := toolCall("assignee", 1, "user", "read")
-	task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: "Task", Note: "Owner <plain>", Status: tasksvc.StatusInProgress})
+	task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: "Task", Note: "Owner <plain>", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,8 +281,9 @@ func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.T
 	t.Helper()
 	var id int64
 	var bot, receipt string
-	err := conn.QueryRowContext(ctx, `SELECT c.id, c.bot_id, s.id FROM sessions c JOIN submissions s ON s.session_id = c.id
-	WHERE c.scope_task_id = ? AND c.is_child = 0 AND c.scope_generation = ? AND s.kind = 'task_wake' AND s.status = 'pending'`, task.ID, task.Generation).Scan(&id, &bot, &receipt)
+	err := conn.QueryRowContext(ctx, `SELECT c.id, c.bot_id, s.id FROM tasks t JOIN sessions c ON c.id = t.responsible_session_id
+	JOIN submissions s ON s.session_id = c.id
+	WHERE t.id = ? AND t.generation = ? AND s.source = 'task' AND s.status = 'pending'`, task.ID, task.Generation).Scan(&id, &bot, &receipt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,13 +293,11 @@ func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.T
 	return toolCall(bot, id, receipt, key)
 }
 
-func bindToolWorker(t *testing.T, conn *sql.DB, task sqlc.Task, sessionID int64, submissionID string) {
+// bindToolWorker binds a turn of a child of the responsible Session to the delivery.
+func bindToolWorker(t *testing.T, conn *sql.DB, submissionID string) {
 	t.Helper()
 	ctx := t.Context()
 	q := sqlc.New(conn)
-	if err := tasksvc.ScopeSession(ctx, q, sessionID, task); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'pending' WHERE id = ?`, submissionID); err != nil {
 		t.Fatal(err)
 	}

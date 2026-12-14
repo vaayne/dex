@@ -197,7 +197,7 @@ func (c acpCatalog) selectExtensions(edit ExtensionEdit) []*Extension {
 	seen := make(map[string]bool, len(names))
 	var selected []*Extension
 	for _, name := range names {
-		if seen[name] || slices.Contains(edit.Remove, name) || slices.Contains(edit.RemoveWhenIdle, name) {
+		if seen[name] || slices.Contains(edit.Remove, name) {
 			continue
 		}
 		seen[name] = true
@@ -316,11 +316,7 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID st
 	if resource == nil {
 		return func() {}, nil
 	}
-	var edit ExtensionEdit
-	if b.config.InputExtensions != nil {
-		edit = b.config.InputExtensions(input)
-	}
-	extensions := resource.acp.selectExtensions(edit)
+	extensions := resource.acp.selectExtensions(b.inputExtensionEdit(input, ""))
 	tools := resource.acp.selectTools(extensions)
 	secrets := resource.loaded.Vault
 	maps.DeleteFunc(tools, func(name string, tool acpMCPTool) bool {

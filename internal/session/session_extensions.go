@@ -219,11 +219,11 @@ func Extension(botID string, acp engine.AcpTools, handlers Handlers) *engine.Ext
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			requestID, err := invocation.Source(ctx)
+			source, err := invocation.Source(ctx)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			path, err := handlers.SetProject(ctx, engine.TaskContext{BotID: botID, ConversationID: invocation.ConversationID(), SourceRequestID: requestID}, args.Path)
+			path, err := handlers.SetProject(ctx, source, args.Path)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}

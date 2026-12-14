@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -13,8 +14,7 @@ import (
 // no Stop holds, that a parent session did not send, and that has no attachments. Native state
 // must also have no record of it; see ChangeDefaultRunner.
 func MovableInput(p sqlc.ListDefaultSessionPendingRow) bool {
-	return p.Kind == "message" && p.Producer == ProducerUser && !p.AdmittedAt.Valid && p.StopRequested == 0 &&
-		!p.ParentRequestID.Valid && noAttachments(p.Attachments)
+	return p.Source == db.SourceUser && !p.AdmittedAt.Valid && p.StopRequested == 0 && noAttachments(p.Attachments)
 }
 
 func noAttachments(stored string) bool {

@@ -137,7 +137,7 @@ func TestUserMonitorsSourceWithoutTask(t *testing.T) {
 	observe("match", "default", "h1", true)
 	eventually(t, "one event wake in the original Session", func() (bool, any) {
 		var n int
-		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM monitors m JOIN submissions s ON s.id=m.fire_submission_id WHERE m.id=? AND m.state='fired' AND s.session_id=? AND s.kind='wake'`, id, main.ID).Scan(&n)
+		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM monitors m JOIN submissions s ON s.id=m.fire_submission_id WHERE m.id=? AND m.state='fired' AND s.session_id=? AND s.source = 'wake'`, id, main.ID).Scan(&n)
 		return err == nil && n == 1, fmt.Sprint(n, err)
 	})
 }

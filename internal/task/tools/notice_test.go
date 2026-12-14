@@ -34,7 +34,7 @@ func TestUserTaskAcceptanceAndNoticeRollBackAndReplayTogether(t *testing.T) {
 	}
 	c.Key += "/accepted"
 	a := TaskUpdateArgs{ID: task.ID, Status: "done", Result: "Actual result met the criteria"}
-	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_notice BEFORE INSERT ON web_notifications BEGIN SELECT RAISE(ABORT, 'fixture notice failure'); END`); err != nil {
+	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_notice BEFORE INSERT ON outbox_messages WHEN NEW.channel = 'web' BEGIN SELECT RAISE(ABORT, 'fixture notice failure'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Update(ctx, c, a); err == nil {
@@ -53,7 +53,7 @@ func TestUserTaskAcceptanceAndNoticeRollBackAndReplayTogether(t *testing.T) {
 	}
 	var notices int
 	var sessionID int64
-	if err := conn.QueryRowContext(ctx, `SELECT count(*), max(session_id) FROM web_notifications WHERE source_submission_id = 'user'`).Scan(&notices, &sessionID); err != nil || notices != 1 || sessionID != 1 {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*), max(session_id) FROM outbox_messages WHERE channel = 'web' AND source_submission_id = 'user'`).Scan(&notices, &sessionID); err != nil || notices != 1 || sessionID != 1 {
 		t.Fatalf("want one notice on the original Owner route: count=%d Session=%d, %v", notices, sessionID, err)
 	}
 }
@@ -78,10 +78,44 @@ func TestUserGetsOneDelayNoticeWhileDeliveryIsQueued(t *testing.T) {
 		}
 	}
 	var notices, input int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM web_notifications WHERE source_submission_id = 'user' AND body LIKE '%No verified change in 20 minutes%'`).Scan(&notices); err != nil || notices != 1 {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND source_submission_id = 'user' AND body LIKE '%No verified change in 20 minutes%'`).Scan(&notices); err != nil || notices != 1 {
 		t.Fatalf("expected one factual delay notification: %d, %v", notices, err)
 	}
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = ?`, row.ResponsibleSessionID.Int64).Scan(&input); err != nil || input != 1 {
 		t.Fatalf("queued delivery polled the model or duplicated an input: %d, %v", input, err)
+	}
+}
+
+func TestUserDueTaskFailureDoesNotRollBackOtherNotices(t *testing.T) {
+	t.Parallel()
+	// Given two queued deliveries at the same deadline.
+	s, conn := openTools(t)
+	ctx := t.Context()
+	for _, name := range []string{"broken", "ready"} {
+		if _, err := s.New(ctx, toolCall("assignee", 1, "user", name), TaskNewArgs{Title: name, Status: tasksvc.StatusInProgress}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().Add(time.Hour)
+	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_one BEFORE INSERT ON task_entries WHEN (SELECT title FROM tasks WHERE id=NEW.task_id)='broken' BEGIN SELECT RAISE(ABORT,'fixture failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	// When one Task cannot commit its fact, the other still notifies the Owner.
+	if err := s.tasks.ReconcileDue(ctx, now); err == nil {
+		t.Fatal("missing Task failure")
+	}
+	var notices int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 1 {
+		t.Fatalf("notices=%d, err=%v", notices, err)
+	}
+	// The failed Task retries alone.
+	if _, err := conn.ExecContext(ctx, `DROP TRIGGER fail_one`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.tasks.ReconcileDue(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 2 {
+		t.Fatalf("notices=%d, err=%v", notices, err)
 	}
 }
