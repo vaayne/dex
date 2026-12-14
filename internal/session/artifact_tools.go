@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"time"
 
 	"github.com/recally-io/dex/internal/artifact"
@@ -20,6 +21,7 @@ type ArtifactRef struct {
 	ID      string `json:"id"`
 	Version int    `json:"version"`
 	URL     string `json:"url"`
+	Name    string `json:"name"`
 }
 
 // ArtifactPublishArgs is the input of artifact_publish.
@@ -146,17 +148,29 @@ func (s *Service) ToolArtifactGet(ctx context.Context, r engine.TaskContext, a A
 	return ArtifactGetResult{Path: attached.Upload.Path, ID: a.ID, Version: attached.Version, Name: attached.Name, URL: artifact.VersionURL(a.ID, attached.Version), Note: note}, nil
 }
 
-// notifyFile publishes the file of a notice as a new Version.
-func (s *Service) notifyFile(ctx context.Context, r engine.TaskContext, sessionID int64, path string) (*notify.Attachment, *ArtifactRef, error) {
+// notifyArtifact reads one published Version for a notice. A retry reads the same Version again.
+func (s *Service) notifyArtifact(id string, version int, operationKey string) (*notify.Attachment, *ArtifactRef, error) {
 	if s.artifacts == nil {
 		return nil, nil, errors.New("artifact service is unavailable")
 	}
-	published, err := s.artifacts.Publish(ctx, r, sessionID, artifact.PublishArgs{Path: path})
+	v, f, err := s.artifacts.Open(id, version)
+	if errors.Is(err, artifact.ErrNotFound) {
+		return nil, nil, errors.New("artifact Version not found: publish the file with artifact_publish first")
+	}
 	if err != nil {
 		return nil, nil, err
 	}
-	return &notify.Attachment{Name: published.FileName, URL: published.URL, Body: published.Body, OperationKey: r.Key},
-		&ArtifactRef{ID: published.ID, Version: published.Version, URL: published.URL}, nil
+	defer func() { _ = f.Close() }()
+	body, err := io.ReadAll(io.LimitReader(f, artifact.MaxSize))
+	if err != nil {
+		return nil, nil, err
+	}
+	url := artifact.VersionURL(id, v.Number)
+	return &notify.Attachment{
+			Name: v.FileName, URL: url, MimeType: v.MimeType, OperationKey: operationKey,
+			ArtifactID: id, ArtifactVersion: v.Number, Body: body,
+		},
+		&ArtifactRef{ID: id, Version: v.Number, URL: url, Name: v.FileName}, nil
 }
 
 // ArtifactExtension exposes the Artifact tools to a Session that can hand over files.

@@ -249,8 +249,8 @@ test("versionRef reads a published Version from artifact_publish", () => {
 });
 
 test("versionRef reads the artifact of a native notify_user call", () => {
-  const output = `Queued via Outbox: ${JSON.stringify({ id: 1, artifact: { id: artifactId, version: 3, url: versionUrl } })}`;
-  const tool = { ...base, name: "notify_user", args: { path: "out/report.pdf" }, output };
+  const output = `Queued via Outbox: ${JSON.stringify({ id: 1, artifact: { id: artifactId, version: 3, url: versionUrl, name: "report.pdf" } })}`;
+  const tool = { ...base, name: "notify_user", args: { artifactId, version: 3 }, output };
 
   expect(versionRef(tool)).toEqual({ id: artifactId, version: 3, url: versionUrl, name: "report.pdf" });
   // A CLI calls notify_user through Dex. Only a CLI tool with that title has no Version.

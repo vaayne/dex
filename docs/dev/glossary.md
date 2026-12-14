@@ -59,8 +59,9 @@ storage, and execution boundaries.
 - **Artifact**: A stable, versioned file deliverable that Dex manages in one
   place for all Bots. It has an ID, a name, and immutable numbered **Versions**.
   Each Version records the Bot and Session that published it. `artifact_publish`
-  adds a Version, and `notify_user` with a file publishes one. A queued channel
-  delivery keeps its own immutable byte snapshot.
+  adds a Version, and `notify_user` attaches one published Version by
+  `artifactId` and `version`. A queued channel delivery keeps its own immutable
+  byte snapshot.
 
 ## Setup and connections
 

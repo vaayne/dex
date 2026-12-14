@@ -22,7 +22,7 @@ It checks each path and returns up to eight existing directories.
 The Session picker uses these routes because a remote browser cannot select host paths.
 
 `PUT /api/bots/{botId}/sessions/{sessionId}/project` changes the cwd for the
-next message. Main, separate Web sessions, and child sessions can set it. The API and `set_project`
+next message. Main, separate Web sessions, and child sessions can set it. The API and `session_set_cwd`
 tool share one path validator: trim, expand `~` or `~/`, require an existing
 absolute directory, and clean the path. Empty clears the override.
 The foreground tool writes control state before it commits native
@@ -162,6 +162,17 @@ tools to the next model call. Code Mode does not list tool signatures in the
 initial prompt. Use `searchTools()` or `describeTool()` inside the script for
 signatures, and call tools directly for Owner approval and turn-ending calls.
 Deferral and the Dex skill change discovery, not tool permissions.
+
+A native request offers only these built-in tools up front: `read`, `write`,
+`edit`, `bash`, `codemode`, `tool_search`, `notify_user`, `artifact_publish`,
+`ask_user`, `session_new`, `session_send`, `session_list`,
+`session_set_cwd`, `session_report`, `monitor_create`,
+`skill_read`, `memory_source_read`, and `automation_report`. A file for the
+user needs two calls: `artifact_publish`, then `notify_user`.
+A Session offers only the ones that its extensions install. All other built-in
+tools, such as `artifact_list` and the `task_` tools, are
+deferred. The list is explicit in `internal/engine/tool_extensions.go`, not
+derived from a name prefix. It does not change the ACP catalog.
 
 ### Secret vault
 

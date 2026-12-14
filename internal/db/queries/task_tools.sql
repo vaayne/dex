@@ -7,12 +7,6 @@ AND (CAST(@status_filter AS TEXT) = 'all' OR t.status = @status_filter
   OR (@status_filter = 'open' AND t.status NOT IN ('done', 'cancelled')))
 ORDER BY t.updated_at DESC, t.id DESC LIMIT 50;
 
--- name: ListBotWorkload :many
-SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.status NOT IN ('done', 'cancelled')
-AND t.assignee_bot_id = @bot_id
-ORDER BY t.updated_at DESC, t.number DESC;
-
 -- name: GetTaskByNumber :one
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.number = ?;

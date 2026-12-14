@@ -45,9 +45,9 @@ func TestUserGetsProcessExitInTheSameAcpSession(t *testing.T) {
 		tool string
 		args map[string]any
 	}{
-		{"set_project", map[string]any{"path": other}},
+		{"session_set_cwd", map[string]any{"path": other}},
 		{"monitor_create", map[string]any{"type": "process", "command": "read -r release < process-release && cat note.txt"}},
-		{"set_project", map[string]any{"path": project}},
+		{"session_set_cwd", map[string]any{"path": project}},
 	} {
 		result := callAcpTool(t, client, step.tool, step.args)
 		if result.IsError {
@@ -173,7 +173,7 @@ func TestUserReceivesAcpMonitorWakeFromItsBoundProject(t *testing.T) {
 	stale := register(map[string]any{"type": "check", "delaySeconds": 300, "prompt": "Stale target", "command": "touch stale-ran && exit 10"})
 	move := func(path string) {
 		t.Helper()
-		result := callAcpTool(t, client, "set_project", map[string]any{"path": path})
+		result := callAcpTool(t, client, "session_set_cwd", map[string]any{"path": path})
 		if result.IsError {
 			t.Fatal(acpMCPText(t, result))
 		}
@@ -237,7 +237,7 @@ func TestUserGetsAnAcpReminderWhenTheSessionRunnerIsOffline(t *testing.T) {
 	}{
 		{"monitor_create", map[string]any{"type": "process", "command": "printf process"}},
 		{"monitor_create", map[string]any{"type": "check", "delaySeconds": 300, "prompt": "Check", "command": "printf check"}},
-		{"set_project", map[string]any{"path": workspace}},
+		{"session_set_cwd", map[string]any{"path": workspace}},
 	} {
 		result := callAcpTool(t, client, call.name, call.args)
 		if !result.IsError || !strings.Contains(acpMCPText(t, result), "requires the CLI and Session to use the same Runner") {

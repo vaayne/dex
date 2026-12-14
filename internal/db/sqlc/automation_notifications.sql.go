@@ -11,12 +11,14 @@ import (
 )
 
 const getAutomationOutboxInfo = `-- name: GetAutomationOutboxInfo :one
-SELECT a.name, a.bot_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer
+SELECT a.name, a.bot_id, CAST(b.account_id AS TEXT) AS account_id, CAST(b.peer AS TEXT) AS peer,
+    CAST(COALESCE(s.answer, '') AS TEXT) AS answer
 FROM automation_runs r
 JOIN automations a ON a.id = r.automation_id
 JOIN bots bot ON bot.id = a.bot_id
 JOIN configured_channel_addresses b ON b.bot_id = a.bot_id AND b.id =
     CASE a.notification_route WHEN 'default' THEN bot.primary_notification_target WHEN 'target' THEN a.notification_target END
+LEFT JOIN submissions s ON s.id = r.id
 WHERE r.id = ?
 `
 
@@ -25,8 +27,10 @@ type GetAutomationOutboxInfoRow struct {
 	BotID     string `json:"bot_id"`
 	AccountID string `json:"account_id"`
 	Peer      string `json:"peer"`
+	Answer    string `json:"answer"`
 }
 
+// The run ID is the ID of its submission, which keeps the final answer of the run.
 func (q *Queries) GetAutomationOutboxInfo(ctx context.Context, id string) (GetAutomationOutboxInfoRow, error) {
 	row := q.db.QueryRowContext(ctx, getAutomationOutboxInfo, id)
 	var i GetAutomationOutboxInfoRow
@@ -35,6 +39,7 @@ func (q *Queries) GetAutomationOutboxInfo(ctx context.Context, id string) (GetAu
 		&i.BotID,
 		&i.AccountID,
 		&i.Peer,
+		&i.Answer,
 	)
 	return i, err
 }

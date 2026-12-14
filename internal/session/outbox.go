@@ -69,27 +69,30 @@ func notifySendDenial(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, s
 	return "", nil
 }
 
-// NotifyResult is the outcome of a queued notice. Artifact names the exact Version that a call with
-// a file sent. A replay of a committed call has no Artifact.
+// NotifyResult is the outcome of a queued notice. Artifact names the Version that this call sent.
+// A replay of a committed call has no Artifact.
 type NotifyResult struct {
 	OutboxID string
 	Artifact *ArtifactRef
 }
 
-// ToolNotify queues a notice. A call with path publishes the file first. The order is: return an
-// existing receipt; check the source and route; publish outside the transaction; check again and
-// enqueue inside it.
+// ToolNotify queues a notice. A call with an Artifact reads that published Version. The order is:
+// return an existing receipt; check the source and route; read the Version outside the
+// transaction; check again and enqueue inside it.
 func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a NotifyUserArgs) (NotifyResult, error) {
 	if strings.TrimSpace(a.Content) == "" {
 		return NotifyResult{}, errors.New("notify_user requires non-empty content to send")
+	}
+	hasFile := a.ArtifactID != "" || a.Version != 0
+	if hasFile && (a.ArtifactID == "" || a.Version < 1) {
+		return NotifyResult{}, errors.New("notify_user requires both artifactId and version to attach a file")
 	}
 	eventID := "notify:" + r.Key
 	final := boolDefaultTrue(a.Final)
 	var attachment *notify.Attachment
 	var ref *ArtifactRef
-	hasFile := a.Path != ""
 	if hasFile {
-		// A committed call does not depend on the workspace or artifact still existing.
+		// A committed call does not depend on the Artifact still existing.
 		if existing, err := s.q.FindNotificationReceipt(ctx, eventID); !errors.Is(err, sql.ErrNoRows) {
 			return NotifyResult{OutboxID: existing}, err
 		}
@@ -100,8 +103,8 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		if _, _, _, err := s.notifyDestination(ctx, s.q, conv, source, a.Channel); err != nil {
 			return NotifyResult{}, err
 		}
-		// Runner reads and filesystem writes must not hold SQLite's writer.
-		attachment, ref, err = s.notifyFile(ctx, r, conv.ID, a.Path)
+		// Filesystem reads must not hold SQLite's writer.
+		attachment, ref, err = s.notifyArtifact(a.ArtifactID, a.Version, r.Key)
 		if err != nil {
 			return NotifyResult{}, err
 		}
@@ -421,7 +424,7 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	if failure {
 		outcome = "failed"
 	}
-	body := info.Name + ": " + outcome + "\n" + cmp.Or(run.Summary, run.Reason.String)
+	body := info.Name + ": " + outcome + "\n" + cmp.Or(strings.TrimSpace(info.Answer), run.Summary, run.Reason.String)
 	// A failure alert is not a replaceable result summary. A different reason (or the
 	// same reason after a success) must not supersede an alert still waiting to send.
 	var topicKey string

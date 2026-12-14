@@ -1,8 +1,12 @@
 package app_test
 
 import (
+	"encoding/json/v2"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -30,11 +34,11 @@ func TestUserAutomationDeliversToPairedWechatOwner(t *testing.T) {
 	body := map[string]any{"name": "WeChat check", "prompt": `automation_report {"outcome":"changed","summary":"wechat notification"}`, "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": "new", "enabled": true, "notification": map[string]any{"mode": "target", "targetId": targets.Targets[0].ID}}
 	var routine map[string]any
 	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
-	// When the routine settles, the owner receives the summary with its context.
+	// When the routine settles, the owner receives its result with the context.
 	run := d.runNow(t, routine["id"].(string))
 	settledRoutine(t, d, routine["id"].(string), run.ID)
 	got := f.next(t)
-	if got.Msg.To != "owner" || got.Msg.Context != "context1" || !strings.Contains(wxSentText(got), "wechat notification") {
+	if got.Msg.To != "owner" || got.Msg.Context != "context1" || !strings.HasPrefix(wxSentText(got), "WeChat check: changed\n") {
 		t.Fatalf("delivery=%+v", got)
 	}
 }
@@ -58,10 +62,10 @@ func TestUserAutomationDeliversToPairedFeishuOwner(t *testing.T) {
 	body := map[string]any{"name": "Feishu check", "prompt": `automation_report {"outcome":"changed","summary":"feishu notification"}`, "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": "new", "enabled": true, "notification": map[string]any{"mode": "target", "targetId": targets.Targets[0].ID}}
 	var routine map[string]any
 	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
-	// When the routine settles, the platform receives its summary.
+	// When the routine settles, the platform receives its result.
 	run := d.runNow(t, routine["id"].(string))
 	settledRoutine(t, d, routine["id"].(string), run.ID)
-	f.waitReply(t, "feishu notification")
+	f.waitReply(t, "Feishu check: changed")
 }
 
 func TestUserAutomationNotificationRetriesAfterRestart(t *testing.T) {
@@ -94,7 +98,7 @@ func TestUserAutomationNotificationRetriesAfterRestart(t *testing.T) {
 	startDex(t, data, f.srv.URL)
 	// Then the saved pending result is delivered to the original destination.
 	got := f.next(t)
-	if got.ChatID != 42 || !strings.Contains(got.Text, "retry result") {
+	if got.ChatID != 42 || !strings.HasPrefix(got.Text, "Retry: changed\n") {
 		t.Fatalf("delivery=%+v", got)
 	}
 }
@@ -120,9 +124,9 @@ func TestUserAutomationDeliversToAuthorizedTelegramOwner(t *testing.T) {
 	// When the routine finishes.
 	run := d.runNow(t, routine["id"].(string))
 	settledRoutine(t, d, routine["id"].(string), run.ID)
-	// Then its actual platform destination receives the summary.
+	// Then its actual platform destination receives the result.
 	got := f.next(t)
-	if got.ChatID != 42 || got.RichHTML == "" || !strings.Contains(got.Text, "fixture notification") {
+	if got.ChatID != 42 || got.RichHTML == "" || !strings.HasPrefix(got.Text, "Check: changed\n") {
 		t.Fatalf("delivery: %+v", got)
 	}
 }
@@ -154,5 +158,54 @@ func TestUserCanSetAutomationNotificationRoute(t *testing.T) {
 	body["notification"] = map[string]any{"mode": "target", "targetId": "not-owned"}
 	if status, _ := d.call(t, http.MethodPut, "/api/bots/default/automations/"+created["id"].(string), body); status != http.StatusBadRequest {
 		t.Fatalf("unknown target accepted: %d", status)
+	}
+}
+
+func TestUserReceivesTheWholeAutomationAnswerInParts(t *testing.T) {
+	t.Parallel()
+	// Given a Telegram owner and an Automation whose final answer is longer than one Telegram message.
+	answer := strings.Repeat("全文。\n\n", 501) + "正文结束"
+	var requests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		call := func(name, arguments string) {
+			args, _ := json.Marshal(arguments)
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"`+name+`_1","type":"function","function":{"name":"`+name+`","arguments":`+string(args)+`}}]},"finish_reason":null}]}`+"\n\n"+
+				`data: {"id":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+		}
+		switch requests.Add(1) {
+		case 1:
+			call("tool_search", `{"query":"automation_report"}`)
+		case 2:
+			call("automation_report", `{"outcome":"changed","summary":"short summary"}`)
+		default:
+			content, _ := json.Marshal(answer)
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":`+string(content)+`},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+		}
+	}))
+	t.Cleanup(provider.Close)
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	d.must(t, http.MethodPut, "/api/settings/providers/routine", map[string]any{"api": "openai-completions", "baseUrl": provider.URL + "/v1", "models": []string{"routine"}}, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "routine", "modelId": "routine", "thinkingLevel": "off"}, nil)
+	var targets struct {
+		Targets []struct {
+			ID string `json:"id"`
+		} `json:"targets"`
+	}
+	d.must(t, http.MethodGet, "/api/bots/default/notification-targets", nil, &targets)
+	body := map[string]any{"name": "Long", "prompt": "Report", "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": "new", "enabled": true, "notification": map[string]any{"mode": "target", "targetId": targets.Targets[0].ID}}
+	var routine map[string]any
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
+
+	// When the run reports a change and ends with its answer.
+	run := d.runNow(t, routine["id"].(string))
+	settledRoutine(t, d, routine["id"].(string), run.ID)
+
+	// Then Telegram receives the whole answer in order, split into parts, and not the summary.
+	first, second := f.next(t), f.next(t)
+	got := strings.Join(strings.Fields(first.Text+second.Text), "")
+	if want := strings.Join(strings.Fields("Long: changed\n"+answer), ""); got != want {
+		t.Fatalf("received %d and %d bytes, want the whole answer of %d bytes", len(first.Text), len(second.Text), len(answer))
 	}
 }

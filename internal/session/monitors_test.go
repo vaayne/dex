@@ -200,6 +200,64 @@ func TestUserAutomationOutboxSkipsUnchanged(t *testing.T) {
 	}
 }
 
+func TestUserAutomationNoticeCarriesTheFinalAnswer(t *testing.T) {
+	t.Parallel()
+	// Given a Telegram target and a changed Automation run.
+	r := startNative(t, "echo")
+	conv, _ := taskParent(t, r)
+	if _, err := r.q.SetTelegramSettings(t.Context(), sqlc.SetTelegramSettingsParams{BotID: "bot", Token: "123:fixture", AllowedUsers: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.q.SetPrimaryNotificationTarget(t.Context(), sqlc.SetPrimaryNotificationTargetParams{
+		PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true}, ID: "bot",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.ExecContext(t.Context(), `
+		INSERT INTO automations (id, bot_id, name, prompt, schedule, time_zone, session, enabled, notification_route, created_at, updated_at)
+		VALUES ('auto-1', 'bot', 'HealthCheck', 'check', '{"kind":"daily","time":"09:00"}', 'UTC', 'new', 1, 'default', 1, 1)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("full answer line\n", 600) + "end of answer"
+	for _, tc := range []struct {
+		id, answer, summary, reason, want string
+	}{
+		{"run-answer", "  " + long + "\n", "short summary", "", "HealthCheck: changed\n" + long},
+		{"run-summary", " \n", "short summary", "", "HealthCheck: changed\nshort summary"},
+		{"run-reason", "", "", "no summary", "HealthCheck: changed\nno summary"},
+	} {
+		if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
+			ID: tc.id, SessionID: conv, Content: "routine", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.conn.ExecContext(t.Context(), `UPDATE submissions SET answer = ? WHERE id = ?`, tc.answer, tc.id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.conn.ExecContext(t.Context(), `
+			INSERT INTO automation_runs (id, automation_id, status, outcome, summary, reason, duplicate, created_at)
+			VALUES (?, 'auto-1', 'started', 'changed', ?, NULLIF(?, ''), 0, 1)
+		`, tc.id, tc.summary, tc.reason); err != nil {
+			t.Fatal(err)
+		}
+
+		// When the run queues its notice.
+		if err := queueAutomationOutbox(t.Context(), r.q, tc.id, conv, r.service.now().UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+
+		// Then the notice has the whole final answer, or the summary, or the reason, in that order.
+		var body string
+		if err := r.conn.QueryRowContext(t.Context(), `SELECT body FROM outbox_messages WHERE id = ?`, "automation:"+tc.id).Scan(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body != tc.want {
+			t.Fatalf("%s: body has %d bytes, want %d: %.80q", tc.id, len(body), len(tc.want), body)
+		}
+	}
+}
+
 func TestUserSourceMonitorReplayKeepsTheOriginalDeadlineAndOwner(t *testing.T) {
 	t.Parallel()
 	// Given a committed trusted Source condition in a writable Session.

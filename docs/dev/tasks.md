@@ -46,7 +46,14 @@ admission. A delivery Session can read and make Task-local decisions for that
 Task. Children report to their direct parent. They do not have Board tools.
 On a direct user turn, Main and ordinary top-level Sessions can create Tasks,
 post notes and rename open Tasks assigned to their Bot, and start unreserved
-Ready or Backlog work. They cannot take over a running delivery or accept it.
+Ready or Backlog work. They can also cancel an open Task that no delivery
+Session holds, and reopen a Done or Cancelled Task to Ready. They cannot take
+over a running delivery or accept it. A delivery Session can cancel its own
+Task. A reopen or cancel fences the old generation: it clears the responsible
+Session, closes its waits, and stops the old Session. A stopped Task needs an
+Owner resume. Recording acceptance (Done or In Review) follows the delivery rule: the Owner
+or the delivery Session that holds the Task. Only the Owner makes the review
+decision. Children cannot change the Task status.
 A historical Session link, report, external token, or raw Monitor wake grants no decision
 right. Scope must still be current in each mutation transaction.
 

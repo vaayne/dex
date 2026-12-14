@@ -112,7 +112,4 @@ func TestUserDeliveryReadsTrustedUpstreamContextWithoutGrantingChildAccess(t *te
 	if _, err := s.Post(ctx, child, TaskPostArgs{ID: dependent.Key, Content: "No"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("child wrote to parent Task: %v", err)
 	}
-	if _, err := s.MyWorkload(ctx, child, struct{}{}); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Fatalf("child could list the Bot's workload: %v", err)
-	}
 }

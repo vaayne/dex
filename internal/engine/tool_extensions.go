@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/harness"
@@ -100,7 +99,7 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 	for _, group := range [][]*Extension{defaults, set.Optional} {
 		for _, extension := range group {
 			for _, tool := range extension.Tools {
-				if deferBuiltinTool(tool.Name) {
+				if !slices.Contains(eagerTools, tool.Name) {
 					tool.Deferred = true
 				}
 			}
@@ -112,22 +111,14 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 	return defaults, nil
 }
 
-// deferBuiltinTool keeps specialized Dex management and secondary tools deferred so API sessions
-// only send core tools up front. Deferred tools stay callable via tool_search and codemode.
-func deferBuiltinTool(name string) bool {
-	switch name {
-	case "secret_list", "artifact_list", "artifact_get", "runner_list",
-		"session_read", "session_search", "session_fork", "artifact_publish", "genui_catalog":
-		return true
-	case "automation_report", "skill_read", "memory_source_read":
-		return false
-	}
-	for _, prefix := range []string{"bot_", "channel_", "mcp_server_", "automation_", "process_", "monitor_", "skill_", "task_", "memory_"} {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-	return false
+// eagerTools are the built-in tools that every request offers up front. Every other built-in tool
+// is deferred: tool_search and codemode find it. Keep this list short, because each name costs
+// tokens in every request. Add the session queue control tools (session_stop, session_compact) when
+// they are registered.
+var eagerTools = []string{
+	"read", "write", "edit", "bash", "codemode", "tool_search", "notify_user", "artifact_publish", "ask_user",
+	"session_new", "session_send", "session_list", "session_set_cwd",
+	"session_report", "monitor_create", "skill_read", "memory_source_read", "automation_report",
 }
 
 // ExtensionEdit selects installed extensions by their persisted names. Plugins adds the

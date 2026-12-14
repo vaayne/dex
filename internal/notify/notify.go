@@ -26,11 +26,13 @@ type Message struct {
 	WriteWeb, AllowSupersede, Deferrable bool
 }
 
-// Attachment is an artifact that has already been published. Body is the
+// Attachment is one published Artifact Version. Body is the
 // snapshot to queue if the destination selects native delivery.
 type Attachment struct {
-	Name, URL, OperationKey string
-	Body                    []byte
+	Name, URL, MimeType, OperationKey string
+	ArtifactID                        string
+	ArtifactVersion                   int
+	Body                              []byte
 }
 
 // ShapeAttachment selects the external notice text and whether it has a native
@@ -147,7 +149,9 @@ func enqueueFile(ctx context.Context, q *sqlc.Queries, msg Message) error {
 	id := "file:" + msg.ID
 	inserted, err := q.InsertNotificationFileSnapshot(ctx, sqlc.InsertNotificationFileSnapshotParams{
 		ID: id, BotID: msg.BotID, SubmissionID: msg.SourceSubmissionID, OutboxID: sql.NullString{String: id, Valid: true},
-		OperationKey: file.OperationKey, Name: file.Name, MimeType: http.DetectContentType(file.Body), Body: file.Body,
+		OperationKey: file.OperationKey, Name: file.Name, MimeType: cmp.Or(file.MimeType, http.DetectContentType(file.Body)), Body: file.Body,
+		ArtifactID:      sql.NullString{String: file.ArtifactID, Valid: file.ArtifactID != ""},
+		ArtifactVersion: sql.NullInt64{Int64: int64(file.ArtifactVersion), Valid: file.ArtifactID != ""},
 	})
 	if err != nil {
 		return err

@@ -49,7 +49,7 @@ func TestUserReceivesNativeTelegramFile(t *testing.T) {
 	d.setModel(t, "tool")
 	telegramSource(t, data, "report.csv", []byte("name,count\ndex,2\n"))
 	// When the bot explicitly delivers the file for this Telegram input.
-	f.message(1, 42, 7, `notify_user {"content":"Report ready","path":"report.csv"}`)
+	f.message(1, 42, 7, `notify_user {"content":"Report ready","publish":"report.csv"}`)
 	// Then Telegram receives the bytes as a document, and Artifacts keeps its disk entry.
 	media := nextTelegramMedia(t, f.mediaSent)
 	if media.Method != "sendDocument" || media.Chat != "7" || media.Name != "report.csv" || media.Body != "name,count\ndex,2\n" {
@@ -75,7 +75,7 @@ func TestUserTelegramMediaRetryUsesQueuedBytesAfterRestart(t *testing.T) {
 	d := startTelegram(t, f, data, 42)
 	d.setModel(t, "tool")
 	telegramSource(t, data, "report.txt", []byte("original bytes"))
-	f.message(1, 42, 7, `notify_user {"content":"Report ready","path":"report.txt"}`)
+	f.message(1, 42, 7, `notify_user {"content":"Report ready","publish":"report.txt"}`)
 	_ = nextTelegramMedia(t, f.mediaAttempts)
 	_ = f.next(t)
 	// When the user renames and deletes the artifact, then puts different bytes at its old name.
@@ -111,7 +111,7 @@ func TestUserReceivesNativeTelegramPhoto(t *testing.T) {
 	}
 	telegramSource(t, data, "image.png", body.Bytes())
 	// When the model explicitly delivers it, Telegram gets a photo rather than a text URL.
-	f.message(1, 42, 7, `notify_user {"content":"Photo ready","path":"image.png"}`)
+	f.message(1, 42, 7, `notify_user {"content":"Photo ready","publish":"image.png"}`)
 	media := nextTelegramMedia(t, f.mediaSent)
 	if media.Method != "sendPhoto" || media.Body != body.String() {
 		t.Fatalf("photo=%+v", media)
@@ -150,7 +150,7 @@ func TestUserReceivesNativeTelegramAudioVoiceVideoAndAnimation(t *testing.T) {
 		{"animation.gif", "GIF89aanimation", "sendAnimation"},
 	} {
 		telegramSource(t, data, media.name, []byte(media.body))
-		f.message(int64(i+1), 42, 42, `notify_user {"content":"Media ready","path":"`+media.name+`"}`)
+		f.message(int64(i+1), 42, 42, `notify_user {"content":"Media ready","publish":"`+media.name+`"}`)
 		got := nextTelegramMedia(t, f.mediaSent)
 		if got.Method != media.method || got.Name != media.name || got.Body != media.body {
 			t.Fatalf("%s native media=%+v want=%s", media.name, got, media.method)

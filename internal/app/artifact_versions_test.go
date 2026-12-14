@@ -35,7 +35,7 @@ func TestUserReceivesEachNoticeWithItsOwnVersion(t *testing.T) {
 	}
 	for i, body := range []string{"first bytes", "second bytes"} {
 		telegramSource(t, data, "report.txt", []byte(body))
-		answer := taskTool(t, d, main, "notify_user", map[string]any{"content": "Report " + body, "path": "report.txt", "channel": "telegram", "final": false})
+		answer := taskTool(t, d, main, "notify_user", map[string]any{"content": "Report " + body, "publish": "report.txt", "channel": "telegram", "final": false})
 		decodeTool(t, strings.Replace(answer, "Queued via Outbox: ", "", 1), &results[i])
 	}
 	first, second := results[0], results[1]

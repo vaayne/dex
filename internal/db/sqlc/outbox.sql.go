@@ -234,20 +234,22 @@ func (q *Queries) GetPendingAutomationOutboxPeer(ctx context.Context, eventID st
 }
 
 const insertNotificationFileSnapshot = `-- name: InsertNotificationFileSnapshot :execrows
-INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, outbox_id, name, mime_type, body)
-SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+INSERT INTO outbox_files (id, bot_id, operation_key, submission_id, outbox_id, name, mime_type, body, artifact_id, artifact_version)
+SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
 WHERE EXISTS (SELECT 1 FROM outbox_messages o WHERE o.id = ?5 AND o.status = 'pending')
 `
 
 type InsertNotificationFileSnapshotParams struct {
-	ID           string         `json:"id"`
-	BotID        string         `json:"bot_id"`
-	OperationKey string         `json:"operation_key"`
-	SubmissionID sql.NullString `json:"submission_id"`
-	OutboxID     sql.NullString `json:"outbox_id"`
-	Name         string         `json:"name"`
-	MimeType     string         `json:"mime_type"`
-	Body         []byte         `json:"body"`
+	ID              string         `json:"id"`
+	BotID           string         `json:"bot_id"`
+	OperationKey    string         `json:"operation_key"`
+	SubmissionID    sql.NullString `json:"submission_id"`
+	OutboxID        sql.NullString `json:"outbox_id"`
+	Name            string         `json:"name"`
+	MimeType        string         `json:"mime_type"`
+	Body            []byte         `json:"body"`
+	ArtifactID      sql.NullString `json:"artifact_id"`
+	ArtifactVersion sql.NullInt64  `json:"artifact_version"`
 }
 
 // A pairing trigger can fail the file row before the snapshot exists.
@@ -261,6 +263,8 @@ func (q *Queries) InsertNotificationFileSnapshot(ctx context.Context, arg Insert
 		arg.Name,
 		arg.MimeType,
 		arg.Body,
+		arg.ArtifactID,
+		arg.ArtifactVersion,
 	)
 	if err != nil {
 		return 0, err

@@ -157,7 +157,7 @@ type Match struct {
 	Snippet string `json:"snippet"`
 }
 
-// Extension has the tools that act on child sessions, and set_project.
+// Extension has the tools that act on child sessions, and session_set_cwd.
 func Extension(botID string, acp engine.AcpTools, handlers Handlers) *engine.Extension {
 	sessions := handlers.Sessions
 	idProperty := map[string]any{"type": "string", "minLength": 1, "description": "The ID of a child session of this conversation. The child can belong to another bot."}
@@ -202,13 +202,13 @@ func Extension(botID string, acp engine.AcpTools, handlers Handlers) *engine.Ext
 				}{Runners: list}, err
 			}).AcpNative(botID, acp, true),
 	}
-	const description = "Set the project directory for this conversation. Use an absolute path, or an empty path to restore the bot workspace."
+	const description = "Set the project directory for the next input of this conversation. Use an absolute path, or an empty path to restore the bot workspace. The working directory of a running CLI turn does not change."
 	parameters := engine.ObjectSchema([]string{"path"}, map[string]any{"path": map[string]any{"type": "string"}})
 	type projectArgs struct {
 		Path string `json:"path"`
 	}
 	native := &durable.ToolRegistration{
-		Name: "set_project", Description: description,
+		Name: "session_set_cwd", Description: description,
 		Parameters: parameters,
 		Replay:     durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
@@ -241,7 +241,7 @@ func Extension(botID string, acp engine.AcpTools, handlers Handlers) *engine.Ext
 		Path    string `json:"path"`
 		Message string `json:"message"`
 	}
-	project := engine.NewContextJSONTool("set_project", description, parameters, handlers.SetProject != nil,
+	project := engine.NewContextJSONTool("session_set_cwd", description, parameters, handlers.SetProject != nil,
 		func(ctx context.Context, source engine.TaskContext, args projectArgs) (projectResult, error) {
 			path, err := handlers.SetProject(ctx, source, args.Path)
 			return projectResult{Path: path, Message: "The new project applies to inputs admitted after this change."}, err

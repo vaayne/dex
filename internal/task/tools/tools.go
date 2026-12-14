@@ -46,7 +46,7 @@ func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
 
 // Handlers binds the engine tools to this service.
 func (s *Service) Handlers() TaskTools {
-	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Split: s.Split, Workload: s.MyWorkload}
+	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Split: s.Split}
 }
 
 func invalid(format string, args ...any) error {
@@ -192,10 +192,12 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		}
 
 		if a.Status != "" && a.Status != task.Status {
-			if a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) {
-				return TaskInfo{}, fmt.Errorf("%w: only the Owner can cancel or reopen a Task", tasksvc.ErrForbidden)
+			closing := a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) && a.Status == tasksvc.StatusReady
+			task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now)
+			if closing && errors.Is(err, tasksvc.ErrForbidden) {
+				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot can cancel or reopen its Task, in a direct user turn of Main or a top-level Session; cancel requires that no delivery Session holds the Task; a delivery Session can cancel its own Task; the Owner must resume a stopped Task", err)
 			}
-			if task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now); err != nil {
+			if err != nil {
 				return TaskInfo{}, err
 			}
 		}

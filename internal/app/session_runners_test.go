@@ -349,8 +349,8 @@ func TestUserChangesBotRunnerForFollowingSessions(t *testing.T) {
 
 	sessionID := newParent(t, d)
 	project := t.TempDir()
-	if out := taskTool(t, d, sessionID, "set_project", map[string]any{"path": project}); strings.HasPrefix(out, "tool error:") {
-		t.Fatalf("set_project=%q", out)
+	if out := taskTool(t, d, sessionID, "session_set_cwd", map[string]any{"path": project}); strings.HasPrefix(out, "tool error:") {
+		t.Fatalf("session_set_cwd=%q", out)
 	}
 	bg := bgStart(t, d, sessionID, map[string]any{"command": "sleep 30", "wake": "none"})
 	routine := func(name, runnerID string) routineRunner {

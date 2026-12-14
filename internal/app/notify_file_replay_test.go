@@ -42,7 +42,7 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 	}
 	const requestID = "notify-replay"
 	id, err := sessions.Send(t.Context(), DefaultBotID, "chat:notify-replay", session.Message{
-		ID: requestID, Content: `notify_user {"content":"Ready","path":"report.txt"}`,
+		ID: requestID, Content: `notify_user {"content":"Ready","publish":"report.txt"}`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +67,8 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 	if !strings.Contains(body, "[Download artifact](</api/artifacts/") || !strings.Contains(body, "/versions/1>)") || !strings.Contains(body, "Ready") {
 		t.Fatalf("Web notice = %q", body)
 	}
+	_, rest, _ := strings.Cut(body, "/api/artifacts/")
+	artifactID, _, _ := strings.Cut(rest, "/")
 	file := filepath.Join(filepath.Dir(filepath.Dir(botDir)), "artifacts")
 	if err := os.RemoveAll(file); err != nil {
 		t.Fatal(err)
@@ -80,7 +82,7 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 	got, err := sessions.ToolNotify(ctx, engine.TaskContext{
 		BotID: DefaultBotID, ConversationID: conv.ExecutionID.Int64,
 		SourceRequestID: requestID, Key: strings.TrimPrefix(receipt, "notify:"),
-	}, session.NotifyUserArgs{Content: "Ready", Path: "report.txt"})
+	}, session.NotifyUserArgs{Content: "Ready", ArtifactID: artifactID, Version: 1})
 	if err != nil || got.OutboxID != receipt || got.Artifact != nil {
 		t.Fatalf("replay = %+v, want %q without an artifact: %v", got, receipt, err)
 	}

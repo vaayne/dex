@@ -260,3 +260,62 @@ func TestUserUpdatesAssignedTaskFromMainWithoutTakingDelivery(t *testing.T) {
 		t.Fatalf("Main closed an active delivery: %s", got)
 	}
 }
+
+func TestUserAssigneeCancelsAndReopensItsTask(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	main := d.mainSession(t)
+
+	// Given a Ready Task that no delivery Session holds.
+	var idle, got tasktools.TaskInfo
+	taskToolJSON(t, d, main, "task_new", map[string]string{"title": "Idle work", "status": "ready"}, &idle)
+
+	// When the user asks Main to cancel it, and then to reopen it.
+	taskToolJSON(t, d, main, "task_update", map[string]string{"id": idle.Key, "status": "cancelled"}, &got)
+	if got.Status != "cancelled" {
+		t.Fatalf("cancel = %+v", got)
+	}
+	taskToolJSON(t, d, main, "task_update", map[string]string{"id": idle.Key, "status": "ready"}, &got)
+	if got.Status != "ready" {
+		t.Fatalf("reopen = %+v", got)
+	}
+
+	// Then Main cannot cancel a Task that its delivery Session holds, but that Session can.
+	var held tasktools.TaskInfo
+	taskToolJSON(t, d, main, "task_new", map[string]string{"title": "Held work", "status": "in_progress"}, &held)
+	if out := taskTool(t, d, main, "task_update", map[string]string{"id": held.Key, "status": "cancelled"}); !strings.Contains(out, "only the Assignee Bot can cancel or reopen") {
+		t.Fatalf("Main cancelled a held Task: %s", out)
+	}
+	// The cancel retires the delivery Session, so its turn stops without an answer.
+	d.setModel(t, "tool")
+	d.send(t, held.ResponsibleSessionID, "task_update "+taskJSON(t, map[string]string{"id": held.Key, "status": "cancelled"}))
+	eventually(t, "the delivery Session cancels its Task", func() (bool, any) {
+		var detail api.TaskDetail
+		d.must(t, http.MethodGet, "/api/tasks/"+held.ID, nil, &detail)
+		return detail.Task.Status == "cancelled", detail.Task.Status
+	})
+
+	// And acceptance stays an Owner decision.
+	var accepted tasktools.TaskInfo
+	taskToolJSON(t, d, main, "task_new", map[string]string{"title": "Accepted work", "status": "in_progress"}, &accepted)
+	if out := taskTool(t, d, main, "task_update", map[string]string{"id": accepted.Key, "status": "done", "result": "Shipped"}); !strings.HasPrefix(out, "tool error:") {
+		t.Fatalf("Main accepted its own Task: %s", out)
+	}
+
+	// When the Owner accepts it and Main reopens it, a new delivery generation starts.
+	conn := sessionDB(t, d)
+	generation := func() int64 {
+		var n int64
+		if err := conn.QueryRowContext(t.Context(), `SELECT generation FROM tasks WHERE id = ?`, accepted.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	var detail api.TaskDetail
+	d.must(t, http.MethodPatch, "/api/tasks/"+accepted.ID, map[string]string{"status": "done"}, &detail.Task)
+	before := generation()
+	taskToolJSON(t, d, main, "task_update", map[string]string{"id": accepted.Key, "status": "ready"}, &got)
+	if got.Status != "ready" || got.ResponsibleSessionID != 0 || generation() != before+1 {
+		t.Fatalf("reopen = %+v, generation %d -> %d", got, before, generation())
+	}
+}
