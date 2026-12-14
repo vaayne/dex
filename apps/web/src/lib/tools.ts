@@ -119,14 +119,24 @@ export function isParentReport(tool: ToolItem) {
   return dexTool(tool) === "session_report";
 }
 
+const runnerTools = new Set(["runner_read", "runner_write", "runner_edit", "runner_bash"]);
+
+export function toolRunnerId(tool: ToolItem) {
+  return runnerTools.has(dexTool(tool) ?? "") ? arg(tool, "runnerId") : "";
+}
+
 const kindAliases = new Map([
   ["bash", "execute"],
+  ["runner_bash", "execute"],
   ["memory_read", "read"],
   ["skill_read", "read"],
+  ["runner_read", "read"],
   ["memory_edit", "edit"],
   ["skill_edit", "edit"],
+  ["runner_edit", "edit"],
   ["memory_write", "write"],
   ["skill_write", "write"],
+  ["runner_write", "write"],
   ["grep", "search"],
   ["find", "list"],
   ["ls", "list"],
@@ -186,7 +196,10 @@ export function isEditTool(tool: ToolItem) {
 
   return tool.cliKind
     ? kind === "edit" || kind === "delete" || kind === "move"
-    : tool.name === "edit" || tool.name === "memory_edit" || tool.name === "skill_edit";
+    : tool.name === "edit" ||
+        tool.name === "memory_edit" ||
+        tool.name === "skill_edit" ||
+        tool.name === "runner_edit";
 }
 
 export function toolLocation(tool: ToolItem) {
@@ -223,6 +236,8 @@ const nativeActions = new Map<string, Action>([
   ["artifact_get", ["Reading artifact", "Read artifact", "read artifact", "id"]],
   ["genui_catalog", ["Reading UI catalog", "Read UI catalog", "read UI catalog"]],
   ["ask_user", ["Asking user", "Asked user", "ask user", "question"]],
+  ["tool_search", ["Searching tools", "Searched tools", "search tools", "query"]],
+  ["codemode", ["Running code", "Ran code", "run code"]],
 ]);
 
 /** A published Artifact Version that a tool call returned. */

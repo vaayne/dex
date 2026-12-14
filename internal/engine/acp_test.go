@@ -248,6 +248,21 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 		{ID: "legacy", Name: "mcp__dex__session_new", Title: "dex: session_new"},
 		{ID: "agy", Title: "MCP Tool call_tool", Kind: "execute", Input: map[string]any{"ServerName": "dex", "ToolName": "call_tool",
 			"Arguments": map[string]any{"name": "session_new", "arguments": map[string]any{"message": "Agy work"}}}},
+		{ID: "agy-call-mcp-codemode", Name: "call_mcp_tool", Title: "[MCP Tool] codemode", Kind: "execute",
+			Input: map[string]any{"ServerName": "dex", "ToolName": "codemode", "Arguments": map[string]any{"code": "return 1;"}}},
+		{ID: "agy-bracket-codemode", Name: "[MCP Tool] codemode", Title: "[MCP Tool] codemode", Kind: "execute",
+			Input: map[string]any{"ServerName": "dex", "ToolName": "codemode", "Arguments": map[string]any{"code": "return 2;"}}},
+		{ID: "agy-default-api-runner", Name: "default_api:call_mcp_tool", Title: "MCP Tool runner_read", Kind: "execute",
+			Input: map[string]any{"ServerName": "dex", "ToolName": "runner_read", "Arguments": map[string]any{"runnerId": "r1", "path": "README.md"}}},
+		{ID: "agy-call-tool-external", Name: "MCP Tool call_tool", Title: "MCP Tool call_tool", Kind: "execute",
+			Input: map[string]any{"ServerName": "dex", "ToolName": "call_tool",
+				"Arguments": map[string]any{"name": "mcp__gmail__list_messages", "arguments": map[string]any{"q": "from:alice"}}}},
+		{ID: "agy-no-args", Name: "call_mcp_tool", Title: "[MCP Tool] runner_list", Kind: "execute",
+			Input: map[string]any{"ServerName": "dex", "ToolName": "runner_list"}},
+		{ID: "agy-nil-args", Name: "call_mcp_tool", Title: "[MCP Tool] runner_list", Kind: "execute",
+			Input: map[string]any{"ServerName": "dex", "ToolName": "runner_list", "Arguments": nil}},
+		{ID: "agy-gmail", Name: "call_mcp_tool", Title: "[MCP Tool] list_messages", Kind: "execute",
+			Input: map[string]any{"ServerName": "gmail", "ToolName": "list_messages", "Arguments": map[string]any{"q": "hi"}}},
 		{ID: "agy-other", Title: "MCP Tool session_new", Input: map[string]any{"ServerName": "notes", "ToolName": "session_new"}},
 		{ID: "bash-input", Name: "Bash", Title: "Run", Input: map[string]any{"ServerName": "dex", "ToolName": "session_new"}},
 		{ID: "other", Name: "mcp__notes__session_new", Title: "notes: session_new"},
@@ -264,7 +279,23 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 	for _, item := range items {
 		names = append(names, item.Name+"|"+item.CLIKind)
 	}
-	if want := []string{"session_new|", "session_new|", "session_new|", "MCP Tool session_new|other", "Run|other", "notes: session_new|other", "mcp__dex__session_new|other"}; !slices.Equal(names, want) {
+	want := []string{
+		"session_new|",
+		"session_new|",
+		"session_new|",
+		"codemode|",
+		"codemode|",
+		"runner_read|",
+		"mcp__gmail__list_messages|",
+		"runner_list|",
+		"runner_list|",
+		"[MCP Tool] list_messages|execute",
+		"MCP Tool session_new|other",
+		"Run|other",
+		"notes: session_new|other",
+		"mcp__dex__session_new|other",
+	}
+	if !slices.Equal(names, want) {
 		t.Fatalf("tool names = %q; want %q", names, want)
 	}
 	if args := items[0].Args; len(args) != 1 || args["message"] != "Child work" {
@@ -272,6 +303,18 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 	}
 	if args := items[2].Args; len(args) != 1 || args["message"] != "Agy work" {
 		t.Fatalf("unexpected Antigravity tool card arguments: %+v", args)
+	}
+	if args := items[3].Args; len(args) != 1 || args["code"] != "return 1;" {
+		t.Fatalf("unexpected codemode arguments: %+v", args)
+	}
+	if args := items[5].Args; len(args) != 2 || args["runnerId"] != "r1" || args["path"] != "README.md" {
+		t.Fatalf("unexpected runner_read arguments: %+v", args)
+	}
+	if args := items[6].Args; len(args) != 1 || args["q"] != "from:alice" {
+		t.Fatalf("unexpected call_tool external MCP arguments: %+v", args)
+	}
+	if len(items[7].Args) != 0 || len(items[8].Args) != 0 {
+		t.Fatalf("unexpected argument-less tool arguments: %+v / %+v", items[7].Args, items[8].Args)
 	}
 }
 

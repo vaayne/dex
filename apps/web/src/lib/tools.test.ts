@@ -2,10 +2,12 @@ import { expect, test } from "vite-plus/test";
 import type { TaskEntry, ToolItem } from "../api/generated/types.gen";
 import {
   describeTool,
+  isEditTool,
   isParentReport,
   stepSummary,
   toolCategory,
   toolKind,
+  toolRunnerId,
   taskDeliverables,
   versionRef,
 } from "./tools";
@@ -14,15 +16,19 @@ const base: ToolItem = { kind: "tool", id: "t", name: "read", args: {}, output: 
 
 test.each([
   ["bash", "execute"],
+  ["runner_bash", "execute"],
   ["read", "read"],
   ["memory_read", "read"],
   ["skill_read", "read"],
+  ["runner_read", "read"],
   ["edit", "edit"],
   ["memory_edit", "edit"],
   ["skill_edit", "edit"],
+  ["runner_edit", "edit"],
   ["write", "write"],
   ["memory_write", "write"],
   ["skill_write", "write"],
+  ["runner_write", "write"],
   ["grep", "search"],
   ["find", "list"],
   ["ls", "list"],
@@ -156,8 +162,45 @@ test.each([
     "disconnect",
   ],
   ["ask_user", { question: "Which one?" }, "Asked user", "Which one?"],
+  ["tool_search", { query: "gmail" }, "Searched tools", "gmail"],
+  ["codemode", { code: "return await tools.runner_list({});" }, "Ran code", ""],
 ])("uses the registered arguments of %s", (name, args, verb, target) => {
   expect(describeTool({ ...base, name, args })).toMatchObject({ verb, target });
+});
+
+test("runner_* tools reuse native file and command behavior and expose runnerId only for Dex calls", () => {
+  const runnerId = "01a1fd71-fd87-707f-8611-e203e595c4ba";
+  const read: ToolItem = { ...base, name: "runner_read", args: { runnerId, path: "/repo/main.go" } };
+  const write: ToolItem = { ...base, name: "runner_write", args: { runnerId, path: "/repo/out.txt" } };
+  const edit: ToolItem = { ...base, name: "runner_edit", args: { runnerId, path: "/repo/main.go" } };
+  const bash: ToolItem = { ...base, name: "runner_bash", args: { runnerId, command: "go test ./..." } };
+
+  expect(describeTool(read)).toMatchObject({ verb: "Read", target: "main.go", icon: "read", mono: true });
+  expect(describeTool(write)).toMatchObject({ verb: "Wrote", target: "out.txt", icon: "write", mono: true });
+  expect(describeTool(edit)).toMatchObject({ verb: "Edited", target: "main.go", icon: "edit", mono: true });
+  expect(describeTool(bash)).toMatchObject({
+    verb: "Ran",
+    target: "go test ./...",
+    icon: "execute",
+    mono: true,
+  });
+
+  expect(isEditTool(edit)).toBe(true);
+  expect(isEditTool(read)).toBe(false);
+  expect(toolCategory(read)).toBe("exploration");
+  expect(toolCategory(write)).toBe("write");
+  expect(toolCategory(edit)).toBe("edit");
+  expect(toolCategory(bash)).toBe("execute");
+  expect(stepSummary([read, write, edit, bash]).text).toBe(
+    "Explored 1 file, wrote 1 file, edited 1 file, ran 1 command",
+  );
+
+  for (const item of [read, write, edit, bash]) {
+    expect(toolRunnerId(item)).toBe(runnerId);
+    expect(toolRunnerId({ ...item, cliKind: "other" })).toBe("");
+  }
+
+  expect(toolRunnerId({ ...base, name: "bash", args: { runnerId, command: "pwd" } })).toBe("");
 });
 
 test("MCP actions have a prominent name and secondary server without guessed tense", () => {

@@ -412,10 +412,13 @@ tool routing is a prompt instruction. It does not block tools in the CLI's
 permission layer. The CLI process ends with the turn.
 
 For calls to the `dex` MCP server, Claude reports the name `mcp__dex__<tool>`.
-Antigravity sends no name and puts `ServerName`, `ToolName`, and `Arguments` in
-the input. `acpDexTool` in `internal/engine/acp.go` is the only code that reads
-these forms. It also opens `call_tool` to the tool that it calls. The
-transcript projection, the permission card, and the handoff text use it.
+Antigravity sends an empty name or an MCP wrapper name (`call_mcp_tool`,
+`default_api:call_mcp_tool`, `[MCP Tool] ...`, or `MCP Tool ...`) and puts
+`ServerName`, `ToolName`, and `Arguments` in the input. `isAcpDexMCPInputName`
+allows only those names so that regular CLI tools cannot imitate a Dex call, and
+`acpDexTool` in `internal/engine/acp.go` is the only code that reads these
+forms. It also opens `call_tool` to the tool that it calls. The transcript
+projection, the permission card, and the handoff text use it.
 
 The projection gives a Dex tool call from a CLI the same item as a native call:
 the Dex name and arguments, with argument hiding for sensitive tools. A tool
