@@ -227,7 +227,7 @@ When they change, Dex publishes a Settings topic without a database write.
 
 The stream has no event IDs or replay. On each `ready` event, Web refreshes all
 covered queries to recover changes made while disconnected. Native transcript
-streams and the legacy cursor-based `GET /api/tasks/events` stay separate.
+streams stay separate.
 Artifact changes appear on the next query fetch.
 
 ## Security

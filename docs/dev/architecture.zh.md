@@ -59,7 +59,7 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 Web Shell 通过 `GET /api/events/stream` 接收 Bot、Session、Board、Automation 和 Artifact 的缓存刷新提示。业务服务在控制库提交后发布；文件与渠道运行状态在变更完成后发布。内存 broker 为每个连接合并主题，不等待客户端读取。
 
-这条流没有事件 ID，也不重放。每次收到 `ready`，Web 都刷新所有受覆盖的查询，补上断线期间的变更。Session 转录流与支持游标的 `GET /api/tasks/events` 保持独立。直接修改产物目录的文件，要等下次查询才会显示。
+这条流没有事件 ID，也不重放。每次收到 `ready`，Web 都刷新所有受覆盖的查询，补上断线期间的变更。Session 转录流保持独立。直接修改产物目录的文件，要等下次查询才会显示。
 
 ## 5. Agent Loop 与核心扩展生态
 
