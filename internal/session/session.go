@@ -155,6 +155,7 @@ type Service struct {
 	waiting       sync.Map // deduplicates Wait goroutines; PiG owns execution state
 	acpSteers     sync.Map // execution Ref -> acpSteer of the active CLI prompt
 	acpTurns      sync.Map // execution Ref -> turn cleanup channel
+	applying      sync.Map // session ID -> the worker that applies its queued actions
 	ctx           context.Context
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup

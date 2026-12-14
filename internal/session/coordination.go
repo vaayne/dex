@@ -164,6 +164,10 @@ func (s *Service) dispatch(ctx context.Context) error {
 		return err
 	}
 	sessions := make(map[int64]struct{})
+	inputSessions := make(map[int64]struct{}, len(pending))
+	for _, p := range pending {
+		inputSessions[p.SessionID] = struct{}{}
+	}
 	stops, err := s.q.ListStopPendingSessions(ctx)
 	if err != nil {
 		return err
@@ -175,6 +179,22 @@ func (s *Service) dispatch(ctx context.Context) error {
 		if _, waiting := s.waiting.Load(p.ID); !waiting && !s.sessionGate(p.SessionID).acpBlocked.Load() {
 			sessions[p.SessionID] = struct{}{}
 		}
+	}
+	// A queued action waits outside the delivery gate: the gate orders delivery, and the action needs
+	// the turn finished rather than the gate. It applies after delivery released the gate, and only
+	// for a session without input: a session with input settles first, and that settlement dispatches
+	// again. A retry here would hold the gate of the session behind a backoff and delay its input.
+	queued, err := s.q.ListSessionActionSessions(ctx)
+	if err != nil {
+		return err
+	}
+	withAction := make(map[int64]struct{}, len(queued))
+	for _, id := range queued {
+		if _, hasInput := inputSessions[id]; hasInput {
+			continue
+		}
+		withAction[id] = struct{}{}
+		sessions[id] = struct{}{}
 	}
 	for id := range sessions {
 		gate := s.sessionGate(id)
@@ -188,7 +208,14 @@ func (s *Service) dispatch(ctx context.Context) error {
 		if !ok {
 			continue
 		}
-		if !s.startWorker(func() { defer release(); s.deliverSession(s.ctx, id, "") }) {
+		_, action := withAction[id]
+		if !s.startWorker(func() {
+			s.deliverSession(s.ctx, id, "")
+			release()
+			if action {
+				s.applySessionActions(s.ctx, id)
+			}
+		}) {
 			release()
 		}
 	}

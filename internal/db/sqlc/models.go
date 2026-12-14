@@ -421,6 +421,14 @@ type Session struct {
 	SeenAt        int64         `json:"seen_at"`
 }
 
+type SessionAction struct {
+	Key       string `json:"key"`
+	SessionID int64  `json:"session_id"`
+	Action    string `json:"action"`
+	Args      string `json:"args"`
+	CreatedAt int64  `json:"created_at"`
+}
+
 type SessionIDWatermark struct {
 	ID     int64 `json:"id"`
 	LastID int64 `json:"last_id"`

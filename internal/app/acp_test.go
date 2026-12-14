@@ -215,8 +215,11 @@ func TestUserKeepsAnAcpSessionAcrossRestart(t *testing.T) {
 	})
 	d.send(t, session.Id, "second")
 	d.watch(t, session.Id).until(t, "ACP continuity reply after restart", answered("loaded: second"))
+	// Continue cannot start an ACP turn without a message. Compact is a message, so the CLI itself
+	// compacts its context.
 	d.must(t, http.MethodPost, path+"/continue", map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusForbidden)
-	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusForbidden)
+	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusAccepted)
+	d.watch(t, session.Id).until(t, "ACP compact reply", answered("loaded: /compact"))
 
 }
 
@@ -665,6 +668,12 @@ func TestUserQueuesAndStopsAcpSession(t *testing.T) {
 	}
 	native, pending := send("withdraw-native", "followUp"), send("withdraw-pending", "followUp")
 	w.until(t, "native follow-up before Stop", queuedItem(native))
+	// A queued compaction is input too, and it would run right after the Stop.
+	if _, err := q.CreateSessionAction(t.Context(), sqlc.CreateSessionActionParams{
+		Key: "bot/compact-1", SessionID: session.Id, Action: "compact", Args: `{"instructions":"keep"}`, CreatedAt: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	d.must(t, http.MethodPost, path+"/abort", nil, nil)
 	eventually(t, "ACP process group exits", func() (bool, any) {
 		err := syscall.Kill(-pid, 0)
@@ -674,6 +683,9 @@ func TestUserQueuesAndStopsAcpSession(t *testing.T) {
 		if receipt, err := q.GetSubmission(t.Context(), id); err != nil || receipt.Status != "unanswered" || receipt.Answer.Valid {
 			t.Fatalf("stopped input %q: %+v, %v", id, receipt, err)
 		}
+	}
+	if rows, err := q.ListSessionActions(t.Context(), session.Id); err != nil || len(rows) != 0 {
+		t.Fatalf("the stopped session kept its queued actions: %+v, %v", rows, err)
 	}
 	log, err := os.ReadFile(filepath.Join(project, "acp-prompts"))
 	if err != nil || strings.TrimSpace(string(log)) != "hold-first\nsecond\nthird\nfourth\nhold-stop" {

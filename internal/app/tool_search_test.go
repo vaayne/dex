@@ -37,7 +37,7 @@ func TestUserSessionOffersOnlyCoreToolsUpFront(t *testing.T) {
 
 	// Then only the core tools are offered. Change this list only on purpose: each name costs tokens
 	// in every request, and every other tool stays reachable through tool_search.
-	want := "artifact_publish,ask_user,automation_report,bash,codemode,edit,monitor_create,notify_user,read,session_list,session_new,session_send,session_set_cwd,skill_read,tool_search,write"
+	want := "artifact_publish,ask_user,automation_report,bash,codemode,edit,monitor_create,notify_user,read,session_compact,session_list,session_new,session_send,session_set_cwd,session_stop,skill_read,tool_search,write"
 	if got := watch.tr.items[len(watch.tr.items)-1].Text; got != want {
 		t.Fatalf("offered tools:\n got: %s\nwant: %s", got, want)
 	}
