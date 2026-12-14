@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -30,7 +31,13 @@ func checkAcpToolCancellation(t *testing.T, code bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(bridge)
+	// The bridge sends each stdin line at once, so the test feeds initialize and the tool call
+	// together. It must not shut down the server while initialize is still on the way.
+	finished := make(chan struct{}, 3)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bridge.ServeHTTP(w, r)
+		finished <- struct{}{}
+	}))
 	defer server.Close()
 	started := make(chan struct{})
 	exited := make(chan struct{})
@@ -78,6 +85,14 @@ func checkAcpToolCancellation(t *testing.T, code bool) {
 		t.Fatalf("bridge ended before the tool started: %v", err)
 	case <-clientCtx.Done():
 		t.Fatal("the tool did not start")
+	}
+	// Wait for initialize and notifications/initialized; the tool call is still running.
+	for range 2 {
+		select {
+		case <-finished:
+		case <-clientCtx.Done():
+			t.Fatal("initialize did not finish")
+		}
 	}
 
 	if code {
