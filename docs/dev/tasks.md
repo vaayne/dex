@@ -85,7 +85,7 @@ replay it.
 At startup and once a minute, the scheduler checks each due Task in its own transaction.
 A failed check does not roll back another Task or its notice.
 Settlement and the scheduler inspect current scope, pending inputs,
-child Sessions, waits, Processes, external leases, and blockers. If no next step
+child Sessions, waits, Processes, and blockers. If no next step
 remains, Dex records one recovery input per generation and verified
 milestone. A check with no next step escalates. Verified progress or Owner
 resume reopens the budget. A silent live obligation gets a delay update
@@ -105,8 +105,7 @@ and channel revocation checks; transport retries do not retry work.
 `task_inputs` binds submissions to the Task generation. `task_sessions`
 records linked history, not authority. The append-only `task_entries` Timeline
 records provenance and evidence. It does not copy Session history: a plain
-Session link stays in `task_sessions`, and only a change of primary Session is
-a Timeline decision. The initial brief in the Timeline supplies
+Session link stays in `task_sessions`. The initial brief in the Timeline supplies
 the Task goal. Dependencies link siblings. Event Monitors use the existing
 `task_waits` and Source event tables; they do not add a polling loop. The native
 store owns admission and results. See [Architecture](architecture.md).
@@ -115,19 +114,3 @@ store owns admission and results. See [Architecture](architecture.md).
 `reviewSeq` protects approval. See the [HTTP contract](../../api/openapi.yaml).
 The control event stream publishes Board invalidations after durable changes.
 A change of Assignee replaces the delivery Session.
-
-## External agents and Runners
-
-The Owner can attach an external run with `dex task attach --task T-42
---harness codex`. The response supplies a one-time `taskToken`. Use
-`DEX_TASK_TOKEN` and `DEX_TASK_SERVER` for scoped read, post, heartbeat, and
-finish. Do not put the token in tool or command arguments. Use HTTPS on
-remote servers.
-
-The token binds one execution, Task, and lease epoch. Reads, writes, and
-heartbeats check the same current Task generation, lifecycle, lease, and
-token. Restart keeps obsolete leases for history but does not extend them.
-Attaching and resuming use Owner authority.
-Resume does not transfer the workspace or Runner identity. A lost claim
-returns `409` with `claim_lost`. An unknown token returns `401`. A terminal
-result is evidence for the responsible Session. It does not complete the Task.
