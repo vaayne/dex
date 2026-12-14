@@ -27,26 +27,36 @@ const (
 	monitorFireGraceWindow = time.Hour
 )
 
+// monitorInfo is the tool result of a Monitor of either kind. A command Monitor reports the
+// process; a timer reports its schedule and whether it carries a command of its own.
 func monitorInfo(row sqlc.Monitor) MonitorInfo {
 	info := MonitorInfo{
 		ID:              "schedule-" + row.ID,
 		Type:            "reminder",
-		DueAt:           row.DueAt,
-		TimeZone:        row.TimeZone,
-		Prompt:          row.Prompt,
 		State:           row.State,
 		ChainDepth:      int(row.ChainDepth),
 		CreatedAt:       row.CreatedAt,
+		Outcome:         row.Outcome,
+		DueAt:           row.DueAt,
+		TimeZone:        row.TimeZone,
+		Prompt:          row.Prompt,
 		IntervalSeconds: int(row.IntervalSeconds),
-		MaxRuns:         int(row.MaxRuns), Runs: int(row.Runs), ExpiresAt: row.ExpiresAt, Outcome: row.Outcome,
+		MaxRuns:         int(row.MaxRuns), Runs: int(row.Runs), ExpiresAt: row.ExpiresAt,
 	}
-	if row.EventFilter != "" {
+	if row.Kind == background.KindCommand {
+		info.ID, info.Type = "command-"+row.ID, "process"
+		info.Label, info.Command, info.Wake, info.Reason = row.Label, row.Command, row.Wake, row.Reason
+		info.Cwd, info.OutputFile = row.Cwd, row.OutputPath
+		if row.ExitStatus.Valid {
+			info.ExitStatus = new(int(row.ExitStatus.Int64))
+		}
+	} else if row.EventFilter != "" {
 		info.Type = "event"
-	} else if row.CheckCommand != "" {
+	} else if row.Command != "" {
 		info.Type = "check"
 	}
-	if row.State != "scheduled" {
-		info.EndedAt = &row.UpdatedAt
+	if row.EndedAt.Valid {
+		info.EndedAt = new(row.EndedAt.Int64)
 	}
 	return info
 }
@@ -69,16 +79,6 @@ func monitorCaller(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, k
 	if !errors.Is(err, sql.ErrNoRows) {
 		return conv, source, nil, err
 	}
-	command, err := q.GetBackgroundCommandByKey(ctx, r.Key)
-	if err == nil {
-		if kind != "process" || command.SessionID != conv.ID || command.SourceRequestID != source.ID {
-			return conv, source, nil, ErrOperationID
-		}
-		return conv, source, new(processInfo(command)), nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return conv, source, nil, err
-	}
 	if !activeMonitorTarget(conv) {
 		return conv, source, nil, errMonitorTarget
 	}
@@ -89,7 +89,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	kind := "reminder"
 	if a.Event != nil {
 		kind = "event"
-	} else if strings.TrimSpace(a.CheckCommand) != "" {
+	} else if strings.TrimSpace(a.Command) != "" {
 		kind = "check"
 	}
 	tx, q, err := s.writeTransaction(ctx)
@@ -192,10 +192,10 @@ func monitorSchedule(a MonitorSetArgs, now time.Time) (sqlc.CreateMonitorParams,
 	}
 
 	maxRuns := cmp.Or(a.MaxRuns, 1)
-	if maxRuns < 1 || maxRuns > 100 || len(a.CheckCommand) > 8192 {
-		return sqlc.CreateMonitorParams{}, errors.New("monitor allows 1–100 runs and an 8192-byte check command")
+	if maxRuns < 1 || maxRuns > 100 || len(a.Command) > 8192 {
+		return sqlc.CreateMonitorParams{}, errors.New("monitor allows 1–100 runs and an 8192-byte command")
 	}
-	script := strings.TrimSpace(a.CheckCommand)
+	script := strings.TrimSpace(a.Command)
 	if a.Env != nil && script == "" {
 		return sqlc.CreateMonitorParams{}, errors.New("env requires a check command")
 	}
@@ -231,7 +231,7 @@ func monitorSchedule(a MonitorSetArgs, now time.Time) (sqlc.CreateMonitorParams,
 	}
 
 	return sqlc.CreateMonitorParams{
-		DueAt: dueAt.UnixMilli(), TimeZone: tz, Prompt: a.Prompt, CheckCommand: script, CheckEnv: string(checkEnv), CheckVault: checkVault,
+		DueAt: dueAt.UnixMilli(), TimeZone: tz, Prompt: a.Prompt, Command: script, CheckEnv: string(checkEnv), CheckVault: checkVault,
 		IntervalSeconds: int64(a.IntervalSeconds), MaxRuns: int64(maxRuns), ExpiresAt: expiresAt,
 	}, nil
 }
@@ -245,7 +245,7 @@ func (s *Service) registerMonitor(ctx context.Context, q *sqlc.Queries, conv sql
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if project, ok := engine.AcpProjectForTool(ctx); params.CheckCommand != "" && ok {
+	if project, ok := engine.AcpProjectForTool(ctx); params.Command != "" && ok {
 		// Persist the session selection for the normal check at fire time.
 		// An alias is not an exact match for the pinned directory.
 		sameProject := conv.Cwd == project.Cwd || conv.Cwd == "" && project.DefaultWorkspace
@@ -312,11 +312,7 @@ func (s *Service) listMonitors(ctx context.Context, sessionID int64) ([]MonitorI
 	if err != nil {
 		return nil, err
 	}
-	commands, err := s.q.ListBackgroundCommands(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	active := make([]MonitorInfo, 0, len(rows)+len(commands))
+	active := make([]MonitorInfo, 0, len(rows))
 	var unknown, ended []MonitorInfo
 	collect := func(m MonitorInfo) {
 		switch m.State {
@@ -327,9 +323,6 @@ func (s *Service) listMonitors(ctx context.Context, sessionID int64) ([]MonitorI
 		default:
 			ended = append(ended, m)
 		}
-	}
-	for _, row := range commands {
-		collect(processInfo(row))
 	}
 	for _, row := range rows {
 		collect(monitorInfo(row))
@@ -378,10 +371,10 @@ func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID in
 	if err != nil {
 		return "", err
 	}
-	if row.SessionID != sessionID || row.BotID != botID || row.CheckCommand == "" {
+	if row.SessionID != sessionID || row.BotID != botID || row.Command == "" {
 		return "", ErrNotFound
 	}
-	return row.CheckCommand, nil
+	return row.Command, nil
 }
 
 // StopMonitor dispatches an authorized Session's opaque Monitor ID to its owner.
@@ -412,7 +405,7 @@ func (s *Service) stopMonitor(ctx context.Context, botID string, sessionID int64
 	case err != nil:
 		return MonitorInfo{}, err
 	}
-	return processInfo(row), nil
+	return monitorInfo(row), nil
 }
 
 func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int64, monitorID string) (MonitorInfo, error) {
@@ -547,15 +540,11 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 }
 
 func checkMonitorCapacity(ctx context.Context, q *sqlc.Queries, sessionID int64) error {
-	scheduled, err := q.CountScheduledMonitors(ctx, sessionID)
+	active, err := q.CountActiveMonitors(ctx, sessionID)
 	if err != nil {
 		return err
 	}
-	commands, err := q.ListRunningBackgroundIDs(ctx, sessionID)
-	if err != nil {
-		return err
-	}
-	if scheduled+int64(len(commands)) >= maxActiveMonitors {
+	if active >= maxActiveMonitors {
 		return fmt.Errorf("session already has %d active Monitors", maxActiveMonitors)
 	}
 	return nil
@@ -608,7 +597,7 @@ func (s *Service) monitorChainFrom(ctx context.Context, q *sqlc.Queries, source 
 				if command.SessionID != source.SessionID {
 					return "", 0, errMonitorTarget
 				}
-				source, err = q.GetSubmission(ctx, command.SourceRequestID)
+				source, err = q.GetSubmission(ctx, command.SourceSubmissionID)
 				if err != nil {
 					return "", 0, err
 				}

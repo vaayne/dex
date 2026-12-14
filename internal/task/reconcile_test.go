@@ -105,9 +105,11 @@ func TestUserSeesOnlyCurrentTaskWorkWithoutDuplicateCounts(t *testing.T) {
 	}
 	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES ('old', ?, ?)`, row.ID, row.Generation-1)
 	for _, source := range []string{initial.ID, "queued", "old"} {
-		boardExec(t, conn, `INSERT INTO background_commands
-			(id, call_key, session_id, source_request_id, wake, label, command, cwd, output_path, pid, pgid, process_started_at, state)
-			VALUES (?, ?, ?, ?, 'exit', '', '', '', '', 0, 0, 10, 'running')`, source, source, initial.SessionID, source)
+		boardExec(t, conn, `INSERT INTO monitors
+			(id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt,
+			 state, created_at, updated_at, wake, label, command, cwd, output_path, pid, pgid, process_started_at, kind)
+			VALUES (?, ?, ?, ?, ?, ?, 0, 20, 'UTC', '', 'running', 10, 10, 'exit', '', '', '', '', 0, 0, 10, 'command')`,
+			source+"-cmd", source+"-cmd", row.AssigneeBotID, initial.SessionID, source, source)
 		if _, err := q.CreateMonitor(ctx, sqlc.CreateMonitorParams{ID: source, OperationKey: source, BotID: row.AssigneeBotID,
 			SessionID: initial.SessionID, RootRequestID: source, SourceSubmissionID: source, ChainDepth: 1,
 			CheckEnv: "{}", MaxRuns: 1, DueAt: 20, CreatedAt: 10, UpdatedAt: 10}); err != nil {

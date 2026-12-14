@@ -63,8 +63,7 @@ func TestUserCallsDexToolsFromAcpOnAMachine(t *testing.T) {
 	}
 
 	// The Process uses a relative directory. The Monitor reads its marker from the Machine workspace.
-	process := callAcpTool(t, client, "monitor_create", map[string]any{"type": "process",
-		"cwd": "subdir", "command": "printf machine > marker", "wake": "none",
+	process := callAcpTool(t, client, "monitor_create", map[string]any{"cwd": "subdir", "command": "printf machine > marker", "wake": "none",
 	})
 	if process.IsError {
 		t.Fatal(acpMCPText(t, process))
@@ -75,7 +74,7 @@ func TestUserCallsDexToolsFromAcpOnAMachine(t *testing.T) {
 	})
 	const prompt = "Machine Monitor read the marker"
 	result := callAcpTool(t, client, "monitor_create", map[string]any{
-		"type": "check", "delaySeconds": 300, "prompt": prompt, "command": `test "$(cat subdir/marker)" = machine && exit 10`,
+		"delaySeconds": 300, "prompt": prompt, "command": `test "$(cat subdir/marker)" = machine && exit 10`,
 	})
 	var info session.MonitorInfo
 	text := acpMCPText(t, result)

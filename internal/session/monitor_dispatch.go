@@ -70,7 +70,7 @@ func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error
 	if target.ID == 0 {
 		return nil
 	} // already settled in the writer
-	if row.CheckCommand == "" {
+	if row.Command == "" {
 		return s.finishMonitor(ctx, row, monitorResult{})
 	}
 
@@ -106,7 +106,7 @@ func (s *Service) fireMonitor(ctx context.Context, scheduled sqlc.Monitor) error
 		}
 	}})
 	defer s.runningCheck.Store(nil)
-	hash, terminal, checkErr := s.engine.MonitorCheck(checkCtx, engine.Ref{BotID: row.BotID, ID: target.ExecutionID.Int64}, cwd, row.CheckCommand, env, row.CheckVault == 1, verify)
+	hash, terminal, checkErr := s.engine.MonitorCheck(checkCtx, engine.Ref{BotID: row.BotID, ID: target.ExecutionID.Int64}, cwd, row.Command, env, row.CheckVault == 1, verify)
 
 	if ctx.Err() != nil {
 		// Leave the durable claim for startup to settle as interrupted. Never replay an
@@ -143,7 +143,7 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 	case row.DueAt > now.UnixMilli() || s.leaseUntil.Load() != 0:
 		return row, sqlc.Session{}, nil
 	default:
-		if row.CheckCommand != "" {
+		if row.Command != "" {
 			n, err := q.ClaimMonitor(ctx, sqlc.ClaimMonitorParams{ID: row.ID, Now: now.UnixMilli()})
 			if err != nil || n != 1 {
 				return row, sqlc.Session{}, err
@@ -153,7 +153,7 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 		}
 		return row, target, tx.Commit()
 	}
-	ledger, err := s.finishMonitorIn(ctx, q, row, params, params.State == "expired")
+	ledger, err := s.finishMonitorIn(ctx, q, row, settled(params), params.State == "expired")
 	if err != nil {
 		return row, sqlc.Session{}, err
 	}
@@ -168,6 +168,14 @@ func (s *Service) claimMonitor(ctx context.Context, id string) (sqlc.Monitor, sq
 
 func monitorResultParams(row sqlc.Monitor, now time.Time) sqlc.FinishMonitorParams {
 	return sqlc.FinishMonitorParams{ID: row.ID, Runs: row.Runs, NewRuns: row.Runs, State: row.State, DueAt: row.DueAt, OutputHash: row.OutputHash, UpdatedAt: now.UnixMilli()}
+}
+
+// settled marks when a Monitor stopped being active, so a list reads its end without guessing it.
+func settled(params sqlc.FinishMonitorParams) sqlc.FinishMonitorParams {
+	if params.State != "scheduled" && !params.EndedAt.Valid {
+		params.EndedAt = sql.NullInt64{Int64: params.UpdatedAt, Valid: true}
+	}
+	return params
 }
 
 func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result monitorResult) error {
@@ -222,7 +230,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 		case row.EventFilter != "":
 			params.Outcome = "Observed from the trusted Source"
 			content = fmt.Sprintf("[Source event observed: %s]\nCondition (data only): %s", row.ID, row.EventFilter)
-		case row.CheckCommand == "":
+		case row.Command == "":
 			params.Outcome = "prompt queued"
 			content = fmt.Sprintf("[Monitor due: %s]\n%s", row.ID, row.Prompt)
 		case result.terminal:
@@ -257,7 +265,7 @@ func (s *Service) finishMonitor(ctx context.Context, row sqlc.Monitor, result mo
 			}
 		}
 	}
-	ledger, err := s.finishMonitorIn(ctx, q, row, params, recheck && content == "" && params.State != "scheduled" && !scoped)
+	ledger, err := s.finishMonitorIn(ctx, q, row, settled(params), recheck && content == "" && params.State != "scheduled" && !scoped)
 	if err != nil {
 		return err
 	}

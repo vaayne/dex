@@ -136,14 +136,14 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 	if err != nil {
 		return "", 0, err
 	}
-	owner, err := q.TaskForScopedReceipt(ctx, command.SourceRequestID)
+	owner, err := q.TaskForScopedReceipt(ctx, command.SourceSubmissionID)
 	if err != nil {
 		return "", 0, err
 	}
 	if owner.ID != t.ID || owner.Generation != t.Generation {
 		return "", 0, errMonitorTarget
 	}
-	source, err := q.GetSubmission(ctx, command.SourceRequestID)
+	source, err := q.GetSubmission(ctx, command.SourceSubmissionID)
 	if err != nil {
 		return "", 0, err
 	}

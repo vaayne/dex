@@ -20,7 +20,7 @@ func TestUserInspectsMonitorsViaAPI(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "tool")
 	sessionID := d.newSession(t).ID
-	d.send(t, sessionID, `monitor_create {"type":"reminder", "delaySeconds":300,"prompt":"check build status"}`)
+	d.send(t, sessionID, `monitor_create {"delaySeconds":300,"prompt":"check build status"}`)
 	d.waitSettled(t, sessionID)
 
 	// When the user queries Monitors for the session.

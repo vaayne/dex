@@ -55,7 +55,6 @@ type bgWake struct {
 func bgStart(t *testing.T, d *dex, session int64, args map[string]any) bgInfo {
 	t.Helper()
 	var info bgInfo
-	args["type"] = "process"
 	toolJSON(t, callSessionTool(t, d, session, "monitor_create", args), &info)
 	if !strings.HasPrefix(info.ID, "command-") || info.State != "running" || info.OutputFile == "" {
 		t.Fatalf("monitor_create returned %+v", info)
@@ -121,7 +120,7 @@ func waitWakes(t *testing.T, conn *sql.DB, session int64, n int) []bgWake {
 
 func bgRow(t *testing.T, conn *sql.DB, id string) (state, reason string) {
 	t.Helper()
-	if err := conn.QueryRowContext(t.Context(), `SELECT state, reason FROM background_commands WHERE id = ?`, strings.TrimPrefix(id, "command-")).Scan(&state, &reason); err != nil {
+	if err := conn.QueryRowContext(t.Context(), `SELECT state, reason FROM monitors WHERE id = ?`, strings.TrimPrefix(id, "command-")).Scan(&state, &reason); err != nil {
 		t.Fatal(err)
 	}
 	return state, reason
@@ -305,7 +304,7 @@ func TestUserMainStopLeavesBackgroundCommandAndMonitorActive(t *testing.T) {
 	command := bgStart(t, d, main, map[string]any{"command": taskGate(t, dir, "main-bg"), "wake": "none"})
 	waitTaskFile(t, filepath.Join(dir, "main-bg.pid"))
 	var schedule bgInfo
-	toolJSON(t, callSessionTool(t, d, main, "monitor_create", map[string]any{"type": "reminder", "delaySeconds": 300, "prompt": "check later"}), &schedule)
+	toolJSON(t, callSessionTool(t, d, main, "monitor_create", map[string]any{"delaySeconds": 300, "prompt": "check later"}), &schedule)
 
 	// When the user stops the foreground turn, only that turn ends.
 	d.setModel(t, "bash")
@@ -342,7 +341,7 @@ func TestUserSeesAnUnknownStateAfterDexCrashes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if _, err := conn.ExecContext(t.Context(), `UPDATE background_commands SET state = 'running', reason = '', exit_status = NULL, ended_at = NULL, pid = ?, pgid = ? WHERE id = ?`, process.Process.Pid, process.Process.Pid, strings.TrimPrefix(info.ID, "command-")); err != nil {
+	if _, err := conn.ExecContext(t.Context(), `UPDATE monitors SET state = 'running', reason = '', exit_status = NULL, ended_at = NULL, pid = ?, pgid = ? WHERE id = ?`, process.Process.Pid, process.Process.Pid, strings.TrimPrefix(info.ID, "command-")); err != nil {
 		t.Fatal(err)
 	}
 	// When dex starts again with the same data.
@@ -486,7 +485,7 @@ func TestUserChildBackgroundWakeDoesNotAutoEscalateToParent(t *testing.T) {
 	parent := newParent(t, d)
 	done := filepath.Join(dir, "child.done")
 	command := fmt.Sprintf("until test -f %s; do sleep 0.02; done; echo bg-finished", done)
-	message := childJSON(t, map[string]any{"tool": "monitor_create", "type": "process", "command": command})
+	message := childJSON(t, map[string]any{"tool": "monitor_create", "command": command})
 	child := spawnChild(t, d, parent, "Worker", message, "spawn")
 	waitResults(t, conn, parent, 1)
 	if err := os.WriteFile(done, nil, 0o600); err != nil {
@@ -571,7 +570,7 @@ func TestUserCannotRunMoreBackgroundCommandsThanTheBotCap(t *testing.T) {
 	session := bgSession(t, d)
 	first := bgStart(t, d, session, map[string]any{"command": taskGate(t, dir, "cap")})
 	// When the bot starts a second one.
-	answer := callSessionTool(t, d, session, "monitor_create", map[string]any{"type": "process", "command": "true"})
+	answer := callSessionTool(t, d, session, "monitor_create", map[string]any{"command": "true"})
 	// Then the call fails, and a stop makes room again.
 	if !strings.HasPrefix(answer, "spawn error:") || !strings.Contains(answer, "too many background commands") {
 		t.Fatalf("answer: %s", answer)
@@ -590,9 +589,9 @@ func TestUserManagesAllMonitorTypesTogether(t *testing.T) {
 	setSchedule := func(session int64, checkCommand string) bgInfo {
 		t.Helper()
 		var info bgInfo
-		args := map[string]any{"type": "reminder", "delaySeconds": 300, "prompt": "fixture"}
+		args := map[string]any{"delaySeconds": 300, "prompt": "fixture"}
 		if checkCommand != "" {
-			args["type"], args["command"] = "check", checkCommand
+			args["command"] = checkCommand
 		}
 		toolJSON(t, callSessionTool(t, d, session, "monitor_create", args), &info)
 		return info
@@ -641,12 +640,12 @@ func TestUserMonitorsAndProcessesShareSessionCapacity(t *testing.T) {
 	session := bgSession(t, d)
 	// Given one active Process and 31 active Monitors.
 	process := bgStart(t, d, session, map[string]any{"command": taskGate(t, dir, "shared-cap"), "wake": "none"})
-	args := map[string]any{"type": "reminder", "delaySeconds": 3600, "prompt": "check later"}
+	args := map[string]any{"delaySeconds": 3600, "prompt": "check later"}
 	for range 31 {
 		toolJSON(t, callSessionTool(t, d, session, "monitor_create", args), &bgInfo{})
 	}
 	// When the tool tries to add another Monitor of either type, the shared cap denies it.
-	for _, input := range []map[string]any{args, {"type": "process", "command": "true"}} {
+	for _, input := range []map[string]any{args, {"command": "true"}} {
 		if got := callSessionTool(t, d, session, "monitor_create", input); !strings.Contains(got, "32 active Monitors") {
 			t.Fatalf("%v exceeded shared capacity: %s", input["type"], got)
 		}
@@ -672,7 +671,7 @@ func TestUserCannotPassCommandArgumentsToASchedule(t *testing.T) {
 	} {
 		// When the bot creates a reminder, command options fail.
 		got := callSessionTool(t, d, session, "monitor_create", map[string]any{
-			"type": "reminder", "delaySeconds": 300, "prompt": "fixture", tc.key: tc.arg,
+			"delaySeconds": 300, "prompt": "fixture", tc.key: tc.arg,
 		})
 		if !strings.HasPrefix(got, "spawn error:") || !strings.Contains(got, tc.want) {
 			t.Fatalf("schedule with %s: %s", tc.key, got)
@@ -687,7 +686,7 @@ func TestUserTaskCanSetARepeatingCheckAfterCommandExit(t *testing.T) {
 	conn := taskResultDB(t, dir)
 	parent := newParent(t, d)
 	child := spawnChild(t, d, parent, "Check worker", childJSON(t, map[string]any{
-		"tool": "monitor_create", "type": "process", "command": "printf ready", "wake": "exit", "label": "check fixture",
+		"tool": "monitor_create", "command": "printf ready", "wake": "exit", "label": "check fixture",
 	}), "spawn-monitor").conversation(t)
 	wake := waitWakes(t, conn, child, 1)[0]
 	if wake.result.Event != "exited" || !strings.Contains(wake.answer, `"type":"check"`) || !strings.Contains(wake.answer, `"maxRuns":2`) {
@@ -702,7 +701,7 @@ func TestUserProcessWakeChainCannotScheduleMonitorPastLimit(t *testing.T) {
 	conn := taskResultDB(t, dir)
 	parent := newParent(t, d)
 	child := spawnChild(t, d, parent, "Chain worker", childJSON(t, map[string]any{
-		"tool": "monitor_create", "type": "process", "command": "printf ready", "wake": "exit", "label": "chain fixture 6",
+		"tool": "monitor_create", "command": "printf ready", "wake": "exit", "label": "chain fixture 6",
 	}), "spawn-monitor").conversation(t)
 	wakes := waitWakes(t, conn, child, 6)
 	if len(wakes) != 6 || !strings.Contains(wakes[5].answer, "wait for user input") {
@@ -710,7 +709,7 @@ func TestUserProcessWakeChainCannotScheduleMonitorPastLimit(t *testing.T) {
 	}
 	// A new user turn can set another command in the same session.
 	var info bgInfo
-	toolJSON(t, callSessionTool(t, d, child, "monitor_create", map[string]any{"type": "process", "command": "printf reset", "wake": "none"}), &info)
+	toolJSON(t, callSessionTool(t, d, child, "monitor_create", map[string]any{"command": "printf reset", "wake": "none"}), &info)
 	if info.ID == "" {
 		t.Fatalf("command after user input: %+v", info)
 	}

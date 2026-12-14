@@ -453,7 +453,7 @@ func acpToolRouting(tools map[string]acpMCPTool) string {
 		notes = append(notes, "Use "+strings.Join(delegation, ", ")+" for delegation.")
 	}
 	if has("monitor_create") {
-		notes = append(notes, "Use monitor_create with type process for background commands.")
+		notes = append(notes, "Start background commands with monitor_create and no schedule.")
 	}
 	return strings.Join(notes, " ")
 }

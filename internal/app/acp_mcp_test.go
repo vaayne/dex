@@ -381,7 +381,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 				"You are the front desk": kind == "Main", "You are the main bot loop": kind != "Main",
 				"This is a child session":                                       child,
 				"Use session_new, session_send, session_fork for delegation.":   slices.Contains(want, "session_new"),
-				"Use monitor_create with type process for background commands.": slices.Contains(want, "monitor_create"),
+				"Start background commands with monitor_create and no schedule.": slices.Contains(want, "monitor_create"),
 				"Use call_tool with an exact tool name":                         true,
 				"Each entry is one bullet":                                      false, "Available Dex tools:": false,
 				"shared-memory-fixture-marker": false, "agent-memory-fixture-marker": false, "project-fixture-marker": false,
@@ -716,7 +716,7 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 		t.Fatal("CLI Task read crossed the Task binding")
 	}
 	var reminder api.Monitor
-	if err := json.Unmarshal([]byte(requireAcpToolText(t, client, "monitor_create", map[string]any{"type": "reminder", "prompt": "Check status", "delaySeconds": 600})), &reminder); err != nil || reminder.Id == "" {
+	if err := json.Unmarshal([]byte(requireAcpToolText(t, client, "monitor_create", map[string]any{"prompt": "Check status", "delaySeconds": 600})), &reminder); err != nil || reminder.Id == "" {
 		t.Fatalf("create scoped reminder: %+v %v", reminder, err)
 	}
 	if got := requireAcpToolText(t, client, "monitor_list", nil); !strings.Contains(got, reminder.Id) {
@@ -726,7 +726,7 @@ func TestUserUsesScopedDexToolsThroughAcpCallTool(t *testing.T) {
 		t.Fatalf("monitor_stop: %s", got)
 	}
 	out := filepath.Join(project, "dex-approved")
-	args := map[string]any{"type": "process", "command": "printf verified >> '" + out + "'", "wake": "exit"}
+	args := map[string]any{"command": "printf verified >> '" + out + "'", "wake": "exit"}
 	if got := requireAcpToolText(t, client, "monitor_create", args); !strings.Contains(got, `"id":"command-`) {
 		t.Fatalf("unattended process: %s", got)
 	}

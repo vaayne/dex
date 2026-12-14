@@ -275,7 +275,7 @@ func TestUserSeesProcessesAndUnfinishedStopsBlockARunnerChange(t *testing.T) {
 
 	// A retained Process record without a known end also blocks, even with an empty queue.
 	// Change the fixture only after the real process is gone.
-	if _, err := write.ExecContext(t.Context(), `UPDATE background_commands SET state = 'unknown' WHERE id = ?`, strings.TrimPrefix(info.ID, "command-")); err != nil {
+	if _, err := write.ExecContext(t.Context(), `UPDATE monitors SET state = 'unknown' WHERE id = ?`, strings.TrimPrefix(info.ID, "command-")); err != nil {
 		t.Fatal(err)
 	}
 	if status, body := putRunner(t, d, ""); status != http.StatusConflict || !strings.Contains(body, "Process results are unknown") {

@@ -209,14 +209,14 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 							if !afterSearch && !fakeExposed(t, "monitor_create") {
 								return fakeCall("tool_search", map[string]any{"query": "monitor_create"}), nil
 							}
-							return fakeCall("monitor_create", map[string]any{"type": "process", "command": "printf ready", "wake": "exit", "label": fmt.Sprintf("chain fixture %d", remaining-1)}), nil
+							return fakeCall("monitor_create", map[string]any{"command": "printf ready", "wake": "exit", "label": fmt.Sprintf("chain fixture %d", remaining-1)}), nil
 						}
 					}
 					if label == "check fixture" || label == "chain fixture 1" {
 						if !afterSearch && !fakeExposed(t, "monitor_create") {
 							return fakeCall("tool_search", map[string]any{"query": "monitor_create"}), nil
 						}
-						return fakeCall("monitor_create", map[string]any{"type": "check", "delaySeconds": 60, "maxRuns": 2, "intervalSeconds": 60, "prompt": "fixture ready", "command": "exit 10"}), nil
+						return fakeCall("monitor_create", map[string]any{"delaySeconds": 60, "maxRuns": 2, "intervalSeconds": 60, "prompt": "fixture ready", "command": "exit 10"}), nil
 					}
 				}
 				data, err := json.Marshal(result, json.Deterministic(true))

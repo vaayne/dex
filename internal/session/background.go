@@ -30,7 +30,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		return MonitorInfo{}, err
 	}
 	defer release()
-	conv, _, replay, err := monitorCaller(ctx, s.q, r, "process")
+	conv, source, replay, err := monitorCaller(ctx, s.q, r, "process")
 	if err != nil {
 		return MonitorInfo{}, err
 	}
@@ -47,8 +47,13 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		}
 		defaultCwd = project.Cwd
 	}
+	rootRequestID, chainDepth, err := s.monitorChain(ctx, s.q, source)
+	if err != nil {
+		return MonitorInfo{}, err
+	}
 	params := background.StartParams{
-		CallKey: r.Key, BotID: conv.BotID, SessionID: conv.ID, SourceRequestID: r.SourceRequestID,
+		OperationKey: r.Key, BotID: conv.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID,
+		RootRequestID: rootRequestID, ChainDepth: chainDepth,
 		Command: a.Command, Wake: a.Wake, Timeout: time.Duration(a.Timeout) * time.Second, Cwd: a.Cwd,
 		DefaultCwd: defaultCwd, Label: a.Label, RunnerID: a.RunnerID, Env: env,
 		InheritEnv: a.InheritEnv, EnvKind: a.EnvKind, OutputDir: a.OutputDir, MaskOutput: a.MaskOutput,
@@ -81,21 +86,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		}
 		return MonitorInfo{}, err
 	}
-	return processInfo(row), nil
-}
-
-func processInfo(row sqlc.BackgroundCommand) MonitorInfo {
-	info := MonitorInfo{
-		Type: "process", ID: "command-" + row.ID, Label: row.Label, Command: row.Command, Wake: row.Wake, State: row.State, Reason: row.Reason,
-		Cwd: row.Cwd, OutputFile: row.OutputPath, CreatedAt: row.ProcessStartedAt,
-	}
-	if row.ExitStatus.Valid {
-		info.ExitStatus = new(int(row.ExitStatus.Int64))
-	}
-	if row.EndedAt.Valid {
-		info.EndedAt = new(row.EndedAt.Int64)
-	}
-	return info
+	return monitorInfo(row), nil
 }
 
 // stopBackground ends the background commands of the sessions that a stop ended. A command that
@@ -158,17 +149,17 @@ func StoreProcessWake(ctx context.Context, q *sqlc.Queries, wake sqlc.CreateSess
 
 // A saved Process can outlive its Session turn. Check the producer, not
 // just the event prefix, before admitting either kind of follow-up.
-func processForWake(ctx context.Context, q *sqlc.Queries, event string) (sqlc.BackgroundCommand, error) {
+func processForWake(ctx context.Context, q *sqlc.Queries, event string) (sqlc.Monitor, error) {
 	key, ok := strings.CutPrefix(event, "background:")
 	id, suffix, found := strings.Cut(key, ":")
 	if !ok || !found || suffix == "" {
-		return sqlc.BackgroundCommand{}, errMonitorTarget
+		return sqlc.Monitor{}, errMonitorTarget
 	}
-	row, err := q.GetBackgroundCommand(ctx, id)
+	row, err := q.GetMonitor(ctx, id)
 	if err != nil {
 		return row, err
 	}
-	if row.State == background.StateUnknown || row.Reason == "stop" || row.Wake == background.WakeNone || (suffix == "end" && !row.EndedAt.Valid) || (suffix != "end" && row.Wake != background.WakeLines) {
+	if row.Kind != background.KindCommand || row.State == background.StateUnknown || row.Reason == "stop" || row.Wake == background.WakeNone || (suffix == "end" && !row.EndedAt.Valid) || (suffix != "end" && row.Wake != background.WakeLines) {
 		return row, errMonitorTarget
 	}
 	return row, nil
