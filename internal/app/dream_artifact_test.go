@@ -29,7 +29,7 @@ func TestUserDreamDoesNotReceiveArtifactTools(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	q := sqlc.New(a.db)
-	if err := q.UpdateBotSettings(ctx, sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: "tool-names"}); err != nil {
+	if err := q.UpdateBotSettings(ctx, sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: "tool-names", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
 	const id = "artifact-permissions"

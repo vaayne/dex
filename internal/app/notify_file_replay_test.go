@@ -37,7 +37,7 @@ func TestUserNotifyFileReplayDoesNotPublishOrQueueAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessions := a.bots.sessions
-	if err := sqlc.New(a.db).UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: "tool"}); err != nil {
+	if err := sqlc.New(a.db).UpdateBotSettings(t.Context(), sqlc.UpdateBotSettingsParams{ID: DefaultBotID, Name: "Bot", ModelProvider: "faux", ModelID: "tool", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
 	const requestID = "notify-replay"

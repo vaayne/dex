@@ -140,7 +140,7 @@ type childTurnRow struct {
 
 func childTurns(t *testing.T, conn *sql.DB, child int64) []childTurnRow {
 	t.Helper()
-	rows, err := conn.QueryContext(t.Context(), `SELECT id, status, coalesce(reason, ''), coalesce(answer, ''), coalesce(parent_request_id, '') FROM submissions WHERE session_id = ? AND source = 'parent' ORDER BY rowid`, child)
+	rows, err := conn.QueryContext(t.Context(), `SELECT id, status, coalesce(reason, ''), coalesce(answer, ''), coalesce(parent_request_id, '') FROM submissions WHERE session_id = ? AND source IN ('user', 'parent') ORDER BY rowid`, child)
 	if err != nil {
 		t.Fatal(err)
 	}

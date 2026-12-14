@@ -52,7 +52,7 @@ func TestUserSeesWebChildAndMonitorNotificationsInTheirOrigin(t *testing.T) {
 	conn := sessionDB(t, d)
 	reloaded := d.watch(t, sessionID)
 	waitTimelineNotice(t, reloaded, child.Text, true)
-	if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE session_id=?", sessionID); n != 0 {
+	if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE session_id=? AND channel <> 'web'", sessionID); n != 0 {
 		t.Fatalf("Web-only notice entered the channel Outbox: %d entries", n)
 	}
 

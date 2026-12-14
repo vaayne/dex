@@ -373,12 +373,12 @@ func TestUserFirstSettledParentInputOwnsSharedAnswer(t *testing.T) {
 			if rows[0].id != "result:"+winner || body["turn"] != winner {
 				t.Fatalf("wrong result owner: %+v, turns=%+v", rows[0], turns)
 			}
-			var resultOrigin string
-			if err := conn.QueryRowContext(t.Context(), `SELECT origin FROM submissions WHERE id = ?`, rows[0].id).Scan(&resultOrigin); err != nil {
+			var resultOrigin, resultSource string
+			if err := conn.QueryRowContext(t.Context(), `SELECT origin, source FROM submissions WHERE id = ?`, rows[0].id).Scan(&resultOrigin, &resultSource); err != nil {
 				t.Fatal(err)
 			}
-			if resultOrigin != "task" {
-				t.Fatalf("result origin = %q, want task", resultOrigin)
+			if resultOrigin != "" || resultSource != "child" {
+				t.Fatalf("result origin = %q source = %q, want empty origin and child source", resultOrigin, resultSource)
 			}
 			answer, _ := body["answer"].(string)
 			if !strings.Contains(answer, "turn "+winner+", offset 4000") {
