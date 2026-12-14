@@ -212,3 +212,10 @@ test("routes Automations globally, moves Wide reading width to Settings General,
   const result = browser.locator(`main a[href="${row.path}"]`);
   await expect(result).toBeVisible();
 });
+
+for (const q of ["42", "true", "false"]) {
+  test(`preserves the literal session search ${q}`, async ({ app, screen }) => {
+    await app.open(`/sessions?q=${q}`);
+    await expect(screen.getByRole("searchbox", "Search sessions")).toHaveValue(q);
+  });
+}

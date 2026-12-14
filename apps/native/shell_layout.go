@@ -285,7 +285,13 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		return r.path()
 	}
 
-	sidebarSections := func(onCreateBot func()) []ui.SidebarSection {
+	sidebarSections := func(onCreateBot func(), touch bool) []ui.SidebarSection {
+		actionSize := core.Points(24)
+		actionIcon := core.Points(13)
+		if touch {
+			actionSize = 44
+			actionIcon = 16
+		}
 		bots := ui.SidebarSection{
 			TestID:  "sidebar-bots",
 			Title:   locales.TabBots(cx),
@@ -326,10 +332,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					botAvatar(botID, name, 20),
 					core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})},
 					dot,
-					ui.IconButton{TestID: "new-isolated-session-" + botID, Label: locales.NewIsolatedSession(cx), Icon: lucide.Plus, Size: 24, IconSize: 13, OnPress: func() {
+					ui.IconButton{TestID: "new-isolated-session-" + botID, Label: locales.NewIsolatedSession(cx), Icon: lucide.Plus, Size: actionSize, IconSize: actionIcon, OnPress: func() {
 						s.newIsolatedSession(cx, nativeRoute{kind: routeChat, botID: botID})
 					}},
-					ui.IconButton{TestID: "bot-settings-" + botID, Label: locales.BotSettings(cx), Icon: lucide.Settings, Size: 24, IconSize: 13, OnPress: func() {
+					ui.IconButton{TestID: "bot-settings-" + botID, Label: locales.BotSettings(cx), Icon: lucide.Settings, Size: actionSize, IconSize: actionIcon, OnPress: func() {
 						s.open(workspaceWebRoute(path + "/bot"))
 					}},
 				},
@@ -440,7 +446,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			}
 		},
 		SectionsFunc: func() []ui.SidebarSection {
-			return sidebarSections(func() { s.createBot.Set(true) })
+			return sidebarSections(func() { s.createBot.Set(true) }, false)
 		},
 	}
 	searchShortcut := "mod+k"
@@ -629,7 +635,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					return sidebarSections(func() {
 						drawerOpen.Set(false)
 						s.createBot.Set(true)
-					})
+					}, true)
 				},
 			},
 			core.View{
@@ -669,9 +675,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			} else if botID, _, _, ok := botSubpage(r.path()); r.kind == routeWeb && ok {
 				r.botID = botID
 				controls = s.chatActions(cx, r, tier(), false)
-			}
-			if len(controls) > 0 {
-				controls = append(controls, core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(20)}, StyleFunc: ui.Filled(colors.Line)})
 			}
 			controls = append(controls, s.activityControl(cx, openActivity, tier() == tierMobile, active))
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: controls}

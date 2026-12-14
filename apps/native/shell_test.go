@@ -109,19 +109,15 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 		t.Fatal("returning to the child session replaced the canvas")
 	}
 
-	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
-	app.WaitFor("id:all-artifacts", 10*time.Second)
-	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
-	app.WaitUntil(10*time.Second, func() bool {
-		return webCommand(app, "dex-native-navigate", `"/artifacts?session=42"`)
-	})
-	embeddedRoute(app, "/b/default/artifacts?session=42")
+	// Session 42 has 0 files so the on-demand Session files trigger stays hidden.
+	if app.Exists("id:open-artifacts") {
+		t.Fatal("open-artifacts trigger rendered for a session with 0 files")
+	}
+	embeddedRoute(app, "/artifacts")
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
 	if app.Find(workspaceView).ID != id {
 		t.Fatal("opening Artifacts replaced the canvas")
 	}
-	app.Back()
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/b/default/s/42"`) })
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes","main":false}`)
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)

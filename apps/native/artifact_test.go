@@ -43,7 +43,7 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	app := desktopTestWorkspace(t, client)
 	dest := filepath.Join(t.TempDir(), name)
 	app.SaveFile = func(nsgotest.FileSave) string { return dest }
-	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.WaitFor(workspaceView, 10*time.Second)
 	embeddedReady(app)
 	app.Emit(workspaceView, "hostMessage", `{"op":"saveArtifact","botId":"default","artifactId":"`+id+`","version":1}`)
 	if !waitQuickAsk(t, checked) {

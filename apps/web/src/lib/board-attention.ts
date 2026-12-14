@@ -14,7 +14,7 @@ export function boardAttentionOptions() {
   return {
     ...options,
     refetchInterval: (query: { state: { data: BoardAttention | undefined } }) =>
-      query.state.data?.sessions.some((session) => session.state === "running") ? 30_000 : (false as const),
+      query.state.data?.sessions.some((session) => session.busy) ? 30_000 : (false as const),
   };
 }
 
