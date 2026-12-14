@@ -539,7 +539,7 @@ func (q *Queries) SupersedeTaskProgress(ctx context.Context, topicKey string) er
 }
 
 const taskCreationSource = `-- name: TaskCreationSource :one
-SELECT source_request_id FROM task_tool_operations
+SELECT source_request_id FROM operations
 WHERE action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = ?1
 LIMIT 1
 `

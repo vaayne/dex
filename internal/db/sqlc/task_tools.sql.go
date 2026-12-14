@@ -19,32 +19,6 @@ func (q *Queries) ClearTaskPrimarySession(ctx context.Context, taskID string) er
 	return err
 }
 
-const createTaskToolOperation = `-- name: CreateTaskToolOperation :exec
-INSERT INTO task_tool_operations (key, bot_id, session_id, source_request_id, action, result)
-VALUES (?, ?, ?, ?, ?, ?)
-`
-
-type CreateTaskToolOperationParams struct {
-	Key             string `json:"key"`
-	BotID           string `json:"bot_id"`
-	SessionID       int64  `json:"session_id"`
-	SourceRequestID string `json:"source_request_id"`
-	Action          string `json:"action"`
-	Result          string `json:"result"`
-}
-
-func (q *Queries) CreateTaskToolOperation(ctx context.Context, arg CreateTaskToolOperationParams) error {
-	_, err := q.db.ExecContext(ctx, createTaskToolOperation,
-		arg.Key,
-		arg.BotID,
-		arg.SessionID,
-		arg.SourceRequestID,
-		arg.Action,
-		arg.Result,
-	)
-	return err
-}
-
 const getTaskByNumber = `-- name: GetTaskByNumber :one
 SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.number = ?
@@ -103,24 +77,6 @@ func (q *Queries) GetTaskSession(ctx context.Context, arg GetTaskSessionParams) 
 		&i.State,
 		&i.StartedAt,
 		&i.EndedAt,
-	)
-	return i, err
-}
-
-const getTaskToolOperation = `-- name: GetTaskToolOperation :one
-SELECT "key", bot_id, session_id, source_request_id, "action", result FROM task_tool_operations WHERE key = ?
-`
-
-func (q *Queries) GetTaskToolOperation(ctx context.Context, key string) (TaskToolOperation, error) {
-	row := q.db.QueryRowContext(ctx, getTaskToolOperation, key)
-	var i TaskToolOperation
-	err := row.Scan(
-		&i.Key,
-		&i.BotID,
-		&i.SessionID,
-		&i.SourceRequestID,
-		&i.Action,
-		&i.Result,
 	)
 	return i, err
 }

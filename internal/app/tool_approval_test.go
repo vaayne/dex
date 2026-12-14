@@ -78,7 +78,7 @@ func TestUserApprovesAnAskedToolCallOnceInItsOwnSession(t *testing.T) {
 	d := startDexWith(t, cfg)
 	conn := controlWriteDB(t, dataDir)
 	runs := func() int {
-		return count(t, conn, "SELECT count(*) FROM task_tool_operations WHERE action = 'notes_file'")
+		return count(t, conn, "SELECT count(*) FROM operations WHERE action = 'notes_file'")
 	}
 
 	// Given a notes tool and a policy that asks the Owner before each notes call.

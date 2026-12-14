@@ -4,7 +4,7 @@ UPDATE tasks SET acceptance_criteria = @acceptance_criteria,
 WHERE id = @id RETURNING *;
 
 -- name: TaskCreationSource :one
-SELECT source_request_id FROM task_tool_operations
+SELECT source_request_id FROM operations
 WHERE action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = @task_id
 LIMIT 1;
 

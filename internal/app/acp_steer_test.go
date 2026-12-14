@@ -56,7 +56,7 @@ func TestUserSteersAcpTurn(t *testing.T) {
 				client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
 				requireAcpToolText(t, client, "task_new", map[string]any{"title": "Task after steer"})
 				var source string
-				if err := sessionDB(t, d).QueryRowContext(t.Context(), `SELECT source_request_id FROM task_tool_operations WHERE action = 'new'`).Scan(&source); err != nil || source != steer {
+				if err := sessionDB(t, d).QueryRowContext(t.Context(), `SELECT source_request_id FROM operations WHERE action = 'new'`).Scan(&source); err != nil || source != steer {
 					t.Fatalf("tool source = %q, %v; want %q", source, err, steer)
 				}
 				if _, err := fmt.Fprintln(release, "release"); err != nil {

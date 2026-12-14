@@ -63,7 +63,7 @@ run-specific key (`automation:<id>:<run id>`) and starts a new Session. The old
 transcript stays readable.
 
 The `automation_notification_targets` table stores authorized recipients. The
-`automation_tool_operations` table stores committed tool results for replay.
+shared `operations` table stores committed tool results for replay.
 A user can select a primary notification target for each bot. Each automation can
 turn notifications off, follow the primary target, or select another authorized
 recipient of that bot. If an update omits the notification field, Dex keeps the saved value. The

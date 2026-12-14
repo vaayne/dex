@@ -71,10 +71,3 @@ AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = en.task_id AND r.
   AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = en.seq)
 ORDER BY priority, sort_seq
 LIMIT @max_rows;
-
--- name: GetTaskToolOperation :one
-SELECT * FROM task_tool_operations WHERE key = ?;
-
--- name: CreateTaskToolOperation :exec
-INSERT INTO task_tool_operations (key, bot_id, session_id, source_request_id, action, result)
-VALUES (?, ?, ?, ?, ?, ?);

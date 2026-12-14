@@ -112,7 +112,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err != nil {
 		return zero, err
 	}
-	prior, err := q.GetTaskToolOperation(ctx, c.Key)
+	prior, err := q.GetOperation(ctx, c.Key)
 	if err == nil {
 		if prior.BotID != c.BotID || prior.SessionID != conv.ID || prior.SourceRequestID != source.ID || prior.Action != action {
 			return zero, invalid("the tool key belongs to another operation")
@@ -136,7 +136,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err != nil {
 		return zero, err
 	}
-	if err := q.CreateTaskToolOperation(ctx, sqlc.CreateTaskToolOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: source.ID, Action: action, Result: string(data)}); err != nil {
+	if _, err := q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: source.ID, Action: action, Result: string(data)}); err != nil {
 		return zero, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -192,7 +192,7 @@ func TestUserCommentsOnAGitHubPullOnlyThroughASelectedCurrentPlugin(t *testing.T
 	if n := count(t, conn, "SELECT count(*) FROM task_objects WHERE namespace = ? AND object_type = 'pull_request' AND object_key = '7' AND task_id = ?", namespace, task.Id); n != 1 {
 		t.Fatalf("the PR link is missing: %d", n)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM task_tool_operations WHERE action = 'github_comment' AND bot_id = 'default'"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM operations WHERE action = 'github_comment' AND bot_id = 'default'"); n != 1 {
 		t.Fatalf("want one tool receipt, got %d", n)
 	}
 
@@ -299,7 +299,7 @@ func TestUserIsToldToCheckAnUncertainPluginCommentAfterARestart(t *testing.T) {
 	if n := len(fake.seen()); n != 1 {
 		t.Fatalf("an uncertain comment ran %d times", n)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM task_tool_operations WHERE action = 'github_comment'"); n != 0 {
+	if n := count(t, conn, "SELECT count(*) FROM operations WHERE action = 'github_comment'"); n != 0 {
 		t.Fatalf("an uncertain call has %d receipts", n)
 	}
 }
@@ -339,7 +339,7 @@ func TestUserStopsAnInFlightPluginCommentAndDexDoesNotSendItAgain(t *testing.T) 
 	if n := len(fake.seen()); n != 1 {
 		t.Fatalf("a stopped comment ran %d times", n)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM task_tool_operations WHERE action = 'github_comment'"); n != 0 {
+	if n := count(t, conn, "SELECT count(*) FROM operations WHERE action = 'github_comment'"); n != 0 {
 		t.Fatalf("a stopped call has %d receipts", n)
 	}
 }
@@ -433,7 +433,7 @@ func TestUserPluginToolLinksOnlyObjectsOfItsOwnSourceAndCannotReplaceDexTools(t 
 	if n := count(t, conn, "SELECT count(*) FROM task_objects WHERE namespace = ? AND object_type = 'ticket' AND object_key = '42' AND task_id = ?", "notes/"+alpha, first.Id); n != 1 {
 		t.Fatalf("the Source link is missing: %d", n)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM task_tool_operations WHERE action = 'notes_file'"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM operations WHERE action = 'notes_file'"); n != 1 {
 		t.Fatalf("want one receipt, got %d", n)
 	}
 	if answer := taskTool(t, d, id, "notes_file", map[string]any{"sourceId": alpha, "taskId": second.Key}); !strings.HasPrefix(answer, "tool error:") || !strings.Contains(answer, "another Task") {

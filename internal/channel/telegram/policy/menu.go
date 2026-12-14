@@ -232,7 +232,7 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := p.q.WithTx(tx)
-	if err := q.LockAutomationTools(ctx); err != nil {
+	if err := q.LockOperations(ctx); err != nil {
 		return false, err
 	}
 	row, err := q.GetTelegramCallback(ctx, id)

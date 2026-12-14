@@ -100,7 +100,7 @@ func (s *ToolService) operation(ctx context.Context, q *sqlc.Queries, c engine.T
 	if err != nil {
 		return conv, false, err
 	}
-	prior, err := q.GetAutomationToolOperation(ctx, c.Key)
+	prior, err := q.GetOperation(ctx, c.Key)
 	if err == nil {
 		if prior.BotID != c.BotID || prior.SessionID != conv.ID || prior.SourceRequestID != source.ID || prior.Action != action {
 			return conv, false, invalid("tool key belongs to another operation")
@@ -125,7 +125,7 @@ func (s *ToolService) mutate(ctx context.Context, c engine.TaskContext, action s
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.service.q.WithTx(tx)
-	if err = q.LockAutomationTools(ctx); err != nil {
+	if err = q.LockOperations(ctx); err != nil {
 		return err
 	}
 	conv, replay, err := s.operation(ctx, q, c, action, out)
@@ -147,7 +147,7 @@ func (s *ToolService) mutate(ctx context.Context, c engine.TaskContext, action s
 	if err != nil {
 		return err
 	}
-	if err = q.CreateAutomationToolOperation(ctx, sqlc.CreateAutomationToolOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: c.SourceRequestID, Action: action, Result: string(data)}); err != nil {
+	if _, err = q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: c.Key, BotID: c.BotID, SessionID: conv.ID, SourceRequestID: c.SourceRequestID, Action: action, Result: string(data)}); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

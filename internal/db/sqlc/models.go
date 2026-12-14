@@ -78,15 +78,6 @@ type AutomationRun struct {
 	NotificationNote string         `json:"notification_note"`
 }
 
-type AutomationToolOperation struct {
-	Key             string `json:"key"`
-	BotID           string `json:"bot_id"`
-	SessionID       int64  `json:"session_id"`
-	SourceRequestID string `json:"source_request_id"`
-	Action          string `json:"action"`
-	Result          string `json:"result"`
-}
-
 type BackgroundCommand struct {
 	ID               string        `json:"id"`
 	CallKey          string        `json:"call_key"`
@@ -165,12 +156,6 @@ type ChannelWebhookQueue struct {
 	Payload    []byte `json:"payload"`
 }
 
-type CompactReceipt struct {
-	ID           string `json:"id"`
-	SessionID    int64  `json:"session_id"`
-	Instructions string `json:"instructions"`
-}
-
 type ConfiguredChannelAddress struct {
 	BotID     string      `json:"bot_id"`
 	Platform  string      `json:"platform"`
@@ -228,14 +213,6 @@ type FeishuSetting struct {
 	Reactions         sql.NullInt64 `json:"reactions"`
 	VerificationToken string        `json:"verification_token"`
 	EncryptKey        string        `json:"encrypt_key"`
-}
-
-type ForkReceipt struct {
-	ID          string `json:"id"`
-	SourceID    int64  `json:"source_id"`
-	EntryID     int64  `json:"entry_id"`
-	BeforeEntry int64  `json:"before_entry"`
-	ForkID      int64  `json:"fork_id"`
 }
 
 type MainTurnStop struct {
@@ -296,6 +273,15 @@ type OnePassword struct {
 	ConnectHost         string `json:"connect_host"`
 	ConnectToken        string `json:"connect_token"`
 	ServiceAccountToken string `json:"service_account_token"`
+}
+
+type Operation struct {
+	Key             string `json:"key"`
+	BotID           string `json:"bot_id"`
+	SessionID       int64  `json:"session_id"`
+	SourceRequestID string `json:"source_request_id"`
+	Action          string `json:"action"`
+	Result          string `json:"result"`
 }
 
 type OutboxDeliveryDiagnostic struct {
@@ -597,15 +583,6 @@ type TaskSession struct {
 	State         string        `json:"state"`
 	StartedAt     int64         `json:"started_at"`
 	EndedAt       sql.NullInt64 `json:"ended_at"`
-}
-
-type TaskToolOperation struct {
-	Key             string `json:"key"`
-	BotID           string `json:"bot_id"`
-	SessionID       int64  `json:"session_id"`
-	SourceRequestID string `json:"source_request_id"`
-	Action          string `json:"action"`
-	Result          string `json:"result"`
 }
 
 type TaskWait struct {

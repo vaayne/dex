@@ -37,7 +37,7 @@ func (s *Service) PluginReceipt(ctx context.Context, c engine.TaskContext, actio
 	if err != nil {
 		return PluginResult{}, false, err
 	}
-	prior, err := s.q.GetTaskToolOperation(ctx, c.Key)
+	prior, err := s.q.GetOperation(ctx, c.Key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PluginResult{}, false, session.CheckToolWrite(ctx, s.q, conv, source)
 	}

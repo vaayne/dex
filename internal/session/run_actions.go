@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -76,16 +77,22 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	} else {
 		instructions := *compact
 		if requestID != "" {
-			created, err := s.q.CreateCompactReceipt(ctx, sqlc.CreateCompactReceiptParams{ID: requestID, SessionID: sessionID, Instructions: instructions})
+			result, err := json.Marshal(compactResult{Instructions: instructions})
+			if err != nil {
+				return err
+			}
+			created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
 			if err != nil {
 				return err
 			}
 			if created == 0 {
-				receipt, err := s.q.GetCompactReceipt(ctx, requestID)
+				receipt, err := s.q.GetOperation(ctx, requestID)
 				if err != nil {
 					return err
 				}
-				if receipt.SessionID != sessionID || receipt.Instructions != instructions {
+				var prior compactResult
+				if receipt.Action != "compact" || receipt.SessionID != sessionID ||
+					json.Unmarshal([]byte(receipt.Result), &prior) != nil || prior.Instructions != instructions {
 					return ErrOperationID
 				}
 			}
@@ -109,4 +116,9 @@ func (s *Service) apiActionInput(ctx context.Context, bot sqlc.Bot, conv sqlc.Se
 	input := inputForSession(conv, options)
 	input.Kind, input.Origin = "message", "web"
 	return input, nil
+}
+
+// compactResult is the operation result of a compaction, keyed by the request ID.
+type compactResult struct {
+	Instructions string `json:"instructions"`
 }

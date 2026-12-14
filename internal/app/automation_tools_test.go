@@ -114,7 +114,7 @@ func TestUserManagesAutomationsThroughSession(t *testing.T) {
 func savedRoutineCaller(t *testing.T, conn *sql.DB, action string) engine.TaskContext {
 	t.Helper()
 	var c engine.TaskContext
-	err := conn.QueryRowContext(t.Context(), `SELECT o.bot_id,c.execution_id,o.source_request_id,o.key FROM automation_tool_operations o JOIN sessions c ON c.id=o.session_id WHERE action=? ORDER BY o.rowid DESC LIMIT 1`, action).Scan(&c.BotID, &c.ConversationID, &c.SourceRequestID, &c.Key)
+	err := conn.QueryRowContext(t.Context(), `SELECT o.bot_id,c.execution_id,o.source_request_id,o.key FROM operations o JOIN sessions c ON c.id=o.session_id WHERE action=? ORDER BY o.rowid DESC LIMIT 1`, action).Scan(&c.BotID, &c.ConversationID, &c.SourceRequestID, &c.Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestUserAutomationMutationFailurePreservesCauseAndRollsBack(t *testing.T) {
 	args := map[string]any{"name": "Atomic", "prompt": "check", "schedule": map[string]any{"kind": "every", "minutes": 30}, "timeZone": "UTC"}
 	fail := func(action string) {
 		t.Helper()
-		_, err := conn.ExecContext(t.Context(), `CREATE TRIGGER fail_routine_receipt BEFORE INSERT ON automation_tool_operations WHEN NEW.action='`+action+`' BEGIN SELECT RAISE(ABORT,'routine receipt write failed'); END`)
+		_, err := conn.ExecContext(t.Context(), `CREATE TRIGGER fail_routine_receipt BEFORE INSERT ON operations WHEN NEW.action='`+action+`' BEGIN SELECT RAISE(ABORT,'routine receipt write failed'); END`)
 		if err != nil {
 			t.Fatal(err)
 		}

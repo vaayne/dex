@@ -177,7 +177,7 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Sessi
 // A skipped run has no input and its session ID is 0.
 func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInput) (AutomationInputResult, error) {
 	// Take the SQLite writer before reading, so an edit or a deletion cannot pass a check before the insert.
-	if err := q.LockAutomationTools(ctx); err != nil {
+	if err := q.LockOperations(ctx); err != nil {
 		return AutomationInputResult{}, err
 	}
 	if err := db.RequireBotExists(ctx, q, in.Expected.BotID); err != nil {
