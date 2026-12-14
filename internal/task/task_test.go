@@ -36,7 +36,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return botForInput(t, q, conv, sqlc.Submission{})
+		return botForInput(ctx, t, q, conv, sqlc.Submission{})
 	}
 
 	delivery := scopedActor(t.Context(), t, q, task.ResponsibleSessionID.Int64)
@@ -85,7 +85,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"unlinked-assignee-child", actorAt(3), false, "", "", "", ""},
 		{"historical-link", actorAt(4), false, "", "", "", ""},
 		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", ""},
-		{"unrelated-bot-linked-session-id", botForInput(t, q, sqlc.Session{BotID: "other", ID: 4, ParentID: sql.NullInt64{Int64: 1, Valid: true}}, sqlc.Submission{}), false, "", "", "", ""},
+		{"unrelated-bot-linked-session-id", botForInput(ctx, t, q, sqlc.Session{BotID: "other", ID: 4, ParentID: sql.NullInt64{Int64: 1, Valid: true}}, sqlc.Submission{}), false, "", "", "", ""},
 		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "", "", ""},
 		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", ""},
 		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", ""},
@@ -467,12 +467,12 @@ func scopedActor(ctx context.Context, t *testing.T, q *sqlc.Queries, id int64) t
 	if err != nil {
 		t.Fatal(err)
 	}
-	return botForInput(t, q, conv, input)
+	return botForInput(ctx, t, q, conv, input)
 }
 
-func botForInput(t *testing.T, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) tasksvc.Actor {
+func botForInput(ctx context.Context, t *testing.T, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) tasksvc.Actor {
 	t.Helper()
-	actor, err := tasksvc.BotForInput(t.Context(), q, conv, src)
+	actor, err := tasksvc.BotForInput(ctx, q, conv, src)
 	if err != nil {
 		t.Fatal(err)
 	}

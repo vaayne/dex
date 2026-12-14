@@ -118,6 +118,9 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 			// A Task wait is also a durable acceptance gate on the linked object.
 			ledger = tasksvc.NewLedger(q)
 			info, err = registerTaskMonitor(ctx, q, ledger, conv, source, wait, now.UnixMilli())
+			if err != nil {
+				return MonitorInfo{}, err
+			}
 		} else {
 			if ok, err := Writable(ctx, q, conv); err != nil || !ok || conv.ParentID.Valid {
 				return MonitorInfo{}, cmp.Or(err, errMonitorTarget)
