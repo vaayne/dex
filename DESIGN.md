@@ -133,16 +133,24 @@ sets the order of the shell and workspace changes.
   and a Wide reading width checkbox on desktop Chat. The checkbox switches
   the chat column between centered `760px` and wide `1280px` max width. The
   menu shows a dot when the latest Automation run failed or Web has an unsaved
-  instructions draft. Use the same composer controls for all writable Sessions,
-  including Main. Put the settings gear after the attachment button. It opens
-  a non-modal popover with Runner, Project, and supported ACP controls. Browse
-  project folders in the popover. Keep model and thinking in the model picker.
-  Use an icon with an active dot for Monitors. Put the active count in its
-  tooltip and accessible name, not on the button. Show active reminders, checks and processes before at most three recent completions. Keep Outbox out of this panel. The attachment button still opens the file picker directly. Keep
-  approvals, blocking errors, and their corrective actions visible. Make each
-  primary touch target at least 44px wide and 44px high. Center Jump to latest
-  on the transcript reading column above the composer. Use the same Web
-  transcript and composer in the browser and the canvas.
+  instructions draft. Use the same three-layer composer for all writable Sessions,
+  including Main. Layer 1 sits above the card and stays empty when idle; it holds
+  alerts, notices, the collapsible single-row Monitors strip (hidden when there
+  are no monitors and no error), and exclusive focus cards for bot questions and
+  CLI permissions with a toggle to reveal the composer and a Stop action when
+  stoppable. Layer 2 is a single-bordered card with only `+` (attachments) and a
+  borderless model and thinking button on the left, and a single primary action
+  slot on the right (disabled send, terracotta send, ink stop when running with
+  no draft, or a terracotta split button for `Steer` / `Queue` and `Stop` when
+  running with a draft). Layer 3 is a 24px borderless footer below the card with
+  one Location trigger on the left (opening an `AdaptiveOverlay` for Runner and
+  inline project browsing) and ACP mode plus a 16px Context ring on the right.
+  Show active reminders, checks, and processes before at most three recent
+  completions in Monitors, and keep Outbox out of this strip. Keep approvals,
+  blocking errors, and their corrective actions visible. Make each primary touch
+  target at least 44px wide and 44px high. Center Jump to latest on the
+  transcript reading column above the composer. Use the same Web transcript and
+  composer in the browser and the canvas.
 - **Artifacts.** Put the global `/artifacts` directory between Board and
   Integrations. Use a collapsible list beside the preview on desktop and
   list-to-detail navigation with a Back control on phones. Keep standard

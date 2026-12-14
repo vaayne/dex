@@ -24,47 +24,91 @@ export function optionLabel(option: Option, options: Option[]) {
 
 export function AcpInteractionCard({
   interaction,
+  botName = "the bot",
   pending,
+  stoppable = false,
+  stopPending = false,
+  composerRevealed = false,
   error,
   respond,
+  onStop,
+  onToggleComposer,
 }: {
   interaction: AcpInteraction;
+  botName?: string;
   pending: boolean;
+  stoppable?: boolean;
+  stopPending?: boolean;
+  composerRevealed?: boolean;
   error?: string;
   respond: (answer: Answer) => void;
+  onStop?: () => void;
+  onToggleComposer?: () => void;
 }) {
   return (
-    <section aria-label="CLI permission" className="mb-3 space-y-3 rounded-lg border bg-card p-3">
-      <div>
-        <p className="text-xs text-muted-foreground">{interaction.cli} asks for permission</p>
-        <p className="text-sm font-medium [overflow-wrap:anywhere]">{interaction.title}</p>
-        {interaction.detail ? (
-          <p className="mt-1 max-h-24 overflow-y-auto text-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
-            {interaction.detail}
+    <section aria-label="CLI permission" className="overflow-hidden rounded-xl border border-border bg-card">
+      <div className="flex min-h-9 items-center gap-2.5 border-b border-border px-3.5 py-2">
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
+        <span className="min-w-0 flex-1 text-xs font-semibold text-foreground">
+          {interaction.cli} asks for permission
+        </span>
+        {stoppable && onStop ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={stopPending}
+            onClick={onStop}
+            className="shrink-0 text-muted-foreground hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
+          >
+            Stop run
+          </Button>
+        ) : null}
+      </div>
+      <div className="space-y-3 p-3.5">
+        <div>
+          <p className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{interaction.title}</p>
+          {interaction.detail ? (
+            <pre className="mt-1.5 max-h-28 overflow-y-auto rounded-lg border border-border bg-background p-2.5 font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+              {interaction.detail}
+            </pre>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap gap-2 max-sm:[&_button]:min-h-11 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
+          {interaction.options.map((option) => (
+            <Button
+              key={option.optionId}
+              size="sm"
+              variant={option.kind.startsWith("reject_") ? "outline" : "default"}
+              disabled={pending}
+              title={option.name}
+              onClick={() => respond({ action: "select", optionId: option.optionId })}
+            >
+              <bdi className="max-w-48 truncate">{optionLabel(option, interaction.options)}</bdi>
+            </Button>
+          ))}
+          <Button size="sm" variant="ghost" disabled={pending} onClick={() => respond({ action: "cancel" })}>
+            Cancel
+          </Button>
+        </div>
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
           </p>
         ) : null}
       </div>
-      <div className="flex flex-wrap gap-2 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
-        {interaction.options.map((option) => (
+      {onToggleComposer ? (
+        <div className="flex items-center justify-end border-t border-border px-3.5 py-1.5">
           <Button
-            key={option.optionId}
-            size="sm"
-            variant={option.kind.startsWith("reject_") ? "outline" : "default"}
-            disabled={pending}
-            title={option.name}
-            onClick={() => respond({ action: "select", optionId: option.optionId })}
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={onToggleComposer}
+            className="text-muted-foreground hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
           >
-            <bdi className="max-w-48 truncate">{optionLabel(option, interaction.options)}</bdi>
+            {composerRevealed ? "Hide composer" : `Message ${botName} instead`}
           </Button>
-        ))}
-        <Button size="sm" variant="ghost" disabled={pending} onClick={() => respond({ action: "cancel" })}>
-          Cancel
-        </Button>
-      </div>
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        </div>
       ) : null}
     </section>
   );

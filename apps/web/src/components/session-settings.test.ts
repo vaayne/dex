@@ -1,6 +1,13 @@
 import { expect, test } from "vite-plus/test";
+import { nextModelPickerOpen } from "./model-picker";
 import { defaultAcpMode } from "./session-settings";
 import type { AcpMode } from "../api/generated/types.gen";
+
+test("nextModelPickerOpen closes on model save and stays open on model error or thinking save", () => {
+  expect(nextModelPickerOpen("model-saved")).toBe(false);
+  expect(nextModelPickerOpen("model-failed")).toBe(true);
+  expect(nextModelPickerOpen("thinking-saved")).toBe(true);
+});
 
 test("defaultAcpMode prefers full-access only for agy", () => {
   // Given mode lists reported by Antigravity and another ACP CLI.

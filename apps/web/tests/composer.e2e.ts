@@ -72,28 +72,25 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const button = (name: string) => page.getByRole("button", { name, exact: true });
       const model = button("Set model");
       const runner = page.getByRole("combobox", { name: "Runner", exact: true });
-      const project = button("Set project directory");
+      const location = button("Session location");
       const mode = button("Set ACP mode");
       const activity = button("Monitors: 0 active");
       const attach = button("Attach files");
       const send = button("Send message");
       const card = page.locator("form").filter({ has: textbox });
-      const region = page.getByRole("region", { name: "Task settings", exact: true });
-      const settings = button("Session settings");
-      const dialog = page.getByRole("dialog", { name: "Session settings", exact: true });
+      const dialog = page.getByRole("dialog", { name: "Session location", exact: true });
       await model.waitFor();
-      await expect(await activity.textContent()).toBe("");
-      await expect(await activity.getAttribute("title")).toContain("0 active");
-
-      await card.locator(settings).waitFor({ timeout: 5000 });
-      expect(await settings.textContent()).toBe("");
-      expect(await region.count()).toBe(0);
+      expect(await activity.count()).toBe(0);
+      await location.waitFor({ timeout: 5000 });
+      await mode.waitFor({ timeout: 5000 });
+      expect(await card.locator(location).count()).toBe(0);
+      expect(await card.locator(mode).count()).toBe(0);
 
       const actions = await card
         .locator("button[aria-label]")
         .evaluateAll((buttons) => buttons.map((control) => control.getAttribute("aria-label")));
 
-      expect(actions[actions.indexOf("Attach files") + 1]).toBe("Session settings");
+      expect(actions[actions.indexOf("Attach files") + 1]).toBe("Set model");
 
       // Then the touch targets and the model label fit without clipping.
       if (touch) {
@@ -116,7 +113,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         );
 
         const targets = await Promise.all(
-          [model, attach, settings, activity, send, remove].map(async (control) => ({
+          [model, attach, send, remove, location, mode].map(async (control) => ({
             box: (await control.boundingBox())!,
             name: await control.getAttribute("aria-label"),
           })),
@@ -143,7 +140,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       }
 
       // Then the primary controls share a row in the card at either width.
-      const primary = [attach, settings, model, activity, send];
+      const primary = [attach, model, send];
 
       const centers = await Promise.all(
         primary.map(async (control) => {
@@ -156,28 +153,24 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
 
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(8);
 
-      await settings.click();
+      await location.click();
       await dialog.waitFor();
+      const project = dialog.getByRole("region", { name: "Project directory", exact: true });
+      await project.waitFor();
 
       // Use the layout size, not the bounding box during the opening transition.
-      const sizes = await Promise.all(
-        [runner, project, mode].map((control) =>
-          dialog.locator(control).evaluate((el) => {
-            if (!(el instanceof HTMLElement)) throw new Error("Session setting is not an HTML control");
+      const runnerSize = await dialog.locator(runner).evaluate((el) => {
+        if (!(el instanceof HTMLElement)) throw new Error("Runner control is not an HTML control");
 
-            return { width: el.offsetWidth, height: el.offsetHeight };
-          }),
-        ),
-      );
+        return { width: el.offsetWidth, height: el.offsetHeight };
+      });
 
-      for (const size of sizes) {
-        expect(size.height).toBeGreaterThanOrEqual(touch ? 44 : 28);
-        expect(size.width).toBeGreaterThanOrEqual(touch ? 44 : 28);
-      }
+      expect(runnerSize.height).toBeGreaterThanOrEqual(touch ? 44 : 28);
+      expect(runnerSize.width).toBeGreaterThanOrEqual(touch ? 44 : 28);
 
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
-      await expect.poll(() => settings.evaluate((el) => el === document.activeElement)).toBe(true);
+      await expect.poll(() => location.evaluate((el) => el === document.activeElement)).toBe(true);
       expect(await textbox.inputValue()).toBe("A draft");
     }
 
@@ -309,13 +302,11 @@ test("Main and a new Session use the same inline settings without sending a draf
     await app.open(path);
     const textbox = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
     await textbox.fill("Keep this draft, do not send");
-    const settings = screen.getByRole("button", "Session settings", { exact: true });
-    await settings.click();
-    const panel = screen.getByRole("dialog", "Session settings", { exact: true });
+    const location = screen.getByRole("button", "Session location", { exact: true });
+    await expect(screen.getByRole("button", "Set ACP mode")).toHaveCount(0);
+    await location.click();
+    const panel = screen.getByRole("dialog", "Session location", { exact: true });
     await expect(panel.getByRole("combobox", "Runner", { exact: true })).toBeVisible();
-    await expect(panel.getByRole("button", "Set ACP mode")).toHaveCount(0);
-    await expect(panel).not.toHaveAttribute("aria-modal", "true");
-    await panel.getByRole("button", "Set project directory").click();
     const project = panel.getByRole("region", "Project directory");
     const directory = project.getByRole("textbox", "Directory path");
     await directory.fill(cwd);
@@ -324,9 +315,7 @@ test("Main and a new Session use the same inline settings without sending a draf
     await expect
       .poll(() =>
         browser.evaluate(() => {
-          const bounds = document
-            .querySelector('[aria-label="Session settings"][role="dialog"]')
-            ?.getBoundingClientRect();
+          const bounds = document.querySelector('[role="dialog"]')?.getBoundingClientRect();
 
           return Boolean(
             bounds &&
@@ -339,8 +328,8 @@ test("Main and a new Session use the same inline settings without sending a draf
       )
       .toBe(true);
     await project.getByRole("button", "Use this folder").click();
-    await expect(project).toHaveCount(0);
-    await expect(panel.getByRole("button", "Set project directory")).toHaveAttribute("title", cwd);
+    await expect(panel).toHaveCount(0);
+    await expect(location).toHaveAttribute("title", new RegExp(cwd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     await expect(textbox).toHaveValue("Keep this draft, do not send");
     await expect(screen.getByText("echo: Keep this draft, do not send")).toHaveCount(0);
   }
@@ -397,29 +386,36 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
   await app.open(`/b/${bot.id}/s/${session.id}`);
   const draft = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
   await draft.fill("Draft after the race");
-  const gear = screen.getByRole("button", "Session settings", { exact: true });
-  await gear.click();
-  const settings = screen.getByRole("dialog", "Session settings");
+  const location = screen.getByRole("button", "Session location", { exact: true });
+  await location.click();
+  const settings = screen.getByRole("dialog", "Session location");
   const runner = settings.getByRole("combobox", "Runner");
   await runner.selectOption({ value: "local" });
   await expect(settings.getByRole("alert")).toContainText("Try again");
+  await settings.getByRole("button", "Close", { exact: true }).click();
   await expect(screen.getByRole("button", "Send message")).toBeDisabled();
-  await runner.selectOption({ value: "local" });
-  await expect(runner).toHaveValue("local");
-  await expect(settings.getByRole("alert")).toHaveCount(0);
+  await screen.getByRole("button", "Open Runner settings", { exact: true }).click();
+  const retriedSettings = screen.getByRole("dialog", "Session location");
+  const retriedRunner = retriedSettings.getByRole("combobox", "Runner");
+  await retriedRunner.selectOption({ value: "local" });
+  await expect(retriedRunner).toHaveValue("local");
+  await expect(retriedSettings.getByRole("alert")).toHaveCount(0);
 
-  await settings.getByRole("button", "Set project directory").click();
-  const project = settings.getByRole("region", "Project directory");
+  const project = retriedSettings.getByRole("region", "Project directory");
   await project.getByRole("button", "Clear project").click();
   await expect(project.getByRole("alert").filter({ hasText: "Try again" })).toBeVisible();
   await project.getByRole("button", "Clear project").click();
-  await expect(project).toHaveCount(0);
+  await expect(retriedSettings).toHaveCount(0);
+
+  await location.click();
+  const reopened = screen.getByRole("dialog", "Session location");
+  const reopenedRunner = reopened.getByRole("combobox", "Runner");
 
   try {
     holdRunner = true;
-    await runner.selectOption({ value: "" });
+    await reopenedRunner.selectOption({ value: "" });
     await expect.poll(() => runnerHeld).toBe(true);
-    await expect(screen.getByRole("button", "Send message")).toBeDisabled();
+    await expect(reopened.getByRole("button", "Close", { exact: true })).toBeDisabled();
 
     // Another client sends before the pending Runner save reaches the server.
     const response = await fetch(`${api}/messages`, {
@@ -433,9 +429,9 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
     race.resolve();
   }
 
-  await expect(settings.getByText(/The Runner is locked/)).toBeVisible();
-  await expect(settings.getByText(/^local$/i)).toBeVisible();
-  await gear.click();
+  await expect(reopened.getByText(/The Runner is locked/)).toBeVisible();
+  await expect(reopened.getByText(/^local$/i)).toBeVisible();
+  await reopened.getByRole("button", "Close", { exact: true }).click();
   await expect(screen.getByText("echo: First message from the other client")).toBeVisible();
   await expect(draft).toHaveValue("Draft after the race");
   await expect(screen.getByRole("button", "Send message")).toBeEnabled();

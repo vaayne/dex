@@ -59,12 +59,20 @@ Keep manual disclosure choices through streamed updates and completion.
 Historical turn folds keep the final answer and any Owner interaction outside
 step disclosures.
 Main can keep its composer mounted while hidden. Browser tests must skip
-`[inert]` subtrees. All writable Sessions share the composer settings popover.
-The Runner row uses `runnerEditable`, not transcript content. The project
-browser stays in the same popover and does not send the composer draft.
-Session Monitors are separate from header Activity. The list query runs
-only while the Session is visible and ready. Command detail uses local state,
-not the query cache. `src/lib/attachments.ts` uploads files as the Owner adds
+`[inert]` subtrees. All writable Sessions share the three-layer composer:
+Layer 1 above the card holds alerts, the collapsible Monitors strip, and
+exclusive focus cards (hiding the composer until the Owner chooses to message
+the Bot instead); Layer 2 holds `+` attachments, the borderless model and
+thinking picker (which closes on model save and stays open on thinking changes),
+and the four-state primary action slot with `Enter` / `Cmd+Enter` mode toggle;
+Layer 3 below the card holds the single Location trigger, ACP mode, and the
+Context ring. Clicking Location opens an `AdaptiveOverlay` (Dialog on desktop,
+Drawer on narrow screens) with Runner (using `runnerEditable`, not transcript
+content) and an inline project browser that does not send the composer draft.
+Session Monitors are separate from header Activity and render as a collapsible
+strip in Layer 1 for both writable and read-only Sessions, hidden when there are
+no monitors and no query error. The list query runs only while the Session is
+visible and ready. Command detail uses local state, not the query cache. `src/lib/attachments.ts` uploads files as the Owner adds
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)
 owns Stop, fork, and result behavior. [Execution](../../docs/dev/execution.md)
 owns the event and history format. Activity and All sessions check the clock every

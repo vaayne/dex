@@ -5,13 +5,7 @@ import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useSta
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Clock, GitBranch, Lock, Send } from "lucide-react";
-import type {
-  AcpUsage,
-  Attachment,
-  UserItem,
-  MessageInput,
-  Session as SessionInfo,
-} from "../api/generated/types.gen";
+import type { Attachment, UserItem, MessageInput, Session as SessionInfo } from "../api/generated/types.gen";
 import {
   getSessionOptions,
   getSessionQueryKey,
@@ -38,7 +32,14 @@ import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
 import { sessionKind, sessionTime } from "../lib/sessions";
 import { SessionMonitors } from "../components/session-monitors";
-import { SessionSettings, SessionModel, sessionSettingsSaveKey } from "../components/session-settings";
+import {
+  SessionAcpMode,
+  SessionLocationDialog,
+  SessionLocationTrigger,
+  SessionModel,
+  sessionSettingsSaveKey,
+} from "../components/session-settings";
+import { ContextRing, resolveContextUsage } from "../components/context-ring";
 import { sessionRunnerSaveKey, useRunnerSendBlock } from "../components/session-runner";
 import { sessionProjectSaveKey } from "../components/session-project";
 import {
@@ -71,23 +72,12 @@ import { Button, buttonVariants } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { cn, newId } from "../lib/utils";
 
-const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-
-function acpUsagePercent({ used, size }: AcpUsage) {
-  return `${Math.round((100 * used) / size)}%`;
-}
-
-function acpUsageLabel({ used, size, cost }: AcpUsage) {
-  const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
-  const context = `Context ${count(used)} / ${count(size)} (${acpUsagePercent({ used, size })})`;
-
-  if (!cost || !/^[A-Z]{3}$/i.test(cost.currency)) return context;
-
-  const price = new Intl.NumberFormat("en-US", { style: "currency", currency: cost.currency }).format(
-    cost.amount,
-  );
-
-  return `${context} · ${price}`;
+/** Keep the composer revealed only while the same pending interaction stays active. */
+export function resolveRevealedPendingKey(
+  revealedKey: string | null,
+  pendingKey: string | null,
+): string | null {
+  return revealedKey !== null && revealedKey === pendingKey ? revealedKey : null;
 }
 
 export function SessionPage({ sessionId }: { sessionId?: number }) {
@@ -347,6 +337,7 @@ function Session({
   const wasRunning = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const lastClientHeight = useRef(0);
   const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
@@ -447,9 +438,9 @@ function Session({
   ];
 
   const chatPane = useRef<HTMLDivElement>(null);
-  const [sessionSettingsOpen, setSessionSettingsOpen] = useState(false);
-
-  if (!visible && sessionSettingsOpen) setSessionSettingsOpen(false);
+  const locationTriggerRef = useRef<HTMLButtonElement>(null);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [revealedPendingKey, setRevealedPendingKey] = useState<string | null>(null);
   // Leave the classic scrollbar space outside both the composer and the Jump control.
   const [gutter, setGutter] = useState(0);
 
@@ -461,6 +452,8 @@ function Session({
     if (!pane || !container || !transcript) return;
 
     const measure = () => {
+      lastClientHeight.current = container.clientHeight;
+
       if (pinned.current) container.scrollTop = container.scrollHeight;
       setGutter(container.offsetWidth - container.clientWidth);
     };
@@ -614,7 +607,12 @@ function Session({
         ]),
   ];
 
-  const usage = isAcp ? session.data?.acpUsage : undefined;
+  const contextUsage = resolveContextUsage({
+    isAcp,
+    acpUsage: session.data?.acpUsage,
+    items,
+    contextWindow: settings.bot.contextWindow ?? settings.contextWindow,
+  });
 
   async function sendText(
     text: string,
@@ -704,48 +702,60 @@ function Session({
 
   const running = state.running;
   const interaction = running ? session.data?.acpInteraction : undefined;
+  const openQuestion = session.data?.question?.status === "open" ? session.data.question : undefined;
+  const pendingKey = interaction ? `acp:${interaction.id}` : openQuestion ? `q:${openQuestion.id}` : null;
+  const nextRevealedKey = resolveRevealedPendingKey(revealedPendingKey, pendingKey);
+
+  if (nextRevealedKey !== revealedPendingKey) setRevealedPendingKey(nextRevealedKey);
+
+  const composerRevealed = Boolean(pendingKey && nextRevealedKey === pendingKey);
+  const hideComposer = Boolean(pendingKey) && !composerRevealed;
+
+  if ((!visible || (hideComposer && !settingsPending)) && locationOpen) setLocationOpen(false);
+
   const resolving = resolveInteraction.variables?.body.interactionId === interaction?.id;
+
+  const stoppable = isMain
+    ? connection === "ready" && running && Boolean(state.runTarget)
+    : running || items.some((item) => item.kind === "user" && item.queued) || session.data?.busy === true;
+
+  function handleStop() {
+    if (!sessionId) return;
+
+    if (isMain) {
+      if (connection !== "ready" || !running || !state.runTarget) return;
+
+      abort.mutate({ path: { botId, sessionId }, query: { runTarget: state.runTarget } });
+    } else {
+      abort.mutate({ path: { botId, sessionId } });
+    }
+  }
+
+  function toggleComposer() {
+    if (!pendingKey) return;
+    setRevealedPendingKey((current) => (current === pendingKey ? null : pendingKey));
+  }
 
   const composer = readOnly ? null : (
     <>
-      {withdraw.error ? (
-        <div role="alert" className="mb-3">
-          <Note tone="warn">
-            {/already started/.test(errorText(withdraw.error))
-              ? "It already started, so it can no longer be changed."
-              : "Could not withdraw the message."}
-          </Note>
-        </div>
-      ) : null}
-      {interaction ? (
-        <AcpInteractionCard
-          key={interaction.id}
-          interaction={interaction}
-          pending={resolving && resolveInteraction.isPending}
-          error={resolving && resolveInteraction.error ? errorText(resolveInteraction.error) : undefined}
-          respond={(answer) =>
-            resolveInteraction.mutate({
-              path: { botId, sessionId },
-              body: { interactionId: interaction.id, ...answer },
-            })
-          }
-        />
-      ) : null}
-      {session.data?.question?.status === "open" ? (
-        <QuestionCard
-          key={session.data.question.id}
-          question={session.data.question}
-          pending={send.isPending}
-          answer={(text) => void sendText(text, [], session.data?.question?.id).catch(() => {})}
-        />
-      ) : null}
-      {abort.isSuccess ? (
-        <div role="status" className="mb-3">
-          <Note>Stop requested. Earlier actions are not undone. Processes and remote work may continue.</Note>
-        </div>
-      ) : null}
-      {error ? (
-        <div className="mb-3">
+      <div className="mb-2 flex flex-col gap-2 empty:hidden">
+        {withdraw.error ? (
+          <div role="alert">
+            <Note tone="warn">
+              {/already started/.test(errorText(withdraw.error))
+                ? "It already started, so it can no longer be changed."
+                : "Could not withdraw the message."}
+            </Note>
+          </div>
+        ) : null}
+        {abort.isSuccess ? (
+          <div role="status">
+            <Note>
+              Stop requested. Earlier actions are not undone. Processes and remote work may continue.
+            </Note>
+          </div>
+        ) : null}
+        {error ? (
           <Failure
             title="Could not complete this action"
             error={error}
@@ -762,113 +772,161 @@ function Session({
               else if (abort.isError && abort.variables) abort.mutate(abort.variables);
             }}
           />
-        </div>
-      ) : null}
-      {clear.refused ? (
-        <div role="alert" className="mb-3">
-          <Note tone="warn">
-            <strong className="font-medium">Context not cleared.</strong> {settings.bot.name} is working. Wait
-            for the reply or stop it, then try again.
-          </Note>
-        </div>
-      ) : null}
-      {clear.error ? (
-        <div className="mb-3">
-          <Failure title="Could not clear context" error={clear.error} />
-        </div>
-      ) : null}
-      {isAcp && cliRunner !== effectiveRunner ? (
-        <p className="mb-2 px-2 text-xs text-muted-foreground">
-          This model runs on {runnerName(cliRunner)}, and this Session works on {runnerName(effectiveRunner)}.
-          Select a model on {runnerName(effectiveRunner)}.
-        </p>
-      ) : null}
-      {isAcp && session.data?.acpHandoff ? (
-        <p className="mb-2 px-2 text-xs text-muted-foreground">
-          The next message starts a new CLI session with this conversation as context.
-        </p>
-      ) : null}
-      <Composer
-        controls={
-          session.data ? (
-            <div className="flex min-w-0 items-center gap-1">
-              <SessionSettings
-                session={session.data}
-                settings={settings}
-                open={visible && sessionSettingsOpen}
-                onOpenChange={setSessionSettingsOpen}
-                pending={settingsPending}
-                usage={usage ? acpUsageLabel(usage) : undefined}
-              />
-              <SessionModel session={session.data} settings={settings} />
-              <SessionMonitors
-                sessionId={session.data.id}
-                writable={!session.data.readOnly}
-                visible={visible}
-                ready={connection === "ready"}
-              />
-            </div>
-          ) : null
-        }
-        commands={commands}
-        cliCommands={cliCommands}
-        fix={
-          modelReady ? (
-            runnerBlock && !settingsPending ? (
-              <button
-                type="button"
-                className="font-medium text-primary underline pointer-coarse:min-h-11"
-                onClick={() => setSessionSettingsOpen(true)}
-              >
-                Open Runner settings
-              </button>
+        ) : null}
+        {clear.refused ? (
+          <div role="alert">
+            <Note tone="warn">
+              <strong className="font-medium">Context not cleared.</strong> {settings.bot.name} is working.
+              Wait for the reply or stop it, then try again.
+            </Note>
+          </div>
+        ) : null}
+        {clear.error ? <Failure title="Could not clear context" error={clear.error} /> : null}
+        {isAcp && cliRunner !== effectiveRunner ? (
+          <p className="px-2 text-xs text-muted-foreground">
+            This model runs on {runnerName(cliRunner)}, and this Session works on{" "}
+            {runnerName(effectiveRunner)}. Select a model on {runnerName(effectiveRunner)}.
+          </p>
+        ) : null}
+        {isAcp && session.data?.acpHandoff ? (
+          <p className="px-2 text-xs text-muted-foreground">
+            The next message starts a new CLI session with this conversation as context.
+          </p>
+        ) : null}
+        {session.data ? (
+          <SessionMonitors
+            sessionId={session.data.id}
+            writable={!session.data.readOnly}
+            visible={visible}
+            ready={connection === "ready"}
+          />
+        ) : null}
+        {interaction ? (
+          <AcpInteractionCard
+            key={interaction.id}
+            interaction={interaction}
+            botName={settings.bot.name}
+            pending={resolving && resolveInteraction.isPending}
+            stoppable={stoppable}
+            stopPending={pending}
+            composerRevealed={composerRevealed}
+            error={resolving && resolveInteraction.error ? errorText(resolveInteraction.error) : undefined}
+            respond={(answer) =>
+              resolveInteraction.mutate({
+                path: { botId, sessionId },
+                body: { interactionId: interaction.id, ...answer },
+              })
+            }
+            onStop={handleStop}
+            onToggleComposer={toggleComposer}
+          />
+        ) : null}
+        {openQuestion ? (
+          <QuestionCard
+            key={openQuestion.id}
+            question={openQuestion}
+            botName={settings.bot.name}
+            pending={send.isPending}
+            stoppable={stoppable}
+            stopPending={pending}
+            composerRevealed={composerRevealed}
+            answer={(text) => void sendText(text, [], openQuestion.id).catch(() => {})}
+            onStop={handleStop}
+            onToggleComposer={toggleComposer}
+          />
+        ) : null}
+      </div>
+      {hideComposer ? null : (
+        <Composer
+          controls={
+            session.data ? (
+              <div className="flex min-w-0 items-center gap-1">
+                <SessionModel session={session.data} settings={settings} />
+              </div>
             ) : null
-          ) : settings.providers.length ? (
-            <ModelPicker
-              trigger={
-                <button type="button" className="font-medium text-primary underline pointer-coarse:min-h-11">
-                  Choose a model
-                </button>
-              }
-            />
-          ) : (
-            <Link
-              className="inline-flex items-center font-medium text-primary underline pointer-coarse:min-h-11"
-              to="/settings/providers"
-            >
-              Add a provider
-            </Link>
-          )
-        }
-        files={files}
-        running={running}
-        queueOnly={isAcp && !acpProvider?.acpCanSteer}
-        stoppable={
-          isMain
-            ? connection === "ready" && running && Boolean(state.runTarget)
-            : running ||
-              items.some((item) => item.kind === "user" && item.queued) ||
-              session.data?.busy === true
-        }
-        pending={pending}
-        disabledReason={reason}
-        placeholder={`Message ${settings.bot.name}`}
-        autoFocus
-        onSend={(text, mode) => sendText(text, files.ready, undefined, mode)}
-        onStop={() => {
-          if (!sessionId) return;
-
-          if (isMain) {
-            if (connection !== "ready" || !running || !state.runTarget) return;
-
-            abort.mutate({ path: { botId, sessionId }, query: { runTarget: state.runTarget } });
-          } else {
-            abort.mutate({ path: { botId, sessionId } });
           }
-        }}
-        text={draft}
-        onTextChange={setDraft}
-      />
+          footer={
+            session.data ? (
+              <div className="mt-1.5 flex min-h-6 items-center justify-between gap-2 px-1">
+                <div className="flex min-w-0 flex-1 items-center overflow-hidden">
+                  <SessionLocationTrigger
+                    triggerRef={locationTriggerRef}
+                    session={session.data}
+                    runnerName={runnerName(effectiveRunner)}
+                    quiet={effectiveRunner === "local" && !session.data.cwd && !isAcp}
+                    open={locationOpen}
+                    onOpen={() => setLocationOpen(true)}
+                  />
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <SessionAcpMode session={session.data} settings={settings} pending={settingsPending} />
+                  {contextUsage ? (
+                    <ContextRing
+                      usage={contextUsage}
+                      canCompact={!isAcp && !empty && !running && !pending}
+                      onCompact={() => void compactCommand.run("").catch(() => {})}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            ) : null
+          }
+          commands={commands}
+          cliCommands={cliCommands}
+          fix={
+            modelReady ? (
+              runnerBlock && !settingsPending ? (
+                <button
+                  type="button"
+                  className="font-medium text-primary underline pointer-coarse:min-h-11"
+                  onClick={() => setLocationOpen(true)}
+                >
+                  Open Runner settings
+                </button>
+              ) : null
+            ) : settings.providers.length ? (
+              <ModelPicker
+                trigger={
+                  <button
+                    type="button"
+                    className="font-medium text-primary underline pointer-coarse:min-h-11"
+                  >
+                    Choose a model
+                  </button>
+                }
+              />
+            ) : (
+              <Link
+                className="inline-flex items-center font-medium text-primary underline pointer-coarse:min-h-11"
+                to="/settings/providers"
+              >
+                Add a provider
+              </Link>
+            )
+          }
+          files={files}
+          running={running}
+          queueOnly={isAcp && !acpProvider?.acpCanSteer}
+          stoppable={stoppable}
+          pending={pending}
+          disabledReason={reason}
+          placeholder={`Message ${settings.bot.name}`}
+          autoFocus
+          onSend={(text, mode) => sendText(text, files.ready, undefined, mode)}
+          onStop={handleStop}
+          text={draft}
+          onTextChange={setDraft}
+        />
+      )}
+      {visible && locationOpen && (!hideComposer || settingsPending) && session.data ? (
+        <SessionLocationDialog
+          session={session.data}
+          settings={settings}
+          pending={savingRunner || savingProject}
+          triggerRef={locationTriggerRef}
+          onClose={() => setLocationOpen(false)}
+        />
+      ) : null}
     </>
   );
 
@@ -984,16 +1042,6 @@ function Session({
       data-chat-width={chatWidth}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
     >
-      {readOnly && session.data ? (
-        <div className="flex shrink-0 justify-end border-b border-border px-3 py-1">
-          <SessionMonitors
-            sessionId={session.data.id}
-            writable={false}
-            visible={visible}
-            ready={connection === "ready"}
-          />
-        </div>
-      ) : null}
       <ThreadContext.Provider value={threads}>
         <div className="relative flex min-h-0 flex-1">
           <div ref={chatPane} className="flex min-w-0 flex-1 flex-col">
@@ -1005,10 +1053,19 @@ function Session({
                 onScroll={() => {
                   const el = scroller.current;
 
-                  if (el) {
-                    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
-                    setJump(!pinned.current);
+                  if (!el) return;
+
+                  // Shrinking the scroller (for example as the composer grows) is not a user scroll up.
+                  if (pinned.current && el.clientHeight < lastClientHeight.current) {
+                    lastClientHeight.current = el.clientHeight;
+                    el.scrollTop = el.scrollHeight;
+
+                    return;
                   }
+
+                  lastClientHeight.current = el.clientHeight;
+                  pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+                  setJump(!pinned.current);
                 }}
               >
                 {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
@@ -1046,7 +1103,24 @@ function Session({
                 </div>
               ) : null}
             </div>
-            {readOnly ? null : (
+            {readOnly ? (
+              session.data ? (
+                <div
+                  className={cn(
+                    "mx-auto w-full shrink-0 px-3 pb-3 empty:hidden sm:px-8 sm:pb-5",
+                    chatWidth === "wide" ? "max-w-[calc(1280px+4rem)]" : "max-w-[calc(760px+4rem)]",
+                  )}
+                  style={gutter ? { marginRight: gutter } : undefined}
+                >
+                  <SessionMonitors
+                    sessionId={session.data.id}
+                    writable={false}
+                    visible={visible}
+                    ready={connection === "ready"}
+                  />
+                </div>
+              ) : null
+            ) : (
               <div
                 className={cn(
                   "shrink-0 px-3 pb-3 sm:px-8 sm:pb-5",

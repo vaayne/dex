@@ -107,8 +107,8 @@ test("a new session can select a sandbox and shows a disconnected runner", async
   const { id: sessionId }: { id: number } = await session.json();
   const { id: sandboxId }: { id: string } = await sandbox.json();
   await app.open(`/b/default/s/${sessionId}`);
-  await screen.getByRole("button", "Session settings", { exact: true }).click();
-  const settings = screen.getByRole("dialog", "Session settings", { exact: true });
+  await screen.getByRole("button", "Session location", { exact: true }).click();
+  const settings = screen.getByRole("dialog", "Session location", { exact: true });
   const picker = settings.getByRole("combobox", "Runner", { exact: true });
   await picker.selectOption({ value: sandboxId });
 

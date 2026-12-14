@@ -321,8 +321,14 @@ describe("Sessions", () => {
 
       // When the user removes the queued answer, then Dex opens the question again and the card returns.
       await screen.getByRole("button", "Remove", { exact: true }).tap();
-      await expect(screen.getByText("NEEDS YOU · QUESTION", { exact: true })).toBeVisible();
+      await expect(screen.getByText("Needs you · Question", { exact: true })).toBeVisible();
       await expect(screen.getByRole("button", "A Blue", { exact: true })).toBeVisible();
+      // Exclusive focus hides the composer until the owner explicitly reveals it.
+      await expect(screen.getByRole("textbox", "Add to this run…")).toHaveCount(0);
+      await card.getByRole("button", `Message ${bot.name} instead`, { exact: true }).tap();
+      await expect(screen.getByRole("textbox", "Add to this run…")).toBeVisible();
+      await card.getByRole("button", "Hide composer", { exact: true }).tap();
+      await expect(screen.getByRole("textbox", "Add to this run…")).toHaveCount(0);
     } finally {
       reload.resolve();
       await rm(dir, { recursive: true, force: true });
@@ -392,6 +398,7 @@ describe("Sessions", () => {
     });
 
     // When a plain message with the answer text fails, then picking the answer is a new input.
+    await screen.getByRole("button", `Message ${name} instead`, { exact: true }).tap();
     await screen.getByRole("textbox", `Message ${name}`).fill("Blue");
     await screen.getByRole("button", "Send message").tap();
     await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();

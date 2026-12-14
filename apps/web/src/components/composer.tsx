@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ChevronDown, CornerDownLeft, FileText, ListEnd, Plus, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, ChevronDown, FileText, Plus, X } from "lucide-react";
 import { formatSize, type Attachments, type DraftFile } from "../lib/attachments";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { Spinner } from "./feedback";
@@ -74,16 +74,29 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
 /** What a message does while the bot runs: join the run after the current tool step, or wait. */
 export type SendMode = "steer" | "followUp";
 
+/** Resolve the mode used when sending with Enter or Cmd/Ctrl+Enter. */
+export function resolveEnterSendMode(
+  sendMode: SendMode,
+  { running, queueOnly, alternate }: { running: boolean; queueOnly: boolean; alternate: boolean },
+): SendMode {
+  if (!running || queueOnly) return "followUp";
+
+  return alternate ? (sendMode === "steer" ? "followUp" : "steer") : sendMode;
+}
+
 const menuPopup =
-  "w-[260px] origin-(--transform-origin) animate-[pop-in_160ms_var(--ease-out-strong)_both] rounded-lg bg-card p-1 shadow-raised outline-none";
+  "w-[272px] origin-(--transform-origin) animate-[pop-in_160ms_var(--ease-out-strong)_both] rounded-lg bg-card p-1 shadow-raised outline-none";
 
 const menuItem =
   "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left text-foreground data-highlighted:bg-accent data-disabled:opacity-40";
 
-function MenuText({ title, help }: { title: string; help: string }) {
+function MenuText({ title, help, shortcut }: { title: string; help: string; shortcut?: string }) {
   return (
-    <span className="flex min-w-0 flex-col">
-      <span className="text-xs font-medium">{title}</span>
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium">{title}</span>
+        {shortcut ? <kbd className="font-mono text-xs text-muted-foreground">{shortcut}</kbd> : null}
+      </span>
       <span className="text-xs text-muted-foreground">{help}</span>
     </span>
   );
@@ -158,9 +171,9 @@ export function Composer({
 
   const menuCommands: SlashChoice[] = [
     ...(commands ?? []),
-    ...(cliCommands ?? [])
-      .filter((choice) => !findCommand(commands ?? [], choice.name.toLowerCase()))
-      .map(({ name, description }) => ({ name, help: description, args: "" })),
+    ...(cliCommands ?? []).flatMap(({ name, description }) =>
+      findCommand(commands ?? [], name.toLowerCase()) ? [] : [{ name, help: description, args: "" }],
+    ),
   ];
 
   const exact = command && findCommand(menuCommands, command.name);
@@ -188,11 +201,29 @@ export function Composer({
   useNativeBackOverlay(hasRunMenu && runMenuOpen, () => setRunMenuOpen(false));
   const sendMode: SendMode = running && !queueOnly ? mode : "followUp";
   const sendLabel = !running ? "Send message" : sendMode === "steer" ? "Steer this run" : "Queue message";
+  const splitLabel = sendMode === "steer" ? "Steer" : "Queue";
+
+  const splitTitle =
+    blocked ||
+    (running && !queueOnly
+      ? `${sendLabel} (Enter · ⌘↵ to ${sendMode === "steer" ? "queue" : "steer"})`
+      : `${sendLabel} (Enter)`);
+
   const inputLabel = running ? (queueOnly ? "Queue a message…" : "Add to this run…") : placeholder;
 
   useEffect(() => {
     if (autoFocus) area.current?.focus();
   }, [autoFocus]);
+
+  useLayoutEffect(() => {
+    const element = area.current;
+
+    if (!element) return;
+
+    element.style.height = "auto";
+
+    if (text) element.style.height = `${Math.min(element.scrollHeight, 200)}px`;
+  }, [text]);
 
   function complete(picked: SlashChoice) {
     onTextChange(`/${picked.name} `);
@@ -221,7 +252,7 @@ export function Composer({
     if (await found.run(arg)) onTextChange("");
   }
 
-  async function send(completes = !hasCliCommands) {
+  async function send(completes = !hasCliCommands, modeOverride?: SendMode) {
     if (completes && !exact && highlighted) return complete(highlighted);
 
     if (command && handlesCommand) {
@@ -230,16 +261,8 @@ export function Composer({
       return;
     }
 
-    if (canSend) await onSend(text.trim(), sendMode);
+    if (canSend) await onSend(text.trim(), modeOverride ?? sendMode);
   }
-
-  const sendIcon = !running ? (
-    <ArrowUp className="size-4" />
-  ) : sendMode === "steer" ? (
-    <CornerDownLeft className="size-4" />
-  ) : (
-    <ListEnd className="size-4" />
-  );
 
   return (
     <div className="@container/composer relative w-full">
@@ -273,7 +296,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 shadow-card transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -300,14 +323,7 @@ export function Composer({
         ) : null}
         {/* WebKit can zoom when a touch user focuses an input with text smaller than 16px. */}
         <Textarea
-          ref={(element) => {
-            area.current = element;
-
-            if (element) {
-              element.style.height = "auto";
-              element.style.height = `${Math.min(element.scrollHeight, 200)}px`;
-            }
-          }}
+          ref={area}
           rows={1}
           className="max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base"
           maxLength={32000}
@@ -375,7 +391,13 @@ export function Composer({
               e.nativeEvent.keyCode !== 229
             ) {
               e.preventDefault();
-              void send(true).catch(() => {});
+              const alternate = (e.metaKey || e.ctrlKey) && running && !queueOnly;
+
+              const nextMode = alternate
+                ? resolveEnterSendMode(sendMode, { running, queueOnly, alternate: true })
+                : undefined;
+
+              void send(true, nextMode).catch(() => {});
             }
           }}
         />
@@ -426,21 +448,31 @@ export function Composer({
             </Button>
           ) : hasRunMenu ? (
             // While anything can be stopped, a draft gets a split button: the main part sends,
-            // the menu picks the mode and keeps Stop in reach.
-            <div className="flex h-8 shrink-0 items-stretch overflow-hidden rounded-md bg-foreground text-card max-sm:h-11 pointer-coarse:h-11">
+            // the menu picks the mode and keeps Stop in reach even when sending is blocked.
+            <div
+              className={cn(
+                "flex h-8 shrink-0 items-stretch overflow-hidden rounded-md transition-colors duration-150 max-sm:h-11 pointer-coarse:h-11",
+                canSend ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+              )}
+            >
               <button
                 type="submit"
                 aria-label={sendLabel}
-                title={blocked || `${sendLabel} (Enter)`}
+                title={splitTitle}
                 disabled={!canSend}
-                className="flex w-9 items-center justify-center disabled:opacity-40 max-sm:min-h-11 max-sm:w-11 pointer-coarse:min-h-11 pointer-coarse:w-11"
+                className="flex items-center justify-center px-2.5 text-xs font-medium whitespace-nowrap transition-colors hover:bg-primary-foreground/10 disabled:opacity-55 max-sm:min-h-11 max-sm:px-3 pointer-coarse:min-h-11 pointer-coarse:px-3"
               >
-                {sendIcon}
+                {splitLabel}
               </button>
               <DropdownMenu open={runMenuOpen} onOpenChange={setRunMenuOpen}>
                 <DropdownMenuTrigger
                   aria-label={running && !queueOnly ? "Choose when to send" : "More run actions"}
-                  className="flex w-6 items-center justify-center border-l border-card/20 text-card/70 hover:text-card max-sm:min-h-11 max-sm:w-11 pointer-coarse:min-h-11 pointer-coarse:w-11"
+                  className={cn(
+                    "flex w-6 items-center justify-center border-l transition-colors max-sm:min-h-11 max-sm:w-11 pointer-coarse:min-h-11 pointer-coarse:w-11",
+                    canSend
+                      ? "border-primary-foreground/25 text-primary-foreground/90 hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                      : "border-border text-foreground hover:bg-accent",
+                  )}
                 >
                   <ChevronDown className="size-3.5" />
                 </DropdownMenuTrigger>
@@ -452,18 +484,31 @@ export function Composer({
                         onValueChange={(value) => setMode(value === "followUp" ? "followUp" : "steer")}
                       >
                         <DropdownMenuRadioItem value="steer" className={cn(menuItem, "pr-8")}>
-                          <CornerDownLeft className="mt-0.5 size-4 shrink-0" />
-                          <MenuText title="Steer" help="Joins this run after the current tool step" />
+                          <MenuText
+                            title="Steer"
+                            help="Joins this run after the current tool step"
+                            shortcut={mode === "steer" ? "Enter" : "⌘↵"}
+                          />
                         </DropdownMenuRadioItem>
                         <DropdownMenuRadioItem value="followUp" className={cn(menuItem, "pr-8")}>
-                          <ListEnd className="mt-0.5 size-4 shrink-0" />
-                          <MenuText title="Queue" help="Runs after this reply ends" />
+                          <MenuText
+                            title="Queue"
+                            help="Runs after this reply ends"
+                            shortcut={mode === "followUp" ? "Enter" : "⌘↵"}
+                          />
                         </DropdownMenuRadioItem>
                       </DropdownMenuRadioGroup>
                       <DropdownMenuSeparator className="mx-1.5 my-1 h-px bg-border" />
                     </>
                   ) : null}
-                  <DropdownMenuItem disabled={pending} onClick={onStop} className={menuItem}>
+                  <DropdownMenuItem
+                    disabled={pending}
+                    onClick={onStop}
+                    className={cn(
+                      menuItem,
+                      "text-red data-highlighted:bg-red-tint data-highlighted:text-red",
+                    )}
+                  >
                     <span aria-hidden className="mt-1 ml-[3px] size-2.5 shrink-0 rounded-xs bg-current" />
                     <MenuText title="Stop" help="Stop this run. Your draft stays." />
                   </DropdownMenuItem>
@@ -486,7 +531,7 @@ export function Composer({
                   : "bg-muted text-muted-foreground disabled:opacity-100",
               )}
             >
-              {sendIcon}
+              <ArrowUp className="size-4" />
             </Button>
           )}
         </div>

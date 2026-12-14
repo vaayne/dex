@@ -229,17 +229,24 @@ test("shows running work in Activity instead of the sidebar and drawer", async (
 
       await phone.goto(new URL(path, await browser.url()).href);
       await phone.getByRole("textbox", { name: "Add to this run…", exact: true }).fill("Follow up");
-      const settings = phone.getByRole("button", { name: "Session settings", exact: true });
+      const attach = phone.getByRole("button", { name: "Attach files", exact: true });
+      const location = phone.getByRole("button", { name: "Session location", exact: true });
       const send = phone.getByRole("button", { name: "Steer this run", exact: true });
-      const [settingsBox, sendBox] = await Promise.all([settings.boundingBox(), send.boundingBox()]);
 
-      if (!settingsBox || !sendBox) throw new Error("Composer actions not visible");
-      expect(settingsBox.width).toBeGreaterThanOrEqual(44);
-      expect(settingsBox.height).toBeGreaterThanOrEqual(44);
+      const [attachBox, locationBox, sendBox] = await Promise.all([
+        attach.boundingBox(),
+        location.boundingBox(),
+        send.boundingBox(),
+      ]);
+
+      if (!attachBox || !locationBox || !sendBox) throw new Error("Composer actions not visible");
+      expect(attachBox.width).toBeGreaterThanOrEqual(44);
+      expect(attachBox.height).toBeGreaterThanOrEqual(44);
+      expect(locationBox.height).toBeGreaterThanOrEqual(44);
       expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-      expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(sendBox.x);
-      await settings.click();
-      await phone.getByRole("dialog", { name: "Session settings", exact: true }).waitFor();
+      expect(attachBox.x + attachBox.width).toBeLessThanOrEqual(sendBox.x);
+      await location.click();
+      await phone.getByRole("dialog", { name: "Session location", exact: true }).waitFor();
     } finally {
       await phoneBrowser.close();
     }

@@ -104,8 +104,8 @@ describe("Automation run history", () => {
 
     expect(run.sessionId).toBeDefined();
     await app.open(`/b/${bot.id}/s/${run.sessionId}`);
-    await screen.getByRole("button", /^Monitors:/).tap();
-    await expect(screen.getByText("No monitors in this session.")).toBeVisible();
+    await expect(screen.getByText("You can read this run here.")).toBeVisible();
+    await expect(screen.getByRole("button", /^Monitors:/)).toHaveCount(0);
     await expect(screen.getByRole("button", /Show command|^Stop$/)).toHaveCount(0);
     await expect(screen.getByRole("textbox", "Message Dex")).toHaveCount(0);
   });
