@@ -639,7 +639,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}{
 		{"task-due-checks", time.Minute, func(ctx context.Context) error { return tasks.ReconcileDue(ctx, time.Now()) }},
 		{"automations", cmp.Or(cfg.AutomationCheck, time.Minute), automations.Check},
-		{"followup-monitors", min(cmp.Or(cfg.AutomationCheck, 5*time.Second), 5*time.Second), sessions.FireDueMonitors},
+		{"monitors", min(cmp.Or(cfg.AutomationCheck, 5*time.Second), 5*time.Second), sessions.FireDueMonitors},
 	} {
 		if err := jobs.Every(job.name, job.period, func(ctx context.Context) {
 			if err := job.scan(ctx); err != nil && ctx.Err() == nil {
