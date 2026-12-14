@@ -758,3 +758,24 @@ return results;`})
 		}
 	}
 }
+
+func TestUserCannotStopAProcessWithAScheduleID(t *testing.T) {
+	t.Parallel()
+	// Given a running command Monitor.
+	d := startDex(t, t.TempDir(), "")
+	session := bgSession(t, d)
+	info := bgStart(t, d, session, map[string]any{"command": "sleep 300"})
+	// When the bot stops it through the schedule prefix, the call does not match a Monitor.
+	answer := callSessionTool(t, d, session, "monitor_stop", map[string]any{"id": "schedule-" + strings.TrimPrefix(info.ID, "command-")})
+	if !strings.HasPrefix(answer, "spawn error:") || !strings.Contains(answer, "not found") {
+		t.Fatalf("monitor_stop with a schedule ID on a process: %s", answer)
+	}
+	// Then the process still runs, and its own ID stops it.
+	list := bgList(t, d, session)
+	if len(list) != 1 || list[0].State != "running" {
+		t.Fatalf("monitor_list after the rejected stop: %+v", list)
+	}
+	if got := callSessionTool(t, d, session, "monitor_stop", map[string]any{"id": info.ID}); !strings.Contains(got, "stopped") {
+		t.Fatalf("monitor_stop with the process ID: %s", got)
+	}
+}

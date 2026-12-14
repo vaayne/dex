@@ -372,7 +372,7 @@ func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID in
 	if err != nil {
 		return "", err
 	}
-	if row.SessionID != sessionID || row.BotID != botID || row.Command == "" {
+	if row.SessionID != sessionID || row.BotID != botID || row.Kind == background.KindCommand || row.Command == "" {
 		return "", ErrNotFound
 	}
 	return row.Command, nil
@@ -421,7 +421,7 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 		return MonitorInfo{}, engine.ErrMaintenance
 	}
 	row, err := s.q.GetMonitor(ctx, monitorID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && (row.SessionID != sessionID || row.BotID != botID)) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (row.SessionID != sessionID || row.BotID != botID || row.Kind == background.KindCommand)) {
 		return MonitorInfo{}, ErrNotFound
 	}
 	if err != nil {
