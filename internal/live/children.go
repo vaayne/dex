@@ -48,7 +48,7 @@ func (h *Hub) childState(ctx context.Context, parentID, sessionID int64, botID s
 
 // Completed tools and results identify children. Streamed arguments do not prove creation.
 func childRef(item engine.Item, botID string) (int64, string) {
-	if item.Kind == "session_result" && !item.Alert {
+	if item.Kind == "session_result" {
 		return item.ChildSessionID, ""
 	}
 	if item.Kind != "tool" || item.Status != "done" {

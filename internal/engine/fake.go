@@ -177,12 +177,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			if err := json.Unmarshal([]byte(text), &args); err != nil || args == nil {
 				return ai.AssistantMessage{}, fmt.Errorf("faux/spawn requires a JSON object")
 			}
-			result, ok := args["session-result"]
-			if !ok {
-				// An admitted input from before the split can still resume after upgrade.
-				result, ok = args["task-result"]
-			}
-			if ok {
+			if result, ok := args["session-result"]; ok {
 				if m.ID == "spawn-quiet" {
 					return fakeText(""), nil
 				}

@@ -86,38 +86,29 @@ func TestUserTranscriptToolEndBeforeResult(t *testing.T) {
 	}
 }
 
-func TestUserSeesDistinctSystemInputsInOldAndNewTranscripts(t *testing.T) {
+func TestUserSeesDistinctSystemInputsInTranscripts(t *testing.T) {
 	t.Parallel()
-	// Given saved inputs from both sides of the upgrade, including a pending legacy result
-	// that the new engine admitted without changing its payload.
+	// Given saved system inputs of each kind.
 	for _, tc := range []struct {
-		name, entryKind, oldKind, id, content string
-		want                                  Item
+		name, entryKind, id, content string
+		want                         Item
 	}{
-		{"result", "dex.session_result", "", "result:1", `{"session-result":{"session":"7","title":"Inspect","outcome":"done","answer":"private report"}}`,
+		{"result", "dex.session_result", "result:1", `{"session-result":{"session":"7","title":"Inspect","outcome":"done","answer":"private report"}}`,
 			Item{Kind: "session_result", Title: "Inspect", Status: "done", ChildSessionID: 7}},
-		{"legacy-report", "dex.task_result", "task_result", "report:1", `{"task-result":{"outcome":"failed","reason":"model down"}}`,
-			Item{Kind: "session_result", Title: "Session result", Status: "failed", Reason: "model down", ReportKind: "legacy"}},
-		{"pending-legacy-report", "dex.session_result", "", "report:2", `{"task-result":{"outcome":"failed","reason":"model down"}}`,
-			Item{Kind: "session_result", Title: "Session result", Status: "failed", Reason: "model down", ReportKind: "legacy"}},
-		{"progress", "dex.session_result", "", "report:default/3", `{"session-result":{"session":"7","turn":"child-turn","outcome":"done","report":"progress","answer":"Step 1"}}`,
+		{"progress", "dex.session_result", "report:default/3", `{"session-result":{"session":"7","turn":"child-turn","outcome":"done","report":"progress","answer":"Step 1"}}`,
 			Item{Kind: "session_result", Title: "Session result", Status: "done", ChildSessionID: 7, ChildTurnID: "child-turn", ReportKind: "progress", Text: "Step 1"}},
-		{"final-report", "dex.session_result", "", "report:default/4", `{"session-result":{"session":"7","turn":"child-turn","outcome":"done","report":"final","answer":"Final answer"}}`,
+		{"final-report", "dex.session_result", "report:default/4", `{"session-result":{"session":"7","turn":"child-turn","outcome":"done","report":"final","answer":"Final answer"}}`,
 			Item{Kind: "session_result", Title: "Session result", Status: "done", ChildSessionID: 7, ChildTurnID: "child-turn", ReportKind: "final", Text: "Final answer"}},
-		{"old-progress", "dex.session_result", "", "report:default/5", `{"session-result":{"session":"7","turn":"old-turn","outcome":"done","answer":"Old report"}}`,
-			Item{Kind: "session_result", Title: "Session result", Status: "done", ChildSessionID: 7, ChildTurnID: "old-turn", ReportKind: "legacy", Text: "Old report"}},
-		{"automatic", "dex.session_result", "", "result:child-turn", `{"session-result":{"session":"7","turn":"child-turn","outcome":"done","answer":"Automatic answer stays private"}}`,
+		{"automatic", "dex.session_result", "result:child-turn", `{"session-result":{"session":"7","turn":"child-turn","outcome":"done","answer":"Automatic answer stays private"}}`,
 			Item{Kind: "session_result", Title: "Session result", Status: "done", ChildSessionID: 7, ChildTurnID: "child-turn"}},
-		{"process", "dex.wake", "", "background:p:exit", `{"background-result":{"label":"Compile","event":"timed_out","notice":"time limit","output":"private output"}}`,
+		{"process", "dex.wake", "background:p:exit", `{"background-result":{"label":"Compile","event":"timed_out","notice":"time limit","output":"private output"}}`,
 			Item{Kind: "wake", Title: "Compile", Status: "timed_out", Reason: "time limit"}},
-		{"legacy-monitor", "dex.task_result", "task_result", "monitor:m:1", "[Monitor check changed: m]\nprivate prompt",
+		{"monitor", "dex.wake", "monitor:m:1", "[Monitor check changed: m]\nprivate prompt",
 			Item{Kind: "wake", Title: "Monitor", Status: "check changed"}},
-		{"board", "dex.task_wake", "", "task-wake:1", "private pointers", Item{Kind: "task_wake", Title: "Task wake"}},
-		{"legacy-board", "dex.task_result", "task_wake", "task-wake:2", "private pointers", Item{Kind: "task_wake", Title: "Task wake"}},
-		{"legacy-alert", "dex.task_result", "task_result", "task-alert:1", "private alert", Item{Kind: "session_result", Title: "Session result", Alert: true}},
+		{"board", "dex.task_wake", "task-wake:1", "private pointers", Item{Kind: "task_wake", Title: "Task wake"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			entry := transcriptEntry(1, tc.entryKind, ai.UserMessage{Content: ai.UserText(tc.content)}, delta.JsonObjectOf("requestId", tc.id, "kind", tc.oldKind))
+			entry := transcriptEntry(1, tc.entryKind, ai.UserMessage{Content: ai.UserText(tc.content)}, delta.JsonObjectOf("requestId", tc.id))
 			want := tc.want
 			want.ID, want.EntryID = tc.id, 1
 
@@ -138,7 +129,7 @@ func TestUserTranscriptResetHistoryAndTaskMarkers(t *testing.T) {
 	// Given a reset, a durable task marker, and its answer in unordered snapshot entries.
 	reset := transcriptEntry(21, "pi.reset", nil, delta.JsonObjectOf("at", float64(7)))
 	reset.Head = new(durable.EntryId(21))
-	task := transcriptEntry(22, "dex.task_result", ai.UserMessage{Content: ai.UserText(`{"task-result":{"session":"7","title":"Inspect","turn":"task-1","outcome":"done","answer":"private report"}}`), Timestamp: 8}, delta.JsonObjectOf("requestId", "result-1", "taskId", "task-1", "taskTitle", "Inspect"))
+	task := transcriptEntry(22, "dex.session_result", ai.UserMessage{Content: ai.UserText(`{"session-result":{"session":"7","title":"Inspect","turn":"task-1","outcome":"done","answer":"private report"}}`), Timestamp: 8}, delta.JsonObjectOf("requestId", "result-1", "taskId", "task-1", "taskTitle", "Inspect"))
 	answer := transcriptEntry(23, "pi.assistant", transcriptAssistant("checked"), nil)
 	p := projection{entries: []durable.EntryRecord{task, answer, reset}}
 	snapshot := p.event()

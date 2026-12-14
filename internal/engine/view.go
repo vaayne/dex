@@ -30,9 +30,7 @@ type Item struct {
 	ChildTurnID    string       `json:"childTurnId,omitempty"`
 	ReportKind     string       `json:"reportKind,omitempty"`
 	Title          string       `json:"title,omitempty"`
-	// Alert marks a legacy Task alert on Main.
-	Alert bool   `json:"alert,omitzero"`
-	Name  string `json:"name,omitempty"`
+	Name           string       `json:"name,omitempty"`
 	// CLIKind is the ACP kind of a tool that a CLI runs itself. A Dex tool has none, also when a
 	// CLI calls it, so clients can treat Name as a Dex tool name only when CLIKind is empty.
 	CLIKind    string         `json:"cliKind,omitempty"`
@@ -180,24 +178,14 @@ func metadata(value any) inputMetadata {
 	return m
 }
 
-// inputKindForEntry reads the native kind, including the old combined entry. The
-// metadata kind is needed for withdrawn inputs and saved Board wake receipts.
+// inputKindForEntry reads the native kind. The metadata kind is needed for
+// withdrawn inputs and saved Board wake receipts.
 func inputKindForEntry(kind string, m inputMetadata) string {
 	switch kind {
 	case "dex.session_result", "dex.wake", "dex.task_wake":
 		return strings.TrimPrefix(kind, "dex.")
 	}
-	if kind != legacyResultEntry && m.Kind != legacyResultKind {
-		return m.Kind
-	}
-	if m.Kind == "task_wake" {
-		return "task_wake"
-	}
-	id := strings.ToLower(m.RequestID)
-	if strings.HasPrefix(id, "background:") || strings.HasPrefix(id, "monitor:") || m.Origin == "monitor" {
-		return "wake"
-	}
-	return "session_result"
+	return m.Kind
 }
 
 func inputItem(m inputMetadata, id string, at int64, text string) Item {
@@ -207,7 +195,6 @@ func inputItem(m inputMetadata, id string, at int64, text string) Item {
 		item.Kind, item.Title = "task_wake", "Task wake"
 	case "session_result":
 		item.Kind = "session_result"
-		item.Alert = m.HasTask || strings.HasPrefix(m.RequestID, "task-alert:")
 		// Only explicit report text is displayed. Automatic answers stay in the child session.
 		type result struct {
 			Title   string `json:"title"`
@@ -219,25 +206,17 @@ func inputItem(m inputMetadata, id string, at int64, text string) Item {
 			Answer  string `json:"answer"`
 		}
 		var body struct {
-			Result       *result `json:"session-result"`
-			LegacyResult *result `json:"task-result"`
+			Result *result `json:"session-result"`
 		}
 		item.Title = cmp.Or(m.Title, "Session result")
-		if json.Unmarshal([]byte(cmp.Or(m.Content, text)), &body) == nil {
-			if r := cmp.Or(body.Result, body.LegacyResult); r != nil {
-				item.Title, item.Status, item.Reason = cmp.Or(m.Title, r.Title, item.Title), r.Outcome, r.Reason
-				if child, err := strconv.ParseInt(r.Session, 10, 64); err == nil && child > 0 {
-					item.ChildSessionID, item.ChildTurnID = child, r.Turn
-				}
-				if !item.Alert && strings.HasPrefix(m.RequestID, "report:") {
-					switch r.Report {
-					case "progress", "final":
-						item.ReportKind = r.Report
-					default:
-						item.ReportKind = "legacy"
-					}
-					item.Text = r.Answer
-				}
+		if json.Unmarshal([]byte(cmp.Or(m.Content, text)), &body) == nil && body.Result != nil {
+			r := body.Result
+			item.Title, item.Status, item.Reason = cmp.Or(m.Title, r.Title, item.Title), r.Outcome, r.Reason
+			if child, err := strconv.ParseInt(r.Session, 10, 64); err == nil && child > 0 {
+				item.ChildSessionID, item.ChildTurnID = child, r.Turn
+			}
+			if strings.HasPrefix(m.RequestID, "report:") {
+				item.ReportKind, item.Text = r.Report, r.Answer
 			}
 		}
 	case "wake":

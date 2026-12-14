@@ -473,11 +473,6 @@ func answerText(messages []ai.Message) string {
 	return text.String()
 }
 
-const (
-	legacyResultKind  = "task_result"
-	legacyResultEntry = "dex." + legacyResultKind
-)
-
 func inputEntryKind(input Input) string {
 	switch input.Kind {
 	case "session_result", "wake", "task_wake":
@@ -487,10 +482,9 @@ func inputEntryKind(input Input) string {
 	}
 }
 
-// isDexInputEntry also recognizes input already saved in state.sqlite before the split.
 func isDexInputEntry(kind string) bool {
 	switch kind {
-	case "dex.user", "dex.session_result", "dex.wake", "dex.task_wake", legacyResultEntry:
+	case "dex.user", "dex.session_result", "dex.wake", "dex.task_wake":
 		return true
 	default:
 		return false

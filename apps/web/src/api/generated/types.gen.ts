@@ -1164,9 +1164,9 @@ export type SessionResultItem = {
      */
     childTurnId?: string;
     /**
-     * Only set for an explicit report. Legacy reports did not record whether they ended the turn.
+     * Only set for an explicit report.
      */
-    reportKind?: 'progress' | 'final' | 'legacy';
+    reportKind?: 'progress' | 'final';
     /**
      * The saved text of an explicit report.
      */
@@ -1179,10 +1179,6 @@ export type SessionResultItem = {
      * Why the turn failed or stopped.
      */
     reason?: string;
-    /**
-     * True for a saved legacy Task alert.
-     */
-    alert?: boolean;
     /**
      * True while the input waits for the Bot.
      */

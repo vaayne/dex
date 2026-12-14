@@ -72,10 +72,9 @@ export type ChildThread = {
 };
 
 export function isFoldedChildReport(item: SessionResultItem) {
-  // Old tool receipts identify the sender, not whether the report ended its turn.
-  if (item.alert || item.status === "failed" || item.status === "interrupted") return false;
+  if (item.status === "failed" || item.status === "interrupted") return false;
 
-  return item.reportKind === "progress" || (item.reportKind === "legacy" && !!item.text);
+  return item.reportKind === "progress";
 }
 
 /** Build display state without changing the position of any input or its answer. */
@@ -84,7 +83,7 @@ export function childThreads(items: Item[]) {
 
   for (const item of items) {
     const call = item.kind === "tool" && item.status === "done" ? threadCall(item) : undefined;
-    const result = item.kind === "session_result" && !item.alert ? item : undefined;
+    const result = item.kind === "session_result" ? item : undefined;
     const id = call?.thread?.sessionId ?? result?.childSessionId;
 
     if (!id) continue;
@@ -116,7 +115,7 @@ export function childThreads(items: Item[]) {
   return children;
 }
 
-/** A successful turn outcome without a report. Failures, alerts, and final reports are not quiet. */
+/** A successful turn outcome without a report. Failures and final reports are not quiet. */
 export function isCompletedResult(item: SessionResultItem) {
-  return !item.alert && !item.reportKind && !item.reason && (!item.status || item.status === "done");
+  return !item.reportKind && !item.reason && (!item.status || item.status === "done");
 }

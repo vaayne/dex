@@ -117,7 +117,6 @@ export function ChildCard({ child }: { child: ChildThread }) {
   const state = useThreadState(child.thread.sessionId);
   const rounds = [...child.rounds].filter(([, round]) => round.reports.length);
   const count = rounds.reduce((n, [, round]) => n + round.reports.length, 0);
-  const legacy = rounds.some(([, round]) => round.reports.some((report) => report.reportKind === "legacy"));
 
   const { data } = useQuery({
     ...listSessionsOptions({ path: { botId } }),
@@ -160,8 +159,7 @@ export function ChildCard({ child }: { child: ChildThread }) {
             )}
           >
             <ChevronRight aria-hidden className="size-4 shrink-0 group-open/progress:rotate-90" />
-            {count}
-            {legacy ? "" : " progress"} {count === 1 ? "report" : "reports"}
+            {count} progress {count === 1 ? "report" : "reports"}
           </summary>
           <div id={body} className="mb-2 space-y-3 border-l pl-3">
             {rounds.map(([turn, round], index) => (
@@ -205,7 +203,6 @@ export function ResultLine({ item }: { item: SessionResultItem }) {
   if (done) {
     if (item.reportKind === "final") label = "sent a final report";
     else if (item.reportKind === "progress") label = "reported progress";
-    else if (item.reportKind === "legacy" && item.text) label = "reported";
     else label = "completed";
   }
 
