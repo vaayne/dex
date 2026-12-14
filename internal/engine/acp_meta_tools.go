@@ -49,6 +49,14 @@ func (a acpMetaTools) register(turnCtx context.Context, server *mcp.Server) {
 	add("tool_search", "Search Dex tools and connected MCP tools. Use the exact name in call_tool.",
 		`{"type":"object","properties":{"query":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":25,"default":8}},"required":["query"]}`,
 		true, a.search)
+	for _, name := range slices.Sorted(maps.Keys(a.tools)) {
+		if tool := a.tools[name]; tool.rich != nil {
+			definition := tool.definition(name, a.secrets.Mask)
+			add(name, definition.Description, string(definition.InputSchema), tool.readOnly, func(ctx context.Context, raw jsontext.Value) (*mcp.CallToolResult, error) {
+				return a.execute(ctx, name, raw, false)
+			})
+		}
+	}
 	add("call_tool", "Call one tool by its exact name. Use this for Owner approval or image results.",
 		`{"type":"object","properties":{"name":{"type":"string","minLength":1},"arguments":{"type":"object","default":{}}},"required":["name"]}`,
 		false, a.call)
@@ -188,6 +196,19 @@ func (a acpMetaTools) execute(ctx context.Context, name string, raw jsontext.Val
 		return nil, errors.New("tool arguments must be a JSON object")
 	}
 	source := a.callSource()
+	if tool.rich != nil {
+		if valid, err := tool.validator.Check(args); err != nil || !valid {
+			return nil, errors.New("tool arguments do not match the tool schema")
+		}
+		if err := a.checkGate(ctx, source, name, args, nested); err != nil {
+			return nil, err
+		}
+		result, err := tool.rich(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		return a.toolResult(result), nil
+	}
 	if tool.native == nil {
 		if valid, err := tool.validator.Check(args); err != nil || !valid {
 			return nil, errors.New("tool arguments do not match the tool schema")
@@ -220,6 +241,11 @@ func (a acpMetaTools) execute(ctx context.Context, name string, raw jsontext.Val
 	if err != nil {
 		return nil, err
 	}
+	return a.toolResult(result), nil
+}
+
+// toolResult converts a native result to MCP content with masked text and images.
+func (a acpMetaTools) toolResult(result durable.ToolExecutionResult) *mcp.CallToolResult {
 	out := &mcp.CallToolResult{IsError: isToolError(result), Content: []mcp.Content{}}
 	for _, block := range result.Output {
 		switch block := block.(type) {
@@ -231,7 +257,10 @@ func (a acpMetaTools) execute(ctx context.Context, name string, raw jsontext.Val
 			}
 		}
 	}
-	return out, nil
+	for _, note := range result.Diagnostics {
+		out.Content = append(out.Content, &mcp.TextContent{Text: maskJSONOrText(note.Message, a.secrets.Mask)})
+	}
+	return out
 }
 
 func (a acpMetaTools) maskedImage(data, mimeType string) *mcp.ImageContent {

@@ -286,7 +286,7 @@ func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments, bu
 				target = bound.files
 				if _, acp := AcpProjectForTool(ctx); acp {
 					if err := target.syncRemoteSkills(ctx, bound); err != nil {
-						return durable.ToolExecutionResult{}, fmt.Errorf("sync skills before listing on the CLI Runner: %w", err)
+						return durable.ToolExecutionResult{}, fmt.Errorf("sync skills before listing on the Session Runner: %w", err)
 					}
 				}
 			}

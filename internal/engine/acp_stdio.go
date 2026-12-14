@@ -443,6 +443,15 @@ func acpToolRouting(tools map[string]acpMCPTool) string {
 		"Do not use CLI built-in subagent, agent, swarm, workflow, timer, cron, or background-task tools. " +
 		"Do not use Bash run_in_background. The CLI process ends with the turn."}
 	has := func(name string) bool { _, ok := tools[name]; return ok }
+	var direct []string
+	for _, name := range []string{"runner_read", "runner_write", "runner_edit", "runner_bash"} {
+		if has(name) {
+			direct = append(direct, name)
+		}
+	}
+	if len(direct) > 0 {
+		notes = append(notes, strings.Join(direct, ", ")+" are direct tools of the Dex MCP server. Call them without tool_search.")
+	}
 	if has("session_new") {
 		delegation := []string{"session_new"}
 		for _, name := range []string{"session_send", "session_fork"} {

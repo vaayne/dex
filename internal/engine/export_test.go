@@ -7,7 +7,7 @@ func BuiltInSchemaExtensions() []*Extension {
 	return []*Extension{
 		toolSearchExtension(),
 		coding,
-		runnerCodingTools("bot", AcpTools{}, nil, coding),
+		runnerCodingTools(AcpTools{}, nil, coding),
 		(&memoryRepo{}).Extension("bot", AcpTools{}, nil),
 	}
 }

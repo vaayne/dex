@@ -121,7 +121,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 				return fakePublishThenNotify(t, last, argsText)
 			}
 			_, afterResult := last.(ai.ToolResultMessage)
-			if (m.ID == "tool" || m.ID == "tool-report-fail") && !afterResult && !fakeExposed(t, name) {
+			if (m.ID == "tool" || m.ID == "tool-report-fail" || m.ID == "direct-content") && !afterResult && !fakeExposed(t, name) {
 				return fakeCall("tool_search", map[string]any{"query": name}), nil
 			}
 			args := map[string]any{}
