@@ -52,6 +52,8 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"split", 'd', tasksvc.ActionSplit},
 		{"create", 'c', tasksvc.ActionCreate},
 		{"owner", 'l', tasksvc.ActionOwner},
+		{"cancel", 'x', tasksvc.ActionCancel},
+		{"reopen", 'r', tasksvc.ActionReopen},
 	}
 	origins := []struct {
 		name string
@@ -69,8 +71,8 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		read                      bool
 		user, wake, result, other string
 	}{
-		{"owner", tasksvc.Owner, true, "etofdcl", "", "", ""},
-		{"responsible-session", delivery, true, "etofd", "etofd", "etofd", ""},
+		{"owner", tasksvc.Owner, true, "etofdclxr", "", "", ""},
+		{"responsible-session", delivery, true, "etofdx", "etofdx", "etofdx", ""},
 		{"assignee-main", actorAt(1), true, "c", "", "", ""},
 		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, "c", "", "", ""},
 		{"unrelated-main", actorAt(2), false, "c", "", "", ""},
@@ -268,7 +270,7 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 	}
 }
 
-func TestUserTaskBoardReservesCancelAndReopenForOwner(t *testing.T) {
+func TestUserTaskBoardKeepsCancelAndReopenFromABotWithoutAUserTurn(t *testing.T) {
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
 	assignee := tasksvc.Bot("assignee")
@@ -296,6 +298,40 @@ func TestUserTaskBoardReservesCancelAndReopenForOwner(t *testing.T) {
 	reopened, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress)})
 	if err != nil || reopened.Task.Status != "in_progress" || storedTask(t, q, task.ID) != reopened.Task {
 		t.Fatalf("Owner reopened Task: %+v, %v", reopened, err)
+	}
+}
+
+func TestUserReopenedTaskFencesTheOldDelivery(t *testing.T) {
+	conn, q, svc := openBoardTest(t)
+	ctx := t.Context()
+	// Given a Task in delivery, an input of its delivery Session, and an Owner completion.
+	task := createBoardTestTask(t, svc, "Reopen me", "in_progress", "")
+	oldSession := task.ResponsibleSessionID.Int64
+	old := scopedActor(ctx, t, q, oldSession)
+	done, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusDone)})
+	if err != nil || done.Task.Status != "done" {
+		t.Fatalf("Owner completed Task: %+v, %v", done, err)
+	}
+
+	// When the Task is reopened to Ready.
+	reopened, err := transitionTaskWithLedger(t, conn, svc, task.ID, tasksvc.Owner, db.SourceUser, "ready")
+	if err != nil || reopened.Status != "ready" {
+		t.Fatalf("reopen Task: %+v, %v", reopened, err)
+	}
+
+	// Then a new generation starts without a responsible Session, and the old delivery is stopped.
+	if reopened.Generation != done.Task.Generation+1 || reopened.ResponsibleSessionID.Valid {
+		t.Fatalf("reopened Task = generation %d, responsible %v; before = generation %d", reopened.Generation, reopened.ResponsibleSessionID, done.Task.Generation)
+	}
+	var abort int
+	if err := conn.QueryRowContext(ctx, `SELECT abort_pending FROM sessions WHERE id = ?`, oldSession).Scan(&abort); err != nil || abort != 1 {
+		t.Fatalf("old delivery Session abort_pending = %d, %v", abort, err)
+	}
+	// And a late report of the old generation cannot write to the new one.
+	for _, action := range []tasksvc.Action{tasksvc.ActionEdit, tasksvc.ActionDeliver, tasksvc.ActionCancel} {
+		if allow, err := tasksvc.CanWrite(ctx, q, old, db.SourceTask, reopened, action); err != nil || allow {
+			t.Errorf("old delivery %s = %v, %v; want false, nil", action, allow, err)
+		}
 	}
 }
 

@@ -216,7 +216,9 @@ func transition(task sqlc.Task, to string) (Action, bool) {
 	from := task.Status
 	switch {
 	case to == StatusCancelled:
-		return ActionOwner, IsOpenStatus(from)
+		return ActionCancel, IsOpenStatus(from)
+	case !IsOpenStatus(from) && to == StatusReady:
+		return ActionReopen, true
 	case !IsOpenStatus(from):
 		return ActionOwner, to == StatusInProgress
 	case to == StatusInReview:

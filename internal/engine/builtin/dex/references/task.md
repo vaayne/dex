@@ -2,7 +2,9 @@
 
 The Assignee Bot owns the work. The responsible Session makes its delivery
 decisions. Main and ordinary Sessions accept Owner requests. On a direct user turn they
-can post notes, rename open assigned Tasks and start unreserved work. `task_new` with `in_progress` starts
+can post notes, rename open assigned Tasks and start unreserved work. On the
+Owner's request they can also cancel an open Task without a responsible
+Session, or reopen a done or cancelled Task to `ready`. `task_new` with `in_progress` starts
 a dedicated Session; do not also start a Worker from Main. Ready and Backlog
 are not running work. Return the Task key and responsible Session ID.
 
@@ -22,7 +24,8 @@ are not running work. Return the Task key and responsible Session ID.
   deployment, or other external write. A PR-only request does not grant
   merge authority.
 - Record evidence with `task_post`. To close or submit review, use
-  `task_update` with the verified result. Check the actual result, not a
+  `task_update` with the verified result. To give up the delivery, set
+  `cancelled`; this also ends this Session. Check the actual result, not a
   Process exit status or a claim in a report. If a condition is unknown,
   say which one and do not accept the work.
 - For an extra review, start a Session with `session_new` and check its

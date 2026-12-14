@@ -48,7 +48,9 @@ const (
 	ActionLinkObject Action = "link_object" // Link external object (delivery Session, or assignee on unreserved gen-1 Task).
 	ActionDeliver    Action = "deliver"     // Link child Session, submit review, or complete (Owner or delivery Session).
 	ActionSplit      Action = "split"       // Split into subtasks (Owner or delivery Session, requires authorized root).
-	ActionOwner      Action = "owner"       // Review decision, cancel, or reopen (Owner only).
+	ActionCancel     Action = "cancel"      // Cancel an open Task (Owner, delivery Session, or assignee on an unreserved Task).
+	ActionReopen     Action = "reopen"      // Move a done or cancelled Task to Ready (Owner, or assignee on a live user turn).
+	ActionOwner      Action = "owner"       // Review decision only (Owner only).
 )
 
 func (a Actor) isBot() bool { return a.kind == ActorBot && a.botID != "" }
@@ -90,8 +92,22 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 		return user && !actor.scoped, nil
 	}
 	if !actor.scoped {
-		if !user || !actor.isAssignee(task) || task.Stopped != 0 || !IsOpenStatus(task.Status) {
+		if !user || !actor.isAssignee(task) || task.Stopped != 0 {
 			return false, nil
+		}
+		if action == ActionReopen {
+			// transition() allows a reopen only from done or cancelled.
+			return actor.directUser(ctx, q)
+		}
+		if !IsOpenStatus(task.Status) {
+			return false, nil
+		}
+		if action == ActionCancel {
+			// A running delivery cancels its own Task. Ask its Session, or the Owner.
+			if task.ResponsibleSessionID.Valid {
+				return false, nil
+			}
+			return actor.directUser(ctx, q)
 		}
 		unreserved := !task.ResponsibleSessionID.Valid && (task.Status == StatusBacklog || task.Status == StatusReady)
 		if action == ActionEdit || unreserved && (action == ActionStart || action == ActionLinkObject && task.Generation == 1) {
@@ -107,11 +123,11 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 		return false, err
 	}
 	switch action {
-	case ActionEdit, ActionStart, ActionLinkObject, ActionDeliver:
+	case ActionEdit, ActionStart, ActionLinkObject, ActionDeliver, ActionCancel:
 		return true, nil
 	case ActionSplit:
 		return task.AuthorizedByRootID.Valid, nil
-	case ActionOwner, ActionCreate:
+	case ActionOwner, ActionCreate, ActionReopen:
 		return false, nil
 	}
 	return false, nil

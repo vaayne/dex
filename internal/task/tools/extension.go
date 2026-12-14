@@ -188,7 +188,7 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).AcpNative(botID, acp, true),
 		engine.NewContextJSONTool("task_new", "Create a Task on the Board only when asked. Ready is inert. In progress starts a dedicated delivery Session; send any follow-up there and do not dispatch a duplicate from this Session.",
 			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:3]...)}), handlers.New != nil, handlers.New).AcpNative(botID, acp, false),
-		engine.NewContextJSONTool("task_update", "On direct user turns rename assigned Tasks or start unreserved ready/backlog work. Delivery decisions require the responsible Session. For done or in_review, first verify the actual outcome and give the result. Do not repeat a side effect for verification.",
+		engine.NewContextJSONTool("task_update", "On direct user turns rename assigned Tasks, start unreserved ready/backlog work, cancel an open Task that no delivery Session holds, or reopen a done/cancelled Task to ready. Other delivery decisions, and cancelling a held Task, require the responsible Session. For done or in_review, first verify the actual outcome and give the result. Do not repeat a side effect for verification.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id": id, "title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
 				"status": enum(statuses...), "result": str,
