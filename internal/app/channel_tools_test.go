@@ -195,7 +195,7 @@ func TestUserManagesChannelsOnlyThroughOwnerReview(t *testing.T) {
 	f.nextEvent(t, "setWebhook")
 	revoke := channelApprovalPath(t, request(bot.ID, "revoke_pairing", "telegram"))
 	// Delivery backoff changes runtime state without changing pairing authority.
-	if _, err := conn.ExecContext(t.Context(), `UPDATE telegram_settings SET retry_at = retry_at + 1 WHERE bot_id = ?`, bot.ID); err != nil {
+	if _, err := sessionDB(t, d).ExecContext(t.Context(), `UPDATE telegram_settings SET retry_at = retry_at + 1 WHERE bot_id = ?`, bot.ID); err != nil {
 		t.Fatal(err)
 	}
 	reviewChannelChange(t, d, owner, http.MethodPost, revoke, "", http.StatusOK)
