@@ -125,24 +125,6 @@ func (q *Queries) GetTaskToolOperation(ctx context.Context, key string) (TaskToo
 	return i, err
 }
 
-const hasTaskBotExecution = `-- name: HasTaskBotExecution :one
-SELECT EXISTS (SELECT 1 FROM task_sessions WHERE task_id = ?1 AND bot_id = ?2
-  AND session_id = CAST(?3 AS INTEGER))
-`
-
-type HasTaskBotExecutionParams struct {
-	TaskID    string `json:"task_id"`
-	BotID     string `json:"bot_id"`
-	SessionID int64  `json:"session_id"`
-}
-
-func (q *Queries) HasTaskBotExecution(ctx context.Context, arg HasTaskBotExecutionParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasTaskBotExecution, arg.TaskID, arg.BotID, arg.SessionID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasTaskExternalExecution = `-- name: HasTaskExternalExecution :one
 SELECT EXISTS (SELECT 1 FROM task_external_runs WHERE task_id = ?1 AND id = ?2)
 `

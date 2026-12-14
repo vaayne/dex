@@ -52,10 +52,6 @@ UPDATE task_sessions SET is_primary = 0 WHERE task_id = ? AND is_primary = 1;
 -- name: PromoteTaskSession :exec
 UPDATE task_sessions SET is_primary = 1 WHERE id = ?;
 
--- name: HasTaskBotExecution :one
-SELECT EXISTS (SELECT 1 FROM task_sessions WHERE task_id = @task_id AND bot_id = @bot_id
-  AND session_id = CAST(@session_id AS INTEGER));
-
 -- name: HasTaskExternalExecution :one
 SELECT EXISTS (SELECT 1 FROM task_external_runs WHERE task_id = @task_id AND id = @id);
 

@@ -97,22 +97,6 @@ func (q *Queries) GetRelatedTaskByNumber(ctx context.Context, number int64) (Tas
 	return i, err
 }
 
-const hasBoundTaskSession = `-- name: HasBoundTaskSession :one
-SELECT EXISTS (SELECT 1 FROM task_sessions WHERE session_id = ? AND bot_id = ?)
-`
-
-type HasBoundTaskSessionParams struct {
-	SessionID int64  `json:"session_id"`
-	BotID     string `json:"bot_id"`
-}
-
-func (q *Queries) HasBoundTaskSession(ctx context.Context, arg HasBoundTaskSessionParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasBoundTaskSession, arg.SessionID, arg.BotID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const insertTaskDependency = `-- name: InsertTaskDependency :execrows
 INSERT INTO task_dependencies (task_id, depends_on_task_id, created_at) VALUES (?, ?, ?)
 ON CONFLICT DO NOTHING

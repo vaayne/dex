@@ -34,6 +34,3 @@ DELETE FROM task_dependencies WHERE task_id = ? AND depends_on_task_id = ?;
 SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.status = 'in_review' AND t.reviewer_kind = 'owner'
 ORDER BY t.updated_at DESC, t.number DESC;
-
--- name: HasBoundTaskSession :one
-SELECT EXISTS (SELECT 1 FROM task_sessions WHERE session_id = ? AND bot_id = ?);
