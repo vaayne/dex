@@ -32,7 +32,7 @@ func (s *Service) freezeTaskWake(ctx context.Context, id string) (string, error)
 	if current.AdmittedAt.Valid {
 		return current.Content, nil
 	}
-	payload, filtered, err := tasksvc.FilterDecision(ctx, q, current, s.now().UnixMilli())
+	payload, filtered, err := tasksvc.FilterDecision(ctx, q, current)
 	if err != nil {
 		return "", err
 	}
