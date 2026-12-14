@@ -510,12 +510,14 @@ request to 4 MiB. The token expires when the turn ends. Dex validates arguments 
 policies, source checks, and Owner approvals. Each call in a script also passes
 through these policies. Dex masks Vault values and OAuth credentials in tool
 results before a script or the CLI receives them. The Dex server accepts MCP
-protocol versions up to `2025-11-25` through the `initialize` handshake. The
-bridge also copies the MCP `2026-07-28` request headers from each message:
-`MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name`. It does not send
-`Mcp-Param-*` headers, because no Dex tool declares `x-mcp-header`. The server
-can add `2026-07-28` after all Runners use a bridge with these headers. The
-bridge does not use HTTP proxies or follow redirects.
+`2026-07-28`, where each request carries its version, and the `initialize`
+handshake for versions through `2025-11-25`. The bridge copies the `2026-07-28`
+request headers from each message: `MCP-Protocol-Version`, `Mcp-Method`, and
+`Mcp-Name`. It does not send `Mcp-Param-*` headers, because no Dex tool declares
+`x-mcp-header`. The server does not advertise `tools.listChanged`, because a
+grant never changes its tools and the bridge relays one request at a time, so a
+long-lived `subscriptions/listen` stream would block it. The bridge does not use
+HTTP proxies or follow redirects.
 The macOS desktop local workspace uses a random port on `127.0.0.1` and
 serves only the exact `/api/acp/mcp` path on that port. The workspace API and
 Web UI stay in process. Mobile local workspaces do not open a TCP listener and

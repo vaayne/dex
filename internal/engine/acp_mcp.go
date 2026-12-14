@@ -363,8 +363,13 @@ func (a *AcpMCP) grant(ctx context.Context, tools map[string]acpMCPTool, source 
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(a.lifetime, cancel) //nolint:contextcheck // The App can stop independently of the turn.
 	server := mcp.NewServer(&mcp.Implementation{Name: "dex", Version: "1"}, &mcp.ServerOptions{
-		// The stdio bridge forwards the initialize and initialized messages of MCP 2025.
-		SupportedProtocolVersions: []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"},
+		// MCP 2026-07-28 clients send their version on each request. Older clients use initialize.
+		// 2026-07-28 needs a bridge that sends Mcp-Name (dex-agent aligns with the server version).
+		SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"},
+		// A grant never changes its tools. Advertising listChanged makes 2026 clients such as
+		// Claude open a long-lived subscriptions/listen stream, which blocks the stdio bridge
+		// because it relays one request at a time.
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
 	acpMetaTools{tools: tools, source: source, secrets: secrets, gate: a.gate, dataDir: dataDir}.register(ctx, server)
 	random := make([]byte, 32)

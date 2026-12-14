@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"encoding/json/v2"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,5 +104,67 @@ func checkAcpToolCancellation(t *testing.T, code bool) {
 		}
 	case <-shutdown.Done():
 		t.Fatal("the bridge did not receive the tool cancellation")
+	}
+}
+
+func TestAcpGrantServesModernAndLegacyMCPClients(t *testing.T) {
+	t.Parallel()
+	bridge, err := NewAcpMCP(t.Context(), "", func(context.Context, GateCall) (string, error) { return "", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(bridge)
+	defer server.Close()
+	tool := newContextTextTool("ping", "Return pong.", ObjectSchema(nil, map[string]any{}), true,
+		func(context.Context, TaskContext, struct{}) (string, error) { return "pong", nil })
+	registration := tool.Native("default")
+	catalog := newAcpTools()
+	catalog.Expose(registration, tool, true)
+	if err := catalog.compile(); err != nil {
+		t.Fatal(err)
+	}
+	grant, revoke := bridge.grant(t.Context(), map[string]acpMCPTool{tool.name: catalog.tools[registration]}, func() TaskContext {
+		return TaskContext{BotID: "default", SourceRequestID: "active-turn"}
+	}, vault.Snapshot{}, "dex", server.URL, t.TempDir())
+	defer revoke()
+	token := grant[0].Env[slices.IndexFunc(grant[0].Env, func(env acpMCPEnvVar) bool { return env.Name == "DEX_MCP_TOKEN" })].Value
+
+	const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}`
+	for name, calls := range map[string]string{
+		"modern": `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + meta + `}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"call_tool","arguments":{"name":"ping"},` + meta + `}}
+`,
+		"legacy": `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"call_tool","arguments":{"name":"ping"}}}
+`,
+	} {
+		var output strings.Builder
+		if err := acpproc.RunAcpMCPBridge(t.Context(), strings.NewReader(calls), &output, server.URL, token); err != nil {
+			t.Fatalf("%s: bridge failed: %v", name, err)
+		}
+		lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+		var first struct {
+			Result struct {
+				SupportedVersions []string                  `json:"supportedVersions"`
+				ProtocolVersion   string                    `json:"protocolVersion"`
+				Capabilities      map[string]map[string]any `json:"capabilities"`
+			} `json:"result"`
+		}
+		if len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &first) != nil {
+			t.Fatalf("%s: expected two JSON-RPC replies, got:\n%s", name, output.String())
+		}
+		if name == "modern" && !slices.Contains(first.Result.SupportedVersions, "2026-07-28") {
+			t.Fatalf("modern: discover did not offer 2026-07-28: %s", lines[0])
+		}
+		if name == "legacy" && first.Result.ProtocolVersion != "2025-11-25" {
+			t.Fatalf("legacy: initialize did not keep 2025-11-25: %s", lines[0])
+		}
+		if tools, ok := first.Result.Capabilities["tools"]; !ok || tools["listChanged"] != nil {
+			t.Fatalf("%s: expected tools without listChanged, got %s", name, lines[0])
+		}
+		if !strings.Contains(lines[1], `"id":2`) || !strings.Contains(lines[1], "pong") || strings.Contains(lines[1], `"isError":true`) {
+			t.Fatalf("%s: expected ping to return pong, got %s", name, lines[1])
+		}
 	}
 }
