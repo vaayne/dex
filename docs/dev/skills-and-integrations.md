@@ -163,6 +163,16 @@ initial prompt. Use `searchTools()` or `describeTool()` inside the script for
 signatures, and call tools directly for Owner approval and turn-ending calls.
 Deferral and the Dex skill change discovery, not tool permissions.
 
+A native request offers only these built-in tools up front: `read`, `write`,
+`edit`, `bash`, `codemode`, `tool_search`, `notify_user`, `ask_user`,
+`session_new`, `session_send`, `session_list`, `session_stop`,
+`session_compact`, `session_set_cwd`, `session_report`, `monitor_create`,
+`skill_read`, `memory_source_read`, and `automation_report`.
+A Session offers only the ones that its extensions install. All other built-in
+tools, such as `artifact_publish` and the `task_` tools, are
+deferred. The list is explicit in `internal/engine/tool_extensions.go`, not
+derived from a name prefix. It does not change the ACP catalog.
+
 ### Secret vault
 
 Use Settings → Secrets to set shared values. Use a bot's Secrets page to
