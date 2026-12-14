@@ -17,8 +17,8 @@ are not running work. Return the Task key and responsible Session ID.
 - Do the work in this Session or its children. Use `monitor_create`,
   `monitor_list`, and `monitor_stop` for reminders, checks, Processes, or
   Source conditions. Outside delivery a top-level Session can watch trusted
-  events routed to its Bot without a Task. In delivery, `type: event` needs a linked Source
-  object, event type, revision, and deadline. Stopping it does not satisfy
+  events routed to its Bot without a Task. In delivery, a trusted Source condition needs a
+  linked Source object, event type, revision, and deadline. Stopping it does not satisfy
   the condition. Do not send secrets in arguments. If a command outcome is
   unknown, inspect it or ask the Owner. Never replay an uncertain merge,
   deployment, or other external write. A PR-only request does not grant
