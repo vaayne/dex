@@ -90,16 +90,14 @@ function QuestionAlert({
 
   const uniqueOptions = Array.from(new Set(question.options));
   const sessionLabel = session.main ? "Main" : session.title || "Session";
+  const sourceLabel = `${botName} · ${session.taskKey ? `${session.taskKey} · ` : ""}${sessionLabel}`;
 
   return (
-    <div className="rounded-md border border-border bg-background p-3">
+    <article aria-label={sourceLabel} className="rounded-md border border-border bg-background p-3">
       <div className="flex items-start gap-2">
         <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-orange" />
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-muted-foreground">
-            {botName} · {session.taskKey ? `${session.taskKey} · ` : ""}
-            {sessionLabel}
-          </p>
+          <p className="text-xs text-muted-foreground">{sourceLabel}</p>
           <p className="mt-1 whitespace-pre-wrap break-words text-sm font-medium text-foreground">
             {question.text}
           </p>
@@ -141,6 +139,6 @@ function QuestionAlert({
           <Failure title="Could not send answer" error={answer.error} />
         </div>
       ) : null}
-    </div>
+    </article>
   );
 }

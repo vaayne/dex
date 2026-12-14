@@ -20,9 +20,11 @@ test("shows concurrent child questions on Main, answers directly, opens child, a
   await app.open("/");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
+  const botName = `Alert fixture ${randomUUID().slice(0, 8)}`;
+
   const { data: bot } = await createBot({
     client,
-    body: { name: "Alert fixture", provider: "faux", modelId: "spawn-quiet", runnerId: "local" },
+    body: { name: botName, provider: "faux", modelId: "spawn-quiet", runnerId: "local" },
     throwOnError: true,
   });
 
@@ -62,10 +64,10 @@ test("shows concurrent child questions on Main, answers directly, opens child, a
 
   // Both child questions appear proactively in the top alert banner on Main.
   const banner = screen.getByRole("complementary", "Questions waiting for you");
-  await expect(banner.getByText("Approve Child A?", { exact: true })).toBeVisible();
-  await expect(banner.getByText("Approve Child B?", { exact: true })).toBeVisible();
-  await expect(banner.getByText("Alert fixture · Child A", { exact: true })).toBeVisible();
-  await expect(banner.getByText("Alert fixture · Child B", { exact: true })).toBeVisible();
+  const alertA = banner.getByRole("article", `${botName} · Child A`, { exact: true });
+  const alertB = banner.getByRole("article", `${botName} · Child B`, { exact: true });
+  await expect(alertA.getByText("Approve Child A?", { exact: true })).toBeVisible();
+  await expect(alertB.getByText("Approve Child B?", { exact: true })).toBeVisible();
 
   // Locate Child A and Child B session IDs.
   const { data: listed } = await listSessions({ client, path: { botId: bot.id }, throwOnError: true });
@@ -83,9 +85,9 @@ test("shows concurrent child questions on Main, answers directly, opens child, a
   });
 
   // Answer Child A directly from the banner; only Child A's alert disappears.
-  await banner.getByRole("button", "Approve A", { exact: true }).click();
-  await expect(banner.getByText("Approve Child A?", { exact: true })).toHaveCount(0);
-  await expect(banner.getByText("Approve Child B?", { exact: true })).toBeVisible();
+  await alertA.getByRole("button", "Approve A", { exact: true }).click();
+  await expect(alertA).toHaveCount(0);
+  await expect(alertB.getByText("Approve Child B?", { exact: true })).toBeVisible();
   await expect
     .poll(async () => {
       const { data } = await getSession({
@@ -98,15 +100,15 @@ test("shows concurrent child questions on Main, answers directly, opens child, a
     })
     .toBeNull();
 
-  // Open Child B from the remaining alert link.
-  await banner.getByRole("link", "Open session", { exact: true }).click();
+  // Open Child B from its alert link; its alert hides while viewing Child B.
+  await alertB.getByRole("link", "Open session", { exact: true }).click();
   await expect.poll(() => browser.url()).toContain(`/b/${bot.id}/s/${childB!.id}`);
-  await expect(banner).toHaveCount(0);
+  await expect(alertB).toHaveCount(0);
 
   // Returning to Main shows Child B's alert again until Child B is stopped.
   await app.open(`/b/${bot.id}`);
-  await expect(banner.getByText("Approve Child B?", { exact: true })).toBeVisible();
+  await expect(alertB.getByText("Approve Child B?", { exact: true })).toBeVisible();
 
   await abortSession({ client, path: { botId: bot.id, sessionId: childB!.id }, throwOnError: true });
-  await expect(banner).toHaveCount(0);
+  await expect(alertB).toHaveCount(0);
 });
