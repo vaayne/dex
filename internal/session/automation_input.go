@@ -165,7 +165,7 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationIn
 				return conv, err
 			}
 			startNew = err == nil && last.RunnerID != in.Target.RunnerID
-			if !startNew && prev.RunnerID != in.Expected.RunnerID {
+			if !startNew && prev.RunnerID != in.Expected.RunnerID && prev.RunnerID != in.Target.RunnerID {
 				n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: in.Expected.RunnerID, ID: prev.ID, BotID: in.Expected.BotID})
 				if err != nil {
 					return conv, err

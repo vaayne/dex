@@ -97,19 +97,16 @@ SELECT
   CAST((SELECT count(*) FROM task_inputs source JOIN background_commands p ON p.source_request_id = source.submission_id
     WHERE source.task_id = ?1 AND source.generation = ?2 AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors m ON m.source_submission_id = source.submission_id
-    WHERE source.task_id = ?1 AND source.generation = ?2 AND m.state = 'scheduled') AS INTEGER) AS monitors,
-  CAST((SELECT count(*) FROM task_external_runs r WHERE r.task_id = ?1 AND r.generation = ?2
-    AND r.state = 'running' AND r.lease_expires_at > ?3) AS INTEGER) AS external
+    WHERE source.task_id = ?1 AND source.generation = ?2 AND m.state = 'scheduled') AS INTEGER) AS monitors
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = ?1 AND i.generation = ?2 AND s.status = 'pending' AND s.stop_requested = 0
-    AND s.id <> ?4
+    AND s.id <> ?3
 `
 
 type CountTaskWorkParams struct {
-	TaskID     string        `json:"task_id"`
-	Generation int64         `json:"generation"`
-	At         sql.NullInt64 `json:"at"`
-	ExcludeID  string        `json:"exclude_id"`
+	TaskID     string `json:"task_id"`
+	Generation int64  `json:"generation"`
+	ExcludeID  string `json:"exclude_id"`
 }
 
 type CountTaskWorkRow struct {
@@ -118,17 +115,11 @@ type CountTaskWorkRow struct {
 	Queued    int64 `json:"queued"`
 	Processes int64 `json:"processes"`
 	Monitors  int64 `json:"monitors"`
-	External  int64 `json:"external"`
 }
 
 // Independent scalar counts keep one snapshot without multiplying live work rows.
 func (q *Queries) CountTaskWork(ctx context.Context, arg CountTaskWorkParams) (CountTaskWorkRow, error) {
-	row := q.db.QueryRowContext(ctx, countTaskWork,
-		arg.TaskID,
-		arg.Generation,
-		arg.At,
-		arg.ExcludeID,
-	)
+	row := q.db.QueryRowContext(ctx, countTaskWork, arg.TaskID, arg.Generation, arg.ExcludeID)
 	var i CountTaskWorkRow
 	err := row.Scan(
 		&i.Decisions,
@@ -136,7 +127,6 @@ func (q *Queries) CountTaskWork(ctx context.Context, arg CountTaskWorkParams) (C
 		&i.Queued,
 		&i.Processes,
 		&i.Monitors,
-		&i.External,
 	)
 	return i, err
 }
@@ -199,25 +189,6 @@ func (q *Queries) FenceTaskScope(ctx context.Context, arg FenceTaskScopeParams) 
 		&i.AcceptanceResult,
 	)
 	return i, err
-}
-
-const hasExternalDecisionFact = `-- name: HasExternalDecisionFact :one
-SELECT EXISTS (SELECT 1 FROM task_entries e JOIN task_external_runs r ON r.id = e.meta_json ->> '$.executionId'
-WHERE e.id = ?1 AND e.task_id = ?2 AND e.kind = 'execution' AND r.generation = ?3
-  AND e.meta_json ->> '$.state' IN ('completed', 'failed', 'stale'))
-`
-
-type HasExternalDecisionFactParams struct {
-	EntryID    int64  `json:"entry_id"`
-	TaskID     string `json:"task_id"`
-	Generation int64  `json:"generation"`
-}
-
-func (q *Queries) HasExternalDecisionFact(ctx context.Context, arg HasExternalDecisionFactParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasExternalDecisionFact, arg.EntryID, arg.TaskID, arg.Generation)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const listDueTasks = `-- name: ListDueTasks :many
@@ -303,20 +274,6 @@ func (q *Queries) ListTaskScopeSessions(ctx context.Context, taskID string) ([]i
 		return nil, err
 	}
 	return items, nil
-}
-
-const revokeScopedTaskTokens = `-- name: RevokeScopedTaskTokens :exec
-UPDATE task_execution_tokens SET revoked_at = ?1 WHERE task_id = ?2 AND revoked_at IS NULL
-`
-
-type RevokeScopedTaskTokensParams struct {
-	At sql.NullInt64 `json:"at"`
-	ID string        `json:"id"`
-}
-
-func (q *Queries) RevokeScopedTaskTokens(ctx context.Context, arg RevokeScopedTaskTokensParams) error {
-	_, err := q.db.ExecContext(ctx, revokeScopedTaskTokens, arg.At, arg.ID)
-	return err
 }
 
 const scheduleTaskWaitCheck = `-- name: ScheduleTaskWaitCheck :exec
@@ -539,20 +496,6 @@ func (q *Queries) SetTaskResponsibility(ctx context.Context, arg SetTaskResponsi
 		&i.AcceptanceResult,
 	)
 	return i, err
-}
-
-const staleScopedExternalRuns = `-- name: StaleScopedExternalRuns :exec
-UPDATE task_external_runs SET state = 'stale', ended_at = ?1 WHERE task_id = ?2 AND state = 'running'
-`
-
-type StaleScopedExternalRunsParams struct {
-	At sql.NullInt64 `json:"at"`
-	ID string        `json:"id"`
-}
-
-func (q *Queries) StaleScopedExternalRuns(ctx context.Context, arg StaleScopedExternalRunsParams) error {
-	_, err := q.db.ExecContext(ctx, staleScopedExternalRuns, arg.At, arg.ID)
-	return err
 }
 
 const supersedeTaskProgress = `-- name: SupersedeTaskProgress :exec

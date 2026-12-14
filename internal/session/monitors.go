@@ -524,7 +524,7 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 	if err != nil {
 		return c, err
 	}
-	if c.ExecutionID.Int64 != row.TargetExecutionID || project.Cwd != row.TargetCwd || project.RunnerID != row.TargetRunnerID || project.Revision != row.TargetRunnerRevision {
+	if row.TargetExecutionID != 0 && (c.ExecutionID.Int64 != row.TargetExecutionID || project.Cwd != row.TargetCwd || project.RunnerID != row.TargetRunnerID || project.Revision != row.TargetRunnerRevision) {
 		return c, errMonitorTarget
 	}
 	if scoped, err := deliveryScope(ctx, q, c, row.SourceSubmissionID); err != nil {
@@ -666,7 +666,7 @@ func authorizeWake(ctx context.Context, q *sqlc.Queries, source sqlc.Submission,
 	if err != nil {
 		return err
 	}
-	if row.State == "cancelled" || source.SessionID != row.SessionID || row.BotID != ref.BotID || row.TargetExecutionID != ref.ID {
+	if row.State == "cancelled" || source.SessionID != row.SessionID || row.BotID != ref.BotID || (row.TargetExecutionID != 0 && row.TargetExecutionID != ref.ID) {
 		return errMonitorTarget
 	}
 	_, err = monitorTarget(ctx, q, row)

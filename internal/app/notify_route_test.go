@@ -58,7 +58,7 @@ func waitNotifyRoutes(t *testing.T, conn *sql.DB, body string) []notifyRoute {
 	var routes []notifyRoute
 	eventually(t, "proactive Outbox row "+body, func() (bool, any) {
 		routes = nil
-		rows, err := conn.QueryContext(t.Context(), `SELECT peer, coalesce(channel_context ->> 'accountId', '') FROM outbox_messages WHERE kind = 'proactive' AND body = ?`, body)
+		rows, err := conn.QueryContext(t.Context(), `SELECT peer, coalesce(channel_context ->> 'accountId', '') FROM outbox_messages WHERE kind = 'proactive' AND channel <> 'web' AND body = ?`, body)
 		if err != nil {
 			return false, err
 		}

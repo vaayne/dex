@@ -18,9 +18,6 @@ SELECT EXISTS (
     UNION ALL
     SELECT 1 FROM monitors WHERE bot_id = @bot_id AND running = 1
     UNION ALL
-    SELECT 1 FROM task_external_runs r JOIN tasks t ON t.id = r.task_id
-    WHERE r.state = 'running' AND (r.bot_id = @bot_id OR t.assignee_bot_id = @bot_id)
-    UNION ALL
     SELECT 1 FROM sessions s WHERE s.bot_id = @bot_id AND s.abort_pending = 1
     UNION ALL
     SELECT 1 FROM sessions s JOIN main_turn_stops stop ON stop.session_id = s.id WHERE s.bot_id = @bot_id

@@ -7,17 +7,15 @@ test("refreshes filtered Task lists, Task detail, and Board attention together",
   const client = new QueryClient();
   const list = [{ _id: "listTasks", query: { botId: "default", blocked: true } }];
   const detail = [{ _id: "getTask", path: { taskKey: "T-42" } }];
-  const executions = [{ _id: "listTaskExecutions", path: { taskKey: "T-42" } }];
   const attention = getBoardAttentionOptions().queryKey;
   const held = [{ _id: "listHeldEvents" }];
 
-  for (const key of [list, detail, executions, attention, held]) client.setQueryData(key, {});
+  for (const key of [list, detail, attention, held]) client.setQueryData(key, {});
 
   await invalidateTasks(client);
 
   expect(client.getQueryState(list)?.isInvalidated).toBe(true);
   expect(client.getQueryState(detail)?.isInvalidated).toBe(true);
-  expect(client.getQueryState(executions)?.isInvalidated).toBe(true);
   expect(client.getQueryState(attention)?.isInvalidated).toBe(true);
   expect(client.getQueryState(held)?.isInvalidated).toBe(true);
 });

@@ -46,7 +46,7 @@ const createSessionWake = `-- name: CreateSessionWake :execrows
 INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context, when_busy)
 SELECT ?1, c.id, ?2, 'null', ?1, s.origin, 'wake', 'pending', ?3, s.channel_context, 'followUp'
 FROM submissions s JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
-WHERE s.id = ?4 AND c.id = ?5 AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE s.id = ?4 AND c.id = ?5
 ON CONFLICT DO NOTHING
 `
 
@@ -226,7 +226,6 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 const listChannelChildren = `-- name: ListChannelChildren :many
 SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions
 WHERE parent_id = ?1 AND bot_id = ?2
-    AND channel_key NOT LIKE 'retired-telegram:%'
 ORDER BY id DESC
 LIMIT 50
 `
@@ -344,7 +343,7 @@ SELECT DISTINCT c.id, c.bot_id, c.execution_id
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND s.parent_request_id IS NOT NULL
-    AND c.parent_id IS NOT NULL AND c.execution_id IS NOT NULL AND c.channel_key NOT LIKE 'retired-telegram:%'
+    AND c.parent_id IS NOT NULL AND c.execution_id IS NOT NULL
 ORDER BY c.id
 `
 
@@ -382,7 +381,7 @@ func (q *Queries) ListRecoveryChildren(ctx context.Context) ([]ListRecoveryChild
 const listRecoveryParentInputStops = `-- name: ListRecoveryParentInputStops :many
 SELECT s.id, c.bot_id, c.execution_id
 FROM submissions s JOIN sessions c ON c.id = s.session_id
-WHERE s.stop_requested = 1 AND s.status = 'pending' AND c.execution_id IS NOT NULL AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE s.stop_requested = 1 AND s.status = 'pending' AND c.execution_id IS NOT NULL
 `
 
 type ListRecoveryParentInputStopsRow struct {
@@ -431,7 +430,7 @@ SELECT
     CAST((SELECT count(*) FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending') AS INTEGER) AS pending
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
-WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream') AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
     AND (c.parent_id = ?1 OR (
         CAST(?2 AS INTEGER) = 1
         AND (CAST(?3 AS INTEGER) = 1 OR c.bot_id = ?4)
@@ -627,7 +626,7 @@ SELECT s.id, s.session_id, c.bot_id, a.name AS bot_name, c.title, s.content, s.a
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 JOIN bots a ON a.id = c.bot_id
-WHERE s.source IN ('user', 'parent', 'automation') AND c.channel_key NOT LIKE 'retired-telegram:%'
+WHERE s.source IN ('user', 'parent', 'automation')
     AND s.id <> ?1
     AND (CAST(?2 AS INTEGER) = 1 OR c.bot_id = ?3)
     AND (CAST(?4 AS INTEGER) = 0 OR c.id = ?4)

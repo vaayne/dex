@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type ServerSentEventsResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbortSessionData, AbortSessionErrors, AbortSessionResponses, AcquireMaintenanceData, AcquireMaintenanceErrors, AcquireMaintenanceResponses, AddTaskDependencyData, AddTaskDependencyErrors, AddTaskDependencyResponses, AttachHeldEventData, AttachHeldEventErrors, AttachHeldEventResponses, AttachTaskExecutionData, AttachTaskExecutionErrors, AttachTaskExecutionResponses, BackupSystemDatabaseData, BackupSystemDatabaseErrors, BackupSystemDatabaseResponses, BeginFeishuData, BeginFeishuErrors, BeginFeishuResponses, BeginTelegramManagedSetupData, BeginTelegramManagedSetupErrors, BeginTelegramManagedSetupResponses, BeginWechatLoginData, BeginWechatLoginErrors, BeginWechatLoginResponses, CancelSystemOperationData, CancelSystemOperationErrors, CancelSystemOperationResponses, CancelTelegramManagedSetupData, CancelTelegramManagedSetupErrors, CancelTelegramManagedSetupResponses, CheckSystemUpdateData, CheckSystemUpdateErrors, CheckSystemUpdateResponses, ClearContextData, ClearContextErrors, ClearContextResponses, CompactSessionData, CompactSessionErrors, CompactSessionResponses, ContinueSessionData, ContinueSessionErrors, ContinueSessionResponses, CreateAutomationData, CreateAutomationErrors, CreateAutomationResponses, CreateBotData, CreateBotErrors, CreateBotResponses, CreateBotSessionData, CreateBotSessionErrors, CreateBotSessionResponses, CreateMcpServerData, CreateMcpServerErrors, CreateMcpServerResponses, CreatePluginSourceData, CreatePluginSourceErrors, CreatePluginSourceResponses, CreateRunnerData, CreateRunnerErrors, CreateRunnerResponses, CreateSessionData, CreateSessionErrors, CreateSessionResponses, CreateSharedMcpServerData, CreateSharedMcpServerErrors, CreateSharedMcpServerResponses, CreateTaskData, CreateTaskEntryData, CreateTaskEntryErrors, CreateTaskEntryResponses, CreateTaskErrors, CreateTaskResponses, CreateTelegramPairingData, CreateTelegramPairingErrors, CreateTelegramPairingResponses, CreateUploadData, CreateUploadErrors, CreateUploadResponses, DeleteArtifactData, DeleteArtifactErrors, DeleteArtifactResponses, DeleteAutomationData, DeleteAutomationErrors, DeleteAutomationResponses, DeleteFeishuData, DeleteFeishuErrors, DeleteFeishuResponses, DeletePluginData, DeletePluginErrors, DeletePluginResponses, DeletePluginSourceData, DeletePluginSourceErrors, DeletePluginSourceResponses, DeleteProviderData, DeleteProviderErrors, DeleteProviderResponses, DeleteRunnerData, DeleteRunnerErrors, DeleteRunnerResponses, DeleteTelegramData, DeleteTelegramErrors, DeleteTelegramResponses, DeleteVaultData, DeleteVaultErrors, DeleteVaultResponses, DeleteWechatData, DeleteWechatErrors, DeleteWechatResponses, DiscoverSshConfigData, DiscoverSshConfigErrors, DiscoverSshConfigResponses, DismissAutomationResultData, DismissAutomationResultErrors, DismissAutomationResultResponses, DismissHeldEventData, DismissHeldEventErrors, DismissHeldEventResponses, FinishTaskExecutionData, FinishTaskExecutionErrors, FinishTaskExecutionResponses, ForgetRunnerHostKeyData, ForgetRunnerHostKeyErrors, ForgetRunnerHostKeyResponses, ForkSessionData, ForkSessionErrors, ForkSessionResponses, GetArtifactVersionData, GetArtifactVersionErrors, GetArtifactVersionResponses, GetAutomationData, GetAutomationErrors, GetAutomationResponses, GetBoardAttentionData, GetBoardAttentionErrors, GetBoardAttentionResponses, GetBotData, GetBotErrors, GetBotIntegrationsData, GetBotIntegrationsErrors, GetBotIntegrationsResponses, GetBotResponses, GetChannelsData, GetChannelsErrors, GetChannelsResponses, GetFeishuData, GetFeishuErrors, GetFeishuResponses, GetHealthData, GetHealthResponses, GetLegacyArtifactData, GetLegacyArtifactErrors, GetLegacyArtifactResponses, GetMainSessionData, GetMainSessionErrors, GetMainSessionResponses, GetNotificationTargetsData, GetNotificationTargetsErrors, GetNotificationTargetsResponses, GetOnePasswordData, GetOnePasswordErrors, GetOnePasswordResponses, GetPluginSourceData, GetPluginSourceErrors, GetPluginSourceResponses, GetProviderQuotaData, GetProviderQuotaErrors, GetProviderQuotaResponses, GetProviderUpdateData, GetProviderUpdateErrors, GetProviderUpdateResponses, GetSessionData, GetSessionErrors, GetSessionHistoryData, GetSessionHistoryErrors, GetSessionHistoryResponses, GetSessionItemData, GetSessionItemErrors, GetSessionItemResponses, GetSessionMonitorCommandData, GetSessionMonitorCommandErrors, GetSessionMonitorCommandResponses, GetSessionResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetSharedIntegrationsData, GetSharedIntegrationsErrors, GetSharedIntegrationsResponses, GetSystemLogsData, GetSystemLogsErrors, GetSystemLogsResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetTelegramManagedSetupData, GetTelegramManagedSetupErrors, GetTelegramManagedSetupResponses, GetUploadData, GetUploadErrors, GetUploadResponses, HeartbeatTaskExecutionData, HeartbeatTaskExecutionErrors, HeartbeatTaskExecutionResponses, InspectPluginData, InspectPluginErrors, InspectPluginResponses, InstallPluginData, InstallPluginErrors, InstallPluginResponses, IssueRunnerCodeData, IssueRunnerCodeErrors, IssueRunnerCodeResponses, ListArtifactsData, ListArtifactsErrors, ListArtifactsResponses, ListArtifactVersionsData, ListArtifactVersionsErrors, ListArtifactVersionsResponses, ListAutomationResultsData, ListAutomationResultsErrors, ListAutomationResultsResponses, ListAutomationRunsData, ListAutomationRunsErrors, ListAutomationRunsResponses, ListAutomationsData, ListAutomationsErrors, ListAutomationsResponses, ListAutomationTargetsData, ListAutomationTargetsResponses, ListBotPluginsData, ListBotPluginsErrors, ListBotPluginsResponses, ListBotRunnersData, ListBotRunnersErrors, ListBotRunnersResponses, ListBotsData, ListBotsErrors, ListBotsResponses, ListDirectoriesData, ListDirectoriesErrors, ListDirectoriesResponses, ListHeldEventsData, ListHeldEventsErrors, ListHeldEventsResponses, ListModelsData, ListModelsErrors, ListModelsResponses, ListPluginsData, ListPluginsErrors, ListPluginSourcesData, ListPluginSourcesErrors, ListPluginSourcesResponses, ListPluginsResponses, ListProviderModelsData, ListProviderModelsErrors, ListProviderModelsResponses, ListRecentProjectsData, ListRecentProjectsErrors, ListRecentProjectsResponses, ListRunnersData, ListRunnersErrors, ListRunnersResponses, ListSessionMonitorsData, ListSessionMonitorsErrors, ListSessionMonitorsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListTaskExecutionsData, ListTaskExecutionsErrors, ListTaskExecutionsResponses, ListTasksData, ListTasksErrors, ListTasksResponses, ListVaultData, ListVaultErrors, ListVaultResponses, MarkSessionSeenData, MarkSessionSeenErrors, MarkSessionSeenResponses, PatchSessionSettingsData, PatchSessionSettingsErrors, PatchSessionSettingsResponses, PollFeishuData, PollFeishuErrors, PollFeishuResponses, PollWechatLoginData, PollWechatLoginErrors, PollWechatLoginResponses, PostTaskExternalEntryData, PostTaskExternalEntryErrors, PostTaskExternalEntryResponses, PreviewScheduleData, PreviewScheduleErrors, PreviewScheduleResponses, ProbeRunnerData, ProbeRunnerErrors, ProbeRunnerResponses, PutVaultData, PutVaultErrors, PutVaultResponses, ReadAutomationResultData, ReadAutomationResultErrors, ReadAutomationResultResponses, ReadTaskExternalTaskData, ReadTaskExternalTaskErrors, ReadTaskExternalTaskResponses, ReleaseMaintenanceData, ReleaseMaintenanceErrors, ReleaseMaintenanceResponses, ReloadBotIntegrationsData, ReloadBotIntegrationsErrors, ReloadBotIntegrationsResponses, RemoveTaskDependencyData, RemoveTaskDependencyErrors, RemoveTaskDependencyResponses, RenameArtifactData, RenameArtifactErrors, RenameArtifactResponses, ResetBotRunnerData, ResetBotRunnerErrors, ResetBotRunnerResponses, ResolveAcpInteractionData, ResolveAcpInteractionErrors, ResolveAcpInteractionResponses, RestartSystemData, RestartSystemErrors, RestartSystemResponses, ResumeTaskExecutionData, ResumeTaskExecutionErrors, ResumeTaskExecutionResponses, ReviewTaskData, ReviewTaskErrors, ReviewTaskResponses, RevokeRunnerData, RevokeRunnerErrors, RevokeRunnerResponses, RunAutomationData, RunAutomationErrors, RunAutomationResponses, SearchMcpCatalogData, SearchMcpCatalogErrors, SearchMcpCatalogResponses, SearchSkillCatalogData, SearchSkillCatalogErrors, SearchSkillCatalogResponses, SendMessageData, SendMessageErrors, SendMessageResponses, SetBotPluginsData, SetBotPluginsErrors, SetBotPluginsResponses, SetContextWindowData, SetContextWindowErrors, SetContextWindowResponses, SetFeishuData, SetFeishuErrors, SetFeishuResponses, SetOnePasswordData, SetOnePasswordErrors, SetOnePasswordResponses, SetPluginConfigData, SetPluginConfigErrors, SetPluginConfigResponses, SetPluginEnabledData, SetPluginEnabledErrors, SetPluginEnabledResponses, SetPluginSourceSecretData, SetPluginSourceSecretErrors, SetPluginSourceSecretResponses, SetPrimaryNotificationTargetData, SetPrimaryNotificationTargetErrors, SetPrimaryNotificationTargetResponses, SetProviderData, SetProviderErrors, SetProviderResponses, SetQuietHoursData, SetQuietHoursErrors, SetQuietHoursResponses, SetSessionProjectData, SetSessionProjectErrors, SetSessionProjectResponses, SetSessionRunnerData, SetSessionRunnerErrors, SetSessionRunnerResponses, SetSessionSettingsData, SetSessionSettingsErrors, SetSessionSettingsResponses, SetTelegramData, SetTelegramErrors, SetTelegramManagerData, SetTelegramManagerErrors, SetTelegramManagerResponses, SetTelegramResponses, SplitTaskData, SplitTaskErrors, SplitTaskResponses, StartMcpOAuthData, StartMcpOAuthErrors, StartMcpOAuthResponses, StartSharedMcpOAuthData, StartSharedMcpOAuthErrors, StartSharedMcpOAuthResponses, StopSessionMonitorData, StopSessionMonitorErrors, StopSessionMonitorResponses, StreamChangesData, StreamChangesErrors, StreamChangesResponse, StreamChangesResponses, TestRunnerData, TestRunnerErrors, TestRunnerResponses, UpdateAutomationData, UpdateAutomationErrors, UpdateAutomationResponses, UpdateBotData, UpdateBotErrors, UpdateBotResponses, UpdatePluginSourceData, UpdatePluginSourceErrors, UpdatePluginSourceResponses, UpdateProviderData, UpdateProviderErrors, UpdateProviderResponses, UpdateRunnerData, UpdateRunnerErrors, UpdateRunnerResponses, UpdateSystemSettingsData, UpdateSystemSettingsErrors, UpdateSystemSettingsResponses, UpdateTaskData, UpdateTaskErrors, UpdateTaskResponses, UpgradeSystemData, UpgradeSystemErrors, UpgradeSystemResponses, WatchSessionData, WatchSessionErrors, WatchSessionResponse, WatchSessionResponses, WithdrawMessageData, WithdrawMessageErrors, WithdrawMessageResponses } from './types.gen';
+import type { AbortSessionData, AbortSessionErrors, AbortSessionResponses, AcquireMaintenanceData, AcquireMaintenanceErrors, AcquireMaintenanceResponses, AddTaskDependencyData, AddTaskDependencyErrors, AddTaskDependencyResponses, AttachHeldEventData, AttachHeldEventErrors, AttachHeldEventResponses, BackupSystemDatabaseData, BackupSystemDatabaseErrors, BackupSystemDatabaseResponses, BeginFeishuData, BeginFeishuErrors, BeginFeishuResponses, BeginTelegramManagedSetupData, BeginTelegramManagedSetupErrors, BeginTelegramManagedSetupResponses, BeginWechatLoginData, BeginWechatLoginErrors, BeginWechatLoginResponses, CancelSystemOperationData, CancelSystemOperationErrors, CancelSystemOperationResponses, CancelTelegramManagedSetupData, CancelTelegramManagedSetupErrors, CancelTelegramManagedSetupResponses, CheckSystemUpdateData, CheckSystemUpdateErrors, CheckSystemUpdateResponses, ClearContextData, ClearContextErrors, ClearContextResponses, CompactSessionData, CompactSessionErrors, CompactSessionResponses, ContinueSessionData, ContinueSessionErrors, ContinueSessionResponses, CreateAutomationData, CreateAutomationErrors, CreateAutomationResponses, CreateBotData, CreateBotErrors, CreateBotResponses, CreateBotSessionData, CreateBotSessionErrors, CreateBotSessionResponses, CreateMcpServerData, CreateMcpServerErrors, CreateMcpServerResponses, CreatePluginSourceData, CreatePluginSourceErrors, CreatePluginSourceResponses, CreateRunnerData, CreateRunnerErrors, CreateRunnerResponses, CreateSessionData, CreateSessionErrors, CreateSessionResponses, CreateSharedMcpServerData, CreateSharedMcpServerErrors, CreateSharedMcpServerResponses, CreateTaskData, CreateTaskEntryData, CreateTaskEntryErrors, CreateTaskEntryResponses, CreateTaskErrors, CreateTaskResponses, CreateTelegramPairingData, CreateTelegramPairingErrors, CreateTelegramPairingResponses, CreateUploadData, CreateUploadErrors, CreateUploadResponses, DeleteArtifactData, DeleteArtifactErrors, DeleteArtifactResponses, DeleteAutomationData, DeleteAutomationErrors, DeleteAutomationResponses, DeleteFeishuData, DeleteFeishuErrors, DeleteFeishuResponses, DeletePluginData, DeletePluginErrors, DeletePluginResponses, DeletePluginSourceData, DeletePluginSourceErrors, DeletePluginSourceResponses, DeleteProviderData, DeleteProviderErrors, DeleteProviderResponses, DeleteRunnerData, DeleteRunnerErrors, DeleteRunnerResponses, DeleteTelegramData, DeleteTelegramErrors, DeleteTelegramResponses, DeleteVaultData, DeleteVaultErrors, DeleteVaultResponses, DeleteWechatData, DeleteWechatErrors, DeleteWechatResponses, DiscoverSshConfigData, DiscoverSshConfigErrors, DiscoverSshConfigResponses, DismissAutomationResultData, DismissAutomationResultErrors, DismissAutomationResultResponses, DismissHeldEventData, DismissHeldEventErrors, DismissHeldEventResponses, ForgetRunnerHostKeyData, ForgetRunnerHostKeyErrors, ForgetRunnerHostKeyResponses, ForkSessionData, ForkSessionErrors, ForkSessionResponses, GetArtifactVersionData, GetArtifactVersionErrors, GetArtifactVersionResponses, GetAutomationData, GetAutomationErrors, GetAutomationResponses, GetBoardAttentionData, GetBoardAttentionErrors, GetBoardAttentionResponses, GetBotData, GetBotErrors, GetBotIntegrationsData, GetBotIntegrationsErrors, GetBotIntegrationsResponses, GetBotResponses, GetChannelsData, GetChannelsErrors, GetChannelsResponses, GetFeishuData, GetFeishuErrors, GetFeishuResponses, GetHealthData, GetHealthResponses, GetLegacyArtifactData, GetLegacyArtifactErrors, GetLegacyArtifactResponses, GetMainSessionData, GetMainSessionErrors, GetMainSessionResponses, GetNotificationTargetsData, GetNotificationTargetsErrors, GetNotificationTargetsResponses, GetOnePasswordData, GetOnePasswordErrors, GetOnePasswordResponses, GetPluginSourceData, GetPluginSourceErrors, GetPluginSourceResponses, GetProviderQuotaData, GetProviderQuotaErrors, GetProviderQuotaResponses, GetProviderUpdateData, GetProviderUpdateErrors, GetProviderUpdateResponses, GetSessionData, GetSessionErrors, GetSessionHistoryData, GetSessionHistoryErrors, GetSessionHistoryResponses, GetSessionItemData, GetSessionItemErrors, GetSessionItemResponses, GetSessionMonitorCommandData, GetSessionMonitorCommandErrors, GetSessionMonitorCommandResponses, GetSessionResponses, GetSettingsData, GetSettingsErrors, GetSettingsResponses, GetSharedIntegrationsData, GetSharedIntegrationsErrors, GetSharedIntegrationsResponses, GetSystemLogsData, GetSystemLogsErrors, GetSystemLogsResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetTaskData, GetTaskErrors, GetTaskResponses, GetTelegramManagedSetupData, GetTelegramManagedSetupErrors, GetTelegramManagedSetupResponses, GetUploadData, GetUploadErrors, GetUploadResponses, InspectPluginData, InspectPluginErrors, InspectPluginResponses, InstallPluginData, InstallPluginErrors, InstallPluginResponses, IssueRunnerCodeData, IssueRunnerCodeErrors, IssueRunnerCodeResponses, ListArtifactsData, ListArtifactsErrors, ListArtifactsResponses, ListArtifactVersionsData, ListArtifactVersionsErrors, ListArtifactVersionsResponses, ListAutomationResultsData, ListAutomationResultsErrors, ListAutomationResultsResponses, ListAutomationRunsData, ListAutomationRunsErrors, ListAutomationRunsResponses, ListAutomationsData, ListAutomationsErrors, ListAutomationsResponses, ListAutomationTargetsData, ListAutomationTargetsResponses, ListBotPluginsData, ListBotPluginsErrors, ListBotPluginsResponses, ListBotRunnersData, ListBotRunnersErrors, ListBotRunnersResponses, ListBotsData, ListBotsErrors, ListBotsResponses, ListDirectoriesData, ListDirectoriesErrors, ListDirectoriesResponses, ListHeldEventsData, ListHeldEventsErrors, ListHeldEventsResponses, ListModelsData, ListModelsErrors, ListModelsResponses, ListPluginsData, ListPluginsErrors, ListPluginSourcesData, ListPluginSourcesErrors, ListPluginSourcesResponses, ListPluginsResponses, ListProviderModelsData, ListProviderModelsErrors, ListProviderModelsResponses, ListRecentProjectsData, ListRecentProjectsErrors, ListRecentProjectsResponses, ListRunnersData, ListRunnersErrors, ListRunnersResponses, ListSessionMonitorsData, ListSessionMonitorsErrors, ListSessionMonitorsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListTasksData, ListTasksErrors, ListTasksResponses, ListVaultData, ListVaultErrors, ListVaultResponses, MarkSessionSeenData, MarkSessionSeenErrors, MarkSessionSeenResponses, PatchSessionSettingsData, PatchSessionSettingsErrors, PatchSessionSettingsResponses, PollFeishuData, PollFeishuErrors, PollFeishuResponses, PollWechatLoginData, PollWechatLoginErrors, PollWechatLoginResponses, PreviewScheduleData, PreviewScheduleErrors, PreviewScheduleResponses, ProbeRunnerData, ProbeRunnerErrors, ProbeRunnerResponses, PutVaultData, PutVaultErrors, PutVaultResponses, ReadAutomationResultData, ReadAutomationResultErrors, ReadAutomationResultResponses, ReleaseMaintenanceData, ReleaseMaintenanceErrors, ReleaseMaintenanceResponses, ReloadBotIntegrationsData, ReloadBotIntegrationsErrors, ReloadBotIntegrationsResponses, RemoveTaskDependencyData, RemoveTaskDependencyErrors, RemoveTaskDependencyResponses, RenameArtifactData, RenameArtifactErrors, RenameArtifactResponses, ResetBotRunnerData, ResetBotRunnerErrors, ResetBotRunnerResponses, ResolveAcpInteractionData, ResolveAcpInteractionErrors, ResolveAcpInteractionResponses, RestartSystemData, RestartSystemErrors, RestartSystemResponses, ReviewTaskData, ReviewTaskErrors, ReviewTaskResponses, RevokeRunnerData, RevokeRunnerErrors, RevokeRunnerResponses, RunAutomationData, RunAutomationErrors, RunAutomationResponses, SearchMcpCatalogData, SearchMcpCatalogErrors, SearchMcpCatalogResponses, SearchSkillCatalogData, SearchSkillCatalogErrors, SearchSkillCatalogResponses, SendMessageData, SendMessageErrors, SendMessageResponses, SetBotPluginsData, SetBotPluginsErrors, SetBotPluginsResponses, SetContextWindowData, SetContextWindowErrors, SetContextWindowResponses, SetFeishuData, SetFeishuErrors, SetFeishuResponses, SetOnePasswordData, SetOnePasswordErrors, SetOnePasswordResponses, SetPluginConfigData, SetPluginConfigErrors, SetPluginConfigResponses, SetPluginEnabledData, SetPluginEnabledErrors, SetPluginEnabledResponses, SetPluginSourceSecretData, SetPluginSourceSecretErrors, SetPluginSourceSecretResponses, SetPrimaryNotificationTargetData, SetPrimaryNotificationTargetErrors, SetPrimaryNotificationTargetResponses, SetProviderData, SetProviderErrors, SetProviderResponses, SetQuietHoursData, SetQuietHoursErrors, SetQuietHoursResponses, SetSessionProjectData, SetSessionProjectErrors, SetSessionProjectResponses, SetSessionRunnerData, SetSessionRunnerErrors, SetSessionRunnerResponses, SetSessionSettingsData, SetSessionSettingsErrors, SetSessionSettingsResponses, SetTelegramData, SetTelegramErrors, SetTelegramManagerData, SetTelegramManagerErrors, SetTelegramManagerResponses, SetTelegramResponses, SplitTaskData, SplitTaskErrors, SplitTaskResponses, StartMcpOAuthData, StartMcpOAuthErrors, StartMcpOAuthResponses, StartSharedMcpOAuthData, StartSharedMcpOAuthErrors, StartSharedMcpOAuthResponses, StopSessionMonitorData, StopSessionMonitorErrors, StopSessionMonitorResponses, StreamChangesData, StreamChangesErrors, StreamChangesResponse, StreamChangesResponses, TestRunnerData, TestRunnerErrors, TestRunnerResponses, UpdateAutomationData, UpdateAutomationErrors, UpdateAutomationResponses, UpdateBotData, UpdateBotErrors, UpdateBotResponses, UpdatePluginSourceData, UpdatePluginSourceErrors, UpdatePluginSourceResponses, UpdateProviderData, UpdateProviderErrors, UpdateProviderResponses, UpdateRunnerData, UpdateRunnerErrors, UpdateRunnerResponses, UpdateSystemSettingsData, UpdateSystemSettingsErrors, UpdateSystemSettingsResponses, UpdateTaskData, UpdateTaskErrors, UpdateTaskResponses, UpgradeSystemData, UpgradeSystemErrors, UpgradeSystemResponses, WatchSessionData, WatchSessionErrors, WatchSessionResponse, WatchSessionResponses, WithdrawMessageData, WithdrawMessageErrors, WithdrawMessageResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -19,11 +19,7 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 export const listTasks = <ThrowOnError extends boolean = false>(options?: Options<ListTasksData, ThrowOnError>): RequestResult<ListTasksResponses, ListTasksErrors, ThrowOnError> => (options?.client ?? client).get<ListTasksResponses, ListTasksErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -33,11 +29,7 @@ export const listTasks = <ThrowOnError extends boolean = false>(options?: Option
 });
 
 export const createTask = <ThrowOnError extends boolean = false>(options: Options<CreateTaskData, ThrowOnError>): RequestResult<CreateTaskResponses, CreateTaskErrors, ThrowOnError> => (options.client ?? client).post<CreateTaskResponses, CreateTaskErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -51,11 +43,7 @@ export const createTask = <ThrowOnError extends boolean = false>(options: Option
 });
 
 export const getTask = <ThrowOnError extends boolean = false>(options: Options<GetTaskData, ThrowOnError>): RequestResult<GetTaskResponses, GetTaskErrors, ThrowOnError> => (options.client ?? client).get<GetTaskResponses, GetTaskErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -65,11 +53,7 @@ export const getTask = <ThrowOnError extends boolean = false>(options: Options<G
 });
 
 export const updateTask = <ThrowOnError extends boolean = false>(options: Options<UpdateTaskData, ThrowOnError>): RequestResult<UpdateTaskResponses, UpdateTaskErrors, ThrowOnError> => (options.client ?? client).patch<UpdateTaskResponses, UpdateTaskErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -83,11 +67,7 @@ export const updateTask = <ThrowOnError extends boolean = false>(options: Option
 });
 
 export const splitTask = <ThrowOnError extends boolean = false>(options: Options<SplitTaskData, ThrowOnError>): RequestResult<SplitTaskResponses, SplitTaskErrors, ThrowOnError> => (options.client ?? client).post<SplitTaskResponses, SplitTaskErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -101,11 +81,7 @@ export const splitTask = <ThrowOnError extends boolean = false>(options: Options
 });
 
 export const addTaskDependency = <ThrowOnError extends boolean = false>(options: Options<AddTaskDependencyData, ThrowOnError>): RequestResult<AddTaskDependencyResponses, AddTaskDependencyErrors, ThrowOnError> => (options.client ?? client).post<AddTaskDependencyResponses, AddTaskDependencyErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -119,11 +95,7 @@ export const addTaskDependency = <ThrowOnError extends boolean = false>(options:
 });
 
 export const removeTaskDependency = <ThrowOnError extends boolean = false>(options: Options<RemoveTaskDependencyData, ThrowOnError>): RequestResult<RemoveTaskDependencyResponses, RemoveTaskDependencyErrors, ThrowOnError> => (options.client ?? client).delete<RemoveTaskDependencyResponses, RemoveTaskDependencyErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -133,11 +105,7 @@ export const removeTaskDependency = <ThrowOnError extends boolean = false>(optio
 });
 
 export const createTaskEntry = <ThrowOnError extends boolean = false>(options: Options<CreateTaskEntryData, ThrowOnError>): RequestResult<CreateTaskEntryResponses, CreateTaskEntryErrors, ThrowOnError> => (options.client ?? client).post<CreateTaskEntryResponses, CreateTaskEntryErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -151,11 +119,7 @@ export const createTaskEntry = <ThrowOnError extends boolean = false>(options: O
 });
 
 export const reviewTask = <ThrowOnError extends boolean = false>(options: Options<ReviewTaskData, ThrowOnError>): RequestResult<ReviewTaskResponses, ReviewTaskErrors, ThrowOnError> => (options.client ?? client).post<ReviewTaskResponses, ReviewTaskErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -169,122 +133,10 @@ export const reviewTask = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
- * Attach an external agent. The harness field is required.
- */
-export const attachTaskExecution = <ThrowOnError extends boolean = false>(options: Options<AttachTaskExecutionData, ThrowOnError>): RequestResult<AttachTaskExecutionResponses, AttachTaskExecutionErrors, ThrowOnError> => (options.client ?? client).post<AttachTaskExecutionResponses, AttachTaskExecutionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
-            in: 'cookie',
-            name: 'dex_session',
-            type: 'apiKey'
-        }],
-    url: '/api/tasks/{taskKey}/executions/attach',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Replace the claim. Supplied binding fields must match the current execution.
- */
-export const resumeTaskExecution = <ThrowOnError extends boolean = false>(options: Options<ResumeTaskExecutionData, ThrowOnError>): RequestResult<ResumeTaskExecutionResponses, ResumeTaskExecutionErrors, ThrowOnError> => (options.client ?? client).post<ResumeTaskExecutionResponses, ResumeTaskExecutionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
-            in: 'cookie',
-            name: 'dex_session',
-            type: 'apiKey'
-        }],
-    url: '/api/tasks/executions/{executionId}/resume',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-export const listTaskExecutions = <ThrowOnError extends boolean = false>(options?: Options<ListTaskExecutionsData, ThrowOnError>): RequestResult<ListTaskExecutionsResponses, ListTaskExecutionsErrors, ThrowOnError> => (options?.client ?? client).get<ListTaskExecutionsResponses, ListTaskExecutionsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
-            in: 'cookie',
-            name: 'dex_session',
-            type: 'apiKey'
-        }],
-    url: '/api/tasks/executions',
-    ...options
-});
-
-export const readTaskExternalTask = <ThrowOnError extends boolean = false>(options?: Options<ReadTaskExternalTaskData, ThrowOnError>): RequestResult<ReadTaskExternalTaskResponses, ReadTaskExternalTaskErrors, ThrowOnError> => (options?.client ?? client).get<ReadTaskExternalTaskResponses, ReadTaskExternalTaskErrors, ThrowOnError>({
-    security: [{
-            key: 'TaskToken',
-            scheme: 'bearer',
-            type: 'http'
-        }],
-    url: '/api/tasks/external/task',
-    ...options
-});
-
-export const postTaskExternalEntry = <ThrowOnError extends boolean = false>(options: Options<PostTaskExternalEntryData, ThrowOnError>): RequestResult<PostTaskExternalEntryResponses, PostTaskExternalEntryErrors, ThrowOnError> => (options.client ?? client).post<PostTaskExternalEntryResponses, PostTaskExternalEntryErrors, ThrowOnError>({
-    security: [{
-            key: 'TaskToken',
-            scheme: 'bearer',
-            type: 'http'
-        }],
-    url: '/api/tasks/external/entries',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-export const heartbeatTaskExecution = <ThrowOnError extends boolean = false>(options: Options<HeartbeatTaskExecutionData, ThrowOnError>): RequestResult<HeartbeatTaskExecutionResponses, HeartbeatTaskExecutionErrors, ThrowOnError> => (options.client ?? client).post<HeartbeatTaskExecutionResponses, HeartbeatTaskExecutionErrors, ThrowOnError>({
-    security: [{
-            key: 'TaskToken',
-            scheme: 'bearer',
-            type: 'http'
-        }],
-    url: '/api/tasks/external/heartbeat',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-export const finishTaskExecution = <ThrowOnError extends boolean = false>(options: Options<FinishTaskExecutionData, ThrowOnError>): RequestResult<FinishTaskExecutionResponses, FinishTaskExecutionErrors, ThrowOnError> => (options.client ?? client).post<FinishTaskExecutionResponses, FinishTaskExecutionErrors, ThrowOnError>({
-    security: [{
-            key: 'TaskToken',
-            scheme: 'bearer',
-            type: 'http'
-        }],
-    url: '/api/tasks/external/finish',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
  * Owner attention and session activity across Bots.
  */
 export const getBoardAttention = <ThrowOnError extends boolean = false>(options?: Options<GetBoardAttentionData, ThrowOnError>): RequestResult<GetBoardAttentionResponses, GetBoardAttentionErrors, ThrowOnError> => (options?.client ?? client).get<GetBoardAttentionResponses, GetBoardAttentionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -297,11 +149,7 @@ export const getBoardAttention = <ThrowOnError extends boolean = false>(options?
  * Actionable Automation results across Bots, newest first.
  */
 export const listAutomationResults = <ThrowOnError extends boolean = false>(options?: Options<ListAutomationResultsData, ThrowOnError>): RequestResult<ListAutomationResultsResponses, ListAutomationResultsErrors, ThrowOnError> => (options?.client ?? client).get<ListAutomationResultsResponses, ListAutomationResultsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -315,11 +163,7 @@ export const listAutomationResults = <ThrowOnError extends boolean = false>(opti
  *
  */
 export const streamChanges = <ThrowOnError extends boolean = false>(options?: Options<StreamChangesData, ThrowOnError, StreamChangesResponse>): Promise<ServerSentEventsResult<StreamChangesResponses>> => (options?.client ?? client).sse.get<StreamChangesResponses, StreamChangesErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -332,11 +176,7 @@ export const streamChanges = <ThrowOnError extends boolean = false>(options?: Op
  * The newest 100 events that wait for the owner.
  */
 export const listHeldEvents = <ThrowOnError extends boolean = false>(options?: Options<ListHeldEventsData, ThrowOnError>): RequestResult<ListHeldEventsResponses, ListHeldEventsErrors, ThrowOnError> => (options?.client ?? client).get<ListHeldEventsResponses, ListHeldEventsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -349,11 +189,7 @@ export const listHeldEvents = <ThrowOnError extends boolean = false>(options?: O
  * Add a held event to an open Task and link its objects that have no Task. This does not resolve a wait or wake a Session.
  */
 export const attachHeldEvent = <ThrowOnError extends boolean = false>(options: Options<AttachHeldEventData, ThrowOnError>): RequestResult<AttachHeldEventResponses, AttachHeldEventErrors, ThrowOnError> => (options.client ?? client).post<AttachHeldEventResponses, AttachHeldEventErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -370,11 +206,7 @@ export const attachHeldEvent = <ThrowOnError extends boolean = false>(options: O
  * Remove a held event from Board. Dex keeps the event record.
  */
 export const dismissHeldEvent = <ThrowOnError extends boolean = false>(options: Options<DismissHeldEventData, ThrowOnError>): RequestResult<DismissHeldEventResponses, DismissHeldEventErrors, ThrowOnError> => (options.client ?? client).post<DismissHeldEventResponses, DismissHeldEventErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -387,11 +219,7 @@ export const dismissHeldEvent = <ThrowOnError extends boolean = false>(options: 
  * Mark one actionable result as read. Repeated requests keep the first read time.
  */
 export const readAutomationResult = <ThrowOnError extends boolean = false>(options: Options<ReadAutomationResultData, ThrowOnError>): RequestResult<ReadAutomationResultResponses, ReadAutomationResultErrors, ThrowOnError> => (options.client ?? client).post<ReadAutomationResultResponses, ReadAutomationResultErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -404,11 +232,7 @@ export const readAutomationResult = <ThrowOnError extends boolean = false>(optio
  * Dismiss one actionable result. Repeated requests keep the first dismissal time.
  */
 export const dismissAutomationResult = <ThrowOnError extends boolean = false>(options: Options<DismissAutomationResultData, ThrowOnError>): RequestResult<DismissAutomationResultResponses, DismissAutomationResultErrors, ThrowOnError> => (options.client ?? client).post<DismissAutomationResultResponses, DismissAutomationResultErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -430,11 +254,7 @@ export const createSession = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 export const getHealth = <ThrowOnError extends boolean = false>(options?: Options<GetHealthData, ThrowOnError>): RequestResult<GetHealthResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetHealthResponses, unknown, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -444,11 +264,7 @@ export const getHealth = <ThrowOnError extends boolean = false>(options?: Option
 });
 
 export const releaseMaintenance = <ThrowOnError extends boolean = false>(options?: Options<ReleaseMaintenanceData, ThrowOnError>): RequestResult<ReleaseMaintenanceResponses, ReleaseMaintenanceErrors, ThrowOnError> => (options?.client ?? client).delete<ReleaseMaintenanceResponses, ReleaseMaintenanceErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -462,11 +278,7 @@ export const releaseMaintenance = <ThrowOnError extends boolean = false>(options
  *
  */
 export const acquireMaintenance = <ThrowOnError extends boolean = false>(options?: Options<AcquireMaintenanceData, ThrowOnError>): RequestResult<AcquireMaintenanceResponses, AcquireMaintenanceErrors, ThrowOnError> => (options?.client ?? client).post<AcquireMaintenanceResponses, AcquireMaintenanceErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -479,11 +291,7 @@ export const acquireMaintenance = <ThrowOnError extends boolean = false>(options
  * Return server version, update channel, upgrade capability, pending operation state, and database backups.
  */
 export const getSystemStatus = <ThrowOnError extends boolean = false>(options?: Options<GetSystemStatusData, ThrowOnError>): RequestResult<GetSystemStatusResponses, GetSystemStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetSystemStatusResponses, GetSystemStatusErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -496,11 +304,7 @@ export const getSystemStatus = <ThrowOnError extends boolean = false>(options?: 
  * Save global system settings such as the release update channel.
  */
 export const updateSystemSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateSystemSettingsData, ThrowOnError>): RequestResult<UpdateSystemSettingsResponses, UpdateSystemSettingsErrors, ThrowOnError> => (options.client ?? client).put<UpdateSystemSettingsResponses, UpdateSystemSettingsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -517,11 +321,7 @@ export const updateSystemSettings = <ThrowOnError extends boolean = false>(optio
  * Check GitHub Releases for a newer dex version on the configured channel.
  */
 export const checkSystemUpdate = <ThrowOnError extends boolean = false>(options?: Options<CheckSystemUpdateData, ThrowOnError>): RequestResult<CheckSystemUpdateResponses, CheckSystemUpdateErrors, ThrowOnError> => (options?.client ?? client).post<CheckSystemUpdateResponses, CheckSystemUpdateErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -534,11 +334,7 @@ export const checkSystemUpdate = <ThrowOnError extends boolean = false>(options?
  * Download, verify, back up control.sqlite, and restart into a newer release.
  */
 export const upgradeSystem = <ThrowOnError extends boolean = false>(options?: Options<UpgradeSystemData, ThrowOnError>): RequestResult<UpgradeSystemResponses, UpgradeSystemErrors, ThrowOnError> => (options?.client ?? client).post<UpgradeSystemResponses, UpgradeSystemErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -555,11 +351,7 @@ export const upgradeSystem = <ThrowOnError extends boolean = false>(options?: Op
  * Gracefully restart the dex server in place once idle, or immediately when forced.
  */
 export const restartSystem = <ThrowOnError extends boolean = false>(options?: Options<RestartSystemData, ThrowOnError>): RequestResult<RestartSystemResponses, RestartSystemErrors, ThrowOnError> => (options?.client ?? client).post<RestartSystemResponses, RestartSystemErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -576,11 +368,7 @@ export const restartSystem = <ThrowOnError extends boolean = false>(options?: Op
  * Cancel a pending restart or upgrade that is waiting for active runs to settle.
  */
 export const cancelSystemOperation = <ThrowOnError extends boolean = false>(options?: Options<CancelSystemOperationData, ThrowOnError>): RequestResult<CancelSystemOperationResponses, CancelSystemOperationErrors, ThrowOnError> => (options?.client ?? client).post<CancelSystemOperationResponses, CancelSystemOperationErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -593,11 +381,7 @@ export const cancelSystemOperation = <ThrowOnError extends boolean = false>(opti
  * Create a consistent hot backup of control.sqlite in the data directory backups folder.
  */
 export const backupSystemDatabase = <ThrowOnError extends boolean = false>(options?: Options<BackupSystemDatabaseData, ThrowOnError>): RequestResult<BackupSystemDatabaseResponses, BackupSystemDatabaseErrors, ThrowOnError> => (options?.client ?? client).post<BackupSystemDatabaseResponses, BackupSystemDatabaseErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -610,11 +394,7 @@ export const backupSystemDatabase = <ThrowOnError extends boolean = false>(optio
  * Return recent structured server log entries from the in-memory ring buffer.
  */
 export const getSystemLogs = <ThrowOnError extends boolean = false>(options?: Options<GetSystemLogsData, ThrowOnError>): RequestResult<GetSystemLogsResponses, GetSystemLogsErrors, ThrowOnError> => (options?.client ?? client).get<GetSystemLogsResponses, GetSystemLogsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -624,11 +404,7 @@ export const getSystemLogs = <ThrowOnError extends boolean = false>(options?: Op
 });
 
 export const listPlugins = <ThrowOnError extends boolean = false>(options?: Options<ListPluginsData, ThrowOnError>): RequestResult<ListPluginsResponses, ListPluginsErrors, ThrowOnError> => (options?.client ?? client).get<ListPluginsResponses, ListPluginsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -641,11 +417,7 @@ export const listPlugins = <ThrowOnError extends boolean = false>(options?: Opti
  * Install or update a package. Confirm the digest and permissions from inspection.
  */
 export const installPlugin = <ThrowOnError extends boolean = false>(options: Options<InstallPluginData, ThrowOnError>): RequestResult<InstallPluginResponses, InstallPluginErrors, ThrowOnError> => (options.client ?? client).post<InstallPluginResponses, InstallPluginErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -662,11 +434,7 @@ export const installPlugin = <ThrowOnError extends boolean = false>(options: Opt
  * Read the package manifest without running or installing the package.
  */
 export const inspectPlugin = <ThrowOnError extends boolean = false>(options: Options<InspectPluginData, ThrowOnError>): RequestResult<InspectPluginResponses, InspectPluginErrors, ThrowOnError> => (options.client ?? client).post<InspectPluginResponses, InspectPluginErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -683,11 +451,7 @@ export const inspectPlugin = <ThrowOnError extends boolean = false>(options: Opt
  * Delete a plugin, its Sources, and their credentials. Recorded Events stay.
  */
 export const deletePlugin = <ThrowOnError extends boolean = false>(options: Options<DeletePluginData, ThrowOnError>): RequestResult<DeletePluginResponses, DeletePluginErrors, ThrowOnError> => (options.client ?? client).delete<DeletePluginResponses, DeletePluginErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -697,11 +461,7 @@ export const deletePlugin = <ThrowOnError extends boolean = false>(options: Opti
 });
 
 export const setPluginEnabled = <ThrowOnError extends boolean = false>(options: Options<SetPluginEnabledData, ThrowOnError>): RequestResult<SetPluginEnabledResponses, SetPluginEnabledErrors, ThrowOnError> => (options.client ?? client).put<SetPluginEnabledResponses, SetPluginEnabledErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -715,11 +475,7 @@ export const setPluginEnabled = <ThrowOnError extends boolean = false>(options: 
 });
 
 export const setPluginConfig = <ThrowOnError extends boolean = false>(options: Options<SetPluginConfigData, ThrowOnError>): RequestResult<SetPluginConfigResponses, SetPluginConfigErrors, ThrowOnError> => (options.client ?? client).put<SetPluginConfigResponses, SetPluginConfigErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -733,11 +489,7 @@ export const setPluginConfig = <ThrowOnError extends boolean = false>(options: O
 });
 
 export const listPluginSources = <ThrowOnError extends boolean = false>(options: Options<ListPluginSourcesData, ThrowOnError>): RequestResult<ListPluginSourcesResponses, ListPluginSourcesErrors, ThrowOnError> => (options.client ?? client).get<ListPluginSourcesResponses, ListPluginSourcesErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -747,11 +499,7 @@ export const listPluginSources = <ThrowOnError extends boolean = false>(options:
 });
 
 export const createPluginSource = <ThrowOnError extends boolean = false>(options: Options<CreatePluginSourceData, ThrowOnError>): RequestResult<CreatePluginSourceResponses, CreatePluginSourceErrors, ThrowOnError> => (options.client ?? client).post<CreatePluginSourceResponses, CreatePluginSourceErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -765,11 +513,7 @@ export const createPluginSource = <ThrowOnError extends boolean = false>(options
 });
 
 export const deletePluginSource = <ThrowOnError extends boolean = false>(options: Options<DeletePluginSourceData, ThrowOnError>): RequestResult<DeletePluginSourceResponses, DeletePluginSourceErrors, ThrowOnError> => (options.client ?? client).delete<DeletePluginSourceResponses, DeletePluginSourceErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -779,11 +523,7 @@ export const deletePluginSource = <ThrowOnError extends boolean = false>(options
 });
 
 export const getPluginSource = <ThrowOnError extends boolean = false>(options: Options<GetPluginSourceData, ThrowOnError>): RequestResult<GetPluginSourceResponses, GetPluginSourceErrors, ThrowOnError> => (options.client ?? client).get<GetPluginSourceResponses, GetPluginSourceErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -793,11 +533,7 @@ export const getPluginSource = <ThrowOnError extends boolean = false>(options: O
 });
 
 export const updatePluginSource = <ThrowOnError extends boolean = false>(options: Options<UpdatePluginSourceData, ThrowOnError>): RequestResult<UpdatePluginSourceResponses, UpdatePluginSourceErrors, ThrowOnError> => (options.client ?? client).put<UpdatePluginSourceResponses, UpdatePluginSourceErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -814,11 +550,7 @@ export const updatePluginSource = <ThrowOnError extends boolean = false>(options
  * Replace a declared secret. Use an empty value to clear it.
  */
 export const setPluginSourceSecret = <ThrowOnError extends boolean = false>(options: Options<SetPluginSourceSecretData, ThrowOnError>): RequestResult<SetPluginSourceSecretResponses, SetPluginSourceSecretErrors, ThrowOnError> => (options.client ?? client).put<SetPluginSourceSecretResponses, SetPluginSourceSecretErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -832,11 +564,7 @@ export const setPluginSourceSecret = <ThrowOnError extends boolean = false>(opti
 });
 
 export const getSettings = <ThrowOnError extends boolean = false>(options?: Options<GetSettingsData, ThrowOnError>): RequestResult<GetSettingsResponses, GetSettingsErrors, ThrowOnError> => (options?.client ?? client).get<GetSettingsResponses, GetSettingsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -849,11 +577,7 @@ export const getSettings = <ThrowOnError extends boolean = false>(options?: Opti
  * Saves the default context window cap for API models. Bots can override it.
  */
 export const setContextWindow = <ThrowOnError extends boolean = false>(options: Options<SetContextWindowData, ThrowOnError>): RequestResult<SetContextWindowResponses, SetContextWindowErrors, ThrowOnError> => (options.client ?? client).put<SetContextWindowResponses, SetContextWindowErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -870,11 +594,7 @@ export const setContextWindow = <ThrowOnError extends boolean = false>(options: 
  * Saves Quiet Hours for new channel notifications that can wait.
  */
 export const setQuietHours = <ThrowOnError extends boolean = false>(options: Options<SetQuietHoursData, ThrowOnError>): RequestResult<SetQuietHoursResponses, SetQuietHoursErrors, ThrowOnError> => (options.client ?? client).put<SetQuietHoursResponses, SetQuietHoursErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -888,11 +608,7 @@ export const setQuietHours = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 export const getOnePassword = <ThrowOnError extends boolean = false>(options?: Options<GetOnePasswordData, ThrowOnError>): RequestResult<GetOnePasswordResponses, GetOnePasswordErrors, ThrowOnError> => (options?.client ?? client).get<GetOnePasswordResponses, GetOnePasswordErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -906,11 +622,7 @@ export const getOnePassword = <ThrowOnError extends boolean = false>(options?: O
  *
  */
 export const setOnePassword = <ThrowOnError extends boolean = false>(options: Options<SetOnePasswordData, ThrowOnError>): RequestResult<SetOnePasswordResponses, SetOnePasswordErrors, ThrowOnError> => (options.client ?? client).put<SetOnePasswordResponses, SetOnePasswordErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -927,11 +639,7 @@ export const setOnePassword = <ThrowOnError extends boolean = false>(options: Op
  * Lists saved Runners without secrets. An empty runnerId selects the built-in Local Runner for a bot.
  */
 export const listRunners = <ThrowOnError extends boolean = false>(options?: Options<ListRunnersData, ThrowOnError>): RequestResult<ListRunnersResponses, ListRunnersErrors, ThrowOnError> => (options?.client ?? client).get<ListRunnersResponses, ListRunnersErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -944,11 +652,7 @@ export const listRunners = <ThrowOnError extends boolean = false>(options?: Opti
  * Creates a Runner.
  */
 export const createRunner = <ThrowOnError extends boolean = false>(options: Options<CreateRunnerData, ThrowOnError>): RequestResult<CreateRunnerResponses, CreateRunnerErrors, ThrowOnError> => (options.client ?? client).post<CreateRunnerResponses, CreateRunnerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -965,11 +669,7 @@ export const createRunner = <ThrowOnError extends boolean = false>(options: Opti
  * Discovers concrete SSH host aliases from ~/.ssh/config and candidate private key paths under ~/.ssh/. Never reads private key contents.
  */
 export const discoverSshConfig = <ThrowOnError extends boolean = false>(options?: Options<DiscoverSshConfigData, ThrowOnError>): RequestResult<DiscoverSshConfigResponses, DiscoverSshConfigErrors, ThrowOnError> => (options?.client ?? client).get<DiscoverSshConfigResponses, DiscoverSshConfigErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -982,11 +682,7 @@ export const discoverSshConfig = <ThrowOnError extends boolean = false>(options?
  * Probes connectivity for a new or edited Runner configuration.
  */
 export const probeRunner = <ThrowOnError extends boolean = false>(options: Options<ProbeRunnerData, ThrowOnError>): RequestResult<ProbeRunnerResponses, ProbeRunnerErrors, ThrowOnError> => (options.client ?? client).post<ProbeRunnerResponses, ProbeRunnerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1003,11 +699,7 @@ export const probeRunner = <ThrowOnError extends boolean = false>(options: Optio
  * Deletes a Runner if no active bot uses it (409 when in use).
  */
 export const deleteRunner = <ThrowOnError extends boolean = false>(options: Options<DeleteRunnerData, ThrowOnError>): RequestResult<DeleteRunnerResponses, DeleteRunnerErrors, ThrowOnError> => (options.client ?? client).delete<DeleteRunnerResponses, DeleteRunnerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1020,11 +712,7 @@ export const deleteRunner = <ThrowOnError extends boolean = false>(options: Opti
  * Updates a Runner. Empty or omitted secret keeps the saved secret. Open bots using it reload when idle.
  */
 export const updateRunner = <ThrowOnError extends boolean = false>(options: Options<UpdateRunnerData, ThrowOnError>): RequestResult<UpdateRunnerResponses, UpdateRunnerErrors, ThrowOnError> => (options.client ?? client).put<UpdateRunnerResponses, UpdateRunnerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1041,11 +729,7 @@ export const updateRunner = <ThrowOnError extends boolean = false>(options: Opti
  * Probes connectivity, platform metadata, and base workspace readiness.
  */
 export const testRunner = <ThrowOnError extends boolean = false>(options: Options<TestRunnerData, ThrowOnError>): RequestResult<TestRunnerResponses, TestRunnerErrors, ThrowOnError> => (options.client ?? client).post<TestRunnerResponses, TestRunnerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1058,11 +742,7 @@ export const testRunner = <ThrowOnError extends boolean = false>(options: Option
  * Removes stored SSH host key entries for an SSH Runner so the next test or open re-trusts the host key via TOFU.
  */
 export const forgetRunnerHostKey = <ThrowOnError extends boolean = false>(options: Options<ForgetRunnerHostKeyData, ThrowOnError>): RequestResult<ForgetRunnerHostKeyResponses, ForgetRunnerHostKeyErrors, ThrowOnError> => (options.client ?? client).post<ForgetRunnerHostKeyResponses, ForgetRunnerHostKeyErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1075,11 +755,7 @@ export const forgetRunnerHostKey = <ThrowOnError extends boolean = false>(option
  * Revokes the machine certificate and ends the active connection.
  */
 export const revokeRunner = <ThrowOnError extends boolean = false>(options: Options<RevokeRunnerData, ThrowOnError>): RequestResult<RevokeRunnerResponses, RevokeRunnerErrors, ThrowOnError> => (options.client ?? client).delete<RevokeRunnerResponses, RevokeRunnerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1092,11 +768,7 @@ export const revokeRunner = <ThrowOnError extends boolean = false>(options: Opti
  * Creates a one-time enrollment code for a remote machine.
  */
 export const issueRunnerCode = <ThrowOnError extends boolean = false>(options: Options<IssueRunnerCodeData, ThrowOnError>): RequestResult<IssueRunnerCodeResponses, IssueRunnerCodeErrors, ThrowOnError> => (options.client ?? client).post<IssueRunnerCodeResponses, IssueRunnerCodeErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1109,11 +781,7 @@ export const issueRunnerCode = <ThrowOnError extends boolean = false>(options: O
  * The models of the providers that have credentials.
  */
 export const listModels = <ThrowOnError extends boolean = false>(options?: Options<ListModelsData, ThrowOnError>): RequestResult<ListModelsResponses, ListModelsErrors, ThrowOnError> => (options?.client ?? client).get<ListModelsResponses, ListModelsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1127,11 +795,7 @@ export const listModels = <ThrowOnError extends boolean = false>(options?: Optio
  *
  */
 export const listProviderModels = <ThrowOnError extends boolean = false>(options: Options<ListProviderModelsData, ThrowOnError>): RequestResult<ListProviderModelsResponses, ListProviderModelsErrors, ThrowOnError> => (options.client ?? client).post<ListProviderModelsResponses, ListProviderModelsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1145,11 +809,7 @@ export const listProviderModels = <ThrowOnError extends boolean = false>(options
 });
 
 export const deleteProvider = <ThrowOnError extends boolean = false>(options: Options<DeleteProviderData, ThrowOnError>): RequestResult<DeleteProviderResponses, DeleteProviderErrors, ThrowOnError> => (options.client ?? client).delete<DeleteProviderResponses, DeleteProviderErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1163,11 +823,7 @@ export const deleteProvider = <ThrowOnError extends boolean = false>(options: Op
  *
  */
 export const setProvider = <ThrowOnError extends boolean = false>(options: Options<SetProviderData, ThrowOnError>): RequestResult<SetProviderResponses, SetProviderErrors, ThrowOnError> => (options.client ?? client).put<SetProviderResponses, SetProviderErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1185,11 +841,7 @@ export const setProvider = <ThrowOnError extends boolean = false>(options: Optio
  *
  */
 export const getProviderUpdate = <ThrowOnError extends boolean = false>(options: Options<GetProviderUpdateData, ThrowOnError>): RequestResult<GetProviderUpdateResponses, GetProviderUpdateErrors, ThrowOnError> => (options.client ?? client).get<GetProviderUpdateResponses, GetProviderUpdateErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1203,11 +855,7 @@ export const getProviderUpdate = <ThrowOnError extends boolean = false>(options:
  *
  */
 export const updateProvider = <ThrowOnError extends boolean = false>(options: Options<UpdateProviderData, ThrowOnError>): RequestResult<UpdateProviderResponses, UpdateProviderErrors, ThrowOnError> => (options.client ?? client).post<UpdateProviderResponses, UpdateProviderErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1221,11 +869,7 @@ export const updateProvider = <ThrowOnError extends boolean = false>(options: Op
  *
  */
 export const getProviderQuota = <ThrowOnError extends boolean = false>(options: Options<GetProviderQuotaData, ThrowOnError>): RequestResult<GetProviderQuotaResponses, GetProviderQuotaErrors, ThrowOnError> => (options.client ?? client).get<GetProviderQuotaResponses, GetProviderQuotaErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1235,11 +879,7 @@ export const getProviderQuota = <ThrowOnError extends boolean = false>(options: 
 });
 
 export const getChannels = <ThrowOnError extends boolean = false>(options: Options<GetChannelsData, ThrowOnError>): RequestResult<GetChannelsResponses, GetChannelsErrors, ThrowOnError> => (options.client ?? client).get<GetChannelsResponses, GetChannelsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1249,11 +889,7 @@ export const getChannels = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 export const getNotificationTargets = <ThrowOnError extends boolean = false>(options: Options<GetNotificationTargetsData, ThrowOnError>): RequestResult<GetNotificationTargetsResponses, GetNotificationTargetsErrors, ThrowOnError> => (options.client ?? client).get<GetNotificationTargetsResponses, GetNotificationTargetsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1263,11 +899,7 @@ export const getNotificationTargets = <ThrowOnError extends boolean = false>(opt
 });
 
 export const setPrimaryNotificationTarget = <ThrowOnError extends boolean = false>(options: Options<SetPrimaryNotificationTargetData, ThrowOnError>): RequestResult<SetPrimaryNotificationTargetResponses, SetPrimaryNotificationTargetErrors, ThrowOnError> => (options.client ?? client).put<SetPrimaryNotificationTargetResponses, SetPrimaryNotificationTargetErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1284,11 +916,7 @@ export const setPrimaryNotificationTarget = <ThrowOnError extends boolean = fals
  * Sets a dedicated manager bot. An empty token removes it.
  */
 export const setTelegramManager = <ThrowOnError extends boolean = false>(options: Options<SetTelegramManagerData, ThrowOnError>): RequestResult<SetTelegramManagerResponses, SetTelegramManagerErrors, ThrowOnError> => (options.client ?? client).put<SetTelegramManagerResponses, SetTelegramManagerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1305,11 +933,7 @@ export const setTelegramManager = <ThrowOnError extends boolean = false>(options
  * Creates a setup and a private Telegram link to verify the owner.
  */
 export const beginTelegramManagedSetup = <ThrowOnError extends boolean = false>(options: Options<BeginTelegramManagedSetupData, ThrowOnError>): RequestResult<BeginTelegramManagedSetupResponses, BeginTelegramManagedSetupErrors, ThrowOnError> => (options.client ?? client).post<BeginTelegramManagedSetupResponses, BeginTelegramManagedSetupErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1322,11 +946,7 @@ export const beginTelegramManagedSetup = <ThrowOnError extends boolean = false>(
  * Cancels an unfinished setup. Does not change the saved channel.
  */
 export const cancelTelegramManagedSetup = <ThrowOnError extends boolean = false>(options: Options<CancelTelegramManagedSetupData, ThrowOnError>): RequestResult<CancelTelegramManagedSetupResponses, CancelTelegramManagedSetupErrors, ThrowOnError> => (options.client ?? client).delete<CancelTelegramManagedSetupResponses, CancelTelegramManagedSetupErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1336,11 +956,7 @@ export const cancelTelegramManagedSetup = <ThrowOnError extends boolean = false>
 });
 
 export const getTelegramManagedSetup = <ThrowOnError extends boolean = false>(options: Options<GetTelegramManagedSetupData, ThrowOnError>): RequestResult<GetTelegramManagedSetupResponses, GetTelegramManagedSetupErrors, ThrowOnError> => (options.client ?? client).get<GetTelegramManagedSetupResponses, GetTelegramManagedSetupErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1353,11 +969,7 @@ export const getTelegramManagedSetup = <ThrowOnError extends boolean = false>(op
  * Creates a single-use owner pairing link. The link expires in 10 minutes.
  */
 export const createTelegramPairing = <ThrowOnError extends boolean = false>(options: Options<CreateTelegramPairingData, ThrowOnError>): RequestResult<CreateTelegramPairingResponses, CreateTelegramPairingErrors, ThrowOnError> => (options.client ?? client).post<CreateTelegramPairingResponses, CreateTelegramPairingErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1370,11 +982,7 @@ export const createTelegramPairing = <ThrowOnError extends boolean = false>(opti
  * Starts QR login. The person who confirms becomes the only allowed sender.
  */
 export const beginWechatLogin = <ThrowOnError extends boolean = false>(options: Options<BeginWechatLoginData, ThrowOnError>): RequestResult<BeginWechatLoginResponses, BeginWechatLoginErrors, ThrowOnError> => (options.client ?? client).post<BeginWechatLoginResponses, BeginWechatLoginErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1387,11 +995,7 @@ export const beginWechatLogin = <ThrowOnError extends boolean = false>(options: 
  * Polls for up to 35 seconds. Saves credentials only after confirmed login.
  */
 export const pollWechatLogin = <ThrowOnError extends boolean = false>(options: Options<PollWechatLoginData, ThrowOnError>): RequestResult<PollWechatLoginResponses, PollWechatLoginErrors, ThrowOnError> => (options.client ?? client).post<PollWechatLoginResponses, PollWechatLoginErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1408,11 +1012,7 @@ export const pollWechatLogin = <ThrowOnError extends boolean = false>(options: O
  * Stops WeChat and forgets its credentials. Past sessions stay read-only.
  */
 export const deleteWechat = <ThrowOnError extends boolean = false>(options: Options<DeleteWechatData, ThrowOnError>): RequestResult<DeleteWechatResponses, DeleteWechatErrors, ThrowOnError> => (options.client ?? client).delete<DeleteWechatResponses, DeleteWechatErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1425,11 +1025,7 @@ export const deleteWechat = <ThrowOnError extends boolean = false>(options: Opti
  * Turns Telegram off and forgets the token.
  */
 export const deleteTelegram = <ThrowOnError extends boolean = false>(options: Options<DeleteTelegramData, ThrowOnError>): RequestResult<DeleteTelegramResponses, DeleteTelegramErrors, ThrowOnError> => (options.client ?? client).delete<DeleteTelegramResponses, DeleteTelegramErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1442,11 +1038,7 @@ export const deleteTelegram = <ThrowOnError extends boolean = false>(options: Op
  * Saves the bot and restarts it. An empty token keeps the saved token.
  */
 export const setTelegram = <ThrowOnError extends boolean = false>(options: Options<SetTelegramData, ThrowOnError>): RequestResult<SetTelegramResponses, SetTelegramErrors, ThrowOnError> => (options.client ?? client).put<SetTelegramResponses, SetTelegramErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1460,11 +1052,7 @@ export const setTelegram = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 export const deleteFeishu = <ThrowOnError extends boolean = false>(options: Options<DeleteFeishuData, ThrowOnError>): RequestResult<DeleteFeishuResponses, DeleteFeishuErrors, ThrowOnError> => (options.client ?? client).delete<DeleteFeishuResponses, DeleteFeishuErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1474,11 +1062,7 @@ export const deleteFeishu = <ThrowOnError extends boolean = false>(options: Opti
 });
 
 export const getFeishu = <ThrowOnError extends boolean = false>(options: Options<GetFeishuData, ThrowOnError>): RequestResult<GetFeishuResponses, GetFeishuErrors, ThrowOnError> => (options.client ?? client).get<GetFeishuResponses, GetFeishuErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1488,11 +1072,7 @@ export const getFeishu = <ThrowOnError extends boolean = false>(options: Options
 });
 
 export const setFeishu = <ThrowOnError extends boolean = false>(options: Options<SetFeishuData, ThrowOnError>): RequestResult<SetFeishuResponses, SetFeishuErrors, ThrowOnError> => (options.client ?? client).put<SetFeishuResponses, SetFeishuErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1506,11 +1086,7 @@ export const setFeishu = <ThrowOnError extends boolean = false>(options: Options
 });
 
 export const beginFeishu = <ThrowOnError extends boolean = false>(options: Options<BeginFeishuData, ThrowOnError>): RequestResult<BeginFeishuResponses, BeginFeishuErrors, ThrowOnError> => (options.client ?? client).post<BeginFeishuResponses, BeginFeishuErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1524,11 +1100,7 @@ export const beginFeishu = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 export const pollFeishu = <ThrowOnError extends boolean = false>(options: Options<PollFeishuData, ThrowOnError>): RequestResult<PollFeishuResponses, PollFeishuErrors, ThrowOnError> => (options.client ?? client).post<PollFeishuResponses, PollFeishuErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1545,11 +1117,7 @@ export const pollFeishu = <ThrowOnError extends boolean = false>(options: Option
  * The next times of a schedule, as the scheduler computes them.
  */
 export const previewSchedule = <ThrowOnError extends boolean = false>(options: Options<PreviewScheduleData, ThrowOnError>): RequestResult<PreviewScheduleResponses, PreviewScheduleErrors, ThrowOnError> => (options.client ?? client).post<PreviewScheduleResponses, PreviewScheduleErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1566,11 +1134,7 @@ export const previewSchedule = <ThrowOnError extends boolean = false>(options: O
  * List the owner's bots in creation order.
  */
 export const listBots = <ThrowOnError extends boolean = false>(options?: Options<ListBotsData, ThrowOnError>): RequestResult<ListBotsResponses, ListBotsErrors, ThrowOnError> => (options?.client ?? client).get<ListBotsResponses, ListBotsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1583,11 +1147,7 @@ export const listBots = <ThrowOnError extends boolean = false>(options?: Options
  * Create a bot without changing global providers or channels.
  */
 export const createBot = <ThrowOnError extends boolean = false>(options: Options<CreateBotData, ThrowOnError>): RequestResult<CreateBotResponses, CreateBotErrors, ThrowOnError> => (options.client ?? client).post<CreateBotResponses, CreateBotErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1601,11 +1161,7 @@ export const createBot = <ThrowOnError extends boolean = false>(options: Options
 });
 
 export const getBot = <ThrowOnError extends boolean = false>(options: Options<GetBotData, ThrowOnError>): RequestResult<GetBotResponses, GetBotErrors, ThrowOnError> => (options.client ?? client).get<GetBotResponses, GetBotErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1618,11 +1174,7 @@ export const getBot = <ThrowOnError extends boolean = false>(options: Options<Ge
  * Save this bot's settings. Its next message uses them.
  */
 export const updateBot = <ThrowOnError extends boolean = false>(options: Options<UpdateBotData, ThrowOnError>): RequestResult<UpdateBotResponses, UpdateBotErrors, ThrowOnError> => (options.client ?? client).put<UpdateBotResponses, UpdateBotErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1640,11 +1192,7 @@ export const updateBot = <ThrowOnError extends boolean = false>(options: Options
  *
  */
 export const listBotRunners = <ThrowOnError extends boolean = false>(options: Options<ListBotRunnersData, ThrowOnError>): RequestResult<ListBotRunnersResponses, ListBotRunnersErrors, ThrowOnError> => (options.client ?? client).get<ListBotRunnersResponses, ListBotRunnersErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1658,11 +1206,7 @@ export const listBotRunners = <ThrowOnError extends boolean = false>(options: Op
  *
  */
 export const resetBotRunner = <ThrowOnError extends boolean = false>(options: Options<ResetBotRunnerData, ThrowOnError>): RequestResult<ResetBotRunnerResponses, ResetBotRunnerErrors, ThrowOnError> => (options.client ?? client).post<ResetBotRunnerResponses, ResetBotRunnerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1675,11 +1219,7 @@ export const resetBotRunner = <ThrowOnError extends boolean = false>(options: Op
  * Find or create the requested bot's main timeline.
  */
 export const getMainSession = <ThrowOnError extends boolean = false>(options: Options<GetMainSessionData, ThrowOnError>): RequestResult<GetMainSessionResponses, GetMainSessionErrors, ThrowOnError> => (options.client ?? client).get<GetMainSessionResponses, GetMainSessionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1693,11 +1233,7 @@ export const getMainSession = <ThrowOnError extends boolean = false>(options: Op
  *
  */
 export const listSessions = <ThrowOnError extends boolean = false>(options: Options<ListSessionsData, ThrowOnError>): RequestResult<ListSessionsResponses, ListSessionsErrors, ThrowOnError> => (options.client ?? client).get<ListSessionsResponses, ListSessionsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1711,11 +1247,7 @@ export const listSessions = <ThrowOnError extends boolean = false>(options: Opti
  *
  */
 export const createBotSession = <ThrowOnError extends boolean = false>(options: Options<CreateBotSessionData, ThrowOnError>): RequestResult<CreateBotSessionResponses, CreateBotSessionErrors, ThrowOnError> => (options.client ?? client).post<CreateBotSessionResponses, CreateBotSessionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1725,11 +1257,7 @@ export const createBotSession = <ThrowOnError extends boolean = false>(options: 
 });
 
 export const getSession = <ThrowOnError extends boolean = false>(options: Options<GetSessionData, ThrowOnError>): RequestResult<GetSessionResponses, GetSessionErrors, ThrowOnError> => (options.client ?? client).get<GetSessionResponses, GetSessionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1743,11 +1271,7 @@ export const getSession = <ThrowOnError extends boolean = false>(options: Option
  *
  */
 export const listDirectories = <ThrowOnError extends boolean = false>(options?: Options<ListDirectoriesData, ThrowOnError>): RequestResult<ListDirectoriesResponses, ListDirectoriesErrors, ThrowOnError> => (options?.client ?? client).get<ListDirectoriesResponses, ListDirectoriesErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1761,11 +1285,7 @@ export const listDirectories = <ThrowOnError extends boolean = false>(options?: 
  *
  */
 export const listRecentProjects = <ThrowOnError extends boolean = false>(options: Options<ListRecentProjectsData, ThrowOnError>): RequestResult<ListRecentProjectsResponses, ListRecentProjectsErrors, ThrowOnError> => (options.client ?? client).get<ListRecentProjectsResponses, ListRecentProjectsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1779,11 +1299,7 @@ export const listRecentProjects = <ThrowOnError extends boolean = false>(options
  *
  */
 export const setSessionRunner = <ThrowOnError extends boolean = false>(options: Options<SetSessionRunnerData, ThrowOnError>): RequestResult<SetSessionRunnerResponses, SetSessionRunnerErrors, ThrowOnError> => (options.client ?? client).put<SetSessionRunnerResponses, SetSessionRunnerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1801,11 +1317,7 @@ export const setSessionRunner = <ThrowOnError extends boolean = false>(options: 
  *
  */
 export const setSessionProject = <ThrowOnError extends boolean = false>(options: Options<SetSessionProjectData, ThrowOnError>): RequestResult<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError> => (options.client ?? client).put<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1822,11 +1334,7 @@ export const setSessionProject = <ThrowOnError extends boolean = false>(options:
  * Updates the supplied settings for the next message. The Session Runner does not change.
  */
 export const patchSessionSettings = <ThrowOnError extends boolean = false>(options: Options<PatchSessionSettingsData, ThrowOnError>): RequestResult<PatchSessionSettingsResponses, PatchSessionSettingsErrors, ThrowOnError> => (options.client ?? client).patch<PatchSessionSettingsResponses, PatchSessionSettingsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1844,11 +1352,7 @@ export const patchSessionSettings = <ThrowOnError extends boolean = false>(optio
  *
  */
 export const setSessionSettings = <ThrowOnError extends boolean = false>(options: Options<SetSessionSettingsData, ThrowOnError>): RequestResult<SetSessionSettingsResponses, SetSessionSettingsErrors, ThrowOnError> => (options.client ?? client).put<SetSessionSettingsResponses, SetSessionSettingsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1866,11 +1370,7 @@ export const setSessionSettings = <ThrowOnError extends boolean = false>(options
  *
  */
 export const sendMessage = <ThrowOnError extends boolean = false>(options: Options<SendMessageData, ThrowOnError>): RequestResult<SendMessageResponses, SendMessageErrors, ThrowOnError> => (options.client ?? client).post<SendMessageResponses, SendMessageErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1888,11 +1388,7 @@ export const sendMessage = <ThrowOnError extends boolean = false>(options: Optio
  *
  */
 export const withdrawMessage = <ThrowOnError extends boolean = false>(options: Options<WithdrawMessageData, ThrowOnError>): RequestResult<WithdrawMessageResponses, WithdrawMessageErrors, ThrowOnError> => (options.client ?? client).post<WithdrawMessageResponses, WithdrawMessageErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1906,11 +1402,7 @@ export const withdrawMessage = <ThrowOnError extends boolean = false>(options: O
  *
  */
 export const clearContext = <ThrowOnError extends boolean = false>(options: Options<ClearContextData, ThrowOnError>): RequestResult<ClearContextResponses, ClearContextErrors, ThrowOnError> => (options.client ?? client).post<ClearContextResponses, ClearContextErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1928,11 +1420,7 @@ export const clearContext = <ThrowOnError extends boolean = false>(options: Opti
  *
  */
 export const continueSession = <ThrowOnError extends boolean = false>(options: Options<ContinueSessionData, ThrowOnError>): RequestResult<ContinueSessionResponses, ContinueSessionErrors, ThrowOnError> => (options.client ?? client).post<ContinueSessionResponses, ContinueSessionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1950,11 +1438,7 @@ export const continueSession = <ThrowOnError extends boolean = false>(options: O
  *
  */
 export const forkSession = <ThrowOnError extends boolean = false>(options: Options<ForkSessionData, ThrowOnError>): RequestResult<ForkSessionResponses, ForkSessionErrors, ThrowOnError> => (options.client ?? client).post<ForkSessionResponses, ForkSessionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1972,11 +1456,7 @@ export const forkSession = <ThrowOnError extends boolean = false>(options: Optio
  *
  */
 export const compactSession = <ThrowOnError extends boolean = false>(options: Options<CompactSessionData, ThrowOnError>): RequestResult<CompactSessionResponses, CompactSessionErrors, ThrowOnError> => (options.client ?? client).post<CompactSessionResponses, CompactSessionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -1994,11 +1474,7 @@ export const compactSession = <ThrowOnError extends boolean = false>(options: Op
  *
  */
 export const getSessionHistory = <ThrowOnError extends boolean = false>(options: Options<GetSessionHistoryData, ThrowOnError>): RequestResult<GetSessionHistoryResponses, GetSessionHistoryErrors, ThrowOnError> => (options.client ?? client).get<GetSessionHistoryResponses, GetSessionHistoryErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2012,11 +1488,7 @@ export const getSessionHistory = <ThrowOnError extends boolean = false>(options:
  *
  */
 export const getSessionItem = <ThrowOnError extends boolean = false>(options: Options<GetSessionItemData, ThrowOnError>): RequestResult<GetSessionItemResponses, GetSessionItemErrors, ThrowOnError> => (options.client ?? client).get<GetSessionItemResponses, GetSessionItemErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2030,11 +1502,7 @@ export const getSessionItem = <ThrowOnError extends boolean = false>(options: Op
  *
  */
 export const abortSession = <ThrowOnError extends boolean = false>(options: Options<AbortSessionData, ThrowOnError>): RequestResult<AbortSessionResponses, AbortSessionErrors, ThrowOnError> => (options.client ?? client).post<AbortSessionResponses, AbortSessionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2048,11 +1516,7 @@ export const abortSession = <ThrowOnError extends boolean = false>(options: Opti
  *
  */
 export const markSessionSeen = <ThrowOnError extends boolean = false>(options: Options<MarkSessionSeenData, ThrowOnError>): RequestResult<MarkSessionSeenResponses, MarkSessionSeenErrors, ThrowOnError> => (options.client ?? client).post<MarkSessionSeenResponses, MarkSessionSeenErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2065,11 +1529,7 @@ export const markSessionSeen = <ThrowOnError extends boolean = false>(options: O
  * Respond to the active CLI permission request in a writable top-level Web session.
  */
 export const resolveAcpInteraction = <ThrowOnError extends boolean = false>(options: Options<ResolveAcpInteractionData, ThrowOnError>): RequestResult<ResolveAcpInteractionResponses, ResolveAcpInteractionErrors, ThrowOnError> => (options.client ?? client).post<ResolveAcpInteractionResponses, ResolveAcpInteractionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2086,11 +1546,7 @@ export const resolveAcpInteraction = <ThrowOnError extends boolean = false>(opti
  * List active Monitors, unknown Processes and the latest three completions.
  */
 export const listSessionMonitors = <ThrowOnError extends boolean = false>(options: Options<ListSessionMonitorsData, ThrowOnError>): RequestResult<ListSessionMonitorsResponses, ListSessionMonitorsErrors, ThrowOnError> => (options.client ?? client).get<ListSessionMonitorsResponses, ListSessionMonitorsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2103,11 +1559,7 @@ export const listSessionMonitors = <ThrowOnError extends boolean = false>(option
  * Stop a Monitor in a writable Session.
  */
 export const stopSessionMonitor = <ThrowOnError extends boolean = false>(options: Options<StopSessionMonitorData, ThrowOnError>): RequestResult<StopSessionMonitorResponses, StopSessionMonitorErrors, ThrowOnError> => (options.client ?? client).delete<StopSessionMonitorResponses, StopSessionMonitorErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2120,11 +1572,7 @@ export const stopSessionMonitor = <ThrowOnError extends boolean = false>(options
  * Returns the literal Monitor command for a writable Session.
  */
 export const getSessionMonitorCommand = <ThrowOnError extends boolean = false>(options: Options<GetSessionMonitorCommandData, ThrowOnError>): RequestResult<GetSessionMonitorCommandResponses, GetSessionMonitorCommandErrors, ThrowOnError> => (options.client ?? client).get<GetSessionMonitorCommandResponses, GetSessionMonitorCommandErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2138,11 +1586,7 @@ export const getSessionMonitorCommand = <ThrowOnError extends boolean = false>(o
  *
  */
 export const watchSession = <ThrowOnError extends boolean = false>(options: Options<WatchSessionData, ThrowOnError, WatchSessionResponse>): Promise<ServerSentEventsResult<WatchSessionResponses>> => (options.client ?? client).sse.get<WatchSessionResponses, WatchSessionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2157,11 +1601,7 @@ export const watchSession = <ThrowOnError extends boolean = false>(options: Opti
  */
 export const createUpload = <ThrowOnError extends boolean = false>(options: Options<CreateUploadData, ThrowOnError>): RequestResult<CreateUploadResponses, CreateUploadErrors, ThrowOnError> => (options.client ?? client).post<CreateUploadResponses, CreateUploadErrors, ThrowOnError>({
     ...formDataBodySerializer,
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2179,11 +1619,7 @@ export const createUpload = <ThrowOnError extends boolean = false>(options: Opti
  *
  */
 export const getUpload = <ThrowOnError extends boolean = false>(options: Options<GetUploadData, ThrowOnError>): RequestResult<GetUploadResponses, GetUploadErrors, ThrowOnError> => (options.client ?? client).get<GetUploadResponses, GetUploadErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2197,11 +1633,7 @@ export const getUpload = <ThrowOnError extends boolean = false>(options: Options
  *
  */
 export const listArtifacts = <ThrowOnError extends boolean = false>(options?: Options<ListArtifactsData, ThrowOnError>): RequestResult<ListArtifactsResponses, ListArtifactsErrors, ThrowOnError> => (options?.client ?? client).get<ListArtifactsResponses, ListArtifactsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2214,11 +1646,7 @@ export const listArtifacts = <ThrowOnError extends boolean = false>(options?: Op
  * Delete an Artifact with all its Versions. Workspace source files are unchanged.
  */
 export const deleteArtifact = <ThrowOnError extends boolean = false>(options: Options<DeleteArtifactData, ThrowOnError>): RequestResult<DeleteArtifactResponses, DeleteArtifactErrors, ThrowOnError> => (options.client ?? client).delete<DeleteArtifactResponses, DeleteArtifactErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2231,11 +1659,7 @@ export const deleteArtifact = <ThrowOnError extends boolean = false>(options: Op
  * Rename an Artifact. The name is a label, so earlier links still open the same bytes.
  */
 export const renameArtifact = <ThrowOnError extends boolean = false>(options: Options<RenameArtifactData, ThrowOnError>): RequestResult<RenameArtifactResponses, RenameArtifactErrors, ThrowOnError> => (options.client ?? client).patch<RenameArtifactResponses, RenameArtifactErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2252,11 +1676,7 @@ export const renameArtifact = <ThrowOnError extends boolean = false>(options: Op
  * An Artifact and all its Versions.
  */
 export const listArtifactVersions = <ThrowOnError extends boolean = false>(options: Options<ListArtifactVersionsData, ThrowOnError>): RequestResult<ListArtifactVersionsResponses, ListArtifactVersionsErrors, ThrowOnError> => (options.client ?? client).get<ListArtifactVersionsResponses, ListArtifactVersionsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2269,11 +1689,7 @@ export const listArtifactVersions = <ThrowOnError extends boolean = false>(optio
  * The bytes of one Version. They never change.
  */
 export const getArtifactVersion = <ThrowOnError extends boolean = false>(options: Options<GetArtifactVersionData, ThrowOnError>): RequestResult<GetArtifactVersionResponses, GetArtifactVersionErrors, ThrowOnError> => (options.client ?? client).get<GetArtifactVersionResponses, GetArtifactVersionErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2287,11 +1703,7 @@ export const getArtifactVersion = <ThrowOnError extends boolean = false>(options
  *
  */
 export const getLegacyArtifact = <ThrowOnError extends boolean = false>(options: Options<GetLegacyArtifactData, ThrowOnError>): RequestResult<GetLegacyArtifactResponses, GetLegacyArtifactErrors, ThrowOnError> => (options.client ?? client).get<GetLegacyArtifactResponses, GetLegacyArtifactErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2304,11 +1716,7 @@ export const getLegacyArtifact = <ThrowOnError extends boolean = false>(options:
  * List Dex-level skills and MCP declarations without opening a Bot or connecting to a server.
  */
 export const getSharedIntegrations = <ThrowOnError extends boolean = false>(options?: Options<GetSharedIntegrationsData, ThrowOnError>): RequestResult<GetSharedIntegrationsResponses, GetSharedIntegrationsErrors, ThrowOnError> => (options?.client ?? client).get<GetSharedIntegrationsResponses, GetSharedIntegrationsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2321,11 +1729,7 @@ export const getSharedIntegrations = <ThrowOnError extends boolean = false>(opti
  * Search the public skill catalog without fetching skill files.
  */
 export const searchSkillCatalog = <ThrowOnError extends boolean = false>(options?: Options<SearchSkillCatalogData, ThrowOnError>): RequestResult<SearchSkillCatalogResponses, SearchSkillCatalogErrors, ThrowOnError> => (options?.client ?? client).get<SearchSkillCatalogResponses, SearchSkillCatalogErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2338,11 +1742,7 @@ export const searchSkillCatalog = <ThrowOnError extends boolean = false>(options
  * Search the official MCP Registry for current server versions.
  */
 export const searchMcpCatalog = <ThrowOnError extends boolean = false>(options?: Options<SearchMcpCatalogData, ThrowOnError>): RequestResult<SearchMcpCatalogResponses, SearchMcpCatalogErrors, ThrowOnError> => (options?.client ?? client).get<SearchMcpCatalogResponses, SearchMcpCatalogErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2356,11 +1756,7 @@ export const searchMcpCatalog = <ThrowOnError extends boolean = false>(options?:
  *
  */
 export const createSharedMcpServer = <ThrowOnError extends boolean = false>(options: Options<CreateSharedMcpServerData, ThrowOnError>): RequestResult<CreateSharedMcpServerResponses, CreateSharedMcpServerErrors, ThrowOnError> => (options.client ?? client).post<CreateSharedMcpServerResponses, CreateSharedMcpServerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2377,11 +1773,7 @@ export const createSharedMcpServer = <ThrowOnError extends boolean = false>(opti
  * Start browser authorization for the named Dex-level MCP declaration.
  */
 export const startSharedMcpOAuth = <ThrowOnError extends boolean = false>(options: Options<StartSharedMcpOAuthData, ThrowOnError>): RequestResult<StartSharedMcpOAuthResponses, StartSharedMcpOAuthErrors, ThrowOnError> => (options.client ?? client).post<StartSharedMcpOAuthResponses, StartSharedMcpOAuthErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2399,11 +1791,7 @@ export const startSharedMcpOAuth = <ThrowOnError extends boolean = false>(option
  *
  */
 export const getBotIntegrations = <ThrowOnError extends boolean = false>(options: Options<GetBotIntegrationsData, ThrowOnError>): RequestResult<GetBotIntegrationsResponses, GetBotIntegrationsErrors, ThrowOnError> => (options.client ?? client).get<GetBotIntegrationsResponses, GetBotIntegrationsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2416,11 +1804,7 @@ export const getBotIntegrations = <ThrowOnError extends boolean = false>(options
  * The installed JS plugins with tools, and the ones that this Bot selected.
  */
 export const listBotPlugins = <ThrowOnError extends boolean = false>(options: Options<ListBotPluginsData, ThrowOnError>): RequestResult<ListBotPluginsResponses, ListBotPluginsErrors, ThrowOnError> => (options.client ?? client).get<ListBotPluginsResponses, ListBotPluginsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2434,11 +1818,7 @@ export const listBotPlugins = <ThrowOnError extends boolean = false>(options: Op
  *
  */
 export const setBotPlugins = <ThrowOnError extends boolean = false>(options: Options<SetBotPluginsData, ThrowOnError>): RequestResult<SetBotPluginsResponses, SetBotPluginsErrors, ThrowOnError> => (options.client ?? client).put<SetBotPluginsResponses, SetBotPluginsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2456,11 +1836,7 @@ export const setBotPlugins = <ThrowOnError extends boolean = false>(options: Opt
  *
  */
 export const createMcpServer = <ThrowOnError extends boolean = false>(options: Options<CreateMcpServerData, ThrowOnError>): RequestResult<CreateMcpServerResponses, CreateMcpServerErrors, ThrowOnError> => (options.client ?? client).post<CreateMcpServerResponses, CreateMcpServerErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2477,11 +1853,7 @@ export const createMcpServer = <ThrowOnError extends boolean = false>(options: O
  * Start browser authorization for the effective MCP declaration at the given scope.
  */
 export const startMcpOAuth = <ThrowOnError extends boolean = false>(options: Options<StartMcpOAuthData, ThrowOnError>): RequestResult<StartMcpOAuthResponses, StartMcpOAuthErrors, ThrowOnError> => (options.client ?? client).post<StartMcpOAuthResponses, StartMcpOAuthErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2498,11 +1870,7 @@ export const startMcpOAuth = <ThrowOnError extends boolean = false>(options: Opt
  * Remove a vault value. The bot reloads when idle.
  */
 export const deleteVault = <ThrowOnError extends boolean = false>(options: Options<DeleteVaultData, ThrowOnError>): RequestResult<DeleteVaultResponses, DeleteVaultErrors, ThrowOnError> => (options.client ?? client).delete<DeleteVaultResponses, DeleteVaultErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2515,11 +1883,7 @@ export const deleteVault = <ThrowOnError extends boolean = false>(options: Optio
  * List vault metadata at dex and bot levels. Values are write-only.
  */
 export const listVault = <ThrowOnError extends boolean = false>(options: Options<ListVaultData, ThrowOnError>): RequestResult<ListVaultResponses, ListVaultErrors, ThrowOnError> => (options.client ?? client).get<ListVaultResponses, ListVaultErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2532,11 +1896,7 @@ export const listVault = <ThrowOnError extends boolean = false>(options: Options
  * Set a vault value. The bot reloads when idle.
  */
 export const putVault = <ThrowOnError extends boolean = false>(options: Options<PutVaultData, ThrowOnError>): RequestResult<PutVaultResponses, PutVaultErrors, ThrowOnError> => (options.client ?? client).put<PutVaultResponses, PutVaultErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2554,11 +1914,7 @@ export const putVault = <ThrowOnError extends boolean = false>(options: Options<
  *
  */
 export const reloadBotIntegrations = <ThrowOnError extends boolean = false>(options: Options<ReloadBotIntegrationsData, ThrowOnError>): RequestResult<ReloadBotIntegrationsResponses, ReloadBotIntegrationsErrors, ThrowOnError> => (options.client ?? client).post<ReloadBotIntegrationsResponses, ReloadBotIntegrationsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2571,11 +1927,7 @@ export const reloadBotIntegrations = <ThrowOnError extends boolean = false>(opti
  * All automations of this bot, oldest first.
  */
 export const listAutomations = <ThrowOnError extends boolean = false>(options: Options<ListAutomationsData, ThrowOnError>): RequestResult<ListAutomationsResponses, ListAutomationsErrors, ThrowOnError> => (options.client ?? client).get<ListAutomationsResponses, ListAutomationsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2585,11 +1937,7 @@ export const listAutomations = <ThrowOnError extends boolean = false>(options: O
 });
 
 export const createAutomation = <ThrowOnError extends boolean = false>(options: Options<CreateAutomationData, ThrowOnError>): RequestResult<CreateAutomationResponses, CreateAutomationErrors, ThrowOnError> => (options.client ?? client).post<CreateAutomationResponses, CreateAutomationErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2603,11 +1951,7 @@ export const createAutomation = <ThrowOnError extends boolean = false>(options: 
 });
 
 export const listAutomationTargets = <ThrowOnError extends boolean = false>(options: Options<ListAutomationTargetsData, ThrowOnError>): RequestResult<ListAutomationTargetsResponses, unknown, ThrowOnError> => (options.client ?? client).get<ListAutomationTargetsResponses, unknown, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2620,11 +1964,7 @@ export const listAutomationTargets = <ThrowOnError extends boolean = false>(opti
  * Removes the automation and its run history. Its sessions stay.
  */
 export const deleteAutomation = <ThrowOnError extends boolean = false>(options: Options<DeleteAutomationData, ThrowOnError>): RequestResult<DeleteAutomationResponses, DeleteAutomationErrors, ThrowOnError> => (options.client ?? client).delete<DeleteAutomationResponses, DeleteAutomationErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2634,11 +1974,7 @@ export const deleteAutomation = <ThrowOnError extends boolean = false>(options: 
 });
 
 export const getAutomation = <ThrowOnError extends boolean = false>(options: Options<GetAutomationData, ThrowOnError>): RequestResult<GetAutomationResponses, GetAutomationErrors, ThrowOnError> => (options.client ?? client).get<GetAutomationResponses, GetAutomationErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2652,11 +1988,7 @@ export const getAutomation = <ThrowOnError extends boolean = false>(options: Opt
  *
  */
 export const updateAutomation = <ThrowOnError extends boolean = false>(options: Options<UpdateAutomationData, ThrowOnError>): RequestResult<UpdateAutomationResponses, UpdateAutomationErrors, ThrowOnError> => (options.client ?? client).put<UpdateAutomationResponses, UpdateAutomationErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2674,11 +2006,7 @@ export const updateAutomation = <ThrowOnError extends boolean = false>(options: 
  *
  */
 export const runAutomation = <ThrowOnError extends boolean = false>(options: Options<RunAutomationData, ThrowOnError>): RequestResult<RunAutomationResponses, RunAutomationErrors, ThrowOnError> => (options.client ?? client).post<RunAutomationResponses, RunAutomationErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'
@@ -2691,11 +2019,7 @@ export const runAutomation = <ThrowOnError extends boolean = false>(options: Opt
  * The last 50 runs, newest first.
  */
 export const listAutomationRuns = <ThrowOnError extends boolean = false>(options: Options<ListAutomationRunsData, ThrowOnError>): RequestResult<ListAutomationRunsResponses, ListAutomationRunsErrors, ThrowOnError> => (options.client ?? client).get<ListAutomationRunsResponses, ListAutomationRunsErrors, ThrowOnError>({
-    security: [{
-            key: 'bearer',
-            scheme: 'bearer',
-            type: 'http'
-        }, {
+    security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
             name: 'dex_session',
             type: 'apiKey'

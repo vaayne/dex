@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"time"
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -71,7 +70,7 @@ func Lookup(ctx context.Context, q *sqlc.Queries, key string) (sqlc.Task, error)
 func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, sessions bool) (Summary, error) {
 	out := Summary{Task: task}
 	var err error
-	if out.Work, err = InspectWork(ctx, q, task, "", time.Now().UnixMilli()); err != nil {
+	if out.Work, err = InspectWork(ctx, q, task, ""); err != nil {
 		return out, err
 	}
 	if out.Goal, err = q.GetTaskGoal(ctx, task.ID); err != nil {

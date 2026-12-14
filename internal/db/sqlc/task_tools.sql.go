@@ -45,22 +45,6 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, number int64) (Task, erro
 	return i, err
 }
 
-const hasTaskExternalExecution = `-- name: HasTaskExternalExecution :one
-SELECT EXISTS (SELECT 1 FROM task_external_runs WHERE task_id = ?1 AND id = ?2)
-`
-
-type HasTaskExternalExecutionParams struct {
-	TaskID string `json:"task_id"`
-	ID     string `json:"id"`
-}
-
-func (q *Queries) HasTaskExternalExecution(ctx context.Context, arg HasTaskExternalExecutionParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasTaskExternalExecution, arg.TaskID, arg.ID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasTaskTitleEntry = `-- name: HasTaskTitleEntry :one
 SELECT EXISTS (SELECT 1 FROM task_entries
   WHERE task_id = ?1 AND kind = 'status' AND trust <> 'external' AND content = ?2)
@@ -201,61 +185,6 @@ func (q *Queries) ListBotWorkload(ctx context.Context, botID string) ([]Task, er
 			&i.NextCheckAt,
 			&i.AttentionReason,
 			&i.AcceptanceResult,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTaskSessionExecutions = `-- name: ListTaskSessionExecutions :many
-SELECT task_id, task_number, session_id, bot_id, linked_at, state FROM (
-  SELECT s.task_id, t.number AS task_number, c.id AS session_id, c.bot_id, s.linked_at,
-    CAST(coalesce((SELECT CASE WHEN p.status = 'pending' THEN 'running' WHEN p.status = 'done' THEN 'completed'
-      WHEN p.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END
-    FROM submissions p WHERE p.session_id = c.id AND p.source = 'parent' ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state
-  FROM task_sessions s JOIN tasks t ON t.id = s.task_id JOIN sessions c ON c.id = s.session_id
-  WHERE CAST(?1 AS TEXT) = '' OR s.task_id = ?1
-) WHERE CAST(?2 AS TEXT) = '' OR state = ?2
-`
-
-type ListTaskSessionExecutionsParams struct {
-	TaskID      string `json:"task_id"`
-	StateFilter string `json:"state_filter"`
-}
-
-type ListTaskSessionExecutionsRow struct {
-	TaskID     string `json:"task_id"`
-	TaskNumber int64  `json:"task_number"`
-	SessionID  int64  `json:"session_id"`
-	BotID      string `json:"bot_id"`
-	LinkedAt   int64  `json:"linked_at"`
-	State      string `json:"state"`
-}
-
-func (q *Queries) ListTaskSessionExecutions(ctx context.Context, arg ListTaskSessionExecutionsParams) ([]ListTaskSessionExecutionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTaskSessionExecutions, arg.TaskID, arg.StateFilter)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListTaskSessionExecutionsRow{}
-	for rows.Next() {
-		var i ListTaskSessionExecutionsRow
-		if err := rows.Scan(
-			&i.TaskID,
-			&i.TaskNumber,
-			&i.SessionID,
-			&i.BotID,
-			&i.LinkedAt,
-			&i.State,
 		); err != nil {
 			return nil, err
 		}

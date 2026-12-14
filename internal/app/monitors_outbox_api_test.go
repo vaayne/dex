@@ -89,7 +89,7 @@ SELECT id, name, model_provider, model_id, created_at FROM fixture.bots;
 INSERT INTO conversations (id, agent_id, channel_key, execution_id, created_at, title)
 SELECT id, bot_id, channel_key, execution_id, created_at, title FROM fixture.sessions;
 INSERT INTO submissions (id, conversation_id, content, origin, kind, status, created_at, admitted_at, settled_at, answer)
-SELECT id, session_id, content, origin, kind, status, created_at, admitted_at, settled_at, answer FROM fixture.submissions;
+SELECT id, session_id, content, origin, 'message', status, created_at, admitted_at, settled_at, answer FROM fixture.submissions;
 DETACH DATABASE fixture;`); err != nil {
 		t.Fatal(err)
 	}

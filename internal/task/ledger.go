@@ -36,9 +36,8 @@ func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status
 	entry.Seq = task.NextEntrySeq
 	entry.ActorKind = actor.kind
 	entry.ActorBotID = actor.botID
-	entry.ActorExecutionID = actor.executionID
 	switch actor.kind {
-	case ActorBot, ActorExternalAgent, ActorSystem:
+	case ActorBot, ActorSystem:
 		entry.Trust = TrustAgent
 	case ActorExternal:
 		entry.Trust = TrustExternal
@@ -71,7 +70,7 @@ type CreateTaskParams struct {
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, source, sqlc.Task{}, ActionCreateTopLevel); err != nil {
+	if err := authorize(ctx, l.q, actor, source, sqlc.Task{}, ActionCreate); err != nil {
 		return sqlc.Task{}, err
 	}
 	return l.createTask(ctx, actor, p, sqlc.Task{}, now)
@@ -166,7 +165,7 @@ type PostEntryParams struct {
 }
 
 func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task sqlc.Task, p PostEntryParams, now int64) (sqlc.TaskEntry, error) {
-	if err := authorize(ctx, l.q, actor, source, task, ActionPost); err != nil {
+	if err := authorize(ctx, l.q, actor, source, task, ActionEdit); err != nil {
 		return sqlc.TaskEntry{}, err
 	}
 	if p.Kind == "" {
@@ -205,7 +204,7 @@ func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, 
 
 // Rename changes the title without changing the Task status or review version.
 func (l *Ledger) Rename(ctx context.Context, actor Actor, source string, task sqlc.Task, title string, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, source, task, ActionRename); err != nil {
+	if err := authorize(ctx, l.q, actor, source, task, ActionEdit); err != nil {
 		return sqlc.Task{}, err
 	}
 	updated, _, err := l.append(ctx, actor, task, task.Status, title, task.ReviewSeq,

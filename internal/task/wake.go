@@ -36,7 +36,7 @@ type WakePayload struct {
 }
 
 // FilterDecision checks the live scope and any competing work in the admission writer.
-func FilterDecision(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission, now int64) (WakePayload, bool, error) {
+func FilterDecision(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission) (WakePayload, bool, error) {
 	var payload WakePayload
 	t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: wake.ID, SessionID: wake.SessionID})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -49,7 +49,7 @@ func FilterDecision(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission, 
 		return payload, false, err
 	}
 	before := len(payload.Items)
-	work, err := InspectWork(ctx, q, t, wake.ID, now)
+	work, err := InspectWork(ctx, q, t, wake.ID)
 	if err != nil {
 		return payload, false, err
 	}

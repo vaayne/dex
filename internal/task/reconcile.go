@@ -23,7 +23,7 @@ type Work struct {
 }
 
 func (w Work) live() bool {
-	return w.Decisions+w.Workers+w.Queued+w.Processes+w.Monitors+w.External > 0
+	return w.Decisions+w.Workers+w.Queued+w.Processes+w.Monitors > 0
 }
 
 func needsAttention(t sqlc.Task) bool {
@@ -51,7 +51,7 @@ func (w Work) State(t sqlc.Task) string {
 		return "waiting"
 	case w.Decisions > 0:
 		return "deciding"
-	case w.Workers+w.Processes+w.External > 0:
+	case w.Workers+w.Processes > 0:
 		return "working"
 	case w.Queued > 0:
 		return "queued"
@@ -60,7 +60,7 @@ func (w Work) State(t sqlc.Task) string {
 	}
 }
 
-func InspectWork(ctx context.Context, q *sqlc.Queries, t sqlc.Task, exclude string, now int64) (Work, error) {
+func InspectWork(ctx context.Context, q *sqlc.Queries, t sqlc.Task, exclude string) (Work, error) {
 	var w Work
 	blocks, err := ComputeBlockers(ctx, q, t)
 	if err != nil {
@@ -70,9 +70,11 @@ func InspectWork(ctx context.Context, q *sqlc.Queries, t sqlc.Task, exclude stri
 	if t.Stopped != 0 || !t.ResponsibleSessionID.Valid || t.Status != StatusInProgress {
 		return w, nil
 	}
-	w.CountTaskWorkRow, err = q.CountTaskWork(ctx, sqlc.CountTaskWorkParams{TaskID: t.ID, Generation: t.Generation, ExcludeID: exclude, At: externalTime(now)})
+	w.CountTaskWorkRow, err = q.CountTaskWork(ctx, sqlc.CountTaskWorkParams{TaskID: t.ID, Generation: t.Generation, ExcludeID: exclude})
 	return w, err
 }
+
+func nullableTime(ms int64) sql.NullInt64 { return sql.NullInt64{Int64: ms, Valid: true} }
 
 func recoveryID(t sqlc.Task) string {
 	return fmt.Sprintf("task-recovery:%s:%d:%d", t.ID, t.Generation, t.LastMilestoneAt)
@@ -93,7 +95,7 @@ func (l *Ledger) ReconcileReceipt(ctx context.Context, id string, now int64) (in
 // ReconcileDue checks only indexed due work, not every open Task or Session.
 func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 	at := now.UnixMilli()
-	tasks, err := s.q.ListDueTasks(ctx, externalTime(at))
+	tasks, err := s.q.ListDueTasks(ctx, nullableTime(at))
 	if err != nil {
 		return err
 	}
@@ -135,9 +137,9 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 		}
 		return l.taskFact(ctx, t, "attention", message, now)
 	}
-	next := externalTime(now + checkDelay.Milliseconds())
+	next := nullableTime(now + checkDelay.Milliseconds())
 	if due {
-		n, err := q.ExpiredTaskWaits(ctx, sqlc.ExpiredTaskWaitsParams{ID: t.ID, Generation: t.Generation, At: externalTime(now)})
+		n, err := q.ExpiredTaskWaits(ctx, sqlc.ExpiredTaskWaitsParams{ID: t.ID, Generation: t.Generation, At: nullableTime(now)})
 		if err != nil {
 			return err
 		}
@@ -145,7 +147,7 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 			return attention("wait_expired", "A Task wait expired without the required evidence.")
 		}
 	}
-	work, err := InspectWork(ctx, q, t, "", now)
+	work, err := InspectWork(ctx, q, t, "")
 	if err != nil {
 		return err
 	}
@@ -163,7 +165,7 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	soleRecoveryDue := due && prior == "pending" && work.Queued+work.Decisions == 1 && work.Workers+work.Processes+work.Monitors+work.External == 0
+	soleRecoveryDue := due && prior == "pending" && work.Queued+work.Decisions == 1 && work.Workers+work.Processes+work.Monitors == 0
 	if work.live() && !soleRecoveryDue {
 		if err := setCheck(next, "delayed"); err != nil || t.AttentionReason == "delayed" {
 			return err

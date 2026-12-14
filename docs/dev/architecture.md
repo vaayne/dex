@@ -268,7 +268,7 @@ later Sessions; Git history records the edits.
 
 - [Bots](bots.md): settings, memory, and permanent deletion.
 - [Sessions](sessions.md): Main, child sessions, and Runners.
-- [Tasks](tasks.md): Board, Task access, and external runs.
+- [Tasks](tasks.md): Board and Task access.
 - [Plugins](plugins.md): optional Event sources and plugin Tools.
 - [Execution](execution.md): engine, transcript, Monitors, and Processes.
 - [Files](files.md): Artifacts, uploads, and channel file delivery.

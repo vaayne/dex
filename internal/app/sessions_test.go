@@ -174,14 +174,14 @@ func TestUserChildResultReturnsToItsSessionSession(t *testing.T) {
 	w := d.watch(t, side)
 	w.until(t, "Session result answer", answeredWith("session-result: "))
 	var parent int64
-	var origin string
-	if err := conn.QueryRowContext(t.Context(), "SELECT session_id, origin FROM submissions WHERE id=?", child.ResultID).Scan(&parent, &origin); err != nil {
+	var origin, source string
+	if err := conn.QueryRowContext(t.Context(), "SELECT session_id, origin, source FROM submissions WHERE id=?", child.ResultID).Scan(&parent, &origin, &source); err != nil {
 		t.Fatal(err)
 	}
-	if parent != side || origin != "task" || !slices.ContainsFunc(w.tr.items, func(it item) bool {
+	if parent != side || origin != "" || source != "child" || !slices.ContainsFunc(w.tr.items, func(it item) bool {
 		return it.Kind == "session_result" && it.ID == child.ResultID && it.Title == "Session report" && it.Text == "" && it.Status == "done"
 	}) {
-		t.Fatalf("Session result routing: parent=%d origin=%s transcript=%+v", parent, origin, w.tr.items)
+		t.Fatalf("Session result routing: parent=%d origin=%q source=%q transcript=%+v", parent, origin, source, w.tr.items)
 	}
 	var page struct {
 		Items []item `json:"items"`

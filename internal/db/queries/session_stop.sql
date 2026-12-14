@@ -1,9 +1,9 @@
 -- name: GetSessionByExecution :one
-SELECT * FROM sessions WHERE bot_id = ? AND channel_key NOT LIKE 'retired-telegram:%' AND execution_id = ?;
+SELECT * FROM sessions WHERE bot_id = ? AND execution_id = ?;
 
 -- name: GetBotSession :one
 SELECT * FROM sessions
-WHERE id = @session_id AND bot_id = @bot_id AND channel_key NOT LIKE 'retired-telegram:%';
+WHERE id = @session_id AND bot_id = @bot_id;
 
 -- name: StopSessionSubmissions :execrows
 UPDATE submissions SET status = 'unanswered', reason = 'stopped', settled_at = @now

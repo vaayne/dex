@@ -24,8 +24,6 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 	// Given a user-authorized Task with a reviewer, a linked Session and an external run.
 	task := createBoardTestTask(t, svc, "Review the patch", "in_progress", "reviewer")
 	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?, 4, 1)`, task.ID)
-	boardExec(t, conn, `INSERT INTO task_external_runs (id, task_id, bot_id, harness, started_at)
-		VALUES ('external-run', ?, 'linked', 'codex', 1)`, task.ID)
 	task = storedTask(t, q, task.ID)
 	unrelated := createBoardTestTask(t, svc, "Unrelated task", "ready", "")
 	boardExec(t, conn, `UPDATE tasks SET creator_kind = 'source', authorized_by_root_id = NULL WHERE id = ?`, unrelated.ID)
@@ -47,16 +45,13 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		code rune
 		item tasksvc.Action
 	}{
-		{"post", 'p', tasksvc.ActionPost},
-		{"transition", 't', tasksvc.ActionTransition},
-		{"complete", 'f', tasksvc.ActionComplete},
-		{"link-session", 'k', tasksvc.ActionLinkSession},
-		{"rename", 'n', tasksvc.ActionRename},
-		{"submit-review", 's', tasksvc.ActionSubmitReview},
-		{"review", 'r', tasksvc.ActionReview},
+		{"edit", 'e', tasksvc.ActionEdit},
+		{"start", 't', tasksvc.ActionStart},
+		{"link-object", 'o', tasksvc.ActionLinkObject},
+		{"deliver", 'f', tasksvc.ActionDeliver},
 		{"split", 'd', tasksvc.ActionSplit},
-		{"create-top-level", 'c', tasksvc.ActionCreateTopLevel},
-		{"owner-lifecycle", 'l', tasksvc.ActionOwnerLifecycle},
+		{"create", 'c', tasksvc.ActionCreate},
+		{"owner", 'l', tasksvc.ActionOwner},
 	}
 	origins := []struct {
 		name string
@@ -74,8 +69,8 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		read                      bool
 		user, wake, result, other string
 	}{
-		{"owner", tasksvc.Owner, true, "ptfknsrdcl", "", "", ""},
-		{"responsible-session", delivery, true, "ptfknsd", "ptfknsd", "ptfknsd", ""},
+		{"owner", tasksvc.Owner, true, "etofdcl", "", "", ""},
+		{"responsible-session", delivery, true, "etofd", "etofd", "etofd", ""},
 		{"assignee-main", actorAt(1), true, "c", "", "", ""},
 		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, "c", "", "", ""},
 		{"unrelated-main", actorAt(2), false, "c", "", "", ""},
@@ -86,9 +81,6 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"historical-link", actorAt(4), false, "", "", "", ""},
 		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", ""},
 		{"unrelated-bot-linked-session-id", botForInput(ctx, t, q, sqlc.Session{BotID: "other", ID: 4, ParentID: sql.NullInt64{Int64: 1, Valid: true}}, sqlc.Submission{}), false, "", "", "", ""},
-		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "", "", ""},
-		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", ""},
-		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", ""},
 		{"source", tasksvc.Source, false, "", "", "", ""},
 		{"system", tasksvc.System, false, "", "", "", ""},
 	} {
@@ -100,7 +92,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 			for i, source := range origins {
 				for _, action := range actions {
 					target := task
-					if action.item == tasksvc.ActionCreateTopLevel {
+					if action.item == tasksvc.ActionCreate {
 						target = sqlc.Task{}
 					}
 					want := strings.ContainsRune(permissions[i], action.code)
@@ -114,12 +106,11 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 
 	for name, actor := range map[string]tasksvc.Actor{
 		"linked-session": actorAt(4),
-		"external-run":   tasksvc.ExternalAgent("external-run"),
 	} {
 		if read, err := tasksvc.CanRead(ctx, q, actor, unrelated); err != nil || read {
 			t.Errorf("%s read other Task = %v, %v; want false, nil", name, read, err)
 		}
-		if allow, err := tasksvc.CanWrite(ctx, q, actor, db.SourceUser, unrelated, tasksvc.ActionPost); err != nil || allow {
+		if allow, err := tasksvc.CanWrite(ctx, q, actor, db.SourceUser, unrelated, tasksvc.ActionEdit); err != nil || allow {
 			t.Errorf("%s post to other Task = %v, %v; want false, nil", name, allow, err)
 		}
 	}

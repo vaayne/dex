@@ -216,23 +216,23 @@ func transition(task sqlc.Task, to string) (Action, bool) {
 	from := task.Status
 	switch {
 	case to == StatusCancelled:
-		return ActionOwnerLifecycle, IsOpenStatus(from)
+		return ActionOwner, IsOpenStatus(from)
 	case !IsOpenStatus(from):
-		return ActionOwnerLifecycle, to == StatusInProgress
+		return ActionOwner, to == StatusInProgress
 	case to == StatusInReview:
-		return ActionSubmitReview, from == StatusInProgress
+		return ActionDeliver, from == StatusInProgress
 	case to == StatusDone:
-		return ActionComplete, from == StatusInProgress && task.ReviewerKind == ""
+		return ActionDeliver, from == StatusInProgress && task.ReviewerKind == ""
 	case to == StatusBacklog || to == StatusReady || to == StatusInProgress:
-		return ActionTransition, from != to && from != StatusInReview
+		return ActionStart, from != to && from != StatusInReview
 	default:
-		return ActionTransition, false
+		return ActionStart, false
 	}
 }
 
 // Review records the decision and any Assignee wake in the same transaction.
 func (l *Ledger) Review(ctx context.Context, actor Actor, source string, task sqlc.Task, decision string, reviewSeq int64, feedback string, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, source, task, ActionReview); err != nil {
+	if err := authorize(ctx, l.q, actor, source, task, ActionOwner); err != nil {
 		return sqlc.Task{}, err
 	}
 	if task.Stopped != 0 || task.Status != StatusInReview || decision == ReviewApprove && reviewSeq != task.ReviewSeq {

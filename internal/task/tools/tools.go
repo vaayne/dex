@@ -229,7 +229,7 @@ func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, ac
 	if err != nil {
 		return task, err
 	}
-	allowed, err := tasksvc.CanLinkPluginObject(ctx, q, actor, source, task)
+	allowed, err := tasksvc.CanWrite(ctx, q, actor, source, task, tasksvc.ActionLinkObject)
 	if err != nil {
 		return task, err
 	}

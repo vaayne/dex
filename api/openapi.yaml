@@ -197,178 +197,6 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
-  /api/tasks/{taskKey}/executions/attach:
-    parameters:
-      - $ref: "#/components/parameters/TaskKey"
-    post:
-      operationId: attachTaskExecution
-      description: Attach an external agent. The harness field is required.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TaskExecutionAttach" }
-      responses:
-        "201":
-          description: Execution and one-time Task token.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskTokenIssue" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
-
-  /api/tasks/executions/{executionId}/resume:
-    parameters:
-      - name: executionId
-        in: path
-        required: true
-        schema: { type: string }
-    post:
-      operationId: resumeTaskExecution
-      description: Replace the claim. Supplied binding fields must match the current execution.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TaskExecutionAttach" }
-      responses:
-        "200":
-          description: Execution and one-time Task token.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskTokenIssue" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
-
-  /api/tasks/executions:
-    get:
-      operationId: listTaskExecutions
-      parameters:
-        - name: taskKey
-          in: query
-          schema: { type: string }
-        - name: runnerId
-          in: query
-          schema: { type: string }
-        - name: kind
-          in: query
-          schema: { type: string }
-        - name: state
-          in: query
-          schema: { type: string }
-      responses:
-        "200":
-          description: Request succeeded.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskExecutionList" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
-
-  /api/tasks/external/task:
-    get:
-      operationId: readTaskExternalTask
-      security:
-        - TaskToken: []
-      parameters:
-        - name: afterSeq
-          in: query
-          schema: { type: integer, format: int64 }
-        - name: limit
-          in: query
-          schema: { type: integer, format: int64 }
-      responses:
-        "200":
-          description: Request succeeded.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskExternalTask" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "409":
-          description: The execution lease has expired or the claim is no longer current. Error is claim_lost.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-
-  /api/tasks/external/entries:
-    post:
-      operationId: postTaskExternalEntry
-      security:
-        - TaskToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TaskEntryCreate" }
-      responses:
-        "201":
-          description: Request succeeded.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskEntry" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "409":
-          description: The execution lease has expired or the claim is no longer current. Error is claim_lost.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-
-  /api/tasks/external/heartbeat:
-    post:
-      operationId: heartbeatTaskExecution
-      security:
-        - TaskToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TaskExecutionHeartbeat" }
-      responses:
-        "200":
-          description: Request succeeded.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskExecution" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "409":
-          description: The execution lease has expired or the claim is no longer current. Error is claim_lost.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-
-  /api/tasks/external/finish:
-    post:
-      operationId: finishTaskExecution
-      security:
-        - TaskToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TaskExecutionFinish" }
-      responses:
-        "200":
-          description: Request succeeded.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskExecution" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "409":
-          description: The execution lease has expired or the claim is no longer current. Error is claim_lost.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-
   /api/board/attention:
     get:
       operationId: getBoardAttention
@@ -3108,9 +2936,6 @@ components:
       schema: { type: string }
 
   securitySchemes:
-    TaskToken:
-      type: http
-      scheme: bearer
     bearer: { type: http, scheme: bearer }
     session: { type: apiKey, in: cookie, name: dex_session }
 
@@ -3421,14 +3246,13 @@ components:
       ]
     TaskWork:
       type: object
-      required: [decisions, workers, queued, processes, monitors, external]
+      required: [decisions, workers, queued, processes, monitors]
       properties:
         decisions: { type: integer, format: int64 }
         workers: { type: integer, format: int64 }
         queued: { type: integer, format: int64 }
         processes: { type: integer, format: int64 }
         monitors: { type: integer, format: int64 }
-        external: { type: integer, format: int64 }
     TaskSummary:
       type: object
       required: [
@@ -3552,101 +3376,6 @@ components:
         title: { type: string }
         status: { $ref: "#/components/schemas/TaskStatus" }
         assigneeBotId: { type: string }
-    TaskExecutionAttach:
-      type: object
-      properties:
-        harness: { type: string, enum: [claude-code, codex, opencode, custom] }
-        runnerId:
-          type: string
-          description: The ID of the registered Runner.
-        hostMeta: { $ref: "#/components/schemas/TaskExecutionHost" }
-        workspacePath: { type: string }
-        gitBranch: { type: string }
-        externalSessionId: { type: string }
-        leaseSeconds: {
-          type: integer,
-          format: int64,
-          minimum: 1,
-          maximum: 3600,
-        }
-    TaskExecutionHost:
-      type: object
-      properties:
-        hostname: { type: string }
-    TaskExecutionHeartbeat:
-      type: object
-      properties:
-        gitBranch: { type: string }
-        externalSessionId: { type: string }
-        leaseSeconds: {
-          type: integer,
-          format: int64,
-          minimum: 1,
-          maximum: 3600,
-        }
-    TaskExecutionFinish:
-      type: object
-      required: [outcome]
-      properties:
-        outcome: { type: string, enum: [completed, failed] }
-        summary: { type: string, maxLength: 32000 }
-    TaskExecution:
-      type: object
-      required: [id, botId, kind, state, leaseEpoch, startedAt]
-      properties:
-        id: { type: string }
-        taskKey: { type: string }
-        botId: { type: string }
-        kind: { type: string, enum: [dex_session, external_agent] }
-        state: {
-          type: string,
-          enum: [
-            running,
-            completed,
-            failed,
-            stale,
-            cancelled,
-          ],
-        }
-        harness: { type: string }
-        runnerId:
-          type: string
-          description: The ID of the registered Runner.
-        runnerName: { type: string }
-        hostname: { type: string }
-        workspacePath: { type: string }
-        gitBranch: { type: string }
-        externalSessionId: { type: string }
-        dispatchId: { type: string }
-        leaseEpoch: { type: integer, format: int64 }
-        leaseExpiresAt: { type: integer, format: int64 }
-        lastHeartbeatAt: { type: integer, format: int64 }
-        startedAt: { type: integer, format: int64 }
-        endedAt: { type: integer, format: int64 }
-    TaskTokenIssue:
-      type: object
-      required: [execution, taskToken]
-      properties:
-        execution: { $ref: "#/components/schemas/TaskExecution" }
-        taskToken: { type: string }
-    TaskExecutionList:
-      type: object
-      required: [executions]
-      properties:
-        executions: {
-          type: array,
-          items: { $ref: "#/components/schemas/TaskExecution" },
-        }
-    TaskExternalTask:
-      type: object
-      required: [task, entries, nextCursor]
-      properties:
-        task: { $ref: "#/components/schemas/TaskRef" }
-        entries: {
-          type: array,
-          items: { $ref: "#/components/schemas/TaskEntry" },
-        }
-        nextCursor: { type: integer, format: int64 }
     TaskDetail:
       type: object
       required: [

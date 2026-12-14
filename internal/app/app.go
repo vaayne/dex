@@ -206,11 +206,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	events := event.New(conn, tasks)
 	events.Changes = changes
-	if err := tasks.ExtendActiveLeasesOnStartup(ctx, time.Now(), tasksvc.ExternalLeaseTTL); err != nil {
-		cancel()
-		jobs.Close()
-		return nil, errors.Join(err, conn.Close())
-	}
 	// The plugin Hook worker reads Task changes by its durable cursor. A commit only wakes it.
 	hookChanges := make(chan struct{}, 1)
 	tasks.SetOnEntry(func(int64) {
@@ -616,7 +611,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 
 	a.wg.Go(func() { sessions.Run(runCtx) })
-	a.wg.Go(func() { tasks.RunLeaseWatchdog(runCtx) })
 	a.wg.Go(func() { runReloads(runCtx, native, sessions) })
 	a.wg.Go(func() {
 		select {

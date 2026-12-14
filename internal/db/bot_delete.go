@@ -258,7 +258,6 @@ func detachBotTasks(ctx context.Context, tx *sql.Tx, d DeletedBot, now int64) ([
 	}
 	if err := execDeleteStatements(ctx, tx, id,
 		`DELETE FROM task_sessions WHERE session_id IN `+botSessions,
-		`DELETE FROM task_external_runs WHERE bot_id = ?1`,
 	); err != nil {
 		return nil, err
 	}
@@ -310,7 +309,6 @@ func removeBotTasks(ctx context.Context, tx *sql.Tx, id string) error {
 	return execDeleteStatements(ctx, tx, id,
 		`DELETE FROM task_inputs WHERE task_id IN `+botTasks+` OR submission_id IN `+botSubmissions,
 		`DELETE FROM task_sessions WHERE task_id IN `+botTasks,
-		`DELETE FROM task_external_runs WHERE task_id IN `+botTasks,
 		`DELETE FROM task_objects WHERE task_id IN `+botTasks,
 		`DELETE FROM task_waits WHERE task_id IN `+botTasks,
 		`DELETE FROM tasks WHERE assignee_bot_id = ?1`,

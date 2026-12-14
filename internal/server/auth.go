@@ -9,7 +9,6 @@ import (
 	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/engine"
-	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 const sessionCookie = "dex_session"
@@ -30,20 +29,8 @@ func requireToken(token string, next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, signIn)
 			return
 		}
-		if taskExternalPath(r) {
-			w.Header().Set("Cache-Control", "no-store")
-			if !strings.HasPrefix(bearer, tasksvc.TaskTokenPrefix) {
-				writeError(w, http.StatusUnauthorized, tasksvc.ErrTaskToken.Error())
-				return
-			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), taskBearerKey{}, bearer)))
-			return
-		}
-		if taskTokenResponse(r) {
-			w.Header().Set("Cache-Control", "no-store")
-		}
 		public := !strings.HasPrefix(r.URL.Path, "/api/") || r.Method == http.MethodPost && r.URL.Path == "/api/session"
-		if !public && (strings.HasPrefix(bearer, tasksvc.TaskTokenPrefix) || token != "" && !authorized(r, token)) {
+		if !public && token != "" && !authorized(r, token) {
 			writeError(w, http.StatusUnauthorized, signIn)
 			return
 		}

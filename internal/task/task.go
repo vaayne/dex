@@ -27,12 +27,11 @@ const (
 	TagHandoff  = "handoff"
 	TagUpdate   = "update"
 
-	ActorOwner         = "owner"
-	ActorBot           = "bot"
-	ActorExternalAgent = "external_agent"
-	ActorSystem        = "system"
-	ActorExternal      = "external"
-	CreatorSource      = "source"
+	ActorOwner    = "owner"
+	ActorBot      = "bot"
+	ActorSystem   = "system"
+	ActorExternal = "external"
+	CreatorSource = "source"
 
 	TrustOwner    = "owner"
 	TrustAgent    = "agent"
