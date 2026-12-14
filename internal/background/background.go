@@ -141,8 +141,8 @@ type StartParams struct {
 	// are the values of the Monitor row; the chain validation happens in Claim.
 	RootRequestID string
 	ChainDepth    int64
-	Command         string
-	Wake            string
+	Command       string
+	Wake          string
 	// Timeout is zero for the default of the wake mode.
 	Timeout time.Duration
 	// Cwd is empty or relative to DefaultCwd.

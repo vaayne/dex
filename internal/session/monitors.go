@@ -43,16 +43,17 @@ func monitorInfo(row sqlc.Monitor) MonitorInfo {
 		IntervalSeconds: int(row.IntervalSeconds),
 		MaxRuns:         int(row.MaxRuns), Runs: int(row.Runs), ExpiresAt: row.ExpiresAt,
 	}
-	if row.Kind == background.KindCommand {
+	switch {
+	case row.Kind == background.KindCommand:
 		info.ID, info.Type = "command-"+row.ID, "process"
 		info.Label, info.Command, info.Wake, info.Reason = row.Label, row.Command, row.Wake, row.Reason
 		info.Cwd, info.OutputFile = row.Cwd, row.OutputPath
 		if row.ExitStatus.Valid {
 			info.ExitStatus = new(int(row.ExitStatus.Int64))
 		}
-	} else if row.EventFilter != "" {
+	case row.EventFilter != "":
 		info.Type = "event"
-	} else if row.Command != "" {
+	case row.Command != "":
 		info.Type = "check"
 	}
 	if row.EndedAt.Valid {

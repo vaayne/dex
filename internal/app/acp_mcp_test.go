@@ -379,11 +379,11 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
 				"You are the front desk": kind == "Main", "You are the main bot loop": kind != "Main",
-				"This is a child session":                                       child,
-				"Use session_new, session_send, session_fork for delegation.":   slices.Contains(want, "session_new"),
+				"This is a child session":                                        child,
+				"Use session_new, session_send, session_fork for delegation.":    slices.Contains(want, "session_new"),
 				"Start background commands with monitor_create and no schedule.": slices.Contains(want, "monitor_create"),
-				"Use call_tool with an exact tool name":                         true,
-				"Each entry is one bullet":                                      false, "Available Dex tools:": false,
+				"Use call_tool with an exact tool name":                          true,
+				"Each entry is one bullet":                                       false, "Available Dex tools:": false,
 				"shared-memory-fixture-marker": false, "agent-memory-fixture-marker": false, "project-fixture-marker": false,
 			} {
 				if strings.Contains(text, marker) != present {

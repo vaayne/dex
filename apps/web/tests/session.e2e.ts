@@ -179,7 +179,7 @@ describe("Sessions", () => {
     await screen
       .getByRole("textbox", "Message Dex")
       .fill(
-        `monitor_create ${JSON.stringify({ type: "check", delaySeconds: 300, prompt, command: "printf ready", maxRuns: 3, intervalSeconds: 60 })}`,
+        `monitor_create ${JSON.stringify({ delaySeconds: 300, prompt, command: "printf ready", maxRuns: 3, intervalSeconds: 60 })}`,
       );
     await screen.getByRole("button", "Send message").tap();
     await screen.getByText(new RegExp(`^tool:.*${prompt}`)).waitFor();

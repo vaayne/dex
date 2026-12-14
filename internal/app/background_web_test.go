@@ -68,7 +68,7 @@ func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
 		raw, err := io.ReadAll(reply.Body)
 		var result map[string]string
 		if err != nil || json.Unmarshal(raw, &result) != nil || reply.StatusCode != http.StatusOK || reply.Header.Get("Cache-Control") != "no-store" || len(result) != 1 || result["command"] != want {
-			t.Fatalf("expected only the literal command with no-store; status %d cache %q keys %d body %s", reply.StatusCode, reply.Header.Get("Cache-Control"), len(result), raw)
+			t.Fatalf("expected only the literal command with no-store; status %d cache %q keys %d", reply.StatusCode, reply.Header.Get("Cache-Control"), len(result))
 		}
 	}
 	assertStatus := func(method, path string, want int) {
@@ -78,10 +78,6 @@ func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
 		}
 	}
 	stop := "/monitors/" + p.ID
-	t.Logf("route=%s list=%d timer=%s", route+stop, session, monitor.ID)
-	if st, raw := d.call(t, http.MethodGet, route+"/monitors/"+monitor.ID, nil); st != 200 {
-		t.Logf("timer detail: %d %s", st, raw)
-	}
 	assertDetail(route+stop, command)
 	assertDetail(route+"/monitors/"+monitor.ID, check)
 	var bot struct {

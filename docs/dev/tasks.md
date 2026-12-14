@@ -74,7 +74,8 @@ A successful Process exit alone does not prove delivery.
 ## Waits, recovery, and notifications
 
 Use `monitor_create`, `monitor_list`, and `monitor_stop` for reminders,
-checks, Processes, and trusted Source events. Outside delivery, a top-level Session can monitor an exact trusted event
+checks, Processes, and trusted Source events. One Monitor is one `monitors`
+row; the arguments select the kind. Outside delivery, a top-level Session can monitor an exact trusted event
 routed to its Bot without a Task. A match queues a normal Monitor wake, not a
 Board decision. A condition with no matching destination expires silently.
 The responsible Session can wait for a specific event on a linked Source object. Set the event type,
