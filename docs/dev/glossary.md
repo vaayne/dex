@@ -91,14 +91,14 @@ storage, and execution boundaries.
 
 ## Internal terms
 
-| Term           | Meaning                                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Outbox         | Durable channel delivery queue (`outbox_messages`, `outbox_files`). Explicit Web notices use `web_notifications`. |
-| Webhook Queue  | Channel-internal buffer for inbound webhooks (`channel_webhook_queue`).                                           |
-| Native run     | One PiG execution pass. PiG calls it a task. It is separate from a Board Task and an Automation run.              |
-| Automation run | A business record in `automation_runs`. A skipped run need not start a native run.                                |
-| Scheduler      | The ticker loop that checks Automations, Monitors, and Dreams.                                                    |
-| Dream          | A hidden Session for periodic memory consolidation.                                                               |
+| Term           | Meaning                                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Outbox         | Durable delivery ledger (`outbox_messages`, `outbox_files`). Channel deliveries queue on their peer; Web notices write to channel `web`. |
+| Webhook Queue  | Channel-internal buffer for inbound webhooks (`channel_webhook_queue`).                                                                  |
+| Native run     | One PiG execution pass. PiG calls it a task. It is separate from a Board Task and an Automation run.                                     |
+| Automation run | A business record in `automation_runs`. A skipped run need not start a native run.                                                       |
+| Scheduler      | The ticker loop that checks Automations, Monitors, and Dreams.                                                                           |
+| Dream          | A hidden Session for periodic memory consolidation.                                                                                      |
 
 ## Cross-layer mapping
 

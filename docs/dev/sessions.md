@@ -135,18 +135,17 @@ See [Web routes and state](../../apps/web/AGENTS.md#routes-and-state) and
 
 ## Input and replies
 
-Every enqueue writes `submissions.origin` with the Inbox intent metadata:
-`submissions.producer` (`user`, `sub_session`, `scheduler`, or `plugin`) and
-optional `reply_channel` / `reply_peer` (populated only for direct channel `user`
-inputs; Web and background inputs leave them empty). Web input in Main and other Web sessions uses `web`.
+Every enqueue writes `submissions.source` (`user`, `parent`, `child`,
+`automation`, `dream`, `wake`, `task`, or `reset`) and `submissions.origin` for
+the reply route. Web input in Main and other Web sessions uses `web`.
 Channel input uses the exact peer, such as `telegram:7`, and always enters main.
-Automation, parent turns to a child session, and dream input use `automation`, `task`, and `dream`.
-Retrying the same request ID with a different session, kind, content,
-attachments, mode, producer, or reply address is rejected as a conflict.
+Delegated, scheduled, dream, and Task inputs leave `origin` empty.
+Retrying the same request ID with a different session, source, content,
+attachments, mode, or reply address is rejected as a conflict.
 A channel input also saves the account and peer that received it. Pairing is
-checked at intake. Child results and reports name their child and use origin
-`task`, never the originating channel. Their normal output does not enter the
-Outbox. An ordinary Web reply also stays in Web.
+checked at intake. Child results and reports keep `source = 'child'` and never
+use the originating channel as a reply route. Their normal output does not enter
+the Outbox. An ordinary Web reply also stays in Web.
 The engine stores origin with native input metadata. One projection exposes it
 in queued input, snapshots, live events, and history pages. The web shows the
 channel name beside each channel input.
@@ -559,7 +558,8 @@ file row and its snapshot in the same transaction as the text row. It checks
 for replay before it replaces a pending notice on the same topic, and reads
 global Quiet Hours in that transaction.
 
-The Web stream reads a recent page from `web_notifications` when it connects.
+The Web stream reads a recent page from `outbox_messages` (`channel = 'web'`)
+when it connects.
 A committed notice wakes the stream. Older notices use a notification ID cursor
 in session history, separate from the native entry cursor. The Web client merges
 pages and live updates by notification ID. If a newer notice with the same

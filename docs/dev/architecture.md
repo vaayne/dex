@@ -14,13 +14,13 @@ Source: [always-on-cycle.html](../assets/src/always-on-cycle.html).
 
 Five core primitives close this loop:
 
-| Primitive          | Dex implementation                                     | Role in the cycle                                                                           |
-| ------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| **Event Inbox**    | `control.sqlite` `submissions` + PiG `pi.inbox`        | Deduplicates and queues all inputs FIFO per Session.                                        |
-| **Timers**         | Automations, Monitors, Dreams, Background Processes    | Wakes Sessions without user input on schedules, script changes, or command exit.            |
-| **Memory & Board** | Shared/per-Bot `memory/` Git repo + `tasks` Ledger     | Carries long-term notes, 24h Dream curation, and structured cross-Bot work state.           |
-| **Permissions**    | Scoped Session tools, Task ACL, `ask_user` pauses      | Limits unattended runs and pauses for Owner confirmation via Board or Channels.             |
-| **Outbox**         | `outbox_messages`, `outbox_files`, `web_notifications` | Starts quiet: Channel turns auto-reply; System turns stay silent unless `notify_user` runs. |
+| Primitive          | Dex implementation                                  | Role in the cycle                                                                           |
+| ------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| **Event Inbox**    | `control.sqlite` `submissions` + PiG `pi.inbox`     | Deduplicates and queues all inputs FIFO per Session.                                        |
+| **Timers**         | Automations, Monitors, Dreams, Background Processes | Wakes Sessions without user input on schedules, script changes, or command exit.            |
+| **Memory & Board** | Shared/per-Bot `memory/` Git repo + `tasks` Ledger  | Carries long-term notes, 24h Dream curation, and structured cross-Bot work state.           |
+| **Permissions**    | Scoped Session tools, Task ACL, `ask_user` pauses   | Limits unattended runs and pauses for Owner confirmation via Board or Channels.             |
+| **Outbox**         | `outbox_messages`, `outbox_files`                   | Starts quiet: Channel turns auto-reply; System turns stay silent unless `notify_user` runs. |
 
 ## Core boundaries
 

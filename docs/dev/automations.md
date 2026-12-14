@@ -29,10 +29,10 @@ Automations and runs in `control.sqlite`. One scheduler job checks all Bots
 every minute. It considers only the newest missed time. If it is more than
 one hour old, the job records it as skipped.
 `Check` posts the prompt of each automation whose
-`next_due_at` has come, as a message to its session (`automation:<id>`, or
-`automation:<id>:<run id>` for a new session each run), or to a saved existing
-session, and moves `next_due_at` past now. The message uses normal durable
-delivery.
+`next_due_at` has come, as a message to an Automation-owned session (recorded
+in `automation_runs.session_id`, either reused or fresh per run), or to a saved
+existing session, and moves `next_due_at` past now. The message uses normal
+durable delivery.
 
 In `session` mode, the Automation stores the ID of a writable Session
 of its own Bot, including a child Session. Deleting the Session clears the reference. Both a save and the input writer
@@ -57,13 +57,14 @@ new `cwd` clears the project. A Bot's Runner change also clears the project
 for Automations that follow it.
 
 Each run stores its effective Runner and project (`automation_runs.runner_id`
-and `cwd`). A reused Session (`automation:<id>`) continues only if the last run
-has the same recorded Runner. Otherwise Dex gives the old Session a
-run-specific key (`automation:<id>:<run id>`) and starts a new Session. The old
-transcript stays readable.
+and `cwd`) and, for owned sessions, `automation_runs.session_id`. A reused
+Session continues only if the last run has the same recorded Runner. Otherwise
+Dex starts a new Session and links the new run to it. The old transcript stays
+readable and read-only.
 
-The `automation_notification_targets` table stores authorized recipients. The
-shared `operations` table stores committed tool results for replay.
+The `configured_channel_addresses` view defines authorized recipients directly
+from channel settings. The shared `operations` table stores committed tool
+results for replay.
 A user can select a primary notification target for each bot. Each automation can
 turn notifications off, follow the primary target, or select another authorized
 recipient of that bot. If an update omits the notification field, Dex keeps the saved value. The

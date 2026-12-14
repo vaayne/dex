@@ -12,13 +12,13 @@ Dex 给用户的体验是“始终在线”，但底层 **Bot 绝大部分时间
 
 源文件：[always-on-cycle.zh.html](../assets/src/always-on-cycle.zh.html)。
 
-| 核心原语           | Dex 对应实现                                           | 在闭环中的职责                                                        |
-| ------------------ | ------------------------------------------------------ | --------------------------------------------------------------------- |
-| **Event Inbox**    | `control.sqlite` `submissions` + PiG `pi.inbox`        | 所有触发源统一去重入队，按 Session 严格 FIFO 消费。                   |
-| **Timers**         | Automations、Monitors、Dreams、后台进程                | 无需人工发消息，按周期、脚本变化或进程退出自动唤醒。                  |
-| **Memory & Board** | 全局/私有 `memory/` Git 仓库 + `tasks` 账本            | 跨轮次保留用户记忆（每 24h Dream 整理）与结构化任务状态。             |
-| **Permissions**    | 按会话角色裁剪工具、Task ACL、`ask_user` 挂起          | 约束无人值守行为，高风险或需决策时暂停等待 Owner 确认。               |
-| **Outbox**         | `outbox_messages`、`outbox_files`、`web_notifications` | 默认静默防打扰：渠道对话原路回发，系统轮次仅显式 `notify_user` 外发。 |
+| 核心原语           | Dex 对应实现                                    | 在闭环中的职责                                                        |
+| ------------------ | ----------------------------------------------- | --------------------------------------------------------------------- |
+| **Event Inbox**    | `control.sqlite` `submissions` + PiG `pi.inbox` | 所有触发源统一去重入队，按 Session 严格 FIFO 消费。                   |
+| **Timers**         | Automations、Monitors、Dreams、后台进程         | 无需人工发消息，按周期、脚本变化或进程退出自动唤醒。                  |
+| **Memory & Board** | 全局/私有 `memory/` Git 仓库 + `tasks` 账本     | 跨轮次保留用户记忆（每 24h Dream 整理）与结构化任务状态。             |
+| **Permissions**    | 按会话角色裁剪工具、Task ACL、`ask_user` 挂起   | 约束无人值守行为，高风险或需决策时暂停等待 Owner 确认。               |
+| **Outbox**         | `outbox_messages`、`outbox_files`               | 默认静默防打扰：渠道对话原路回发，系统轮次仅显式 `notify_user` 外发。 |
 
 ## 2. 核心架构：三条不可妥协的硬边界
 

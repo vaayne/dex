@@ -157,7 +157,7 @@ share it.
   across all bots,
   the last dream started 24 h ago or more, and the oldest settled message that
   no dream read is 24 h old or more, the check starts a dream. A dream is a
-  hidden session (channel key `dream:<id>`). Its system prompt holds the dream
+  hidden session identified by its `dream` submission. Its system prompt holds the dream
   instructions and the privacy and language parts of the bot instructions.
   Its message holds the new messages as JSON lines, in settle order, with
   local times: up to 500 messages or 100,000 bytes. A text longer than 4,000
