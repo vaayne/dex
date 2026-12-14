@@ -41,17 +41,18 @@ func TestUserRunsBackgroundCommandsInRemoteEnv(t *testing.T) {
 	startRemote := func(command, wake string, timeout time.Duration) string {
 		f.nextKey++
 		row, err := f.m.Start(t.Context(), background.StartParams{
-			CallKey:         fmt.Sprintf("remote/%d", f.nextKey),
-			BotID:           "bot",
-			SessionID:       f.conv,
-			SourceRequestID: f.source,
-			Command:         command,
-			Wake:            wake,
-			Timeout:         timeout,
-			DefaultCwd:      handle.Workspace(),
-			Env:             map[string]string{"EXPLICIT_BG": "exp-ok"},
-			InheritEnv:      true,
-			EnvKind:         runner.KindSSH,
+			OperationKey:       fmt.Sprintf("remote/%d", f.nextKey),
+			BotID:              "bot",
+			SessionID:          f.conv,
+			SourceSubmissionID: f.source,
+			RootRequestID:      f.source,
+			Command:            command,
+			Wake:               wake,
+			Timeout:            timeout,
+			DefaultCwd:         handle.Workspace(),
+			Env:                map[string]string{"EXPLICIT_BG": "exp-ok"},
+			InheritEnv:         true,
+			EnvKind:            runner.KindSSH,
 		})
 		if err != nil {
 			t.Fatal(err)

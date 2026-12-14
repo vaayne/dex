@@ -60,7 +60,7 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndACP(t *testing.T) {
 				}
 			}
 			deadline := time.Now().Add(time.Hour).UnixMilli()
-			args := map[string]any{"type": "event", "namespace": "ci/local", "objectType": "pull", "objectKey": "8", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}
+			args := map[string]any{"namespace": "ci/local", "objectType": "pull", "objectKey": "8", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}
 			create := func(want string) api.Monitor {
 				t.Helper()
 				var got api.Monitor
@@ -117,7 +117,7 @@ func TestUserMonitorsSourceWithoutTask(t *testing.T) {
 	intake := event.New(db, nil)
 	deadline := time.Now().Add(time.Hour).UnixMilli()
 	var m api.Monitor
-	taskToolJSON(t, d, main.ID, "monitor_create", map[string]any{"type": "event", "namespace": "ci/local", "objectType": "pull", "objectKey": "8", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}, &m)
+	taskToolJSON(t, d, main.ID, "monitor_create", map[string]any{"namespace": "ci/local", "objectType": "pull", "objectKey": "8", "eventType": "check.success", "revision": "h1", "deadlineAt": deadline}, &m)
 	id := strings.TrimPrefix(m.Id, "schedule-")
 	observe := func(key, bot, head string, trusted bool) {
 		t.Helper()

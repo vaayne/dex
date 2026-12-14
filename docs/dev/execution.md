@@ -64,8 +64,8 @@ owns the PiG lookups. Business storage and authorization stay in each handler.
 
 ## Session Processes
 
-A Session uses `monitor_create` with `type: process` for long work. The call does not wait for
-completion. Use foreground `bash` for work that must finish in the current
+A Session uses `monitor_create` with a command and no schedule for long
+work. The call does not wait for completion. Use foreground `bash` for work that must finish in the current
 turn. Do not detach work with `&` or `nohup`. See [Session Monitors](#session-monitors) for scheduled work.
 [`internal/background`](../../internal/background/background.go) owns the
 processes. [`internal/session/background.go`](../../internal/session/background.go)
@@ -76,7 +76,7 @@ lease. See [Session Runner selection](sessions.md#session-runners). That interfa
 supports cancellation but does not give the control host a process group
 that it can signal.
 
-- `monitor_create` starts the command and
+- The call starts the command and
   returns the ID and the output file path at once. It runs in a new session
   (`Setsid`), so the shell leads its own process group, with the environment of
   the bash tool of the bot. `env` and `vault` apply to this Process only. See
@@ -111,11 +111,11 @@ that it can signal.
   `stopped`. A stop that sent SIGTERM before the leader ended counts toward the
   5 s grace of the sweep.
 
-`background_commands` in `control.sqlite` has one row for each command: the
-session, the starting input, the wake mode, the label, the command, the working
-directory, the output path, the PID, the process group ID, the time that dex
-recorded for the start (not an OS identity), the state, the exit status and the
-reason. The state is `starting`, `running`, `exited`, `stopped`, `timed_out` or
+A command is a Monitor row of kind `command` in `control.sqlite` (`monitors`):
+the session, the starting input, the wake mode, the label, the command, the
+working directory, the output path, the PID, the process group ID, the time that
+dex recorded for the start (not an OS identity), the state, the exit status and
+the reason. See [Session Monitors](#session-monitors). The state is `starting`, `running`, `exited`, `stopped`, `timed_out` or
 `unknown`. The reason is `stop`, `shutdown`, `timeout`, `output_limit`,
 `rate_limit` or `start_failed`.
 
@@ -177,9 +177,14 @@ A Session can have 32 active Monitors and a wake depth of six. Pass the full
 ID from create or list to stop. The prefix selects the scheduler or the
 process supervisor; neither can act on another Session's Monitor.
 
-- `type: reminder` queues a prompt when due.
-- `type: check` runs `command` on schedule and delivers the prompt on a trigger.
-- `type: process` runs `command` immediately. See [Session Processes](#session-processes).
+`monitor_create` takes no kind. The arguments select it:
+
+- a `prompt` with `at` or `delaySeconds` queues the prompt when due.
+- `command` with `at` or `delaySeconds` runs on schedule and delivers the
+  prompt on a trigger.
+- `command` alone runs immediately. See [Session Processes](#session-processes).
+- a trusted Source condition waits for an exact event. See
+  [Tasks](tasks.md#waits-recovery-and-notifications).
 
 For a reminder or check, set `prompt` and exactly one of `at` or `delaySeconds`.
 Repeated checks use

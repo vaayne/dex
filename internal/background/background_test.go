@@ -71,12 +71,13 @@ func newFixture(t *testing.T, limits background.Limits) *fixture {
 func (f *fixture) params(command, wake string) background.StartParams {
 	f.nextKey++
 	return background.StartParams{
-		CallKey: fmt.Sprintf("bot/%d", f.nextKey), BotID: "bot", SessionID: f.conv, SourceRequestID: f.source,
+		OperationKey: fmt.Sprintf("bot/%d", f.nextKey), BotID: "bot", SessionID: f.conv, SourceSubmissionID: f.source,
+		RootRequestID: f.source, ChainDepth: 0,
 		Command: command, Wake: wake, DefaultCwd: f.dir, OutputDir: filepath.Join(f.dir, "out"), Env: map[string]string{"PATH": os.Getenv("PATH")},
 	}
 }
 
-func (f *fixture) start(command, wake string) sqlc.BackgroundCommand {
+func (f *fixture) start(command, wake string) sqlc.Monitor {
 	f.t.Helper()
 	row, err := f.m.Start(f.t.Context(), f.params(command, wake))
 	if err != nil {
@@ -87,7 +88,7 @@ func (f *fixture) start(command, wake string) sqlc.BackgroundCommand {
 
 func (f *fixture) state(id string) (state, reason string) {
 	f.t.Helper()
-	if err := f.conn.QueryRowContext(f.t.Context(), `SELECT state, reason FROM background_commands WHERE id = ?`, id).Scan(&state, &reason); err != nil {
+	if err := f.conn.QueryRowContext(f.t.Context(), `SELECT state, reason FROM monitors WHERE id = ?`, id).Scan(&state, &reason); err != nil {
 		f.t.Fatal(err)
 	}
 	return state, reason
@@ -186,9 +187,10 @@ func TestAReplayAfterACrashBeforeTheProcessStartsNeverRunsTheCommand(t *testing.
 	// Given the row of a start that crashed after the insert and before the process: state starting.
 	f := newFixture(t, background.Limits{})
 	p := f.params("echo ran", background.WakeExit)
-	if _, err := f.q.CreateBackgroundCommand(t.Context(), sqlc.CreateBackgroundCommandParams{
-		ID: "crashed", CallKey: p.CallKey, SessionID: f.conv, SourceRequestID: f.source, Wake: p.Wake, Label: "l", Command: p.Command,
-		Cwd: f.dir, OutputPath: filepath.Join(f.dir, "out", "crashed.log"), ProcessStartedAt: 1,
+	if _, err := f.q.CreateCommand(t.Context(), sqlc.CreateCommandParams{
+		ID: "crashed", OperationKey: p.OperationKey, BotID: p.BotID, SessionID: f.conv, SourceSubmissionID: f.source,
+		RootRequestID: p.RootRequestID, ChainDepth: p.ChainDepth, Wake: p.Wake, Label: "l", Command: p.Command,
+		Cwd: f.dir, OutputPath: filepath.Join(f.dir, "out", "crashed.log"), CreatedAt: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +349,7 @@ func TestAStartThatCannotStoreRunningKeepsItsRowAndEndsTheProcess(t *testing.T) 
 	t.Parallel()
 	// Given a database that refuses the write of the state running, after the process started.
 	f := newFixture(t, background.Limits{})
-	if _, err := f.conn.ExecContext(t.Context(), `CREATE TRIGGER refuse_running BEFORE UPDATE ON background_commands WHEN NEW.state = 'running' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+	if _, err := f.conn.ExecContext(t.Context(), `CREATE TRIGGER refuse_running BEFORE UPDATE ON monitors WHEN NEW.state = 'running' BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
 		t.Fatal(err)
 	}
 	p := f.params("sleep 300", background.WakeExit)
@@ -357,7 +359,7 @@ func TestAStartThatCannotStoreRunningKeepsItsRowAndEndsTheProcess(t *testing.T) 
 	}
 	// Then the row stays, ended as stopped, and no supervisor or process remains.
 	var id, state, reason string
-	if err := f.conn.QueryRowContext(t.Context(), `SELECT id, state, reason FROM background_commands`).Scan(&id, &state, &reason); err != nil {
+	if err := f.conn.QueryRowContext(t.Context(), `SELECT id, state, reason FROM monitors`).Scan(&id, &state, &reason); err != nil {
 		t.Fatal(err)
 	}
 	if state != background.StateStopped || reason != "start_failed" {

@@ -14,10 +14,9 @@ SELECT EXISTS (
     SELECT 1 FROM sessions s JOIN submissions i ON i.session_id = s.id
     WHERE s.bot_id = ?1 AND i.status = 'pending'
     UNION ALL
-    SELECT 1 FROM sessions s JOIN background_commands p ON p.session_id = s.id
-    WHERE s.bot_id = ?1 AND p.state IN ('starting', 'running')
-    UNION ALL
-    SELECT 1 FROM monitors WHERE bot_id = ?1 AND running = 1
+    -- A Monitor that waits for its turn, a check in flight, or a command that runs.
+    SELECT 1 FROM monitors m
+    WHERE m.bot_id = ?1 AND (m.running = 1 OR m.state IN ('starting', 'running'))
     UNION ALL
     SELECT 1 FROM sessions s WHERE s.bot_id = ?1 AND s.abort_pending = 1
     UNION ALL
@@ -101,9 +100,9 @@ func (q *Queries) ListBotDeletions(ctx context.Context) ([]BotDeletion, error) {
 }
 
 const listUnknownBotProcesses = `-- name: ListUnknownBotProcesses :many
-SELECT p.id, p.label, p.pid, p.cwd, p.process_started_at FROM background_commands p
-JOIN sessions s ON s.id = p.session_id WHERE s.bot_id = ?1 AND p.state = 'unknown'
-ORDER BY p.id
+SELECT id, label, pid, cwd, process_started_at FROM monitors
+WHERE bot_id = ?1 AND kind = 'command' AND state = 'unknown'
+ORDER BY id
 `
 
 type ListUnknownBotProcessesRow struct {

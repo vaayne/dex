@@ -13,7 +13,7 @@ import (
 const cancelMonitor = `-- name: CancelMonitor :execrows
 UPDATE monitors
 SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'cancelled' END,
-    running = 0, updated_at = ?1
+    running = 0, updated_at = ?1, ended_at = ?1
 WHERE id = ?2 AND session_id = ?3 AND state = 'scheduled'
 `
 
@@ -34,7 +34,7 @@ func (q *Queries) CancelMonitor(ctx context.Context, arg CancelMonitorParams) (i
 const cancelMonitorsBySession = `-- name: CancelMonitorsBySession :execrows
 UPDATE monitors
 SET state = 'cancelled', outcome = CASE WHEN running = 1 THEN 'stop requested; check termination unconfirmed' ELSE 'session stopped or cleared' END,
-    running = 0, updated_at = ?1
+    running = 0, updated_at = ?1, ended_at = ?1
 WHERE session_id = ?2 AND state = 'scheduled'
 `
 
@@ -69,28 +69,118 @@ func (q *Queries) ClaimMonitor(ctx context.Context, arg ClaimMonitorParams) (int
 	return result.RowsAffected()
 }
 
-const countScheduledMonitors = `-- name: CountScheduledMonitors :one
-SELECT count(*) FROM monitors WHERE session_id = ? AND state = 'scheduled'
+const consumeCommandWake = `-- name: ConsumeCommandWake :execrows
+DELETE FROM submissions
+WHERE id = ?1 AND session_id = ?2 AND status = 'pending' AND admitted_at IS NULL
 `
 
-func (q *Queries) CountScheduledMonitors(ctx context.Context, sessionID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countScheduledMonitors, sessionID)
+type ConsumeCommandWakeParams struct {
+	ID        string `json:"id"`
+	SessionID int64  `json:"session_id"`
+}
+
+// Removes an un-admitted pending command wake when a waiter observes the terminal state in-turn,
+// preventing a redundant post-turn wake.
+func (q *Queries) ConsumeCommandWake(ctx context.Context, arg ConsumeCommandWakeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, consumeCommandWake, arg.ID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const countActiveCommands = `-- name: CountActiveCommands :one
+SELECT count(*) FROM monitors WHERE bot_id = ? AND kind = 'command' AND state IN ('starting', 'running')
+`
+
+func (q *Queries) CountActiveCommands(ctx context.Context, botID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveCommands, botID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countActiveMonitors = `-- name: CountActiveMonitors :one
+SELECT count(*) FROM monitors WHERE session_id = ? AND state IN ('scheduled', 'starting', 'running')
+`
+
+// Every row that holds a slot of the Session: a timer that waits for its turn, a command that runs,
+// and a command that has not started yet.
+func (q *Queries) CountActiveMonitors(ctx context.Context, sessionID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveMonitors, sessionID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createCommand = `-- name: CreateCommand :execrows
+INSERT INTO monitors (
+    id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
+    chain_depth, due_at, time_zone, prompt, state, created_at, updated_at,
+    max_runs, kind, label, command, cwd, output_path, timeout_ms, wake
+) VALUES (
+    ?1, ?2, ?3, ?4, ?5, ?6,
+    ?7, 0, 'UTC', '', 'starting', ?8, ?8,
+    1, 'command', ?9, ?10, ?11, ?12, ?13, ?14
+)
+ON CONFLICT (operation_key) DO NOTHING
+`
+
+type CreateCommandParams struct {
+	ID                 string        `json:"id"`
+	OperationKey       string        `json:"operation_key"`
+	BotID              string        `json:"bot_id"`
+	SessionID          int64         `json:"session_id"`
+	RootRequestID      string        `json:"root_request_id"`
+	SourceSubmissionID string        `json:"source_submission_id"`
+	ChainDepth         int64         `json:"chain_depth"`
+	CreatedAt          int64         `json:"created_at"`
+	Label              string        `json:"label"`
+	Command            string        `json:"command"`
+	Cwd                string        `json:"cwd"`
+	OutputPath         string        `json:"output_path"`
+	TimeoutMs          sql.NullInt64 `json:"timeout_ms"`
+	Wake               string        `json:"wake"`
+}
+
+// A command Monitor. The row exists before the process, in state starting, so a crash between the
+// two leaves a row that Recover settles, and a replay of the same call finds it and never starts a
+// second process.
+func (q *Queries) CreateCommand(ctx context.Context, arg CreateCommandParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createCommand,
+		arg.ID,
+		arg.OperationKey,
+		arg.BotID,
+		arg.SessionID,
+		arg.RootRequestID,
+		arg.SourceSubmissionID,
+		arg.ChainDepth,
+		arg.CreatedAt,
+		arg.Label,
+		arg.Command,
+		arg.Cwd,
+		arg.OutputPath,
+		arg.TimeoutMs,
+		arg.Wake,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const createMonitor = `-- name: CreateMonitor :execrows
 INSERT INTO monitors (
     id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
     chain_depth, due_at, time_zone, prompt, state, created_at, updated_at,
-    check_command, check_env, check_vault, interval_seconds, max_runs, expires_at,
-    target_execution_id, target_runner_id, target_runner_revision, target_cwd, event_filter
+    command, check_env, check_vault, event_filter, interval_seconds, max_runs, expires_at,
+    target_execution_id, target_runner_id, target_runner_revision, target_cwd, kind
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5, ?6,
     ?7, ?8, ?9, ?10, 'scheduled', ?11, ?12,
-    ?13, ?14, ?15, ?16, ?17, ?18,
-    ?19, ?20, ?21, ?22, ?23
+    ?13, ?14, ?15, ?16, ?17, ?18, ?19,
+    ?20, ?21, ?22, ?23,
+    CASE WHEN ?16 <> '' THEN 'event' ELSE 'timer' END
 )
 ON CONFLICT (operation_key) DO NOTHING
 `
@@ -108,9 +198,10 @@ type CreateMonitorParams struct {
 	Prompt               string `json:"prompt"`
 	CreatedAt            int64  `json:"created_at"`
 	UpdatedAt            int64  `json:"updated_at"`
-	CheckCommand         string `json:"check_command"`
+	Command              string `json:"command"`
 	CheckEnv             string `json:"check_env"`
 	CheckVault           int64  `json:"check_vault"`
+	EventFilter          string `json:"event_filter"`
 	IntervalSeconds      int64  `json:"interval_seconds"`
 	MaxRuns              int64  `json:"max_runs"`
 	ExpiresAt            int64  `json:"expires_at"`
@@ -118,9 +209,9 @@ type CreateMonitorParams struct {
 	TargetRunnerID       string `json:"target_runner_id"`
 	TargetRunnerRevision int64  `json:"target_runner_revision"`
 	TargetCwd            string `json:"target_cwd"`
-	EventFilter          string `json:"event_filter"`
 }
 
+// A timer Monitor. state is scheduled: the dispatcher claims it when due.
 func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createMonitor,
 		arg.ID,
@@ -135,9 +226,10 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (i
 		arg.Prompt,
 		arg.CreatedAt,
 		arg.UpdatedAt,
-		arg.CheckCommand,
+		arg.Command,
 		arg.CheckEnv,
 		arg.CheckVault,
+		arg.EventFilter,
 		arg.IntervalSeconds,
 		arg.MaxRuns,
 		arg.ExpiresAt,
@@ -145,7 +237,45 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (i
 		arg.TargetRunnerID,
 		arg.TargetRunnerRevision,
 		arg.TargetCwd,
-		arg.EventFilter,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteCommandStart = `-- name: DeleteCommandStart :exec
+DELETE FROM monitors WHERE id = ? AND kind = 'command' AND state = 'starting'
+`
+
+// A command that never started leaves no row, so a replayed call can try again.
+func (q *Queries) DeleteCommandStart(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteCommandStart, id)
+	return err
+}
+
+const finishCommand = `-- name: FinishCommand :execrows
+UPDATE monitors
+SET state = ?1, exit_status = ?2, reason = ?3, ended_at = ?4, updated_at = ?4,
+    runs = 1
+WHERE id = ?5 AND kind = 'command' AND state IN ('starting', 'running')
+`
+
+type FinishCommandParams struct {
+	State      string        `json:"state"`
+	ExitStatus sql.NullInt64 `json:"exit_status"`
+	Reason     string        `json:"reason"`
+	EndedAt    sql.NullInt64 `json:"ended_at"`
+	ID         string        `json:"id"`
+}
+
+func (q *Queries) FinishCommand(ctx context.Context, arg FinishCommandParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, finishCommand,
+		arg.State,
+		arg.ExitStatus,
+		arg.Reason,
+		arg.EndedAt,
+		arg.ID,
 	)
 	if err != nil {
 		return 0, err
@@ -156,8 +286,9 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (i
 const finishMonitor = `-- name: FinishMonitor :execrows
 UPDATE monitors
 SET state = ?1, fire_submission_id = coalesce(?2, fire_submission_id),
-    due_at = ?3, runs = ?4, output_hash = ?5, outcome = ?6, running = 0, updated_at = ?7
-WHERE id = ?8 AND state = 'scheduled' AND runs = ?9
+    due_at = ?3, runs = ?4, output_hash = ?5, outcome = ?6, running = 0,
+    updated_at = ?7, ended_at = ?8
+WHERE id = ?9 AND state = 'scheduled' AND runs = ?10
 `
 
 type FinishMonitorParams struct {
@@ -168,6 +299,7 @@ type FinishMonitorParams struct {
 	OutputHash       string         `json:"output_hash"`
 	Outcome          string         `json:"outcome"`
 	UpdatedAt        int64          `json:"updated_at"`
+	EndedAt          sql.NullInt64  `json:"ended_at"`
 	ID               string         `json:"id"`
 	Runs             int64          `json:"runs"`
 }
@@ -181,6 +313,7 @@ func (q *Queries) FinishMonitor(ctx context.Context, arg FinishMonitorParams) (i
 		arg.OutputHash,
 		arg.Outcome,
 		arg.UpdatedAt,
+		arg.EndedAt,
 		arg.ID,
 		arg.Runs,
 	)
@@ -191,7 +324,7 @@ func (q *Queries) FinishMonitor(ctx context.Context, arg FinishMonitorParams) (i
 }
 
 const getMonitor = `-- name: GetMonitor :one
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter FROM monitors WHERE id = ?
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at FROM monitors WHERE id = ?
 `
 
 func (q *Queries) GetMonitor(ctx context.Context, id string) (Monitor, error) {
@@ -212,7 +345,7 @@ func (q *Queries) GetMonitor(ctx context.Context, id string) (Monitor, error) {
 		&i.FireSubmissionID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.CheckCommand,
+		&i.Command,
 		&i.IntervalSeconds,
 		&i.MaxRuns,
 		&i.Runs,
@@ -227,12 +360,24 @@ func (q *Queries) GetMonitor(ctx context.Context, id string) (Monitor, error) {
 		&i.CheckEnv,
 		&i.CheckVault,
 		&i.EventFilter,
+		&i.Kind,
+		&i.Label,
+		&i.Cwd,
+		&i.OutputPath,
+		&i.Pid,
+		&i.Pgid,
+		&i.ProcessStartedAt,
+		&i.TimeoutMs,
+		&i.ExitStatus,
+		&i.Reason,
+		&i.Wake,
+		&i.EndedAt,
 	)
 	return i, err
 }
 
 const getMonitorByOperationKey = `-- name: GetMonitorByOperationKey :one
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter FROM monitors WHERE operation_key = ?
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at FROM monitors WHERE operation_key = ?
 `
 
 func (q *Queries) GetMonitorByOperationKey(ctx context.Context, operationKey string) (Monitor, error) {
@@ -253,7 +398,7 @@ func (q *Queries) GetMonitorByOperationKey(ctx context.Context, operationKey str
 		&i.FireSubmissionID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.CheckCommand,
+		&i.Command,
 		&i.IntervalSeconds,
 		&i.MaxRuns,
 		&i.Runs,
@@ -268,12 +413,78 @@ func (q *Queries) GetMonitorByOperationKey(ctx context.Context, operationKey str
 		&i.CheckEnv,
 		&i.CheckVault,
 		&i.EventFilter,
+		&i.Kind,
+		&i.Label,
+		&i.Cwd,
+		&i.OutputPath,
+		&i.Pid,
+		&i.Pgid,
+		&i.ProcessStartedAt,
+		&i.TimeoutMs,
+		&i.ExitStatus,
+		&i.Reason,
+		&i.Wake,
+		&i.EndedAt,
 	)
 	return i, err
 }
 
+const listActiveCommandIDs = `-- name: ListActiveCommandIDs :many
+SELECT id FROM monitors WHERE session_id = ? AND kind = 'command' AND state IN ('starting', 'running')
+`
+
+func (q *Queries) ListActiveCommandIDs(ctx context.Context, sessionID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveCommandIDs, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActiveCommandIDsByBot = `-- name: ListActiveCommandIDsByBot :many
+SELECT id FROM monitors WHERE bot_id = ? AND kind = 'command' AND state IN ('starting', 'running')
+`
+
+func (q *Queries) ListActiveCommandIDsByBot(ctx context.Context, botID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveCommandIDsByBot, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueMonitors = `-- name: ListDueMonitors :many
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter FROM monitors
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at FROM monitors
 WHERE state = 'scheduled' AND (running = 1 OR due_at <= ?1 OR (expires_at > 0 AND expires_at <= ?1))
 ORDER BY due_at ASC, rowid ASC
 `
@@ -302,7 +513,7 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now int64) ([]Monitor, er
 			&i.FireSubmissionID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.CheckCommand,
+			&i.Command,
 			&i.IntervalSeconds,
 			&i.MaxRuns,
 			&i.Runs,
@@ -317,6 +528,18 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now int64) ([]Monitor, er
 			&i.CheckEnv,
 			&i.CheckVault,
 			&i.EventFilter,
+			&i.Kind,
+			&i.Label,
+			&i.Cwd,
+			&i.OutputPath,
+			&i.Pid,
+			&i.Pgid,
+			&i.ProcessStartedAt,
+			&i.TimeoutMs,
+			&i.ExitStatus,
+			&i.Reason,
+			&i.Wake,
+			&i.EndedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -332,13 +555,27 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now int64) ([]Monitor, er
 }
 
 const listMonitorsBySession = `-- name: ListMonitorsBySession :many
-SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, check_command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter FROM monitors
-WHERE session_id = ?
-ORDER BY CASE WHEN state = 'scheduled' THEN 0 ELSE 1 END,
-    CASE WHEN state = 'scheduled' THEN due_at END ASC, updated_at DESC, rowid DESC
-LIMIT 50
+WITH scoped AS (
+    SELECT id, state, due_at, created_at, coalesce(ended_at, created_at) AS ended_sort
+    FROM monitors WHERE monitors.session_id = ?
+), active AS (
+    SELECT id FROM scoped WHERE state IN ('scheduled', 'starting', 'running')
+), recent AS (
+    SELECT id FROM scoped WHERE state IN ('fired', 'cancelled', 'expired', 'exited', 'stopped', 'timed_out')
+    ORDER BY ended_sort DESC, id DESC LIMIT 3
+), unknown AS (
+    SELECT id FROM scoped WHERE state = 'unknown'
+    ORDER BY ended_sort DESC, id DESC LIMIT 3
+)
+SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at FROM monitors WHERE id IN (
+    SELECT id FROM active UNION ALL SELECT id FROM recent UNION ALL SELECT id FROM unknown
+)
+ORDER BY CASE WHEN state IN ('scheduled', 'starting', 'running') THEN 0 ELSE 1 END,
+    CASE WHEN state = 'scheduled' THEN due_at END ASC,
+    coalesce(ended_at, created_at) DESC, rowid DESC
 `
 
+// Keep every active Monitor and at most three records in each group of ended ones.
 func (q *Queries) ListMonitorsBySession(ctx context.Context, sessionID int64) ([]Monitor, error) {
 	rows, err := q.db.QueryContext(ctx, listMonitorsBySession, sessionID)
 	if err != nil {
@@ -363,7 +600,7 @@ func (q *Queries) ListMonitorsBySession(ctx context.Context, sessionID int64) ([
 			&i.FireSubmissionID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.CheckCommand,
+			&i.Command,
 			&i.IntervalSeconds,
 			&i.MaxRuns,
 			&i.Runs,
@@ -378,6 +615,18 @@ func (q *Queries) ListMonitorsBySession(ctx context.Context, sessionID int64) ([
 			&i.CheckEnv,
 			&i.CheckVault,
 			&i.EventFilter,
+			&i.Kind,
+			&i.Label,
+			&i.Cwd,
+			&i.OutputPath,
+			&i.Pid,
+			&i.Pgid,
+			&i.ProcessStartedAt,
+			&i.TimeoutMs,
+			&i.ExitStatus,
+			&i.Reason,
+			&i.Wake,
+			&i.EndedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -421,6 +670,45 @@ func (q *Queries) ListPendingMonitorEvents(ctx context.Context, id string) ([]st
 		return nil, err
 	}
 	return items, nil
+}
+
+const markCommandRunning = `-- name: MarkCommandRunning :execrows
+UPDATE monitors SET state = 'running', pid = ?1, pgid = ?2, process_started_at = ?3
+WHERE id = ?4 AND kind = 'command' AND state = 'starting'
+`
+
+type MarkCommandRunningParams struct {
+	Pid       int64  `json:"pid"`
+	Pgid      int64  `json:"pgid"`
+	StartedAt int64  `json:"started_at"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) MarkCommandRunning(ctx context.Context, arg MarkCommandRunningParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markCommandRunning,
+		arg.Pid,
+		arg.Pgid,
+		arg.StartedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markCommandsUnknown = `-- name: MarkCommandsUnknown :execrows
+UPDATE monitors SET state = 'unknown' WHERE kind = 'command' AND state IN ('starting', 'running')
+`
+
+// dex stops its commands when it shuts down, so a stored start or run after a restart is a crash:
+// the process may still run, and dex does not say that it ended.
+func (q *Queries) MarkCommandsUnknown(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markCommandsUnknown)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const matchSourceMonitors = `-- name: MatchSourceMonitors :exec

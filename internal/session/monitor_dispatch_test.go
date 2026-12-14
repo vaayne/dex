@@ -37,7 +37,7 @@ func TestUserMonitorScriptWakeOnlyOnChangeAndTerminal(t *testing.T) {
 	}
 	write("waiting")
 	// Given a synthetic status file, a relative project path, and a per-check vault reference.
-	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, IntervalSeconds: 60, MaxRuns: 10, Prompt: "Read the fixture's status", CheckCommand: `case "$MONITOR_FIXTURE" in monitor-vault-*) ;; *) exit 3;; esac; cat ./reading || exit 2; if [ "$(cat ./reading)" = done ]; then exit 10; fi`, Env: map[string]string{"MONITOR_FIXTURE": "vault:MONITOR_FIXTURE"}})
+	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, IntervalSeconds: 60, MaxRuns: 10, Prompt: "Read the fixture's status", Command: `case "$MONITOR_FIXTURE" in monitor-vault-*) ;; *) exit 3;; esac; cat ./reading || exit 2; if [ "$(cat ./reading)" = done ]; then exit 10; fi`, Env: map[string]string{"MONITOR_FIXTURE": "vault:MONITOR_FIXTURE"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestUserMonitorInjectsVaultValuesAddedAfterScheduling(t *testing.T) {
 	const secret = "late-monitor-vault-fixture"
 	command := fmt.Sprintf(`if test "$(printf %%s "$DEX_LATE_FIXTURE" | shasum -a 256 | cut -d ' ' -f 1)" = %x; then exit 10; fi`, sha256.Sum256([]byte(secret)))
 	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{
-		DelaySeconds: 60, IntervalSeconds: 60, MaxRuns: 2, Prompt: "Check the fixture", CheckCommand: command, Vault: true,
+		DelaySeconds: 60, IntervalSeconds: 60, MaxRuns: 2, Prompt: "Check the fixture", Command: command, Vault: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestUserMonitorInjectsVaultValuesAddedAfterScheduling(t *testing.T) {
 		t.Fatalf("check after reload: %+v", got)
 	}
 	row, err := r.q.GetMonitor(t.Context(), strings.TrimPrefix(info.ID, "schedule-"))
-	if err != nil || row.CheckVault != 1 || row.CheckEnv != "{}" || row.CheckCommand != command || strings.Contains(fmt.Sprintf("%+v", row), secret) {
+	if err != nil || row.CheckVault != 1 || row.CheckEnv != "{}" || row.Command != command || strings.Contains(fmt.Sprintf("%+v", row), secret) {
 		t.Fatalf("stored Monitor: %+v, %v", row, err)
 	}
 }
@@ -150,7 +150,7 @@ func TestUserMonitorStopsAtEitherLimitAndShowsCheckFailures(t *testing.T) {
 	ids := make(map[string]string)
 	for _, c := range cases {
 		source.Key = c.key
-		args := MonitorSetArgs{DelaySeconds: 60, IntervalSeconds: 60, MaxRuns: c.max, Prompt: "bounded check", CheckCommand: c.cmd}
+		args := MonitorSetArgs{DelaySeconds: 60, IntervalSeconds: 60, MaxRuns: c.max, Prompt: "bounded check", Command: c.cmd}
 		if c.expiry != 0 {
 			args.ExpiresAt = now.Add(c.expiry).Format(time.RFC3339Nano)
 		}
@@ -184,7 +184,7 @@ func TestUserCancelsMonitorDuringSyntheticCheck(t *testing.T) {
 	if _, err := r.service.SetProject(t.Context(), "bot", id, cwd); err != nil {
 		t.Fatal(err)
 	}
-	args := MonitorSetArgs{DelaySeconds: 60, MaxRuns: 1, Prompt: "wait for fixture", CheckCommand: `printf test > started; for i in {1..100}; do test -f release && break; sleep .05; done; exit 10`}
+	args := MonitorSetArgs{DelaySeconds: 60, MaxRuns: 1, Prompt: "wait for fixture", Command: `printf test > started; for i in {1..100}; do test -f release && break; sleep .05; done; exit 10`}
 	// A real shell waits on a private synthetic fixture for a bounded duration.
 	info, err := r.service.ToolMonitorSet(t.Context(), source, args)
 	if err != nil {
@@ -236,7 +236,7 @@ func TestUserMonitorOfflineEnvironmentDoesNotRunLocally(t *testing.T) {
 	if _, err := r.conn.ExecContext(t.Context(), `UPDATE sessions SET runner_id = 'offline' WHERE id = ?`, id); err != nil {
 		t.Fatal(err)
 	}
-	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, Prompt: "check fixture", CheckCommand: `exit 10`})
+	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, Prompt: "check fixture", Command: `exit 10`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestUserMonitorDoesNotFollowAChangedProject(t *testing.T) {
 	if _, err := r.service.SetProject(t.Context(), "bot", id, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, CheckCommand: `exit 10`, Prompt: "synthetic project check"})
+	info, err := r.service.ToolMonitorSet(t.Context(), source, MonitorSetArgs{DelaySeconds: 60, Command: `exit 10`, Prompt: "synthetic project check"})
 	if err != nil {
 		t.Fatal(err)
 	}

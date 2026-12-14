@@ -58,7 +58,7 @@ func TestUserSeesWebChildAndMonitorNotificationsInTheirOrigin(t *testing.T) {
 
 	// A Web-started Monitor posts its own notice to Main, not to the Session.
 	d.setModel(t, "tool")
-	d.send(t, mainID, `monitor_create {"type":"reminder", "delaySeconds":60,"prompt":"notify_user {\"content\":\"Monitor conclusion\"}"}`)
+	d.send(t, mainID, `monitor_create {"delaySeconds":60,"prompt":"notify_user {\"content\":\"Monitor conclusion\"}"}`)
 	d.waitSettled(t, mainID)
 	if _, err := conn.ExecContext(t.Context(), `UPDATE monitors SET due_at = ? WHERE session_id = ?`, time.Now().UnixMilli(), mainID); err != nil {
 		t.Fatal(err)

@@ -48,7 +48,7 @@ describe("Monitors", () => {
     await app.open("/");
     const work = await fixture(new URL(await browser.url()).origin);
     const command = `exec sleep 60\n# ${"background-test-marker".repeat(25)}`;
-    await work.create({ type: "process", command, wake: "none" });
+    await work.create({ command, wake: "none" });
     await expect.poll(async () => (await work.monitors())[0]?.state, { timeout: 10000 }).toBe("running");
     await browser.setViewport({ width: 390, height: 844 });
 
@@ -146,7 +146,7 @@ describe("Monitors", () => {
     const work = await fixture(origin);
 
     const finished = async (index: number) => {
-      await work.create({ type: "process", command: `exit ${index}`, wake: "none" });
+      await work.create({ command: `exit ${index}`, wake: "none" });
       await expect
         .poll(async () => (await work.monitors()).find((p) => p.exitStatus === index)?.state, {
           timeout: 10000,
@@ -156,12 +156,12 @@ describe("Monitors", () => {
 
     await finished(0);
     await finished(1);
-    await work.create({ type: "reminder", delaySeconds: 300, prompt: "Recent monitored result" });
+    await work.create({ delaySeconds: 300, prompt: "Recent monitored result" });
     await expect.poll(async () => (await work.monitors()).length, { timeout: 10000 }).toBe(3);
     const monitor = (await work.monitors())[0]!;
     await work.cancel(monitor.id);
     await finished(2);
-    await work.create({ type: "reminder", delaySeconds: 300, prompt: "Active check" });
+    await work.create({ delaySeconds: 300, prompt: "Active check" });
     await expect
       .poll(
         async () =>
@@ -169,7 +169,7 @@ describe("Monitors", () => {
         { timeout: 10000 },
       )
       .toBe(true);
-    await work.create({ type: "process", command: "exec sleep 60", wake: "none" });
+    await work.create({ command: "exec sleep 60", wake: "none" });
     await expect
       .poll(async () => (await work.monitors()).some((p) => p.state === "running"), { timeout: 10000 })
       .toBe(true);
@@ -191,7 +191,6 @@ describe("Monitors", () => {
     await app.open("/");
     const work = await fixture(new URL(await browser.url()).origin);
     await work.create({
-      type: "check",
       delaySeconds: 300,
       prompt: "Watch this directory",
       command: "printf ready",
@@ -199,7 +198,7 @@ describe("Monitors", () => {
       maxRuns: 3,
     });
     await expect.poll(async () => (await work.monitors()).length, { timeout: 10000 }).toBe(1);
-    await work.create({ type: "process", command: "exec sleep 60", wake: "none" });
+    await work.create({ command: "exec sleep 60", wake: "none" });
     await expect.poll(async () => (await work.monitors())[0]?.state, { timeout: 10000 }).toBe("running");
     const rejected = new Set<string>();
 

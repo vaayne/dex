@@ -71,26 +71,6 @@ type AutomationRun struct {
 	SessionID        sql.NullInt64  `json:"session_id"`
 }
 
-type BackgroundCommand struct {
-	ID               string        `json:"id"`
-	CallKey          string        `json:"call_key"`
-	SessionID        int64         `json:"session_id"`
-	SourceRequestID  string        `json:"source_request_id"`
-	Wake             string        `json:"wake"`
-	Label            string        `json:"label"`
-	Command          string        `json:"command"`
-	Cwd              string        `json:"cwd"`
-	OutputPath       string        `json:"output_path"`
-	TimeoutMs        sql.NullInt64 `json:"timeout_ms"`
-	Pid              int64         `json:"pid"`
-	Pgid             int64         `json:"pgid"`
-	ProcessStartedAt int64         `json:"process_started_at"`
-	State            string        `json:"state"`
-	ExitStatus       sql.NullInt64 `json:"exit_status"`
-	Reason           string        `json:"reason"`
-	EndedAt          sql.NullInt64 `json:"ended_at"`
-}
-
 type Bot struct {
 	ID                        string         `json:"id"`
 	Name                      string         `json:"name"`
@@ -237,7 +217,7 @@ type Monitor struct {
 	FireSubmissionID     sql.NullString `json:"fire_submission_id"`
 	CreatedAt            int64          `json:"created_at"`
 	UpdatedAt            int64          `json:"updated_at"`
-	CheckCommand         string         `json:"check_command"`
+	Command              string         `json:"command"`
 	IntervalSeconds      int64          `json:"interval_seconds"`
 	MaxRuns              int64          `json:"max_runs"`
 	Runs                 int64          `json:"runs"`
@@ -252,6 +232,18 @@ type Monitor struct {
 	CheckEnv             string         `json:"check_env"`
 	CheckVault           int64          `json:"check_vault"`
 	EventFilter          string         `json:"event_filter"`
+	Kind                 string         `json:"kind"`
+	Label                string         `json:"label"`
+	Cwd                  string         `json:"cwd"`
+	OutputPath           string         `json:"output_path"`
+	Pid                  int64          `json:"pid"`
+	Pgid                 int64          `json:"pgid"`
+	ProcessStartedAt     int64          `json:"process_started_at"`
+	TimeoutMs            sql.NullInt64  `json:"timeout_ms"`
+	ExitStatus           sql.NullInt64  `json:"exit_status"`
+	Reason               string         `json:"reason"`
+	Wake                 string         `json:"wake"`
+	EndedAt              sql.NullInt64  `json:"ended_at"`
 }
 
 type NotificationSetting struct {

@@ -23,7 +23,7 @@ func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
 	p := bgStart(t, d, session, map[string]any{"command": command, "wake": "none"})
 	var monitor bgInfo
 	check := "printf '%s' '$DO_NOT_EXPAND_MONITOR_CANARY'"
-	toolJSON(t, callSessionTool(t, d, session, "monitor_create", map[string]any{"type": "check", "delaySeconds": 3600, "prompt": "Check later", "command": check}), &monitor)
+	toolJSON(t, callSessionTool(t, d, session, "monitor_create", map[string]any{"delaySeconds": 3600, "prompt": "Check later", "command": check}), &monitor)
 	base := func(bot string, id int64) string { return fmt.Sprintf("/api/bots/%s/sessions/%d", bot, id) }
 	route := base("default", session)
 	type overview struct {
@@ -117,7 +117,7 @@ func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
 		t.Fatalf("stop: %d %s", status, raw)
 	}
 	conn := controlWriteDB(t, dir)
-	if _, err := conn.ExecContext(t.Context(), `UPDATE background_commands SET state = 'unknown', exit_status = NULL, ended_at = NULL WHERE id = ?`, strings.TrimPrefix(again.ID, "command-")); err != nil {
+	if _, err := conn.ExecContext(t.Context(), `UPDATE monitors SET state = 'unknown', exit_status = NULL, ended_at = NULL WHERE id = ?`, strings.TrimPrefix(again.ID, "command-")); err != nil {
 		t.Fatal(err)
 	}
 	assertStatus(http.MethodDelete, route+"/monitors/"+again.ID, http.StatusConflict)

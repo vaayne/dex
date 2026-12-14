@@ -362,7 +362,6 @@ func removeBotRecords(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM outbox_files WHERE bot_id = ?1`,
 		`DELETE FROM outbox_messages WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_submission_id IN `+botSubmissions,
 		`DELETE FROM monitors WHERE bot_id = ?1 OR session_id IN `+botSessions+` OR source_submission_id IN `+botSubmissions+` OR root_request_id IN `+botSubmissions,
-		`DELETE FROM background_commands WHERE session_id IN `+botSessions+` OR source_request_id IN `+botSubmissions,
 		`DELETE FROM acp_attempts WHERE submission_id IN `+botSubmissions,
 		`DELETE FROM acp_bindings WHERE session_id IN `+botSessions,
 		`DELETE FROM main_turn_stops WHERE session_id IN `+botSessions,

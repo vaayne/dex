@@ -85,7 +85,7 @@ func TestUserTaskProcessRunsUnattendedAndReturnsOneScopedDecision(t *testing.T) 
 	d.setModel(t, "tool-retry")
 	out := filepath.Join(t.TempDir(), "proof")
 	command := `printf '%s\n' "$PWD" >> '` + out + `'`
-	call := "monitor_create " + taskJSON(t, map[string]any{"type": "process", "command": command, "wake": "exit"})
+	call := "monitor_create " + taskJSON(t, map[string]any{"command": command, "wake": "exit"})
 
 	// When the Bot starts the command, it runs under the Bot's normal tool policy.
 	if answer := taskTurn(t, d, sessionID, call); !strings.Contains(answer, `"id":"command-`) {
@@ -199,7 +199,7 @@ func TestUserStopsARunningTaskCheckAndResumesOnAFreshSession(t *testing.T) {
 	command := `printf '%s %s\n' "$$" "$PWD" > '` + pidFile + `'; read -r release < '` + gate + `'; printf escaped > '` + pidFile + `.escaped'; exit 10`
 	start := func(session int64, command, prompt string) string {
 		t.Helper()
-		call := "monitor_create " + taskJSON(t, map[string]any{"type": "check", "command": command, "prompt": prompt, "delaySeconds": 60})
+		call := "monitor_create " + taskJSON(t, map[string]any{"command": command, "prompt": prompt, "delaySeconds": 60})
 		if got := taskTurn(t, d, session, call); !strings.Contains(got, `"type":"check"`) {
 			t.Fatalf("check did not register: %s", got)
 		}
@@ -271,7 +271,7 @@ func TestUserTaskSilentProcessReconcilesWithoutACompletionWake(t *testing.T) {
 	waitQuiet(t, conn)
 	d.setModel(t, "tool-retry")
 	command := taskGate(t, dir, "silent-task-process")
-	call := "monitor_create " + taskJSON(t, map[string]any{"type": "process", "command": command, "wake": "none"})
+	call := "monitor_create " + taskJSON(t, map[string]any{"command": command, "wake": "none"})
 	if got := taskTurn(t, d, id, call); !strings.Contains(got, `"id":"command-`) {
 		t.Fatalf("process start: %s", got)
 	}
@@ -283,7 +283,7 @@ func TestUserTaskSilentProcessReconcilesWithoutACompletionWake(t *testing.T) {
 		var exited, forbidden, recovery int
 		var attention string
 		err := conn.QueryRowContext(t.Context(), `SELECT attention_reason,
-		(SELECT count(*) FROM background_commands WHERE session_id=? AND state='exited'),
+		(SELECT count(*) FROM monitors WHERE session_id=? AND state='exited'),
 		(SELECT count(*) FROM submissions WHERE session_id=? AND (source = 'wake' OR instr(content, 'process_ended')>0)),
 		(SELECT count(*) FROM submissions WHERE session_id=? AND id LIKE 'task-recovery:%')
 		FROM tasks WHERE id=?`, id, id, id, task.Id).Scan(&attention, &exited, &forbidden, &recovery)
@@ -303,7 +303,7 @@ func TestUserTaskReminderDeliversItsPromptAsScopedData(t *testing.T) {
 	waitQuiet(t, conn)
 	const prompt = "Recall the unique synthetic meeting agenda"
 	var reminder api.Monitor
-	taskToolJSON(t, d, id, "monitor_create", map[string]any{"type": "reminder", "prompt": prompt, "delaySeconds": 60}, &reminder)
+	taskToolJSON(t, d, id, "monitor_create", map[string]any{"prompt": prompt, "delaySeconds": 60}, &reminder)
 	if _, err := conn.ExecContext(t.Context(), `UPDATE monitors SET due_at=? WHERE id=?`, time.Now().UnixMilli(), strings.TrimPrefix(reminder.Id, "schedule-")); err != nil {
 		t.Fatal(err)
 	}
