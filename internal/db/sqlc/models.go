@@ -400,7 +400,6 @@ type Question struct {
 	ActionBotID        sql.NullString `json:"action_bot_id"`
 	ApproveText        sql.NullString `json:"approve_text"`
 	Outcome            sql.NullString `json:"outcome"`
-	Queued             int64          `json:"queued"`
 	Approval           sql.NullString `json:"approval"`
 }
 

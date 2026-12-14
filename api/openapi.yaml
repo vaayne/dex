@@ -3674,15 +3674,13 @@ components:
         eventType: { type: string }
         questionId: { type: string }
         question: { type: string }
-        queuePosition: { type: integer, format: int64 }
     TaskQuestion:
       type: object
-      required: [id, text, options, queued, botId, sessionId]
+      required: [id, text, options, botId, sessionId]
       properties:
         id: { type: string }
         text: { type: string }
         options: { type: array, items: { type: string } }
-        queued: { type: boolean }
         botId: { type: string }
         sessionId: { type: integer, format: int64 }
 

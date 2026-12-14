@@ -132,7 +132,7 @@ func (q *Queries) DismissQuestions(ctx context.Context, arg DismissQuestionsPara
 }
 
 const getCurrentQuestion = `-- name: GetCurrentQuestion :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE session_id = ? AND status IN ('open', 'answered')
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE session_id = ? AND status IN ('open', 'answered')
 ORDER BY rowid DESC LIMIT 1
 `
 
@@ -156,14 +156,13 @@ func (q *Queries) GetCurrentQuestion(ctx context.Context, sessionID int64) (Ques
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
 }
 
 const getQuestion = `-- name: GetQuestion :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE id = ?
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE id = ?
 `
 
 func (q *Queries) GetQuestion(ctx context.Context, id string) (Question, error) {
@@ -185,14 +184,13 @@ func (q *Queries) GetQuestion(ctx context.Context, id string) (Question, error) 
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
 }
 
 const getQuestionByAnswer = `-- name: GetQuestionByAnswer :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE answer_submission_id = ?
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE answer_submission_id = ?
 `
 
 func (q *Queries) GetQuestionByAnswer(ctx context.Context, answerSubmissionID sql.NullString) (Question, error) {
@@ -214,7 +212,6 @@ func (q *Queries) GetQuestionByAnswer(ctx context.Context, answerSubmissionID sq
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
@@ -238,7 +235,7 @@ func (q *Queries) GetQuestionByMessage(ctx context.Context, arg GetQuestionByMes
 }
 
 const getQuestionByOperation = `-- name: GetQuestionByOperation :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE tool_operation_key = ?
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE tool_operation_key = ?
 `
 
 func (q *Queries) GetQuestionByOperation(ctx context.Context, toolOperationKey string) (Question, error) {
@@ -260,14 +257,13 @@ func (q *Queries) GetQuestionByOperation(ctx context.Context, toolOperationKey s
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
 }
 
 const getQuestionBySource = `-- name: GetQuestionBySource :one
-SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, queued, approval FROM questions WHERE source_submission_id = ? ORDER BY rowid LIMIT 1
+SELECT id, bot_id, session_id, source_submission_id, tool_operation_key, text, options_json, status, answer_submission_id, created_at, settled_at, "action", action_bot_id, approve_text, outcome, approval FROM questions WHERE source_submission_id = ? ORDER BY rowid LIMIT 1
 `
 
 func (q *Queries) GetQuestionBySource(ctx context.Context, sourceSubmissionID string) (Question, error) {
@@ -289,14 +285,13 @@ func (q *Queries) GetQuestionBySource(ctx context.Context, sourceSubmissionID st
 		&i.ActionBotID,
 		&i.ApproveText,
 		&i.Outcome,
-		&i.Queued,
 		&i.Approval,
 	)
 	return i, err
 }
 
 const listCurrentQuestions = `-- name: ListCurrentQuestions :many
-SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.queued, q.approval FROM questions q
+SELECT q.id, q.bot_id, q.session_id, q.source_submission_id, q.tool_operation_key, q.text, q.options_json, q.status, q.answer_submission_id, q.created_at, q.settled_at, q."action", q.action_bot_id, q.approve_text, q.outcome, q.approval FROM questions q
 JOIN sessions c ON c.id = q.session_id
 LEFT JOIN sessions p ON p.id = c.parent_id
 WHERE (q.bot_id = ?1 OR p.bot_id = ?1)
@@ -329,7 +324,6 @@ func (q *Queries) ListCurrentQuestions(ctx context.Context, botID string) ([]Que
 			&i.ActionBotID,
 			&i.ApproveText,
 			&i.Outcome,
-			&i.Queued,
 			&i.Approval,
 		); err != nil {
 			return nil, err

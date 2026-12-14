@@ -416,14 +416,12 @@ export type TaskBlocker = {
     eventType?: string;
     questionId?: string;
     question?: string;
-    queuePosition?: number;
 };
 
 export type TaskQuestion = {
     id: string;
     text: string;
     options: Array<string>;
-    queued: boolean;
     botId: string;
     sessionId: number;
 };

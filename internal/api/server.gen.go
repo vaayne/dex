@@ -2869,16 +2869,15 @@ type SystemUpdateChannel string
 
 // TaskBlocker defines model for TaskBlocker.
 type TaskBlocker struct {
-	EventType     *string         `json:"eventType,omitempty"`
-	Kind          TaskBlockerKind `json:"kind"`
-	Namespace     *string         `json:"namespace,omitempty"`
-	ObjectKey     *string         `json:"objectKey,omitempty"`
-	ObjectType    *string         `json:"objectType,omitempty"`
-	Question      *string         `json:"question,omitempty"`
-	QuestionId    *string         `json:"questionId,omitempty"`
-	QueuePosition *int64          `json:"queuePosition,omitempty"`
-	TaskKey       *string         `json:"taskKey,omitempty"`
-	WaitId        *int64          `json:"waitId,omitempty"`
+	EventType  *string         `json:"eventType,omitempty"`
+	Kind       TaskBlockerKind `json:"kind"`
+	Namespace  *string         `json:"namespace,omitempty"`
+	ObjectKey  *string         `json:"objectKey,omitempty"`
+	ObjectType *string         `json:"objectType,omitempty"`
+	Question   *string         `json:"question,omitempty"`
+	QuestionId *string         `json:"questionId,omitempty"`
+	TaskKey    *string         `json:"taskKey,omitempty"`
+	WaitId     *int64          `json:"waitId,omitempty"`
 }
 
 // TaskBlockerKind defines model for TaskBlocker.Kind.
@@ -3051,7 +3050,6 @@ type TaskQuestion struct {
 	BotId     string   `json:"botId"`
 	Id        string   `json:"id"`
 	Options   []string `json:"options"`
-	Queued    bool     `json:"queued"`
 	SessionId int64    `json:"sessionId"`
 	Text      string   `json:"text"`
 }

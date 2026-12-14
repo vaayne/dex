@@ -90,7 +90,7 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 			options = []string{}
 		}
 		out.Questions[i] = api.TaskQuestion{
-			Id: q.ID, Text: q.Text, Options: options, Queued: q.Queued != 0, BotId: q.BotID, SessionId: q.SessionID,
+			Id: q.ID, Text: q.Text, Options: options, BotId: q.BotID, SessionId: q.SessionID,
 		}
 	}
 	return out, nil
