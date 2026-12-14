@@ -28,6 +28,10 @@ func TestUserCallsRunnerToolsFromAcp(t *testing.T) {
 	id := newMachineACPSession(t, d, "", project)
 	turn := d.send(t, id, "Use runner tools")
 	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
+	setup := waitTaskFile(t, filepath.Join(project, "acp-mcp-resume"))
+	if !strings.Contains(setup, "Current runner: local.") || !strings.Contains(setup, "runner_read") {
+		t.Fatalf("ACP prompt missing runner guidance: %q", setup)
+	}
 
 	// All four tools are discoverable via tool_search, and runner_read is marked read-only.
 	for name, readOnly := range map[string]bool{

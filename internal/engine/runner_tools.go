@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -11,147 +12,129 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 	durableenv "github.com/MichaelKinsy/PiG/durable/env"
+	"github.com/recally-io/dex/internal/runner"
 )
 
 const runnerIDField = "runnerId"
 
+const runnerToolGuide = "Default file and shell tools run on this Runner. To read, edit, or run commands on another Runner, call runner_list to confirm its runnerId, then use runner_read, runner_write, runner_edit, or runner_bash (relative paths resolve from that Runner's bot workspace)."
+
 // runnerCodingTools exposes the existing coding tools with an explicit Runner target.
-func runnerCodingTools(acp AcpTools, envs *environments, base *durable.Extension) *Extension {
+func runnerCodingTools(botID string, acp AcpTools, envs *environments, base *durable.Extension) *Extension {
 	byName := make(map[string]*durable.ToolRegistration, len(base.Tools))
 	for _, tool := range base.Tools {
 		byName[tool.Name] = tool
 	}
-	extension := &Extension{Name: "runner-coding-tools"}
+	extension := &Extension{
+		Name: "runner-coding-tools",
+		Sections: []*durable.PromptSection{
+			acp.ExposeSection(&durable.PromptSection{
+				Key: "runner-tools",
+				Tag: new(false),
+				Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
+					if id := envs.currentRunnerID(ctx, int64(input.ConversationId)); id != "" {
+						return new(fmt.Sprintf("Current runner: %s. %s", id, runnerToolGuide)), nil
+					}
+					return new("This session uses the bot's default Runner (call runner_list to check its runnerId). " + runnerToolGuide), nil
+				},
+			}),
+		},
+	}
 	for _, name := range []string{"read", "write", "edit", "bash"} {
 		if tool := byName[name]; tool != nil {
-			extension.Tools = append(extension.Tools, runnerTool(acp, envs, tool))
+			extension.Tools = append(extension.Tools, runnerTool(botID, acp, envs, tool))
 		}
 	}
 	return extension
 }
 
-func runnerTool(acp AcpTools, envs *environments, base *durable.ToolRegistration) *durable.ToolRegistration {
+func runnerTool(botID string, acp AcpTools, envs *environments, base *durable.ToolRegistration) *durable.ToolRegistration {
 	name := "runner_" + base.Name
 	description := "Run " + base.Name + " on the selected Runner. " + base.Description
 	schema := runnerToolSchema(base.Parameters)
-	native := &durable.ToolRegistration{
-		Name:                   name,
-		Description:            description,
-		Parameters:             schema,
-		Replay:                 base.Replay,
-		ExecutionMode:          base.ExecutionMode,
-		OutputLimits:           base.OutputLimits,
-		StructuredOutputSchema: base.StructuredOutputSchema,
-		Callers:                base.Callers,
-	}
-	native.Execute = func(ctx context.Context, raw any, api durable.ToolExecutionApi) (durable.ToolExecutionResult, error) {
-		return executeRunnerTool(ctx, raw, api, envs, base)
-	}
-	if base.PrepareArguments != nil {
-		native.PrepareArguments = func(raw any) (any, error) {
-			args, err := durable.FromJsonValue[map[string]any](raw)
-			if err != nil {
-				return nil, err
-			}
-			runnerID, ok := args[runnerIDField].(string)
-			if !ok || runnerID == "" {
-				return nil, errors.New("runnerId is required")
-			}
-			args = maps.Clone(args)
-			delete(args, runnerIDField)
-			prepared, err := base.PrepareArguments(args)
-			if err != nil {
-				return nil, err
-			}
-			result, err := durable.FromJsonValue[map[string]any](prepared)
-			if err != nil {
-				return nil, err
-			}
-			result[runnerIDField] = runnerID
-			return result, nil
-		}
-	}
-	return acp.Expose(native, runnerContextTool(name, description, schema, envs, base), base.Name == "read")
-}
-
-func runnerContextTool(name, description string, schema map[string]any, envs *environments, base *durable.ToolRegistration) ContextJSONTool {
 	return newContextTextTool(name, description, schema, true, func(ctx context.Context, _ TaskContext, args map[string]any) (string, error) {
-		acpAPI := &runnerACPAPI{}
-		result, err := executeRunnerTool(ctx, args, acpAPI, envs, base)
-		if err != nil {
-			return "", err
-		}
-		parts := make([]string, 0, len(result.Output)+len(acpAPI.diagnostics)+len(result.Diagnostics)+1)
-		for _, content := range result.Output {
-			text, ok := content.(ai.TextContent)
-			if !ok {
-				return "", errors.New("runner tools require a text result")
-			}
-			parts = append(parts, text.Text)
-		}
-		if len(result.Output) == 0 && result.HasStructuredOutput {
-			if text, _ := acpAPI.RetainedOutput(); text != "" {
-				parts = append(parts, text)
-			}
-		}
-		for _, note := range acpAPI.allDiagnostics() {
-			parts = append(parts, note.Message)
-		}
-		for _, note := range result.Diagnostics {
-			parts = append(parts, note.Message)
-		}
-		text := strings.Join(parts, "\n")
-		if isToolError(result) {
-			return "", errors.New(text)
-		}
-		return text, nil
-	})
+		return executeRunnerTool(ctx, args, envs, base)
+	}).AcpNative(botID, acp, base.Name == "read")
 }
 
-func executeRunnerTool(ctx context.Context, raw any, api durable.ToolExecutionApi, envs *environments, base *durable.ToolRegistration) (durable.ToolExecutionResult, error) {
-	args, err := durable.FromJsonValue[map[string]any](raw)
-	if err != nil {
-		return durable.ToolExecutionResult{}, err
-	}
+func executeRunnerTool(ctx context.Context, args map[string]any, envs *environments, base *durable.ToolRegistration) (string, error) {
 	runnerID, ok := args[runnerIDField].(string)
 	if !ok || runnerID == "" {
-		return durable.ToolExecutionResult{}, errors.New("runnerId is required")
+		return "", errors.New("runnerId is required")
 	}
 	args = maps.Clone(args)
 	delete(args, runnerIDField)
-	acpAPI, isACP := api.(*runnerACPAPI)
-	if isACP && base.PrepareArguments != nil {
+	if base.PrepareArguments != nil {
 		prepared, err := base.PrepareArguments(args)
 		if err != nil {
-			return durable.ToolExecutionResult{}, err
+			return "", err
 		}
 		args, err = durable.FromJsonValue[map[string]any](prepared)
 		if err != nil {
-			return durable.ToolExecutionResult{}, err
+			return "", err
 		}
 	}
 	target, err := envs.byID(ctx, runnerID)
 	if err != nil {
-		return durable.ToolExecutionResult{}, err
+		return "", err
 	}
 	targetEnv, err := target.executionEnv(ctx, "")
 	if err != nil {
-		return durable.ToolExecutionResult{}, err
+		return "", err
 	}
+	api := &runnerToolAPI{env: acpTextEnv{targetEnv}}
 	ctx = context.WithValue(ctx, toolSessionEnvKey{}, target)
-	if isACP {
-		acpAPI.env = acpTextEnv{targetEnv}
-		return base.Execute(ctx, args, acpAPI)
+	result, err := base.Execute(ctx, args, api)
+	if err != nil {
+		return "", err
 	}
-	return base.Execute(ctx, args, runnerToolAPI{ToolExecutionApi: api, env: targetEnv})
+	apiDiagnostics := api.allDiagnostics()
+	parts := make([]string, 0, len(result.Output)+len(apiDiagnostics)+len(result.Diagnostics)+1)
+	for _, content := range result.Output {
+		text, ok := content.(ai.TextContent)
+		if !ok {
+			return "", errors.New("runner tools require a text result")
+		}
+		parts = append(parts, text.Text)
+	}
+	if len(result.Output) == 0 && result.HasStructuredOutput {
+		if text, _ := api.RetainedOutput(); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	for _, note := range apiDiagnostics {
+		parts = append(parts, note.Message)
+	}
+	for _, note := range result.Diagnostics {
+		parts = append(parts, note.Message)
+	}
+	text := strings.Join(parts, "\n")
+	if isToolError(result) {
+		return "", errors.New(text)
+	}
+	return text, nil
 }
 
-type runnerToolAPI struct {
-	durable.ToolExecutionApi
-	env durableenv.ExecutionEnv
+func (e *environments) currentRunnerID(ctx context.Context, conversationID int64) string {
+	if project, ok := AcpProjectForTool(ctx); ok && project.RunnerID != "" {
+		return project.RunnerID
+	}
+	if e == nil {
+		return ""
+	}
+	if e.selected != nil && conversationID > 0 {
+		if id, err := e.selected(ctx, Ref{BotID: e.botID, ID: conversationID}); err == nil && id != "" {
+			return id
+		}
+	}
+	e.mu.Lock()
+	own := e.own
+	e.mu.Unlock()
+	if own != nil && own.Kind() == runner.KindLocal {
+		return runner.LocalID
+	}
+	return ""
 }
-
-func (a runnerToolAPI) Env() durableenv.ExecutionEnv { return a.env }
 
 type acpTextEnv struct {
 	durableenv.ExecutionEnv
@@ -169,7 +152,7 @@ func (e acpTextEnv) OpenBinaryReader(ctx context.Context, path string, opts *dur
 	return reader, nil
 }
 
-type runnerACPAPI struct {
+type runnerToolAPI struct {
 	durable.ToolExecutionApi
 	env         durableenv.ExecutionEnv
 	mu          sync.Mutex
@@ -177,13 +160,13 @@ type runnerACPAPI struct {
 	diagnostics []durable.ToolDiagnostic
 }
 
-func (a *runnerACPAPI) Env() durableenv.ExecutionEnv { return a.env }
+func (a *runnerToolAPI) Env() durableenv.ExecutionEnv { return a.env }
 
-func (a *runnerACPAPI) Agent(context.Context) (durable.Agent, error) {
-	return durable.Agent{}, errors.New("ACP file tools cannot read images; use a UTF-8 text file")
+func (a *runnerToolAPI) Agent(context.Context) (durable.Agent, error) {
+	return durable.Agent{}, errors.New("runner tools cannot read images; use a UTF-8 text file")
 }
 
-func (a *runnerACPAPI) Output(chunk any, _ ...durableenv.ShellOutputSkip) {
+func (a *runnerToolAPI) Output(chunk any, _ ...durableenv.ShellOutputSkip) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch typed := chunk.(type) {
@@ -194,21 +177,21 @@ func (a *runnerACPAPI) Output(chunk any, _ ...durableenv.ShellOutputSkip) {
 	}
 }
 
-func (a *runnerACPAPI) OutputWindow() *durableenv.ShellOutputWindow { return nil }
+func (a *runnerToolAPI) OutputWindow() *durableenv.ShellOutputWindow { return nil }
 
-func (a *runnerACPAPI) RetainedOutput() (string, bool) {
+func (a *runnerToolAPI) RetainedOutput() (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.output.String(), false
 }
 
-func (a *runnerACPAPI) Diagnostic(d durable.ToolDiagnostic) {
+func (a *runnerToolAPI) Diagnostic(d durable.ToolDiagnostic) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.diagnostics = append(a.diagnostics, d)
 }
 
-func (a *runnerACPAPI) allDiagnostics() []durable.ToolDiagnostic {
+func (a *runnerToolAPI) allDiagnostics() []durable.ToolDiagnostic {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.diagnostics)
