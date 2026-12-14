@@ -7,6 +7,18 @@ import (
 	"github.com/recally-io/dex/internal/session"
 )
 
+func (h *handler) ListAllAutomations(ctx context.Context, req api.ListAllAutomationsRequestObject) (api.ListAllAutomationsResponseObject, error) {
+	botFilter := ""
+	if req.Params.BotId != nil {
+		botFilter = *req.Params.BotId
+	}
+	list, err := h.Automations.ListAll(ctx, botFilter)
+	if err != nil {
+		return nil, err
+	}
+	return api.ListAllAutomations200JSONResponse{Automations: list}, nil
+}
+
 func (h *handler) ListAutomations(ctx context.Context, _ api.ListAutomationsRequestObject) (api.ListAutomationsResponseObject, error) {
 	list, err := h.Automations.List(ctx, botID(ctx))
 	if err != nil {

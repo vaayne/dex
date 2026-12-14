@@ -81,6 +81,9 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		if r.isArtifacts() {
 			return locales.Artifacts(cx)
 		}
+		if r.isAutomations() {
+			return locales.Automations(cx)
+		}
 		path, _, _ := strings.Cut(r.path(), "?")
 		if path == "/integrations" {
 			return locales.TabIntegrations(cx)
@@ -229,7 +232,7 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 				parents = []breadcrumbCrumb{{label: locales.TabSettings(cx), route: workspaceWebRoute("/b/" + botID + "/bot")}}
 			case "automations":
 				if detail != "" {
-					parents = []breadcrumbCrumb{{label: locales.Automations(cx), route: workspaceWebRoute("/b/" + botID + "/automations")}}
+					parents = []breadcrumbCrumb{{label: locales.Automations(cx), route: workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(botID))}}
 				}
 			}
 			return s.botBreadcrumb(cx, botID, parents, title)
@@ -241,56 +244,15 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 	}}
 }
 
-func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutTier, showWidth bool) []core.Node {
-	if r.botID == "" {
+func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutTier, _ bool) []core.Node {
+	if r.botID == "" || r.kind != routeChat {
 		return nil
 	}
-	colors := ui.ColorsOf(cx)
 	size := core.Points(32)
 	if tier == tierMobile {
 		size = 44
 	}
-	failed := func() bool {
-		for _, bot := range s.store.bots.Get() {
-			if bot.ID == r.botID {
-				return bot.Activity != nil && bot.Activity.AutomationFailed
-			}
-		}
-		return false
-	}
-	link := func(segment string) func() {
-		return func() { s.open(workspaceWebRoute("/b/" + r.botID + "/" + segment)) }
-	}
-	label := func() string {
-		if failed() {
-			return locales.Automations(cx) + " · Latest run failed"
-		}
-		return locales.Automations(cx)
-	}
-	items := []core.Node{
-		ui.MenuItem{TestID: "open-automations", TextFunc: label, Icon: lucide.CalendarClock, OnSelect: link("automations")},
-		ui.MenuItem{TestID: "open-bot-settings", Text: locales.BotSettings(cx), Icon: lucide.Settings, OnSelect: link("bot")},
-	}
-	if showWidth && s.chatWidth != nil && s.setChatWidth != nil {
-		items = append(items, ui.MenuItem{TestID: "toggle-chat-width", Text: "Wide reading width", Checked: func() bool { return s.chatWidth.Get() == chatWidthWide }, OnSelect: func() {
-			if s.chatWidth.GetUntracked() == chatWidthWide {
-				s.setChatWidth(chatWidthCentered)
-			} else {
-				s.setChatWidth(chatWidthWide)
-			}
-		}})
-	}
-	dims := core.Style{Width: core.Pt(size), Height: core.Pt(size)}
-	actions := []core.Node{
-		ui.IconButton{TestID: "new-isolated-session", Label: locales.NewIsolatedSession(cx), Icon: lucide.MessageCircleDashed, Size: size, IconSize: 16, OnPress: func() { s.newIsolatedSession(cx, r) }},
-	}
-	if r.kind == routeChat {
-		actions = append(actions, s.artifactsPopover(cx, r, size))
-	}
-	return append(actions, ui.Menu{TestID: "bot-menu", Label: "Bot menu", Align: core.AlignEnd, Trigger: ui.Button{Variant: ui.ButtonGhost, Style: dims}, Face: core.View{
-		Style:    dims.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
-		Children: []core.Node{ui.Icon(lucide.Ellipsis, 16, colors.Text), core.Show{When: failed, Then: func(*core.Scope) core.Node { return activityDot(colors.Danger) }}},
-	}, Children: items})
+	return []core.Node{s.artifactsPopover(cx, r, size)}
 }
 
 type sessionArtifactsSnapshot struct {
@@ -354,7 +316,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 						}
 						sid = mainSess.Id
 					}
-					path := "/api/artifacts?botId=" + url.QueryEscape(botID) + "&sessionId=" + strconv.FormatInt(sid, 10)
+					path := "/api/artifacts?botId=" + url.QueryEscape(botID) + "&sessionId=" + strconv.FormatInt(sid, 10) + "&includeDescendants=true"
 					resp, err := loadJSON[api.ListArtifacts200JSONResponse](ctx, s.client, path)
 					if err != nil {
 						return sessionArtifactsSnapshot{}, err

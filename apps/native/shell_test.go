@@ -388,46 +388,21 @@ func TestUserTogglesAndSyncsDesktopChatWidth(t *testing.T) {
 	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}), nsgotest.Size(1120, 760))
 	app.WaitFor("id:workspace-shell", 15*time.Second)
 	app.WaitFor(workspaceView, 15*time.Second)
-	app.WaitFor("id:bot-menu", 10*time.Second)
 	embeddedReady(app)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-chat-width", `"centered"`) })
-	app.Press("id:bot-menu")
-	app.WaitFor("id:open-automations", 10*time.Second)
-	app.WaitFor("id:open-bot-settings", 10*time.Second)
-	app.Press("id:toggle-chat-width")
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-chat-width", `"wide"`) })
-	if saved, _ := app.Storage().GetItem(chatWidthKey); saved != chatWidthWide {
-		t.Fatalf("saved chat width = %q", saved)
+	// Wide reading width now lives in Settings -> General and syncs via hostMessage.
+	if app.Exists("id:bot-menu") {
+		t.Fatal("chat header still renders removed bot-menu")
 	}
+	app.Emit(workspaceView, "hostMessage", `{"op":"chatWidth","value":"wide"}`)
+	app.WaitUntil(10*time.Second, func() bool { saved, _ := app.Storage().GetItem(chatWidthKey); return saved == chatWidthWide })
 	app.Emit(workspaceView, "hostMessage", `{"op":"chatWidth","value":"centered"}`)
 	app.WaitUntil(10*time.Second, func() bool { saved, _ := app.Storage().GetItem(chatWidthKey); return saved == chatWidthCentered })
-
-	// Narrowing to Pad and Mobile hides the checkbox, even when the Bot menu is open.
-	for _, width := range []core.Points{820, 393} {
-		app.Resize(width, 852)
-		app.AccessibilityAction("id:bot-menu", core.ActionActivate)
-		app.WaitFor("id:open-bot-settings", 10*time.Second)
-		if app.Exists("id:toggle-chat-width") {
-			t.Fatalf("width %v rendered desktop width control", width)
-		}
-		app.Key("Escape")
-		app.WaitForGone("id:open-bot-settings", 10*time.Second)
-	}
 
 	restored := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, chatWidthKey: chatWidthWide}), nsgotest.Size(1120, 760))
 	restored.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(restored)
 	restored.WaitUntil(10*time.Second, func() bool { return webCommand(restored, "dex-native-chat-width", `"wide"`) })
-
-	if nsgotest.Target() != "" {
-		return
-	}
-	mobile := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}),
-		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
-	mobile.WaitFor(workspaceView, 15*time.Second)
-	if mobile.Exists("id:toggle-chat-width") {
-		t.Fatal("mobile chat header rendered the desktop reading width toggle")
-	}
 }
 
 func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {
@@ -494,8 +469,9 @@ func TestParentRouteFollowsBotProfileDrilldown(t *testing.T) {
 		{"/b/default/integrations", "/b/default/bot"},
 		{"/b/default/secrets", "/b/default/bot"},
 		{"/b/default/channels/telegram", "/b/default/bot"},
-		{"/b/default/automations", "/b/default"},
-		{"/b/default/automations/daily", "/b/default/automations"},
+		{"/b/default/automations", ""},
+		{"/automations", ""},
+		{"/b/default/automations/daily", "/automations?bot=default"},
 		{"/b/default/artifacts", ""},
 		{"/artifacts", ""},
 		{"/board", ""},

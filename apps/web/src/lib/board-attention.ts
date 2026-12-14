@@ -63,10 +63,16 @@ export function sidebarStatus(session: BoardAttentionSession, now: number) {
   const since = session.since === undefined ? "now" : ago(session.since, now);
   // A stalled Session is silent since its oldest tool started, or since its last activity.
   const silent = session.toolStartedAt ?? session.lastActivityAt;
+  const monitors = session.activeMonitors ?? 0;
 
   const text = {
     attention: "Needs you",
-    running: since === "now" ? "Running" : since,
+    running:
+      !session.busy && monitors > 0
+        ? `${monitors} ${monitors === 1 ? "monitor" : "monitors"}`
+        : since === "now"
+          ? "Running"
+          : since,
     stalled: silent === undefined ? "Stalled" : `Stalled ${ago(silent, now)}`,
     queued: "Queued",
     offline: "Offline",

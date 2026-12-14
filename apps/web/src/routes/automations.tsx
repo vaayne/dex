@@ -4,13 +4,16 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { Automation, AutomationRun, AutomationResult } from "../api/generated/types.gen";
 import {
-  listAutomationsOptions,
+  listAllAutomationsOptions,
+  listBotsOptions,
   getAutomationOptions,
   listAutomationRunsOptions,
   updateAutomationMutation,
   deleteAutomationMutation,
   runAutomationMutation,
 } from "../api/generated/@tanstack/react-query.gen";
+import { BotAvatar } from "../components/bot-avatar";
+import { cn } from "../lib/utils";
 import {
   automationResultsOptions,
   useContinueResult,
@@ -72,7 +75,8 @@ function RunPill({ run, className = "" }: { run: AutomationRun; className?: stri
 
 // The update endpoint takes the whole automation, so a change to one field resends the others.
 function useAutomationUpdate(automation: Automation) {
-  const botId = useBotId();
+  const contextBotId = useBotId();
+  const botId = automation.botId || contextBotId;
 
   const update = useMutation({
     ...updateAutomationMutation(),
@@ -121,38 +125,96 @@ function EnabledSwitch({ automation }: { automation: Automation }) {
   );
 }
 
-export function AutomationsPage() {
+export function AutomationsPage({
+  botFilter,
+  onBotFilterChange,
+}: {
+  botFilter?: string;
+  onBotFilterChange?: (bot?: string) => void;
+}) {
   return (
     <FramedPage
+      headerTitle="Automations"
       title="Automations"
-      description="Prompts that the bot runs on a schedule. Each run has its own record."
+      description="Prompts that bots run on a schedule. Each run has its own record."
     >
-      <AutomationsSection />
+      <AutomationsSection botFilter={botFilter} onBotFilterChange={onBotFilterChange} />
     </FramedPage>
   );
 }
 
-function AutomationsSection() {
-  const botId = useBotId();
+function AutomationsSection({
+  botFilter,
+  onBotFilterChange,
+}: {
+  botFilter?: string;
+  onBotFilterChange?: (bot?: string) => void;
+}) {
+  const bots = useQuery(listBotsOptions());
+  const botList = bots.data?.bots ?? [];
+  const activeBot = botFilter ? botList.find((b) => b.id === botFilter) : undefined;
 
   const automations = useQuery({
-    ...listAutomationsOptions({ path: { botId } }),
+    ...listAllAutomationsOptions({ query: botFilter ? { botId: botFilter } : undefined }),
     refetchInterval: 10_000,
   });
 
-  const settings = useBotSettings(botId);
   const [create, setCreate] = useState(false);
   const list = automations.data?.automations ?? [];
   const on = list.filter((a) => a.enabled).length;
-  // Every automation uses the bot model. Without one, a new automation could not run.
-  const noModel = !!settings.data && !settings.data.bot.modelId;
+  const botById = new Map(botList.map((b) => [b.id!, b]));
+  const eligibleBots = botList.filter((b) => Boolean(b.modelId));
+  // Every automation uses its bot model. Without one, a new automation could not run.
+  const noModel = activeBot ? !activeBot.modelId : bots.isSuccess && eligibleBots.length === 0;
+  const defaultCreateBotId = activeBot?.id ?? eligibleBots[0]?.id ?? botList[0]?.id ?? "default";
 
   return (
     <>
+      {botList.length > 1 && onBotFilterChange ? (
+        <div
+          role="group"
+          aria-label="Filter automations by bot"
+          className="mb-5 flex flex-wrap items-center gap-1.5"
+        >
+          <button
+            type="button"
+            aria-pressed={!botFilter}
+            onClick={() => onBotFilterChange(undefined)}
+            className={cn(
+              "flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
+              !botFilter
+                ? "border-foreground bg-foreground text-background"
+                : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            All bots
+          </button>
+          {botList.map((bot) => {
+            const selected = botFilter === bot.id;
+
+            return (
+              <button
+                key={bot.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onBotFilterChange(selected ? undefined : bot.id)}
+                className={cn(
+                  "flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                  selected
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                <BotAvatar bot={bot} className="size-4 text-xs" />
+                <span className="max-w-32 truncate">{bot.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       <Section
-        title="All automations"
+        title={activeBot ? `${activeBot.name} automations` : "All automations"}
         caption={`${on} of ${list.length} on. Open one to see its runs.`}
-        // SAFETY: ToggleGroup values come only from the two Filter items below.
         action={
           <Button disabled={noModel} onClick={() => setCreate(true)}>
             New automation
@@ -170,35 +232,45 @@ function AutomationsSection() {
         ) : list.length ? (
           <Panel>
             <ul className="divide-y divide-border">
-              {list.map((automation) => (
-                <li key={automation.id} className="flex items-start gap-3 px-4 py-3">
-                  <Link
-                    to="/b/$botId/automations/$automationId"
-                    params={{ botId, automationId: automation.id }}
-                    className="group min-w-0 flex-1"
-                  >
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere] group-hover:underline">
-                        {automation.name}
+              {list.map((automation) => {
+                const ownerBot = botById.get(automation.botId);
+
+                return (
+                  <li key={automation.id} className="flex items-start gap-3 px-4 py-3">
+                    <Link
+                      to="/b/$botId/automations/$automationId"
+                      params={{ botId: automation.botId, automationId: automation.id }}
+                      className="group min-w-0 flex-1"
+                    >
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere] group-hover:underline">
+                          {automation.name}
+                        </span>
+                        {!botFilter && ownerBot ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                            <BotAvatar bot={ownerBot} className="size-3.5 text-xs" />
+                            <span>{ownerBot.name}</span>
+                          </span>
+                        ) : null}
+                        {automation.lastRun && automation.lastRun.status !== "done" ? (
+                          <Badge
+                            variant={automation.lastRun.status === "failed" ? "destructive" : "outline"}
+                            className={`h-5 shrink-0 px-2 text-xs ${automation.lastRun.status === "running" ? "border-orange/30 bg-orange-tint text-orange" : ""}`}
+                          >
+                            Last run {runLabel[automation.lastRun.status].toLowerCase()}
+                          </Badge>
+                        ) : null}
                       </span>
-                      {automation.lastRun && automation.lastRun.status !== "done" ? (
-                        <Badge
-                          variant={automation.lastRun.status === "failed" ? "destructive" : "outline"}
-                          className={`h-5 shrink-0 px-2 text-xs ${automation.lastRun.status === "running" ? "border-orange/30 bg-orange-tint text-orange" : ""}`}
-                        >
-                          Last run {runLabel[automation.lastRun.status].toLowerCase()}
-                        </Badge>
-                      ) : null}
-                    </span>
-                    <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                      <span>{scheduleText(automation.schedule, automation.timeZone)}</span>
-                      <span>{sessionText(automation)}</span>
-                      <span className="font-mono text-xs tabular-nums">{nextText(automation)}</span>
-                    </span>
-                  </Link>
-                  <EnabledSwitch automation={automation} />
-                </li>
-              ))}
+                      <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                        <span>{scheduleText(automation.schedule, automation.timeZone)}</span>
+                        <span>{sessionText(automation)}</span>
+                        <span className="font-mono text-xs tabular-nums">{nextText(automation)}</span>
+                      </span>
+                    </Link>
+                    <EnabledSwitch automation={automation} />
+                  </li>
+                );
+              })}
             </ul>
           </Panel>
         ) : (
@@ -209,7 +281,13 @@ function AutomationsSection() {
           </Empty>
         )}
       </Section>
-      {create ? <AutomationDialog onClose={() => setCreate(false)} /> : null}
+      {create ? (
+        <AutomationDialog
+          botId={defaultCreateBotId}
+          selectableBots={activeBot ? undefined : botList}
+          onClose={() => setCreate(false)}
+        />
+      ) : null}
     </>
   );
 }
@@ -490,7 +568,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
     ...deleteAutomationMutation(),
     onSuccess: async () => {
       await refreshAutomations(botId);
-      await navigate({ to: "/b/$botId/automations", params: { botId } });
+      await navigate({ to: "/automations", search: { bot: botId } });
     },
   });
 
