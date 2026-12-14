@@ -172,6 +172,11 @@ func TestUserTaskBoardLinksOnlyDirectChildrenAcrossBots(t *testing.T) {
 	if err != nil || len(links) != 3 || links[0].SessionID != 4 || links[0].IsPrimary != 1 {
 		t.Fatalf("links = %+v, %v; want direct child 4 primary of three links", links, err)
 	}
+	// Plain links stay in the Session list; only the two promotions are Timeline decisions.
+	var decisions int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM task_entries WHERE task_id = ? AND kind = 'execution'`, task.ID).Scan(&decisions); err != nil || decisions != 2 {
+		t.Fatalf("execution entries = %d, %v; want two primary changes", decisions, err)
+	}
 }
 
 func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {

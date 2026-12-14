@@ -104,7 +104,9 @@ and channel revocation checks; transport retries do not retry work.
 `tasks` stores the projection and the responsible Session reference.
 `task_inputs` binds submissions to the Task generation. `task_sessions`
 records linked history, not authority. The append-only `task_entries` Timeline
-records provenance and evidence. The initial brief in the Timeline supplies
+records provenance and evidence. It does not copy Session history: a plain
+Session link stays in `task_sessions`, and only a change of primary Session is
+a Timeline decision. The initial brief in the Timeline supplies
 the Task goal. Dependencies link siblings. Event Monitors use the existing
 `task_waits` and Source event tables; they do not add a polling loop. The native
 store owns admission and results. See [Architecture](architecture.md).

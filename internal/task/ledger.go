@@ -239,10 +239,10 @@ func (l *Ledger) recordExternal(ctx context.Context, task sqlc.Task, content, ev
 }
 
 // LinkSession links an authorized Session and, if requested, makes it primary.
-// It leaves a replay of an existing link and role unchanged.
+// It leaves a replay of an existing link and role unchanged. The Session list
+// already shows each link, so only a new primary Session is a Timeline decision.
 func (l *Ledger) LinkSession(ctx context.Context, actor Actor, task sqlc.Task, sessionID int64, promote bool, now int64) error {
 	exec, err := l.q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: task.ID, SessionID: sessionID, LinkedAt: now})
-	added := err == nil
 	if errors.Is(err, sql.ErrNoRows) {
 		exec, err = l.q.GetTaskSession(ctx, sqlc.GetTaskSessionParams{TaskID: task.ID, SessionID: sessionID})
 	}
@@ -253,23 +253,20 @@ func (l *Ledger) LinkSession(ctx context.Context, actor Actor, task sqlc.Task, s
 	if err := l.q.ProjectTaskChildSession(ctx, sessionID); err != nil {
 		return err
 	}
-	changePrimary := promote && exec.IsPrimary == 0
-	if !added && !changePrimary {
+	if !promote || exec.IsPrimary != 0 {
 		return nil
 	}
-	if changePrimary {
-		if err := l.q.ClearTaskPrimarySession(ctx, task.ID); err != nil {
-			return err
-		}
-		if err := l.q.PromoteTaskSession(ctx, exec.ID); err != nil {
-			return err
-		}
+	if err := l.q.ClearTaskPrimarySession(ctx, task.ID); err != nil {
+		return err
+	}
+	if err := l.q.PromoteTaskSession(ctx, exec.ID); err != nil {
+		return err
 	}
 	meta, err := json.Marshal(struct {
 		ExecutionID string `json:"executionID"`
 		SessionID   int64  `json:"conversationID"`
 		Primary     bool   `json:"primary"`
-	}{exec.ID, sessionID, changePrimary || exec.IsPrimary == 1})
+	}{exec.ID, sessionID, true})
 	if err != nil {
 		return err
 	}
