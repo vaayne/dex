@@ -73,7 +73,8 @@ DELETE FROM monitors WHERE id = ? AND kind = 'command' AND state = 'starting';
 
 -- name: FinishCommand :execrows
 UPDATE monitors
-SET state = @state, exit_status = @exit_status, reason = @reason, ended_at = @ended_at, updated_at = @ended_at
+SET state = @state, exit_status = @exit_status, reason = @reason, ended_at = @ended_at, updated_at = @ended_at,
+    runs = 1
 WHERE id = @id AND kind = 'command' AND state IN ('starting', 'running');
 
 -- name: MarkCommandsUnknown :execrows

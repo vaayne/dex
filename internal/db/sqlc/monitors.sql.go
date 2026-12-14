@@ -256,7 +256,8 @@ func (q *Queries) DeleteCommandStart(ctx context.Context, id string) error {
 
 const finishCommand = `-- name: FinishCommand :execrows
 UPDATE monitors
-SET state = ?1, exit_status = ?2, reason = ?3, ended_at = ?4, updated_at = ?4
+SET state = ?1, exit_status = ?2, reason = ?3, ended_at = ?4, updated_at = ?4,
+    runs = 1
 WHERE id = ?5 AND kind = 'command' AND state IN ('starting', 'running')
 `
 
