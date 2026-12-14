@@ -104,7 +104,7 @@ func TestUserKeepsTaskHistoryWhenLegacyGoPluginsAreRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	upgradeFiles := migrationFS(t, func(name string) bool { return !strings.HasSuffix(name, "_remove_archive.sql") })
+	upgradeFiles := migrationFS(t, func(name string) bool { return name < "20261212080000_" })
 	provider, err = goose.NewProvider(goose.DialectSQLite3, conn, upgradeFiles)
 	if err != nil {
 		t.Fatal(err)

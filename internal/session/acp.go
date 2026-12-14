@@ -273,9 +273,11 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		}
 	}
 	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
-	if independent, err := acceptsIndependentInput(ctx, s.q, turn.session); err != nil {
-		return err
-	} else if web && independent && stream.Next != nil {
+	independent, err := acceptsIndependentInput(ctx, s.q, turn.session)
+	if err != nil && ctx.Err() == nil {
+		hooks.Log.WarnContext(ctx, "read ACP independent input scope", "err", err)
+	}
+	if web && independent && stream.Next != nil {
 		target := *request.Target
 		hooks.OnSteerable = func(send engine.AcpSteer) {
 			s.acpSteers.Store(request.Ref, acpSteer{target: target, send: send})
