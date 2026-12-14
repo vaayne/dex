@@ -76,8 +76,9 @@ WHERE sessions.id = @id AND sessions.bot_id = @bot_id AND sessions.execution_id 
 SELECT
     (SELECT count(*) FROM submissions s JOIN sessions c ON c.id = s.session_id
      WHERE c.bot_id = @bot_id AND c.runner_id = '' AND s.status = 'pending')
-    + (SELECT count(*) FROM background_commands b JOIN sessions c ON c.id = b.session_id
-       WHERE c.bot_id = @bot_id AND c.runner_id = '' AND b.state IN ('starting', 'running'))
+    + (SELECT count(*) FROM monitors b JOIN sessions c ON c.id = b.session_id
+       WHERE c.bot_id = @bot_id AND c.runner_id = '' AND b.kind = 'command'
+       AND b.state IN ('starting', 'running'))
     + (SELECT count(*) FROM sessions c
        WHERE c.bot_id = @bot_id AND c.runner_id = '' AND c.abort_pending = 1)
     + (SELECT count(*) FROM main_turn_stops m JOIN sessions c ON c.id = m.session_id
@@ -93,8 +94,8 @@ ORDER BY s.rowid;
 
 -- name: CountDefaultSessionUnknownProcesses :one
 -- Processes that a crash left without a known end can still run on the earlier Runner.
-SELECT count(*) FROM background_commands b JOIN sessions c ON c.id = b.session_id
-WHERE c.bot_id = @bot_id AND c.runner_id = '' AND b.state = 'unknown';
+SELECT count(*) FROM monitors b JOIN sessions c ON c.id = b.session_id
+WHERE c.bot_id = @bot_id AND c.runner_id = '' AND b.kind = 'command' AND b.state = 'unknown';
 
 -- name: ListBotExecutions :many
 -- The native conversations of a Bot's Sessions, with their explicit Runner selection.

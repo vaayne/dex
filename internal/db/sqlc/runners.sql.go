@@ -47,8 +47,8 @@ func (q *Queries) ClearDefaultSessionCwd(ctx context.Context, botID string) erro
 }
 
 const countDefaultSessionUnknownProcesses = `-- name: CountDefaultSessionUnknownProcesses :one
-SELECT count(*) FROM background_commands b JOIN sessions c ON c.id = b.session_id
-WHERE c.bot_id = ?1 AND c.runner_id = '' AND b.state = 'unknown'
+SELECT count(*) FROM monitors b JOIN sessions c ON c.id = b.session_id
+WHERE c.bot_id = ?1 AND c.runner_id = '' AND b.kind = 'command' AND b.state = 'unknown'
 `
 
 // Processes that a crash left without a known end can still run on the earlier Runner.
@@ -63,8 +63,9 @@ const countDefaultSessionWork = `-- name: CountDefaultSessionWork :one
 SELECT
     (SELECT count(*) FROM submissions s JOIN sessions c ON c.id = s.session_id
      WHERE c.bot_id = ?1 AND c.runner_id = '' AND s.status = 'pending')
-    + (SELECT count(*) FROM background_commands b JOIN sessions c ON c.id = b.session_id
-       WHERE c.bot_id = ?1 AND c.runner_id = '' AND b.state IN ('starting', 'running'))
+    + (SELECT count(*) FROM monitors b JOIN sessions c ON c.id = b.session_id
+       WHERE c.bot_id = ?1 AND c.runner_id = '' AND b.kind = 'command'
+       AND b.state IN ('starting', 'running'))
     + (SELECT count(*) FROM sessions c
        WHERE c.bot_id = ?1 AND c.runner_id = '' AND c.abort_pending = 1)
     + (SELECT count(*) FROM main_turn_stops m JOIN sessions c ON c.id = m.session_id
