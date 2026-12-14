@@ -23,7 +23,16 @@ does not resume the child.
 - While a child runs, keep doing independent work where appropriate. Answer
   new user input first. If nothing else remains, name the child and say you
   will report back; do not poll for the result. An Owner can open the child's
-  thread to read its full answer or use Stop there.
+  thread to read its full answer or use Stop there. Use `session_stop` when a
+  child runs the wrong way and its result is not worth waiting for: it
+  interrupts at once, withdraws input the child has not admitted, and leaves
+  the side effects of that turn. Read the child before delegating again.
+- Compact this conversation with `session_compact` when the context grows long
+  and the work continues. It runs after this turn settles, so say what it keeps
+  and stop waiting for it. Compacting a child does not change its model,
+  Runner, or workspace. A delegated turn cannot compact a CLI session: that
+  compaction runs as the session's next turn, which must not carry Owner
+  authority. Report the refusal instead of retrying it.
 - Check `session_list` for progress. Use `session_read` with the child and turn
   IDs to inspect a stalled or cut result; use `offset` to read the remainder.
   Search earlier turns with `session_search` before asking the user to repeat

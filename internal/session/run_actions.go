@@ -26,8 +26,35 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 
 // Compact summarizes the older context of a writable session. It also works while the session runs; the
 // summary joins the context at the run's next boundary. The transcript shows the progress and the
-// outcome. Instructions say what the summary must keep.
+// outcome. Instructions say what the summary must keep. An ACP session uses the compact command of its
+// CLI, because the CLI owns its context.
 func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, instructions, requestID string) error {
+	return s.compactAs(ctx, botID, sessionID, instructions, requestID, true)
+}
+
+// compactAs compacts a session on behalf of a caller. An ACP compaction reaches the CLI as an input
+// of its session, so only an Owner input may ask for it: that input runs the next turn, and the next
+// turn must not hold more authority than the turn that asked. A delegated caller would otherwise turn
+// a child's next turn into an Owner turn, with the Owner tools that follow from it.
+func (s *Service) compactAs(ctx context.Context, botID string, sessionID int64, instructions, requestID string, owner bool) error {
+	conv, err := s.writableSession(ctx, botID, sessionID)
+	if err != nil {
+		return err
+	}
+	bot, err := s.q.GetBot(ctx, botID)
+	if err != nil {
+		return err
+	}
+	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	if err != nil {
+		return err
+	}
+	if options.ACP {
+		if !owner {
+			return ErrAcpCompactOwner
+		}
+		return s.submitAcpCompact(ctx, conv, options, instructions, requestID)
+	}
 	return s.runAction(ctx, botID, sessionID, requestID, &instructions)
 }
 

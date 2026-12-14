@@ -505,11 +505,11 @@ The catalog includes these platform tools when the native selection permits them
 - Tasks: `task_read`, `task_post`, `task_split`, `task_list`, `task_new`,
   `task_update`. Children report to their parent
   without direct access to Board tools.
-- Sessions and projects: `session_new`, `session_send`, `session_fork`,
-  `session_list`, `session_read`, `session_search`, `runner_list`,
-  `session_set_cwd`. An ACP child queues a message sent with `mode: steer`. A project
-  change applies to inputs admitted after the change. The active CLI keeps its
-  current directory.
+- Sessions and projects: `session_new`, `session_send`, `session_stop`,
+  `session_compact`, `session_fork`, `session_list`, `session_read`,
+  `session_search`, `runner_list`, `session_set_cwd`. An ACP child queues a
+  message sent with `mode: steer`. A project change applies to inputs admitted
+  after the change. The active CLI keeps its current directory.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
   Memory tools use the Bot's memory permissions. Reads reject images and check
@@ -690,6 +690,19 @@ writing child separate files or directories. The tools are:
 - `session_send` sends a message. An idle child starts a run. For a busy child,
   mode `steer` joins the current run after its current tool step, and mode
   `queue` (the default) runs after it.
+- `session_stop` interrupts a child at once: its turn stops and the input it has
+  not admitted is withdrawn. It takes no target, so it never stops this
+  conversation, and a session that names itself is rejected: a queued Stop would
+  run after the turn that asked for it. The side effects of the interrupted turn
+  stay. If the child is the delivery session of an open Board task, Stop also
+  stops that task.
+- `session_compact` summarizes the older context of a session without touching
+  its model, Runner, or workspace. Without `session` it compacts this
+  conversation, and that runs after the current turn settles. With `session` it
+  starts at once for a child. `instructions` say what the summary must keep. A
+  compaction of an ACP session sends the CLI's own compact command, which runs as
+  the next turn of that session: only an Owner input may ask for it, so the Owner
+  compacts an ACP child from Web instead.
 - `session_fork` branches a child up to a finished answer, with the same parent.
 - `session_list` returns up to 20 Sessions. It lists the caller's children
   across Bots. Scope `all` also lists other Sessions, except Dreams. `bot` selects those
@@ -713,11 +726,35 @@ writing child separate files or directories. The tools are:
 
 Each session, list row and match names its bot (`bot` and `botId`).
 
-Only its parent can use `session_send` or `session_fork` on a child. The user
-stops a child in its own Session. A child uses the ordinary Session tools, can
+Only its parent can use `session_send`, `session_stop`, `session_compact`, or
+`session_fork` on a child. The user also stops a child in its own Session. A
+child uses the ordinary Session tools, can
 delegate to its own children, and can add a notice with `notify_user`. A delegated
 input is not an Owner input: privileged handlers check the source on every call.
 Task tools in a child use the exact current turn binding, not historical links.
+
+### Queued session actions
+
+`session_compact` without `session` cannot run inside the turn that calls it: the
+summary would spend minutes on a context that the turn is still changing, and the
+tool could not return. It writes one row to `session_actions` under the durable
+tool key, and the call returns at once.
+
+- A follow-up settlement applies the row when the session has no pending input
+  and no abort. The dispatcher also applies it for a session with a queued row, so
+  a restart consumes the rows that survived.
+- One row applies per pass, and a row is deleted as soon as it applies. A key that
+  exists already queues nothing, so a replayed tool call applies once.
+- A session that is gone or no longer writable drops its rows. A CLI without a
+  compact command reports `ErrAcpCompact` and drops its row rather than sending a
+  command that the CLI would read as text.
+- The compaction of an ACP session runs as the next turn of that session, so a
+  caller without an Owner input reports `ErrAcpCompactOwner` and queues nothing.
+  Otherwise a delegated turn would make the next turn of the CLI an Owner turn.
+  The Owner compacts such a session from Web, where the input is its own.
+
+The queue is not a general scheduler. Stop stays immediate, because a Stop that
+waited for the end of the turn would arrive after the work it should interrupt.
 
 ### Child reports
 

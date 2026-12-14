@@ -176,6 +176,17 @@ func (s *Service) dispatch(ctx context.Context) error {
 			sessions[p.SessionID] = struct{}{}
 		}
 	}
+	// A queued action waits outside the delivery gate: the gate orders delivery, and the action needs
+	// the turn finished rather than the gate. It applies after delivery released the gate.
+	queued, err := s.q.ListSessionActionSessions(ctx)
+	if err != nil {
+		return err
+	}
+	withAction := make(map[int64]struct{}, len(queued))
+	for _, id := range queued {
+		withAction[id] = struct{}{}
+		sessions[id] = struct{}{}
+	}
 	for id := range sessions {
 		gate := s.sessionGate(id)
 		s.coordinationMu.Lock()
@@ -188,7 +199,14 @@ func (s *Service) dispatch(ctx context.Context) error {
 		if !ok {
 			continue
 		}
-		if !s.startWorker(func() { defer release(); s.deliverSession(s.ctx, id, "") }) {
+		_, action := withAction[id]
+		if !s.startWorker(func() {
+			s.deliverSession(s.ctx, id, "")
+			release()
+			if action {
+				s.applySessionActions(s.ctx, id)
+			}
+		}) {
 			release()
 		}
 	}

@@ -18,7 +18,7 @@ import (
 )
 
 // ErrAcpAction rejects actions that cannot start an ACP turn without a new message.
-var ErrAcpAction = errors.New("switch to an API model to continue or compact this session")
+var ErrAcpAction = errors.New("switch to an API model to continue this session")
 
 const acpNotRun = "Local ACP did not run this input."
 

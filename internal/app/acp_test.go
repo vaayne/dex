@@ -215,8 +215,11 @@ func TestUserKeepsAnAcpSessionAcrossRestart(t *testing.T) {
 	})
 	d.send(t, session.Id, "second")
 	d.watch(t, session.Id).until(t, "ACP continuity reply after restart", answered("loaded: second"))
+	// Continue cannot start an ACP turn without a message. Compact is a message, so the CLI itself
+	// compacts its context.
 	d.must(t, http.MethodPost, path+"/continue", map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusForbidden)
-	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusForbidden)
+	d.must(t, http.MethodPost, path+"/compact", nil, nil, http.StatusAccepted)
+	d.watch(t, session.Id).until(t, "ACP compact reply", answered("loaded: /compact"))
 
 }
 
