@@ -192,9 +192,10 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		}
 
 		if a.Status != "" && a.Status != task.Status {
+			closing := a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) && a.Status == tasksvc.StatusReady
 			task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now)
-			if errors.Is(err, tasksvc.ErrForbidden) {
-				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot can cancel or reopen its Task, in a direct user turn of Main or a top-level Session; a delivery Session can cancel its own Task; the Owner must resume a stopped Task; acceptance stays an Owner decision", err)
+			if closing && errors.Is(err, tasksvc.ErrForbidden) {
+				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot can cancel or reopen its Task, in a direct user turn of Main or a top-level Session; cancel requires that no delivery Session holds the Task; a delivery Session can cancel its own Task; the Owner must resume a stopped Task", err)
 			}
 			if err != nil {
 				return TaskInfo{}, err

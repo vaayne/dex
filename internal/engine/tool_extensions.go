@@ -113,10 +113,11 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 
 // eagerTools are the built-in tools that every request offers up front. Every other built-in tool
 // is deferred: tool_search and codemode find it. Keep this list short, because each name costs
-// tokens in every request.
+// tokens in every request. Add the session queue control tools (session_stop, session_compact) when
+// they are registered.
 var eagerTools = []string{
 	"read", "write", "edit", "bash", "codemode", "tool_search", "notify_user", "artifact_publish", "ask_user",
-	"session_new", "session_send", "session_list", "session_stop", "session_compact", "session_set_cwd",
+	"session_new", "session_send", "session_list", "session_set_cwd",
 	"session_report", "monitor_create", "skill_read", "memory_source_read", "automation_report",
 }
 

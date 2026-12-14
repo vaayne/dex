@@ -48,7 +48,7 @@ const (
 	ActionLinkObject Action = "link_object" // Link external object (delivery Session, or assignee on unreserved gen-1 Task).
 	ActionDeliver    Action = "deliver"     // Link child Session, submit review, or complete (Owner or delivery Session).
 	ActionSplit      Action = "split"       // Split into subtasks (Owner or delivery Session, requires authorized root).
-	ActionCancel     Action = "cancel"      // Cancel an open Task (Owner, delivery Session, or assignee on an unreserved Task).
+	ActionCancel     Action = "cancel"      // Cancel an open Task (Owner, its delivery Session, or assignee when no responsible Session holds it).
 	ActionReopen     Action = "reopen"      // Move a done or cancelled Task to Ready (Owner, or assignee on a live user turn).
 	ActionOwner      Action = "owner"       // Review decision only (Owner only).
 )
@@ -103,7 +103,7 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 			return false, nil
 		}
 		if action == ActionCancel {
-			// A running delivery cancels its own Task. Ask its Session, or the Owner.
+			// While a responsible Session holds the Task, only that Session or the Owner can cancel it.
 			if task.ResponsibleSessionID.Valid {
 				return false, nil
 			}

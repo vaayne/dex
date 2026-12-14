@@ -165,8 +165,8 @@ Deferral and the Dex skill change discovery, not tool permissions.
 
 A native request offers only these built-in tools up front: `read`, `write`,
 `edit`, `bash`, `codemode`, `tool_search`, `notify_user`, `artifact_publish`,
-`ask_user`, `session_new`, `session_send`, `session_list`, `session_stop`,
-`session_compact`, `session_set_cwd`, `session_report`, `monitor_create`,
+`ask_user`, `session_new`, `session_send`, `session_list`,
+`session_set_cwd`, `session_report`, `monitor_create`,
 `skill_read`, `memory_source_read`, and `automation_report`. A file for the
 user needs two calls: `artifact_publish`, then `notify_user`.
 A Session offers only the ones that its extensions install. All other built-in
