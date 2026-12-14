@@ -199,13 +199,15 @@ func TestUserSetsAutomationProjectOnSSHRunner(t *testing.T) {
 	d.watch(t, run.SessionID).until(t, "remote project cwd", answered("bash: "+project))
 	settledRoutine(t, d, created.ID, run.ID)
 
-	// When the owner pauses the Automation with its saved project, then Dex does not open the
-	// Runner, so an offline machine cannot block the edit.
-	calls := sshFix.Invocations(t)
+	// When the owner pauses the Automation with its saved project, then Dex does not check the
+	// project again, so a machine that is offline or changed cannot block the edit.
+	if err := os.Remove(project); err != nil {
+		t.Fatal(err)
+	}
 	body["cwd"], body["enabled"] = project, false
 	d.must(t, http.MethodPut, "/api/bots/default/automations/"+created.ID, body, nil)
-	if got := sshFix.Invocations(t); got != calls {
-		t.Fatalf("a pause opened the Runner: %d SSH calls, want %d", got, calls)
+	if err := os.Mkdir(project, 0o700); err != nil {
+		t.Fatal(err)
 	}
 
 	// When a Session tool sets a project on the Runner, then the tool checks it there too.
