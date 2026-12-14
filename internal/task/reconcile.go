@@ -60,7 +60,7 @@ func (w Work) State(t sqlc.Task) string {
 	}
 }
 
-func InspectWork(ctx context.Context, q *sqlc.Queries, t sqlc.Task, exclude string, now int64) (Work, error) {
+func InspectWork(ctx context.Context, q *sqlc.Queries, t sqlc.Task, exclude string) (Work, error) {
 	var w Work
 	blocks, err := ComputeBlockers(ctx, q, t)
 	if err != nil {
@@ -147,7 +147,7 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 			return attention("wait_expired", "A Task wait expired without the required evidence.")
 		}
 	}
-	work, err := InspectWork(ctx, q, t, "", now)
+	work, err := InspectWork(ctx, q, t, "")
 	if err != nil {
 		return err
 	}

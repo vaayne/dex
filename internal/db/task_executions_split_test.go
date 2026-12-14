@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/pressly/goose/v3"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const splitTaskExecutionsSeed = `
@@ -109,12 +108,6 @@ func TestUserKeepsTaskSessionsAndExternalTokensAcrossUpgrade(t *testing.T) {
 	assertTaskBoardRows(t, conn, `SELECT json_array(task_id, session_id, linked_at) FROM task_sessions ORDER BY session_id`,
 		`["task",1,4]`, `["task",2,2]`, `["task",3,3]`)
 
-	// Tokens can no longer refer to a Session. Deleting an external run removes its tokens.
-	_, err = conn.ExecContext(ctx, `INSERT INTO task_execution_tokens (token_hash, task_id, execution_id, lease_epoch, created_at)
-		VALUES ('wrong-hash', 'task', 'session:first', 1, 4000)`)
-	assertTaskBoardSQLiteError(t, err, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY)
-	if _, err := conn.ExecContext(ctx, `DELETE FROM task_external_runs WHERE id = 'external'`); err != nil {
-		t.Fatal(err)
-	}
-	assertTaskBoardRows(t, conn, `SELECT token_hash FROM task_execution_tokens`)
+	// External agent lease tables are dropped in the current schema.
+	assertTaskBoardRows(t, conn, `SELECT name FROM sqlite_schema WHERE name IN ('task_external_runs', 'task_execution_tokens')`)
 }

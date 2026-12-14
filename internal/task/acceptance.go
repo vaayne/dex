@@ -23,7 +23,7 @@ func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, source strin
 	if err != nil {
 		return t, ErrInvalid
 	}
-	work, err := InspectWork(ctx, l.q, t, actor.sourceID, now)
+	work, err := InspectWork(ctx, l.q, t, actor.sourceID)
 	if err != nil {
 		return t, err
 	}

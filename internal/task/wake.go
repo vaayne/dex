@@ -49,7 +49,7 @@ func FilterDecision(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission, 
 		return payload, false, err
 	}
 	before := len(payload.Items)
-	work, err := InspectWork(ctx, q, t, wake.ID, now)
+	work, err := InspectWork(ctx, q, t, wake.ID)
 	if err != nil {
 		return payload, false, err
 	}
