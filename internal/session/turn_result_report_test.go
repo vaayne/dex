@@ -76,7 +76,8 @@ func (rt *reportedTurn) settle(t *testing.T, id string, event engine.Outcome) {
 	}
 }
 
-// inputs returns the child inputs the parent holds, newest last.
+// inputs returns the inputs the parent holds for this child: the report and, when a settlement
+// sent one, its result. Reports sort before results by ID.
 func (rt *reportedTurn) inputs(t *testing.T) []string {
 	t.Helper()
 	rows, err := rt.r.conn.QueryContext(t.Context(), "SELECT id FROM submissions WHERE session_id = ? AND result_child_id = ? ORDER BY id", rt.parent, rt.child)
@@ -133,7 +134,7 @@ func TestFinalReportReplacesEmptySettlementResult(t *testing.T) {
 				t.Fatalf("parent holds %v, want the report", got)
 			}
 			if sent := len(got) > 1; sent != tc.wantSent {
-				t.Fatalf("parent holds %v, want a settlement result", got)
+				t.Fatalf("parent holds %v, settlement result sent = %t, want %t", got, sent, tc.wantSent)
 			}
 			if tc.wantSent && got[1] != "result:"+rt.turn {
 				t.Fatalf("parent holds %v, want result:%s", got, rt.turn)
