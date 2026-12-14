@@ -123,7 +123,11 @@ func StoreProcessWake(ctx context.Context, q *sqlc.Queries, wake sqlc.CreateSess
 	if err != nil {
 		return 0, err
 	}
-	if hasDeliveryScope(conv) {
+	scoped, err := deliveryScope(ctx, q, conv, wake.SourceID)
+	if err != nil {
+		return 0, err
+	}
+	if scoped {
 		if terminal {
 			ledger := tasksvc.NewLedger(q)
 			if wake.ID == "" {
@@ -144,7 +148,7 @@ func StoreProcessWake(ctx context.Context, q *sqlc.Queries, wake sqlc.CreateSess
 	if err != nil || n == 0 {
 		return 0, err
 	}
-	if hasDeliveryScope(conv) {
+	if scoped {
 		if err := tasksvc.BindInput(ctx, q, wake.ID); err != nil {
 			return 0, err
 		}

@@ -22,9 +22,7 @@ func (h *handler) ListAutomationTargets(ctx context.Context, _ api.ListAutomatio
 	}
 	targets := make([]api.AutomationTarget, 0, len(rows))
 	for _, row := range rows {
-		if session.AutomationTargetEligible(row, botID(ctx)) {
-			targets = append(targets, api.AutomationTarget{Id: row.ID, Title: row.Title, Main: row.ChannelKey == session.MainKey})
-		}
+		targets = append(targets, api.AutomationTarget{Id: row.ID, Title: row.Title, Main: row.ChannelKey == session.MainKey})
 	}
 	return api.ListAutomationTargets200JSONResponse{Targets: targets}, nil
 }

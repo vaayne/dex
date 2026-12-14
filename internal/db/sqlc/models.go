@@ -415,25 +415,23 @@ type RunnerPairing struct {
 }
 
 type Session struct {
-	ID              int64          `json:"id"`
-	BotID           string         `json:"bot_id"`
-	ChannelKey      string         `json:"channel_key"`
-	ExecutionID     sql.NullInt64  `json:"execution_id"`
-	CreatedAt       int64          `json:"created_at"`
-	Title           string         `json:"title"`
-	ModelProvider   string         `json:"model_provider"`
-	ModelID         string         `json:"model_id"`
-	ThinkingLevel   string         `json:"thinking_level"`
-	AbortPending    int64          `json:"abort_pending"`
-	Cwd             string         `json:"cwd"`
-	ForkedFrom      sql.NullInt64  `json:"forked_from"`
-	ParentID        sql.NullInt64  `json:"parent_id"`
-	RunnerID        string         `json:"runner_id"`
-	AcpMode         string         `json:"acp_mode"`
-	SeenAt          int64          `json:"seen_at"`
-	IsChild         int64          `json:"is_child"`
-	ScopeTaskID     sql.NullString `json:"scope_task_id"`
-	ScopeGeneration int64          `json:"scope_generation"`
+	ID            int64         `json:"id"`
+	BotID         string        `json:"bot_id"`
+	ChannelKey    string        `json:"channel_key"`
+	ExecutionID   sql.NullInt64 `json:"execution_id"`
+	CreatedAt     int64         `json:"created_at"`
+	Title         string        `json:"title"`
+	ModelProvider string        `json:"model_provider"`
+	ModelID       string        `json:"model_id"`
+	ThinkingLevel string        `json:"thinking_level"`
+	AbortPending  int64         `json:"abort_pending"`
+	Cwd           string        `json:"cwd"`
+	ForkedFrom    sql.NullInt64 `json:"forked_from"`
+	ParentID      sql.NullInt64 `json:"parent_id"`
+	RunnerID      string        `json:"runner_id"`
+	AcpMode       string        `json:"acp_mode"`
+	SeenAt        int64         `json:"seen_at"`
+	IsChild       int64         `json:"is_child"`
 }
 
 type SessionIDWatermark struct {
@@ -571,15 +569,9 @@ type TaskObject struct {
 }
 
 type TaskSession struct {
-	ID            string        `json:"id"`
-	TaskID        string        `json:"task_id"`
-	BotID         string        `json:"bot_id"`
-	SessionID     int64         `json:"session_id"`
-	TurnRequestID string        `json:"turn_request_id"`
-	IsPrimary     int64         `json:"is_primary"`
-	State         string        `json:"state"`
-	StartedAt     int64         `json:"started_at"`
-	EndedAt       sql.NullInt64 `json:"ended_at"`
+	TaskID    string `json:"task_id"`
+	SessionID int64  `json:"session_id"`
+	LinkedAt  int64  `json:"linked_at"`
 }
 
 type TaskWait struct {

@@ -1,12 +1,13 @@
 package task
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"time"
+	"uuid"
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -14,21 +15,28 @@ import (
 
 const checkDelay = 20 * time.Minute
 
-// ScopeSession reserves a Session, even after the Task ends. Historical links are not scope.
-func ScopeSession(ctx context.Context, q *sqlc.Queries, sessionID int64, t sqlc.Task) error {
-	n, err := q.ScopeTaskSession(ctx, sqlc.ScopeTaskSessionParams{
-		SessionID: sessionID, TaskID: sql.NullString{String: t.ID, Valid: true},
-		Generation: t.Generation,
-	})
-	if err == nil && n != 1 {
-		err = ErrConflict
+// DeliveryTask returns the Task whose responsible Session is the Session or
+// one of its ancestors. Links are history and never give this scope.
+func DeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.Task, bool, error) {
+	t, err := q.SessionDeliveryTask(ctx, sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, false, nil
 	}
-	return err
+	return t, err == nil, err
 }
 
-// BindInput associates the new receipt with the Session's current scope in the writer.
+// BindInput associates the new receipt with the current generation of the
+// delivery of its Session in the writer.
 func BindInput(ctx context.Context, q *sqlc.Queries, id string) error {
-	n, err := q.BindScopedTaskInput(ctx, id)
+	sub, err := q.GetSubmission(ctx, id)
+	if err != nil {
+		return err
+	}
+	t, ok, err := DeliveryTask(ctx, q, sub.SessionID)
+	if err != nil || !ok {
+		return cmp.Or(err, ErrConflict)
+	}
+	n, err := q.BindTaskInput(ctx, sqlc.BindTaskInputParams{ID: id, TaskID: t.ID, Generation: t.Generation})
 	if err == nil && n != 1 {
 		err = ErrConflict
 	}
@@ -43,8 +51,9 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if t.Status != StatusInProgress || t.Stopped != 0 || t.ResponsibleSessionID.Valid {
 		return t, nil
 	}
+	// The responsible Session is the only relation to the Task. Its key is a plain chat key.
 	conv, err := l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-		BotID: t.AssigneeBotID, ChannelKey: fmt.Sprintf("chat:task:%s:%d", t.ID, t.Generation),
+		BotID: t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(),
 		Title: t.Title, CreatedAt: now,
 	})
 	if err != nil {
@@ -71,9 +80,6 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 		}
 	}
 
-	if err := ScopeSession(ctx, l.q, conv.ID, t); err != nil {
-		return t, err
-	}
 	t, err = l.q.SetTaskResponsibility(ctx, sqlc.SetTaskResponsibilityParams{
 		SessionID: sql.NullInt64{Int64: conv.ID, Valid: true}, ID: t.ID,
 		At: now, NextCheckAt: sql.NullInt64{Int64: now + checkDelay.Milliseconds(), Valid: true},
@@ -125,6 +131,10 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, stopped bool, n
 	if stopped {
 		stop = 1
 	}
+	ids, err := q.ListTaskScopeSessions(ctx, t.ID)
+	if err != nil {
+		return t, err
+	}
 	updated, err := q.FenceTaskScope(ctx, sqlc.FenceTaskScopeParams{ID: t.ID, Stopped: stop})
 	if err != nil {
 		return updated, err
@@ -141,10 +151,6 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, stopped bool, n
 		return updated, err
 	}
 	if err := q.StaleScopedExternalRuns(ctx, sqlc.StaleScopedExternalRunsParams{ID: t.ID, At: at}); err != nil {
-		return updated, err
-	}
-	ids, err := q.ListTaskScopeSessions(ctx, sqlc.ListTaskScopeSessionsParams{TaskID: sql.NullString{String: t.ID, Valid: true}, Generation: t.Generation})
-	if err != nil {
 		return updated, err
 	}
 	return updated, l.retireSessions(ctx, ids, now)
@@ -196,11 +202,11 @@ func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string,
 func (s *Service) StopDeliverySession(ctx context.Context, botID string, id int64) (handled bool, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		c, err := l.q.GetSession(ctx, id)
-		if err != nil || c.BotID != botID || c.IsChild != 0 || c.ScopeGeneration == 0 || !c.ScopeTaskID.Valid {
+		if err != nil || c.BotID != botID {
 			return err
 		}
-		t, err := l.q.GetTask(ctx, c.ScopeTaskID.String)
-		if err != nil || t.ResponsibleSessionID.Int64 != id || t.Generation != c.ScopeGeneration || !IsOpenStatus(t.Status) {
+		t, ok, err := DeliveryTask(ctx, l.q, id)
+		if err != nil || !ok || t.ResponsibleSessionID.Int64 != id || !IsOpenStatus(t.Status) {
 			return err
 		}
 		handled = true

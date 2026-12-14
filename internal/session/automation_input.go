@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -49,8 +50,11 @@ type AutomationInput struct {
 }
 
 // AutomationTargetEligible applies the same rule to saves, admission, and the session picker.
-func AutomationTargetEligible(conv sqlc.Session, botID string) bool {
-	return conv.BotID == botID && acceptsIndependentInput(conv)
+func AutomationTargetEligible(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, botID string) (bool, error) {
+	if conv.BotID != botID {
+		return false, nil
+	}
+	return acceptsIndependentInput(ctx, q, conv)
 }
 
 // ErrAutomationTarget identifies a binding that cannot accept an Automation input.
@@ -61,10 +65,16 @@ func AutomationTarget(ctx context.Context, q *sqlc.Queries, botID string, id sql
 		return sqlc.Session{}, ErrAutomationTarget
 	}
 	conv, err := botSession(ctx, q, botID, id.Int64)
-	if errors.Is(err, ErrNotFound) || (err == nil && !AutomationTargetEligible(conv, botID)) {
+	if errors.Is(err, ErrNotFound) {
 		return sqlc.Session{}, ErrAutomationTarget
 	}
-	return conv, err
+	if err != nil {
+		return conv, err
+	}
+	if ok, err := AutomationTargetEligible(ctx, q, conv, botID); err != nil || !ok {
+		return sqlc.Session{}, cmp.Or(err, ErrAutomationTarget)
+	}
+	return conv, nil
 }
 
 // ResolveAutomation checks the same target before the probe and under the

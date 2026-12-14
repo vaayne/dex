@@ -18,30 +18,31 @@ UPDATE tasks SET responsible_session_id = @session_id, attention_reason = '',
 WHERE id = @id AND responsible_session_id IS NULL AND stopped = 0 AND status = 'in_progress'
 RETURNING *;
 
--- name: ScopeTaskSession :execrows
-UPDATE sessions SET scope_task_id = @task_id, scope_generation = @generation
-WHERE sessions.id = @session_id AND scope_generation = 0
-    AND NOT EXISTS (SELECT 1 FROM automations a WHERE a.target_session_id = sessions.id);
+-- name: SessionDeliveryTask :one
+-- A Session belongs to the delivery of the Task whose responsible Session is
+-- this Session or one of its ancestors. A fence clears the responsible Session.
+WITH RECURSIVE line(id, parent_id) AS (
+    SELECT c.id, c.parent_id FROM sessions c WHERE c.id = @session_id
+    UNION ALL
+    SELECT p.id, p.parent_id FROM sessions p JOIN line ON p.id = line.parent_id
+)
+SELECT t.* FROM line JOIN tasks t ON t.responsible_session_id = line.id LIMIT 1;
 
--- name: BindScopedTaskInput :execrows
+-- name: BindTaskInput :execrows
 INSERT INTO task_inputs (submission_id, task_id, generation)
-SELECT s.id, c.scope_task_id, c.scope_generation FROM submissions s JOIN sessions c ON c.id = s.session_id
-JOIN tasks t ON t.id = c.scope_task_id AND t.generation = c.scope_generation
-WHERE s.id = @id AND t.stopped = 0 AND t.status = 'in_progress'
-    AND (c.is_child = 1 OR (t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id));
+SELECT CAST(@id AS TEXT), t.id, t.generation FROM tasks t
+WHERE t.id = @task_id AND t.generation = @generation AND t.stopped = 0 AND t.status = 'in_progress';
 
 -- name: ActiveTaskInput :one
+-- The generation of the binding is the fence: a new generation never matches an old input.
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
-WHERE s.id = @id AND c.id = @session_id AND s.status = 'pending' AND s.stop_requested = 0
-    AND c.scope_task_id = t.id AND c.scope_generation = t.generation AND t.stopped = 0 AND t.status = 'in_progress'
-    AND (c.is_child = 1 OR (t.responsible_session_id = c.id AND t.assignee_bot_id = c.bot_id));
+JOIN submissions s ON s.id = i.submission_id
+WHERE s.id = @id AND s.session_id = @session_id AND s.status = 'pending' AND s.stop_requested = 0
+    AND t.stopped = 0 AND t.status = 'in_progress';
 
 -- name: TaskForScopedReceipt :one
 SELECT t.* FROM task_inputs i JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
-WHERE i.submission_id = @id AND c.scope_task_id = t.id AND c.scope_generation = t.generation
-    AND t.stopped = 0 AND t.status = 'in_progress';
+WHERE i.submission_id = @id AND t.stopped = 0 AND t.status = 'in_progress';
 
 -- name: CountTaskWork :one
 -- Independent scalar counts keep one snapshot without multiplying live work rows.
@@ -57,7 +58,7 @@ SELECT
     AND r.state = 'running' AND r.lease_expires_at > @at) AS INTEGER) AS external
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = @task_id AND i.generation = @generation AND s.status = 'pending' AND s.stop_requested = 0
-    AND c.scope_generation = i.generation AND c.scope_task_id = i.task_id AND s.id <> @exclude_id;
+    AND s.id <> @exclude_id;
 
 -- name: ListDueTasks :many
 SELECT * FROM tasks WHERE next_check_at <= @at AND stopped = 0 AND status = 'in_progress'
@@ -75,7 +76,13 @@ WHERE tasks.id = @id AND tasks.generation = @generation;
 SELECT status FROM submissions WHERE id = @id AND session_id = @session_id AND source = 'task';
 
 -- name: ListTaskScopeSessions :many
-SELECT id FROM sessions WHERE scope_task_id = @task_id AND scope_generation = @generation;
+-- Read it before the fence clears the responsible Session.
+WITH RECURSIVE tree(id) AS (
+    SELECT t.responsible_session_id FROM tasks t WHERE t.id = @task_id AND t.responsible_session_id IS NOT NULL
+    UNION ALL
+    SELECT c.id FROM sessions c JOIN tree ON c.parent_id = tree.id
+)
+SELECT CAST(id AS INTEGER) AS id FROM tree;
 
 -- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL, stopped = @stopped,

@@ -159,8 +159,10 @@ func storeChildTurn(ctx context.Context, q *sqlc.Queries, r engine.TaskContext, 
 	if !child.ParentID.Valid || child.ParentID.Int64 != parent.ID {
 		return nil, ErrNotFound
 	}
-	if whenBusy == "steer" && !acceptsIndependentInput(parent) {
-		return nil, ErrTaskConflict
+	if whenBusy == "steer" {
+		if ok, err := acceptsIndependentInput(ctx, q, parent); err != nil || !ok {
+			return nil, cmp.Or(err, ErrTaskConflict)
+		}
 	}
 	turn := turnID(r.Key)
 	if err := insertParentTurn(ctx, q, turn, child.ID, source.ID, message, whenBusy, now); err != nil {
@@ -350,9 +352,6 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 			return Ref{}, err
 		}
 		return s.ref(ctx, s.q, c)
-	}
-	if hasDeliveryScope(child) && (!hasDeliveryScope(parent) || child.ScopeTaskID != parent.ScopeTaskID || child.ScopeGeneration != parent.ScopeGeneration) {
-		return Ref{}, ErrTaskConflict
 	}
 	if a.RunnerID != "" {
 		if err := checkRunner(ctx, s.q, a.RunnerID); err != nil {

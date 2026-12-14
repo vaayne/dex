@@ -109,12 +109,6 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 		return settlement{}, err
 	}
 	result := settlement{sessionID: conv.ID, automation: sub.Source == db.SourceAutomation}
-	// Project the child outcome before checking whether any Task lost its holder.
-	if hasDeliveryScope(conv) && conv.ParentID.Valid {
-		if err := q.ProjectTaskChildSession(ctx, conv.ID); err != nil {
-			return settlement{}, err
-		}
-	}
 	// An answer that ran closes its question. One that never produced a reply opens it again.
 	if event.Status == "done" {
 		err = q.ConsumeQuestion(ctx, sqlc.ConsumeQuestionParams{SubmissionID: sql.NullString{String: id, Valid: true}, Now: sql.NullInt64{Int64: now, Valid: true}})
@@ -143,7 +137,9 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			return settlement{}, err
 		}
 	}
-	if hasDeliveryScope(conv) {
+	if scoped, err := deliveryScope(ctx, q, conv, id); err != nil {
+		return settlement{}, err
+	} else if scoped {
 		if _, err := ledger.ReconcileReceipt(ctx, id, now); err != nil {
 			return settlement{}, err
 		}

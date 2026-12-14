@@ -10,7 +10,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-func TestUserKeepsPrimarySessionWhenBoardSupportsMultipleSessions(t *testing.T) {
+func TestUserKeepsLinkedSessionWhenBoardSupportsMultipleSessions(t *testing.T) {
 	t.Parallel()
 	// Given an existing Task that links a child of another Bot.
 	path := filepath.Join(t.TempDir(), "control.sqlite")
@@ -42,19 +42,18 @@ func TestUserKeepsPrimarySessionWhenBoardSupportsMultipleSessions(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	// When dex upgrades the database, the old session remains primary without changing the Owner Bot.
+	// When dex upgrades the database, the old link remains without changing the Owner Bot.
 	conn, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	assertTaskBoardRows(t, conn, `SELECT json_array(t.assignee_bot_id, e.bot_id, e.is_primary, e.started_at)
-		FROM tasks t JOIN task_sessions e ON e.task_id = t.id WHERE e.session_id = 1`,
-		`["owner","coder",1,10]`)
+	assertTaskBoardRows(t, conn, `SELECT json_array(t.assignee_bot_id, c.bot_id, e.linked_at)
+		FROM tasks t JOIN task_sessions e ON e.task_id = t.id JOIN sessions c ON c.id = e.session_id WHERE e.session_id = 1`,
+		`["owner","coder",10]`)
 
-	// Then a second Bot can link a session, and the database forbids two primary links.
-	exec(conn, `INSERT INTO task_sessions (id, task_id, session_id, bot_id, started_at)
-		VALUES ('session:task:2', 'task', 2, 'owner', 40)`)
-	_, err = conn.ExecContext(t.Context(), `UPDATE task_sessions SET is_primary = 1 WHERE task_id = 'task' AND session_id = 2`)
-	assertTaskBoardSQLiteError(t, err, sqlite3.SQLITE_CONSTRAINT_UNIQUE)
+	// Then a second Session can be linked, and the database keeps one link per Session.
+	exec(conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES ('task', 2, 40)`)
+	_, err = conn.ExecContext(t.Context(), `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES ('task', 2, 50)`)
+	assertTaskBoardSQLiteError(t, err, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY)
 }

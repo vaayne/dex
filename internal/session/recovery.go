@@ -111,7 +111,7 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 	var parents []int64
 	for _, in := range settled {
 		if in.outcome.Reason == "stopped" {
-			if err := stopParentInput(ctx, q, c.ID, in.id, s.now().UnixMilli()); err != nil {
+			if err := stopParentInput(ctx, q, in.id, s.now().UnixMilli()); err != nil {
 				return err
 			}
 			continue

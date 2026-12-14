@@ -143,7 +143,7 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 		return Detail{}, err
 	}
 	out := Detail{Entries: entries, Questions: questions, Objects: objects, Waits: waits}
-	if out.Summary, err = ReadTaskSummary(ctx, q, task, false); err != nil {
+	if out.Summary, err = ReadTaskSummary(ctx, q, task, true); err != nil {
 		return Detail{}, err
 	}
 	out.ParentTask, out.Dependencies, err = UpstreamTasks(ctx, q, task)

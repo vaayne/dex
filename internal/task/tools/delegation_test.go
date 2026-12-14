@@ -81,7 +81,7 @@ func TestUserDeliveryReadsTrustedUpstreamContextWithoutGrantingChildAccess(t *te
 	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET parent_id = ? WHERE id = 4`, work.ResponsibleSessionID.Int64); err != nil {
 		t.Fatal(err)
 	}
-	bindToolWorker(t, conn, work, 4, "child-user")
+	bindToolWorker(t, conn, "child-user")
 
 	object := tasksvc.Object{Type: "item", Key: "1"}
 	if err := s.tasks.LinkObject(ctx, "assignee", upstream.ID, "fixture", object); err != nil {

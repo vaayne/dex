@@ -409,7 +409,11 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		if err != nil {
 			return 0, err
 		}
-		if taskID != "" && !hasDeliveryScope(conv) && m.AnswersQuestion == "" {
+		scoped, err := inDelivery(ctx, q, conv)
+		if err != nil {
+			return 0, err
+		}
+		if taskID != "" && !scoped && m.AnswersQuestion == "" {
 			t, err := q.GetAssignedTask(ctx, sqlc.GetAssignedTaskParams{ID: taskID, BotID: botID})
 			if err != nil {
 				return 0, err
@@ -422,8 +426,10 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				return 0, err
 			}
 		}
-		if (m.WhenBusy == "steer" || channelInput) && !acceptsIndependentInput(conv) {
-			return 0, ErrTaskConflict
+		if m.WhenBusy == "steer" || channelInput {
+			if ok, err := acceptsIndependentInput(ctx, q, conv); err != nil || !ok {
+				return 0, cmp.Or(err, ErrTaskConflict)
+			}
 		}
 
 		content, answers := m.Content, false
@@ -813,12 +819,16 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(source), nativeOrigin(current)
 	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
 	taskWake := source == db.SourceTask
+	delivery, scoped, err := tasksvc.DeliveryTask(ctx, s.q, conv.ID)
+	if err != nil {
+		return err
+	}
 	// A delivery waits in control storage, never in a native follow-up queue.
 	// Only an explicit user reject is terminal. ACP can steer plain Web text
 	// after reserving its single native follow-up slot.
 	steerAcp := false
 	switch {
-	case taskWake || hasDeliveryScope(conv):
+	case taskWake || scoped:
 		input.WhenBusy = "reject"
 	case input.ACP && current.WhenBusy == "steer":
 		input.WhenBusy = "followUp"
@@ -849,7 +859,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return err
 		}
 	}
-	if isDeliverySession(conv) {
+	if scoped && delivery.ResponsibleSessionID.Int64 == conv.ID {
 		if t, err := s.q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: p.ID, SessionID: conv.ID}); err == nil {
 			input.TaskContext, err = tasksvc.DecisionContext(ctx, s.q, t)
 			if err != nil {
@@ -952,8 +962,12 @@ func checkAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
 	} else if err != nil {
 		return err
 	}
-	if source.Source == db.SourceTask && !hasDeliveryScope(conv) {
-		return fmt.Errorf("%w: Task wake has no delivery scope", engine.ErrInvalidInput)
+	if source.Source == db.SourceTask {
+		if scoped, err := inDelivery(ctx, q, conv); err != nil {
+			return err
+		} else if !scoped {
+			return fmt.Errorf("%w: Task wake has no delivery scope", engine.ErrInvalidInput)
+		}
 	}
 
 	return nil

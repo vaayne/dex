@@ -37,7 +37,9 @@ func (s *Service) List(ctx context.Context, c engine.TaskContext, a TaskListArgs
 		return []TaskInfo{}, tx.Commit()
 	}
 	params := sqlc.ListBotTasksParams{BotID: conv.BotID, StatusFilter: status}
-	if conv.ScopeGeneration != 0 {
+	if _, scoped, err := tasksvc.DeliveryTask(ctx, q, conv.ID); err != nil {
+		return nil, err
+	} else if scoped {
 		bound, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return []TaskInfo{}, tx.Commit()
@@ -80,7 +82,11 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	task, err := readableTask(ctx, q, tasksvc.BotForInput(conv, source), a.ID)
+	actor, err := tasksvc.BotForInput(ctx, q, conv, source)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	task, err := readableTask(ctx, q, actor, a.ID)
 	if err != nil {
 		return TaskDetail{}, err
 	}
@@ -245,7 +251,7 @@ func taskInfo(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (TaskInfo, e
 
 func taskInfoAndBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task, includeSessions bool) (TaskInfo, []tasksvc.Blocker, error) {
 	info := summary(task)
-	view, err := tasksvc.ReadTaskSummary(ctx, q, task, !includeSessions)
+	view, err := tasksvc.ReadTaskSummary(ctx, q, task, includeSessions)
 	if err != nil {
 		return info, nil, err
 	}
@@ -255,13 +261,7 @@ func taskInfoAndBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task, i
 	}
 	info.Goal, info.WorkState, info.Blocked = view.Goal, view.State(task), len(view.Blockers) > 0
 	for _, s := range view.Sessions {
-		link := TaskSession{ID: strconv.FormatInt(s.SessionID, 10), Title: s.Title, BotID: s.BotID, BotName: s.BotName, IsPrimary: s.IsPrimary == 1, LinkedAt: s.LinkedAt}
-		if includeSessions {
-			info.Sessions = append(info.Sessions, link)
-		}
-		if link.IsPrimary {
-			info.Session = new(link)
-		}
+		info.Sessions = append(info.Sessions, TaskSession{ID: strconv.FormatInt(s.SessionID, 10), Title: s.Title, BotID: s.BotID, BotName: s.BotName, LinkedAt: s.LinkedAt})
 	}
 	return info, view.Blockers, nil
 }

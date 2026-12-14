@@ -256,22 +256,11 @@ func detachBotTasks(ctx context.Context, tx *sql.Tx, d DeletedBot, now int64) ([
 			return nil, err
 		}
 	}
-	primary, err := collectDeleteRows[string](ctx, tx, `SELECT task_id FROM task_sessions WHERE is_primary = 1
-		AND (bot_id = ?1 OR session_id IN `+botSessions+`) AND task_id NOT IN `+botTasks, id)
-	if err != nil {
-		return nil, err
-	}
 	if err := execDeleteStatements(ctx, tx, id,
-		`DELETE FROM task_sessions WHERE bot_id = ?1 OR session_id IN `+botSessions,
+		`DELETE FROM task_sessions WHERE session_id IN `+botSessions,
 		`DELETE FROM task_external_runs WHERE bot_id = ?1`,
 	); err != nil {
 		return nil, err
-	}
-	for _, taskID := range primary {
-		if _, err := tx.ExecContext(ctx, `UPDATE task_sessions SET is_primary = 1 WHERE id = (
-			SELECT id FROM task_sessions WHERE task_id = ? ORDER BY started_at, id LIMIT 1)`, taskID); err != nil {
-			return nil, err
-		}
 	}
 	return unblocked, filterDeletedTaskWakes(ctx, tx, id, now)
 }

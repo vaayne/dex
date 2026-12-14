@@ -248,18 +248,18 @@ export type TaskSummary = {
     acceptanceResult?: string;
     workState?: TaskWorkState;
     work?: TaskWork;
-    primarySession?: TaskSession;
 };
 
+/**
+ * A Session linked to a Task as history. The state is the outcome of its latest parent turn.
+ */
 export type TaskSession = {
     sessionId: number;
     botId: string;
     botName: string;
     title: string;
-    isPrimary: boolean;
     linkedAt: number;
     state: 'running' | 'completed' | 'failed' | 'stale' | 'cancelled';
-    endedAt?: number;
 };
 
 export type TaskCreate = {

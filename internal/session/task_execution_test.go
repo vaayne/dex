@@ -54,16 +54,22 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				t.Fatal(err)
 			}
 			turn := turnID(source.Key)
-			getExecution := func() sqlc.TaskSession {
+			getExecution := func() sqlc.ListTaskSessionsRow {
 				t.Helper()
-				row, err := r.q.GetTaskSession(ctx, sqlc.GetTaskSessionParams{TaskID: task.ID, SessionID: childID})
+				rows, err := r.q.ListTaskSessions(ctx, task.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				return row
+				for _, row := range rows {
+					if row.SessionID == childID {
+						return row
+					}
+				}
+				t.Fatalf("child %d is not linked to the Task: %+v", childID, rows)
+				return sqlc.ListTaskSessionsRow{}
 			}
-			if row := getExecution(); row.TurnRequestID != turn || row.State != "running" || row.EndedAt.Valid {
-				t.Errorf("new execution: turn=%q state=%q ended=%v, want %q running and no end time", row.TurnRequestID, row.State, row.EndedAt, turn)
+			if row := getExecution(); row.State != "running" {
+				t.Errorf("new execution state = %q, want running", row.State)
 			}
 			countEntries := func() int {
 				t.Helper()
@@ -115,13 +121,13 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				}
 			}
 
-			// Then the execution reflects the latest bound turn and its end time.
+			// Then the execution state reflects the latest parent turn.
 			state := tc.state
 			if last.ID != sub.ID {
 				state = "cancelled"
 			}
-			if row := getExecution(); row.TurnRequestID != last.ID || row.State != state || !row.EndedAt.Valid || row.EndedAt != last.SettledAt {
-				t.Errorf("settled execution: turn=%q state=%q ended=%v, want %q %s %v", row.TurnRequestID, row.State, row.EndedAt, last.ID, state, last.SettledAt)
+			if row := getExecution(); row.State != state {
+				t.Errorf("settled execution state = %q, want %s", row.State, state)
 			}
 			if after := countEntries(); after != before {
 				t.Errorf("settlement or replay wrote %d Task ledger entries", after-before)

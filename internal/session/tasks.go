@@ -20,43 +20,49 @@ func taskForInput(ctx context.Context, q *sqlc.Queries, id string) (string, erro
 	return taskID, err
 }
 
-// A nonzero generation reserves the Session even after its Task is deleted.
-func hasDeliveryScope(c sqlc.Session) bool { return c.ScopeGeneration != 0 }
+// inDelivery reports whether c is the responsible Session of a Task or one of
+// its descendants.
+func inDelivery(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
+	_, ok, err := tasksvc.DeliveryTask(ctx, q, c.ID)
+	return ok, err
+}
+
+// deliveryScope also counts a receipt bound to a Task. A fence ends the
+// delivery of the Session, but a late result, wake or Monitor of the old
+// generation must stay fenced.
+func deliveryScope(ctx context.Context, q *sqlc.Queries, c sqlc.Session, receipt string) (bool, error) {
+	if _, err := q.TaskForInput(ctx, receipt); err == nil {
+		return true, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	return inDelivery(ctx, q, c)
+}
 
 // Independent inputs have no Task receipt. Never let them bypass delivery
 // ownership, including through a fork, steering or an Automation target.
-func acceptsIndependentInput(c sqlc.Session) bool {
-	return !hasDeliveryScope(c) && Writable(c.ChannelKey)
+func acceptsIndependentInput(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
+	if !Writable(c.ChannelKey) {
+		return false, nil
+	}
+	scoped, err := inDelivery(ctx, q, c)
+	return !scoped, err
 }
 
-func isDeliverySession(c sqlc.Session) bool { return hasDeliveryScope(c) && c.IsChild == 0 }
-
-// bindTaskChild uses the dispatch receipt, never a late link, as the source of scope.
+// bindTaskChild binds a child turn that a delivery Session dispatches. The
+// child is in the delivery through its parent.
 func bindTaskChild(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, parent, child sqlc.Session, sourceID, turn string, now int64) error {
-	if !hasDeliveryScope(parent) {
-		if hasDeliveryScope(child) {
-			return ErrTaskConflict
-		}
-		return nil
-	}
-	if child.IsChild == 0 {
-		return ErrTaskConflict
+	if scoped, err := inDelivery(ctx, q, parent); err != nil || !scoped {
+		return err
 	}
 	t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: sourceID, SessionID: parent.ID})
 	if err != nil {
 		return err
 	}
-	if !hasDeliveryScope(child) {
-		if err := tasksvc.ScopeSession(ctx, q, child.ID, t); err != nil {
-			return err
-		}
-	} else if child.ScopeTaskID.String != t.ID || child.ScopeGeneration != t.Generation {
-		return ErrTaskConflict
-	}
 	if err := tasksvc.BindInput(ctx, q, turn); err != nil {
 		return err
 	}
-	return l.LinkSession(ctx, tasksvc.System, t, child.ID, false, now)
+	return l.LinkSession(ctx, tasksvc.System, t, child.ID, now)
 }
 
 func taskForMessage(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, m Message) (string, error) {
@@ -68,11 +74,13 @@ func taskForMessage(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, m M
 		}
 		selected = task.ID
 	}
-	if hasDeliveryScope(conv) {
-		if !conv.ScopeTaskID.Valid || selected != "" && selected != conv.ScopeTaskID.String {
+	if t, scoped, err := tasksvc.DeliveryTask(ctx, q, conv.ID); err != nil {
+		return "", err
+	} else if scoped {
+		if selected != "" && selected != t.ID {
 			return "", ErrTaskConflict
 		}
-		selected = conv.ScopeTaskID.String
+		selected = t.ID
 	}
 	if m.AnswersQuestion == "" {
 		return selected, nil

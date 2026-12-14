@@ -29,7 +29,6 @@ SELECT EXISTS (
     SELECT 1 FROM sessions parent JOIN sessions child ON child.parent_id = parent.id
     WHERE parent.bot_id = ?1 AND child.bot_id <> ?1 AND (
         EXISTS (SELECT 1 FROM submissions i WHERE i.session_id = child.id AND i.status = 'pending')
-        OR EXISTS (SELECT 1 FROM task_sessions t WHERE t.session_id = child.id AND t.state = 'running')
     )
     UNION ALL
     -- A frozen Task wake is an exact replay receipt, even before native admission completes.

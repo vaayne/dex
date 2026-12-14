@@ -725,7 +725,6 @@ function TaskContextCards({
                       >
                         {session.title || "Untitled session"}
                       </Link>
-                      {session.isPrimary ? <Badge variant="secondary">Primary</Badge> : null}
                     </div>
                     <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                       <span>{session.botName}</span>
@@ -1141,7 +1140,7 @@ function compactEntrySummary(entry: TaskEntry, botOf: (id: string) => Pick<Bot, 
 
   if (entry.kind === "assign") return `${actor} updated assignee`;
 
-  if (entry.kind === "execution") return `${actor} updated session`;
+  if (entry.kind === "execution") return `${actor} linked a session`;
 
   return `${actor} updated task`;
 }

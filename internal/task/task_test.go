@@ -23,8 +23,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 
 	// Given a user-authorized Task with a reviewer, a linked Session and an external run.
 	task := createBoardTestTask(t, svc, "Review the patch", "in_progress", "reviewer")
-	boardExec(t, conn, `INSERT INTO task_sessions (id, task_id, bot_id, session_id, started_at)
-		VALUES ('session-run', ?, 'linked', 4, 1)`, task.ID)
+	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?, 4, 1)`, task.ID)
 	boardExec(t, conn, `INSERT INTO task_external_runs (id, task_id, bot_id, harness, started_at)
 		VALUES ('external-run', ?, 'linked', 'codex', 1)`, task.ID)
 	task = storedTask(t, q, task.ID)
@@ -37,7 +36,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return tasksvc.BotForInput(conv, sqlc.Submission{})
+		return botForInput(t, q, conv, sqlc.Submission{})
 	}
 
 	delivery := scopedActor(t.Context(), t, q, task.ResponsibleSessionID.Int64)
@@ -86,7 +85,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"unlinked-assignee-child", actorAt(3), false, "", "", "", ""},
 		{"historical-link", actorAt(4), false, "", "", "", ""},
 		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", ""},
-		{"unrelated-bot-linked-session-id", tasksvc.BotForInput(sqlc.Session{BotID: "other", ID: 4, IsChild: 1}, sqlc.Submission{}), false, "", "", "", ""},
+		{"unrelated-bot-linked-session-id", botForInput(t, q, sqlc.Session{BotID: "other", ID: 4, IsChild: 1}, sqlc.Submission{}), false, "", "", "", ""},
 		{"external-run", tasksvc.ExternalAgent("external-run"), true, "p", "", "", ""},
 		{"session-run-as-external-run", tasksvc.ExternalAgent("session-run"), false, "", "", "", ""},
 		{"unbound-external-run", tasksvc.ExternalAgent("unknown-run"), false, "", "", "", ""},
@@ -139,20 +138,17 @@ func TestUserTaskBoardLinksOnlyDirectChildrenAcrossBots(t *testing.T) {
 	assignee := scopedActor(t.Context(), t, q, task.ResponsibleSessionID.Int64)
 
 	for _, step := range []struct {
-		name    string
-		actor   tasksvc.Actor
-		child   int64
-		promote bool
-		want    error
+		name  string
+		actor tasksvc.Actor
+		child int64
+		want  error
 	}{
-		{"link direct child from another Bot", assignee, 4, false, nil},
-		{"link standalone Session", assignee, 6, false, tasksvc.ErrForbidden},
-		{"link child of another parent", assignee, 5, false, tasksvc.ErrForbidden},
-		{"Owner links child of another parent", tasksvc.Owner, 5, false, nil},
-		{"promote child of another parent", assignee, 5, true, tasksvc.ErrForbidden},
-		{"link direct child of the same Bot", assignee, 3, false, nil},
-		{"Owner promotes direct child", tasksvc.Owner, 3, true, nil},
-		{"promote direct child from another Bot", assignee, 4, true, nil},
+		{"link direct child from another Bot", assignee, 4, nil},
+		{"link standalone Session", assignee, 6, tasksvc.ErrForbidden},
+		{"link child of another parent", assignee, 5, tasksvc.ErrForbidden},
+		{"Owner links child of another parent", tasksvc.Owner, 5, nil},
+		{"link direct child of the same Bot", assignee, 3, nil},
+		{"replay a link", assignee, 4, nil},
 	} {
 		err := commitLedger(t.Context(), t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
 			current, err := q.GetTask(ctx, task.ID)
@@ -162,21 +158,20 @@ func TestUserTaskBoardLinksOnlyDirectChildrenAcrossBots(t *testing.T) {
 			if err := tasksvc.AuthorizeSessionLink(ctx, q, step.actor, db.SourceUser, current, step.child); err != nil {
 				return err
 			}
-			return ledger.LinkSession(ctx, step.actor, current, step.child, step.promote, time.Now().UnixMilli())
+			return ledger.LinkSession(ctx, step.actor, current, step.child, time.Now().UnixMilli())
 		})
 		if !errors.Is(err, step.want) {
 			t.Fatalf("%s: got %v, want %v", step.name, err, step.want)
 		}
 	}
-	links, err := q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID})
-	if err != nil || len(links) != 3 || links[0].SessionID != 4 || links[0].IsPrimary != 1 {
-		t.Fatalf("links = %+v, %v; want direct child 4 primary of three links", links, err)
+	links, err := q.ListTaskSessions(ctx, task.ID)
+	if err != nil || len(links) != 3 {
+		t.Fatalf("links = %+v, %v; want three links", links, err)
 	}
-	// Plain links stay in the Session list. Only the first link, which becomes
-	// primary, and the two promotions are Timeline decisions.
+	// Each new link is a Timeline fact. A replay adds nothing.
 	var decisions int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM task_entries WHERE task_id = ? AND kind = 'execution'`, task.ID).Scan(&decisions); err != nil || decisions != 3 {
-		t.Fatalf("execution entries = %d, %v; want three primary changes", decisions, err)
+		t.Fatalf("execution entries = %d, %v; want three new links", decisions, err)
 	}
 }
 
@@ -472,7 +467,16 @@ func scopedActor(ctx context.Context, t *testing.T, q *sqlc.Queries, id int64) t
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tasksvc.BotForInput(conv, input)
+	return botForInput(t, q, conv, input)
+}
+
+func botForInput(t *testing.T, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) tasksvc.Actor {
+	t.Helper()
+	actor, err := tasksvc.BotForInput(t.Context(), q, conv, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return actor
 }
 
 func openBoardTest(t *testing.T) (*sql.DB, *sqlc.Queries, *tasksvc.Service) {

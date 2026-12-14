@@ -33,8 +33,8 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	if err != nil {
 		return Session{}, err
 	}
-	if hasDeliveryScope(conv) {
-		return Session{}, ErrTaskConflict
+	if scoped, err := inDelivery(ctx, s.q, conv); err != nil || scoped {
+		return Session{}, cmp.Or(err, ErrTaskConflict)
 	}
 	target := cmp.Or(runnerID, conv.RunnerID)
 	if requestID != "" {
@@ -173,7 +173,7 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if err != nil {
 		return sqlc.Session{}, err
 	}
-	if current.ScopeGeneration != conv.ScopeGeneration || current.ScopeTaskID != conv.ScopeTaskID || current.ParentID != conv.ParentID {
+	if current.ParentID != conv.ParentID {
 		return sqlc.Session{}, ErrTaskConflict
 	}
 	fork, err := q.CreateRelatedSession(ctx, sqlc.CreateRelatedSessionParams{

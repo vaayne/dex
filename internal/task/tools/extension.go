@@ -56,7 +56,6 @@ type TaskUpdateArgs struct {
 	Title   string `json:"title,omitempty"`
 	Status  string `json:"status,omitempty"`
 	Session string `json:"session,omitempty"`
-	Primary bool   `json:"primary,omitzero"`
 }
 
 type TaskPostArgs struct {
@@ -67,12 +66,11 @@ type TaskPostArgs struct {
 }
 
 type TaskSession struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	BotID     string `json:"botId"`
-	BotName   string `json:"botName"`
-	IsPrimary bool   `json:"isPrimary"`
-	LinkedAt  int64  `json:"linkedAt"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	BotID    string `json:"botId"`
+	BotName  string `json:"botName"`
+	LinkedAt int64  `json:"linkedAt"`
 }
 
 type TaskInfo struct {
@@ -91,7 +89,6 @@ type TaskInfo struct {
 	ReviewerKind         string        `json:"reviewerKind"`
 	ReviewSeq            int64         `json:"reviewSeq"`
 	UpdatedAt            int64         `json:"updatedAt"`
-	Session              *TaskSession  `json:"session,omitempty"`
 	Sessions             []TaskSession `json:"sessions,omitzero"`
 }
 
@@ -199,7 +196,6 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 				"id": id, "title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
 				"status": enum(statuses...), "result": str,
 				"session": map[string]any{"type": "string", "minLength": 1, "description": "The ID of a direct child Session. It can belong to another Bot."},
-				"primary": map[string]any{"type": "boolean", "description": "Make the linked Session primary. Requires session."},
 			}), handlers.Update != nil, handlers.Update).AcpNative(botID, acp, false),
 	)
 	return &durable.Extension{Name: "tasks", Tools: tools, Sections: []*durable.PromptSection{

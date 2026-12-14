@@ -31,10 +31,12 @@ var (
 func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID} }
 
 // BotForInput preserves the exact source for transaction-local authorization.
-// Main and ordinary conversations have the same Board policy.
-func BotForInput(conv sqlc.Session, src sqlc.Submission) Actor {
+// Main and ordinary conversations have the same Board policy. A Session in a
+// Task delivery is scoped to that delivery.
+func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) (Actor, error) {
+	_, scoped, err := DeliveryTask(ctx, q, conv.ID)
 	return Actor{kind: ActorBot, botID: conv.BotID, sessionID: conv.ID, sourceID: src.ID,
-		child: conv.IsChild != 0, scoped: conv.ScopeGeneration != 0}
+		child: conv.IsChild != 0, scoped: scoped}, err
 }
 
 func ExternalAgent(executionID string) Actor {

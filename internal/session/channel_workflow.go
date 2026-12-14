@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -85,8 +86,10 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 	if original.Source != db.SourceUser || original.SessionID != parent.ID || original.Origin != peer || original.ChannelRevoked != 0 || actor.AccountID != identity.AccountID || actor.SenderID != identity.SenderID {
 		return fmt.Errorf("%w: only the initiating actor can resume this saved child", ErrChannelUnauthorized)
 	}
-	if !acceptsIndependentInput(child) || !acceptsIndependentInput(parent) {
-		return ErrTaskConflict
+	for _, c := range []sqlc.Session{child, parent} {
+		if ok, err := acceptsIndependentInput(ctx, q, c); err != nil || !ok {
+			return cmp.Or(err, ErrTaskConflict)
+		}
 	}
 	err = insertParentTurn(ctx, q, turnID(turnKey), child.ID, original.ID, message, "followUp", s.now().UnixMilli())
 	if errors.Is(err, errRepeatedTurn) {

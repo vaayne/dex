@@ -86,8 +86,11 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET parent_id = ? WHERE id = 4`, row.ResponsibleSessionID.Int64); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := s.Update(ctx, delivery("link-child"), TaskUpdateArgs{ID: task.Key, Session: "4", Primary: true}); err != nil || info.Session == nil || info.Session.BotID != "other" {
-		t.Fatalf("link cross-Bot child: %+v, %v", info, err)
+	if _, err := s.Update(ctx, delivery("link-child"), TaskUpdateArgs{ID: task.Key, Session: "4"}); err != nil {
+		t.Fatalf("link cross-Bot child: %v", err)
+	}
+	if links, err := sqlc.New(conn).ListTaskSessions(ctx, row.ID); err != nil || len(links) != 1 || links[0].BotID != "other" {
+		t.Fatalf("linked Sessions: %+v, %v", links, err)
 	}
 	if _, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("link alone granted a child read: %v", err)
@@ -97,7 +100,7 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		VALUES ('prior-input', 4, 'x', 'pending', 1, 'user', 'web')`); err != nil {
 		t.Fatal(err)
 	}
-	bindToolWorker(t, conn, row, 4, "child-user")
+	bindToolWorker(t, conn, "child-user")
 	if info, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("scoped child read: %+v, %v", info, err)
 	}
@@ -278,8 +281,9 @@ func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.T
 	t.Helper()
 	var id int64
 	var bot, receipt string
-	err := conn.QueryRowContext(ctx, `SELECT c.id, c.bot_id, s.id FROM sessions c JOIN submissions s ON s.session_id = c.id
-	WHERE c.scope_task_id = ? AND c.is_child = 0 AND c.scope_generation = ? AND s.source = 'task' AND s.status = 'pending'`, task.ID, task.Generation).Scan(&id, &bot, &receipt)
+	err := conn.QueryRowContext(ctx, `SELECT c.id, c.bot_id, s.id FROM tasks t JOIN sessions c ON c.id = t.responsible_session_id
+	JOIN submissions s ON s.session_id = c.id
+	WHERE t.id = ? AND t.generation = ? AND s.source = 'task' AND s.status = 'pending'`, task.ID, task.Generation).Scan(&id, &bot, &receipt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,13 +293,11 @@ func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.T
 	return toolCall(bot, id, receipt, key)
 }
 
-func bindToolWorker(t *testing.T, conn *sql.DB, task sqlc.Task, sessionID int64, submissionID string) {
+// bindToolWorker binds a turn of a child of the responsible Session to the delivery.
+func bindToolWorker(t *testing.T, conn *sql.DB, submissionID string) {
 	t.Helper()
 	ctx := t.Context()
 	q := sqlc.New(conn)
-	if err := tasksvc.ScopeSession(ctx, q, sessionID, task); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'pending' WHERE id = ?`, submissionID); err != nil {
 		t.Fatal(err)
 	}

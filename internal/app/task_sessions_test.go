@@ -40,30 +40,25 @@ func TestUserTracksSessionsFromTwoBotsOnOneTask(t *testing.T) {
 	start("Implement login", "", task.Id)
 	start("Review login", "Coder", task.Id)
 
-	// Then the Board keeps both links and the first Session stays primary.
+	// Then the Board keeps both links in link order.
 	d.must(t, http.MethodGet, path, nil, &detail)
 	if len(detail.Sessions) != 2 {
 		t.Fatalf("Board must show both sessions: %+v", detail.Sessions)
 	}
 	first, second := detail.Sessions[0], detail.Sessions[1]
-	if first.BotId != "default" || first.Title != "Implement login" || !first.IsPrimary || first.LinkedAt == 0 ||
-		second.BotId != coder.ID || second.BotName != "Coder" || second.Title != "Review login" || second.IsPrimary || second.LinkedAt == 0 ||
-		detail.Task.PrimarySession == nil || detail.Task.PrimarySession.SessionId != first.SessionId {
-		t.Fatalf("unexpected session links: %+v, primary: %+v", detail.Sessions, detail.Task.PrimarySession)
+	if first.BotId != "default" || first.Title != "Implement login" || first.LinkedAt == 0 ||
+		second.BotId != coder.ID || second.BotName != "Coder" || second.Title != "Review login" || second.LinkedAt == 0 {
+		t.Fatalf("unexpected session links: %+v", detail.Sessions)
 	}
 
-	// And the delivery Session can promote a different scoped child without changing responsibility.
+	// And a replayed link of a third child keeps one link for each Session.
 	child := start("Check login", "Coder", task.Id)
 	var updated tasktools.TaskInfo
 	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]any{"id": task.Id, "session": child}, &updated)
-	if len(updated.Sessions) != 3 || updated.Session == nil || updated.Session.ID != fmt.Sprint(first.SessionId) {
-		t.Fatalf("adding a child must keep the current primary and both links: %+v", updated)
-	}
-	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]any{"id": task.Id, "session": child, "primary": true}, &updated)
 	var tool tasktools.TaskDetail
 	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_read", map[string]string{"id": task.Id}, &tool)
-	if len(tool.Sessions) != 3 || tool.Sessions[0].ID != child || tool.Sessions[0].BotID != coder.ID ||
-		tool.Sessions[0].BotName != "Coder" || !tool.Sessions[0].IsPrimary || tool.Sessions[1].IsPrimary || tool.Sessions[2].IsPrimary {
-		t.Fatalf("task_read must show all sessions after promotion: %+v", tool.Sessions)
+	if len(updated.Sessions) != 3 || len(tool.Sessions) != 3 || tool.Sessions[2].ID != child ||
+		tool.Sessions[2].BotID != coder.ID || tool.Sessions[2].BotName != "Coder" {
+		t.Fatalf("task_read must show all three links: update=%+v read=%+v", updated.Sessions, tool.Sessions)
 	}
 }

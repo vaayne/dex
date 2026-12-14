@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -50,8 +51,10 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	if err != nil {
 		return err
 	}
-	if compact == nil && hasDeliveryScope(conv) {
-		return ErrTaskConflict
+	if compact == nil {
+		if scoped, err := inDelivery(ctx, s.q, conv); err != nil || scoped {
+			return cmp.Or(err, ErrTaskConflict)
+		}
 	}
 	if conv.AbortPending != 0 {
 		return ErrSessionBusy

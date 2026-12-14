@@ -59,7 +59,12 @@ func (s *Service) stopEventMonitor(ctx context.Context, botID string, sessionID 
 	if err != nil {
 		return MonitorInfo{}, err
 	}
-	if conv.BotID != botID || !isDeliverySession(conv) {
+	if conv.BotID != botID {
+		return MonitorInfo{}, ErrNotFound
+	}
+	if t, ok, err := tasksvc.DeliveryTask(ctx, q, conv.ID); err != nil {
+		return MonitorInfo{}, err
+	} else if !ok || t.ResponsibleSessionID.Int64 != conv.ID {
 		return MonitorInfo{}, ErrNotFound
 	}
 	if caller != nil {

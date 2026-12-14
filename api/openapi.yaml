@@ -3409,15 +3409,14 @@ components:
         acceptanceResult: { type: string }
         workState: { $ref: "#/components/schemas/TaskWorkState" }
         work: { $ref: "#/components/schemas/TaskWork" }
-        primarySession: { $ref: "#/components/schemas/TaskSession" }
     TaskSession:
       type: object
+      description: A Session linked to a Task as history. The state is the outcome of its latest parent turn.
       required: [
         sessionId,
         botId,
         botName,
         title,
-        isPrimary,
         linkedAt,
         state,
       ]
@@ -3426,7 +3425,6 @@ components:
         botId: { type: string }
         botName: { type: string }
         title: { type: string }
-        isPrimary: { type: boolean }
         linkedAt: { type: integer, format: int64 }
         state: {
           type: string,
@@ -3438,7 +3436,6 @@ components:
             cancelled,
           ],
         }
-        endedAt: { type: integer, format: int64 }
     TaskCreate:
       type: object
       required: [assigneeBotId, title]

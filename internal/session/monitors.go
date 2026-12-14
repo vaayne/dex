@@ -110,7 +110,11 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 	var info MonitorInfo
 	if e := a.Event; e != nil {
 		wait := tasksvc.Wait{Namespace: e.Namespace, Type: e.EventType, Revision: e.Revision, Deadline: e.DeadlineAt, Object: tasksvc.Object{Type: e.ObjectType, Key: e.ObjectKey}}
-		if hasDeliveryScope(conv) {
+		scoped, err := inDelivery(ctx, q, conv)
+		if err != nil {
+			return MonitorInfo{}, err
+		}
+		if scoped {
 			// A Task wait is also a durable acceptance gate on the linked object.
 			ledger = tasksvc.NewLedger(q)
 			info, err = registerTaskMonitor(ctx, q, ledger, conv, source, wait, now.UnixMilli())
@@ -520,7 +524,9 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 	if c.ExecutionID.Int64 != row.TargetExecutionID || project.Cwd != row.TargetCwd || project.RunnerID != row.TargetRunnerID || project.Revision != row.TargetRunnerRevision {
 		return c, errMonitorTarget
 	}
-	if hasDeliveryScope(c) {
+	if scoped, err := deliveryScope(ctx, q, c, row.SourceSubmissionID); err != nil {
+		return c, err
+	} else if scoped {
 		t, err := q.TaskForScopedReceipt(ctx, row.SourceSubmissionID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return c, errMonitorTarget
@@ -528,7 +534,9 @@ func monitorTarget(ctx context.Context, q *sqlc.Queries, row sqlc.Monitor) (sqlc
 		if err != nil {
 			return c, err
 		}
-		if t.ID != c.ScopeTaskID.String || t.Generation != c.ScopeGeneration {
+		if current, ok, err := tasksvc.DeliveryTask(ctx, q, c.ID); err != nil {
+			return c, err
+		} else if !ok || current.ID != t.ID {
 			return c, errMonitorTarget
 		}
 	}

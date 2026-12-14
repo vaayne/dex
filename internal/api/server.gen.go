@@ -3075,12 +3075,10 @@ type TaskReviewDecision string
 // TaskReviewerKind defines model for TaskReviewerKind.
 type TaskReviewerKind string
 
-// TaskSession defines model for TaskSession.
+// TaskSession A Session linked to a Task as history. The state is the outcome of its latest parent turn.
 type TaskSession struct {
 	BotId     string           `json:"botId"`
 	BotName   string           `json:"botName"`
-	EndedAt   *int64           `json:"endedAt,omitempty"`
-	IsPrimary bool             `json:"isPrimary"`
 	LinkedAt  int64            `json:"linkedAt"`
 	SessionId int64            `json:"sessionId"`
 	State     TaskSessionState `json:"state"`
@@ -3124,7 +3122,6 @@ type TaskSummary struct {
 	LastMilestoneAt      *int64           `json:"lastMilestoneAt,omitempty"`
 	NextCheckAt          *int64           `json:"nextCheckAt,omitempty"`
 	Number               int64            `json:"number"`
-	PrimarySession       *TaskSession     `json:"primarySession,omitempty"`
 	ResponsibleSessionId *int64           `json:"responsibleSessionId,omitempty"`
 	ReviewSeq            int64            `json:"reviewSeq"`
 	ReviewerKind         TaskReviewerKind `json:"reviewerKind"`

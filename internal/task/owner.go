@@ -66,8 +66,9 @@ func Lookup(ctx context.Context, q *sqlc.Queries, key string) (sqlc.Task, error)
 }
 
 // ReadTaskSummary loads the shared facts. The Owner views add the notice state;
-// model tools still apply their own title and Timeline trust filters.
-func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, primaryOnly bool) (Summary, error) {
+// model tools still apply their own title and Timeline trust filters. Only a
+// detail view needs the linked Sessions.
+func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, sessions bool) (Summary, error) {
 	out := Summary{Task: task}
 	var err error
 	if out.Work, err = InspectWork(ctx, q, task, "", time.Now().UnixMilli()); err != nil {
@@ -76,12 +77,14 @@ func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, prima
 	if out.Goal, err = q.GetTaskGoal(ctx, task.ID); err != nil {
 		return out, err
 	}
-	out.Sessions, err = q.ListTaskSessions(ctx, sqlc.ListTaskSessionsParams{TaskID: task.ID, PrimaryOnly: primaryOnly})
+	if sessions {
+		out.Sessions, err = q.ListTaskSessions(ctx, task.ID)
+	}
 	return out, err
 }
 
 func readTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (Summary, error) {
-	return ReadTaskSummary(ctx, q, task, true)
+	return ReadTaskSummary(ctx, q, task, false)
 }
 
 func checkRevision(task sqlc.Task, expected *int64) error {

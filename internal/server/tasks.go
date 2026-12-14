@@ -217,21 +217,14 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 		out.Work = &api.TaskWork{Decisions: row.Decisions, Workers: row.Workers, Queued: row.Queued,
 			Processes: row.Processes, Monitors: row.Monitors, External: row.External}
 	}
-	if len(row.Sessions) > 0 && row.Sessions[0].IsPrimary == 1 {
-		out.PrimarySession = new(taskSession(row.Sessions[0]))
-	}
 	return out
 }
 
 func taskSession(s sqlc.ListTaskSessionsRow) api.TaskSession {
-	out := api.TaskSession{
+	return api.TaskSession{
 		SessionId: s.SessionID, BotId: s.BotID, BotName: s.BotName, Title: s.Title,
-		IsPrimary: s.IsPrimary == 1, LinkedAt: s.LinkedAt, State: api.TaskSessionState(s.State),
+		LinkedAt: s.LinkedAt, State: api.TaskSessionState(s.State),
 	}
-	if s.EndedAt.Valid {
-		out.EndedAt = new(s.EndedAt.Int64)
-	}
-	return out
 }
 
 func taskEntry(e sqlc.TaskEntry) (api.TaskEntry, error) {

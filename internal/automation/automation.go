@@ -387,9 +387,23 @@ func (s *Service) get(ctx context.Context, botID string, id string) (sqlc.Automa
 	return row, err
 }
 
-// ListTargetCandidates returns the bot's existing sessions for the Automation picker.
+// ListTargetCandidates returns the bot's sessions that can be an Automation target.
 func (s *Service) ListTargetCandidates(ctx context.Context, botID string) ([]sqlc.Session, error) {
-	return s.q.ListAutomationTargetCandidates(ctx, botID)
+	rows, err := s.q.ListAutomationTargetCandidates(ctx, botID)
+	if err != nil {
+		return nil, err
+	}
+	targets := rows[:0]
+	for _, row := range rows {
+		ok, err := session.AutomationTargetEligible(ctx, s.q, row, botID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			targets = append(targets, row)
+		}
+	}
+	return targets, nil
 }
 
 // List returns all automations, oldest first.

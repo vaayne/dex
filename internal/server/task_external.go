@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -76,11 +77,9 @@ func (h *handler) ListTaskExecutions(ctx context.Context, req api.ListTaskExecut
 	}
 	executions := make([]api.TaskExecution, 0, len(rows.Sessions)+len(rows.ExternalRuns))
 	for _, row := range rows.Sessions {
-		s := row.TaskSession
 		executions = append(executions, api.TaskExecution{
-			Id: s.ID, BotId: s.BotID, TaskKey: new(tasksvc.FormatKey(row.TaskNumber)),
-			Kind: api.DexSession, State: api.TaskExecutionState(s.State),
-			StartedAt: s.StartedAt, EndedAt: nullExecutionTime(s.EndedAt.Int64, s.EndedAt.Valid),
+			Id: fmt.Sprintf("session:%s:%d", row.TaskID, row.SessionID), BotId: row.BotID, TaskKey: new(tasksvc.FormatKey(row.TaskNumber)),
+			Kind: api.DexSession, State: api.TaskExecutionState(row.State), StartedAt: row.LinkedAt,
 		})
 	}
 	for _, row := range rows.ExternalRuns {

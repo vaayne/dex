@@ -85,14 +85,8 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 	if err := q.InsertStoppedOutboxForSession(ctx, sqlc.InsertStoppedOutboxForSessionParams{BotID: c.BotID, SessionID: c.ID, Now: now.Int64}); err != nil {
 		return "", err
 	}
-	stopped, err := q.StopSessionSubmissions(ctx, sqlc.StopSessionSubmissionsParams{SessionID: c.ID, Now: now})
-	if err != nil {
+	if _, err := q.StopSessionSubmissions(ctx, sqlc.StopSessionSubmissionsParams{SessionID: c.ID, Now: now}); err != nil {
 		return "", err
-	}
-	if stopped > 0 && c.ParentID.Valid {
-		if err := q.ProjectTaskChildSession(ctx, c.ID); err != nil {
-			return "", err
-		}
 	}
 	if err := db.RequestSessionStop(ctx, q, c.ID, now.Int64); err != nil {
 		return "", err
@@ -150,7 +144,7 @@ func (s *Service) reconcileStop(ctx context.Context, id int64) error {
 			}
 		}
 		// The exact request still belongs to this snapshot. A placed input keeps running.
-		if err := s.finishParentInputStop(ctx, id, request, outcome); err != nil {
+		if err := s.finishParentInputStop(ctx, request, outcome); err != nil {
 			return err
 		}
 		if outcome != engine.Placed {
@@ -161,7 +155,7 @@ func (s *Service) reconcileStop(ctx context.Context, id int64) error {
 	return s.reconcileMainStops(ctx, id, ref)
 }
 
-func (s *Service) finishParentInputStop(ctx context.Context, childID int64, request string, outcome engine.Withdrawal) error {
+func (s *Service) finishParentInputStop(ctx context.Context, request string, outcome engine.Withdrawal) error {
 	if outcome == engine.Placed {
 		return s.q.FinishParentInputStop(ctx, request)
 	}
@@ -171,7 +165,7 @@ func (s *Service) finishParentInputStop(ctx context.Context, childID int64, requ
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
-	if err := stopParentInput(ctx, q, childID, request, s.now().UnixMilli()); err != nil {
+	if err := stopParentInput(ctx, q, request, s.now().UnixMilli()); err != nil {
 		return err
 	}
 	if err := q.FinishParentInputStop(ctx, request); err != nil {
@@ -184,10 +178,7 @@ func (s *Service) finishParentInputStop(ctx context.Context, childID int64, requ
 	return nil
 }
 
-func stopParentInput(ctx context.Context, q *sqlc.Queries, childID int64, request string, now int64) error {
-	stopped, err := q.StopSubmission(ctx, sqlc.StopSubmissionParams{ID: request, Now: sql.NullInt64{Int64: now, Valid: true}})
-	if err != nil || stopped == 0 {
-		return err
-	}
-	return q.ProjectTaskChildSession(ctx, childID)
+func stopParentInput(ctx context.Context, q *sqlc.Queries, request string, now int64) error {
+	_, err := q.StopSubmission(ctx, sqlc.StopSubmissionParams{ID: request, Now: sql.NullInt64{Int64: now, Valid: true}})
+	return err
 }

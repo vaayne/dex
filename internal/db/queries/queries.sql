@@ -53,9 +53,9 @@ VALUES (
     coalesce((
         SELECT c.channel_key FROM sessions c
         WHERE c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
-            AND c.scope_generation = 0
             AND c.forked_from IS NULL
-            AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream'))
+            -- A Task wake marks a delivery Session, current or retired.
+            AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream', 'task'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
     ), @channel_key),
     '', @created_at
@@ -200,8 +200,8 @@ LEFT JOIN submissions e ON e.id = (
 )
 WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id) AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
-    AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR c.forked_from IS NOT NULL OR c.scope_generation <> 0 OR EXISTS (
-        SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'dream')
+    AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR c.forked_from IS NOT NULL OR EXISTS (
+        SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'dream', 'task')
     ))
 GROUP BY c.id
 ORDER BY updated_at DESC, c.id DESC;

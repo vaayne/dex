@@ -157,8 +157,8 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = conn.QueryRowContext(ctx, `SELECT c.id, s.id FROM sessions c
-		JOIN submissions s ON s.session_id = c.id WHERE c.scope_task_id = ? AND c.is_child = 0 AND s.source = 'task' AND s.status = 'pending'`, row.ID).Scan(&chat, &request)
+		err = conn.QueryRowContext(ctx, `SELECT c.id, s.id FROM tasks t JOIN sessions c ON c.id = t.responsible_session_id
+		JOIN submissions s ON s.session_id = c.id WHERE t.id = ? AND s.source = 'task' AND s.status = 'pending'`, row.ID).Scan(&chat, &request)
 		if err != nil {
 			t.Fatal(err)
 		}

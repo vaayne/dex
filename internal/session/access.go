@@ -86,8 +86,8 @@ func CheckToolWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sou
 // A stopped delivery may still have a pending submission. Use the caller's
 // transaction so Stop cannot race the write that starts more work.
 func checkRunScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id string) error {
-	if !hasDeliveryScope(conv) {
-		return nil
+	if scoped, err := deliveryScope(ctx, q, conv, id); err != nil || !scoped {
+		return err
 	}
 	if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: id, SessionID: conv.ID}); err != nil {
 		return errors.Join(ErrTaskConflict, err)

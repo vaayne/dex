@@ -56,8 +56,11 @@ func sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sq
 	if !sub.ParentRequestID.Valid {
 		// A wake may carry a Web or channel route. It is still an internal input.
 		internal := sub.Source == db.SourceWake || sub.Source == db.SourceTask || sub.Source == db.SourceChild
-		if event.Status != "unanswered" || hasDeliveryScope(child) || !internal {
+		if event.Status != "unanswered" || !internal {
 			return 0, nil
+		}
+		if scoped, err := deliveryScope(ctx, q, child, sub.ID); err != nil || scoped {
+			return 0, err
 		}
 		id = "err:" + turn
 	}
@@ -113,8 +116,8 @@ func scopedResultTarget(ctx context.Context, q *sqlc.Queries, child sqlc.Session
 	if err != nil {
 		return 0, false, err
 	}
-	if !hasDeliveryScope(child) && !hasDeliveryScope(parent) {
-		return parent.ID, false, nil
+	if scoped, err := deliveryScope(ctx, q, child, turn); err != nil || !scoped {
+		return parent.ID, false, err
 	}
 	t, err := q.TaskForScopedReceipt(ctx, turn)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -123,9 +126,8 @@ func scopedResultTarget(ctx context.Context, q *sqlc.Queries, child sqlc.Session
 	if err != nil {
 		return 0, false, err
 	}
-	if parent.ScopeTaskID.String != t.ID || parent.ScopeGeneration != t.Generation ||
-		(parent.IsChild == 0 && parent.ID != t.ResponsibleSessionID.Int64) {
-		return 0, false, nil
+	if current, ok, err := tasksvc.DeliveryTask(ctx, q, parent.ID); err != nil || !ok || current.ID != t.ID {
+		return 0, false, err
 	}
 	return parent.ID, true, nil
 }

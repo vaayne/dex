@@ -112,8 +112,12 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
 		return zero, errors.Join(tasksvc.ErrForbidden, err)
 	}
+	actor, err := tasksvc.BotForInput(ctx, q, conv, source)
+	if err != nil {
+		return zero, err
+	}
 	ledger := tasksvc.NewLedger(q)
-	result, err := change(q, ledger, tasksvc.BotForInput(conv, source), session.ToolInput(source, s.channelUserOrigin), s.now().UnixMilli())
+	result, err := change(q, ledger, actor, session.ToolInput(source, s.channelUserOrigin), s.now().UnixMilli())
 	if err != nil {
 		return zero, err
 	}
@@ -164,9 +168,6 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			return TaskInfo{}, invalid("the title has 1 to 160 characters")
 		}
 	}
-	if a.Primary && a.Session == "" {
-		return TaskInfo{}, invalid("primary requires a session")
-	}
 	if title == "" && a.Status == "" && a.Session == "" {
 		return TaskInfo{}, invalid("give at least one field to change")
 	}
@@ -207,7 +208,7 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			if err := tasksvc.AuthorizeSessionLink(ctx, q, actor, source, task, childID); err != nil {
 				return TaskInfo{}, err
 			}
-			if err := l.LinkSession(ctx, actor, task, childID, a.Primary, now); err != nil {
+			if err := l.LinkSession(ctx, actor, task, childID, now); err != nil {
 				return TaskInfo{}, err
 			}
 			if task, err = q.GetTask(ctx, task.ID); err != nil {

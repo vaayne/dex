@@ -22,7 +22,7 @@ func (s *Service) Stop(ctx context.Context, botID string, id int64, target *stri
 		if target != nil {
 			return engine.ErrStaleRunTarget
 		}
-		if isDeliverySession(c) && s.tasks != nil {
+		if s.tasks != nil {
 			// Only a current responsible Session can widen Stop to the whole Task.
 			// The Task service rechecks generation and ownership under its writer.
 			if handled, err := s.tasks.StopDeliverySession(ctx, botID, id); handled || err != nil {
