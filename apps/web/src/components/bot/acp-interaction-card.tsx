@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { AcpInteraction, AcpInteractionAnswer } from "../../api/generated/types.gen";
 import { Button } from "../ui/button";
 
@@ -26,6 +27,7 @@ export function AcpInteractionCard({
   interaction,
   botName = "the bot",
   pending,
+  autoFocus = false,
   stoppable = false,
   stopPending = false,
   composerRevealed = false,
@@ -37,6 +39,7 @@ export function AcpInteractionCard({
   interaction: AcpInteraction;
   botName?: string;
   pending: boolean;
+  autoFocus?: boolean;
   stoppable?: boolean;
   stopPending?: boolean;
   composerRevealed?: boolean;
@@ -45,8 +48,25 @@ export function AcpInteractionCard({
   onStop?: () => void;
   onToggleComposer?: () => void;
 }) {
+  const cardRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!autoFocus) return;
+
+    const card = cardRef.current;
+
+    if (!card || card.contains(document.activeElement)) return;
+
+    card.focus({ preventScroll: true });
+  }, [autoFocus]);
+
   return (
-    <section aria-label="CLI permission" className="overflow-hidden rounded-xl border border-border bg-card">
+    <section
+      ref={cardRef}
+      tabIndex={-1}
+      aria-label="CLI permission"
+      className="overflow-hidden rounded-xl border border-border bg-card outline-none"
+    >
       <div className="flex min-h-9 items-center gap-2.5 border-b border-border px-3.5 py-2">
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
         <span className="min-w-0 flex-1 text-xs font-semibold text-foreground">

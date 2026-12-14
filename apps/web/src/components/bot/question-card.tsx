@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SessionQuestion } from "../../api/generated/types.gen";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -10,6 +10,7 @@ export function QuestionCard({
   question,
   botName = "the bot",
   pending,
+  autoFocus = false,
   stoppable = false,
   stopPending = false,
   composerRevealed = false,
@@ -20,6 +21,7 @@ export function QuestionCard({
   question: SessionQuestion;
   botName?: string;
   pending: boolean;
+  autoFocus?: boolean;
   stoppable?: boolean;
   stopPending?: boolean;
   composerRevealed?: boolean;
@@ -27,9 +29,20 @@ export function QuestionCard({
   onStop?: () => void;
   onToggleComposer?: () => void;
 }) {
+  const cardRef = useRef<HTMLElement>(null);
   const [other, setOther] = useState("");
   // The first option of an action question approves the action. Control checks the answer text.
   const action = question.action;
+
+  useEffect(() => {
+    if (!autoFocus) return;
+
+    const card = cardRef.current;
+
+    if (!card || card.contains(document.activeElement)) return;
+
+    card.focus({ preventScroll: true });
+  }, [autoFocus]);
 
   const title =
     action === "delete"
@@ -40,8 +53,10 @@ export function QuestionCard({
 
   return (
     <section
+      ref={cardRef}
+      tabIndex={-1}
       aria-label="Question from the bot"
-      className="overflow-hidden rounded-xl border border-border bg-card"
+      className="overflow-hidden rounded-xl border border-border bg-card outline-none"
     >
       <div className="flex min-h-9 items-center gap-2.5 border-b border-border px-3.5 py-2">
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />

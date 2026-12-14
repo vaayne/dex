@@ -23,6 +23,14 @@ function isActive(m: Monitor) {
   return m.state === "scheduled" || m.state === "starting" || m.state === "running";
 }
 
+export function partitionMonitors(monitors: Monitor[]) {
+  const active = monitors.filter(isActive);
+  const unconfirmed = monitors.filter((m) => m.state === "unknown");
+  const ended = monitors.filter((m) => !isActive(m) && m.state !== "unknown").slice(0, 3);
+
+  return { active, unconfirmed, ended };
+}
+
 function duration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
 
@@ -101,9 +109,7 @@ function MonitorStrip({
 
   if (!query.error && monitors.length === 0) return null;
 
-  const active = monitors.filter(isActive);
-  const unconfirmed = monitors.filter((m) => m.state === "unknown");
-  const ended = monitors.filter((m) => !isActive(m) && m.state !== "unknown");
+  const { active, unconfirmed, ended } = partitionMonitors(monitors);
   const quiet = !query.error && active.length === 0 && unconfirmed.length === 0;
   const label = `Monitors: ${active.length} active`;
 

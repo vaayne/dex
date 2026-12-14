@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vite-plus/test";
-import type { SessionQuestion } from "../../api/generated/types.gen";
+import type { AcpInteraction, SessionQuestion } from "../../api/generated/types.gen";
+import { AcpInteractionCard } from "./acp-interaction-card";
 import { QuestionCard } from "./question-card";
 
 function render(question: SessionQuestion, extra?: Partial<Parameters<typeof QuestionCard>[0]>) {
@@ -46,4 +47,26 @@ test("question card renders composer escape hatch and stop button when provided"
 
   expect(revealedHtml).not.toContain("Stop run");
   expect(revealedHtml).toContain("Hide composer");
+  expect(revealedHtml).toContain('tabindex="-1"');
+});
+
+test("ACP interaction card exposes a focusable region container", () => {
+  const interaction: AcpInteraction = {
+    id: "i1",
+    cli: "Codex",
+    title: "Run tests?",
+    options: [{ optionId: "o1", kind: "allow_once", name: "Allow once" }],
+  };
+
+  const html = renderToStaticMarkup(
+    createElement(AcpInteractionCard, {
+      interaction,
+      botName: "Dex",
+      pending: false,
+      respond: () => {},
+    }),
+  );
+
+  expect(html).toContain('aria-label="CLI permission"');
+  expect(html).toContain('tabindex="-1"');
 });

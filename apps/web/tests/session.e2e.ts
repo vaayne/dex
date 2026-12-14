@@ -320,15 +320,28 @@ describe("Sessions", () => {
       expect(answered.question?.status).toBe("answered");
 
       // When the user removes the queued answer, then Dex opens the question again and the card returns.
+      const runningBox = screen.getByRole("textbox", "Add to this run…");
+      await runningBox.fill("Draft before question returns");
       await screen.getByRole("button", "Remove", { exact: true }).tap();
       await expect(screen.getByText("Needs you · Question", { exact: true })).toBeVisible();
       await expect(screen.getByRole("button", "A Blue", { exact: true })).toBeVisible();
-      // Exclusive focus hides the composer until the owner explicitly reveals it.
-      await expect(screen.getByRole("textbox", "Add to this run…")).toHaveCount(0);
+      // Exclusive focus hides the composer and hands focus to the pending card instead of document.body.
+      await expect(runningBox).toHaveCount(0);
+      await expect
+        .poll(() =>
+          browser.evaluate(() => {
+            const active = document.activeElement;
+            const region = document.querySelector('[aria-label="Question from the bot"]');
+
+            return Boolean(active && active !== document.body && region?.contains(active));
+          }),
+        )
+        .toBe(true);
       await card.getByRole("button", `Message ${bot.name} instead`, { exact: true }).tap();
-      await expect(screen.getByRole("textbox", "Add to this run…")).toBeVisible();
+      await expect(runningBox).toBeVisible();
+      await expect(runningBox).toHaveValue("Draft before question returns");
       await card.getByRole("button", "Hide composer", { exact: true }).tap();
-      await expect(screen.getByRole("textbox", "Add to this run…")).toHaveCount(0);
+      await expect(runningBox).toHaveCount(0);
     } finally {
       reload.resolve();
       await rm(dir, { recursive: true, force: true });

@@ -807,6 +807,7 @@ function Session({
             interaction={interaction}
             botName={settings.bot.name}
             pending={resolving && resolveInteraction.isPending}
+            autoFocus={visible}
             stoppable={stoppable}
             stopPending={pending}
             composerRevealed={composerRevealed}
@@ -827,6 +828,7 @@ function Session({
             question={openQuestion}
             botName={settings.bot.name}
             pending={send.isPending}
+            autoFocus={visible}
             stoppable={stoppable}
             stopPending={pending}
             composerRevealed={composerRevealed}
