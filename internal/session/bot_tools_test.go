@@ -50,7 +50,7 @@ func askDelete(t *testing.T, r *nativeTest, source engine.TaskContext) QuestionI
 // answer sends an answer through the receipt path with the given origin.
 func answer(t *testing.T, r *nativeTest, questionID, origin, text string) error {
 	t.Helper()
-	_, err := r.service.enqueue(t.Context(), "bot", MainKey, "", origin, Message{ID: "answer-" + origin + "-" + text, Content: text, AnswersQuestion: questionID}, false)
+	_, err := r.service.enqueue(t.Context(), "bot", MainKey, "", db.SourceUser, origin, Message{ID: "answer-" + origin + "-" + text, Content: text, AnswersQuestion: questionID}, false)
 	return err
 }
 
@@ -196,7 +196,7 @@ func TestUserCannotDeleteDefaultSelfAndBusyBots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "busy-input", SessionID: busySession.ID, Content: "work", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "busy-input", SessionID: busySession.ID, Content: "work", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := ask("bot/busy", "coder"); !errors.Is(err, db.ErrBotBusy) {
@@ -218,7 +218,7 @@ func TestUserCannotDeleteBotThatBecameBusyAfterQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "busy-input", SessionID: busySession.ID, Content: "work", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "busy-input", SessionID: busySession.ID, Content: "work", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := answer(t, r, q.ID, "web", approve); err != nil {
@@ -298,7 +298,7 @@ func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := fmt.Sprintf("input-%d", next)
-			if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: id, SessionID: conv.ID, Content: "x", Attachments: "null", Origin: c.origin, Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+			if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: id, SessionID: conv.ID, Content: "x", Attachments: "null", Origin: c.origin, Source: db.SourceUser, CreatedAt: 1}); err != nil {
 				t.Fatal(err)
 			}
 			err = r.service.ToolBotCaller(t.Context(), engine.TaskContext{BotID: "bot", ConversationID: next, SourceRequestID: id}, c.change)
@@ -332,7 +332,7 @@ func TestUserCanManageBotsFromAChildButDelegatedInputCannot(t *testing.T) {
 	if _, err := r.conn.ExecContext(t.Context(), "UPDATE sessions SET execution_id = 7000 WHERE id = ?", row.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "child-followup", SessionID: row.ID, Content: "change a bot", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "child-followup", SessionID: row.ID, Content: "change a bot", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	caller := engine.TaskContext{BotID: "bot", ConversationID: 7000, SourceRequestID: turnID(source.Key)}

@@ -37,18 +37,17 @@ func openTools(t *testing.T) (*Service, *sql.DB) {
 		(4, 'other', 'chat:child', 4, 1, 1, 1), (5, 'assignee', 'chat:top', 5, 1, NULL, 0), (6, 'reviewer', 'chat:top', 6, 1, NULL, 0)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer) VALUES
-		('user', 1, 'x', 'pending', 1, 'message', 'web', 'user'),
-		('result', 1, 'x', 'done', 1, 'session_result', 'task', 'sub_session'),
-		('foreign-result', 1, 'x', 'done', 1, 'session_result', 'web', 'plugin'),
-		('wake', 1, 'x', 'done', 1, 'task_wake', 'web', 'plugin'),
-		('system-wake', 1, 'x', 'done', 1, 'wake', 'web', 'scheduler'),
-		('reviewer-user', 2, 'x', 'done', 1, 'message', 'web', 'user'),
-		('reviewer-wake', 2, 'x', 'done', 1, 'task_wake', 'web', 'plugin'),
-		('other-user', 3, 'x', 'done', 1, 'message', 'web', 'user'),
-		('child-user', 4, 'x', 'done', 1, 'message', 'web', 'user'),
-		('session-user', 5, 'x', 'done', 1, 'message', 'web', 'user'),
-		('reviewer-session-user', 6, 'x', 'done', 1, 'message', 'web', 'user')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin) VALUES
+		('user', 1, 'x', 'pending', 1, 'user', 'web'),
+		('result', 1, 'x', 'done', 1, 'child', ''),
+		('wake', 1, 'x', 'done', 1, 'task', ''),
+		('system-wake', 1, 'x', 'done', 1, 'wake', 'web'),
+		('reviewer-user', 2, 'x', 'done', 1, 'user', 'web'),
+		('reviewer-wake', 2, 'x', 'done', 1, 'task', ''),
+		('other-user', 3, 'x', 'done', 1, 'user', 'web'),
+		('child-user', 4, 'x', 'done', 1, 'user', 'web'),
+		('session-user', 5, 'x', 'done', 1, 'user', 'web'),
+		('reviewer-session-user', 6, 'x', 'done', 1, 'user', 'web')`); err != nil {
 		t.Fatal(err)
 	}
 	s := New(conn)
@@ -94,8 +93,8 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		t.Fatalf("link alone granted a child read: %v", err)
 	}
 	// A pending input from before binding must not acquire Task authority.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer)
-		VALUES ('prior-input', 4, 'x', 'pending', 1, 'message', 'web', 'user')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin)
+		VALUES ('prior-input', 4, 'x', 'pending', 1, 'user', 'web')`); err != nil {
 		t.Fatal(err)
 	}
 	bindToolWorker(t, conn, row, 4, "child-user")
@@ -137,13 +136,6 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		{"post from Monitor or Process wake", tasksvc.ErrForbidden, func() error {
 			_, err := s.Post(ctx, main("system-wake", "post-system-wake"), TaskPostArgs{ID: task.Key, Content: "No"})
 			return err
-		}},
-		{"post from a result without a child producer", tasksvc.ErrForbidden, func() error {
-			_, err := s.Post(ctx, main("foreign-result", "post-foreign-result"), TaskPostArgs{ID: task.Key, Content: "No"})
-			return err
-		}},
-		{"link from a result without a child producer", tasksvc.ErrForbidden, func() error {
-			return pluginLink(ctx, s, main("foreign-result", "link-foreign-result"), task.Key, link)
 		}},
 		{"read by another Main", ErrInvalid, func() error {
 			_, err := s.Read(ctx, toolCall("other", 3, "other-user", "read"), TaskReadArgs{ID: task.Key})
@@ -191,7 +183,7 @@ func TestUserTaskReadPaginatesWithoutChangingSharedState(t *testing.T) {
 	s, conn := openTools(t)
 	ctx := t.Context()
 	call := toolCall("assignee", 1, "user", "read")
-	task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: "Task", Note: "Owner <plain>", Status: tasksvc.StatusInProgress})
+	task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: "Task", Note: "Owner <plain>", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +279,7 @@ func scopedToolCall(ctx context.Context, t *testing.T, conn *sql.DB, task sqlc.T
 	var id int64
 	var bot, receipt string
 	err := conn.QueryRowContext(ctx, `SELECT c.id, c.bot_id, s.id FROM sessions c JOIN submissions s ON s.session_id = c.id
-	WHERE c.scope_task_id = ? AND c.is_child = 0 AND c.scope_generation = ? AND s.kind = 'task_wake' AND s.status = 'pending'`, task.ID, task.Generation).Scan(&id, &bot, &receipt)
+	WHERE c.scope_task_id = ? AND c.is_child = 0 AND c.scope_generation = ? AND s.source = 'task' AND s.status = 'pending'`, task.ID, task.Generation).Scan(&id, &bot, &receipt)
 	if err != nil {
 		t.Fatal(err)
 	}

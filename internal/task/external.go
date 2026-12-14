@@ -12,6 +12,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -46,23 +47,23 @@ func leaseMillis(seconds int64) (int64, error) {
 	}
 }
 
-func (s *Service) AttachExternalExecution(ctx context.Context, actor Actor, origin Origin, key string, p ExternalParams) (out ExternalIssue, err error) {
-	return s.issueExternal(ctx, actor, origin, key, "", p)
+func (s *Service) AttachExternalExecution(ctx context.Context, actor Actor, source string, key string, p ExternalParams) (out ExternalIssue, err error) {
+	return s.issueExternal(ctx, actor, source, key, "", p)
 }
 
-func (s *Service) ResumeExternalExecution(ctx context.Context, actor Actor, origin Origin, id string, p ExternalParams) (out ExternalIssue, err error) {
-	return s.issueExternal(ctx, actor, origin, "", id, p)
+func (s *Service) ResumeExternalExecution(ctx context.Context, actor Actor, source string, id string, p ExternalParams) (out ExternalIssue, err error) {
+	return s.issueExternal(ctx, actor, source, "", id, p)
 }
 
 // DispatchExternalExecution checks the Task binding as well as the Runner binding on resume.
-func (s *Service) DispatchExternalExecution(ctx context.Context, actor Actor, origin Origin, key, resumeID string, p ExternalParams) (ExternalIssue, error) {
+func (s *Service) DispatchExternalExecution(ctx context.Context, actor Actor, source string, key, resumeID string, p ExternalParams) (ExternalIssue, error) {
 	if p.DispatchID == "" || p.RunnerID == "" || p.WorkspacePath == "" {
 		return ExternalIssue{}, ErrInvalid
 	}
-	return s.issueExternal(ctx, actor, origin, key, resumeID, p)
+	return s.issueExternal(ctx, actor, source, key, resumeID, p)
 }
 
-func (s *Service) issueExternal(ctx context.Context, actor Actor, origin Origin, key, id string, p ExternalParams) (ExternalIssue, error) {
+func (s *Service) issueExternal(ctx context.Context, actor Actor, source string, key, id string, p ExternalParams) (ExternalIssue, error) {
 	ttl, err := leaseMillis(p.LeaseSeconds)
 	if err != nil {
 		return ExternalIssue{}, err
@@ -91,7 +92,7 @@ func (s *Service) issueExternal(ctx context.Context, actor Actor, origin Origin,
 		if err != nil {
 			return err
 		}
-		if err := authorize(ctx, l.q, actor, origin, task, ActionDispatchExternal); err != nil {
+		if err := authorize(ctx, l.q, actor, source, task, ActionDispatchExternal); err != nil {
 			return err
 		}
 		if !IsOpenStatus(task.Status) || task.Stopped != 0 || id != "" && e.Generation != task.Generation {
@@ -279,7 +280,7 @@ func (s *Service) ExternalPostEntry(ctx context.Context, bearer string, p PostEn
 		p.Content = strings.ReplaceAll(p.Content, bearer, "[redacted]")
 	}
 	_, err = s.writeExternal(ctx, bearer, sqlc.WriteExternalExecutionParams{}, func(l *Ledger, task sqlc.Task, e sqlc.TaskExternalRun, now int64) error {
-		entry, err = l.PostEntry(ctx, ExternalAgent(e.ID), OriginUser, task, p, now)
+		entry, err = l.PostEntry(ctx, ExternalAgent(e.ID), db.SourceUser, task, p, now)
 		return err
 	})
 	return entry, err

@@ -333,7 +333,7 @@ INSERT INTO outbox_messages (
 SELECT s.id, 'reply:' || ?1 || ':' || s.id, ?1, s.session_id, s.id,
     'reply', s.origin, s.channel_context, 'stopped', 'pending', ?2
 FROM submissions s
-WHERE s.session_id = ?3 AND s.status = 'pending' AND s.kind = 'message'
+WHERE s.session_id = ?3 AND s.status = 'pending' AND s.source = 'user'
   AND (s.origin LIKE 'telegram:%' OR s.origin LIKE 'feishu:%' OR s.origin LIKE 'wechat:%')
   AND s.channel_revoked = 0
 ON CONFLICT DO NOTHING
@@ -393,7 +393,7 @@ WHERE o.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%'
           SELECT 1 FROM submissions p JOIN sessions pc ON pc.id = p.session_id
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
-            AND p.kind = 'message' AND p.channel_revoked = 0
+            AND p.source = 'user' AND p.channel_revoked = 0
             AND pc.bot_id = o.bot_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
@@ -525,7 +525,7 @@ JOIN bots a ON a.id = c.bot_id
 WHERE o.session_id = ?1 AND o.bot_id = ?2
  AND c.channel_key NOT LIKE 'retired-telegram:%'
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
-  AND (s.origin = 'web' OR s.producer <> 'user')
+  AND (s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(?3 AS INTEGER)
   AND (CAST(?4 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM web_notifications prior
       WHERE prior.id = ?4 AND prior.session_id = ?1 AND prior.bot_id = ?2))
@@ -639,7 +639,7 @@ func (q *Queries) SetOutboxError(ctx context.Context, arg SetOutboxErrorParams) 
 
 const setRequiredChannelReply = `-- name: SetRequiredChannelReply :execrows
 UPDATE submissions SET required_reply_id = ?1
-WHERE id = ?2 AND kind = 'message'
+WHERE id = ?2 AND source = 'user'
   AND (origin LIKE 'telegram:%' OR origin LIKE 'feishu:%')
 `
 

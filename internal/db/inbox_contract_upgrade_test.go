@@ -9,7 +9,7 @@ import (
 	"github.com/recally-io/dex/internal/db"
 )
 
-func TestUserLegacySubmissionsBackfillProducerAndReplyAddressOnUpgrade(t *testing.T) {
+func TestUserLegacySubmissionsBackfillSourceAndRouteOnUpgrade(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "control.sqlite")
@@ -57,25 +57,24 @@ func TestUserLegacySubmissionsBackfillProducerAndReplyAddressOnUpgrade(t *testin
 	}
 	t.Cleanup(func() { _ = upgraded.Close() })
 
-	// Then each legacy row has its producer separated from direct-channel reply routing.
-	want := map[string][3]string{
-		"web:1":               {"user", "", ""},
-		"tg:1:42:1":           {"user", "telegram", "42"},
-		"child-turn-1":        {"sub_session", "", ""},
-		"result:child-turn-1": {"sub_session", "", ""},
-		"monitor:m1:1":        {"scheduler", "", ""},
-		"background:b1:exit":  {"scheduler", "", ""},
-		"routine-run-1":       {"scheduler", "", ""},
-		"dream-1":             {"scheduler", "", ""},
-		"task-alert:ev1":      {"plugin", "", ""},
+	// Then each legacy row has one source, and its origin keeps only a reply route.
+	want := map[string][2]string{
+		"web:1":               {"user", "web"},
+		"tg:1:42:1":           {"user", "telegram:42"},
+		"child-turn-1":        {"parent", ""},
+		"result:child-turn-1": {"child", ""},
+		"monitor:m1:1":        {"wake", "telegram:42"},
+		"background:b1:exit":  {"wake", "telegram:42"},
+		"routine-run-1":       {"automation", ""},
+		"dream-1":             {"dream", ""},
+		"task-alert:ev1":      {"task", ""},
 	}
 	for id, exp := range want {
-		var producer, replyChannel, replyPeer string
-		if err := upgraded.QueryRowContext(ctx, `SELECT producer, reply_channel, reply_peer FROM submissions WHERE id = ?`, id).Scan(&producer, &replyChannel, &replyPeer); err != nil {
+		var source, origin string
+		if err := upgraded.QueryRowContext(ctx, `SELECT source, origin FROM submissions WHERE id = ?`, id).Scan(&source, &origin); err != nil {
 			t.Fatalf("query %s: %v", id, err)
 		}
-		got := [3]string{producer, replyChannel, replyPeer}
-		if got != exp {
+		if got := [2]string{source, origin}; got != exp {
 			t.Fatalf("submission %s = %v, want %v", id, got, exp)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -28,7 +29,7 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: conv.BotID, Title: "Sign-in", Status: tasksvc.StatusInProgress})
+	task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: conv.BotID, Title: "Sign-in", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,28 +38,23 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 		t.Fatal(err)
 	}
 	cases := []struct {
-		id, kind, origin, exit, want string
-		linked                       bool
+		id, source, origin, exit, want string
+		linked                         bool
 	}{
-		{"task-web", "message", "web", "ask_user", "", true},
-		{"channel", "message", "telegram:17", "ask_user", "telegram:17", false},
-		{"ordinary-question", "message", "web", "ask_user", "", false},
-		{"ordinary-reply", "message", "web", "", "", true},
+		{"task-web", db.SourceUser, "web", "ask_user", "", true},
+		{"channel", db.SourceUser, "telegram:17", "ask_user", "telegram:17", false},
+		{"ordinary-question", db.SourceUser, "web", "ask_user", "", false},
+		{"ordinary-reply", db.SourceUser, "web", "", "", true},
 		// System inputs never inherit a paired reply address.
-		{"child-result", "session_result", "web", "ask_user", "", true},
+		{"child-result", db.SourceChild, "web", "ask_user", "", true},
 	}
 	for _, tc := range cases {
 		target := conv
 		if tc.linked {
 			target = delivery
 		}
-		producer, replyChannel, replyPeer := inboxIdentity(tc.origin)
-		if tc.kind == "session_result" {
-			producer, replyChannel, replyPeer = ProducerSubSession, "", ""
-		}
 		_, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-			ID: tc.id, SessionID: target.ID, Kind: tc.kind, Origin: tc.origin,
-			Producer: producer, ReplyChannel: replyChannel, ReplyPeer: replyPeer,
+			ID: tc.id, SessionID: target.ID, Source: tc.source, Origin: tc.origin,
 			Content: "input", Attachments: "null", CreatedAt: 1,
 		})
 		if err != nil {

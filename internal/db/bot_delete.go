@@ -293,8 +293,7 @@ func filterDeletedTaskWakes(ctx context.Context, tx *sql.Tx, id string, now int6
 	ids, err := collectDeleteRows[string](ctx, tx, `UPDATE submissions AS s SET content = json_set(content, '$.items', (
 		SELECT json_group_array(json(item.value)) FROM json_each(s.content, '$.items') item
 		WHERE item.value ->> 'taskKey' NOT IN `+deletedKeys+`
-	)) WHERE s.session_id NOT IN `+botSessions+` AND s.kind = 'task_wake' AND s.status = 'pending' AND s.admitted_at IS NULL
-	AND NOT EXISTS (SELECT 1 FROM task_wake_admission_snapshots snap WHERE snap.submission_id = s.id)
+	)) WHERE s.session_id NOT IN `+botSessions+` AND s.source = 'task' AND s.status = 'pending' AND s.admitted_at IS NULL
 	AND EXISTS (SELECT 1 FROM json_each(s.content, '$.items') WHERE value ->> 'taskKey' IN `+deletedKeys+`)
 	RETURNING id`, id)
 	if err != nil {
@@ -315,14 +314,12 @@ func filterDeletedTaskWakes(ctx context.Context, tx *sql.Tx, id string, now int6
 			return err
 		}
 	}
-	// A snapshot is an exact replay receipt, even if admission did not complete before a crash.
-	return execDeleteStatements(ctx, tx, id, `UPDATE task_wake_admission_snapshots SET task_id = NULL WHERE task_id IN `+botTasks)
+	return nil
 }
 
 func removeBotTasks(ctx context.Context, tx *sql.Tx, id string) error {
 	return execDeleteStatements(ctx, tx, id,
 		`DELETE FROM task_inputs WHERE task_id IN `+botTasks+` OR submission_id IN `+botSubmissions,
-		`DELETE FROM task_wake_admission_snapshots WHERE submission_id IN `+botSubmissions,
 		`DELETE FROM task_sessions WHERE task_id IN `+botTasks,
 		`DELETE FROM task_external_runs WHERE task_id IN `+botTasks,
 		`DELETE FROM task_objects WHERE task_id IN `+botTasks,

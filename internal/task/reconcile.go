@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/notify"
 	"github.com/recally-io/dex/internal/scheduler"
@@ -209,7 +210,7 @@ func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64,
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	if err != nil || sub.Producer != "user" || sub.ChannelRevoked != 0 {
+	if err != nil || sub.Source != db.SourceUser || sub.ChannelRevoked != 0 {
 		return err
 	}
 	conv, err := l.q.GetSession(ctx, sub.SessionID)
@@ -217,8 +218,8 @@ func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64,
 		return err
 	}
 	peer, topic := "", ""
-	if sub.ReplyChannel != "" && sub.ReplyPeer != "" {
-		peer = sub.ReplyChannel + ":" + sub.ReplyPeer
+	if sub.Origin != "web" {
+		peer = sub.Origin
 	}
 	if kind == "delay" || kind == "attention" {
 		topic = "task-progress:" + t.ID

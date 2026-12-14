@@ -462,12 +462,9 @@ type Submission struct {
 	ChannelRevoked  int64          `json:"channel_revoked"`
 	RequiredReplyID string         `json:"required_reply_id"`
 	StopRequested   int64          `json:"stop_requested"`
-	Producer        string         `json:"producer"`
-	ReplyChannel    string         `json:"reply_channel"`
-	ReplyPeer       string         `json:"reply_peer"`
 	ExitAction      string         `json:"exit_action"`
-	Kind            string         `json:"kind"`
 	ReceivedAt      int64          `json:"received_at"`
+	Source          string         `json:"source"`
 }
 
 type SystemSetting struct {
@@ -599,12 +596,6 @@ type TaskWait struct {
 	ClosedAt   sql.NullInt64  `json:"closed_at"`
 	Generation int64          `json:"generation"`
 	DeadlineAt sql.NullInt64  `json:"deadline_at"`
-}
-
-type TaskWakeAdmissionSnapshot struct {
-	SubmissionID string         `json:"submission_id"`
-	Content      string         `json:"content"`
-	TaskID       sql.NullString `json:"task_id"`
 }
 
 type TelegramAlbumMember struct {

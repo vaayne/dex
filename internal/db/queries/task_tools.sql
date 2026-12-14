@@ -32,8 +32,7 @@ ORDER BY s.is_primary DESC, s.started_at, c.id;
 INSERT INTO task_sessions (id, task_id, session_id, bot_id, is_primary, started_at, turn_request_id)
 SELECT 'session:' || @task_id || ':' || c.id, @task_id, c.id, c.bot_id,
   NOT EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = @task_id AND s.is_primary = 1), @linked_at,
-  COALESCE((SELECT s.id FROM submissions s WHERE s.session_id = c.id AND s.kind = 'message'
-    AND s.parent_request_id IS NOT NULL AND c.parent_id IS NOT NULL ORDER BY s.rowid LIMIT 1), '')
+  COALESCE((SELECT s.id FROM submissions s WHERE s.session_id = c.id AND s.source = 'parent' AND c.parent_id IS NOT NULL ORDER BY s.rowid LIMIT 1), '')
 FROM sessions c WHERE c.id = @session_id
 ON CONFLICT DO NOTHING RETURNING *;
 

@@ -293,7 +293,7 @@ func TestUserSeesAAutomationSkipWhenItsSessionIsGone(t *testing.T) {
 		t.Fatalf("deleted target survived in binding: %+v", binding)
 	}
 	var count int
-	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE origin = 'automation'").Scan(&count); err != nil || count != 0 {
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE source = 'automation'").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("stored inputs = %d, %v", count, err)
 	}
 }

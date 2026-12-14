@@ -10,12 +10,12 @@ import (
 )
 
 func (s *Service) Split(ctx context.Context, c engine.TaskContext, a TaskSplitArgs) (TaskInfo, error) {
-	return mutate(ctx, s, c, "split", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, origin tasksvc.Origin, now int64) (TaskInfo, error) {
+	return mutate(ctx, s, c, "split", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		parent, err := readableTask(ctx, q, actor, a.ParentID)
 		if err != nil {
 			return TaskInfo{}, err
 		}
-		child, err := l.SplitTask(ctx, actor, origin, parent, tasksvc.SplitTaskParams{
+		child, err := l.SplitTask(ctx, actor, source, parent, tasksvc.SplitTaskParams{
 			Title: a.Title, AssigneeBotID: a.AssigneeBotID, Note: a.Note, AcceptanceCriteria: a.AcceptanceCriteria,
 			Status: a.Status, Reviewer: a.Reviewer, DependsOn: a.DependsOn,
 		}, now)

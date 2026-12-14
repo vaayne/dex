@@ -25,7 +25,7 @@ func TestUserRunsTaskCLIWithScopedToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := tasksvc.New(conn, nil)
-	task, err := svc.CreateTask(t.Context(), tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{
+	task, err := svc.CreateTask(t.Context(), tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: "test", Title: "Build from the CLI",
 	})
 	if err != nil {

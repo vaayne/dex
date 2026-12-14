@@ -353,7 +353,7 @@ func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSes
 }
 
 const createSubmission = `-- name: CreateSubmission :execrows
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, when_busy, status, created_at, channel_context, received_at)
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, received_at)
 VALUES (
     ?1,
     ?2,
@@ -362,15 +362,12 @@ VALUES (
     ?5,
     ?6,
     ?7,
-    coalesce(CAST(?8 AS TEXT), ''),
-    coalesce(CAST(?9 AS TEXT), ''),
-    ?10,
-    coalesce(nullif(CAST(?11 AS TEXT), ''), 'followUp'),
+    coalesce(nullif(CAST(?8 AS TEXT), ''), 'followUp'),
     'pending',
-    ?12,
-    coalesce(nullif(CAST(?13 AS TEXT), ''), '{}'),
+    ?9,
+    coalesce(nullif(CAST(?10 AS TEXT), ''), '{}'),
     -- Zero means the input was received when it was stored.
-    coalesce(nullif(CAST(?14 AS INTEGER), 0), ?12)
+    coalesce(nullif(CAST(?11 AS INTEGER), 0), ?9)
 )
 ON CONFLICT DO NOTHING
 `
@@ -382,10 +379,7 @@ type CreateSubmissionParams struct {
 	Attachments    string         `json:"attachments"`
 	SourceKey      sql.NullString `json:"source_key"`
 	Origin         string         `json:"origin"`
-	Producer       string         `json:"producer"`
-	ReplyChannel   string         `json:"reply_channel"`
-	ReplyPeer      string         `json:"reply_peer"`
-	Kind           string         `json:"kind"`
+	Source         string         `json:"source"`
 	WhenBusy       string         `json:"when_busy"`
 	CreatedAt      int64          `json:"created_at"`
 	ChannelContext string         `json:"channel_context"`
@@ -402,10 +396,7 @@ func (q *Queries) CreateSubmission(ctx context.Context, arg CreateSubmissionPara
 		arg.Attachments,
 		arg.SourceKey,
 		arg.Origin,
-		arg.Producer,
-		arg.ReplyChannel,
-		arg.ReplyPeer,
-		arg.Kind,
+		arg.Source,
 		arg.WhenBusy,
 		arg.CreatedAt,
 		arg.ChannelContext,
@@ -492,7 +483,7 @@ VALUES (
         WHERE c.bot_id = ?1 AND c.channel_key LIKE 'chat:%'
             AND c.scope_generation = 0
             AND c.forked_from IS NULL
-            AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.kind = 'message')
+            AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
     ), ?2),
     '', ?3
@@ -1042,7 +1033,7 @@ func (q *Queries) GetSessionForStop(ctx context.Context, id int64) (Session, err
 }
 
 const getSubmission = `-- name: GetSubmission :one
-SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, producer, reply_channel, reply_peer, exit_action, kind, received_at FROM submissions WHERE id = ?
+SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, source FROM submissions WHERE id = ?
 `
 
 func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, error) {
@@ -1069,12 +1060,9 @@ func (q *Queries) GetSubmission(ctx context.Context, id string) (Submission, err
 		&i.ChannelRevoked,
 		&i.RequiredReplyID,
 		&i.StopRequested,
-		&i.Producer,
-		&i.ReplyChannel,
-		&i.ReplyPeer,
 		&i.ExitAction,
-		&i.Kind,
 		&i.ReceivedAt,
+		&i.Source,
 	)
 	return i, err
 }
@@ -1409,7 +1397,7 @@ WHERE
     c.bot_id = ?1
     AND c.channel_key NOT LIKE 'dream:%' AND c.is_child = 0
     AND c.channel_key NOT LIKE 'retired-telegram:%'
-    AND s.kind = 'message'
+    AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND s.status != 'pending'
     AND (s.settled_at > ?2 OR (s.settled_at = ?2 AND s.id > ?3))
 ORDER BY s.settled_at, s.id
@@ -1556,7 +1544,7 @@ func (q *Queries) ListPendingExecutionAborts(ctx context.Context) ([]ListPending
 const listPendingSubmissions = `-- name: ListPendingSubmissions :many
 SELECT
     s.id,
-    s.kind,
+    s.source,
     s.created_at,
     s.admitted_at,
     s.session_id,
@@ -1565,12 +1553,12 @@ SELECT
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%' AND (CAST(?1 AS INTEGER) = 0 OR s.session_id = ?1)
-ORDER BY (s.kind = 'task_wake'), s.rowid
+ORDER BY (s.source = 'task'), s.rowid
 `
 
 type ListPendingSubmissionsRow struct {
 	ID         string        `json:"id"`
-	Kind       string        `json:"kind"`
+	Source     string        `json:"source"`
 	CreatedAt  int64         `json:"created_at"`
 	AdmittedAt sql.NullInt64 `json:"admitted_at"`
 	SessionID  int64         `json:"session_id"`
@@ -1590,7 +1578,7 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 		var i ListPendingSubmissionsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Kind,
+			&i.Source,
 			&i.CreatedAt,
 			&i.AdmittedAt,
 			&i.SessionID,
@@ -1717,7 +1705,7 @@ SELECT
         coalesce(max(s.created_at), c.created_at),
         coalesce(max(s.settled_at), c.created_at)
     ) AS INTEGER) AS updated_at,
-    CAST(coalesce(max(s.kind = 'message' AND s.producer = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
+    CAST(coalesce(max(s.source = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
     CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending,
     -- Admitted pending input is running. Other pending input waits in the queue.
     CAST(coalesce(min(CASE WHEN s.status = 'pending' THEN s.admitted_at END), 0) AS INTEGER) AS running_since,
@@ -1737,7 +1725,7 @@ LEFT JOIN submissions e ON e.id = (
 WHERE (c.bot_id = ?1 OR p.bot_id = ?1) AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
     AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR c.forked_from IS NOT NULL OR c.scope_generation <> 0 OR EXISTS (
-        SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.kind = 'message'
+        SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'dream')
     ))
 GROUP BY c.id
 ORDER BY updated_at DESC, c.id DESC
@@ -2080,7 +2068,7 @@ func (q *Queries) SetTelegramSettings(ctx context.Context, arg SetTelegramSettin
 const settleSubmission = `-- name: SettleSubmission :one
 UPDATE submissions SET status = ?, answer = ?, reason = ?, settled_at = ?
 WHERE id = ? AND status = 'pending'
-RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, producer, reply_channel, reply_peer, exit_action, kind, received_at
+RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, source
 `
 
 type SettleSubmissionParams struct {
@@ -2121,12 +2109,9 @@ func (q *Queries) SettleSubmission(ctx context.Context, arg SettleSubmissionPara
 		&i.ChannelRevoked,
 		&i.RequiredReplyID,
 		&i.StopRequested,
-		&i.Producer,
-		&i.ReplyChannel,
-		&i.ReplyPeer,
 		&i.ExitAction,
-		&i.Kind,
 		&i.ReceivedAt,
+		&i.Source,
 	)
 	return i, err
 }
@@ -2273,7 +2258,7 @@ func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) 
 const withdrawSubmission = `-- name: WithdrawSubmission :execrows
 UPDATE submissions SET status = 'unanswered', answer = NULL, reason = 'withdrawn',
     settled_at = coalesce(settled_at, ?1)
-WHERE id = ?2 AND kind IN ('message', 'session_result', 'wake')
+WHERE id = ?2 AND source NOT IN ('task', 'reset')
 AND (status = 'pending' OR (status = 'unanswered' AND reason = 'aborted'))
 `
 

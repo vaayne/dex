@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -24,7 +25,7 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 			// Given a Task that its delivery Session delegates to a child.
 			ctx := t.Context()
 			r := startNative(t, "echo")
-			task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Prepare draft", Status: tasksvc.StatusInProgress})
+			task, err := tasksvc.New(r.conn, nil).CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Prepare draft", Status: tasksvc.StatusInProgress})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,7 +127,7 @@ func TestUserTaskChildExecutionSettlesWithoutTaskWake(t *testing.T) {
 				t.Errorf("settlement or replay wrote %d Task ledger entries", after-before)
 			}
 			var results, wakes int
-			err = r.conn.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE kind = 'session_result' AND session_id = ?), count(*) FILTER (WHERE kind = 'task_wake') FROM submissions`, parent).Scan(&results, &wakes)
+			err = r.conn.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE source = 'child' AND session_id = ?), count(*) FILTER (WHERE source = 'task') FROM submissions`, parent).Scan(&results, &wakes)
 			if err != nil || results != tc.results || wakes != 1 {
 				t.Fatalf("parent got %d child results and %d Task wakes, want %d and 1 (start only) (query: %v)", results, wakes, tc.results, err)
 			}

@@ -56,7 +56,7 @@ func TestUserStartsASourceTaskWithoutGivingItsTextAuthority(t *testing.T) {
 	// A second delivery of the same change adds no second Task wake.
 	deliverWebhook(t, d, source, secret, "issue-1-again", issue)
 	conn := sessionDB(t, d)
-	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE kind = 'task_wake' AND session_id = ? AND instr(content, 'assigned') > 0`, *task.ResponsibleSessionId); got != 1 {
+	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE source = 'task' AND session_id = ? AND instr(content, 'assigned') > 0`, *task.ResponsibleSessionId); got != 1 {
 		t.Fatalf("a redelivery duplicated the start decision: %d", got)
 	}
 }

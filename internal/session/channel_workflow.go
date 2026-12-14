@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -81,7 +82,7 @@ func (s *Service) ResumeChildFromSource(ctx context.Context, botID string, targe
 	if err := json.Unmarshal([]byte(original.ChannelContext), &actor); err != nil {
 		return err
 	}
-	if SourceOf(original) != UserInput || original.SessionID != parent.ID || original.Origin != peer || original.ChannelRevoked != 0 || actor.AccountID != identity.AccountID || actor.SenderID != identity.SenderID {
+	if original.Source != db.SourceUser || original.SessionID != parent.ID || original.Origin != peer || original.ChannelRevoked != 0 || actor.AccountID != identity.AccountID || actor.SenderID != identity.SenderID {
 		return fmt.Errorf("%w: only the initiating actor can resume this saved child", ErrChannelUnauthorized)
 	}
 	if !acceptsIndependentInput(child) || !acceptsIndependentInput(parent) {

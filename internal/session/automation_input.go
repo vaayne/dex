@@ -234,7 +234,7 @@ func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 			return AutomationInputResult{}, err
 		}
 	}
-	inserted, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: in.Run.ID, SessionID: conv.ID, Content: in.Expected.Prompt, Attachments: "[]", Origin: "automation", Producer: ProducerScheduler, Kind: "message", CreatedAt: in.Run.CreatedAt})
+	inserted, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: in.Run.ID, SessionID: conv.ID, Content: in.Expected.Prompt, Attachments: "[]", Source: db.SourceAutomation, CreatedAt: in.Run.CreatedAt})
 	if err != nil {
 		return AutomationInputResult{}, err
 	}

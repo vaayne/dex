@@ -612,7 +612,7 @@ func (q *Queries) TaskGrantSelection(ctx context.Context, arg TaskGrantSelection
 }
 
 const taskRecoveryStatus = `-- name: TaskRecoveryStatus :one
-SELECT status FROM submissions WHERE id = ?1 AND session_id = ?2 AND kind = 'task_wake'
+SELECT status FROM submissions WHERE id = ?1 AND session_id = ?2 AND source = 'task'
 `
 
 type TaskRecoveryStatusParams struct {

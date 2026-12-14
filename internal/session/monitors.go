@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"github.com/recally-io/dex/internal/background"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -558,7 +559,7 @@ func (s *Service) monitorChainFrom(ctx context.Context, q *sqlc.Queries, source 
 	if hop > maxMonitorChainDepth {
 		return "", 0, errMonitorTarget
 	}
-	if SourceOf(source) == TaskInput {
+	if source.Source == db.SourceTask {
 		var payload tasksvc.WakePayload
 		if err := json.Unmarshal([]byte(source.Content), &payload); err != nil {
 			return "", 0, err
@@ -587,7 +588,7 @@ func (s *Service) monitorChainFrom(ctx context.Context, q *sqlc.Queries, source 
 		if s.ownerInput(source) {
 			return source.ID, depth, nil
 		}
-		if SourceOf(source) == WakeInput && source.SourceKey.String == source.ID {
+		if source.Source == db.SourceWake && source.SourceKey.String == source.ID {
 			if strings.HasPrefix(source.ID, "background:") {
 				command, err := processForWake(ctx, q, source.ID)
 				if err != nil {

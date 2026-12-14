@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -143,14 +144,14 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 			return sqlc.Task{}, err
 		}
 		if title != task.Title {
-			task, err = l.Rename(ctx, Owner, OriginUser, task, title, now)
+			task, err = l.Rename(ctx, Owner, db.SourceUser, task, title, now)
 			if err != nil {
 				return sqlc.Task{}, err
 			}
 		}
 	}
 	if p.Status != nil && *p.Status != task.Status {
-		task, err = l.TransitionStatus(ctx, Owner, OriginUser, task, *p.Status, now)
+		task, err = l.TransitionStatus(ctx, Owner, db.SourceUser, task, *p.Status, now)
 		if err != nil {
 			return sqlc.Task{}, err
 		}
@@ -243,13 +244,13 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 	return task, restartDelivery, err
 }
 
-func (s *Service) Review(ctx context.Context, actor Actor, origin Origin, key, decision string, seq int64, note string) (out Summary, err error) {
+func (s *Service) Review(ctx context.Context, actor Actor, source string, key, decision string, seq int64, note string) (out Summary, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		task, err := Lookup(ctx, l.q, key)
 		if err != nil {
 			return err
 		}
-		task, err = l.Review(ctx, actor, origin, task, decision, seq, note, now)
+		task, err = l.Review(ctx, actor, source, task, decision, seq, note, now)
 		if err != nil {
 			return err
 		}

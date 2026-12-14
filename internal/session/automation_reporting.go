@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/change"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -19,7 +20,7 @@ func (s *Service) ToolReportCheck(ctx context.Context, caller engine.TaskContext
 	if err != nil {
 		return err
 	}
-	if SourceOf(source) != AutomationInputSource {
+	if source.Source != db.SourceAutomation {
 		return errors.New("automation_report is only available during an Automation run")
 	}
 	report.Summary = strings.TrimSpace(report.Summary)
@@ -107,7 +108,7 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 	if err != nil {
 		return settlement{}, err
 	}
-	result := settlement{sessionID: conv.ID, automation: SourceOf(sub) == AutomationInputSource}
+	result := settlement{sessionID: conv.ID, automation: sub.Source == db.SourceAutomation}
 	// Project the child outcome before checking whether any Task lost its holder.
 	if hasDeliveryScope(conv) && conv.ParentID.Valid {
 		if err := q.ProjectTaskChildSession(ctx, conv.ID); err != nil {

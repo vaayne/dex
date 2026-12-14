@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"database/sql"
 )
 
 const clearTaskWakeAssociation = `-- name: ClearTaskWakeAssociation :exec
@@ -18,24 +19,9 @@ func (q *Queries) ClearTaskWakeAssociation(ctx context.Context, submissionID str
 	return err
 }
 
-const copyTaskWakeAssociation = `-- name: CopyTaskWakeAssociation :exec
-INSERT INTO task_inputs (submission_id, task_id, generation)
-SELECT ?1, i.task_id, i.generation FROM task_inputs i WHERE i.submission_id = ?2
-`
-
-type CopyTaskWakeAssociationParams struct {
-	NewSubmissionID    string `json:"new_submission_id"`
-	SourceSubmissionID string `json:"source_submission_id"`
-}
-
-func (q *Queries) CopyTaskWakeAssociation(ctx context.Context, arg CopyTaskWakeAssociationParams) error {
-	_, err := q.db.ExecContext(ctx, copyTaskWakeAssociation, arg.NewSubmissionID, arg.SourceSubmissionID)
-	return err
-}
-
 const createTaskWake = `-- name: CreateTaskWake :exec
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, status, created_at, channel_context)
-VALUES (?1, ?2, ?3, 'null', ?1, 'web', 'plugin', '', '', 'task_wake', 'pending', ?4, '{}')
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context)
+VALUES (?1, ?2, ?3, 'null', ?1, '', 'task', 'pending', ?4, '{}')
 `
 
 type CreateTaskWakeParams struct {
@@ -45,6 +31,7 @@ type CreateTaskWakeParams struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
+// A Task wake has no reply route. Its content stays mutable until admission freezes it.
 func (q *Queries) CreateTaskWake(ctx context.Context, arg CreateTaskWakeParams) error {
 	_, err := q.db.ExecContext(ctx, createTaskWake,
 		arg.ID,
@@ -55,8 +42,25 @@ func (q *Queries) CreateTaskWake(ctx context.Context, arg CreateTaskWakeParams) 
 	return err
 }
 
+const freezeTaskWake = `-- name: FreezeTaskWake :exec
+UPDATE submissions SET content = ?1, admitted_at = ?2
+WHERE id = ?3 AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
+`
+
+type FreezeTaskWakeParams struct {
+	Content    string        `json:"content"`
+	AdmittedAt sql.NullInt64 `json:"admitted_at"`
+	ID         string        `json:"id"`
+}
+
+// Native admission freezes the content. Later pointers then queue a new wake.
+func (q *Queries) FreezeTaskWake(ctx context.Context, arg FreezeTaskWakeParams) error {
+	_, err := q.db.ExecContext(ctx, freezeTaskWake, arg.Content, arg.AdmittedAt, arg.ID)
+	return err
+}
+
 const getUnadmittedTaskWake = `-- name: GetUnadmittedTaskWake :one
-SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, producer, reply_channel, reply_peer, exit_action, kind, received_at FROM submissions WHERE session_id = ? AND kind = 'task_wake' AND status = 'pending' AND admitted_at IS NULL
+SELECT id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, source FROM submissions WHERE session_id = ? AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
 `
 
 func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (Submission, error) {
@@ -83,18 +87,15 @@ func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (S
 		&i.ChannelRevoked,
 		&i.RequiredReplyID,
 		&i.StopRequested,
-		&i.Producer,
-		&i.ReplyChannel,
-		&i.ReplyPeer,
 		&i.ExitAction,
-		&i.Kind,
 		&i.ReceivedAt,
+		&i.Source,
 	)
 	return i, err
 }
 
 const updateUnadmittedTaskWake = `-- name: UpdateUnadmittedTaskWake :exec
-UPDATE submissions SET content = ? WHERE id = ? AND kind = 'task_wake' AND status = 'pending' AND admitted_at IS NULL
+UPDATE submissions SET content = ? WHERE id = ? AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
 `
 
 type UpdateUnadmittedTaskWakeParams struct {

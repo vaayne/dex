@@ -263,7 +263,7 @@ func TestUserKeepsOldUnreadWorkUntilTheyMarkItRead(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET forked_from = ? WHERE id = ?", id, fork); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(t.Context(), `INSERT INTO submissions (id, session_id, content, status, created_at, settled_at, origin, producer)
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO submissions (id, session_id, content, status, created_at, settled_at, origin, source)
 		VALUES ('old-result', ?, 'saved input', 'done', ?, ?, 'web', 'user')`, id, old, old); err != nil {
 		t.Fatal(err)
 	}

@@ -54,9 +54,9 @@ func sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sq
 	turn := sub.ID
 	id := "result:" + turn
 	if !sub.ParentRequestID.Valid {
-		// A wake may carry a Web or channel origin. It is still an internal input.
-		source := SourceOf(sub)
-		if event.Status != "unanswered" || hasDeliveryScope(child) || source == UserInput || source == AutomationInputSource || source == OtherInput {
+		// A wake may carry a Web or channel route. It is still an internal input.
+		internal := sub.Source == db.SourceWake || sub.Source == db.SourceTask || sub.Source == db.SourceChild
+		if event.Status != "unanswered" || hasDeliveryScope(child) || !internal {
 			return 0, nil
 		}
 		id = "err:" + turn
@@ -152,7 +152,7 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	}
 	resultID := "report:" + r.Key
 	if prior, err := q.GetSubmission(ctx, resultID); err == nil {
-		if prior.SessionID != conv.ParentID.Int64 || prior.ResultChildID.Int64 != conv.ID || prior.Kind != "session_result" || SourceOf(prior) != ChildInput {
+		if prior.SessionID != conv.ParentID.Int64 || prior.ResultChildID.Int64 != conv.ID || prior.Source != db.SourceChild {
 			return "", ErrOperationID
 		}
 		return resultID, nil

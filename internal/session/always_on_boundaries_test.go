@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -32,10 +33,9 @@ func TestUserSystemTurnToolsRejectBotMutations(t *testing.T) {
 	for _, tc := range []struct {
 		id     string
 		origin string
-		kind   string
 	}{
-		{id: "monitor:t1:fire", origin: "monitor", kind: "wake"},
-		{id: "background:b1:end", origin: "task", kind: "wake"},
+		{id: "monitor:t1:fire", origin: "web"},
+		{id: "background:b1:end", origin: ""},
 	} {
 		if _, err := r.service.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
 			ID:          tc.id,
@@ -43,8 +43,7 @@ func TestUserSystemTurnToolsRejectBotMutations(t *testing.T) {
 			Content:     "system event",
 			Attachments: "null",
 			Origin:      tc.origin,
-			Producer:    "plugin",
-			Kind:        tc.kind,
+			Source:      db.SourceWake,
 			CreatedAt:   r.service.now().UnixMilli(),
 		}); err != nil {
 			t.Fatal(err)

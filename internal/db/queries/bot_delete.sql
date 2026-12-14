@@ -31,11 +31,11 @@ SELECT EXISTS (
         OR EXISTS (SELECT 1 FROM task_sessions t WHERE t.session_id = child.id AND t.state = 'running')
     )
     UNION ALL
-    SELECT 1 FROM task_wake_admission_snapshots snap JOIN submissions i ON i.id = snap.submission_id
-    JOIN sessions s ON s.id = i.session_id
+    -- A frozen Task wake is an exact replay receipt, even before native admission completes.
+    SELECT 1 FROM submissions i JOIN sessions s ON s.id = i.session_id
     JOIN tasks t ON t.assignee_bot_id = @bot_id
-    WHERE s.bot_id <> @bot_id AND (snap.task_id = t.id OR EXISTS (
-        SELECT 1 FROM json_each(snap.content, '$.items') WHERE value ->> 'taskKey' = 'T-' || t.number
+    WHERE s.bot_id <> @bot_id AND i.source = 'task' AND i.status = 'pending' AND i.admitted_at IS NOT NULL AND (EXISTS (
+        SELECT 1 FROM task_inputs ti WHERE ti.submission_id = i.id AND ti.task_id = t.id
     ) OR EXISTS (
         SELECT 1 FROM json_each(i.content, '$.items') WHERE value ->> 'taskKey' = 'T-' || t.number
     ))

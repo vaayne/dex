@@ -54,7 +54,7 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 
 	conn := taskResultDB(t, dir)
 	pending := func() int {
-		return count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND kind = 'task_wake' AND status = 'pending'`, chat)
+		return count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'task' AND status = 'pending'`, chat)
 	}
 	if got := pending(); got != 1 {
 		t.Fatalf("delivery must keep one pending start decision: %d", got)
@@ -97,11 +97,11 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 	// Then Delivery settles the saved Task wake. Open the transcript after settlement so
 	// this test does not depend on live events during the cold start.
 	var wakeID string
-	if err := conn.QueryRowContext(t.Context(), `SELECT s.id FROM submissions s JOIN task_inputs i ON i.submission_id = s.id WHERE s.kind = 'task_wake' AND instr(s.content, 'assigned') > 0`).Scan(&wakeID); err != nil {
+	if err := conn.QueryRowContext(t.Context(), `SELECT s.id FROM submissions s JOIN task_inputs i ON i.submission_id = s.id WHERE s.source = 'task' AND instr(s.content, 'assigned') > 0`).Scan(&wakeID); err != nil {
 		t.Fatal(err)
 	}
 	waitResultSubmission(t, conn, wakeID, "done")
-	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE kind = 'task_wake' AND instr(content, 'assigned') > 0`); got != 1 {
+	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE source = 'task' AND instr(content, 'assigned') > 0`); got != 1 {
 		t.Fatalf("Delivery has %d Task wakes, want one", got)
 	}
 	w := d.watch(t, chat)

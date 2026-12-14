@@ -157,7 +157,7 @@ WITH active AS (
     WHERE (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
       AND c.channel_key NOT LIKE 'retired-telegram:%'
       AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR EXISTS (
-          SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.kind = 'message'
+          SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'dream')
       ))
       AND EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.status = 'pending')
     GROUP BY c.bot_id

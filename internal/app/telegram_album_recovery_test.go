@@ -18,7 +18,7 @@ func waitTelegramAlbumStoredAndACKed(t *testing.T, f *fakeTelegram, conn *sql.DB
 	t.Helper()
 	eventually(t, "durable album members before polling ACK", func() (bool, any) {
 		stored := count(t, conn, "SELECT count(*) FROM telegram_album_members WHERE state='collecting'")
-		inputs := count(t, conn, "SELECT count(*) FROM submissions WHERE kind='message'")
+		inputs := count(t, conn, "SELECT count(*) FROM submissions WHERE source = 'user'")
 		offset := f.pollOffset.Load()
 		return stored == 2 && inputs == 0 && offset >= 3, []int64{int64(stored), int64(inputs), offset}
 	})
@@ -44,7 +44,7 @@ func TestUserTelegramAlbumSurvivesACKAndRestartWithoutRedownload(t *testing.T) {
 	}
 	eventually(t, "upload ownership transferred to one native input", func() (bool, any) {
 		transferred := count(t, conn, "SELECT count(*) FROM telegram_album_members WHERE state='transferred' AND input_json='{}'")
-		inputs := count(t, conn, "SELECT count(*) FROM submissions WHERE kind='message'")
+		inputs := count(t, conn, "SELECT count(*) FROM submissions WHERE source = 'user'")
 		return transferred == 2 && inputs == 1, []int{transferred, inputs}
 	})
 	if n := uploadCount(t, data); n != 2 {
@@ -86,7 +86,7 @@ func TestUserStopDiscardsUnsubmittedTelegramAlbumAndItsUploads(t *testing.T) {
 	if got := f.next(t).Text; got != "echo: after stop" {
 		t.Fatalf("old album ran after Stop: %q", got)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM submissions WHERE kind='message'"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM submissions WHERE source = 'user'"); n != 1 {
 		t.Fatalf("stopped album created %d inputs", n)
 	}
 }

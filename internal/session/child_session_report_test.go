@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -92,7 +93,7 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 	}
 	reports := func(parent int64) []sqlc.Submission {
 		t.Helper()
-		rows, err := r.conn.QueryContext(t.Context(), `SELECT id, content FROM submissions WHERE session_id = ? AND id LIKE 'report:%' AND kind = 'session_result' ORDER BY rowid`, parent)
+		rows, err := r.conn.QueryContext(t.Context(), `SELECT id, content FROM submissions WHERE session_id = ? AND id LIKE 'report:%' AND source = 'child' ORDER BY rowid`, parent)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +129,7 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 		}),
 		step(func(ai.TranscriptContext) ai.AssistantMessage { return text("Waiting for the wake.") }),
 	})
-	parent, err := r.service.enqueue(t.Context(), "bot", "automation:local-fixture", "", "automation", Message{ID: "send-setup", Content: "Delegate a check."}, false)
+	parent, err := r.service.enqueue(t.Context(), "bot", "automation:local-fixture", "", db.SourceAutomation, "", Message{ID: "send-setup", Content: "Delegate a check."}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +152,7 @@ func TestUserChildSessionReportTargetsOnlyItsDirectParent(t *testing.T) {
 		t.Helper()
 		provider.SetResponses(steps)
 		if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
-			ID: id, SessionID: childID, Content: "Local check finished.", Attachments: "null", Origin: "telegram:42", Producer: "plugin", Kind: "wake", CreatedAt: 1,
+			ID: id, SessionID: childID, Content: "Local check finished.", Attachments: "null", Origin: "telegram:42", Source: db.SourceWake, CreatedAt: 1,
 		}); err != nil {
 			t.Fatal(err)
 		}

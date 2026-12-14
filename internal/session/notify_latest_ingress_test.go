@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -84,10 +85,10 @@ func TestUserImplicitNotificationUsesOnlyTheLatestAuthorizedChannelInput(t *test
 		t.Fatal(err)
 	}
 	for _, sub := range []sqlc.CreateSubmissionParams{
-		{ID: "other-bot", SessionID: other.ID, Origin: "wechat:owner", Producer: ProducerUser, ReplyChannel: "wechat", ReplyPeer: "owner", Kind: "message", ChannelContext: `{"accountId":"wx"}`},
-		{ID: "web-later", SessionID: convID, Origin: "web", Producer: ProducerUser, Kind: "message"},
-		{ID: "wake-later", SessionID: convID, Origin: "telegram:43", Producer: "plugin", Kind: "wake"},
-		{ID: "result-later", SessionID: convID, Origin: "task", Producer: ProducerSubSession, Kind: "session_result"},
+		{ID: "other-bot", SessionID: other.ID, Origin: "wechat:owner", Source: db.SourceUser, ChannelContext: `{"accountId":"wx"}`},
+		{ID: "web-later", SessionID: convID, Origin: "web", Source: db.SourceUser},
+		{ID: "wake-later", SessionID: convID, Origin: "telegram:43", Source: db.SourceWake},
+		{ID: "result-later", SessionID: convID, Origin: "", Source: db.SourceChild},
 	} {
 		sub.Content, sub.Attachments, sub.CreatedAt = "later", "null", r.service.now().UnixMilli()
 		if _, err := r.q.CreateSubmission(ctx, sub); err != nil {

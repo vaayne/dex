@@ -13,11 +13,10 @@ SELECT EXISTS (SELECT 1 FROM outbox_messages WHERE id = ? AND status = 'pending'
 -- Compare just the newest direct message and completed command. A message
 -- wins a timestamp tie. Return a revoked winner too: never use an older peer.
 WITH message AS (
-    SELECT CAST(s.reply_channel || ':' || s.reply_peer AS TEXT) AS peer,
+    SELECT s.origin AS peer,
            s.channel_context, s.channel_revoked, s.received_at
     FROM submissions s JOIN sessions c ON c.id = s.session_id
-    WHERE c.bot_id = @bot_id AND s.producer = 'user' AND s.kind = 'message'
-      AND s.reply_channel <> '' AND s.reply_peer <> ''
+    WHERE c.bot_id = @bot_id AND s.source = 'user' AND s.origin LIKE '%:%'
     ORDER BY s.received_at DESC, s.rowid DESC LIMIT 1
 ), command AS (
     SELECT peer, channel_context, received_at FROM channel_commands

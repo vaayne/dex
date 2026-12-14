@@ -70,7 +70,7 @@ func pendingTaskWakes(t *testing.T, dir string) []string {
 	}
 	defer conn.Close()
 	rows, err := conn.QueryContext(t.Context(), `SELECT content FROM submissions
-WHERE kind = 'task_wake' AND status = 'pending' ORDER BY created_at`)
+WHERE source = 'task' AND status = 'pending' ORDER BY created_at`)
 	if err != nil {
 		t.Fatal(err)
 	}

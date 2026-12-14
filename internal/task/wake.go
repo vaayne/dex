@@ -142,13 +142,3 @@ func insertTaskWake(ctx context.Context, q *sqlc.Queries, target int64, content 
 	id := "task-wake:" + uuid.NewV7().String()
 	return id, q.CreateTaskWake(ctx, sqlc.CreateTaskWakeParams{ID: id, SessionID: target, Content: content, CreatedAt: now})
 }
-
-// RequeueTaskWake copies the latest stored payload after admission frees the slot.
-// The caller must pass the latest source row and use the same write transaction.
-func RequeueTaskWake(ctx context.Context, q *sqlc.Queries, source sqlc.Submission, now int64) error {
-	id, err := insertTaskWake(ctx, q, source.SessionID, source.Content, now)
-	if err != nil {
-		return err
-	}
-	return q.CopyTaskWakeAssociation(ctx, sqlc.CopyTaskWakeAssociationParams{NewSubmissionID: id, SourceSubmissionID: source.ID})
-}

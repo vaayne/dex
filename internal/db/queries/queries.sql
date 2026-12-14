@@ -55,7 +55,7 @@ VALUES (
         WHERE c.bot_id = @bot_id AND c.channel_key LIKE 'chat:%'
             AND c.scope_generation = 0
             AND c.forked_from IS NULL
-            AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.kind = 'message')
+            AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.session_id = c.id AND s.source IN ('user', 'parent', 'automation', 'dream'))
         ORDER BY c.created_at DESC, c.id DESC LIMIT 1
     ), @channel_key),
     '', @created_at
@@ -93,7 +93,7 @@ UPDATE sessions SET execution_id = ? WHERE id = ?;
 -- name: CreateSubmission :execrows
 -- A message whose ID or source key exists already is not stored again. An empty when_busy
 -- keeps the column default, so only callers that choose a mode name one.
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, producer, reply_channel, reply_peer, kind, when_busy, status, created_at, channel_context, received_at)
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context, received_at)
 VALUES (
     @id,
     @session_id,
@@ -101,10 +101,7 @@ VALUES (
     @attachments,
     @source_key,
     @origin,
-    @producer,
-    coalesce(CAST(@reply_channel AS TEXT), ''),
-    coalesce(CAST(@reply_peer AS TEXT), ''),
-    @kind,
+    @source,
     coalesce(nullif(CAST(@when_busy AS TEXT), ''), 'followUp'),
     'pending',
     @created_at,
@@ -128,7 +125,7 @@ RETURNING *;
 -- the input. A withdrawn input has no reply to deliver to a channel.
 UPDATE submissions SET status = 'unanswered', answer = NULL, reason = 'withdrawn',
     settled_at = coalesce(settled_at, @now)
-WHERE id = @id AND kind IN ('message', 'session_result', 'wake')
+WHERE id = @id AND source NOT IN ('task', 'reset')
 AND (status = 'pending' OR (status = 'unanswered' AND reason = 'aborted'));
 
 -- name: GetSubmissionReply :one
@@ -143,7 +140,7 @@ WHERE s.id = ?;
 -- SQLite assigns rowids under the writer lock. Keep receipt order, with Task wakes last.
 SELECT
     s.id,
-    s.kind,
+    s.source,
     s.created_at,
     s.admitted_at,
     s.session_id,
@@ -152,7 +149,7 @@ SELECT
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)
-ORDER BY (s.kind = 'task_wake'), s.rowid;
+ORDER BY (s.source = 'task'), s.rowid;
 
 -- name: ListSessionSummaries :many
 -- The sessions of one bot, and the children of its sessions that belong to another bot.
@@ -183,7 +180,7 @@ SELECT
         coalesce(max(s.created_at), c.created_at),
         coalesce(max(s.settled_at), c.created_at)
     ) AS INTEGER) AS updated_at,
-    CAST(coalesce(max(s.kind = 'message' AND s.producer = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
+    CAST(coalesce(max(s.source = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
     CAST(coalesce(sum(s.status = 'pending'), 0) AS INTEGER) AS pending,
     -- Admitted pending input is running. Other pending input waits in the queue.
     CAST(coalesce(min(CASE WHEN s.status = 'pending' THEN s.admitted_at END), 0) AS INTEGER) AS running_since,
@@ -204,7 +201,7 @@ LEFT JOIN submissions e ON e.id = (
 WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id) AND c.channel_key NOT LIKE 'retired-telegram:%'
     AND (c.channel_key LIKE 'chat:%' OR c.is_child = 1 OR c.channel_key LIKE 'automation:%')
     AND (c.channel_key NOT LIKE 'chat:%' OR c.is_child = 1 OR c.forked_from IS NOT NULL OR c.scope_generation <> 0 OR EXISTS (
-        SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.kind = 'message'
+        SELECT 1 FROM submissions m WHERE m.session_id = c.id AND m.source IN ('user', 'parent', 'automation', 'dream')
     ))
 GROUP BY c.id
 ORDER BY updated_at DESC, c.id DESC;
@@ -347,7 +344,7 @@ WHERE
     c.bot_id = @bot_id
     AND c.channel_key NOT LIKE 'dream:%' AND c.is_child = 0
     AND c.channel_key NOT LIKE 'retired-telegram:%'
-    AND s.kind = 'message'
+    AND s.source IN ('user', 'parent', 'automation', 'dream')
     AND s.status != 'pending'
     AND (s.settled_at > @after_settled_at OR (s.settled_at = @after_settled_at AND s.id > @after_id))
 ORDER BY s.settled_at, s.id

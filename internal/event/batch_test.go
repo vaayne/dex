@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/event"
 	"github.com/recally-io/dex/internal/task"
@@ -79,7 +80,7 @@ func TestUserBatchCommitsBeforeDeliveringOnlyTheExistingTaskDecision(t *testing.
 	ctx := t.Context()
 	s, tasks, conn, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	seedBatchBot(t, conn)
-	target, err := tasks.CreateTask(ctx, task.Owner, task.OriginUser, task.CreateTaskParams{AssigneeBotID: "bot", Title: "Existing Task", Status: task.StatusInProgress})
+	target, err := tasks.CreateTask(ctx, task.Owner, db.SourceUser, task.CreateTaskParams{AssigneeBotID: "bot", Title: "Existing Task", Status: task.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,8 +24,8 @@ func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 				t.Fatal(err)
 			}
 			boardExec(t, conn, `INSERT INTO telegram_settings (bot_id, token, allowed_users) VALUES ('assignee','123:fixture','42');
-			INSERT INTO submissions (id,session_id,content,origin,producer,kind,status,created_at,reply_channel,reply_peer,channel_context)
-			VALUES ('owner-route',1,'verify fixture','telegram:42','user','message','done',1,'telegram','42','{"accountId":"123"}')`)
+			INSERT INTO submissions (id,session_id,content,origin,source,status,created_at,channel_context)
+			VALUES ('owner-route',1,'verify fixture','telegram:42','user','done',1,'{"accountId":"123"}')`)
 			row := createBoardTestTask(t, svc, "Verify stale attention", tasksvc.StatusInProgress, "")
 			boardExec(t, conn, `INSERT INTO operations (key,bot_id,session_id,source_request_id,action,result)
 			VALUES ('assignee/new','assignee',1,'owner-route','new',json_object('id',?))`, row.ID)

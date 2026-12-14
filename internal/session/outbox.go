@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
@@ -21,7 +22,7 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 	if err != nil {
 		return conv, source, err
 	}
-	if source.Producer == ProducerUser && isChannelOrigin(source.Origin) {
+	if source.Source == db.SourceUser && isChannelOrigin(source.Origin) {
 		var input ChannelContext
 		if err := json.Unmarshal([]byte(source.ChannelContext), &input); err != nil {
 			return conv, source, err
@@ -34,7 +35,7 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 }
 
 func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission, channel string) (string, ChannelContext, bool, error) {
-	writeWeb := channel == "" && (source.Origin == "web" || source.Producer != ProducerUser)
+	writeWeb := channel == "" && (source.Origin == "web" || source.Source != db.SourceUser)
 	peer, route, err := s.notificationRoute(ctx, q, conv, channel)
 	if errors.Is(err, errLatestChannelUnauthorized) && writeWeb {
 		// Never fall back to an older channel or the static default. Keep the Web notice only.
@@ -56,7 +57,7 @@ func (s *Service) CheckNotifySend(ctx context.Context, r engine.TaskContext) (st
 }
 
 func notifySendDenial(conv sqlc.Session, source sqlc.Submission) string {
-	if source.Origin == "automation" || strings.HasPrefix(conv.ChannelKey, "automation:") {
+	if source.Source == db.SourceAutomation || strings.HasPrefix(conv.ChannelKey, "automation:") {
 		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result."
 	}
 	if strings.HasPrefix(conv.ChannelKey, dream.Channel) {
@@ -230,14 +231,14 @@ func ownsReply(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, event 
 		if row.SessionID != sub.SessionID {
 			return false, nil
 		}
-		if SourceOf(row) == UserInput {
+		if row.Source == db.SourceUser {
 			if i == 0 {
 				first = row
 			}
 			last = row
 		}
 	}
-	if first.ReplyChannel == last.ReplyChannel && first.ReplyPeer == last.ReplyPeer {
+	if first.Origin == last.Origin {
 		return first.ID == sub.ID, nil
 	}
 	return last.ID == sub.ID, nil
@@ -245,10 +246,10 @@ func ownsReply(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, event 
 
 func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
 	// Web, delegated and system inputs never produce implicit channel replies.
-	if SourceOf(sub) != UserInput || sub.ReplyChannel == "" || sub.ReplyPeer == "" {
+	if sub.Source != db.SourceUser || !isChannelOrigin(sub.Origin) {
 		return "", nil
 	}
-	peer := sub.ReplyChannel + ":" + sub.ReplyPeer
+	peer := sub.Origin
 	msg := notify.Message{
 		ID: sub.ID, EventID: "reply:" + conv.BotID + ":" + sub.ID, BotID: conv.BotID, SessionID: conv.ID,
 		SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true}, Kind: "reply", Peer: peer,

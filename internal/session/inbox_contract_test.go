@@ -4,10 +4,11 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-func TestUserInboxContractRecordsProducerAndRejectsImmutableIntentMismatch(t *testing.T) {
+func TestUserInboxContractRecordsSourceAndRejectsImmutableIntentMismatch(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	ctx := t.Context()
@@ -34,13 +35,13 @@ func TestUserInboxContractRecordsProducerAndRejectsImmutableIntentMismatch(t *te
 		t.Fatal(err)
 	}
 
-	// Then Web records producer=user with empty channel reply address, while Telegram records reply_channel and reply_peer.
+	// Then both inputs have the user source, and each origin is its reply route.
 	webRow, err := r.q.GetSubmission(ctx, webID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if webRow.Producer != ProducerUser || webRow.ReplyChannel != "" || webRow.ReplyPeer != "" {
-		t.Fatalf("web submission = (%q, %q, %q), want (user, '', '')", webRow.Producer, webRow.ReplyChannel, webRow.ReplyPeer)
+	if webRow.Source != db.SourceUser || webRow.Origin != "web" {
+		t.Fatalf("web submission = (%q, %q), want (user, web)", webRow.Source, webRow.Origin)
 	}
 	tgReceipt, err := r.service.LookupSource(ctx, "bot", "telegram:123:1")
 	if err != nil || tgReceipt.ID == "" {
@@ -50,12 +51,12 @@ func TestUserInboxContractRecordsProducerAndRejectsImmutableIntentMismatch(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tgRow.Producer != ProducerUser || tgRow.ReplyChannel != "telegram" || tgRow.ReplyPeer != "42" {
-		t.Fatalf("tg submission = (%q, %q, %q), want (user, telegram, 42)", tgRow.Producer, tgRow.ReplyChannel, tgRow.ReplyPeer)
+	if tgRow.Source != db.SourceUser || tgRow.Origin != "telegram:42" {
+		t.Fatalf("tg submission = (%q, %q), want (user, telegram:42)", tgRow.Source, tgRow.Origin)
 	}
 
 	// When the same request ID is retried with a different reply origin or mode, it is rejected rather than silently deduplicated.
-	if _, err := r.service.enqueue(ctx, "bot", MainKey, "", "telegram:42", Message{
+	if _, err := r.service.enqueue(ctx, "bot", MainKey, "", db.SourceUser, "telegram:42", Message{
 		ID:             webID,
 		Content:        "hello web",
 		ChannelContext: ChannelContext{AccountID: "123", SenderID: "42"},
@@ -71,7 +72,7 @@ func TestUserInboxContractRecordsProducerAndRejectsImmutableIntentMismatch(t *te
 	}
 }
 
-func TestUserCannotSubmitWebInputAsAnotherProducer(t *testing.T) {
+func TestUserCannotSubmitWebInputAsAnotherSource(t *testing.T) {
 	t.Parallel()
 	// Given no conversation, a destination key cannot turn a Web input into scheduled or channel work.
 	r := startNative(t, "echo")

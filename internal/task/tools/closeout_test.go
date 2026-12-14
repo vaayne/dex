@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -23,11 +24,11 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		(7, 'assignee', 'chat:worker', 7, 1, 1, 1), (8, 'reviewer', 'chat:worker', 8, 1, 2, 1), (9, 'assignee', 'chat:worker-2', 9, 1, 5, 1)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer, parent_request_id) VALUES
-		('worker-turn', 7, 'x', 'done', 1, 'message', 'task', 'sub_session', 'user'),
-		('reviewer-turn', 8, 'x', 'done', 1, 'message', 'task', 'sub_session', 'reviewer-user'),
-		('session-turn', 9, 'x', 'done', 1, 'message', 'task', 'sub_session', 'session-user'),
-		('rejected-turn', 7, 'x', 'unanswered', 1, 'message', 'task', 'sub_session', 'user')`); err != nil {
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, origin, source, parent_request_id) VALUES
+		('worker-turn', 7, 'x', 'done', 1, '', 'parent', 'user'),
+		('reviewer-turn', 8, 'x', 'done', 1, '', 'parent', 'reviewer-user'),
+		('session-turn', 9, 'x', 'done', 1, '', 'parent', 'session-user'),
+		('rejected-turn', 7, 'x', 'unanswered', 1, '', 'parent', 'user')`); err != nil {
 		t.Fatal(err)
 	}
 	for i, turn := range []string{"worker-turn", "reviewer-turn", "session-turn"} {
@@ -46,12 +47,12 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		t.Fatalf("answerless result: %d, %v", n, err)
 	}
 	// And other Main inputs that are not native results: a session_report, a child failure notice,
-	// a child message, and a plugin input that copies the native result field.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, kind, origin, producer, parent_request_id, result_child_id) VALUES
-		('report:worker', 1, 'x', 'done', 1, 'session_result', 'web', 'sub_session', NULL, NULL),
-		('err:worker', 1, 'x', 'done', 1, 'session_result', 'web', 'sub_session', NULL, NULL),
-		('child-message', 1, 'x', 'done', 1, 'message', 'task', 'sub_session', 'user', NULL),
-		('copied-result', 1, 'x', 'done', 1, 'session_result', 'task', 'plugin', NULL, 7)`); err != nil {
+	// a child message, and a Task wake that copies the native result field.
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, origin, source, parent_request_id, result_child_id) VALUES
+		('report:worker', 1, 'x', 'done', 1, '', 'child', NULL, NULL),
+		('err:worker', 1, 'x', 'done', 1, '', 'child', NULL, NULL),
+		('child-message', 1, 'x', 'done', 1, '', 'child', 'user', NULL),
+		('copied-result', 1, 'x', 'done', 1, '', 'task', NULL, 7)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,7 +63,7 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		if reviewer != "" {
 			p.ReviewerKind = reviewer
 		}
-		task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, p)
+		task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,9 +110,6 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		}},
 		{"done from copied result field", tasksvc.ErrForbidden, func() error {
 			return update(main("copied-result", "copied-done"), TaskUpdateArgs{ID: solo, Status: "done"})
-		}},
-		{"done from a result without a child producer", tasksvc.ErrForbidden, func() error {
-			return update(main("foreign-result", "foreign-result-done"), TaskUpdateArgs{ID: solo, Status: "done"})
 		}},
 		{"done from Monitor or Process wake", tasksvc.ErrForbidden, func() error {
 			return update(main("system-wake", "wake-done"), TaskUpdateArgs{ID: solo, Status: "done"})
@@ -160,7 +158,7 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = conn.QueryRowContext(ctx, `SELECT c.id, s.id FROM sessions c
-		JOIN submissions s ON s.session_id = c.id WHERE c.scope_task_id = ? AND c.is_child = 0 AND s.kind = 'task_wake' AND s.status = 'pending'`, row.ID).Scan(&chat, &request)
+		JOIN submissions s ON s.session_id = c.id WHERE c.scope_task_id = ? AND c.is_child = 0 AND s.source = 'task' AND s.status = 'pending'`, row.ID).Scan(&chat, &request)
 		if err != nil {
 			t.Fatal(err)
 		}

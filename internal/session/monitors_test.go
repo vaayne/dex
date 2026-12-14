@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -181,7 +182,7 @@ func TestUserAutomationOutboxSkipsUnchanged(t *testing.T) {
 		{"run-changed", "changed", 1},
 	} {
 		if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
-			ID: tc.id, SessionID: conv, Content: "routine", Attachments: "null", Origin: "web", Producer: ProducerUser, Kind: "message", CreatedAt: 1,
+			ID: tc.id, SessionID: conv, Content: "routine", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1,
 		}); err != nil {
 			t.Fatal(err)
 		}

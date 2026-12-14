@@ -6,17 +6,18 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-// snapshotTaskWake runs only before a new native admission. A replay must keep
-// the snapshot of the first successful native commit, even after a restart.
-func (s *Service) snapshotTaskWake(ctx context.Context, id string) (string, error) {
+// freezeTaskWake runs inside the native admission commit. One control write
+// fixes the content and records the admission, so a later Task change queues a
+// new wake. A retry after a failed native commit reuses the frozen content.
+func (s *Service) freezeTaskWake(ctx context.Context, id string) (string, error) {
 	tx, q, err := s.writeTransaction(ctx)
 	if err != nil {
 		return "", err
@@ -26,8 +27,11 @@ func (s *Service) snapshotTaskWake(ctx context.Context, id string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if current.Kind != "task_wake" || current.AdmittedAt.Valid {
-		return "", fmt.Errorf("pending Task wake has no admission snapshot: %w", sql.ErrNoRows)
+	if current.Source != db.SourceTask {
+		return "", fmt.Errorf("pending input is not a Task wake: %w", sql.ErrNoRows)
+	}
+	if current.AdmittedAt.Valid {
+		return current.Content, nil
 	}
 	payload, filtered, err := tasksvc.FilterDecision(ctx, q, current, s.now().UnixMilli())
 	if err != nil {
@@ -51,21 +55,7 @@ func (s *Service) snapshotTaskWake(ctx context.Context, id string) (string, erro
 	}
 	payload.Items = valid
 
-	if filtered {
-		content, err := json.Marshal(payload)
-		if err != nil {
-			return "", err
-		}
-		if err := q.UpdateUnadmittedTaskWake(ctx, sqlc.UpdateUnadmittedTaskWakeParams{ID: id, Content: string(content)}); err != nil {
-			return "", err
-		}
-	}
 	if len(payload.Items) == 0 {
-		// An earlier admission attempt may have persisted a snapshot without a
-		// native commit. Clear it along with the now-empty wake association.
-		if _, err := q.TakeTaskWakeAdmissionSnapshot(ctx, id); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", err
-		}
 		if err := q.ClearTaskWakeAssociation(ctx, id); err != nil {
 			return "", err
 		}
@@ -82,68 +72,20 @@ func (s *Service) snapshotTaskWake(ctx context.Context, id string) (string, erro
 		s.WakeSession(current.SessionID)
 		return "", errInputSettled
 	}
-	content, err := q.SnapshotTaskWakeAdmission(ctx, id)
-	if err != nil {
+	content := current.Content
+	if filtered {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return "", err
+		}
+		content = string(data)
+	}
+	if err := q.FreezeTaskWake(ctx, sqlc.FreezeTaskWakeParams{
+		ID: id, Content: content, AdmittedAt: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true},
+	}); err != nil {
 		return "", err
 	}
 	return content, tx.Commit()
-}
-
-// markTaskWakeAdmitted frees the pending slot and retains any update that arrived
-// after the snapshot. It does not hold the control writer across a native call.
-func (s *Service) markTaskWakeAdmitted(ctx context.Context, id string) error {
-	tx, q, err := s.writeTransaction(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	latest, err := q.GetSubmission(ctx, id)
-	if err != nil || latest.Status != "pending" || latest.AdmittedAt.Valid {
-		return err
-	}
-	snapshot, err := q.TakeTaskWakeAdmissionSnapshot(ctx, id)
-	if err != nil {
-		return fmt.Errorf("read Task wake admission snapshot: %w", err)
-	}
-	now := s.now().UnixMilli()
-	if err := q.MarkTaskWakeAdmitted(ctx, sqlc.MarkTaskWakeAdmittedParams{
-		ID: id, AdmittedAt: sql.NullInt64{Int64: now, Valid: true}, Content: snapshot.Content,
-	}); err != nil {
-		return err
-	}
-	changed := false
-	if latest.Content != snapshot.Content && latest.StopRequested == 0 {
-		var submitted, current tasksvc.WakePayload
-		if err := json.Unmarshal([]byte(snapshot.Content), &submitted); err != nil {
-			return err
-		}
-		if err := json.Unmarshal([]byte(latest.Content), &current); err != nil {
-			return err
-		}
-		current.Items = slices.DeleteFunc(current.Items, func(item tasksvc.WakeItem) bool {
-			return slices.ContainsFunc(submitted.Items, func(prior tasksvc.WakeItem) bool {
-				return item.TaskKey == prior.TaskKey && item.Reason == prior.Reason && item.CauseID == prior.CauseID
-			})
-		})
-		if len(current.Items) > 0 {
-			content, err := json.Marshal(current)
-			if err != nil {
-				return err
-			}
-			latest.Content = string(content)
-			if err := tasksvc.RequeueTaskWake(ctx, q, latest, now); err != nil {
-				return err
-			}
-			changed = true
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	if changed {
-		s.WakeSession(latest.SessionID)
-	}
-	return nil
 }
 
 // taskCause verifies the producer rather than accepting a pointer from the

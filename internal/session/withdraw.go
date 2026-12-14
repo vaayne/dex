@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/recally-io/dex/internal/change"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -42,7 +43,7 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 		return WithdrawnMessage{}, err
 	}
 	sub, err := s.q.GetSubmission(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && (sub.SessionID != sessionID || sub.Kind != "message")) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (sub.SessionID != sessionID || nativeKind(sub.Source) != "message")) {
 		return WithdrawnMessage{}, ErrNotFound
 	}
 	if err != nil {
@@ -107,7 +108,7 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	receiptTrace(sessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", "withdrawn")
 	s.sessionGate(sessionID).acpBlocked.Store(false)
 	s.activityChanged()
-	if sub.Origin == "automation" {
+	if sub.Source == db.SourceAutomation {
 		s.Changes.Publish(change.TopicAutomations)
 	}
 	s.signal(sessionID)

@@ -47,7 +47,7 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: request, SessionID: child.ID, Kind: "message", Origin: "web", Producer: "user", Attachments: "null"}); err != nil {
+			if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: request, SessionID: child.ID, Source: db.SourceUser, Origin: "web", Attachments: "null"}); err != nil {
 				t.Fatal(err)
 			}
 			var service *session.Service
@@ -153,7 +153,7 @@ func TestUserKeepsChildReportReceiptsAfterRestart(t *testing.T) {
 
 			// Then the committed report stays visible exactly once.
 			var n int
-			if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE kind = 'session_result'`).Scan(&n); err != nil || n != 1 {
+			if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE source = 'child'`).Scan(&n); err != nil || n != 1 {
 				t.Fatalf("report count = %d, want 1; %v", n, err)
 			}
 			result, err := q.GetSubmission(ctx, reportID)

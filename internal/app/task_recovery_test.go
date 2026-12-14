@@ -101,7 +101,7 @@ func TestUserAdvisorResultReturnsOnceAndCannotDuplicateRecovery(t *testing.T) {
 	_ = waitSettled(t, conn, advisor.ResultID)
 	d.must(t, http.MethodPost, path, message, nil, http.StatusAccepted)
 	waitQuiet(t, conn)
-	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND kind = 'session_result'`, chat); got != 1 {
+	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'child'`, chat); got != 1 {
 		t.Fatalf("want one direct-parent result after replay, got %d", got)
 	}
 	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND id LIKE 'task-recovery:%'`, chat); got != 1 {

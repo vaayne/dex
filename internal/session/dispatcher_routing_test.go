@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/vault/vaulttest"
@@ -40,8 +41,7 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 		Content:     `{"session-result":{"session":"2","title":"Worker","turn":"child-1","outcome":"done","answer":"ok"}}`,
 		Attachments: "null",
 		Origin:      "telegram:42",
-		Producer:    ProducerSubSession,
-		Kind:        "session_result",
+		Source:      db.SourceChild,
 		CreatedAt:   10,
 	}); err != nil {
 		t.Fatal(err)
@@ -67,11 +67,8 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 		Content:        "check status",
 		Attachments:    "[]",
 		Origin:         "telegram:42",
-		Producer:       ProducerUser,
-		ReplyChannel:   "telegram",
-		ReplyPeer:      "42",
+		Source:         db.SourceUser,
 		ChannelContext: `{"accountId":"123","senderId":"42"}`,
-		Kind:           "message",
 		CreatedAt:      20,
 	}); err != nil {
 		t.Fatal(err)
@@ -83,8 +80,7 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 		Content:     `{"session-result":{"session":"2","title":"Worker","turn":"child-2","outcome":"done","answer":"ok"}}`,
 		Attachments: "null",
 		Origin:      "telegram:42",
-		Producer:    ProducerSubSession,
-		Kind:        "session_result",
+		Source:      db.SourceChild,
 		CreatedAt:   21,
 	}); err != nil {
 		t.Fatal(err)
@@ -123,8 +119,7 @@ func TestUserPureBackgroundRunNeverAutoSendsAndMixedRunRoutesToLastUser(t *testi
 	} {
 		if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
 			ID: tc.id, SessionID: conv, Content: "mystery", Attachments: "[]", Origin: "telegram:42",
-			Producer: ProducerUser, ReplyChannel: "telegram", ReplyPeer: "42", Kind: "message",
-			ChannelContext: `{"accountId":"123","senderId":"42"}`, CreatedAt: 30,
+			Source: db.SourceUser, ChannelContext: `{"accountId":"123","senderId":"42"}`, CreatedAt: 30,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -387,7 +382,7 @@ func TestUserChannelClearWritesZeroOutboxRows(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var pending int
-		if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE kind = 'context_reset' AND status = 'pending'`).Scan(&pending); err != nil {
+		if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE source = 'reset' AND status = 'pending'`).Scan(&pending); err != nil {
 			t.Fatal(err)
 		}
 		if pending == 0 {
@@ -492,14 +487,13 @@ func TestCrashBeforeControlSettleHelper(t *testing.T) {
 	// Persist Control pending submissions without settling them, then submit directly to PiG.
 	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
 		ID: tgID, SessionID: conv.ID, Content: gateCmd, Attachments: "[]",
-		Origin: "telegram:42", Producer: ProducerUser, ReplyChannel: "telegram", ReplyPeer: "42",
-		ChannelContext: `{"accountId":"123","senderId":"42"}`, Kind: "message", CreatedAt: 10,
+		Origin: "telegram:42", Source: db.SourceUser, ChannelContext: `{"accountId":"123","senderId":"42"}`, CreatedAt: 10,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
 		ID: webID, SessionID: conv.ID, Content: "echo crash-b", Attachments: "[]",
-		Origin: "web", Producer: ProducerUser, Kind: "message", WhenBusy: "steer", CreatedAt: 11,
+		Origin: "web", Source: db.SourceUser, WhenBusy: "steer", CreatedAt: 11,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -629,8 +623,8 @@ func TestUserDelegationPermanentAdmissionRejectionReportsOnceToParentWithoutChan
 	if err != nil {
 		t.Fatalf("expected parent failure result: %v", err)
 	}
-	if res.SessionID != parentConv || res.Producer != ProducerSubSession || res.ReplyChannel != "" || res.ReplyPeer != "" {
-		t.Fatalf("parent result = (conv=%d producer=%q reply=%q:%q), want (conv=%d sub_session '')", res.SessionID, res.Producer, res.ReplyChannel, res.ReplyPeer, parentConv)
+	if res.SessionID != parentConv || res.Source != db.SourceChild || res.Origin != "" {
+		t.Fatalf("parent result = (conv=%d source=%q origin=%q), want (conv=%d child '')", res.SessionID, res.Source, res.Origin, parentConv)
 	}
 	var outboxCount int
 	if err := r.conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE source_submission_id = ?`, turnID).Scan(&outboxCount); err != nil {

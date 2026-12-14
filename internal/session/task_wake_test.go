@@ -8,20 +8,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/event"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
+func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 	t.Parallel()
 	r := startNative(t, "echo")
 	ctx := t.Context()
 
 	tasks := tasksvc.New(r.conn, nil)
 	events := event.New(r.conn, tasks)
-	tsk, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Stable decision scope", Status: tasksvc.StatusInProgress})
+	tsk, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Stable decision scope", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +63,8 @@ func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 		t.Fatal(err)
 	}
 	native, err := r.bots.Submit(ctx, ref, engine.Input{
-		RequestID: wake.ID, Content: wake.Content, Kind: "task_wake", Origin: "web", Options: options,
-		RefreshContent: func(ctx context.Context) (string, error) { return r.service.snapshotTaskWake(ctx, wake.ID) },
+		RequestID: wake.ID, Content: wake.Content, Kind: "task_wake", Origin: db.SourceTask, Options: options,
+		RefreshContent: func(ctx context.Context) (string, error) { return r.service.freezeTaskWake(ctx, wake.ID) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -71,12 +72,12 @@ func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 	if out, err := native.Wait(ctx); err != nil || !strings.Contains(out.Answer, secondCause) || strings.Contains(out.Answer, "untrusted body") {
 		t.Fatalf("native run did not see the refreshed wake: %+v, %v", out, err)
 	}
-	// A third event arrives after native admission but before the receipt update. Restart there.
-	lateCause := create(3)
-	latest, err := r.q.GetUnadmittedTaskWake(ctx, conv.ID)
-	if err != nil || latest.ID != wake.ID || latest.Content == before.Content {
-		t.Fatalf("late event did not update the unconfirmed wake: %+v, %v", latest, err)
+	// Admission froze the wake. A third event then queues a new wake. Restart there.
+	frozen, err := r.q.GetSubmission(ctx, wake.ID)
+	if err != nil || !frozen.AdmittedAt.Valid || frozen.Content != before.Content {
+		t.Fatalf("admission did not freeze the wake: %+v, %v", frozen, err)
 	}
+	lateCause := create(3)
 	r.close()
 	reopened := openNativeTest(t, r.dir, "echo")
 	if err := reopened.service.reconcileSession(ctx, conv.ID, ""); err != nil {
@@ -96,7 +97,7 @@ func TestUserTaskWakeReplaysAdmissionAndKeepsLatePointers(t *testing.T) {
 		t.Fatalf("new wake did not deliver the late event: %+v", second)
 	}
 	var delivered int
-	if err := reopened.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE kind = 'task_wake' AND instr(content, ?) > 0`, lateCause).Scan(&delivered); err != nil || delivered != 1 {
+	if err := reopened.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE source = 'task' AND instr(content, ?) > 0`, lateCause).Scan(&delivered); err != nil || delivered != 1 {
 		t.Fatalf("late fact was lost or repeated: %d, %v", delivered, err)
 	}
 }
@@ -106,7 +107,7 @@ func TestUserTaskFollowUpRunsAfterActiveTurnSettles(t *testing.T) {
 	r := startNative(t, "bash")
 	ctx := t.Context()
 	tasks := tasksvc.New(r.conn, nil)
-	task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Queue once", Status: tasksvc.StatusInProgress})
+	task, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "Queue once", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}

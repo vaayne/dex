@@ -310,7 +310,7 @@ func (q *Queries) ListBotExecutions(ctx context.Context, botID string) ([]ListBo
 }
 
 const listDefaultSessionPending = `-- name: ListDefaultSessionPending :many
-SELECT s.id, s.session_id, s.kind, s.producer, s.attachments, s.admitted_at, s.stop_requested,
+SELECT s.id, s.session_id, s.source, s.origin, s.attachments, s.admitted_at, s.stop_requested,
     s.parent_request_id, c.execution_id
 FROM submissions s JOIN sessions c ON c.id = s.session_id
 WHERE c.bot_id = ?1 AND c.runner_id = '' AND s.status = 'pending'
@@ -320,8 +320,8 @@ ORDER BY s.rowid
 type ListDefaultSessionPendingRow struct {
 	ID              string         `json:"id"`
 	SessionID       int64          `json:"session_id"`
-	Kind            string         `json:"kind"`
-	Producer        string         `json:"producer"`
+	Source          string         `json:"source"`
+	Origin          string         `json:"origin"`
 	Attachments     string         `json:"attachments"`
 	AdmittedAt      sql.NullInt64  `json:"admitted_at"`
 	StopRequested   int64          `json:"stop_requested"`
@@ -342,8 +342,8 @@ func (q *Queries) ListDefaultSessionPending(ctx context.Context, botID string) (
 		if err := rows.Scan(
 			&i.ID,
 			&i.SessionID,
-			&i.Kind,
-			&i.Producer,
+			&i.Source,
+			&i.Origin,
 			&i.Attachments,
 			&i.AdmittedAt,
 			&i.StopRequested,

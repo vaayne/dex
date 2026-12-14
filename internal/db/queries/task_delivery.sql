@@ -72,7 +72,7 @@ WHERE tasks.id = @id AND tasks.generation = @generation;
 -- name: TaskRecoveryStatus :one
 -- The ID encodes the Task, generation, and milestone. A withdrawn decision still
 -- occupies that recovery slot even after admission removed its task_inputs binding.
-SELECT status FROM submissions WHERE id = @id AND session_id = @session_id AND kind = 'task_wake';
+SELECT status FROM submissions WHERE id = @id AND session_id = @session_id AND source = 'task';
 
 -- name: ListTaskScopeSessions :many
 SELECT id FROM sessions WHERE scope_task_id = @task_id AND scope_generation = @generation;

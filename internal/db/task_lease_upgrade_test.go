@@ -53,7 +53,7 @@ func TestUserKeepsOldExternalLeaseHistoryWithoutItsAuthority(t *testing.T) {
 	}
 	defer func() { _ = upgraded.Close() }()
 	svc := task.New(upgraded, nil)
-	if _, err := svc.PostEntry(ctx, task.Owner, task.OriginUser, "old", task.PostEntryParams{Kind: "note", Content: "New private Timeline"}, nil); err != nil {
+	if _, err := svc.PostEntry(ctx, task.Owner, db.SourceUser, "old", task.PostEntryParams{Kind: "note", Content: "New private Timeline"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.ExternalReadTask(ctx, bearer, 0, 0); !errors.Is(err, task.ErrClaimLost) {
@@ -72,7 +72,7 @@ func TestUserKeepsOldExternalLeaseHistoryWithoutItsAuthority(t *testing.T) {
 	if err != nil || row.State != "stale" || row.Generation != 0 || row.LeaseExpiresAt.Int64 != deadline {
 		t.Fatalf("preserve history, not grant: %+v, %v", row, err)
 	}
-	if _, err := svc.ResumeExternalExecution(ctx, task.Owner, task.OriginUser, "lease", task.ExternalParams{}); !errors.Is(err, task.ErrConflict) {
+	if _, err := svc.ResumeExternalExecution(ctx, task.Owner, db.SourceUser, "lease", task.ExternalParams{}); !errors.Is(err, task.ErrConflict) {
 		t.Fatalf("old lease resumed: %v", err)
 	}
 }

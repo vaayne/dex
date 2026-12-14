@@ -38,7 +38,7 @@ func TestUserRunsAnotherBotsToolDuringAnOutboundProcess(t *testing.T) {
 	}
 	seed(`INSERT INTO bots (id,name,model_provider,model_id,created_at) VALUES ('alpha','Alpha','faux','echo',1),('beta','Beta','faux','echo',1)`)
 	seed(`INSERT INTO sessions (id,bot_id,channel_key,created_at) VALUES (1,'alpha','main',1),(2,'beta','main',1)`)
-	if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: "input", SessionID: 1, Origin: "web", Producer: "user", Kind: "message", Content: "start", CreatedAt: 1}); err != nil {
+	if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{ID: "input", SessionID: 1, Origin: "web", Source: db.SourceUser, Content: "start", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	seed(`INSERT INTO runners (id,name,kind,config,created_at,updated_at) VALUES ('remote','Remote','runner','{}',1,1)`)

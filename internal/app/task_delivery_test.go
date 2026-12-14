@@ -96,8 +96,8 @@ func TestUserTaskProcessRunsUnattendedAndReturnsOneScopedDecision(t *testing.T) 
 	eventually(t, "one Process decision in the delivery Session", func() (bool, any) {
 		var decisions, raw int
 		err := conn.QueryRowContext(t.Context(), `SELECT
-		count(*) FILTER (WHERE kind = 'task_wake' AND instr(content, 'process_ended') > 0),
-		count(*) FILTER (WHERE kind = 'wake') FROM submissions WHERE session_id = ?`, sessionID).Scan(&decisions, &raw)
+		count(*) FILTER (WHERE source = 'task' AND instr(content, 'process_ended') > 0),
+		count(*) FILTER (WHERE source = 'wake') FROM submissions WHERE session_id = ?`, sessionID).Scan(&decisions, &raw)
 		return err == nil && decisions == 1 && raw == 0, fmt.Sprintf("decisions=%d raw=%d err=%v", decisions, raw, err)
 	})
 	project := filepath.Join(dir, "agents", "default", "workspace")
@@ -253,8 +253,8 @@ func TestUserStopsARunningTaskCheckAndResumesOnAFreshSession(t *testing.T) {
 	eventually(t, "one scoped terminal check carrying the original prompt", func() (bool, any) {
 		var scoped, raw int
 		err := conn.QueryRowContext(t.Context(), `SELECT
-		 count(*) FILTER (WHERE kind='task_wake' AND instr(content, ?)>0 AND instr(content, ?)>0),
-		 count(*) FILTER (WHERE kind='wake') FROM submissions WHERE session_id=?`, prompt, "monitor:"+fresh, *resumed.ResponsibleSessionId).Scan(&scoped, &raw)
+		 count(*) FILTER (WHERE source = 'task' AND instr(content, ?)>0 AND instr(content, ?)>0),
+		 count(*) FILTER (WHERE source = 'wake') FROM submissions WHERE session_id=?`, prompt, "monitor:"+fresh, *resumed.ResponsibleSessionId).Scan(&scoped, &raw)
 		return err == nil && scoped == 1 && raw == 0, fmt.Sprintf("scoped=%d raw=%d err=%v", scoped, raw, err)
 	})
 }
@@ -284,7 +284,7 @@ func TestUserTaskSilentProcessReconcilesWithoutACompletionWake(t *testing.T) {
 		var attention string
 		err := conn.QueryRowContext(t.Context(), `SELECT attention_reason,
 		(SELECT count(*) FROM background_commands WHERE session_id=? AND state='exited'),
-		(SELECT count(*) FROM submissions WHERE session_id=? AND (kind='wake' OR instr(content, 'process_ended')>0)),
+		(SELECT count(*) FROM submissions WHERE session_id=? AND (source = 'wake' OR instr(content, 'process_ended')>0)),
 		(SELECT count(*) FROM submissions WHERE session_id=? AND id LIKE 'task-recovery:%')
 		FROM tasks WHERE id=?`, id, id, id, task.Id).Scan(&attention, &exited, &forbidden, &recovery)
 		return err == nil && exited == 1 && forbidden == 0 && recovery == 1 && attention == "recovery_exhausted", fmt.Sprintf("exited=%d wakes=%d recovery=%d attention=%s err=%v", exited, forbidden, recovery, attention, err)
@@ -309,7 +309,7 @@ func TestUserTaskReminderDeliversItsPromptAsScopedData(t *testing.T) {
 	}
 	eventually(t, "one reminder decision with prompt and no raw wake", func() (bool, any) {
 		var notice, raw int
-		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE kind='task_wake' AND instr(content, 'monitor_ended')>0 AND instr(content, ?)>0), count(*) FILTER (WHERE kind='wake') FROM submissions WHERE session_id=?`, prompt, id).Scan(&notice, &raw)
+		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE source = 'task' AND instr(content, 'monitor_ended')>0 AND instr(content, ?)>0), count(*) FILTER (WHERE source = 'wake') FROM submissions WHERE session_id=?`, prompt, id).Scan(&notice, &raw)
 		return err == nil && notice == 1 && raw == 0, fmt.Sprintf("scoped=%d raw=%d err=%v", notice, raw, err)
 	})
 }

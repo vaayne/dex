@@ -161,7 +161,7 @@ func waitExecution(t *testing.T, conn *sql.DB, parent int64, title, status strin
 	eventually(t, title+" "+status, func() (bool, any) {
 		var state string
 		err := conn.QueryRowContext(t.Context(), `SELECT CAST(c.id AS TEXT), c.title, s.status, coalesce(s.answer, ''), s.id
-FROM sessions c JOIN submissions s ON s.session_id = c.id AND s.kind = 'message'
+FROM sessions c JOIN submissions s ON s.session_id = c.id AND s.source = 'user'
 WHERE c.parent_id = ? AND c.title = ? ORDER BY c.id DESC, s.rowid DESC LIMIT 1`, parent, title).Scan(&e.ID, &e.Title, &state, &e.Report, &e.Turn)
 		e.Status, e.ResultID = state, "result:"+e.Turn
 		return err == nil && state == want, fmt.Sprintf("execution=%+v err=%v", e, err)

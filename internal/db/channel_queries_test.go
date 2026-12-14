@@ -67,11 +67,11 @@ func TestUserChannelQueuesDoNotReadWebHistory(t *testing.T) {
 
 	// Then the pending count includes only the exact peer and bot.
 	if _, err := conn.ExecContext(t.Context(), `INSERT INTO submissions
-		(id,session_id,content,status,created_at,origin,kind) VALUES
-		('pending',1,'wait','pending',1,'telegram:7','message'),
-		('near-peer',1,'wait','pending',1,'telegram:70','message'),
-		('other-pending',2,'wait','pending',1,'telegram:7','message'),
-		('wechat-pending',1,'wait','pending',1,'wechat:owner','message')`); err != nil {
+		(id,session_id,content,status,created_at,origin,source) VALUES
+		('pending',1,'wait','pending',1,'telegram:7','user'),
+		('near-peer',1,'wait','pending',1,'telegram:70','user'),
+		('other-pending',2,'wait','pending',1,'telegram:7','user'),
+		('wechat-pending',1,'wait','pending',1,'wechat:owner','user')`); err != nil {
 		t.Fatal(err)
 	}
 	count, err := q.CountChannelPending(t.Context(), sqlc.CountChannelPendingParams{BotID: "default", Peer: "telegram:7"})
@@ -107,7 +107,7 @@ VALUES ('reply', 'reply:later', 'bot', 1, 'later', 'reply', 'telegram:42', '{"ac
 	}
 
 	// When the earlier input is a reset, the reply is ready even if the reset is pending.
-	if _, err := conn.ExecContext(ctx, "UPDATE submissions SET kind = 'context_reset' WHERE id = 'earlier'"); err != nil {
+	if _, err := conn.ExecContext(ctx, "UPDATE submissions SET source = 'reset' WHERE id = 'earlier'"); err != nil {
 		t.Fatal(err)
 	}
 	if replies, err := q.ListPendingOutboxMessages(ctx, params); err != nil || len(replies) != 1 || replies[0].ID != "reply" {

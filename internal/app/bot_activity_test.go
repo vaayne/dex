@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/recally-io/dex/internal/db"
 )
 
 type botActivity struct {
@@ -38,11 +40,11 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 		if _, err := conn.ExecContext(t.Context(), "INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at,is_child) VALUES (?1,'default',?2,?3,1,?3 IS NOT NULL)", id, key, parent); err != nil {
 			t.Fatal(err)
 		}
-		kind := "message"
+		source := db.SourceUser
 		if key == "chat:empty" {
-			kind = "session_result"
+			source = db.SourceChild
 		}
-		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,status,created_at,kind) VALUES (?,?,'fixture','pending',1,?)", fmt.Sprint(id), id, kind); err != nil {
+		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES (?,?,'fixture','pending',1,?)", fmt.Sprint(id), id, source); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -60,8 +62,8 @@ func TestUserReadsAllBotActivityInOneList(t *testing.T) {
 	// A finished child session that holds a pending user message is active again.
 	for _, stmt := range []string{
 		"INSERT INTO sessions (id,bot_id,channel_key,parent_id,created_at,is_child) VALUES (300,'default','chat:continued',100,1,1)",
-		"INSERT INTO submissions (id,session_id,content,status,created_at,kind) VALUES ('300',300,'goal','done',1,'message')",
-		"INSERT INTO submissions (id,session_id,content,status,created_at,kind) VALUES ('continuation',300,'reply','pending',2,'message')",
+		"INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES ('300',300,'goal','done',1,'user')",
+		"INSERT INTO submissions (id,session_id,content,status,created_at,source) VALUES ('continuation',300,'reply','pending',2,'user')",
 	} {
 		if _, err := conn.ExecContext(t.Context(), stmt); err != nil {
 			t.Fatal(err)

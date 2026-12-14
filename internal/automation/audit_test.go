@@ -91,7 +91,7 @@ func TestUserScheduledRoutineDoesNotRunStaleInput(t *testing.T) {
 				Run:      sqlc.CreateAutomationRunParams{ID: id, AutomationID: a.ID, DueAt: snapshot.NextDueAt, Status: "started", CreatedAt: f.now.UnixMilli()},
 			})
 			var count int
-			if err = f.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE origin='automation' AND content='old prompt'`).Scan(&count); err != nil {
+			if err = f.conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE source = 'automation' AND content='old prompt'`).Scan(&count); err != nil {
 				t.Fatal(err)
 			}
 			if count != 0 || result.Created {

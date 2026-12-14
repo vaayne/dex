@@ -159,7 +159,7 @@ func TestUserAutomationToolReplayReturnsCommittedMutationsAfterRestart(t *testin
 		}
 	}
 	// Then there remains exactly one routine and one run/input intent.
-	for _, query := range []string{"SELECT count(*) FROM automations", "SELECT count(*) FROM automation_runs", "SELECT count(*) FROM submissions WHERE origin='automation'"} {
+	for _, query := range []string{"SELECT count(*) FROM automations", "SELECT count(*) FROM automation_runs", "SELECT count(*) FROM submissions WHERE source = 'automation'"} {
 		var n int
 		if err := conn.QueryRowContext(t.Context(), query).Scan(&n); err != nil || n != 1 {
 			t.Fatalf("%s: %d %v", query, n, err)
@@ -205,16 +205,16 @@ func TestUserAutomationBusinessBoundaryRejectsUntrustedSources(t *testing.T) {
 	wrong = source
 	wrong.ConversationID++
 	reject(wrong)
-	for _, kind := range []string{"session_result", "wake", "task_wake", "context_reset"} {
-		if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET kind=? WHERE id=?", kind, source.SourceRequestID); err != nil {
+	for _, kind := range []string{"parent", "child", "automation", "dream", "wake", "task", "reset"} {
+		if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET source=? WHERE id=?", kind, source.SourceRequestID); err != nil {
 			t.Fatal(err)
 		}
 		reject(source)
 	}
-	if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET kind='message' WHERE id=?", source.SourceRequestID); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET source = 'user' WHERE id=?", source.SourceRequestID); err != nil {
 		t.Fatal(err)
 	}
-	for _, origin := range []string{"automation", "task", "dream", "unknown:channel"} {
+	for _, origin := range []string{"", "unknown:channel"} {
 		if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET origin=? WHERE id=?", origin, source.SourceRequestID); err != nil {
 			t.Fatal(err)
 		}
@@ -272,7 +272,7 @@ func TestUserAutomationMutationFailurePreservesCauseAndRollsBack(t *testing.T) {
 	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM automation_runs").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("partial run: %d %v", n, err)
 	}
-	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE origin='automation'").Scan(&n); err != nil || n != 0 {
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE source = 'automation'").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("partial input: %d %v", n, err)
 	}
 	dropFailure()

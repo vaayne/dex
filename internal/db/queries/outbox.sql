@@ -78,7 +78,7 @@ WHERE o.status = 'pending' AND c.channel_key NOT LIKE 'retired-telegram:%'
           SELECT 1 FROM submissions p JOIN sessions pc ON pc.id = p.session_id
           WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
-            AND p.kind = 'message' AND p.channel_revoked = 0
+            AND p.source = 'user' AND p.channel_revoked = 0
             AND pc.bot_id = o.bot_id
             AND NOT EXISTS (
                 SELECT 1 FROM outbox_messages prior
@@ -123,7 +123,7 @@ INSERT INTO outbox_messages (
 SELECT s.id, 'reply:' || @bot_id || ':' || s.id, @bot_id, s.session_id, s.id,
     'reply', s.origin, s.channel_context, 'stopped', 'pending', @now
 FROM submissions s
-WHERE s.session_id = @session_id AND s.status = 'pending' AND s.kind = 'message'
+WHERE s.session_id = @session_id AND s.status = 'pending' AND s.source = 'user'
   AND (s.origin LIKE 'telegram:%' OR s.origin LIKE 'feishu:%' OR s.origin LIKE 'wechat:%')
   AND s.channel_revoked = 0
 ON CONFLICT DO NOTHING;
@@ -144,7 +144,7 @@ JOIN bots a ON a.id = c.bot_id
 WHERE o.session_id = @session_id AND o.bot_id = @bot_id
  AND c.channel_key NOT LIKE 'retired-telegram:%'
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
-  AND (s.origin = 'web' OR s.producer <> 'user')
+  AND (s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(@after_position AS INTEGER)
   AND (CAST(@before_id AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM web_notifications prior
       WHERE prior.id = @before_id AND prior.session_id = @session_id AND prior.bot_id = @bot_id))
@@ -153,7 +153,7 @@ LIMIT @page_size;
 
 -- name: SetRequiredChannelReply :execrows
 UPDATE submissions SET required_reply_id = @outbox_id
-WHERE id = @submission_id AND kind = 'message'
+WHERE id = @submission_id AND source = 'user'
   AND (origin LIKE 'telegram:%' OR origin LIKE 'feishu:%');
 
 -- name: GetChannelReactionReceipt :one

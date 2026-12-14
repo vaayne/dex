@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
@@ -52,7 +53,7 @@ func int64Value(v *int64) int64 {
 }
 
 func (h *handler) AttachTaskExecution(ctx context.Context, req api.AttachTaskExecutionRequestObject) (api.AttachTaskExecutionResponseObject, error) {
-	issue, err := h.Tasks.AttachExternalExecution(ctx, tasksvc.Owner, tasksvc.OriginUser, req.TaskKey, externalAttachParams(req.Body))
+	issue, err := h.Tasks.AttachExternalExecution(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, externalAttachParams(req.Body))
 	if err != nil {
 		return nil, taskError(err)
 	}
@@ -60,7 +61,7 @@ func (h *handler) AttachTaskExecution(ctx context.Context, req api.AttachTaskExe
 }
 
 func (h *handler) ResumeTaskExecution(ctx context.Context, req api.ResumeTaskExecutionRequestObject) (api.ResumeTaskExecutionResponseObject, error) {
-	issue, err := h.Tasks.ResumeExternalExecution(ctx, tasksvc.Owner, tasksvc.OriginUser, req.ExecutionId, externalAttachParams(req.Body))
+	issue, err := h.Tasks.ResumeExternalExecution(ctx, tasksvc.Owner, db.SourceUser, req.ExecutionId, externalAttachParams(req.Body))
 	if err != nil {
 		return nil, taskError(err)
 	}

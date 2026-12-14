@@ -18,6 +18,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -395,8 +396,7 @@ func TestPendingMessageWithAttachmentsIsReplayedAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	pendingID := uuid.NewV7().String()
-	_, err = sqlc.New(conn).CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{Kind: "message", Origin: "web", Producer: "user",
-		ID: pendingID, SessionID: sessionID, Content: "read it", Attachments: string(attachments),
+	_, err = sqlc.New(conn).CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{Source: db.SourceUser, Origin: "web", ID: pendingID, SessionID: sessionID, Content: "read it", Attachments: string(attachments),
 		CreatedAt: time.Now().UnixMilli(),
 	})
 	if err != nil {

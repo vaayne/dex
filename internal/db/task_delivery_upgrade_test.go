@@ -64,8 +64,9 @@ func TestUserKeepsLegacyTaskReceiptsWithoutGrantingDelivery(t *testing.T) {
 	if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: "legacy-wake", SessionID: 1}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("legacy input became an authority: %v", err)
 	}
-	var snapshots int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM task_wake_admission_snapshots WHERE submission_id = 'legacy-wake'`).Scan(&snapshots); err != nil || snapshots != 1 {
-		t.Fatalf("upgrade lost the original snapshot: %d, %v", snapshots, err)
+	// The admission snapshot becomes the frozen content of the wake itself.
+	wake, err := q.GetSubmission(ctx, "legacy-wake")
+	if err != nil || wake.Source != db.SourceTask || !wake.AdmittedAt.Valid || wake.Content != `{"items":[{"taskKey":"T-99","reason":"assigned"}]}` {
+		t.Fatalf("upgrade lost the original snapshot: %+v, %v", wake, err)
 	}
 }

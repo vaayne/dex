@@ -97,7 +97,7 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		return ErrNotFound
 	}
 	if sub, err := s.q.GetSubmission(ctx, requestID); err == nil {
-		if sub.SessionID != sessionID || sub.Kind != "context_reset" || sub.Content != handoff {
+		if sub.SessionID != sessionID || sub.Source != db.SourceReset || sub.Content != handoff {
 			return ErrResetID
 		}
 		return nil
@@ -143,9 +143,8 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		if pending != 0 {
 			return ErrSessionBusy
 		}
-		producer, replyChannel, replyPeer := inboxIdentity(origin)
 		created, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-			ID: requestID, SessionID: sessionID, Content: handoff, Attachments: "null", Origin: origin, Producer: producer, ReplyChannel: replyChannel, ReplyPeer: replyPeer, Kind: "context_reset", CreatedAt: s.now().UnixMilli(),
+			ID: requestID, SessionID: sessionID, Content: handoff, Attachments: "null", Origin: origin, Source: db.SourceReset, CreatedAt: s.now().UnixMilli(),
 		})
 		if err != nil {
 			return err

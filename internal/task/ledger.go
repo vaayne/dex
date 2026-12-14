@@ -70,8 +70,8 @@ type CreateTaskParams struct {
 	ReviewerKind       string
 }
 
-func (l *Ledger) CreateTask(ctx context.Context, actor Actor, origin Origin, p CreateTaskParams, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, origin, sqlc.Task{}, ActionCreateTopLevel); err != nil {
+func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
+	if err := authorize(ctx, l.q, actor, source, sqlc.Task{}, ActionCreateTopLevel); err != nil {
 		return sqlc.Task{}, err
 	}
 	return l.createTask(ctx, actor, p, sqlc.Task{}, now)
@@ -165,8 +165,8 @@ type PostEntryParams struct {
 	Content string
 }
 
-func (l *Ledger) PostEntry(ctx context.Context, actor Actor, origin Origin, task sqlc.Task, p PostEntryParams, now int64) (sqlc.TaskEntry, error) {
-	if err := authorize(ctx, l.q, actor, origin, task, ActionPost); err != nil {
+func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task sqlc.Task, p PostEntryParams, now int64) (sqlc.TaskEntry, error) {
+	if err := authorize(ctx, l.q, actor, source, task, ActionPost); err != nil {
 		return sqlc.TaskEntry{}, err
 	}
 	if p.Kind == "" {
@@ -204,8 +204,8 @@ func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, 
 }
 
 // Rename changes the title without changing the Task status or review version.
-func (l *Ledger) Rename(ctx context.Context, actor Actor, origin Origin, task sqlc.Task, title string, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, origin, task, ActionRename); err != nil {
+func (l *Ledger) Rename(ctx context.Context, actor Actor, source string, task sqlc.Task, title string, now int64) (sqlc.Task, error) {
+	if err := authorize(ctx, l.q, actor, source, task, ActionRename); err != nil {
 		return sqlc.Task{}, err
 	}
 	updated, _, err := l.append(ctx, actor, task, task.Status, title, task.ReviewSeq,

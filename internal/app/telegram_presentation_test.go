@@ -57,7 +57,7 @@ func TestUserTelegramEditedMessageIsANewCorrection(t *testing.T) {
 		t.Fatalf("edit=%q", got)
 	}
 	conn := controlWriteDB(t, d.dataDir(t))
-	if n := count(t, conn, "SELECT count(*) FROM submissions WHERE kind='message'"); n != 2 {
+	if n := count(t, conn, "SELECT count(*) FROM submissions WHERE source = 'user'"); n != 2 {
 		t.Fatalf("correction inputs=%d", n)
 	}
 }

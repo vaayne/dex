@@ -1,91 +1,46 @@
 package session
 
 import (
-	"strings"
-
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-const (
-	// ProducerUser identifies direct human messages from Web or a paired channel.
-	ProducerUser = "user"
-	// ProducerSubSession identifies child delegations and child-to-parent results/reports.
-	ProducerSubSession = "sub_session"
-	// ProducerScheduler identifies Automations, dreams, Monitor wake-ups, and Process wake-ups.
-	ProducerScheduler = "scheduler"
-)
-
-// inboxIdentity splits a submission origin into its producer identity and
-// optional direct-channel reply address. Non-user inputs carry no direct
-// channel reply address.
-func inboxIdentity(origin string) (producer, replyChannel, replyPeer string) {
-	switch origin {
-	case "task":
-		return ProducerSubSession, "", ""
-	case "automation", "dream":
-		return ProducerScheduler, "", ""
-	case "", "web":
-		return ProducerUser, "", ""
-	default:
-		if ch, peer, ok := strings.Cut(origin, ":"); ok && ch != "" && peer != "" {
-			return ProducerUser, ch, peer
-		}
-		return ProducerUser, "", ""
+// ToolInput applies channel policy to direct messages. It returns the source of
+// the input, or "" for a channel message that the policy does not accept as the
+// user. Without that policy only Web can supply a user input.
+func ToolInput(r sqlc.Submission, userOrigin func(string) bool) string {
+	if r.Source == db.SourceUser && r.Origin != "web" && (userOrigin == nil || !userOrigin(r.Origin)) {
+		return ""
 	}
-}
-
-// InputSource classifies a durable receipt, independently of its destination.
-// Origin is a route, not proof of who sent an input: wakes can inherit web.
-type InputSource uint8
-
-const (
-	OtherInput InputSource = iota
-	UserInput
-	ChildInput
-	AutomationInputSource
-	TaskInput
-	WakeInput
-)
-
-func SourceOf(r sqlc.Submission) InputSource {
-	switch r.Kind {
-	case "task_wake":
-		return TaskInput
-	case "wake":
-		return WakeInput
-	case "session_result":
-		if r.Producer == ProducerSubSession {
-			return ChildInput
-		}
-	case "message":
-		switch r.Producer {
-		case ProducerSubSession:
-			if r.ParentRequestID.Valid {
-				return ChildInput
-			}
-		case ProducerScheduler:
-			if r.Origin == "automation" {
-				return AutomationInputSource
-			}
-		case ProducerUser:
-			if !r.ParentRequestID.Valid && (r.Origin == "web" || isChannelOrigin(r.Origin)) {
-				return UserInput
-			}
-		}
-	}
-	return OtherInput
-}
-
-// ToolInput applies channel policy to direct messages. Without that policy
-// only Web can supply a user input. System receipts retain their own source.
-func ToolInput(r sqlc.Submission, userOrigin func(string) bool) InputSource {
-	source := SourceOf(r)
-	if source == UserInput && r.Origin != "web" && (userOrigin == nil || !userOrigin(r.Origin)) {
-		return OtherInput
-	}
-	return source
+	return r.Source
 }
 
 func (s *Service) ownerInput(r sqlc.Submission) bool {
-	return ToolInput(r, s.ownerOrigin) == UserInput
+	return ToolInput(r, s.ownerOrigin) == db.SourceUser
+}
+
+// nativeKind maps a source to the input kind of the native execution store.
+// That store keeps its own entry kinds, so the mapping stays at this boundary.
+func nativeKind(source string) string {
+	switch source {
+	case db.SourceChild:
+		return "session_result"
+	case db.SourceWake:
+		return "wake"
+	case db.SourceTask:
+		return "task_wake"
+	case db.SourceReset:
+		return "context_reset"
+	}
+	return "message"
+}
+
+// nativeOrigin is the merge key of the native follow-up queue. Inputs with
+// one route can join one run. An input without a route uses its source, so an
+// Automation run never joins a run of another producer.
+func nativeOrigin(r sqlc.Submission) string {
+	if r.Origin != "" {
+		return r.Origin
+	}
+	return r.Source
 }

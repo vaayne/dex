@@ -20,7 +20,7 @@ func (s *Service) ToolReadDreamMessage(ctx context.Context, caller engine.TaskCo
 		return DreamMessagePage{}, denied
 	}
 	message, err := s.q.GetSubmission(ctx, args.MessageID)
-	if err != nil || message.Kind != "message" || message.Status == "pending" {
+	if err != nil || nativeKind(message.Source) != "message" || message.Status == "pending" {
 		return DreamMessagePage{}, denied
 	}
 	owner, err := s.q.GetSession(ctx, message.SessionID)

@@ -53,7 +53,7 @@ func newFixture(t *testing.T, limits background.Limits) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "source", SessionID: conv.ID, Content: "run", Attachments: "null", Origin: "web", Producer: "user", Kind: "message", CreatedAt: 1}); err != nil {
+	if _, err := q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "source", SessionID: conv.ID, Content: "run", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, dir: dir, conn: conn, q: q, conv: conv.ID, source: "source"}
@@ -516,7 +516,7 @@ func TestUserProcessLinesKeepTaskScopeAndExitQueuesOneDecision(t *testing.T) {
 	f := newFixture(t, background.Limits{})
 	ctx := t.Context()
 	tasks := tasksvc.New(f.conn, nil)
-	task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "observe progress", Status: tasksvc.StatusInProgress})
+	task, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "bot", Title: "observe progress", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}

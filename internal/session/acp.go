@@ -196,10 +196,9 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 		BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
 	})
 	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
-	kind := SourceOf(turn.source)
 	interactive := request.EntryKind == "dex.user" && Writable(turn.session.ChannelKey)
-	web := interactive && kind == UserInput && turn.source.Origin == "web"
-	if web || interactive && kind == ChildInput && turn.source.Origin == "task" {
+	web := interactive && turn.source.Source == db.SourceUser && turn.source.Origin == "web"
+	if web || interactive && turn.source.Source == db.SourceParent {
 		hooks.OnInteraction = func(ctx context.Context, ask engine.AcpInteraction) engine.AcpInteractionAnswer {
 			return s.waitAcpInteraction(ctx, request.Ref.BotID, sessionID, ask)
 		}
@@ -207,7 +206,7 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	if s.acpMCP != nil {
 		// Use the native tool selection for this Session kind, not the ACP-only extension.
 		input := inputForSession(turn.session, engine.Options{})
-		input.Origin = turn.source.Origin
+		input.Origin = nativeOrigin(turn.source)
 		input.Cwd = request.Target.Cwd
 		revoke, err := s.engine.GrantAcpMCP(ctx, s.acpMCP, input, request.Ref.BotID,
 			func() engine.TaskContext { return *source.Load() }, &turn.pin)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -141,7 +142,7 @@ func (l *Ledger) RegisterWait(ctx context.Context, conv sqlc.Session, source sql
 	if err != nil {
 		return sqlc.TaskWait{}, errors.Join(ErrForbidden, err)
 	}
-	if err := authorize(ctx, l.q, actor, OriginTaskWake, t, ActionLinkObject); err != nil {
+	if err := authorize(ctx, l.q, actor, db.SourceTask, t, ActionLinkObject); err != nil {
 		return sqlc.TaskWait{}, err
 	}
 	if !wait.ValidMonitor(now) {

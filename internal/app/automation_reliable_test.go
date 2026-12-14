@@ -60,7 +60,7 @@ func TestUserAutomationInputFailureCannotCommitARunWithoutItsMessage(t *testing.
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	_, err = conn.ExecContext(t.Context(), `CREATE TRIGGER interrupt_automation_input BEFORE INSERT ON submissions WHEN NEW.origin = 'automation' BEGIN SELECT RAISE(ABORT, 'interrupted before input commit'); END`)
+	_, err = conn.ExecContext(t.Context(), `CREATE TRIGGER interrupt_automation_input BEFORE INSERT ON submissions WHEN NEW.source = 'automation' BEGIN SELECT RAISE(ABORT, 'interrupted before input commit'); END`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestUserAutomationRecoversCommittedInputWithoutRepeatingScheduledRun(t *tes
 		t.Fatalf("executions=%q err=%v", raw, err)
 	}
 	var n int
-	if err = conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE origin='automation'").Scan(&n); err != nil || n != 1 {
+	if err = conn.QueryRowContext(t.Context(), "SELECT count(*) FROM submissions WHERE source = 'automation'").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("input intents=%d err=%v", n, err)
 	}
 }

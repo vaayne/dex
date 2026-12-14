@@ -146,7 +146,7 @@ func (q *Queries) GetTelegramCallbackSlot(ctx context.Context, arg GetTelegramCa
 
 const telegramContextRevision = `-- name: TelegramContextRevision :one
 SELECT CAST(coalesce((SELECT id FROM submissions
-WHERE session_id = ?1 AND kind = 'context_reset'
+WHERE session_id = ?1 AND source = 'reset'
 ORDER BY rowid DESC LIMIT 1), '') AS TEXT)
 `
 

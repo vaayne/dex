@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 )
@@ -128,11 +129,11 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 			}
 			provider.SetResponses(steps)
 
-			origin := "web"
+			source, origin := db.SourceUser, "web"
 			if tc.parentKey != MainKey {
-				origin = "automation"
+				source, origin = db.SourceAutomation, ""
 			}
-			parent, err := r.service.enqueue(t.Context(), "bot", tc.parentKey, "", origin, Message{ID: "report-setup", Content: "Delegate a check; verify its child if action is needed."}, false)
+			parent, err := r.service.enqueue(t.Context(), "bot", tc.parentKey, "", source, origin, Message{ID: "report-setup", Content: "Delegate a check; verify its child if action is needed."}, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -169,7 +170,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 			// When a child System Turn reports to its direct parent, rather than to a channel.
 			const wakeID = "local-child-wake"
 			if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
-				ID: wakeID, SessionID: childTurn.SessionID, Content: "Local check finished.", Attachments: "null", Origin: "telegram:42", Producer: "plugin", Kind: "wake", CreatedAt: 1,
+				ID: wakeID, SessionID: childTurn.SessionID, Content: "Local check finished.", Attachments: "null", Origin: "telegram:42", Source: db.SourceWake, CreatedAt: 1,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +186,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 					t.Fatal(err)
 				}
 				awaitReceipt(t, r, wakeID)
-				if err := r.conn.QueryRowContext(t.Context(), `SELECT id FROM submissions WHERE session_id = ? AND id LIKE 'report:%' AND kind = 'session_result'`, parent).Scan(&reportID); err != nil {
+				if err := r.conn.QueryRowContext(t.Context(), `SELECT id FROM submissions WHERE session_id = ? AND id LIKE 'report:%' AND source = 'child'`, parent).Scan(&reportID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -195,7 +196,7 @@ func TestUserChildReportIsHandledBeforeSilentExit(t *testing.T) {
 
 			// Then normal reports remain silent; an interrupted report may explicitly notify after verification.
 			got := awaitReceipt(t, r, reportID)
-			if got.Status != "done" || got.ResultChildID.Int64 != childTurn.SessionID || got.Origin != "task" || got.ReplyPeer != "" {
+			if got.Status != "done" || got.ResultChildID.Int64 != childTurn.SessionID || got.Origin != "" || got.Source != db.SourceChild {
 				t.Fatalf("parent did not finish handling the report: %+v", got)
 			}
 			if err := r.conn.QueryRowContext(t.Context(), `SELECT count(*) FROM outbox_messages`).Scan(&outboxAfter); err != nil {

@@ -288,7 +288,7 @@ func TestUserSessionListShowsOrderedSummariesOnly(t *testing.T) {
 		if c.id == task {
 			id = "listed-task"
 		}
-		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, kind, status, created_at) VALUES (?, ?, 'private transcript', 'null', 'message', 'done', ?)", id, c.id, c.at); err != nil {
+		if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id, session_id, content, attachments, source, status, created_at) VALUES (?, ?, 'private transcript', 'null', 'user', 'done', ?)", id, c.id, c.at); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -23,8 +24,7 @@ func TestUserReceivesRequiredAndUrgentNoticesDuringQuietHours(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID: "channel-input", SessionID: conv, Origin: "telegram:42", Kind: "message", Content: "question", Producer: ProducerUser,
-		ReplyChannel: "telegram", ReplyPeer: "42", Attachments: "null", ChannelContext: `{"accountId":"123"}`,
+		ID: "channel-input", SessionID: conv, Origin: "telegram:42", Source: db.SourceUser, Content: "question", Attachments: "null", ChannelContext: `{"accountId":"123"}`,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +66,8 @@ func TestUserBoundAutomationCannotSendThroughAnInteractiveToolRegistration(t *te
 	// The Session is Main, but the source receipt belongs to the Automation.
 	call.SourceRequestID = "bound-automation"
 	if _, err := r.q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
-		ID: call.SourceRequestID, SessionID: conv, Origin: "automation", Producer: ProducerScheduler,
-		Kind: "message", Content: "Bound run", Attachments: "[]",
+		ID: call.SourceRequestID, SessionID: conv, Origin: "", Source: db.SourceAutomation,
+		Content: "Bound run", Attachments: "[]",
 	}); err != nil {
 		t.Fatal(err)
 	}

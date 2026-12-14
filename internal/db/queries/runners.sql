@@ -85,7 +85,7 @@ SELECT
 
 -- name: ListDefaultSessionPending :many
 -- The pending input of the Sessions that follow the Bot's Runner, in receipt order.
-SELECT s.id, s.session_id, s.kind, s.producer, s.attachments, s.admitted_at, s.stop_requested,
+SELECT s.id, s.session_id, s.source, s.origin, s.attachments, s.admitted_at, s.stop_requested,
     s.parent_request_id, c.execution_id
 FROM submissions s JOIN sessions c ON c.id = s.session_id
 WHERE c.bot_id = @bot_id AND c.runner_id = '' AND s.status = 'pending'

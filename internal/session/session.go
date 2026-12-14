@@ -265,12 +265,12 @@ func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message)
 	if !Writable(channelKey) {
 		return 0, ErrNotFound
 	}
-	return s.enqueue(ctx, botID, channelKey, "", "web", m, false)
+	return s.enqueue(ctx, botID, channelKey, "", db.SourceUser, "web", m, false)
 }
 
 // EnqueueDream isolates the digest and its tools from ordinary user input.
 func (s *Service) EnqueueDream(ctx context.Context, botID, id, content string) error {
-	_, err := s.enqueue(ctx, botID, dream.Channel+id, "", "dream", Message{ID: id, Content: content}, false)
+	_, err := s.enqueue(ctx, botID, dream.Channel+id, "", db.SourceDream, "", Message{ID: id, Content: content}, false)
 	return err
 }
 
@@ -322,17 +322,17 @@ func (s *Service) submitMessage(ctx context.Context, botID, peer, sourceKey stri
 	if m.AnswersQuestion == "" {
 		addContext()
 	}
-	_, err := s.enqueue(ctx, botID, MainKey, sourceKey, peer, m, deferAdmission)
+	_, err := s.enqueue(ctx, botID, MainKey, sourceKey, db.SourceUser, peer, m, deferAdmission)
 	if errors.Is(err, ErrQuestionClosed) && m.AnswersQuestion != "" && !m.QuestionOnly {
 		// The question closed while the user wrote. The words still reach the bot as a plain message.
 		m.AnswersQuestion = ""
 		addContext()
-		_, err = s.enqueue(ctx, botID, MainKey, sourceKey, peer, m, deferAdmission)
+		_, err = s.enqueue(ctx, botID, MainKey, sourceKey, db.SourceUser, peer, m, deferAdmission)
 	}
 	return err
 }
 
-func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, origin string, m Message, deferAdmission bool) (int64, error) {
+func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, source, origin string, m Message, deferAdmission bool) (int64, error) {
 	channelInput := sourceKey != "" || isChannelOrigin(origin)
 	complete := false
 	var deleted *db.DeletedBot
@@ -469,7 +469,6 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 		if err != nil {
 			return 0, err
 		}
-		producer, replyChannel, replyPeer := inboxIdentity(origin)
 		// Receipt order: the time under the writer, or an earlier durable platform receipt of this
 		// validated channel input (a staged album or speech note, or a verified webhook row).
 		receivedAt := s.now().UnixMilli()
@@ -491,10 +490,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			Attachments:    string(attachments),
 			SourceKey:      sql.NullString{String: sourceKey, Valid: sourceKey != ""},
 			Origin:         origin,
-			Producer:       producer,
-			ReplyChannel:   replyChannel,
-			ReplyPeer:      replyPeer,
-			Kind:           "message",
+			Source:         source,
 			WhenBusy:       m.WhenBusy,
 			CreatedAt:      submittedAt,
 		})
@@ -506,7 +502,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, ori
 			if err != nil {
 				return 0, err
 			}
-			if prior.SessionID != conv.ID || prior.Kind != "message" || prior.Origin != origin || prior.Attachments != string(attachments) || cmp.Or(prior.WhenBusy, "followUp") != cmp.Or(m.WhenBusy, "followUp") || prior.Producer != producer || prior.ReplyChannel != replyChannel || prior.ReplyPeer != replyPeer {
+			if prior.SessionID != conv.ID || prior.Source != source || prior.Origin != origin || prior.Attachments != string(attachments) || cmp.Or(prior.WhenBusy, "followUp") != cmp.Or(m.WhenBusy, "followUp") {
 				return 0, ErrMessageID
 			}
 			priorTask, err := taskForInput(ctx, q, m.ID)
@@ -758,7 +754,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	}
 	var trace *slog.Logger
 	var admissionErr error
-	if p.Kind == "message" {
+	if nativeKind(p.Source) == "message" {
 		environment := effectiveRunner(bot, conv.RunnerID)
 		trace = receiptTrace(p.SessionID, p.ID).With("agent", p.BotID, "native_namespace", "private", "environment", environment)
 		reason := "unknown"
@@ -799,7 +795,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if err != nil {
 		return err
 	}
-	if p.Kind == "context_reset" {
+	if p.Source == db.SourceReset {
 		if err = s.engine.Reset(ctx, ref, p.ID, current.Content); err != nil {
 			return s.admissionError(ctx, p.ID, err)
 		}
@@ -813,10 +809,10 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: err.Error()})
 	}
 	input := inputForSession(conv, options)
-	source := SourceOf(current)
-	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, current.Kind, current.Origin
+	source := current.Source
+	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(source), nativeOrigin(current)
 	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
-	taskWake := source == TaskInput
+	taskWake := source == db.SourceTask
 	// A delivery waits in control storage, never in a native follow-up queue.
 	// Only an explicit user reject is terminal. ACP can steer plain Web text
 	// after reserving its single native follow-up slot.
@@ -826,24 +822,24 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		input.WhenBusy = "reject"
 	case input.ACP && current.WhenBusy == "steer":
 		input.WhenBusy = "followUp"
-		steerAcp = source == UserInput && current.Origin == "web" && len(attachments) == 0 && !strings.HasPrefix(current.Content, "/")
+		steerAcp = source == db.SourceUser && current.Origin == "web" && len(attachments) == 0 && !strings.HasPrefix(current.Content, "/")
 	}
 	input.BeforeAdmission = func(ctx context.Context) error { return checkAdmission(ctx, s.q, p.ID) }
 	if taskWake {
-		// Keep the mutable wake in control storage while its Session is busy.
-		input.RefreshContent = func(ctx context.Context) (string, error) { return s.snapshotTaskWake(ctx, p.ID) }
+		// The wake stays mutable in control storage while its Session is busy.
+		input.RefreshContent = func(ctx context.Context) (string, error) { return s.freezeTaskWake(ctx, p.ID) }
 	}
 	switch {
 	case taskWake && !input.ACP:
 		input.ModelSuffix = systemTurnSuffix + taskWakeSuffix
-	case !input.ACP && (input.Kind == "session_result" || source == WakeInput):
+	case !input.ACP && (source == db.SourceChild || source == db.SourceWake):
 		input.ModelSuffix = systemTurnSuffix
-	case source == AutomationInputSource && !input.Automation:
+	case source == db.SourceAutomation && !input.Automation:
 		input.ModelSuffix = BoundRoutineCheckSuffix
-	case source == UserInput && isChannelOrigin(input.Origin):
+	case source == db.SourceUser && isChannelOrigin(current.Origin):
 		input.ModelSuffix = ChannelReplySuffix
 	}
-	if source == WakeInput && current.Producer == ProducerScheduler && current.SourceKey.String == current.ID {
+	if source == db.SourceWake && current.SourceKey.String == current.ID {
 		input.RequireRunner = isMonitorEvent(input.RequestID)
 		input.ValidateAdmission = func(ctx context.Context, ref engine.Ref) error {
 			err := authorizeWake(ctx, s.q, current, ref)
@@ -889,15 +885,11 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		}
 		return s.admissionError(ctx, p.ID, err)
 	}
-	if taskWake {
-		err = s.markTaskWakeAdmitted(ctx, p.ID)
-	} else {
-		if s.channelAdmission != nil {
-			s.channelAdmission(p.BotID, current.Origin, p.ID, sub)
-		}
-		err = s.markAdmitted(ctx, p.ID)
+	if !taskWake && s.channelAdmission != nil {
+		s.channelAdmission(p.BotID, current.Origin, p.ID, sub)
 	}
-	if err != nil {
+	// RefreshContent already froze a Task wake and recorded its admission.
+	if err = s.markAdmitted(ctx, p.ID); err != nil {
 		return err
 	}
 	if steerAcp && sub.Text != "" {
@@ -960,7 +952,7 @@ func checkAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
 	} else if err != nil {
 		return err
 	}
-	if SourceOf(source) == TaskInput && !hasDeliveryScope(conv) {
+	if source.Source == db.SourceTask && !hasDeliveryScope(conv) {
 		return fmt.Errorf("%w: Task wake has no delivery scope", engine.ErrInvalidInput)
 	}
 

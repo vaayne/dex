@@ -118,8 +118,7 @@ const linkTaskSession = `-- name: LinkTaskSession :one
 INSERT INTO task_sessions (id, task_id, session_id, bot_id, is_primary, started_at, turn_request_id)
 SELECT 'session:' || ?1 || ':' || c.id, ?1, c.id, c.bot_id,
   NOT EXISTS (SELECT 1 FROM task_sessions s WHERE s.task_id = ?1 AND s.is_primary = 1), ?2,
-  COALESCE((SELECT s.id FROM submissions s WHERE s.session_id = c.id AND s.kind = 'message'
-    AND s.parent_request_id IS NOT NULL AND c.parent_id IS NOT NULL ORDER BY s.rowid LIMIT 1), '')
+  COALESCE((SELECT s.id FROM submissions s WHERE s.session_id = c.id AND s.source = 'parent' AND c.parent_id IS NOT NULL ORDER BY s.rowid LIMIT 1), '')
 FROM sessions c WHERE c.id = ?3
 ON CONFLICT DO NOTHING RETURNING id, task_id, bot_id, session_id, turn_request_id, is_primary, state, started_at, ended_at
 `

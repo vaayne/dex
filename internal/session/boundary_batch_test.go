@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -76,7 +77,7 @@ func TestUserFinalBoundaryBatch(t *testing.T) {
 					t.Fatalf("not one native batch: %+v", turn)
 				}
 			}
-			rows, err := r.conn.QueryContext(t.Context(), `SELECT id FROM submissions WHERE session_id=? AND kind='session_result' ORDER BY rowid`, parent)
+			rows, err := r.conn.QueryContext(t.Context(), `SELECT id FROM submissions WHERE session_id=? AND source = 'child' ORDER BY rowid`, parent)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -117,7 +118,7 @@ func TestUserParentStopDuringMaintenanceKeepsChildInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	childID, _ := strconv.ParseInt(child.ID, 10, 64)
-	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "queued-user", SessionID: childID, Content: "user queued", Attachments: "null", Origin: "web", Producer: "user", Kind: "message", CreatedAt: 2}); err != nil {
+	if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{ID: "queued-user", SessionID: childID, Content: "user queued", Attachments: "null", Origin: "web", Source: db.SourceUser, CreatedAt: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.service.AcquireMaintenance(t.Context()); err != nil {
@@ -236,7 +237,7 @@ func TestUserFollowUpQueueAllBatchesSameOriginWakes(t *testing.T) {
 		wakeIDs = append(wakeIDs, id)
 		if _, err := r.q.CreateSubmission(t.Context(), sqlc.CreateSubmissionParams{
 			ID: id, SessionID: parent, Content: fmt.Sprintf("wake %d", i),
-			Attachments: "null", Origin: "web", Producer: "plugin", Kind: "wake", CreatedAt: int64(i + 1),
+			Attachments: "null", Origin: "web", Source: db.SourceWake, CreatedAt: int64(i + 1),
 		}); err != nil {
 			t.Fatal(err)
 		}

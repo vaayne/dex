@@ -52,7 +52,7 @@ func TestUserTelegramAlbumSpansPollingPages(t *testing.T) {
 	})
 	d.stop()
 	conn := controlWriteDB(t, data)
-	if inputs, downloads := count(t, conn, "SELECT count(*) FROM submissions WHERE kind='message'"), f.fileRequests.Load(); inputs != 1 || downloads != 2 {
+	if inputs, downloads := count(t, conn, "SELECT count(*) FROM submissions WHERE source = 'user'"), f.fileRequests.Load(); inputs != 1 || downloads != 2 {
 		t.Fatalf("inputs=%d downloads=%d; want one input and two downloads", inputs, downloads)
 	}
 }
@@ -89,7 +89,7 @@ func TestUserTelegramWebhooksKeepInterleavedAlbumsSeparateAcrossChats(t *testing
 	assertAlbumReply(t, replies[42], 42, "a1.txt", "a2.txt")
 	assertAlbumReply(t, replies[43], 43, "b1.txt", "b2.txt")
 	d.stop()
-	if inputs, downloads := count(t, conn, "SELECT count(*) FROM submissions WHERE kind='message'"), f.fileRequests.Load(); inputs != 2 || downloads != 4 {
+	if inputs, downloads := count(t, conn, "SELECT count(*) FROM submissions WHERE source = 'user'"), f.fileRequests.Load(); inputs != 2 || downloads != 4 {
 		t.Fatalf("inputs=%d downloads=%d; want two inputs and four downloads", inputs, downloads)
 	}
 }
@@ -125,7 +125,7 @@ BEGIN SELECT RAISE(ABORT,'hold webhook finish'); END`)
 	execSQL(t, conn, "DROP TRIGGER hold_album_seal")
 	assertAlbumReply(t, f.next(t), 42, "one.txt", "two.txt")
 	d.stop()
-	if inputs, downloads, uploads := count(t, conn, "SELECT count(*) FROM submissions WHERE kind='message'"), f.fileRequests.Load(), uploadCount(t, data); inputs != 1 || downloads != 2 || uploads != 2 {
+	if inputs, downloads, uploads := count(t, conn, "SELECT count(*) FROM submissions WHERE source = 'user'"), f.fileRequests.Load(), uploadCount(t, data); inputs != 1 || downloads != 2 || uploads != 2 {
 		t.Fatalf("inputs=%d downloads=%d uploads=%d; want 1, 2, 2", inputs, downloads, uploads)
 	}
 }

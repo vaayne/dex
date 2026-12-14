@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
@@ -31,7 +32,7 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	if b == nil {
 		return nil, errInvalid
 	}
-	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{
+	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
 		ReviewerKind:       stringValue(b.ReviewerKind),
 		AcceptanceCriteria: deref(b.AcceptanceCriteria),
@@ -121,7 +122,7 @@ func (h *handler) SplitTask(ctx context.Context, req api.SplitTaskRequestObject)
 	if b.DependsOn != nil {
 		dependencies = *b.DependsOn
 	}
-	row, err := h.Tasks.SplitTask(ctx, tasksvc.Owner, tasksvc.OriginUser, req.TaskKey, tasksvc.SplitTaskParams{
+	row, err := h.Tasks.SplitTask(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, tasksvc.SplitTaskParams{
 		Title: b.Title, AssigneeBotID: deref(b.AssigneeBotId), Note: deref(b.Note),
 		Status: stringValue(b.Status), Reviewer: stringValue(b.Reviewer), DependsOn: dependencies,
 	}, rev)
@@ -170,7 +171,7 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 	if b == nil || rev != nil && *rev < 0 {
 		return nil, errInvalid
 	}
-	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, tasksvc.OriginUser, req.TaskKey, tasksvc.PostEntryParams{
+	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, tasksvc.PostEntryParams{
 		Kind: stringValue(b.Kind), Tag: stringValue(b.Tag), Content: b.Content,
 	}, rev)
 	if err != nil {
@@ -189,7 +190,7 @@ func (h *handler) ReviewTask(ctx context.Context, req api.ReviewTaskRequestObjec
 	if b.ReviewSeq != nil {
 		seq = *b.ReviewSeq
 	}
-	row, err := h.Tasks.Review(ctx, tasksvc.Owner, tasksvc.OriginUser, req.TaskKey, string(b.Decision), seq, deref(b.Note))
+	row, err := h.Tasks.Review(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, string(b.Decision), seq, deref(b.Note))
 	if err != nil {
 		return nil, taskError(err)
 	}

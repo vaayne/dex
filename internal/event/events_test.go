@@ -20,11 +20,11 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 	if _, err := sqlc.New(conn).CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
-	task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Review the change", Status: tasksvc.StatusInProgress})
+	task, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Review the change", Status: tasksvc.StatusInProgress})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Other work"})
+	other, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: "Other work"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 		t.Fatalf("a replay woke delivery: %v", *woken)
 	}
 	var alertID, content string
-	err = conn.QueryRowContext(ctx, `SELECT id, content FROM submissions WHERE kind = 'task_wake' AND status = 'pending'`).Scan(&alertID, &content)
+	err = conn.QueryRowContext(ctx, `SELECT id, content FROM submissions WHERE source = 'task' AND status = 'pending'`).Scan(&alertID, &content)
 	if err != nil || strings.Contains(content, "New review") || !strings.Contains(content, `"reason":"gate_unblocked"`) {
 		t.Fatalf("the responsible Session must have a pointer-only decision: %q, %v", content, err)
 	}
@@ -105,7 +105,7 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 	waits := map[tasksvc.Object]bool{quiet: false, loud: true, closed: true}
 	taskIDs := map[tasksvc.Object]string{}
 	for object, alert := range waits {
-		task, err := tasks.CreateTask(ctx, tasksvc.Owner, tasksvc.OriginUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: object.Key, Status: tasksvc.StatusInProgress})
+		task, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: object.Key, Status: tasksvc.StatusInProgress})
 		if err != nil {
 			t.Fatal(err)
 		}

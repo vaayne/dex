@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
@@ -141,7 +142,7 @@ func repeatedTurn(ctx context.Context, q *sqlc.Queries, caller engine.TaskContex
 	if err != nil {
 		return sqlc.Session{}, false, err
 	}
-	if SourceOf(prior) != ChildInput || prior.Kind != "message" || prior.ParentRequestID.String != caller.SourceRequestID {
+	if prior.Source != db.SourceParent || prior.ParentRequestID.String != caller.SourceRequestID {
 		return sqlc.Session{}, false, ErrOperationID
 	}
 	child, err := childByID(ctx, q, parent.ID, prior.SessionID)
