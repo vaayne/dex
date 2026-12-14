@@ -45,16 +45,13 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		code rune
 		item tasksvc.Action
 	}{
-		{"post", 'p', tasksvc.ActionPost},
-		{"transition", 't', tasksvc.ActionTransition},
-		{"complete", 'f', tasksvc.ActionComplete},
-		{"link-session", 'k', tasksvc.ActionLinkSession},
-		{"rename", 'n', tasksvc.ActionRename},
-		{"submit-review", 's', tasksvc.ActionSubmitReview},
-		{"review", 'r', tasksvc.ActionReview},
+		{"edit", 'e', tasksvc.ActionEdit},
+		{"start", 't', tasksvc.ActionStart},
+		{"link-object", 'o', tasksvc.ActionLinkObject},
+		{"deliver", 'f', tasksvc.ActionDeliver},
 		{"split", 'd', tasksvc.ActionSplit},
-		{"create-top-level", 'c', tasksvc.ActionCreateTopLevel},
-		{"owner-lifecycle", 'l', tasksvc.ActionOwnerLifecycle},
+		{"create", 'c', tasksvc.ActionCreate},
+		{"owner", 'l', tasksvc.ActionOwner},
 	}
 	origins := []struct {
 		name string
@@ -72,8 +69,8 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		read                      bool
 		user, wake, result, other string
 	}{
-		{"owner", tasksvc.Owner, true, "ptfknsrdcl", "", "", ""},
-		{"responsible-session", delivery, true, "ptfknsd", "ptfknsd", "ptfknsd", ""},
+		{"owner", tasksvc.Owner, true, "etofdcl", "", "", ""},
+		{"responsible-session", delivery, true, "etofd", "etofd", "etofd", ""},
 		{"assignee-main", actorAt(1), true, "c", "", "", ""},
 		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, "c", "", "", ""},
 		{"unrelated-main", actorAt(2), false, "c", "", "", ""},
@@ -95,7 +92,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 			for i, source := range origins {
 				for _, action := range actions {
 					target := task
-					if action.item == tasksvc.ActionCreateTopLevel {
+					if action.item == tasksvc.ActionCreate {
 						target = sqlc.Task{}
 					}
 					want := strings.ContainsRune(permissions[i], action.code)
@@ -113,7 +110,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		if read, err := tasksvc.CanRead(ctx, q, actor, unrelated); err != nil || read {
 			t.Errorf("%s read other Task = %v, %v; want false, nil", name, read, err)
 		}
-		if allow, err := tasksvc.CanWrite(ctx, q, actor, db.SourceUser, unrelated, tasksvc.ActionPost); err != nil || allow {
+		if allow, err := tasksvc.CanWrite(ctx, q, actor, db.SourceUser, unrelated, tasksvc.ActionEdit); err != nil || allow {
 			t.Errorf("%s post to other Task = %v, %v; want false, nil", name, allow, err)
 		}
 	}

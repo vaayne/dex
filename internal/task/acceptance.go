@@ -10,7 +10,7 @@ import (
 // exit status or a report. The Bot owns verification; a Reviewer can check it.
 func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, source string, t sqlc.Task, status, result string, now int64) (sqlc.Task, error) {
 	action, valid := transition(t, status)
-	if !valid || action != ActionComplete && action != ActionSubmitReview {
+	if !valid || action != ActionDeliver {
 		return t, ErrInvalid
 	}
 	if err := authorize(ctx, l.q, actor, source, t, action); err != nil {
