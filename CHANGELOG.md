@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.23.0] - 2026-12-14
+
+### Added
+
+- Each CLI (ACP) provider card in **Settings → Providers** shows the account quota of the CLI, with a bar for each limit window, credit balances, and reset times. It also offers **Update to X.Y.Z** when npm has a newer version of the CLI package, on the Local Runner or on a Machine. Package runners such as `npx` do not get an update button (#618, #619, #621).
+- A global **Artifacts** page (`/artifacts`) lists the Artifacts of all Bots with search, Bot and type filters, versions, and previews. Native apps show HTML previews in an isolated view on macOS, iOS 18.4+, and Android (#611).
+- `session_stop` stops a child Session, and `session_compact` compacts a Session after its current turn. For an ACP Session, compaction sends the CLI's own `/compact` (#626).
+- `runner_read`, `runner_write`, `runner_edit`, and `runner_bash` work on another Runner. They behave the same as the native file and shell tools, and ACP CLIs see them as direct tools of the `dex` MCP server (#627, #629).
+
+### Changed
+
+- A Session works in one place: its Runner and its Project. An ACP model must run on the Session Runner. Dex now rejects a message to an ACP model on another Runner (`409`) and does not move the turn to the provider's Runner (#629).
+- Every signed-in header has one global **Activity** button for Session navigation, and **All sessions** at `/sessions` lists the Sessions of all Bots. Sidebars list only workspace navigation and Bots (#610).
+- Every writable Session, including Main, uses one Settings popover for Runner, Project, and ACP settings. One Monitors list shows reminders, checks, and processes, and `monitor_create` no longer takes `type` (#614, #625).
+- Each active Task has one responsible Session, and Main stays available for Owner requests. Child, Task, Automation, and Fork Sessions share one execution model (#615, #616).
+- Telegram, Feishu, and WeChat get complete replies in as few messages as the platform limits allow, without a link to Web for the rest (#612).
+- Bots are deleted permanently after Owner approval. Bot and Session archive actions are removed. Previously archived Session history stays (#613).
+- `set_project` is now `session_set_cwd`, `notify_user` sends a published Artifact version, and `task_my_workload` is removed. The Assignee Bot can cancel or reopen its Task. The external agent lease API (`/api/tasks/external/*` and the `dex task` commands) is removed (#623, #624).
+- The ACP MCP bridge sends the MCP 2026 request headers and relays requests concurrently, so a long tool call does not block other Dex tools (#617, #620, #629).
+- Pull requests no longer need an issue link (#608).
+
+### Fixed
+
+- A child turn that calls `session_report` delivers its outcome to the parent once (#628).
+- The Mac sidebar stays mounted and keeps its width while you resize or toggle it (#609).
+- Upgraded Monitors keep matching their Session after the Monitor migration (#623).
+
 ## [v0.22.0] - 2026-12-12
 
 ### Added
@@ -225,7 +252,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.23.0...HEAD
+[v0.23.0]: https://github.com/vaayne/dex/compare/v0.22.0...v0.23.0
 [v0.22.0]: https://github.com/vaayne/dex/compare/v0.21.3...v0.22.0
 [v0.21.3]: https://github.com/vaayne/dex/compare/v0.21.2...v0.21.3
 [v0.21.2]: https://github.com/vaayne/dex/compare/v0.21.1...v0.21.2
