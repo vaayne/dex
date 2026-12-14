@@ -655,21 +655,28 @@ func TestUserMonitorsAndProcessesShareSessionCapacity(t *testing.T) {
 	toolJSON(t, callSessionTool(t, d, session, "monitor_create", args), &bgInfo{})
 }
 
-func TestUserCannotPassCommandArgumentsToASchedule(t *testing.T) {
+func TestUserMakesACheckByAddingACommandToASchedule(t *testing.T) {
 	t.Parallel()
 	// Given a session that can set Monitors.
 	d := startDex(t, t.TempDir(), "")
 	session := bgSession(t, d)
+	// When the schedule carries a command, the Monitor is a check.
+	var check bgInfo
+	toolJSON(t, callSessionTool(t, d, session, "monitor_create", map[string]any{
+		"delaySeconds": 300, "prompt": "fixture", "command": "exit 10",
+	}), &check)
+	if check.Type != "check" || check.State != "scheduled" {
+		t.Fatalf("schedule with a command: %+v", check)
+	}
+	// Then secrets without a command stay an error, because nothing would use them.
 	for _, tc := range []struct {
 		key  string
 		arg  any
 		want string
 	}{
-		{"command", "exit 10", "command"},
 		{"env", map[string]string{"FIXTURE": "vault:FIXTURE"}, "env"},
 		{"vault", true, "vault"},
 	} {
-		// When the bot creates a reminder, command options fail.
 		got := callSessionTool(t, d, session, "monitor_create", map[string]any{
 			"delaySeconds": 300, "prompt": "fixture", tc.key: tc.arg,
 		})

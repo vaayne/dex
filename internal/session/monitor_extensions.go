@@ -154,7 +154,7 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 								return MonitorInfo{}, err
 							}
 						}
-						a.Command = command
+						a.MonitorSetArgs.Command = command
 						return tools.Set(ctx, source, a.MonitorSetArgs)
 					}
 					if command == "" {
