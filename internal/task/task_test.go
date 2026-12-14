@@ -281,7 +281,7 @@ func TestUserTaskBoardKeepsCancelAndReopenFromABotWithoutAUserTurn(t *testing.T)
 	}
 
 	for _, status := range []string{"cancelled", "blocked"} {
-		if _, err := transitionTaskWithLedger(t, conn, svc, task.ID, assignee, db.SourceUser, status); err == nil {
+		if _, err := transitionTaskWithLedger(t, conn, svc, task.ID, assignee, status); err == nil {
 			t.Errorf("assignee set status to %q", status)
 		}
 	}
@@ -291,7 +291,7 @@ func TestUserTaskBoardKeepsCancelAndReopenFromABotWithoutAUserTurn(t *testing.T)
 		t.Fatalf("Owner cancelled Task: %+v, %v", cancelled, err)
 	}
 
-	if _, err := transitionTaskWithLedger(t, conn, svc, task.ID, assignee, db.SourceUser, "in_progress"); err == nil {
+	if _, err := transitionTaskWithLedger(t, conn, svc, task.ID, assignee, "in_progress"); err == nil {
 		t.Fatal("assignee reopened a cancelled Task")
 	}
 	assertBoardUnchanged(t, q, cancelled.Task)
@@ -314,7 +314,7 @@ func TestUserReopenedTaskFencesTheOldDelivery(t *testing.T) {
 	}
 
 	// When the Task is reopened to Ready.
-	reopened, err := transitionTaskWithLedger(t, conn, svc, task.ID, tasksvc.Owner, db.SourceUser, "ready")
+	reopened, err := transitionTaskWithLedger(t, conn, svc, task.ID, tasksvc.Owner, "ready")
 	if err != nil || reopened.Status != "ready" {
 		t.Fatalf("reopen Task: %+v, %v", reopened, err)
 	}
@@ -342,7 +342,7 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 
 	submit := func(before sqlc.Task) sqlc.Task {
 		t.Helper()
-		after, err := transitionTaskWithLedger(t, conn, svc, before.ID, tasksvc.Owner, db.SourceUser, "in_review")
+		after, err := transitionTaskWithLedger(t, conn, svc, before.ID, tasksvc.Owner, "in_review")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -524,12 +524,12 @@ func openBoardTest(t *testing.T) (*sql.DB, *sqlc.Queries, *tasksvc.Service) {
 	return conn, sqlc.New(conn), tasksvc.New(conn, nil)
 }
 
-func transitionTaskWithLedger(t *testing.T, conn *sql.DB, svc *tasksvc.Service, id string, actor tasksvc.Actor, source string, status string) (sqlc.Task, error) {
+func transitionTaskWithLedger(t *testing.T, conn *sql.DB, svc *tasksvc.Service, id string, actor tasksvc.Actor, status string) (sqlc.Task, error) {
 	t.Helper()
 	var updated sqlc.Task
 	err := commitLedger(t.Context(), t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
 		var err error
-		updated, err = ledger.TransitionStatus(t.Context(), actor, source, storedTask(t, q, id), status, time.Now().UnixMilli())
+		updated, err = ledger.TransitionStatus(t.Context(), actor, db.SourceUser, storedTask(t, q, id), status, time.Now().UnixMilli())
 		return err
 	})
 	return updated, err
