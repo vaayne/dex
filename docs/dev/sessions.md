@@ -786,13 +786,11 @@ The web places one card for each child Session ID at its first reference in
 loaded history. A completed session tool or a saved result can identify the
 child. The progress count opens a collapsed list of reports by child turn. The
 separate **View session** action opens the child's read-only transcript in the
-side panel or full-width view on narrow screens. Older receipts identify
-explicit reports but do not say if a report ended its turn. The web puts their
-text in the same list without guessing whether they are final.
+side panel or full-width view on narrow screens.
 
 Final reports and turn outcomes stay at their positions in the conversation.
 A successful outcome without a report has no marker when the child has a card.
-The transcript keeps the engine event and any parent reply. Failures and alerts
+The transcript keeps the engine event and any parent reply. Failures and interruptions
 keep their own markers. A result or wake without a marker shows its title on the
 folded trace. If its turn fails, the marker stays. In the child transcript, `session_report` remains a "Reported to
 parent" tool step and keeps its System Turn trace unfolded. Channels have no
