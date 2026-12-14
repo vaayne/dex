@@ -71,9 +71,9 @@ func (s *Service) taskOrigin(source sqlc.Submission) tasksvc.Origin {
 		return tasksvc.OriginSessionResult
 	case session.WakeInput:
 		return tasksvc.OriginWake
-	default:
-		return tasksvc.OriginOther
+	case session.AutomationInputSource, session.OtherInput:
 	}
+	return tasksvc.OriginOther
 }
 
 // readableTask resolves public keys before applying the central ACL. An unknown
