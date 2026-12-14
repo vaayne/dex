@@ -367,6 +367,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	automations := automation.New(q, sessions, time.Now)
 	automations.Changes = changes
 	automations.ConfigureRunnerStatus(envs.Status)
+	automations.ConfigureProjects(native.ResolveProjectPath)
 	// Check admits due Automations one at a time. An offline SSH host can delay
 	// the others by this timeout. Probe in parallel if many Automations use SSH.
 	automations.ConfigureProbe(func(ctx context.Context, botID, runnerID string) error {

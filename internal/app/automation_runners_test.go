@@ -3,6 +3,8 @@ package app_test
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -161,4 +163,67 @@ func TestUserRunsAutomationsInSelectedRunners(t *testing.T) {
 	// Then the owner can still pause the routine without choosing another environment.
 	body["enabled"] = false
 	d.must(t, http.MethodPut, "/api/bots/default/automations/"+remote.ID, body, nil)
+}
+
+// Given an SSH Runner with its own home, when an Automation selects a project there, then Dex
+// checks the path on that machine, not on the control host, through the API and the tools.
+func TestUserSetsAutomationProjectOnSSHRunner(t *testing.T) {
+	sshFix := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Home: t.TempDir(), SSHProgram: sshFix.SSHProgram})
+	var remoteEnv apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{
+		"name": "remote-box", "kind": "ssh", "config": map[string]any{"host": "remote.internal", "user": "dev"},
+	}, &remoteEnv, http.StatusCreated)
+	project := filepath.Join(sshFix.RemoteHome, "repo")
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{
+		"name": "Remote project", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"},
+		"timeZone": "UTC", "session": "reuse", "enabled": true, "runnerId": remoteEnv.ID, "cwd": "~/missing",
+	}
+
+	// When the path is missing on the Runner, then the API refuses it.
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, nil, http.StatusBadRequest)
+
+	// When "~" names the Runner's home, then the API stores the path on that machine, and the run
+	// works there.
+	body["cwd"] = "~/repo"
+	var created routineRunner
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &created, http.StatusCreated)
+	if created.Cwd != project || created.RunnerID != remoteEnv.ID {
+		t.Fatalf("created=%+v, want cwd %s", created, project)
+	}
+	d.setModel(t, "bash")
+	run := d.runNow(t, created.ID)
+	d.watch(t, run.SessionID).until(t, "remote project cwd", answered("bash: "+project))
+	settledRoutine(t, d, created.ID, run.ID)
+
+	// When the owner pauses the Automation with its saved project, then Dex does not open the
+	// Runner, so an offline machine cannot block the edit.
+	calls := sshFix.Invocations(t)
+	body["cwd"], body["enabled"] = project, false
+	d.must(t, http.MethodPut, "/api/bots/default/automations/"+created.ID, body, nil)
+	if got := sshFix.Invocations(t); got != calls {
+		t.Fatalf("a pause opened the Runner: %d SSH calls, want %d", got, calls)
+	}
+
+	// When a Session tool sets a project on the Runner, then the tool checks it there too.
+	sessionID := d.newSession(t).ID
+	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/runner", sessionID), map[string]any{"runnerId": remoteEnv.ID}, nil)
+	create := map[string]any{"name": "From tool", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC", "session": "new", "cwd": "~/missing"}
+	if got := taskTool(t, d, sessionID, "automation_create", create); !strings.Contains(got, "directory is unavailable") {
+		t.Fatalf("automation_create with a missing project: %s", got)
+	}
+	create["cwd"] = "~/repo"
+	var fromTool routineRunner
+	routineToolJSON(t, d, sessionID, "automation_create", create, &fromTool)
+	if fromTool.Cwd != project || fromTool.RunnerID != remoteEnv.ID {
+		t.Fatalf("tool routine=%+v, want cwd %s", fromTool, project)
+	}
+	var updated routineRunner
+	routineToolJSON(t, d, sessionID, "automation_update", map[string]any{"id": fromTool.ID, "cwd": "~"}, &updated)
+	if updated.Cwd != sshFix.RemoteHome {
+		t.Fatalf("tool update=%+v, want cwd %s", updated, sshFix.RemoteHome)
+	}
 }

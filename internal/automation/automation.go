@@ -97,6 +97,13 @@ type Service struct {
 	// probe opens the SSH Runner before the run starts; nil skips the check.
 	probe  func(ctx context.Context, botID, runnerID string) error
 	status func(ctx context.Context, botID, runnerID string) string
+	// resolveProject checks a project path on a Runner of the bot, which can be remote.
+	resolveProject func(ctx context.Context, botID, runnerID, path string) (string, error)
+}
+
+// ConfigureProjects sets the check of a project path on the Runner that runs the Automation.
+func (s *Service) ConfigureProjects(resolve func(ctx context.Context, botID, runnerID, path string) (string, error)) {
+	s.resolveProject = resolve
 }
 
 // ConfigureProbe sets the check that an SSH Runner is reachable before a run. A run on an
@@ -134,11 +141,8 @@ func clean(in Input) (Input, *time.Location, error) {
 		if in.TargetSessionID != 0 {
 			return in, nil, invalid("only session mode accepts a target session")
 		}
-		cwd, err := session.ProjectPath(in.Cwd)
-		if err != nil {
-			return in, nil, fmt.Errorf("%w: %w", ErrInvalid, err)
-		}
-		in.Cwd = cwd
+		// Create and Update check the path on the Runner, see project.
+		in.Cwd = strings.TrimSpace(in.Cwd)
 	default:
 		return in, nil, invalid("the session must be new, reuse, or session")
 	}
@@ -227,6 +231,9 @@ func (s *Service) Create(ctx context.Context, botID string, in Input) (Automatio
 	if err := s.checkRunner(ctx, in.RunnerID, ""); err != nil {
 		return Automation{}, err
 	}
+	if in.Cwd, err = s.project(ctx, botID, in, sqlc.Automation{}); err != nil {
+		return Automation{}, err
+	}
 	now := s.now()
 	row := sqlc.Automation{
 		ID: uuid.NewV7().String(), BotID: botID, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(), NotificationRoute: "none",
@@ -259,6 +266,9 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 		return Automation{}, err
 	}
 	if err := s.checkRunner(ctx, in.RunnerID, row.RunnerID); err != nil {
+		return Automation{}, err
+	}
+	if in.Cwd, err = s.project(ctx, botID, in, row); err != nil {
 		return Automation{}, err
 	}
 	if err := s.applyNotification(ctx, &row, in.Notification); err != nil {
@@ -299,6 +309,20 @@ func (s *Service) checkRunner(ctx context.Context, id, current string) error {
 		return invalid(fmt.Sprintf("%s is a %s Runner; select Local or an SSH Runner", row.Name, row.Kind))
 	}
 	return nil
+}
+
+// project returns the cwd of in, checked on the Runner that runs the Automation. An empty
+// Runner ID selects the Bot's Runner. A saved cwd on the same Runner stays valid without a
+// check, so an offline Runner does not block an edit or a pause.
+func (s *Service) project(ctx context.Context, botID string, in Input, saved sqlc.Automation) (string, error) {
+	if in.Cwd == "" || (in.Cwd == saved.Cwd && in.RunnerID == saved.RunnerID) {
+		return in.Cwd, nil
+	}
+	cwd, err := s.resolveProject(ctx, botID, in.RunnerID, in.Cwd)
+	if errors.Is(err, runner.ErrInvalidPath) {
+		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	return cwd, err
 }
 
 func (s *Service) applyNotification(ctx context.Context, row *sqlc.Automation, n *Notification) error {

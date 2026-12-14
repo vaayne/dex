@@ -792,7 +792,7 @@ export type AutomationInput = {
     name: string;
     prompt: string;
     /**
-     * Existing absolute project directory. Empty uses the bot workspace.
+     * Existing absolute project directory on the Runner of the automation. "~" is the home of that Runner. Empty uses the bot workspace.
      */
     cwd?: string;
     schedule: Schedule;

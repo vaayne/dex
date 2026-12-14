@@ -4067,7 +4067,9 @@ components:
         prompt: { type: string, minLength: 1, maxLength: 32000 }
         cwd:
           type: string
-          description: Existing absolute project directory. Empty uses the bot workspace.
+          description: >-
+            Existing absolute project directory on the Runner of the automation. "~" is the home
+            of that Runner. Empty uses the bot workspace.
         schedule: { $ref: "#/components/schemas/Schedule" }
         timeZone: { type: string }
         session:

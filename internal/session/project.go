@@ -5,9 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -19,33 +16,6 @@ var (
 	ErrProjectForbidden = errors.New("only writable sessions can set a project directory")
 	ErrProjectInvalid   = runner.ErrInvalidPath
 )
-
-// ProjectPath validates paths at the API and tool boundary. Empty restores the workspace.
-func ProjectPath(path string) (string, error) {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return "", nil
-	}
-	if path == "~" || strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("%w: home directory is unavailable", ErrProjectInvalid)
-		}
-		path = filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(path, "~"), "/"))
-	}
-	if !filepath.IsAbs(path) {
-		return "", fmt.Errorf("%w: path must be absolute", ErrProjectInvalid)
-	}
-	path = filepath.Clean(path)
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("%w: directory is unavailable", ErrProjectInvalid)
-	}
-	if !info.IsDir() {
-		return "", fmt.Errorf("%w: path must be a directory", ErrProjectInvalid)
-	}
-	return path, nil
-}
 
 // SetProject saves control state first. API changes apply on the next submit.
 func (s *Service) SetProject(ctx context.Context, botID string, id int64, path string) (string, error) {

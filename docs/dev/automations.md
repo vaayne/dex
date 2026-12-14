@@ -100,7 +100,12 @@ record. A crash after commit leaves an input that normal session reconciliation
 can admit. If the schedule cursor did not advance, the unique automation/due
 key prevents another input for that scheduled time.
 
-An automation can store a project `cwd`. The API uses the Session path validator.
+An automation can store a project `cwd`. The API and the tools check it on the
+Runner that runs the Automation, as for a Session: `~` is the home of that Runner, and
+the path must be an existing absolute directory there. An empty Runner ID checks the
+Bot's Runner. A save that keeps the same Runner and `cwd` does not open the Runner, so
+an offline Runner does not block an edit or a pause. The tools check the path before
+their transaction, because the check can open a remote Runner.
 In `new` and `reuse` mode, each run sets or clears its session's cwd before it stores the input. Project
 skills therefore follow the run directory, including when a session is reused.
 
