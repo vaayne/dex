@@ -150,7 +150,7 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 	}
 	// The alert wait still alerts once a trusted review arrives.
 	if got := review("member", loud, false); got.ResolvedWaits != 1 || !got.Alerted || len(*woken) != 1 {
-		t.Fatalf("the alert wait did not alert Main: %+v, %v", got, *woken)
+		t.Fatalf("the alert wait did not wake the delivery Session: %+v, %v", got, *woken)
 	}
 }
 

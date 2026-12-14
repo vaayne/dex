@@ -328,7 +328,7 @@ export const listHeldEventsOptions = (options?: Options<ListHeldEventsData>) => 
 });
 
 /**
- * Add a held event to an open Task and link its objects that have no Task. This does not resolve a wait or alert Main.
+ * Add a held event to an open Task and link its objects that have no Task. This does not resolve a wait or wake a Session.
  */
 export const attachHeldEventMutation = (options?: Partial<Options<AttachHeldEventData>>): UseMutationOptions<AttachHeldEventResponse, AttachHeldEventError, Options<AttachHeldEventData>> => {
     const mutationOptions: UseMutationOptions<AttachHeldEventResponse, AttachHeldEventError, Options<AttachHeldEventData>> = {

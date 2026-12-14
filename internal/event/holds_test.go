@@ -99,7 +99,7 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 	}
 	waits := detail.Waits
 	if len(waits) != 1 || waits[0].ResolvedBy.Valid || len(*woken) != 0 {
-		t.Fatalf("an owner decision must not resolve a wait or alert Main: %+v, woken %v", waits, *woken)
+		t.Fatalf("an owner decision must not resolve a wait or wake a Session: %+v, woken %v", waits, *woken)
 	}
 	if len(detail.Entries) != 5 || detail.Entries[3].EventID.String != unmatched || detail.Entries[4].EventID.String != conflict.EventID {
 		t.Fatalf("the Task timeline must show both events: %+v", detail.Entries)

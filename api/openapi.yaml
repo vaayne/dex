@@ -446,7 +446,7 @@ paths:
         schema: { type: string }
     post:
       operationId: attachHeldEvent
-      description: Add a held event to an open Task and link its objects that have no Task. This does not resolve a wait or alert Main.
+      description: Add a held event to an open Task and link its objects that have no Task. This does not resolve a wait or wake a Session.
       requestBody:
         required: true
         content:

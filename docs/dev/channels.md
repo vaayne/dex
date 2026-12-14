@@ -489,9 +489,9 @@ in milliseconds.
 ### Background results and delivery diagnostics
 
 Child results enter the parent Session as `session_result`. Monitors and
-Processes send `wake` to their own Session. [Task wakes](tasks.md#coalesced-main-wakes)
-enter Main as `task_wake`. These inputs have no automatic channel reply route.
-Main can use `notify_user` to send an explicit notification.
+Processes send `wake` to their own Session. [Task wakes](tasks.md#waits-recovery-and-notifications)
+enter the delivery Session as `task_wake`. These inputs have no automatic channel reply route.
+The receiving Session can use `notify_user` to send an explicit notification.
 
 For delivery diagnostics, read `control.sqlite`:
 

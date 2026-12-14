@@ -18,7 +18,7 @@ func (s *Service) ListHeld(ctx context.Context) ([]sqlc.ListHeldEventsRow, error
 
 // AttachHeld adds a held event to the timeline of an open Task and links its free objects there,
 // so later events of those objects route to the Task. An object linked to another Task keeps its link.
-// The owner decision does not resolve a wait or alert Main, because the event arrived before it.
+// The owner decision does not resolve a wait or wake a Session, because the event arrived before it.
 func (s *Service) AttachHeld(ctx context.Context, eventID, botID, taskID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

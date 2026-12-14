@@ -38,7 +38,7 @@ func TestUserBatchRejectsInvalidSecondEventBeforeAnyWrite(t *testing.T) {
 	assertRowCount(ctx, t, conn, "event_receipts", 0)
 	assertUpdateChannel(ctx, t, sqlc.New(conn), "stable")
 	if len(*woken) != 0 {
-		t.Fatalf("invalid batch woke Main: %v", *woken)
+		t.Fatalf("invalid batch woke a Session: %v", *woken)
 	}
 }
 
@@ -70,7 +70,7 @@ func TestUserBatchSavesCallerStateForDuplicateDeliveries(t *testing.T) {
 	assertRowCount(ctx, t, conn, "event_receipts", 2)
 	assertUpdateChannel(ctx, t, sqlc.New(conn), "prerelease")
 	if len(*woken) != 0 {
-		t.Fatalf("a duplicate woke Main: %v", *woken)
+		t.Fatalf("a duplicate woke a Session: %v", *woken)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestUserBatchDoesNotCreateTaskForSeveralObjects(t *testing.T) {
 	assertRowCount(ctx, t, conn, "tasks", 0)
 	assertRowCount(ctx, t, conn, "event_holds", 1)
 	if len(*woken) != 0 {
-		t.Fatalf("unmatched event woke Main: %v", *woken)
+		t.Fatalf("unmatched event woke a Session: %v", *woken)
 	}
 }
 

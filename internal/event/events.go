@@ -45,7 +45,7 @@ type Receipt struct {
 	EventID, TaskID, Disposition string
 	Duplicate                    bool
 	ResolvedWaits                int64
-	// Alerted is true when the Event added a Task wake to Main.
+	// Alerted is true when the Event added a Task wake to the delivery Session.
 	Alerted bool
 	// Held is true when the Event waits for the Owner on Board.
 	Held bool

@@ -97,7 +97,7 @@ func TestUserTaskDependenciesWakeWhenUpstreamChanges(t *testing.T) {
 	var downstreamSignals int
 	for _, id := range wakes {
 		if id == 1 {
-			t.Fatal("a dependency change woke Main")
+			t.Fatal("a dependency change woke a Session")
 		}
 		if id == target {
 			downstreamSignals++

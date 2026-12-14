@@ -346,7 +346,7 @@ export const listHeldEvents = <ThrowOnError extends boolean = false>(options?: O
 });
 
 /**
- * Add a held event to an open Task and link its objects that have no Task. This does not resolve a wait or alert Main.
+ * Add a held event to an open Task and link its objects that have no Task. This does not resolve a wait or wake a Session.
  */
 export const attachHeldEvent = <ThrowOnError extends boolean = false>(options: Options<AttachHeldEventData, ThrowOnError>): RequestResult<AttachHeldEventResponses, AttachHeldEventErrors, ThrowOnError> => (options.client ?? client).post<AttachHeldEventResponses, AttachHeldEventErrors, ThrowOnError>({
     security: [{
