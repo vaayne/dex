@@ -51,6 +51,11 @@ func sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sq
 	if !send {
 		return 0, nil
 	}
+	// A final report already carried this turn's outcome to the parent. When the turn produced no
+	// answer text of its own, its settlement would only repeat that report as an empty result.
+	if outcome == "done" && strings.TrimSpace(event.Answer) == "" && sub.ReportedFinal != 0 {
+		return 0, nil
+	}
 	turn := sub.ID
 	id := "result:" + turn
 	if !sub.ParentRequestID.Valid {
@@ -179,6 +184,12 @@ func (s *Service) ToolReportParent(ctx context.Context, r engine.TaskContext, a 
 	}
 	if parent == 0 {
 		return "", ErrTaskConflict
+	}
+	if report == "final" {
+		// The report ended the turn: mark it so its settlement does not queue the same outcome again.
+		if _, err := q.MarkSubmissionReportedFinal(ctx, source.ID); err != nil {
+			return "", err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return "", err

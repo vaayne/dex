@@ -458,6 +458,7 @@ type Submission struct {
 	ExitAction      string         `json:"exit_action"`
 	ReceivedAt      int64          `json:"received_at"`
 	Source          string         `json:"source"`
+	ReportedFinal   int64          `json:"reported_final"`
 }
 
 type SystemSetting struct {
