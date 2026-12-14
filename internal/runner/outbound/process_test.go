@@ -94,7 +94,7 @@ func TestUserRunsAnotherBotsToolDuringAnOutboundProcess(t *testing.T) {
 		}
 		return e, h.Workspace(), h.Kind(), release, nil
 	})
-	row, err := bg.Start(ctx, background.StartParams{CallKey: "alpha/process", BotID: "alpha", SessionID: 1, SourceRequestID: "input", Wake: background.WakeNone,
+	row, err := bg.Start(ctx, background.StartParams{OperationKey: "alpha/process", BotID: "alpha", SessionID: 1, SourceSubmissionID: "input", RootRequestID: "input", Wake: background.WakeNone,
 		Command: `touch started; while [ ! -e finish ]; do sleep .05; done`, Cwd: work, DefaultCwd: work, RunnerID: "remote", EnvKind: runner.KindRunner, Timeout: 15 * time.Second,
 	})
 	if err != nil {

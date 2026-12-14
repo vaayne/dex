@@ -1,9 +1,10 @@
 // Package background runs shell commands for sessions and wakes the owning session when a
 // command ends or prints a line.
 //
-// A background command is a child process of dex in its own process group. Output goes to a file
-// under the bot data directory. The state lives in control.sqlite. A wake-up is a durable input
-// of the owning session, like the result of a child session.
+// A command is a child process of dex in its own process group. Output goes to a file under the
+// bot data directory. A command Monitor is one row of table monitors: the row exists before the
+// process, it carries the process state, and its ID names the wake-ups. A wake-up is a durable
+// input of the owning session, like the result of a child session.
 //
 // A command owns its whole process group: when the leader ends, dex ends the rest of the group.
 // dex stops every running command when it shuts down. Only a crash leaves a command that dex
@@ -35,14 +36,20 @@ import (
 	"github.com/recally-io/dex/internal/runner"
 )
 
-// Wake modes.
+// Kinds of Monitor. A command Monitor starts a process; a timer only wakes its Session.
+const (
+	KindTimer   = "timer"
+	KindCommand = "command"
+)
+
+// Wake modes of a command.
 const (
 	WakeExit  = "exit"
 	WakeLines = "lines"
 	WakeNone  = "none"
 )
 
-// States of a background command.
+// States of a command Monitor.
 const (
 	// StateStarting is the state of a row before its process exists. A crash can leave it.
 	StateStarting = "starting"
@@ -123,11 +130,17 @@ const (
 
 // StartParams describe one command.
 type StartParams struct {
-	// CallKey identifies the tool call. A second start with the same key returns the first command.
-	CallKey         string
-	BotID           string
-	SessionID       int64
-	SourceRequestID string
+	// OperationKey identifies the tool call. A second start with the same key returns the first
+	// command.
+	OperationKey string
+	BotID        string
+	SessionID    int64
+	// SourceSubmissionID is the input that asked for the command.
+	SourceSubmissionID string
+	// RootRequestID and ChainDepth locate the command in the wake chain of the source input. They
+	// are the values of the Monitor row; the chain validation happens in Claim.
+	RootRequestID string
+	ChainDepth    int64
 	Command         string
 	Wake            string
 	// Timeout is zero for the default of the wake mode.
@@ -213,7 +226,7 @@ func (m *Manager) ConfigureEnvOpener(opener ExecEnvOpener) {
 // command starts. dex stops its commands when it shuts down, so such a row means a crash: the
 // process may still run, and dex does not say that it ended.
 func (m *Manager) Recover(ctx context.Context) error {
-	_, err := m.q.MarkBackgroundCommandsUnknown(ctx)
+	_, err := m.q.MarkCommandsUnknown(ctx)
 	return err
 }
 
@@ -235,7 +248,7 @@ func (m *Manager) Close() {
 }
 
 type proc struct {
-	row        sqlc.BackgroundCommand
+	row        sqlc.Monitor
 	run        runningProcess
 	done       chan struct{} // closed when the final state is stored
 	maskOutput func(string) string
@@ -271,21 +284,21 @@ func (m *Manager) executorFor(kind runner.Kind, opener ExecEnvOpener) (executor,
 // Start runs a command in the background and returns its row. The row exists before the process:
 // a crash between the two leaves a row in state starting, and a replay of the same call finds it
 // and never starts a second process.
-func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundCommand, error) {
+func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.Monitor, error) {
 	if strings.TrimSpace(p.Command) == "" {
-		return sqlc.BackgroundCommand{}, fmt.Errorf("%w: the command is empty", ErrInvalid)
+		return sqlc.Monitor{}, fmt.Errorf("%w: the command is empty", ErrInvalid)
 	}
 	p.Wake = cmp.Or(p.Wake, WakeExit)
 	if p.Wake != WakeExit && p.Wake != WakeLines && p.Wake != WakeNone {
-		return sqlc.BackgroundCommand{}, fmt.Errorf("%w: wake is exit, lines, or none", ErrInvalid)
+		return sqlc.Monitor{}, fmt.Errorf("%w: wake is exit, lines, or none", ErrInvalid)
 	}
 	if p.Timeout < 0 {
-		return sqlc.BackgroundCommand{}, fmt.Errorf("%w: the timeout is negative", ErrInvalid)
+		return sqlc.Monitor{}, fmt.Errorf("%w: the timeout is negative", ErrInvalid)
 	}
 	if p.Wake == WakeLines {
 		p.Timeout = cmp.Or(p.Timeout, m.limits.LinesTimeout)
 		if p.Timeout > m.limits.MaxLinesTimeout {
-			return sqlc.BackgroundCommand{}, fmt.Errorf("%w: a lines command runs at most %d seconds; start it again after it ends", ErrInvalid, int(m.limits.MaxLinesTimeout.Seconds()))
+			return sqlc.Monitor{}, fmt.Errorf("%w: a lines command runs at most %d seconds; start it again after it ends", ErrInvalid, int(m.limits.MaxLinesTimeout.Seconds()))
 		}
 	} else {
 		p.Timeout = cmp.Or(p.Timeout, m.limits.ExitTimeout)
@@ -300,60 +313,61 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundComm
 	m.mu.Unlock()
 	executor, err := m.executorFor(p.EnvKind, opener)
 	if err != nil {
-		return sqlc.BackgroundCommand{}, err
+		return sqlc.Monitor{}, err
 	}
 	if err := executor.ValidateDir(ctx, p, cwd); err != nil {
-		return sqlc.BackgroundCommand{}, err
+		return sqlc.Monitor{}, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return sqlc.BackgroundCommand{}, fmt.Errorf("%w: dex is shutting down", ErrInvalid)
+		return sqlc.Monitor{}, fmt.Errorf("%w: dex is shutting down", ErrInvalid)
 	}
-	if row, err := m.q.GetBackgroundCommandByKey(ctx, p.CallKey); err == nil {
-		if row.SessionID != p.SessionID || row.SourceRequestID != p.SourceRequestID {
-			return sqlc.BackgroundCommand{}, fmt.Errorf("%w: the call key is in use", ErrInvalid)
+	if row, err := m.q.GetMonitorByOperationKey(ctx, p.OperationKey); err == nil {
+		if row.Kind != KindCommand || row.SessionID != p.SessionID || row.SourceSubmissionID != p.SourceSubmissionID {
+			return sqlc.Monitor{}, fmt.Errorf("%w: the call key is in use", ErrInvalid)
 		}
 		return row, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return sqlc.BackgroundCommand{}, err
+		return sqlc.Monitor{}, err
 	}
-	running, err := m.q.CountRunningBackgroundCommands(ctx, p.BotID)
+	running, err := m.q.CountActiveCommands(ctx, p.BotID)
 	if err != nil {
-		return sqlc.BackgroundCommand{}, err
+		return sqlc.Monitor{}, err
 	}
 	if int(running) >= m.limits.MaxRunning {
-		return sqlc.BackgroundCommand{}, fmt.Errorf("%w: this bot runs %d; stop one or wait for one to end", errLimit, running)
+		return sqlc.Monitor{}, fmt.Errorf("%w: this bot runs %d; stop one or wait for one to end", errLimit, running)
 	}
 
 	id := uuid.NewV7().String()
 	output, err := executor.PrepareOutput(ctx, p, id)
 	if err != nil {
-		return sqlc.BackgroundCommand{}, err
+		return sqlc.Monitor{}, err
 	}
 	label := cmp.Or(strings.TrimSpace(p.Label), cut(p.Command, 60))
 	timeoutMs := sql.NullInt64{}
 	if p.Timeout > 0 {
 		timeoutMs = sql.NullInt64{Int64: p.Timeout.Milliseconds(), Valid: true}
 	}
-	created, err := m.claimStart(ctx, p, sqlc.CreateBackgroundCommandParams{
-		ID: id, CallKey: p.CallKey, SessionID: p.SessionID, SourceRequestID: p.SourceRequestID, Wake: p.Wake,
-		Label: label, Command: p.Command, Cwd: cwd, OutputPath: output, TimeoutMs: timeoutMs, ProcessStartedAt: m.now().UnixMilli(),
+	created, err := m.claimStart(ctx, p, sqlc.CreateCommandParams{
+		ID: id, OperationKey: p.OperationKey, BotID: p.BotID, SessionID: p.SessionID,
+		SourceSubmissionID: p.SourceSubmissionID, RootRequestID: p.RootRequestID, ChainDepth: p.ChainDepth, Wake: p.Wake,
+		Label: label, Command: p.Command, Cwd: cwd, OutputPath: output, TimeoutMs: timeoutMs, CreatedAt: m.now().UnixMilli(),
 	})
 	if err != nil {
-		return sqlc.BackgroundCommand{}, err
+		return sqlc.Monitor{}, err
 	}
 	if created == 0 {
-		return sqlc.BackgroundCommand{}, fmt.Errorf("%w: the call key is in use", ErrInvalid)
+		return sqlc.Monitor{}, fmt.Errorf("%w: the call key is in use", ErrInvalid)
 	}
 	started, err := m.launch(ctx, executor, id, p, cwd, output)
 	if err != nil {
 		// The command never ran, so no row stays and a replayed call can try again.
-		if derr := m.q.DeleteBackgroundCommand(context.WithoutCancel(ctx), id); derr != nil {
+		if derr := m.q.DeleteCommandStart(context.WithoutCancel(ctx), id); derr != nil {
 			slog.Error("delete background command that did not start", "id", id, "err", derr)
 		}
-		return sqlc.BackgroundCommand{}, err
+		return sqlc.Monitor{}, err
 	}
 	// The process runs. From here the row stays, so the call key stays used and a replay never
 	// starts a second process, and the writes ignore the cancel of the tool call.
@@ -361,7 +375,7 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundComm
 	row, err := m.markRunning(dbctx, id, started)
 	if err != nil {
 		m.abandon(dbctx, started, id)
-		return sqlc.BackgroundCommand{}, err
+		return sqlc.Monitor{}, err
 	}
 	started.row = row
 	m.procs[id] = started
@@ -370,9 +384,9 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.BackgroundComm
 	return row, nil
 }
 
-func (m *Manager) claimStart(ctx context.Context, p StartParams, args sqlc.CreateBackgroundCommandParams) (int64, error) {
+func (m *Manager) claimStart(ctx context.Context, p StartParams, args sqlc.CreateCommandParams) (int64, error) {
 	if p.Claim == nil {
-		return m.q.CreateBackgroundCommand(ctx, args)
+		return m.q.CreateCommand(ctx, args)
 	}
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -386,19 +400,19 @@ func (m *Manager) claimStart(ctx context.Context, p StartParams, args sqlc.Creat
 	if err := p.Claim(ctx, q); err != nil {
 		return 0, err
 	}
-	n, err := q.CreateBackgroundCommand(ctx, args)
+	n, err := q.CreateCommand(ctx, args)
 	if err != nil || n == 0 {
 		return n, err
 	}
 	return n, tx.Commit()
 }
 
-func (m *Manager) markRunning(ctx context.Context, id string, started *proc) (sqlc.BackgroundCommand, error) {
+func (m *Manager) markRunning(ctx context.Context, id string, started *proc) (sqlc.Monitor, error) {
 	pid := started.run.PID()
-	if _, err := m.q.MarkBackgroundCommandRunning(ctx, sqlc.MarkBackgroundCommandRunningParams{ID: id, Pid: pid, Pgid: pid, StartedAt: m.now().UnixMilli()}); err != nil {
-		return sqlc.BackgroundCommand{}, err
+	if _, err := m.q.MarkCommandRunning(ctx, sqlc.MarkCommandRunningParams{ID: id, Pid: pid, Pgid: pid, StartedAt: m.now().UnixMilli()}); err != nil {
+		return sqlc.Monitor{}, err
 	}
-	return m.q.GetBackgroundCommand(ctx, id)
+	return m.q.GetMonitor(ctx, id)
 }
 
 // abandon ends a process that no supervisor follows, because the row could not be stored as running.
@@ -406,7 +420,7 @@ func (m *Manager) markRunning(ctx context.Context, id string, started *proc) (sq
 func (m *Manager) abandon(ctx context.Context, started *proc, id string) {
 	started.run.Abandon()
 	res := started.run.Wait()
-	_, err := m.q.FinishBackgroundCommand(ctx, sqlc.FinishBackgroundCommandParams{
+	_, err := m.q.FinishCommand(ctx, sqlc.FinishCommandParams{
 		ID: id, State: StateStopped, ExitStatus: sql.NullInt64{Int64: int64(res.ExitCode), Valid: true}, Reason: reasonStartFailed, EndedAt: sql.NullInt64{Int64: m.now().UnixMilli(), Valid: true},
 	})
 	if err != nil {
@@ -472,7 +486,7 @@ func exitStatus(state *os.ProcessState) int {
 
 // store commits a line batch or the final state and its optional wake. The
 // Session writer chooses the destination before the transaction commits.
-func (m *Manager) store(ctx context.Context, end *sqlc.FinishBackgroundCommandParams, wake sqlc.CreateSessionWakeParams) (int64, error) {
+func (m *Manager) store(ctx context.Context, end *sqlc.FinishCommandParams, wake sqlc.CreateSessionWakeParams) (int64, error) {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -480,7 +494,7 @@ func (m *Manager) store(ctx context.Context, end *sqlc.FinishBackgroundCommandPa
 	defer func() { _ = tx.Rollback() }()
 	q := m.q.WithTx(tx)
 	if end != nil {
-		changed, err := q.FinishBackgroundCommand(ctx, *end)
+		changed, err := q.FinishCommand(ctx, *end)
 		if err != nil || changed == 0 {
 			return 0, err
 		}
@@ -506,10 +520,10 @@ func (m *Manager) finish(p *proc, state string, status int, reason, tailText str
 	p.wakeSuppressed = suppressWake
 	p.mu.Unlock()
 	now := m.now().UnixMilli()
-	end := sqlc.FinishBackgroundCommandParams{ID: p.row.ID, State: state, ExitStatus: sql.NullInt64{Int64: int64(status), Valid: true}, Reason: reason, EndedAt: sql.NullInt64{Int64: now, Valid: true}}
+	end := sqlc.FinishCommandParams{ID: p.row.ID, State: state, ExitStatus: sql.NullInt64{Int64: int64(status), Valid: true}, Reason: reason, EndedAt: sql.NullInt64{Int64: now, Valid: true}}
 	var wake sqlc.CreateSessionWakeParams
 	if reason != reasonStop && !suppressWake {
-		wake = sqlc.CreateSessionWakeParams{SessionID: p.row.SessionID, SourceID: p.row.SourceRequestID, CreatedAt: now}
+		wake = sqlc.CreateSessionWakeParams{SessionID: p.row.SessionID, SourceID: p.row.SourceSubmissionID, CreatedAt: now}
 		if p.row.Wake != WakeNone {
 			if err := encodeWake(&wake, p.row, "end", endBody(p.row, state, status, reason, m.limits, tailText)); err != nil {
 				slog.Error("encode background end wake-up", "id", p.row.ID, "err", err)
@@ -547,7 +561,7 @@ func (m *Manager) terminate(p *proc, reason string) {
 }
 
 // Stop ends the process group of one command of a session and waits until the state is stored.
-func (m *Manager) Stop(ctx context.Context, sessionID int64, id string) (sqlc.BackgroundCommand, error) {
+func (m *Manager) Stop(ctx context.Context, sessionID int64, id string) (sqlc.Monitor, error) {
 	row, err := m.owned(ctx, sessionID, id)
 	if err != nil {
 		return row, err
@@ -579,7 +593,7 @@ func (m *Manager) Stop(ctx context.Context, sessionID int64, id string) (sqlc.Ba
 
 // StopSession ends the process group of each running command of a session. It does not wait.
 func (m *Manager) StopSession(ctx context.Context, sessionID int64) error {
-	ids, err := m.q.ListRunningBackgroundIDs(ctx, sessionID)
+	ids, err := m.q.ListActiveCommandIDs(ctx, sessionID)
 	if err != nil {
 		return err
 	}
@@ -589,7 +603,7 @@ func (m *Manager) StopSession(ctx context.Context, sessionID int64) error {
 
 // StopBot ends the process group of each running command of a bot.
 func (m *Manager) StopBot(ctx context.Context, botID string) error {
-	ids, err := m.q.ListRunningBackgroundIDsByBot(ctx, botID)
+	ids, err := m.q.ListActiveCommandIDsByBot(ctx, botID)
 	if err != nil {
 		return err
 	}
@@ -617,7 +631,7 @@ const defaultWaitTimeout = 60 * time.Second
 // Wait blocks until every specified background command of a session reaches a terminal state or
 // timeout elapses, returning the latest rows and whether the wait timed out. Any terminal exit
 // wake for an observed command is consumed so the session does not receive a redundant wake.
-func (m *Manager) Wait(ctx context.Context, sessionID int64, ids []string, timeout time.Duration) ([]sqlc.BackgroundCommand, bool, error) {
+func (m *Manager) Wait(ctx context.Context, sessionID int64, ids []string, timeout time.Duration) ([]sqlc.Monitor, bool, error) {
 	if len(ids) == 0 {
 		return nil, false, fmt.Errorf("%w: no background command IDs", ErrInvalid)
 	}
@@ -685,15 +699,15 @@ func (m *Manager) Wait(ctx context.Context, sessionID int64, ids []string, timeo
 		}
 	}
 
-	rows := make([]sqlc.BackgroundCommand, 0, len(ids))
-	byID := make(map[string]sqlc.BackgroundCommand, len(uniqueIDs))
+	rows := make([]sqlc.Monitor, 0, len(ids))
+	byID := make(map[string]sqlc.Monitor, len(uniqueIDs))
 	for _, id := range uniqueIDs {
 		row, err := m.owned(ctx, sessionID, id)
 		if err != nil {
 			return nil, false, err
 		}
 		if isTerminalState(row.State) {
-			if _, err := m.q.ConsumeBackgroundWake(ctx, sqlc.ConsumeBackgroundWakeParams{
+			if _, err := m.q.ConsumeCommandWake(ctx, sqlc.ConsumeCommandWakeParams{
 				ID:        "background:" + id + ":end",
 				SessionID: sessionID,
 			}); err != nil {
@@ -734,9 +748,9 @@ func (m *Manager) CommandText(ctx context.Context, sessionID int64, id string) (
 	return row.Command, nil
 }
 
-func (m *Manager) owned(ctx context.Context, sessionID int64, id string) (sqlc.BackgroundCommand, error) {
-	row, err := m.q.GetBackgroundCommand(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && row.SessionID != sessionID {
+func (m *Manager) owned(ctx context.Context, sessionID int64, id string) (sqlc.Monitor, error) {
+	row, err := m.q.GetMonitor(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (row.SessionID != sessionID || row.Kind != KindCommand) {
 		return row, fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	return row, err
@@ -1261,7 +1275,7 @@ func (p *proc) flush(m *Manager) {
 		return
 	}
 	p.sent++
-	params := sqlc.CreateSessionWakeParams{SessionID: p.row.SessionID, SourceID: p.row.SourceRequestID, CreatedAt: m.now().UnixMilli()}
+	params := sqlc.CreateSessionWakeParams{SessionID: p.row.SessionID, SourceID: p.row.SourceSubmissionID, CreatedAt: m.now().UnixMilli()}
 	err := encodeWake(&params, p.row, fmt.Sprint(p.sent), result{ID: p.row.ID, Label: p.row.Label, Event: "lines", Lines: lines, Omitted: omitted, OutputFile: p.row.OutputPath})
 	var stored int64
 	if err == nil {
@@ -1311,7 +1325,7 @@ type result struct {
 	OutputFile string   `json:"outputFile"`
 }
 
-func endBody(row sqlc.BackgroundCommand, state string, status int, reason string, limits Limits, tailText string) result {
+func endBody(row sqlc.Monitor, state string, status int, reason string, limits Limits, tailText string) result {
 	body := result{ID: row.ID, Label: row.Label, Event: state, ExitStatus: &status, OutputFile: row.OutputPath}
 	switch reason {
 	case reasonTimeout:
@@ -1327,7 +1341,7 @@ func endBody(row sqlc.BackgroundCommand, state string, status int, reason string
 	return body
 }
 
-func encodeWake(wake *sqlc.CreateSessionWakeParams, row sqlc.BackgroundCommand, suffix string, body result) error {
+func encodeWake(wake *sqlc.CreateSessionWakeParams, row sqlc.Monitor, suffix string, body result) error {
 	content, err := json.Marshal(struct {
 		Result result `json:"background-result"`
 	}{body})
