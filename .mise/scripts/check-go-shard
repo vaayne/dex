@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-#MISE description="Run one partition of an integration package and record test timings"
+# Run one partition of an integration package and record test timings.
 set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
 
 package="${1:?Pass ./internal/session, ./internal/engine, or ./internal/app}"
 index="${2:?Pass a zero-based shard index}"
 count="${3:?Pass the shard count}"
-# The app tests run without the race detector, as in check:app, and embed the web UI.
+# The app tests run without the race detector and embed the web UI.
 case "$package" in
   ./internal/session|./internal/engine)
     race=(-race)
@@ -14,7 +17,7 @@ case "$package" in
     ;;
   ./internal/app)
     race=()
-    mise run build:web
+    mise run build web
     ;;
   *) echo "Expected ./internal/session, ./internal/engine, or ./internal/app." >&2; exit 2 ;;
 esac

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Run the Apple client tests with a macOS window and real WebKit.
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
+  mise run build web
+fi
+
+cd "$root/apps/native"
+# Run the full client suite headless, then run the WebKit tests in a macOS host.
+go tool nsgo test .
+exec go tool nsgo test -target macos ./internal/webview

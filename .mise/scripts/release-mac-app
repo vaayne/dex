@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-#MISE description="Package the Apple silicon Mac app for a Dex release"
-#MISE depends=["build:web"]
+# Package the Apple silicon Mac app for a Dex release.
 set -euo pipefail
 
-cd "${MISE_PROJECT_ROOT:?}"
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
+  mise run build web
+fi
+
 tag=${1:-v$(<VERSION)}
 if [[ $# -gt 1 || ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-  echo 'Usage: mise run release:mac-app [vX.Y.Z[-prerelease]]' >&2
+  echo 'Usage: .mise/scripts/release-mac-app [vX.Y.Z[-prerelease]]' >&2
   exit 2
 fi
 
@@ -18,7 +23,7 @@ version=${version%%-*}
 out="$PWD/.local/release/$tag"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-bash .mise/tasks/release/notes "$tag" > "$work/notes.md"
+bash .mise/scripts/release-notes "$tag" > "$work/notes.md"
 
 cd apps/native
 unset NSGO_NOTARY_KEY

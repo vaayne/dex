@@ -46,7 +46,7 @@ Read these files before changing any UI:
    Collapse completed tool calls into compact rows; highlight only human
    approvals as focal cards.
 3. **Verify**:
-   - Run `mise run check:web`.
+   - Run `mise run check web`.
    - Run `mise run dev:screenshots -- <out-dir> [<before-dir>]` for Web
      before/after comparison, plus targeted Dark/mobile/native and keyboard
      checks when those surfaces change.

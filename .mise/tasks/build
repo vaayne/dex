@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+#MISE description="Build binaries or clients: build [server|web|apple|android] (default: server)"
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+target="${1:-server}"
+if [[ $# -gt 0 ]]; then
+  shift
+fi
+
+build_web() {
+  (cd "$root/apps/web" && bunx --no-install vp build)
+}
+
+case "$target" in
+  server)
+    build_web
+    exec go build -o bin/dex ./cmd/dex
+    ;;
+  web)
+    build_web
+    ;;
+  apple)
+    exec "$root/.mise/scripts/apple-build" "$@"
+    ;;
+  android)
+    exec "$root/.mise/scripts/android-build" "$@"
+    ;;
+  *)
+    echo "Usage: mise run build [server|web|apple|android [tag]]" >&2
+    exit 2
+    ;;
+esac

@@ -33,6 +33,6 @@ for design ownership and updates.
 ## Skills
 
 Repository skills live in `.agents/skills/` (including the tracked
-[dex-design](.agents/skills/dex-design/SKILL.md) skill for UI work). Run `mise run skills:install` to
+[dex-design](.agents/skills/dex-design/SKILL.md) skill for UI work). Run `mise run install skills` to
 install the upstream skills. Read a skill when a rule links to it. If a skill
 conflicts with a rule, the rule wins.

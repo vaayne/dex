@@ -87,7 +87,7 @@ ${nativeRoles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${s
 }`;
 }
 
-const header = `Code generated from ${source} by mise run generate:theme; DO NOT EDIT.`;
+const header = `Code generated from ${source} by mise run generate theme; DO NOT EDIT.`;
 
 const output = {
   "apps/web/theme/tokens.gen.css": `/* ${header} */\n\n${cssBlock(":root", light)}\n\n${cssBlock(".dark", dark)}\n`,
@@ -117,7 +117,7 @@ for (const [path, expected] of Object.entries(output)) {
     }
 
     if (actual !== expected) {
-      console.error(`${path} is out of date; run mise run generate:theme`);
+      console.error(`${path} is out of date; run mise run generate theme`);
       process.exitCode = 1;
     }
   } else {

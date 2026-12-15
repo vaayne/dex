@@ -47,7 +47,7 @@ jobs:
             echo 'Expected a release tag such as v1.2.3 or v1.2.3-rc.1.' >&2
             exit 1
           fi
-          bash .mise/tasks/release/notes "$tag" > /dev/null
+          bash .mise/scripts/release-notes "$tag" > /dev/null
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
           if [[ "${{ github.ref_type }}" != "tag" ]] && git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
@@ -71,13 +71,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0 # release:notes reads origin/main for a stable release.
+          fetch-depth: 0 # .mise/scripts/release-notes reads origin/main for a stable release.
       - uses: jdx/mise-action@v5.5.0
         with:
           install: false
       - run: mise run install
-      - run: mise run apple:test
-      - run: mise run release:mac-app "$RELEASE_TAG"
+      - run: mise run check apple
+      - run: DEX_SKIP_WEB_BUILD=1 .mise/scripts/release-mac-app "$RELEASE_TAG"
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
@@ -122,7 +122,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0 # release:notes reads origin/main for a stable release.
+          fetch-depth: 0 # .mise/scripts/release-notes reads origin/main for a stable release.
       - uses: jdx/mise-action@v5.5.0
         with:
           install: false
@@ -141,8 +141,8 @@ jobs:
           trap 'rm -f "$DEX_ANDROID_KEYSTORE"' EXIT
           printf '%s' "${KEYSTORE_B64:?Missing release key}" | base64 --decode > "$DEX_ANDROID_KEYSTORE"
           unset KEYSTORE_B64
-          mise run android:build "$RELEASE_TAG"
-      # android:build verified the signature, the certificate, the ABI and the version.
+          mise run build android "$RELEASE_TAG"
+      # build android verified the signature, the certificate, the ABI and the version.
       - name: Verify the appcast and write the checksum
         working-directory: .local/release/${{ needs.prepare.outputs.tag }}
         env:
@@ -276,7 +276,7 @@ jobs:
           [[ $RELEASE_TAG == *-* ]] || names+=(--name mac-app --name android-app)
           files="$RUNNER_TEMP/release"
           gh run download "$GITHUB_RUN_ID" "${names[@]}" --dir "$files"
-          find "$files" -type f -print0 | xargs -0 bash .mise/tasks/release/publish "$RELEASE_TAG"
+          find "$files" -type f -print0 | xargs -0 bash .mise/scripts/release-publish "$RELEASE_TAG"
 
   # A candidate is never the latest release. Publish its server first and add each app when ready.
   publish-candidate:

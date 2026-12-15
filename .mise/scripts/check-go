@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-#MISE description="Lint, build, and test the Go code; internal/db and internal/app run without -race (builds embedded assets first)"
-#MISE depends=["build:web"]
+# Lint, build, and test the Go code; internal/db and internal/app run without -race.
 set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
 
 mode="${1:-all}"
 case "$mode" in
   all|without-app|without-integration|static) ;;
-  *) echo "Usage: mise run check:go [all|without-app|without-integration|static]" >&2; exit 2 ;;
+  *) echo "Usage: .mise/scripts/check-go [all|without-app|without-integration|static]" >&2; exit 2 ;;
 esac
+
+if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
+  mise run build web
+fi
 
 golangci-lint fmt --diff
 golangci-lint run
@@ -34,7 +40,6 @@ done <<< "$(go list ./...)"
 # in os.TempDir() without -race overhead before the race-instrumented packages run.
 go test ./internal/db
 go test -race -timeout 15m "${packages[@]}"
-# internal/app runs without the race detector, as in check:app.
 if [[ "$mode" == all ]]; then
   go test ./internal/app
 fi

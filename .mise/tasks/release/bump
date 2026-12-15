@@ -67,6 +67,6 @@ git log "${prev_tag}..HEAD" --oneline 2>/dev/null || true
 echo
 echo "Next steps:"
 echo "  1. Review CHANGELOG.md and VERSION (git diff)"
-echo "  2. Run dprint fmt && mise run check:quick"
+echo "  2. Run dprint fmt && mise run check"
 echo "  3. Commit and push the release branch. For a stable release, sync the notes and stable VERSION to main through a PR."
 echo "  4. Run gh workflow run release.yml --ref <release-branch>. See docs/dev/releasing.md for maintenance releases."

@@ -83,10 +83,10 @@ From the repository root:
 
 ```sh
 mise install go
-mise run install:web
+mise run install web
 xcodebuild -version
 xcrun simctl list runtimes
-mise run apple:build
+mise run build apple
 ```
 
 The task builds only `macos_arm64` and `ios_simulator`. It does not launch the app, install it, start a simulator, or contact Apple's signing services. The ad hoc signatures are for local use. They do not identify a developer. There is no device IPA or Mac installer in this build.
@@ -102,15 +102,15 @@ xcrun simctl launch "$SIM_UDID" "$(plutil -extract CFBundleIdentifier raw -o - "
 
 ### Android development build
 
-Install a JDK, Android SDK Platform 35, and Build Tools 35.0.0. Set `ANDROID_HOME` to the SDK directory. From the repository root, run `mise run android:build`. Run `mise run install:web` first. The build task compiles the Java view, builds the ARM64 APK with the pinned NSGo version, and verifies its signature. Install `.local/android/Dex-android_arm64.apk` on a test device. The task uses a local debug key unless you supply a release tag. For release signing, see [Release artifacts](../../docs/dev/releasing.md#release-artifacts).
+Install a JDK, Android SDK Platform 35, and Build Tools 35.0.0. Set `ANDROID_HOME` to the SDK directory. From the repository root, run `mise run build android`. Run `mise run install web` first. The build task compiles the Java view, builds the ARM64 APK with the pinned NSGo version, and verifies its signature. Install `.local/android/Dex-android_arm64.apk` on a test device. The task uses a local debug key unless you supply a release tag. For release signing, see [Release artifacts](../../docs/dev/releasing.md#release-artifacts).
 
 ## Check the client
 
-Run `mise run apple:test` for the connection rules, Quick Ask, widgets, and the macOS WebKit navigation and cookie checks. Follow [Apple UI acceptance](uitests/README.md) to run the app against disposable Dex services. For Android, follow the [Android smoke test](uitests/README.md#android-emulator). Never use a production Dex with these tests.
+Run `mise run check apple` for the connection rules, Quick Ask, widgets, and the macOS WebKit navigation and cookie checks. Follow [Apple UI acceptance](uitests/README.md) to run the app against disposable Dex services. For Android, follow the [Android smoke test](uitests/README.md#android-emulator). Never use a production Dex with these tests.
 
 ## Build a signed IPA for a physical iPhone
 
-Run `mise run build:web` before you call the NSGo tool directly. Run the remaining build commands from `apps/native/`. Keep all signing values local. Do not add team IDs, profile paths, profiles, certificates, private keys, or passwords to the repository.
+Run `mise run build web` before you call the NSGo tool directly. Run the remaining build commands from `apps/native/`. Keep all signing values local. Do not add team IDs, profile paths, profiles, certificates, private keys, or passwords to the repository.
 
 Use a valid Apple Development signing identity with its private key in an unlocked keychain. Obtain an iOS development provisioning profile from the same team. The profile must authorize the bundle ID from `nsgo.yaml`, the signing certificate, and each test iPhone's UDID. For an Ad Hoc distribution IPA, use the matching Ad Hoc profile and Apple Distribution identity instead. Set `IOS_PROFILE` to the absolute path of the applicable `.mobileprovision` file. Set `IOS_SIGN_ID` to the exact identity name or SHA-1 fingerprint.
 

@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+#MISE description="Fast local gate (< 60s): check [fast|full|pr|web|go|native|apple]"
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+mode="${1:-fast}"
+if [[ $# -gt 0 ]]; then
+  shift
+fi
+
+case "$mode" in
+  fast)
+    exec "$root/.mise/scripts/check-fast" "$@"
+    ;;
+  full|--full)
+    prek validate-config prek.toml
+    dprint check
+    "$root/.mise/scripts/check-testpolicy"
+    "$root/.mise/tasks/generate" --check
+    "$root/.mise/scripts/check-web"
+    mise run build web
+    DEX_SKIP_WEB_BUILD=1 "$root/.mise/scripts/check-go"
+    DEX_SKIP_WEB_BUILD=1 "$root/.mise/scripts/check-native"
+    ;;
+  pr)
+    exec node "$root/.mise/pr-policy/check.mjs" pr "$@"
+    ;;
+  web)
+    exec "$root/.mise/scripts/check-web" "$@"
+    ;;
+  go)
+    exec "$root/.mise/scripts/check-go" "$@"
+    ;;
+  native)
+    exec "$root/.mise/scripts/check-native" "$@"
+    ;;
+  apple)
+    exec "$root/.mise/scripts/apple-test" "$@"
+    ;;
+  *)
+    echo "Usage: mise run check [fast|full|pr <args>|web [all|static]|go [mode]|native|apple]" >&2
+    exit 2
+    ;;
+esac

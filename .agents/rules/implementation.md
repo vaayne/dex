@@ -16,7 +16,7 @@ The server and native app share the root `go.mod`. The root
 | `internal/engine`            | PiG Harnesses, execution storage, model access, tool runtime, transcript projection  |
 | `internal/db`                | `control.sqlite`, goose migrations, sqlc queries                                     |
 | `internal/server`            | HTTP API handlers of `api/openapi.yaml`, optional web handler at `/`                 |
-| `internal/api`               | Generated from `api/openapi.yaml` (`mise run generate:api`)                          |
+| `internal/api`               | Generated from `api/openapi.yaml` (`mise run generate api`)                          |
 | `internal/live`              | SSE transport over typed engine watches and history                                  |
 | `internal/dream`             | Hidden sessions that consolidate the memory repo                                     |
 | `internal/scheduler`         | Job schedules; jobs check durable state                                              |
@@ -120,9 +120,9 @@ peer prefixes.
   receipt commits and maintenance confirmation.
 - Reload replaces only the selected bot's resources. Tools and stdio MCP
   receive an explicit environment. Do not change the dex process environment.
-- Do not edit generated code: `internal/db/sqlc/` (`mise run generate:db`),
+- Do not edit generated code: `internal/db/sqlc/` (`mise run generate db`),
   `internal/api/server.gen.go`, and `apps/web/src/api/generated/`
-  (`mise run generate:api`).
+  (`mise run generate api`).
 - `api/openapi.yaml` owns the generated HTTP contract. Change it first, then
   generate. When a schema uses
   `x-go-type`, keep its fields and the Go type's JSON tags in sync.

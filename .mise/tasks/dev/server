@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 #MISE description="Run dex for development on port 18787 with data in ~/.dex-dev"
-#MISE depends=["build:web", "dev:machine-release"]
 set -euo pipefail
 
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+mise run build web
+"$root/.mise/scripts/dev-machine-release"
+
 # Later flags win: `mise run dev:server -- --data-dir <dir>` uses other data.
-go run ./cmd/dex --port 18787 --data-dir "$HOME/.dex-dev" "$@"
+exec go run ./cmd/dex --port 18787 --data-dir "$HOME/.dex-dev" "$@"
