@@ -52,6 +52,7 @@ import {
 } from "../lib/session-draft";
 import { ArtifactPreviewVisibility, playHaptic } from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
+import { usePinnedScroll } from "../lib/use-pinned-scroll";
 import { Composer } from "../components/composer";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
@@ -330,8 +331,7 @@ function Session({
   const clear = useClearContext(sessionId, state.running, () => setAnnouncement("Context cleared."));
   const wasRunning = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  const lastScrollTop = useRef(0);
+  const scroll = usePinnedScroll();
   const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
@@ -449,11 +449,7 @@ function Session({
     if (!pane || !container || !transcript) return;
 
     const measure = () => {
-      if (pinned.current) {
-        container.scrollTop = container.scrollHeight;
-        lastScrollTop.current = container.scrollTop;
-      }
-
+      if (scroll.pinned.current) scroll.scrollToBottom(container);
       setGutter(container.offsetWidth - container.clientWidth);
     };
 
@@ -464,7 +460,7 @@ function Session({
     observer.observe(container);
 
     return () => observer.disconnect();
-  }, []);
+  }, [scroll]);
 
   const blank =
     !items.length &&
@@ -1065,17 +1061,7 @@ function Session({
                 onScroll={() => {
                   const el = scroller.current;
 
-                  if (!el) return;
-
-                  const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-                  const scrolledUp = el.scrollTop < lastScrollTop.current;
-                  lastScrollTop.current = el.scrollTop;
-
-                  // Only an upward scroll unpins; layout or content growth keeps the view pinned.
-                  if (distance < 100) pinned.current = true;
-                  else if (scrolledUp) pinned.current = false;
-
-                  setJump(!pinned.current);
+                  if (el) setJump(!scroll.onScroll(el));
                 }}
               >
                 {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
@@ -1100,14 +1086,8 @@ function Session({
                     title="Jump to latest"
                     className="pointer-events-auto size-11 rounded-full shadow-card"
                     onClick={() => {
-                      pinned.current = true;
+                      scroll.pinToBottom(scroller.current);
                       setJump(false);
-                      scroller.current?.scrollTo({
-                        top: scroller.current.scrollHeight,
-                        behavior: "instant",
-                      });
-
-                      if (scroller.current) lastScrollTop.current = scroller.current.scrollTop;
                     }}
                   >
                     <ArrowDown aria-hidden className="size-4" />
