@@ -109,6 +109,18 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 				r.RenderedMessage = payload
 			}
 		}
+		if sendErr == nil && r.Kind == "question" && r.SourceSubmissionID.Valid {
+			qRow, qErr := m.q.GetQuestionBySource(ctx, r.SourceSubmissionID.String)
+			if qErr == nil && qRow.Status != "open" {
+				if err := m.q.SupersedeOutboxByID(ctx, r.ID); err != nil {
+					return 0, err
+				}
+				continue
+			}
+			if qErr != nil && !errors.Is(qErr, sql.ErrNoRows) {
+				return 0, qErr
+			}
+		}
 		progressAt := r.CreatedAt
 		if sendErr == nil {
 			batch, err := m.sendBatch(ctx, name, rt.bot, &r, frozen)

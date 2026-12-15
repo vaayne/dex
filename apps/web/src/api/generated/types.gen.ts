@@ -903,6 +903,8 @@ export type BoardAttentionSession = {
      */
     parentTitle?: string;
     question?: BoardAttentionQuestion;
+    taskKey?: string;
+    taskTitle?: string;
 };
 
 /**

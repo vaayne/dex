@@ -252,16 +252,173 @@ func ownsReply(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, event 
 	return last.ID == sub.ID, nil
 }
 
-func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
-	// Web, delegated and system inputs never produce implicit channel replies.
-	if sub.Source != db.SourceUser || !isChannelOrigin(sub.Origin) {
-		return "", nil
+const maxLineageDepth = 16
+
+// InBotTree reports whether sessionID belongs to botID or has an ancestor owned by botID.
+func InBotTree(ctx context.Context, q *sqlc.Queries, botID string, sessionID int64) (bool, error) {
+	seen := make(map[int64]bool, 4)
+	id := sessionID
+	for range maxLineageDepth {
+		if seen[id] {
+			return false, nil
+		}
+		seen[id] = true
+		conv, err := q.GetSession(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if conv.BotID == botID {
+			return true, nil
+		}
+		if !conv.ParentID.Valid {
+			return false, nil
+		}
+		id = conv.ParentID.Int64
 	}
-	peer := sub.Origin
+	return false, nil
+}
+
+func rootSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session) (sqlc.Session, error) {
+	seen := make(map[int64]bool, 4)
+	cur := conv
+	for range maxLineageDepth {
+		if !cur.ParentID.Valid || seen[cur.ID] {
+			return cur, nil
+		}
+		seen[cur.ID] = true
+		parent, err := q.GetSession(ctx, cur.ParentID.Int64)
+		if errors.Is(err, sql.ErrNoRows) {
+			return cur, nil
+		}
+		if err != nil {
+			return sqlc.Session{}, err
+		}
+		cur = parent
+	}
+	return cur, nil
+}
+
+type channelRouteTarget struct {
+	botID          string
+	peer           string
+	channelContext string
+	revoked        bool
+	direct         bool
+	questionID     string
+}
+
+// resolveChannelRoute resolves the external channel destination for a submission.
+// Direct channel user inputs route back to their origin (using the root session's bot for
+// cross-bot children). Delegated parent turns route only when they ask an open question and
+// trace back through parent_request_id to an authorized, unrevoked channel user input.
+func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sub sqlc.Submission) (channelRouteTarget, error) {
+	if sub.Source == db.SourceUser && isChannelOrigin(sub.Origin) {
+		root, err := rootSession(ctx, q, conv)
+		if err != nil {
+			return channelRouteTarget{}, err
+		}
+		return channelRouteTarget{
+			botID:          root.BotID,
+			peer:           sub.Origin,
+			channelContext: sub.ChannelContext,
+			revoked:        sub.ChannelRevoked != 0,
+			direct:         true,
+		}, nil
+	}
+	if sub.Source != db.SourceParent {
+		return channelRouteTarget{}, nil
+	}
+	qRow, err := q.GetQuestionBySource(ctx, sub.ID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && qRow.Status != "open") {
+		return channelRouteTarget{}, nil
+	}
+	if err != nil {
+		return channelRouteTarget{}, err
+	}
+	seen := make(map[string]bool, 4)
+	cur := sub
+	for range maxLineageDepth {
+		if cur.Source == db.SourceUser {
+			break
+		}
+		if !cur.ParentRequestID.Valid || seen[cur.ID] {
+			return channelRouteTarget{}, nil
+		}
+		seen[cur.ID] = true
+		parent, err := q.GetSubmission(ctx, cur.ParentRequestID.String)
+		if errors.Is(err, sql.ErrNoRows) {
+			return channelRouteTarget{}, nil
+		}
+		if err != nil {
+			return channelRouteTarget{}, err
+		}
+		cur = parent
+	}
+	if cur.Source != db.SourceUser || !isChannelOrigin(cur.Origin) || cur.ChannelRevoked != 0 {
+		return channelRouteTarget{}, nil
+	}
+	rootConv, err := q.GetSession(ctx, cur.SessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return channelRouteTarget{}, nil
+	}
+	if err != nil {
+		return channelRouteTarget{}, err
+	}
+	rootConv, err = rootSession(ctx, q, rootConv)
+	if err != nil {
+		return channelRouteTarget{}, err
+	}
+	var rootChCtx ChannelContext
+	if err := json.Unmarshal([]byte(cur.ChannelContext), &rootChCtx); err != nil {
+		return channelRouteTarget{}, err
+	}
+	if err := s.checkChannelInput(ctx, q, rootConv.BotID, cur.Origin, rootChCtx); errors.Is(err, ErrChannelUnauthorized) {
+		return channelRouteTarget{}, nil
+	} else if err != nil {
+		return channelRouteTarget{}, err
+	}
+	return channelRouteTarget{
+		botID:          rootConv.BotID,
+		peer:           cur.Origin,
+		channelContext: cur.ChannelContext,
+		questionID:     qRow.ID,
+	}, nil
+}
+
+func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
+	route, err := s.resolveChannelRoute(ctx, q, conv, sub)
+	if err != nil || route.peer == "" {
+		return "", err
+	}
+	if !route.direct {
+		if event.Status != "done" || sub.ExitAction == "notify_user" {
+			return "", nil
+		}
+		msg := notify.Message{
+			ID:                 "question:" + route.questionID,
+			EventID:            "question:" + route.questionID,
+			BotID:              route.botID,
+			SessionID:          conv.ID,
+			SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
+			Kind:               "question",
+			Peer:               route.peer,
+			ChannelContext:     route.channelContext,
+			Body:               event.Answer,
+			Now:                time.UnixMilli(now),
+		}
+		if _, err := notify.EnqueueInTx(ctx, q, msg); err != nil {
+			return "", err
+		}
+		return route.peer, nil
+	}
+	peer := route.peer
 	msg := notify.Message{
-		ID: sub.ID, EventID: "reply:" + conv.BotID + ":" + sub.ID, BotID: conv.BotID, SessionID: conv.ID,
+		ID: sub.ID, EventID: "reply:" + route.botID + ":" + sub.ID, BotID: route.botID, SessionID: conv.ID,
 		SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true}, Kind: "reply", Peer: peer,
-		ChannelContext: sub.ChannelContext, Now: time.UnixMilli(now),
+		ChannelContext: route.channelContext, Now: time.UnixMilli(now),
 	}
 	if event.Status == "done" {
 		if sub.ExitAction == "notify_user" {
@@ -279,13 +436,13 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 		}
 		msg.Body = event.Answer
 		if event.AnswerID > 0 {
-			msg.EventID = fmt.Sprintf("reply:%s:%d:%d", conv.BotID, conv.ID, event.AnswerID)
+			msg.EventID = fmt.Sprintf("reply:%s:%d:%d", route.botID, conv.ID, event.AnswerID)
 		}
-		if sub.ChannelRevoked != 0 {
+		if route.revoked {
 			msg.Status = "failed"
 		}
 	} else {
-		if event.Reason == "withdrawn" || event.Reason == "stopped" || event.Reason == "aborted" || sub.ChannelRevoked != 0 {
+		if event.Reason == "withdrawn" || event.Reason == "stopped" || event.Reason == "aborted" || route.revoked {
 			return "", nil
 		}
 		msg.Reason = event.Reason
@@ -299,7 +456,7 @@ func writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submissi
 			return "", err
 		}
 	}
-	if sub.ChannelRevoked != 0 {
+	if route.revoked {
 		return "", nil
 	}
 	return peer, nil

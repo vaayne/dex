@@ -125,6 +125,12 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 		}
 		if q := c.Question; q != nil && q.Status == "open" {
 			item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}
+			if delivery, ok, taskErr := h.Sessions.DeliveryTask(ctx, c.ID); taskErr != nil {
+				return nil, taskErr
+			} else if ok {
+				item.TaskKey = new(task.FormatKey(delivery.Number))
+				item.TaskTitle = &delivery.Title
+			}
 		}
 		out.Sessions = append(out.Sessions, item)
 	}

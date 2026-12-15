@@ -172,6 +172,9 @@ func (s *Service) Clear(ctx context.Context, botID string, sessionID int64, requ
 		if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: sessionID, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}}); err != nil {
 			return err
 		}
+		if err := q.CancelPendingQuestionOutboxBySession(ctx, sessionID); err != nil {
+			return err
+		}
 		if _, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{
 			SessionID: sessionID,
 			UpdatedAt: s.now().UnixMilli(),

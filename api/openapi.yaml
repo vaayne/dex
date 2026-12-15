@@ -4226,6 +4226,8 @@ components:
           type: string
           description: Title of the parent Session when this Session is a child Session.
         question: { $ref: "#/components/schemas/BoardAttentionQuestion" }
+        taskKey: { type: string }
+        taskTitle: { type: string }
     BoardAttentionQuestion:
       type: object
       description: An open question that waits for the Owner.
