@@ -156,26 +156,53 @@ func (s *workspaceStore) invalidate(topic string) {
 
 // One request per resource can run at a time. An invalidation during a request
 // queues a refresh so the newer data cannot be overwritten by an older response.
+// Transient fetch failures retry with bounded backoff so startup cannot stall
+// with an empty store if an initial request times out under load.
 func workspaceFeed[T any](ctx context.Context, post func(func()), fetch func(context.Context) (T, error), set func(T), expire func()) func() {
+	const initialRetry = 250 * time.Millisecond
+	const maxRetry = 4 * time.Second
 	wake := make(chan struct{}, 1)
 	go func() {
+		var retry <-chan time.Time
+		var timer *time.Timer
+		stopRetry := func() {
+			if timer != nil {
+				timer.Stop()
+				timer = nil
+				retry = nil
+			}
+		}
+		defer stopRetry()
+		delay := initialRetry
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-wake:
-				if ctx.Err() != nil {
-					return
-				}
-				value, err := fetch(ctx)
-				if errors.Is(err, errDexAuthRequired) {
-					expire()
-					return
-				}
-				if err == nil {
-					post(func() { set(value) })
-				}
+				stopRetry()
+			case <-retry:
+				timer = nil
+				retry = nil
 			}
+			if ctx.Err() != nil {
+				return
+			}
+			value, err := fetch(ctx)
+			if errors.Is(err, errDexAuthRequired) {
+				expire()
+				return
+			}
+			if err == nil {
+				delay = initialRetry
+				post(func() { set(value) })
+				continue
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			timer = time.NewTimer(delay)
+			retry = timer.C
+			delay = min(maxRetry, delay*2)
 		}
 	}()
 	return func() {

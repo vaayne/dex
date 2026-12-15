@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -155,6 +156,65 @@ func TestUserOpensANewIsolatedSessionWithoutTheCurrentProjectDirectory(t *testin
 	if got.Cwd != "" {
 		t.Fatalf("new isolated session cwd = %q, want the default workspace", got.Cwd)
 	}
+}
+
+func TestUserOpensANewIsolatedSessionDuringSidebarRefresh(t *testing.T) {
+	t.Parallel()
+	// Given a desktop workspace whose session creation waits while the sidebar rebuilds.
+	dex := startNativeDex(t, "")
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var holdOnce sync.Once
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/bots/default/sessions" {
+			holdOnce.Do(func() {
+				close(started)
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+			})
+		}
+		dex.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
+	client := &workspaceClient{origin: remote.URL}
+
+	app := desktopTestWorkspace(t, client)
+	app.WaitFor("id:new-isolated-session-default", 10*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+
+	// When the Owner clicks New isolated session and a Bot list update rebuilds the sidebar before the request completes.
+	app.AccessibilityAction("id:new-isolated-session-default", core.ActionActivate)
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("new isolated session request did not start")
+	}
+	var createdBot api.Bot
+	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots", api.CreateBotJSONRequestBody{Name: "Sidecar"}, &createdBot); err != nil {
+		close(release)
+		t.Fatal(err)
+	}
+	app.WaitFor("id:desktop-sidebar >> text:Sidecar", 10*time.Second)
+	close(release)
+
+	// Then the workspace still navigates to the newly created isolated session.
+	app.WaitUntil(10*time.Second, func() bool {
+		for _, command := range app.FindMounted(workspaceView).NativeCommands {
+			const prefix = `{"name":"dex-native-navigate","detail":"/b/default/s/`
+			args, ok := command.Args.(string)
+			if !ok || !strings.HasPrefix(args, prefix) {
+				continue
+			}
+			raw := strings.TrimSuffix(strings.TrimPrefix(args, prefix), `"}`)
+			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // writeLegacyNote writes a file in the flat artifacts directory of a Bot before Dex starts.

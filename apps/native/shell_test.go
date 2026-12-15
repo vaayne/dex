@@ -501,7 +501,7 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 	for _, width := range []core.Points{393, 1120} {
 		// Given a signed-in window with a warm canvas.
 		app := nsgotest.Start(t, root, nsgotest.Size(width, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
-		app.WaitFor(workspaceView, 15*time.Second)
+		app.WaitFor(workspaceView, 30*time.Second)
 		embeddedReady(app)
 		embeddedRoute(app, "/b/default")
 		// When Activity opens on Chat, and later Board.

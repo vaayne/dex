@@ -16,6 +16,7 @@ import (
 )
 
 type workspaceShell struct {
+	ctx                                                context.Context
 	openChatArtifacts                                  func(artifactID string, sessionID int64)
 	artifactsParent                                    func() nativeRoute
 	syncWebRoute                                       func(nativeRoute)

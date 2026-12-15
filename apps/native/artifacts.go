@@ -14,14 +14,13 @@ import (
 // can be invalid on the Runner of the reused empty session.
 func (s *workspaceShell) newIsolatedSession(cx *core.Scope, r nativeRoute) {
 	botID := r.botID
-	ctx := cx.Context()
+	// Use the workspace lifetime, not cx.Context(): in NSGo, Scope.Context reads the
+	// current event owner, which for a sidebar item is disposed on every store refresh.
+	ctx := s.ctx
 	go func() {
 		var created api.Session
 		err := s.client.doJSON(ctx, http.MethodPost, botPath(botID)+"/sessions", nil, &created)
-		cx.Post(func() {
-			if ctx.Err() != nil {
-				return
-			}
+		postCurrent(ctx, cx, func() {
 			if errors.Is(err, errDexAuthRequired) {
 				s.authExpired()
 				return

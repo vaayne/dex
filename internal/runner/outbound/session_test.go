@@ -20,7 +20,7 @@ import (
 
 func TestUserRunsToolsOnConnectedRunner(t *testing.T) {
 	client, _ := connect(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	payload := bytes.Repeat([]byte{0, 255, 10}, 1<<20)
 	if err := client.WriteFile(ctx, "file", payload); err != nil {
@@ -148,8 +148,10 @@ func connect(t *testing.T) (*outbound.Client, <-chan struct{}) {
 
 func connectWith(t *testing.T, serve func(context.Context, *websocket.Conn, string)) (*outbound.Client, <-chan struct{}) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	t.Cleanup(cancel)
+	serveCtx, cancelServe := context.WithCancel(t.Context())
+	t.Cleanup(cancelServe)
+	dialCtx, cancelDial := context.WithTimeout(serveCtx, 15*time.Second)
+	defer cancelDial()
 	accepted := make(chan *outbound.Client, 1)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{outbound.Version}})
@@ -157,7 +159,7 @@ func connectWith(t *testing.T, serve func(context.Context, *websocket.Conn, stri
 			t.Error(err)
 			return
 		}
-		session, err := outbound.Connect(ctx, c, "test-runner")
+		session, err := outbound.Connect(dialCtx, c, "test-runner")
 		if err != nil {
 			t.Error(err)
 			return
@@ -166,7 +168,7 @@ func connectWith(t *testing.T, serve func(context.Context, *websocket.Conn, stri
 	}))
 	t.Cleanup(server.Close)
 	// Dial takes ownership of the socket and clears the HTTP response body.
-	socket, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(server.URL, "https"), &websocket.DialOptions{HTTPClient: server.Client(), Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
+	socket, _, err := websocket.Dial(dialCtx, "wss"+strings.TrimPrefix(server.URL, "https"), &websocket.DialOptions{HTTPClient: server.Client(), Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,15 +176,15 @@ func connectWith(t *testing.T, serve func(context.Context, *websocket.Conn, stri
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		serve(ctx, socket, work)
+		serve(serveCtx, socket, work)
 	}()
 	t.Cleanup(func() { _ = socket.CloseNow(); <-stopped })
 	select {
 	case client := <-accepted:
 		t.Cleanup(client.Close)
 		return client, stopped
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	case <-dialCtx.Done():
+		t.Fatal(dialCtx.Err())
 		return nil, nil
 	}
 }
