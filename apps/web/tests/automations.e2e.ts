@@ -165,7 +165,7 @@ describe("Automation run history", () => {
 
     expect(run.sessionId).toBeDefined();
     await app.open(`/b/${bot.id}/s/${run.sessionId}`);
-    await expect(screen.getByText("You can read this run here.")).toBeVisible();
+    await expect(screen.getByText("Starts a new session · automation stays unchanged")).toBeVisible();
     await expect(screen.getByRole("button", /^Monitors:/)).toHaveCount(0);
     await expect(screen.getByRole("button", /Show command|^Stop$/)).toHaveCount(0);
     await expect(screen.getByRole("textbox", `Follow up in a new session with ${bot.name}`)).toBeVisible();
