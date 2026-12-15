@@ -1,7 +1,7 @@
 import { useBotId } from "../lib/bot-scope";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { Automation, AutomationInput, Schedule, ScheduleInput } from "../api/generated/types.gen";
+import type { Automation, AutomationInput, Bot, Schedule, ScheduleInput } from "../api/generated/types.gen";
 import {
   createAutomationMutation,
   getNotificationTargetsOptions,
@@ -31,8 +31,24 @@ function localDateTime(at: number) {
   return new Date(at - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-export function AutomationDialog({ existing, onClose }: { existing?: Automation; onClose: () => void }) {
-  const botId = useBotId();
+export function AutomationDialog({
+  existing,
+  botId: botIdProp,
+  selectableBots,
+  onClose,
+}: {
+  existing?: Automation;
+  botId?: string;
+  selectableBots?: Bot[];
+  onClose: () => void;
+}) {
+  const contextBotId = useBotId();
+
+  const [selectedBotId, setSelectedBotId] = useState(
+    existing?.botId || botIdProp || selectableBots?.[0]?.id || contextBotId,
+  );
+
+  const botId = existing?.botId || selectedBotId;
   const formId = useId();
   const browserZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [name, setName] = useState(existing?.name ?? "");
@@ -194,6 +210,30 @@ export function AutomationDialog({ existing, onClose }: { existing?: Automation;
         }}
       >
         <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
+          {!existing && selectableBots && selectableBots.length > 1 ? (
+            <Field label="Bot">
+              {({ id }) => (
+                <Select
+                  id={id}
+                  value={botId}
+                  onChange={(e) => {
+                    setSelectedBotId(e.target.value);
+                    setRunnerId("");
+                    setCwd("");
+                    setTargetId(0);
+                    setNotification("default");
+                  }}
+                >
+                  {selectableBots.map((bot) => (
+                    <option key={bot.id} value={bot.id} disabled={!bot.modelId}>
+                      {bot.name}
+                      {!bot.modelId ? " (no model)" : ""}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
           <Field label="Name">
             {({ id }) => (
               <Input

@@ -707,6 +707,10 @@ export type Artifact = {
      * When the latest Version was published.
      */
     modifiedAt: string;
+    /**
+     * Optional title of the source Session that published the latest Version.
+     */
+    sessionTitle?: string;
 };
 
 export type ArtifactVersion = {
@@ -825,6 +829,7 @@ export type AutomationInput = {
 
 export type Automation = AutomationInput & {
     id: string;
+    botId: string;
     /**
      * At most 3 times; empty when disabled or done.
      */
@@ -885,6 +890,18 @@ export type BoardAttentionSession = {
      * When the running session becomes stalled if there is no new activity, in Unix milliseconds.
      */
     stalledAt?: number;
+    /**
+     * Number of active timers, checks, or background commands running in this Session.
+     */
+    activeMonitors?: number;
+    /**
+     * Parent Session ID when this Session is a child Session.
+     */
+    parentId?: number;
+    /**
+     * Title of the parent Session when this Session is a child Session.
+     */
+    parentTitle?: string;
     question?: BoardAttentionQuestion;
     taskKey?: string;
     taskTitle?: string;
@@ -6057,6 +6074,10 @@ export type ListArtifactsData = {
          * Only Artifacts that this Session published a Version of.
          */
         sessionId?: number;
+        /**
+         * When true with sessionId, include Artifacts published by descendant child sessions along parent_id (excluding automation and independent task delivery sessions).
+         */
+        includeDescendants?: boolean;
     };
     url: '/api/artifacts';
 };
@@ -6728,6 +6749,36 @@ export type ReloadBotIntegrationsResponses = {
 };
 
 export type ReloadBotIntegrationsResponse = ReloadBotIntegrationsResponses[keyof ReloadBotIntegrationsResponses];
+
+export type ListAllAutomationsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Optional bot ID filter.
+         */
+        botId?: string;
+    };
+    url: '/api/automations';
+};
+
+export type ListAllAutomationsErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListAllAutomationsError = ListAllAutomationsErrors[keyof ListAllAutomationsErrors];
+
+export type ListAllAutomationsResponses = {
+    /**
+     * The automations.
+     */
+    200: AutomationList;
+};
+
+export type ListAllAutomationsResponse = ListAllAutomationsResponses[keyof ListAllAutomationsResponses];
 
 export type ListAutomationsData = {
     body?: never;

@@ -87,11 +87,14 @@ func (t *acpPermissionToolState) merge(update acpPermissionToolCall) {
 		raw := update.RawInput
 		t.dexTool = ""
 		// Only a dex MCP call needs a full decode. Other inputs can be large write bodies.
-		if strings.HasPrefix(t.Name, acpDexToolPrefix) || t.Name == "" && bytes.Contains(raw, []byte(`"ServerName"`)) {
+		if strings.HasPrefix(t.Name, acpDexToolPrefix) || isAcpDexMCPInputName(t.Name) && bytes.Contains(raw, []byte(`"ServerName"`)) {
 			var input any
 			if json.Unmarshal(raw, &input) == nil {
 				if tool, args, ok := acpDexTool(t.Name, input); ok {
 					t.dexTool = acpPrefix(tool, 1024)
+					if args == nil {
+						args = map[string]any{}
+					}
 					raw, _ = json.Marshal(args)
 				}
 			}

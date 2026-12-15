@@ -1,9 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink, X } from "lucide-react";
 import type { Session, HistoryPage, Item, ChildEvent } from "../../api/generated/types.gen";
-import { listBotsOptions } from "../../api/generated/@tanstack/react-query.gen";
+import { listBotRunnersOptions, listBotsOptions } from "../../api/generated/@tanstack/react-query.gen";
 import { BotContext, useBotId } from "../../lib/bot-scope";
 import { useNativeBackOverlay } from "../../lib/native-host";
 import { mergeHistory } from "../../lib/session-state";
@@ -117,6 +117,13 @@ export function ThreadView({
   onClose: () => void;
 }) {
   const bots = useQuery(listBotsOptions());
+  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
+
+  const runnerNames = useMemo(
+    () => new Map((runners.data?.runners ?? []).map((env) => [env.id, env.name])),
+    [runners.data?.runners],
+  );
+
   const foundBot = bots.data?.bots.find((item) => item.id === botId);
   const unavailable = (bots.isSuccess && !foundBot) || session.isError;
   const bot = foundBot?.name ?? (bots.isSuccess ? "Deleted Bot" : botId);
@@ -243,6 +250,7 @@ export function ThreadView({
                 running={running}
                 retry={() => {}}
                 canRetry={false}
+                runners={runnerNames}
               />
             </>
           )}

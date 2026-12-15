@@ -483,6 +483,41 @@ func (q *Queries) ListActiveCommandIDsByBot(ctx context.Context, botID string) (
 	return items, nil
 }
 
+const listActiveMonitorSessions = `-- name: ListActiveMonitorSessions :many
+SELECT session_id, CAST(count(*) AS INTEGER) AS active_count
+FROM monitors
+WHERE state IN ('scheduled', 'starting', 'running')
+GROUP BY session_id
+`
+
+type ListActiveMonitorSessionsRow struct {
+	SessionID   int64 `json:"session_id"`
+	ActiveCount int64 `json:"active_count"`
+}
+
+func (q *Queries) ListActiveMonitorSessions(ctx context.Context) ([]ListActiveMonitorSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveMonitorSessions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveMonitorSessionsRow{}
+	for rows.Next() {
+		var i ListActiveMonitorSessionsRow
+		if err := rows.Scan(&i.SessionID, &i.ActiveCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueMonitors = `-- name: ListDueMonitors :many
 SELECT id, operation_key, bot_id, session_id, root_request_id, source_submission_id, chain_depth, due_at, time_zone, prompt, state, fire_submission_id, created_at, updated_at, command, interval_seconds, max_runs, runs, expires_at, target_execution_id, target_runner_id, target_runner_revision, target_cwd, output_hash, outcome, running, check_env, check_vault, event_filter, kind, label, cwd, output_path, pid, pgid, process_started_at, timeout_ms, exit_status, reason, wake, ended_at FROM monitors
 WHERE state = 'scheduled' AND (running = 1 OR due_at <= ?1 OR (expires_at > 0 AND expires_at <= ?1))

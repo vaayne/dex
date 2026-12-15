@@ -1139,6 +1139,50 @@ func (q *Queries) LatestDream(ctx context.Context, botID string) (LatestDreamRow
 	return i, err
 }
 
+const listAllAutomations = `-- name: ListAllAutomations :many
+SELECT a.id, a.bot_id, a.name, a.prompt, a.schedule, a.time_zone, a.enabled, a.next_due_at, a.created_at, a.updated_at, a.cwd, a.notification_route, a.runner_id, a.session, a.target_session_id, a.notification_target FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id
+`
+
+func (q *Queries) ListAllAutomations(ctx context.Context) ([]Automation, error) {
+	rows, err := q.db.QueryContext(ctx, listAllAutomations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Automation{}
+	for rows.Next() {
+		var i Automation
+		if err := rows.Scan(
+			&i.ID,
+			&i.BotID,
+			&i.Name,
+			&i.Prompt,
+			&i.Schedule,
+			&i.TimeZone,
+			&i.Enabled,
+			&i.NextDueAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Cwd,
+			&i.NotificationRoute,
+			&i.RunnerID,
+			&i.Session,
+			&i.TargetSessionID,
+			&i.NotificationTarget,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAutomationRuns = `-- name: ListAutomationRuns :many
 SELECT
     r.id,

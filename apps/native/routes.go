@@ -27,7 +27,10 @@ type nativeRoute struct {
 	webPath   string
 }
 
-const artifactsPath = "/artifacts"
+const (
+	artifactsPath   = "/artifacts"
+	automationsPath = "/automations"
+)
 
 var settingsPages = []string{"general", "providers", "runners", "secrets", "plugins", "about"}
 var botWebPages = []string{"bot", "integrations", "channels", "automations", "secrets"}
@@ -55,6 +58,11 @@ func parseNativeRoute(raw string) (nativeRoute, bool) {
 		bot := u.Query().Get("bot")
 		if len(parts) == 1 && (bot == "" || notificationSegment(bot)) {
 			return nativeRoute{kind: routeSessions, botID: bot}, true
+		}
+	case "automations":
+		bot := u.Query().Get("bot")
+		if len(parts) == 1 && (bot == "" || notificationSegment(bot)) {
+			return web()
 		}
 	case "artifacts":
 		if len(parts) == 1 {
@@ -95,6 +103,9 @@ func parseNativeRoute(raw string) (nativeRoute, bool) {
 		case 3:
 			if parts[2] == "artifacts" {
 				return artifacts()
+			}
+			if parts[2] == "automations" {
+				return workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(parts[1])), true
 			}
 			if parts[2] == "sessions" {
 				r.kind = routeSessions
@@ -167,6 +178,11 @@ func workspaceWebRoute(path string) nativeRoute { return nativeRoute{kind: route
 func (r nativeRoute) isArtifacts() bool {
 	path, _, _ := strings.Cut(r.webPath, "?")
 	return r.kind == routeWeb && path == artifactsPath
+}
+
+func (r nativeRoute) isAutomations() bool {
+	path, _, _ := strings.Cut(r.webPath, "?")
+	return r.kind == routeWeb && path == automationsPath
 }
 
 func artifactsURL(q url.Values) string {

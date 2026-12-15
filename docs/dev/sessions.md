@@ -66,48 +66,43 @@ before a save, the composer refreshes the session and uses the saved Runner.
 
 The session service computes the state in this order:
 
-| State            | Rule                                                                     |
-| ---------------- | ------------------------------------------------------------------------ |
-| `attention`      | An open Question or an ACP interaction waits for the Owner.              |
-| `running`        | Pending input was admitted. `since` is the oldest admission.             |
-| `queued`         | Pending input waits. `offline` means it waits for a disconnected Runner. |
-| `done`, `failed` | The latest ended input of a top-level Web Session ended after `seen_at`. |
+| State            | Rule                                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `attention`      | An open Question or an ACP interaction waits for the Owner.                                                      |
+| `running`        | Pending input was admitted (`since` is the oldest admission), or an active Monitor is registered on the Session. |
+| `queued`         | Pending input waits. `offline` means it waits for a disconnected Runner.                                         |
+| `done`, `failed` | The latest ended input of a top-level Web Session ended after `seen_at`.                                         |
 
 The Session list can also show `idle`, which does not add to Board attention. `done` is a `done` receipt. `failed` is a failed or interrupted receipt.
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
 Child Sessions report to their parent.
 
-Activity shows Session state across all Bots. It includes every Owner wait,
-including Main and background-only children. Other rows must appear in both
-`GET /api/board/attention` fields `sessions` and `recent`. Main and dedicated Automation runs are not `recent` candidates. A child
-qualifies only after the Owner sends it a message. An idle candidate must
-have a finished turn and `updatedAt` no more than 168 hours ago. It does not
-show in Status while idle.
+Live Sessions aggregate Session state across all Bots from `GET /api/board/attention` into three collapsible groups:
 
-Status orders waits, stalled work, offline work, running work, queued work,
-and unread results. Each group shows the newest `since` first. The header
-always shows the Activity pulse icon. The badge counts Owner waits. Without
-waits, a dot shows the highest-priority state: failed, stalled or offline,
-done, then running or queued. This badge is separate from the Board count.
+- **Needs you** (shown only when `> 0`, auto-expanded): every Session in `attention`, unread `failed`, `stalled`, or `offline`, including Main and penetrated child Sessions (with `parentTitle` when available).
+- **Running** (shown only when `> 0`, collapsed by default with count): non-Main Sessions in `running` or `queued`, plus any Session (including Main) with `activeMonitors > 0`. Each Task delivery Session appears once.
+- **Recent** (always present, collapsed by default): unread `done` top-level Sessions (with a green dot and one-click mark-read) followed by up to five local visits on this device (newest visit first, excluding the current Session and rows already in Needs you / Running / unread), plus the **All sessions** link.
+
+On Web desktop with an expanded sidebar, these three groups live directly in the sidebar **Sessions** section (below **Bots** and above **Settings**), with expansion preferences for `Running` and `Recent` persisted in `localStorage` (`dex-sidebar-sessions-expand`), and the top bar omits a persistent pulse icon. When the desktop sidebar is collapsed or in icon-rail mode, or on narrow/mobile viewports, the header shows one compact status pill (`Needs you` → `Running` → `Unread` → `Idle`) at the far right that opens the same Live Sessions list (popover on Desktop/Pad, bottom sheet on phone). Native shells keep the header Activity trigger until the native sidebar adds the collapsible Sessions section.
 
 Recently opened keeps up to twenty visits on this device, newest visit first.
-Activity shows at most five, excluding the current Session and rows already in
-Status. Only opening a loaded non-Main Session records a visit. A title change
+Only opening a loaded non-Main Session records a visit. A title change
 updates the stored title without moving the visit. Remove and Clear change only
 local visits. They do not change history or unread state. Browser storage is
 per origin. The native app stores visits by workspace target. Neither syncs
 across devices.
 
-Only a running Session can look stalled. The server gives the deadline: an
+Only a busy running Session can look stalled. The server gives the deadline: an
 active tool reaches 30 minutes, or no tool is active and the last activity
-reaches 5 minutes. Clients update the display on a clock. This hint does not
-change execution or which actions the Owner can take.
+reaches 5 minutes. Clients poll while any Session has `busy: true` and update
+the display on a clock. This hint does not change execution or which actions
+the Owner can take.
 
 `POST /api/bots/{botId}/sessions/{sessionId}/seen` sets `sessions.seen_at`.
 It changes the row only when a result is unread. The Web session page calls
 it while the page is visible and the Board reports an unread result for that
-session. The Activity row can mark one result as read without opening it.
-**Mark done as read** marks successful results only. Neither changes `updatedAt`.
+session. Any unread row can be marked as read without opening it, and **Mark read**
+in **Recent** marks all unread `done` results. Neither changes `updatedAt`.
 Admission, ACP interactions, seen changes, and Runner connections
 refresh both navigation and Board data.
 
@@ -412,10 +407,13 @@ tool routing is a prompt instruction. It does not block tools in the CLI's
 permission layer. The CLI process ends with the turn.
 
 For calls to the `dex` MCP server, Claude reports the name `mcp__dex__<tool>`.
-Antigravity sends no name and puts `ServerName`, `ToolName`, and `Arguments` in
-the input. `acpDexTool` in `internal/engine/acp.go` is the only code that reads
-these forms. It also opens `call_tool` to the tool that it calls. The
-transcript projection, the permission card, and the handoff text use it.
+Antigravity sends an empty name or an MCP wrapper name (`call_mcp_tool`,
+`default_api:call_mcp_tool`, `[MCP Tool] ...`, or `MCP Tool ...`) and puts
+`ServerName`, `ToolName`, and `Arguments` in the input. `isAcpDexMCPInputName`
+allows only those names so that regular CLI tools cannot imitate a Dex call, and
+`acpDexTool` in `internal/engine/acp.go` is the only code that reads these
+forms. It also opens `call_tool` to the tool that it calls. The transcript
+projection, the permission card, and the handoff text use it.
 
 The projection gives a Dex tool call from a CLI the same item as a native call:
 the Dex name and arguments, with argument hiding for sensitive tools. A tool

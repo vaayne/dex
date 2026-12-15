@@ -1376,7 +1376,10 @@ type Artifact struct {
 
 	// SessionId The Session that published the latest Version.
 	SessionId int64 `json:"sessionId"`
-	Size      int64 `json:"size"`
+
+	// SessionTitle Optional title of the source Session that published the latest Version.
+	SessionTitle *string `json:"sessionTitle,omitempty"`
+	Size         int64   `json:"size"`
 
 	// Url The path of the latest Version.
 	Url string `json:"url"`
@@ -1506,13 +1509,21 @@ type BoardAttentionQuestion struct {
 
 // BoardAttentionSession defines model for BoardAttentionSession.
 type BoardAttentionSession struct {
-	BotId string `json:"botId"`
-	Busy  bool   `json:"busy"`
-	Id    int64  `json:"id"`
+	// ActiveMonitors Number of active timers, checks, or background commands running in this Session.
+	ActiveMonitors *int   `json:"activeMonitors,omitempty"`
+	BotId          string `json:"botId"`
+	Busy           bool   `json:"busy"`
+	Id             int64  `json:"id"`
 
 	// LastActivityAt The latest engine observation of activity of a running session.
 	LastActivityAt *int64 `json:"lastActivityAt,omitempty"`
 	Main           bool   `json:"main"`
+
+	// ParentId Parent Session ID when this Session is a child Session.
+	ParentId *int64 `json:"parentId,omitempty"`
+
+	// ParentTitle Title of the parent Session when this Session is a child Session.
+	ParentTitle *string `json:"parentTitle,omitempty"`
 
 	// Question An open question that waits for the Owner.
 	Question *BoardAttentionQuestion `json:"question,omitempty"`
@@ -3273,11 +3284,20 @@ type ListArtifactsParams struct {
 
 	// SessionId Only Artifacts that this Session published a Version of.
 	SessionId *int64 `form:"sessionId,omitempty" json:"sessionId,omitempty"`
+
+	// IncludeDescendants When true with sessionId, include Artifacts published by descendant child sessions along parent_id (excluding automation and independent task delivery sessions).
+	IncludeDescendants *bool `form:"includeDescendants,omitempty" json:"includeDescendants,omitempty"`
 }
 
 // RenameArtifactJSONBody defines parameters for RenameArtifact.
 type RenameArtifactJSONBody struct {
 	Name string `json:"name"`
+}
+
+// ListAllAutomationsParams defines parameters for ListAllAutomations.
+type ListAllAutomationsParams struct {
+	// BotId Optional bot ID filter.
+	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
 }
 
 // ListAutomationResultsParams defines parameters for ListAutomationResults.
@@ -4300,6 +4320,9 @@ type ServerInterface interface {
 	// (GET /api/artifacts/{artifactId}/versions/{version})
 	GetArtifactVersion(w http.ResponseWriter, r *http.Request, artifactId string, version int)
 
+	// (GET /api/automations)
+	ListAllAutomations(w http.ResponseWriter, r *http.Request, params ListAllAutomationsParams)
+
 	// (POST /api/automations/preview)
 	PreviewSchedule(w http.ResponseWriter, r *http.Request)
 
@@ -4759,6 +4782,19 @@ func (siw *ServerInterfaceWrapper) ListArtifacts(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// ------------- Optional query parameter "includeDescendants" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "includeDescendants", r.URL.Query(), &params.IncludeDescendants, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "includeDescendants"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "includeDescendants", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListArtifacts(w, r, params)
 	}))
@@ -4874,6 +4910,39 @@ func (siw *ServerInterfaceWrapper) GetArtifactVersion(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetArtifactVersion(w, r, artifactId, version)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAllAutomations operation middleware
+func (siw *ServerInterfaceWrapper) ListAllAutomations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAllAutomationsParams
+
+	// ------------- Optional query parameter "botId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "botId", r.URL.Query(), &params.BotId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "botId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAllAutomations(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9073,6 +9142,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/vault", wrapper.ListVault)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/vault", wrapper.PutVault)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/integrations/reload", wrapper.ReloadBotIntegrations)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/automations", wrapper.ListAllAutomations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/automations", wrapper.ListAutomations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/automations", wrapper.CreateAutomation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/automations/targets", wrapper.ListAutomationTargets)
@@ -9374,6 +9444,45 @@ type GetArtifactVersiondefaultJSONResponse struct {
 }
 
 func (response GetArtifactVersiondefaultJSONResponse) VisitGetArtifactVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAllAutomationsRequestObject struct {
+	Params ListAllAutomationsParams
+}
+
+type ListAllAutomationsResponseObject interface {
+	VisitListAllAutomationsResponse(w http.ResponseWriter) error
+}
+
+type ListAllAutomations200JSONResponse AutomationList
+
+func (response ListAllAutomations200JSONResponse) VisitListAllAutomationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAllAutomationsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListAllAutomationsdefaultJSONResponse) VisitListAllAutomationsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -16950,6 +17059,9 @@ type StrictServerInterface interface {
 	// (GET /api/artifacts/{artifactId}/versions/{version})
 	GetArtifactVersion(ctx context.Context, request GetArtifactVersionRequestObject) (GetArtifactVersionResponseObject, error)
 
+	// (GET /api/automations)
+	ListAllAutomations(ctx context.Context, request ListAllAutomationsRequestObject) (ListAllAutomationsResponseObject, error)
+
 	// (POST /api/automations/preview)
 	PreviewSchedule(ctx context.Context, request PreviewScheduleRequestObject) (PreviewScheduleResponseObject, error)
 
@@ -17535,6 +17647,32 @@ func (sh *strictHandler) GetArtifactVersion(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetArtifactVersionResponseObject); ok {
 		if err := validResponse.VisitGetArtifactVersionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAllAutomations operation middleware
+func (sh *strictHandler) ListAllAutomations(w http.ResponseWriter, r *http.Request, params ListAllAutomationsParams) {
+	var request ListAllAutomationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAllAutomations(ctx, request.(ListAllAutomationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAllAutomations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAllAutomationsResponseObject); ok {
+		if err := validResponse.VisitListAllAutomationsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

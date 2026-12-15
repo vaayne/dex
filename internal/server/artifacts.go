@@ -34,7 +34,7 @@ func artifactModel(a artifact.Artifact) api.Artifact {
 	}
 }
 
-func (h *handler) ListArtifacts(_ context.Context, req api.ListArtifactsRequestObject) (api.ListArtifactsResponseObject, error) {
+func (h *handler) ListArtifacts(ctx context.Context, req api.ListArtifactsRequestObject) (api.ListArtifactsResponseObject, error) {
 	var filter artifact.Filter
 	if req.Params.BotId != nil {
 		filter.BotID = *req.Params.BotId
@@ -42,13 +42,32 @@ func (h *handler) ListArtifacts(_ context.Context, req api.ListArtifactsRequestO
 	if req.Params.SessionId != nil {
 		filter.SessionID = *req.Params.SessionId
 	}
+	var sessionTitles map[int64]string
+	if filter.SessionID != 0 && req.Params.IncludeDescendants != nil && *req.Params.IncludeDescendants {
+		var err error
+		sessionTitles, err = h.Sessions.ListDescendantSessions(ctx, filter.BotID, filter.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		if len(sessionTitles) == 0 {
+			return api.ListArtifacts200JSONResponse{Artifacts: []api.Artifact{}}, nil
+		}
+		filter.SessionIDs = make(map[int64]bool, len(sessionTitles))
+		for id := range sessionTitles {
+			filter.SessionIDs[id] = true
+		}
+	}
 	rows, err := h.Artifacts.List(filter)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]api.Artifact, 0, len(rows))
 	for _, a := range rows {
-		out = append(out, artifactModel(a))
+		m := artifactModel(a)
+		if title := strings.TrimSpace(sessionTitles[m.SessionId]); title != "" {
+			m.SessionTitle = new(title)
+		}
+		out = append(out, m)
 	}
 	return api.ListArtifacts200JSONResponse{Artifacts: out}, nil
 }

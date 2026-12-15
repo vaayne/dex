@@ -94,11 +94,13 @@ type PublishArgs struct {
 }
 
 // Filter narrows List to Artifacts that have a Version from the Bot or Session. A zero field does
-// not filter.
+// not filter. When SessionIDs is non-empty, it matches any Version whose SessionID is in the set
+// and takes precedence over SessionID.
 type Filter struct {
-	BotID     string
-	SessionID int64
-	Limit     int
+	BotID      string
+	SessionID  int64
+	SessionIDs map[int64]bool
+	Limit      int
 }
 
 type record struct {
@@ -260,6 +262,9 @@ func (s *Service) scan(glob string, keep func(Version) bool) (map[string][]Versi
 // List returns the Artifacts that match the filter, the most recently published first.
 func (s *Service) List(f Filter) ([]Artifact, error) {
 	groups, err := s.scan("*/*/meta.json", func(v Version) bool {
+		if len(f.SessionIDs) > 0 {
+			return f.SessionIDs[v.SessionID]
+		}
 		return (f.BotID == "" || v.BotID == f.BotID) && (f.SessionID == 0 || v.SessionID == f.SessionID)
 	})
 	if err != nil {

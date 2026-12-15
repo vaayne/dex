@@ -152,3 +152,19 @@ SELECT @id, c.id, @content, 'null', @id, s.origin, 'wake', 'pending', @created_a
 FROM submissions s JOIN sessions c ON c.id = s.session_id JOIN bots b ON b.id = c.bot_id
 WHERE s.id = @source_id AND c.id = @session_id
 ON CONFLICT DO NOTHING;
+
+-- name: ListDescendantSessions :many
+-- Returns the root session and all non-automation, non-task-delivery descendant sessions along parent_id.
+WITH RECURSIVE tree(id, title, depth) AS (
+    SELECT root.id, root.title, 0
+    FROM sessions root
+    WHERE root.id = @session_id AND (CAST(@bot_id AS TEXT) = '' OR root.bot_id = @bot_id)
+    UNION ALL
+    SELECT s.id, s.title, t.depth + 1
+    FROM sessions s
+    JOIN tree t ON s.parent_id = t.id
+    WHERE t.depth < 32
+        AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = s.id)
+        AND NOT EXISTS (SELECT 1 FROM tasks tk WHERE tk.responsible_session_id = s.id)
+)
+SELECT tree.id, tree.title FROM tree;
