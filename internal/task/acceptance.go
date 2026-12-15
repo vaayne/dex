@@ -122,7 +122,7 @@ func (l *Ledger) Decide(ctx context.Context, actor Actor, source string, t sqlc.
 			}
 		}
 		body := trimmed
-		if body == "" {
+		if body == "" || (actor.kind == ActorOwner && origStatus == StatusInReview && priorResult != "") {
 			body = priorResult
 		}
 		var err error

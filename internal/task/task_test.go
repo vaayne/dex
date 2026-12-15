@@ -622,3 +622,33 @@ func TestUserOwnerReviewKeepsVerifiedResultUntilAssigneeChanges(t *testing.T) {
 		t.Fatalf("the Owner approved a review that no longer exists: %v", err)
 	}
 }
+
+func TestUserOwnerApproveNotePreservesDeliveryAcceptanceResult(t *testing.T) {
+	t.Parallel()
+	conn, q, svc := openBoardTest(t)
+	ctx := t.Context()
+	initial := createBoardTestTask(t, svc, "Keep delivery summary", tasksvc.StatusInProgress, "owner")
+	delivery := scopedActor(ctx, t, q, initial.ResponsibleSessionID.Int64)
+	if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, l *tasksvc.Ledger) error {
+		row, err := q.GetTask(ctx, initial.ID)
+		if err != nil {
+			return err
+		}
+		_, err = l.Submit(ctx, delivery, db.SourceTask, row, tasksvc.StatusInReview, "All tests passed", time.Now().UnixMilli())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	inReview := storedTask(t, q, initial.ID)
+	done, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, initial.ID, "approve", &inReview.Revision, "LGTM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Task.Status != tasksvc.StatusDone || done.Task.AcceptanceResult != "All tests passed" {
+		t.Fatalf("owner approval note overwrote AcceptanceResult: %+v", done.Task)
+	}
+	entry := taskEntry(t, q, initial.ID, inReview.NextEntrySeq)
+	if entry.Kind != tasksvc.KindReview || entry.Content != "LGTM" {
+		t.Fatalf("review entry did not keep approval note: %+v", entry)
+	}
+}

@@ -505,8 +505,8 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
         </div>
       </div>
 
-      {/* Force-close confirmation when collapsed */}
-      {!expanded && confirmForceApprove ? (
+      {/* Force-close confirmation */}
+      {confirmForceApprove ? (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-orange-tint/40 px-3.5 py-2 text-xs text-foreground"

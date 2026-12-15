@@ -40,8 +40,8 @@ external effect remains evidence to inspect, not permission to retry it.
 
 If the Owner requires review, the Bot submits its verified result with
 `task_update` and sets the status to **In Review**. The Owner approves the
-current `reviewSeq` or requests changes. A change request starts a new
-delivery Session. For independent feedback, use `session_new`. A child
+current revision (protected by `If-Match`) or requests changes. A change request
+starts a new delivery Session. For independent feedback, use `session_new`. A child
 can report findings but cannot approve the Task. Dex does not compare
 results with a Git head. Check the current revision before submission.
 
@@ -54,21 +54,21 @@ on the Timeline. Both paths keep their Task binding for authorization and Stop.
 Each scoped input binds one Task generation and one Session before native
 admission. A delivery Session can read and make Task-local decisions for that
 Task. Children report to their direct parent. They do not have Board tools.
-On a direct user turn, Main and ordinary top-level Sessions can create Tasks,
-post notes and rename open Tasks assigned to their Bot, and start unreserved
-Ready work. They can also cancel an open Task that no delivery
-Session holds, and reopen a Done or Cancelled Task to Ready. On a direct
-Owner-origin user turn, they can also cancel a held Task or close an
-In Progress or In Review Task to Done (recorded with the Bot as actor); closing
-or cancelling fences any active delivery. During a Task attention wake, Main
-can call `task_update` with `action: "resume"` once per milestone to restart a
-failed or stalled delivery without new user authorization. Non-user turns
-cannot close a Task. A delivery Session can cancel its own Task. A reopen,
-cancel, close, or stop fences the old generation: it clears the responsible Session,
-closes its waits, and stops the old Session. Stopping returns the Task to Ready.
-Submitting In Review or closing from a delivery Session follows the
-delivery rule. Only the Owner makes the review decision. Children cannot change
-the Task status.
+On a direct user turn (Rule A), the Owner over HTTP or a non-child Bot operating
+on its own Tasks can manage them: create top-level Tasks (when outside delivery),
+post notes, rename, start, split user-authorized Tasks, link direct child Sessions,
+close any open Task to Done, cancel any open Task, or reopen a Done or Cancelled
+Task to Ready; closing or cancelling fences any active delivery. Inside an active
+delivery Session (Rule B), the responsible Session bound to the current generation
+of an In Progress Task can post, rename, split user-authorized Tasks, link objects
+or direct child Sessions, submit for review or complete (when no Reviewer is set)
+with a verified result and no unresolved blockers, or cancel its delivery on user,
+task wake, or child result turns. During a Task attention wake (Rule C), Main can
+call `task_update` with `action: "resume"` once per milestone to restart a failed
+or stalled delivery without new user authorization. Non-user turns outside delivery
+cannot close a Task. A reopen, cancel, close, or stop fences the old generation: it
+clears the responsible Session, closes its waits, and stops the old Session.
+Stopping returns the Task to Ready. Children cannot change the Task status.
 A historical Session link, report, external token, or raw Monitor wake grants no decision
 right. Scope must still be current in each mutation transaction.
 
@@ -142,7 +142,7 @@ the Task goal. Dependencies link siblings. Event Monitors use the existing
 `task_waits` and Source event tables; they do not add a polling loop. The native
 store owns admission and results. See [Architecture](architecture.md).
 
-`/api/tasks` accepts Task keys or UUIDs. `If-Match` protects edits and
-`reviewSeq` protects approval. See the [HTTP contract](../../api/openapi.yaml).
+`/api/tasks` accepts Task keys or UUIDs. `If-Match` protects edits and review
+decisions. See the [HTTP contract](../../api/openapi.yaml).
 The control event stream publishes Board invalidations after durable changes.
 A change of Assignee replaces the delivery Session.
