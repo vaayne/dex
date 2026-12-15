@@ -11,9 +11,9 @@ function render(question: SessionQuestion) {
 const base = { id: "q1", text: "Which color should the bot use?", options: ["Blue", "Green"] };
 
 test.each([
-  [undefined, "NEEDS YOU · QUESTION"],
-  ["tool", "NEEDS YOU · APPROVE TOOL CALL"],
-  ["delete", "NEEDS YOU · DELETE BOT"],
+  [undefined, "Needs you · Question"],
+  ["tool", "Needs you · Approve tool call"],
+  ["delete", "Needs you · Delete bot"],
 ] as const)("an open %s question asks the user to choose", (action, title) => {
   const html = render({ ...base, status: "open", action });
 

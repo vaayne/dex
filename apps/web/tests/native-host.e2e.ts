@@ -490,19 +490,18 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   }, `/b/default/s/${createdSessionId}`);
   await expect(browser).toHaveURL(new RegExp(`/b/default/s/${createdSessionId}$`));
   await expectNav("none", true, true);
-  await screen.getByRole("button", "Session settings", { exact: true }).click();
-  const settings = screen.getByRole("dialog", "Session settings", { exact: true });
-  const openProject = settings.getByRole("button", "Set project directory");
+  const locationTrigger = screen.getByRole("button", "Session location", { exact: true });
+  await locationTrigger.click();
+  const settings = screen.getByRole("dialog", "Session location", { exact: true });
   const project = settings.getByRole("region", "Project directory");
-  await openProject.click();
   await expect(project).toBeVisible();
   await expectNav("none", true, true);
   await back();
-  await expect(project).toBeHidden();
-  await expect(settings).toBeVisible();
+  await expect(settings).toBeHidden();
   await expectNav("none", true, true);
 
-  await openProject.click();
+  await locationTrigger.click();
+  await expect(project).toBeVisible();
   const sessionPath = new URL(await browser.url()).pathname;
   const savedProject = Promise.withResolvers<void>();
 
@@ -513,18 +512,15 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
 
   try {
     await project.getByRole("button", "Clear project").click();
-    await expect(project.getByRole("button", "Cancel")).toBeDisabled();
+    await expect(settings.getByRole("button", "Close", { exact: true })).toBeDisabled();
     await back();
     await back();
-    await expect(project).toBeVisible();
+    await expect(settings).toBeVisible();
     await expect(browser).toHaveURL(sessionPath);
   } finally {
     savedProject.resolve();
   }
 
-  await expect(project).toBeHidden();
-  await expect(settings).toBeVisible();
-  await back();
   await expect(settings).toBeHidden();
 
   const dataDir = resolve(process.env.DEX_E2E_DATA_DIR || ".e2e/data");

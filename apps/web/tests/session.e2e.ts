@@ -199,13 +199,16 @@ describe("Sessions", () => {
   });
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {
-    await screen.getByRole("button", /^Activity/).tap();
-    await screen.getByRole("link", "View all sessions", { exact: true }).tap();
+    const allSessions = screen
+      .getByRole("navigation", "Sessions")
+      .getByRole("link", "All →", { exact: true });
+
+    await allSessions.tap();
     await expect(browser).toHaveURL("/sessions");
     await screen.getByRole("heading", "All sessions", { level: 1 }).waitFor();
     await browser.back();
 
-    await screen.getByRole("button", "New isolated session", { exact: true }).tap();
+    await screen.getByRole("button", "New isolated session with Dex", { exact: true }).tap();
 
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
     await expect(screen.getByRole("heading", "New session", { exact: true })).toBeVisible();
@@ -237,8 +240,7 @@ describe("Sessions", () => {
     await send.tap();
     await screen.getByText(`echo: ${handoff}`, { exact: true }).waitFor();
 
-    await screen.getByRole("button", /^Activity/).tap();
-    await screen.getByRole("link", "View all sessions", { exact: true }).tap();
+    await allSessions.tap();
 
     const row = screen
       .getByRole("main")
@@ -320,9 +322,28 @@ describe("Sessions", () => {
       expect(answered.question?.status).toBe("answered");
 
       // When the user removes the queued answer, then Dex opens the question again and the card returns.
+      const runningBox = screen.getByRole("textbox", "Add to this run…");
+      await runningBox.fill("Draft before question returns");
       await screen.getByRole("button", "Remove", { exact: true }).tap();
-      await expect(screen.getByText("NEEDS YOU · QUESTION", { exact: true })).toBeVisible();
+      await expect(screen.getByText("Needs you · Question", { exact: true })).toBeVisible();
       await expect(screen.getByRole("button", "A Blue", { exact: true })).toBeVisible();
+      // Exclusive focus hides the composer and hands focus to the pending card instead of document.body.
+      await expect(runningBox).toHaveCount(0);
+      await expect
+        .poll(() =>
+          browser.evaluate(() => {
+            const active = document.activeElement;
+            const region = document.querySelector('[aria-label="Question from the bot"]');
+
+            return Boolean(active && active !== document.body && region?.contains(active));
+          }),
+        )
+        .toBe(true);
+      await card.getByRole("button", `Message ${bot.name} instead`, { exact: true }).tap();
+      await expect(runningBox).toBeVisible();
+      await expect(runningBox).toHaveValue("Draft before question returns");
+      await card.getByRole("button", "Hide composer", { exact: true }).tap();
+      await expect(runningBox).toHaveCount(0);
     } finally {
       reload.resolve();
       await rm(dir, { recursive: true, force: true });
@@ -392,6 +413,7 @@ describe("Sessions", () => {
     });
 
     // When a plain message with the answer text fails, then picking the answer is a new input.
+    await screen.getByRole("button", `Message ${name} instead`, { exact: true }).tap();
     await screen.getByRole("textbox", `Message ${name}`).fill("Blue");
     await screen.getByRole("button", "Send message").tap();
     await expect(screen.getByText("Could not complete this action", { exact: true })).toBeVisible();

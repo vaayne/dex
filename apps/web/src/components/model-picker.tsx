@@ -106,7 +106,7 @@ export function ModelPicker({
           ? saveModel(botId, model.provider, model.id)
           : Promise.resolve(),
     onSuccess: (_, model) => {
-      if (!thinking) setOpen(false);
+      setOpen(false);
 
       if (!override && model) notify(`The bot model is now ${model.name}. It applies from the next message.`);
     },
@@ -148,7 +148,7 @@ export function ModelPicker({
           error={save.isError ? save.error : undefined}
           onPick={(model, current) => {
             if (!current) save.mutate(model);
-            else if (!thinking) setOpen(false);
+            else setOpen(false);
           }}
           onLeave={() => setOpen(false)}
         />

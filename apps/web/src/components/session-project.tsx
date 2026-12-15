@@ -1,90 +1,30 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowUp, ChevronDown, Folder, GitBranch, House } from "lucide-react";
+import { ArrowUp, Folder, GitBranch, House } from "lucide-react";
 import {
   listDirectoriesOptions,
   listRecentProjectsOptions,
   setSessionProjectMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useBotId } from "../lib/bot-scope";
-import { useNativeBackOverlay } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
 export const sessionProjectSaveKey = (sessionId: number) => ["setSessionProject", sessionId];
 
-export function SessionProject({
+export function ProjectBrowser({
   sessionId,
   cwd,
   runnerId,
   pending,
+  onSaved,
 }: {
   sessionId: number;
   cwd: string;
   runnerId?: string;
   pending: boolean;
-}) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const focusProject = useRef(false);
-
-  useLayoutEffect(() => {
-    if (open || pending || !focusProject.current) return;
-    focusProject.current = false;
-    trigger.current?.focus();
-  }, [open, pending]);
-
-  return (
-    <div className="space-y-2">
-      <div className="flex min-w-0 items-center justify-between gap-3">
-        <span className="text-xs font-medium">Project</span>
-        <Button
-          ref={trigger}
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="min-w-0 gap-1 px-2 text-xs text-muted-foreground pointer-coarse:min-h-11"
-          disabled={pending}
-          title={cwd || "Runner workspace"}
-          aria-label="Set project directory"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          <Folder aria-hidden />
-          <span className="truncate">{cwd ? folderName(cwd) : "Runner workspace"}</span>
-          <ChevronDown aria-hidden />
-        </Button>
-      </div>
-      {open && (
-        <ProjectBrowser
-          key={runnerId}
-          sessionId={sessionId}
-          cwd={cwd}
-          runnerId={runnerId}
-          pending={pending}
-          close={() => {
-            focusProject.current = true;
-            setOpen(false);
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-function ProjectBrowser({
-  sessionId,
-  cwd,
-  runnerId,
-  pending,
-  close,
-}: {
-  sessionId: number;
-  cwd: string;
-  runnerId?: string;
-  pending: boolean;
-  close: () => void;
+  onSaved: () => void;
 }) {
   const botId = useBotId();
   const pathInput = useRef<HTMLInputElement>(null);
@@ -105,12 +45,8 @@ function ProjectBrowser({
     mutationKey: sessionProjectSaveKey(sessionId),
     onSuccess: async () => {
       await refreshSessions(botId);
-      close();
+      onSaved();
     },
-  });
-
-  useNativeBackOverlay(true, () => {
-    if (!save.isPending) close();
   });
 
   function submit(directory: string) {
@@ -258,9 +194,6 @@ function ProjectBrowser({
         >
           Clear project
         </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={pending || save.isPending} onClick={close}>
-          Cancel
-        </Button>
         <Button
           type="button"
           size="sm"
@@ -274,6 +207,6 @@ function ProjectBrowser({
   );
 }
 
-function folderName(path: string) {
+export function folderName(path: string) {
   return path.split("/").filter(Boolean).pop() || "/";
 }

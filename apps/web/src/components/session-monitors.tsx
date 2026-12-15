@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Clock, Layers, Terminal } from "lucide-react";
+import { ChevronDown, Clock, Terminal } from "lucide-react";
 import type { Monitor } from "../api/generated/types.gen";
 import {
   stopSessionMonitorMutation,
@@ -9,11 +9,10 @@ import {
 import { getSessionMonitorCommand } from "../api/generated/sdk.gen";
 import { useNow } from "../lib/clock";
 import { useBotId } from "../lib/bot-scope";
-import { useNativeBackOverlay } from "../lib/native-host";
 import { errorText } from "../lib/queries";
+import { cn } from "../lib/utils";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 interface SessionScope {
   botId: string;
@@ -72,7 +71,7 @@ export function SessionMonitors({
   const botId = useBotId();
 
   return visible ? (
-    <MonitorPopover
+    <MonitorStrip
       key={`${botId}:${sessionId}:${writable}`}
       scope={{ botId, sessionId }}
       writable={writable}
@@ -81,7 +80,7 @@ export function SessionMonitors({
   ) : null;
 }
 
-function MonitorPopover({
+function MonitorStrip({
   scope,
   writable,
   ready,
@@ -91,7 +90,6 @@ function MonitorPopover({
   ready: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  useNativeBackOverlay(open, () => setOpen(false));
 
   const query = useQuery({
     ...listSessionMonitorsOptions({ path: scope }),
@@ -100,82 +98,100 @@ function MonitorPopover({
   });
 
   const monitors = query.data?.monitors ?? [];
+
+  if (!query.error && monitors.length === 0) return null;
+
   const active = monitors.filter(isActive);
+  const unconfirmed = monitors.filter((m) => m.state === "unknown");
+  const ended = monitors.filter((m) => !isActive(m) && m.state !== "unknown").slice(0, 3);
+  const quiet = !query.error && active.length === 0 && unconfirmed.length === 0;
   const label = `Monitors: ${active.length} active`;
+  const count = (n: number, kind: string) => `${n} ${kind} monitor${n === 1 ? "" : "s"}`;
+
+  const summary = query.error
+    ? "Monitors unavailable"
+    : active.length > 0
+      ? count(active.length, "active")
+      : unconfirmed.length > 0
+        ? count(unconfirmed.length, "unconfirmed")
+        : count(ended.length, "recently ended");
+
+  const preview = active[0]?.prompt || unconfirmed[0]?.prompt || ended[0]?.prompt;
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-
-        if (next && ready) void query.refetch();
-      }}
+    <section
+      aria-label="Monitors"
+      className={cn(
+        "overflow-hidden rounded-xl border text-xs",
+        quiet ? "border-border/70 bg-transparent" : "border-border bg-card",
+      )}
     >
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="relative rounded-md text-muted-foreground max-sm:size-11 pointer-coarse:size-11"
-            aria-label={label}
-            title={label}
-          >
-            <Layers className="size-4" aria-hidden />
-            {active.length > 0 && (
-              <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-orange" />
-            )}
-          </Button>
-        }
-      />
-      <PopoverContent
-        aria-label="Monitors"
-        side="top"
-        align="end"
-        className="max-h-[min(28rem,65dvh,var(--available-height))] w-96 max-w-[calc(100vw-2rem)] gap-0 overflow-hidden rounded-xl p-0"
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+
+          if (next && ready) void query.refetch();
+        }}
+        className="flex min-h-8 w-full items-center gap-2 px-3 text-left transition-colors hover:bg-accent/50 max-sm:min-h-11 pointer-coarse:min-h-11"
       >
-        {open && (
-          <>
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-              <h2 className="text-sm font-medium">Monitors</h2>
-              <span className="text-xs text-muted-foreground tabular-nums">{active.length} active</span>
-            </div>
-            <div className="min-h-0 divide-y divide-border overflow-y-auto overscroll-contain">
-              {query.error ? (
-                <p role="alert" className="p-3 text-xs text-destructive">
-                  Could not load monitors: {errorText(query.error)}
-                </p>
-              ) : query.isPending ? (
-                <p role="status" className="p-3 text-xs text-muted-foreground">
-                  Loading monitors…
-                </p>
-              ) : monitors.length === 0 ? (
-                <p className="p-3 text-xs text-muted-foreground">No monitors in this session.</p>
-              ) : null}
-              {(
-                [
-                  ["Active", active],
-                  ["Unconfirmed", monitors.filter((m) => m.state === "unknown")],
-                  ["Recently ended", monitors.filter((m) => !isActive(m) && m.state !== "unknown")],
-                ] as const
-              ).map(
-                ([title, items]) =>
-                  items.length > 0 && (
-                    <section key={title} className="px-3 py-2">
-                      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-                      <ul aria-label={title} className="divide-y divide-border">
-                        {items.map((m) => (
-                          <MonitorItem key={m.id} item={m} scope={scope} writable={writable} />
-                        ))}
-                      </ul>
-                    </section>
-                  ),
-              )}
-            </div>
-          </>
-        )}
-      </PopoverContent>
-    </Popover>
+        <span
+          aria-hidden
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            query.error
+              ? "bg-red"
+              : active.length > 0 || unconfirmed.length > 0
+                ? "bg-orange"
+                : "bg-muted-foreground/60",
+          )}
+        />
+        <span
+          className={cn(
+            "shrink-0 tabular-nums",
+            quiet ? "text-muted-foreground" : "font-medium text-foreground",
+          )}
+        >
+          {summary}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{!query.error ? preview : null}</span>
+        <ChevronDown
+          aria-hidden
+          className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {open ? (
+        <div className="max-h-72 divide-y divide-border overflow-y-auto overscroll-contain border-t border-border">
+          {query.error ? (
+            <p role="alert" className="p-3 text-xs text-destructive">
+              Could not load monitors: {errorText(query.error)}
+            </p>
+          ) : null}
+          {(
+            [
+              ["Active", active],
+              ["Unconfirmed", unconfirmed],
+              ["Recently ended", ended],
+            ] as const
+          ).map(
+            ([title, items]) =>
+              items.length > 0 && (
+                <section key={title} className="px-3 py-2">
+                  <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+                  <ul aria-label={title} className="divide-y divide-border">
+                    {items.map((m) => (
+                      <MonitorItem key={m.id} item={m} scope={scope} writable={writable} />
+                    ))}
+                  </ul>
+                </section>
+              ),
+          )}
+        </div>
+      ) : null}
+    </section>
   );
 }
 

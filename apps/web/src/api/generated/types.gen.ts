@@ -1250,6 +1250,10 @@ export type ErrorItem = {
 export type Usage = {
     input: number;
     output: number;
+    /**
+     * Total context tokens reported by the provider, including cached tokens.
+     */
+    contextTokens?: number;
 };
 
 export type Retry = {
