@@ -38,13 +38,13 @@ func AskUserExtension(botID string, acp engine.AcpTools, ask func(context.Contex
 			"options":  map[string]any{"type": "array", "minItems": 2, "maxItems": 4, "items": map[string]any{"type": "string", "minLength": 1}},
 		},
 	}
-	sent := func(ctx context.Context, call engine.TaskContext, args AskUserArgs) (string, error) {
+	questionJSON := func(ctx context.Context, call engine.TaskContext, args AskUserArgs) (string, error) {
 		question, err := ask(ctx, call, args)
 		if err != nil {
 			return "", err
 		}
 		data, err := json.Marshal(question)
-		return "The question is sent to the user. Your turn ends now. " + string(data), err
+		return string(data), err
 	}
 	native := &durable.ToolRegistration{
 		Name: "ask_user", Description: description, Parameters: schema,
@@ -61,22 +61,22 @@ func AskUserExtension(botID string, acp engine.AcpTools, ask func(context.Contex
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			text, err := sent(ctx, call, args)
+			data, err := questionJSON(ctx, call, args)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			return durable.ToolExecutionResult{
-				Output:  []ai.ToolResultMessageContent{ai.TextContent{Text: text}},
+				Output:  []ai.ToolResultMessageContent{ai.TextContent{Text: "The question is sent to the user. Your turn ends now. " + data}},
 				Control: &durable.ToolControl{Terminate: true},
 			}, nil
 		}),
 	}
 	acpTool := engine.NewContextTextTool("ask_user", description, schema, ask != nil, func(ctx context.Context, call engine.TaskContext, args AskUserArgs) (string, error) {
-		text, err := sent(ctx, call, args)
+		data, err := questionJSON(ctx, call, args)
 		if err != nil {
 			return "", err
 		}
-		return text + AcpTurnEnds, nil
+		return "The question is sent to the user. " + data + AcpTurnEnds, nil
 	})
 	return &engine.Extension{Name: "ask-user", Sections: []*durable.PromptSection{
 		acp.ExposeSection(harness.Section("ask-user", func(context.Context, durable.PromptInput) (*string, error) { return new(askUserRules), nil }, harness.SectionOptions{Tag: new(false)})),

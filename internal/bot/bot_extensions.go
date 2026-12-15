@@ -134,7 +134,7 @@ func botDeleteTool(botID string, acp engine.AcpTools, h Handlers) *durable.ToolR
 	schema := map[string]any{"type": "object", "properties": map[string]any{
 		"bot": map[string]any{"type": "string", "description": "Bot ID or name."}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
 	}, "required": []string{"bot", "reason"}, "additionalProperties": false}
-	request := func(ctx context.Context, call engine.TaskContext, args DeleteArgs) (string, error) {
+	requestJSON := func(ctx context.Context, call engine.TaskContext, args DeleteArgs) (string, error) {
 		question, err := h.Delete(ctx, call, args)
 		if err != nil {
 			return "", err
@@ -143,7 +143,7 @@ func botDeleteTool(botID string, acp engine.AcpTools, h Handlers) *durable.ToolR
 			Status   string               `json:"status"`
 			Question session.QuestionInfo `json:"question"`
 		}{"pending_approval", question})
-		return "The owner must approve. Your turn ends now. " + string(data), err
+		return string(data), err
 	}
 	native := &durable.ToolRegistration{
 		Name: "bot_delete", Description: description, Parameters: schema,
@@ -161,22 +161,22 @@ func botDeleteTool(botID string, acp engine.AcpTools, h Handlers) *durable.ToolR
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			text, err := request(ctx, call, args)
+			data, err := requestJSON(ctx, call, args)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			return durable.ToolExecutionResult{
-				Output:  []ai.ToolResultMessageContent{ai.TextContent{Text: text}},
+				Output:  []ai.ToolResultMessageContent{ai.TextContent{Text: "The owner must approve. Your turn ends now. " + data}},
 				Control: &durable.ToolControl{Terminate: true},
 			}, nil
 		}),
 	}
 	acpTool := engine.NewContextTextTool("bot_delete", description, schema, h.Delete != nil, func(ctx context.Context, call engine.TaskContext, args DeleteArgs) (string, error) {
-		text, err := request(ctx, call, args)
+		data, err := requestJSON(ctx, call, args)
 		if err != nil {
 			return "", err
 		}
-		return text + session.AcpTurnEnds, nil
+		return "The owner must approve. " + data + session.AcpTurnEnds, nil
 	})
 	return acp.Expose(native, acpTool, false)
 }

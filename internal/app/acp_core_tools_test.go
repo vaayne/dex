@@ -81,7 +81,7 @@ func TestUserAsksAndNotifiesThroughAcp(t *testing.T) {
 	if got := requireAcpToolText(t, client, "notify_user", map[string]any{"content": "Progress fixture", "final": false}); !strings.HasPrefix(got, "Queued via Outbox: ") || strings.Contains(got, acpTurnEnds) {
 		t.Fatalf("progress notice: %s", got)
 	}
-	if got := requireAcpToolText(t, client, "ask_user", map[string]any{"question": "Which fixture?", "options": []string{"First", "Second"}}); !strings.HasSuffix(got, acpTurnEnds) {
+	if got := requireAcpToolText(t, client, "ask_user", map[string]any{"question": "Which fixture?", "options": []string{"First", "Second"}}); !strings.HasSuffix(got, acpTurnEnds) || strings.Count(got, "Your turn ends now") != 1 {
 		t.Fatalf("ask_user: %s", got)
 	}
 	requireAcpToolError(t, client, "ask_user", map[string]any{"question": "Another?", "options": []string{"Yes", "No"}}, "already open")
@@ -119,7 +119,7 @@ func TestUserAsksAndNotifiesThroughAcp(t *testing.T) {
 	}
 }
 
-func TestUserApprovesBotDeleteRequestedThroughAcp(t *testing.T) {
+func TestUserRequestsBotDeleteApprovalThroughAcp(t *testing.T) {
 	t.Parallel()
 	// Given a second Bot and a Web ACP Session.
 	d := startDex(t, t.TempDir(), "")
@@ -133,7 +133,7 @@ func TestUserApprovesBotDeleteRequestedThroughAcp(t *testing.T) {
 	turn := d.send(t, id, "Delete Coder")
 	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
 	got := requireAcpToolText(t, client, "bot_delete", map[string]any{"bot": "Coder", "reason": "Not used any more"})
-	if !strings.Contains(got, `"status":"pending_approval"`) || !strings.HasSuffix(got, acpTurnEnds) {
+	if !strings.Contains(got, `"status":"pending_approval"`) || !strings.HasSuffix(got, acpTurnEnds) || strings.Count(got, "Your turn ends now") != 1 {
 		t.Fatalf("bot_delete: %s", got)
 	}
 	requireAcpToolError(t, client, "bot_delete", map[string]any{"bot": "Coder", "reason": "Again"}, "already open")
@@ -192,14 +192,18 @@ func TestUserReportsAnAutomationOutcomeThroughAcp(t *testing.T) {
 
 func TestUserChildReportsItsFinalResultOnceThroughAcp(t *testing.T) {
 	t.Parallel()
-	// Given a parent Session that delegates to an ACP child.
+	// Given a parent Session that delegates to an ACP child whose CLI writes no text after the report.
 	d := startDex(t, t.TempDir(), "")
-	registerAcpProvider(t, d)
+	answer := `      update '{"sessionUpdate":"agent_message_chunk","messageId":"answer","content":{"type":"text","text":"'"$phase: $text"'"}}'`
+	if !strings.Contains(acpSessionCLI, answer) {
+		t.Fatal("the ACP fixture answer line changed")
+	}
+	registerAcpFixtureCLI(t, d, "fixture-cli", strings.Replace(acpSessionCLI, answer, `      case "$text" in *silent*) ;; *)`+"\n"+answer+` ;; esac`, 1))
 	project := t.TempDir()
 	release := holdAcpMCP(t, project)
 	d.setModel(t, "tool")
 	parent := d.mainSession(t)
-	args := taskJSON(t, map[string]string{"title": "ACP child", "message": "Report back", "provider": acpProviderID, "modelId": "default", "cwd": project})
+	args := taskJSON(t, map[string]string{"title": "ACP child", "message": "Report back silent", "provider": acpProviderID, "modelId": "default", "cwd": project})
 	turn := uuid.NewV7().String()
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", parent), map[string]string{"id": turn, "text": "session_new " + args}, nil, http.StatusAccepted)
 	var child childRef
@@ -207,7 +211,7 @@ func TestUserChildReportsItsFinalResultOnceThroughAcp(t *testing.T) {
 		t.Fatalf("session_new failed: %s", data)
 	}
 
-	// When the child sends a final report and the CLI still writes an answer.
+	// When the child sends a final report and ends its turn with no text.
 	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
 	if got := requireAcpToolText(t, client, "session_report", map[string]any{"content": "Child final fixture"}); !strings.HasPrefix(got, "Reported to parent: ") || !strings.HasSuffix(got, acpTurnEnds) {
 		t.Fatalf("session_report: %s", got)
@@ -217,6 +221,9 @@ func TestUserChildReportsItsFinalResultOnceThroughAcp(t *testing.T) {
 	}
 	conn := sessionDB(t, d)
 	childTurn := waitDoneChildTurns(t, conn, child.conversation(t), 1)[0]
+	if childTurn.answer != "" {
+		t.Fatalf("the silent CLI turn has an answer: %q", childTurn.answer)
+	}
 
 	// Then the parent gets the report as the only result of that child turn.
 	waitQuiet(t, conn)
