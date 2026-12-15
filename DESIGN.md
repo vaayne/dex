@@ -147,7 +147,7 @@ sets the order of the shell and workspace changes.
   published at least one Artifact; hide it completely at 0 files. Label files
   from descendant Sessions with their source Session title. Keep Wide reading
   width (`760px` vs `1280px`) in Global Settings → General under Appearance.
-  Use the same three-layer composer for all writable Sessions, including Main.
+  Use the same three-layer composer for all Sessions, including Main, Automations, and child Sessions.
   Layer 1 sits above the card and stays empty when idle; it holds alerts,
   notices, the collapsible single-row Monitors strip (aggregating this
   Session's monitors and direct active sub-sessions, hidden when there are no

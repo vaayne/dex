@@ -224,7 +224,7 @@ func TestUserForksMain(t *testing.T) {
 
 	// When the user forks from it, then the fork is a writable, listed Session that names Main.
 	fork := d.fork(t, main.ID, findItem(t, &w.tr, "assistant", `context: ["from main"]`).EntryID, false)
-	if fork.Main || fork.ReadOnly || fork.ForkedFrom == nil || !fork.ForkedFrom.Main || fork.ForkedFrom.ID != main.ID || fork.Title != "Main (fork)" {
+	if fork.Main || fork.ForkedFrom == nil || !fork.ForkedFrom.Main || fork.ForkedFrom.ID != main.ID || fork.Title != "Main (fork)" {
 		t.Fatalf("fork = %+v", fork)
 	}
 	if !slices.ContainsFunc(d.sessions(t), func(c sessionListItem) bool { return c.ID == fork.ID }) {

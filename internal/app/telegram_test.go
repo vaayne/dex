@@ -503,7 +503,7 @@ func TestUserGetsAnswerInTelegram(t *testing.T) {
 	d.watch(t, main).until(t, "channel input in main", answered("echo: hi"))
 	d.send(t, main, "from the web")
 	d.watch(t, main).until(t, "web answer in main", answered("echo: from the web"))
-	if c := d.mainInfo(t); !c.Main || c.ReadOnly || len(d.sessions(t)) != 0 {
+	if c := d.mainInfo(t); !c.Main || len(d.sessions(t)) != 0 {
 		t.Fatalf("main: %+v", c)
 	}
 	// Main takes a session override like a Chat session; its tests are in main_settings_test.go.

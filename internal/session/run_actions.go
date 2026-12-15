@@ -37,7 +37,7 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 // turn must not hold more authority than the turn that asked. A delegated caller would otherwise turn
 // a child's next turn into an Owner turn, with the Owner tools that follow from it.
 func (s *Service) compactAs(ctx context.Context, botID string, sessionID int64, instructions, requestID string, owner bool) error {
-	conv, err := s.writableSession(ctx, botID, sessionID)
+	conv, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	if s.leaseUntil.Load() != 0 {
 		return engine.ErrMaintenance
 	}
-	conv, err := s.writableSession(ctx, botID, sessionID)
+	conv, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
 	}

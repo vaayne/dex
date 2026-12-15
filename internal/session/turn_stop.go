@@ -14,7 +14,7 @@ import (
 // Stop cancels the observed task on Main. Without a target, other writable
 // sessions use session cancellation.
 func (s *Service) Stop(ctx context.Context, botID string, id int64, target *string) error {
-	c, err := s.writableSession(ctx, botID, id)
+	c, err := s.nonDreamSession(ctx, botID, id)
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func (s *Service) Stop(ctx context.Context, botID string, id int64, target *stri
 		return err
 	}
 	defer unlock()
-	conv, err := s.writableSession(ctx, botID, id)
+	conv, err := s.nonDreamSession(ctx, botID, id)
 	if err != nil {
 		return err
 	}

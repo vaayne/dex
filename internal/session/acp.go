@@ -176,11 +176,11 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	})
 	hooks := engine.AcpTurnHooks{Revoke: func() {}, Log: receiptTrace(sessionID, id)}
 	// A failed read only turns off interaction; the turn itself is already claimed.
-	writable, err := Writable(ctx, s.q, turn.session)
+	dreaming, err := InDream(ctx, s.q, turn.session)
 	if err != nil && ctx.Err() == nil {
 		receiptTrace(sessionID, id).WarnContext(ctx, "read ACP session owner", "err", err)
 	}
-	interactive := request.EntryKind == "dex.user" && writable
+	interactive := request.EntryKind == "dex.user" && err == nil && !dreaming
 	web := interactive && turn.source.Source == db.SourceUser && turn.source.Origin == "web"
 	if web || interactive && turn.source.Source == db.SourceParent {
 		hooks.OnInteraction = func(ctx context.Context, ask engine.AcpInteraction) engine.AcpInteractionAnswer {
@@ -251,12 +251,9 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 			hooks.Log.WarnContext(write, "save ACP instructions record", "err", err)
 		}
 	}
-	// A reply to a channel or a parent needs the whole answer, so only Web turns can be split.
-	independent, err := acceptsIndependentInput(ctx, s.q, turn.session)
-	if err != nil && ctx.Err() == nil {
-		hooks.Log.WarnContext(ctx, "read ACP independent input scope", "err", err)
-	}
-	if web && independent && stream.Next != nil {
+	// A reply to a channel or a parent needs the whole answer, so only Web turns
+	// or root Task delivery turns can be steered mid-run.
+	if (web || (turn.source.Source == db.SourceTask && !turn.session.ParentID.Valid)) && stream.Next != nil {
 		target := *request.Target
 		hooks.OnSteerable = func(send engine.AcpSteer) {
 			s.acpSteers.Store(request.Ref, acpSteer{target: target, send: send})
@@ -452,7 +449,7 @@ func (s *Service) AcpDetails(ctx context.Context, c Session, botID string) (repo
 	if sameTarget {
 		report = acpBindingReport(binding)
 	}
-	if !c.Writable || c.ExecutionID == 0 {
+	if c.ExecutionID == 0 {
 		return report, false
 	}
 	history, err := s.engine.AcpHistory(ctx, engine.Ref{BotID: botID, ID: c.ExecutionID}, 0)

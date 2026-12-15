@@ -54,6 +54,10 @@ func AutomationTargetEligible(ctx context.Context, q *sqlc.Queries, conv sqlc.Se
 	if conv.BotID != botID {
 		return false, nil
 	}
+	o, err := q.GetSessionOwner(ctx, conv.ID)
+	if err != nil || o.AutomationID != "" {
+		return false, err
+	}
 	return acceptsIndependentInput(ctx, q, conv)
 }
 
@@ -87,7 +91,6 @@ func ResolveAutomation(ctx context.Context, q *sqlc.Queries, row sqlc.Automation
 		return conv, project, "", err
 	}
 	runnerID, cwd := row.RunnerID, row.Cwd
-	pending := q.CountAutomationPending
 	if row.Session == "session" {
 		conv, err = AutomationTarget(ctx, q, row.BotID, row.TargetSessionID)
 		if errors.Is(err, ErrAutomationTarget) {
@@ -97,9 +100,8 @@ func ResolveAutomation(ctx context.Context, q *sqlc.Queries, row sqlc.Automation
 			return conv, project, "", err
 		}
 		runnerID, cwd = conv.RunnerID, conv.Cwd
-		pending = q.CountBoundAutomationPending
 	}
-	busy, err := pending(ctx, row.ID)
+	busy, err := q.CountBoundAutomationPending(ctx, row.ID)
 	if err != nil {
 		return conv, project, "", err
 	}
@@ -197,8 +199,11 @@ func bindAutomationSession(ctx context.Context, q *sqlc.Queries, in AutomationIn
 				return conv, fmt.Errorf("could not set Runner %q for Automation session %d", in.Expected.RunnerID, conv.ID)
 			}
 		}
+		if err := q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: in.Expected.BotID, Cwd: in.Expected.Cwd}); err != nil {
+			return conv, err
+		}
 	}
-	return conv, q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: in.Expected.BotID, Cwd: in.Expected.Cwd})
+	return conv, nil
 }
 
 // StoreAutomationInput stores a run and input in the caller's control transaction.

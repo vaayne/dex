@@ -60,7 +60,7 @@ func notifySendDenial(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, s
 	if err != nil {
 		return "", err
 	}
-	if source.Source == db.SourceAutomation || o.AutomationID != "" {
+	if source.Source == db.SourceAutomation {
 		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result.", nil
 	}
 	if o.DreamID != "" {

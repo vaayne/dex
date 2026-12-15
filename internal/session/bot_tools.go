@@ -245,18 +245,13 @@ func (s *Service) ToolBotCaller(ctx context.Context, r engine.TaskContext, chang
 	if err != nil {
 		return err
 	}
-	if !change {
-		if dreaming, err := inDream(ctx, s.q, conv); err != nil {
-			return err
-		} else if dreaming || !entry(conv.ChannelKey) {
-			return fmt.Errorf("%w: bot tools need Main, a Session, or an automation session", errBotCaller)
-		}
-		return nil
-	}
-	if ok, err := Writable(ctx, s.q, conv); err != nil {
+	if dreaming, err := InDream(ctx, s.q, conv); err != nil {
 		return err
-	} else if !ok {
-		return fmt.Errorf("%w: changing a bot needs Main or a Session", errBotCaller)
+	} else if dreaming {
+		return fmt.Errorf("%w: dream sessions cannot use bot tools", errBotCaller)
+	}
+	if !change {
+		return nil
 	}
 	if err := CheckToolWrite(ctx, s.q, conv, source); err != nil {
 		return errors.Join(errBotCaller, err)

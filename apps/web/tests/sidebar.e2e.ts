@@ -568,7 +568,6 @@ test("limits the recent picker without hiding older matches", async ({ app, brow
           title: index === 0 ? "A singular earlier example" : `Recent example ${index}`,
           channel: "web",
           main: false,
-          readOnly: false,
           cwd: "",
           createdAt: index,
           updatedAt: index,

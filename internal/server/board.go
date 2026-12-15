@@ -61,7 +61,7 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 		}
 		for _, session := range sessions {
 			// Cross-Bot child sessions appear in both lists. Count them for their own Bot.
-			if session.BotID == "" && session.AutomationID == "" {
+			if session.BotID == "" && (session.AutomationID == "" || session.HasOwnerMessage) {
 				sources = append(sources, sessionActivitySource{owner: bot.ID, Session: session})
 			}
 		}
@@ -146,7 +146,7 @@ func sidebarCandidate(c session.Session, state api.SessionActivityState, cutoff 
 		if !c.HasOwnerMessage {
 			return false
 		}
-	} else if !c.Writable {
+	} else if c.AutomationID != "" && !c.HasOwnerMessage {
 		return false
 	}
 	return state != api.SessionActivityStateIdle || c.EndedAt > 0 && c.UpdatedAt >= cutoff

@@ -332,36 +332,21 @@ function useLiveNow(active: boolean): number {
 
 export function SessionMonitors({
   sessionId,
-  writable,
   visible,
   ready,
 }: {
   sessionId: number;
-  writable: boolean;
   visible: boolean;
   ready: boolean;
 }) {
   const botId = useBotId();
 
   return visible ? (
-    <MonitorStrip
-      key={`${botId}:${sessionId}:${writable}`}
-      scope={{ botId, sessionId }}
-      writable={writable}
-      ready={ready}
-    />
+    <MonitorStrip key={`${botId}:${sessionId}`} scope={{ botId, sessionId }} ready={ready} />
   ) : null;
 }
 
-function MonitorStrip({
-  scope,
-  writable,
-  ready,
-}: {
-  scope: SessionScope;
-  writable: boolean;
-  ready: boolean;
-}) {
+function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean }) {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
 
@@ -499,7 +484,7 @@ function MonitorStrip({
                   <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
                   <ul aria-label={title} className="divide-y divide-border">
                     {items.map((m) => (
-                      <MonitorItem key={m.id} item={m} scope={scope} writable={writable} now={now} />
+                      <MonitorItem key={m.id} item={m} scope={scope} now={now} />
                     ))}
                   </ul>
                 </section>
@@ -556,17 +541,7 @@ function ChildSessionItem({ entry }: { entry: ActiveChildEntry }) {
   );
 }
 
-function MonitorItem({
-  item,
-  scope,
-  writable,
-  now,
-}: {
-  item: Monitor;
-  scope: SessionScope;
-  writable: boolean;
-  now: number;
-}) {
+function MonitorItem({ item, scope, now }: { item: Monitor; scope: SessionScope; now: number }) {
   const [commandOpen, setCommandOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const client = useQueryClient();
@@ -643,7 +618,7 @@ function MonitorItem({
       {item.outcome && item.outcome !== item.state && (
         <p className="text-muted-foreground wrap-anywhere">{item.outcome}</p>
       )}
-      {writable && (canInspect || active) && (
+      {(canInspect || active) && (
         <div className="flex flex-wrap items-center gap-1">
           {canInspect && (
             <Button
@@ -697,7 +672,7 @@ function MonitorItem({
           Could not stop monitor: {errorText(stop.error)}
         </p>
       )}
-      {writable && commandOpen && <CommandDetail scope={scope} id={item.id} live={liveProcess} />}
+      {commandOpen && <CommandDetail scope={scope} id={item.id} live={liveProcess} />}
     </li>
   );
 }

@@ -30,7 +30,7 @@ type Origin struct {
 // A non-empty runnerID (local or an SSH environment) selects the environment of the fork;
 // empty keeps the selection of the source.
 func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int64, before bool, requestID, runnerID string) (Session, error) {
-	conv, err := s.writableSession(ctx, botID, sessionID)
+	conv, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return Session{}, err
 	}

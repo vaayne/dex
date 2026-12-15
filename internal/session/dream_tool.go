@@ -28,7 +28,7 @@ func (s *Service) ToolReadDreamMessage(ctx context.Context, caller engine.TaskCo
 	if err != nil || owner.BotID != caller.BotID || owner.ParentID.Valid {
 		return DreamMessagePage{}, denied
 	}
-	if dreaming, err := inDream(ctx, s.q, owner); err != nil || dreaming {
+	if dreaming, err := InDream(ctx, s.q, owner); err != nil || dreaming {
 		return DreamMessagePage{}, denied
 	}
 	text := message.Content

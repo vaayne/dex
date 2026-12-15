@@ -395,7 +395,7 @@ func (s *Service) readable(ctx context.Context, id string) (sqlc.Session, error)
 	if err != nil {
 		return c, err
 	}
-	if dreaming, err := inDream(ctx, s.q, c); err != nil || dreaming {
+	if dreaming, err := InDream(ctx, s.q, c); err != nil || dreaming {
 		return c, cmp.Or(err, ErrNotFound)
 	}
 	return c, nil

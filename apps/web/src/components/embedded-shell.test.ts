@@ -68,7 +68,6 @@ test.each(["/b/default", "/b/default/bot"])(
       id: 1,
       channel: "web",
       main: true,
-      readOnly: false,
       runnerEditable: false,
       cwd: "",
       title: "",

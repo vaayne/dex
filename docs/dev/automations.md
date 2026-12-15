@@ -2,12 +2,12 @@
 
 This document describes automations, schedules, and their results.
 
-Main and writable top-level Web sessions have five automation tools:
+Non-dream Sessions have five automation tools:
 `automation_list`, `automation_get`, `automation_create`, `automation_update`, and
 `automation_run`. Typed engine callbacks call the automation service. The model
 cannot select another bot. Business validation checks the calling execution
 and input before it exposes automation data or changes. These tools require a
-user turn in Main or a top-level Web session.
+user turn in a non-dream session.
 
 Tool updates are partial. A metadata edit keeps the next due time. An enabled-only update pauses or resumes an automation
 without replacing its prompt or project directory. Creation copies the calling Session's saved project and Runner selection.
@@ -34,12 +34,12 @@ in `automation_runs.session_id`, either reused or fresh per run), or to a saved
 existing session, and moves `next_due_at` past now. The message uses normal
 durable delivery.
 
-In `session` mode, the Automation stores the ID of a writable Session
+In `session` mode, the Automation stores the ID of an eligible non-Automation Session
 of its own Bot, including a child Session. Deleting the Session clears the reference. Both a save and the input writer
 validate the target. A missing or ineligible target skips the run with a reason.
 An Automation does not create or fall back to another session. Its prompt queues as
 a follow-up if the session is busy. Only a pending input of the same Automation
-counts as overlap. Stop and Clear work on the session as usual.
+counts as overlap across all modes. Stop and Clear work on the session as usual.
 
 The Automation API and tools select a Runner with `runnerId`. An empty value
 follows the bot. `local` or an SSH Machine ID from `runner_list` pins the Runner.
@@ -58,10 +58,11 @@ for Automations that follow it.
 
 Each run stores its effective Runner and project (`automation_runs.runner_id`
 and `cwd`) and, for owned sessions, `automation_runs.session_id`. A reused
-Session continues only if the last run has the same recorded Runner. Otherwise
-Dex starts a new Session and links the new run to it. The old transcript stays
-readable and read-only, and its Session page offers a bottom follow-up composer
-that starts a new writable Session from that run.
+Session continues only if the last run has the same recorded Runner, and keeps
+any project directory the Owner changed in that Session. Otherwise
+Dex starts a new Session and links the new run to it. Automation Sessions use
+the standard composer so the Owner can reply directly in place without
+changing the Automation schedule.
 
 The `configured_channel_addresses` view defines authorized recipients directly
 from channel settings. The shared `operations` table stores committed tool
@@ -140,7 +141,7 @@ existing conversation of the same bot only as its owner. It does not start a
 turn in that conversation. If no target resolves, the run list shows
 `not delivered: no notification target`.
 
-Read-only Automation transcripts show Monitors, not delivery records.
+Automation transcripts show Monitors, not delivery records.
 A pre-start skip has no transcript. Delivery records stay in the Outbox and do
 not add notification entries to the Main timeline.
 
@@ -158,12 +159,12 @@ The query excludes dismissed results unless `includeDismissed=true`.
 timestamp and return `404` for runs that do not qualify. Repeated writes are safe.
 
 The Web UI uses the shared list for Board **Updates**, Automation history, and
-Automation Session follow-up. Both Board and the Automation detail page link
+Automation Session status. Both Board and the Automation detail page link
 runs directly to `/b/$botId/s/$sessionId` (there is no separate
 `/board/results/$runId` route). Board groups unhandled results under **Updates**
 and refreshes every 10 seconds while open. Opening an Automation Session marks
-all unread results for that Session as read, shows a bottom composer to follow
-up in a new writable Session, and lets the Owner mark a failed run handled.
+all unread results for that Session as read, uses the standard composer for
+direct replies in the same Session, and lets the Owner mark a failed run handled.
 Read and dismiss writes invalidate the result list and Board attention.
 Continue in a session pins the run's available Local or Machine Runner and
 sets its project. A Sandbox, unavailable Runner, or missing Runner record

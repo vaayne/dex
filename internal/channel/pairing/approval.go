@@ -200,7 +200,7 @@ func (s *Service) ConfirmChannelChange(ctx context.Context, id string) (err erro
 	if err != nil || conv.BotID != p.caller || conv.ParentID.Valid {
 		return ErrChannelApproval
 	}
-	if ok, err := session.Writable(ctx, s.q, conv); err != nil || !ok {
+	if dreaming, err := session.InDream(ctx, s.q, conv); err != nil || dreaming {
 		return ErrChannelApproval
 	}
 	if db.RequireBotExists(ctx, s.q, p.caller) != nil || db.RequireBotExists(ctx, s.q, p.BotID) != nil {

@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -141,7 +140,7 @@ func TestUserAutomationReportsStructuredOutcomesAndDuplicates(t *testing.T) {
 	}
 }
 
-func TestUserAutomationAppliesItsProjectOnEveryRun(t *testing.T) {
+func TestUserAutomationInitializesReuseProjectWithoutOverwritingSessionCwd(t *testing.T) {
 	t.Parallel()
 	// Given a reusable routine with a project directory.
 	d := startDex(t, t.TempDir(), "")
@@ -160,28 +159,16 @@ func TestUserAutomationAppliesItsProjectOnEveryRun(t *testing.T) {
 	run := d.runNow(t, a.ID)
 	d.watch(t, run.SessionID).until(t, "project cwd", answered("bash: "+first))
 	settledRoutine(t, d, a.ID, run.ID)
-	// When the project changes before the next run.
-	body["cwd"] = second
-	d.must(t, http.MethodPut, "/api/bots/default/automations/"+a.ID, body, nil)
+
+	// When the owner changes the session's project directory, a later reuse run preserves it.
+	d.must(t, http.MethodPut, projectURL(run.SessionID), map[string]string{"cwd": second}, nil)
 	next := d.runNow(t, a.ID)
-	// Then the same session uses the new project.
 	if next.SessionID != run.SessionID {
 		t.Fatal("routine did not reuse its session")
 	}
-	d.watch(t, next.SessionID).until(t, "updated project cwd", answered("bash: "+second))
+	d.watch(t, next.SessionID).until(t, "preserved session cwd", answered("bash: "+second))
 	settledRoutine(t, d, a.ID, next.ID)
-	// And clearing the override restores the bot workspace on the same session.
-	body["cwd"] = ""
-	d.must(t, http.MethodPut, "/api/bots/default/automations/"+a.ID, body, nil)
-	cleared := d.runNow(t, a.ID)
-	d.watch(t, cleared.SessionID).until(t, "workspace restored", func(tr *transcript) bool {
-		for _, item := range tr.items {
-			if item.Kind == "assistant" && strings.HasPrefix(item.Text, "bash: ") && strings.HasSuffix(item.Text, "/agents/default/workspace") {
-				return true
-			}
-		}
-		return false
-	})
+	assertProject(t, d, next.SessionID, second)
 }
 
 func TestUserAutomationRecoversCommittedInputWithoutRepeatingScheduledRun(t *testing.T) {

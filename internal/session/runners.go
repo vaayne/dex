@@ -101,8 +101,8 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 	if err != nil {
 		return Session{}, err
 	}
-	if ok, err := Writable(ctx, q, conv); err != nil || !ok {
-		return Session{}, cmp.Or(err, ErrProjectForbidden)
+	if dreaming, err := InDream(ctx, q, conv); err != nil || dreaming {
+		return Session{}, cmp.Or(err, ErrNotFound)
 	}
 	runnerID, err = checkRunner(ctx, q, runnerID)
 	if err != nil {

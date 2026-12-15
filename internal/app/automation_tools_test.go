@@ -223,12 +223,10 @@ func TestUserAutomationBusinessBoundaryRejectsUntrustedSources(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), "UPDATE submissions SET origin='web' WHERE id=?", source.SourceRequestID); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"automation:boundary", "task:boundary", "dream:boundary", "telegram:7"} {
-		if _, err := conn.ExecContext(t.Context(), "UPDATE sessions SET channel_key=? WHERE id=?", key, id); err != nil {
-			t.Fatal(err)
-		}
-		reject(source)
+	if _, err := conn.ExecContext(t.Context(), "INSERT INTO submissions (id,session_id,content,attachments,source,status,created_at) VALUES ('dream-owner',?,'x','[]','dream','done',1)", id); err != nil {
+		t.Fatal(err)
 	}
+	reject(source)
 }
 
 func TestUserAutomationMutationFailurePreservesCauseAndRollsBack(t *testing.T) {

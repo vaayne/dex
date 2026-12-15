@@ -52,19 +52,14 @@ describe("Automation run history", () => {
     await expect(browser).toHaveURL(`/b/${bot.id}/s/${result.sessionId}`);
 
     const followUpText = "Please triage the queued release.";
-    await screen.getByRole("textbox", `Follow up in a new session with ${bot.name}`).fill(followUpText);
+    await screen.getByRole("textbox", `Message ${bot.name}`).fill(followUpText);
     await screen.getByRole("button", "Send message").tap();
 
-    await expect
-      .poll(async () => new URL(await browser.url()).pathname)
-      .not.toBe(`/b/${bot.id}/s/${result.sessionId}`);
-    await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
+    await expect(browser).toHaveURL(`/b/${bot.id}/s/${result.sessionId}`);
     await expect(screen.getByRole("textbox", `Message ${bot.name}`)).toBeVisible();
 
     const message = browser
       .locator(".dex-pane-body [data-user-message]:not([inert] *)")
-      .filter({ hasText: `Follow up on the ${name} result (changed).` })
-      .filter({ hasText: `Run transcript: /b/${bot.id}/s/${result.sessionId} (run ${result.runId})` })
       .filter({ hasText: followUpText });
 
     await expect(message).toBeVisible();
@@ -128,7 +123,7 @@ describe("Automation run history", () => {
     await expect(screen.getByText("Handled", { exact: true })).toBeVisible();
     await expect(markHandled).toHaveCount(0);
   });
-  test("offers Monitors on a read-only Automation transcript", async ({ app, browser, screen }) => {
+  test("opens a writable composer on an Automation transcript", async ({ app, browser, screen }) => {
     await app.open("/");
     const origin = new URL(await browser.url());
 
@@ -146,7 +141,7 @@ describe("Automation run history", () => {
       client,
       path: { botId: bot.id },
       body: {
-        name: "Read-only Background fixture",
+        name: "Writable Background fixture",
         prompt: "Routine transcript",
         schedule: { kind: "daily", time: "09:00" },
         timeZone: "UTC",
@@ -165,11 +160,8 @@ describe("Automation run history", () => {
 
     expect(run.sessionId).toBeDefined();
     await app.open(`/b/${bot.id}/s/${run.sessionId}`);
-    await expect(screen.getByText("Starts a new session · automation stays unchanged")).toBeVisible();
     await expect(screen.getByRole("button", /^Monitors:/)).toHaveCount(0);
-    await expect(screen.getByRole("button", /Show command|^Stop$/)).toHaveCount(0);
-    await expect(screen.getByRole("textbox", `Follow up in a new session with ${bot.name}`)).toBeVisible();
-    await expect(screen.getByRole("textbox", `Message ${bot.name}`)).toHaveCount(0);
+    await expect(screen.getByRole("textbox", `Message ${bot.name}`)).toBeVisible();
   });
 
   test("shows when a skipped run has no notification target", async ({ app, browser, screen }) => {

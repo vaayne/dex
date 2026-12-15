@@ -25,12 +25,12 @@ func botSession(ctx context.Context, q *sqlc.Queries, botID string, id int64) (s
 	return conv, err
 }
 
-func (s *Service) writableSession(ctx context.Context, botID string, id int64) (sqlc.Session, error) {
+func (s *Service) nonDreamSession(ctx context.Context, botID string, id int64) (sqlc.Session, error) {
 	conv, err := botSession(ctx, s.q, botID, id)
 	if err != nil {
 		return conv, err
 	}
-	if ok, err := Writable(ctx, s.q, conv); err != nil || !ok {
+	if dreaming, err := InDream(ctx, s.q, conv); err != nil || dreaming {
 		return conv, cmp.Or(err, ErrNotFound)
 	}
 	return conv, nil
@@ -83,16 +83,21 @@ func CheckToolWrite(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sou
 	if err := db.RequireBotExists(ctx, q, conv.BotID); err != nil {
 		return err
 	}
-	return checkRunScope(ctx, q, conv, source.ID)
+	return checkRunScope(ctx, q, conv, source)
 }
 
 // A stopped delivery may still have a pending submission. Use the caller's
 // transaction so Stop cannot race the write that starts more work.
-func checkRunScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, id string) error {
-	if scoped, err := deliveryScope(ctx, q, conv, id); err != nil || !scoped {
+// User input is never blocked by Task scope; Stop is checked via StopRequested
+// and task_* tools enforce ActiveTaskInput independently.
+func checkRunScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission) error {
+	if source.Source == db.SourceUser {
+		return nil
+	}
+	if scoped, err := deliveryScope(ctx, q, conv, source.ID); err != nil || !scoped {
 		return err
 	}
-	if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: id, SessionID: conv.ID}); err != nil {
+	if _, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: source.ID, SessionID: conv.ID}); err != nil {
 		return errors.Join(ErrTaskConflict, err)
 	}
 	return nil
@@ -107,7 +112,7 @@ func (s *Service) sessionParent(ctx context.Context, r engine.TaskContext) (sqlc
 	if !strings.HasPrefix(r.Key, r.BotID+"/") {
 		return conv, fmt.Errorf("%w: a durable tool key is required", errSessionInvalid)
 	}
-	if dreaming, err := inDream(ctx, s.q, conv); err != nil || dreaming {
+	if dreaming, err := InDream(ctx, s.q, conv); err != nil || dreaming {
 		return conv, cmp.Or(err, fmt.Errorf("%w: dream sessions cannot manage child sessions", errSessionInvalid))
 	}
 	return conv, nil
