@@ -2,10 +2,10 @@ import { z } from "zod";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity as Pulse, Check, ChevronDown, ChevronRight, X } from "lucide-react";
+import { Activity as Pulse, Check, ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { markSessionSeen } from "../api/generated/sdk.gen";
-import { activity, type LiveSessionRow } from "../lib/activity";
+import { activity, type LiveSessionRow, type RecentRow } from "../lib/activity";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
 import { useNativeBackOverlay } from "../lib/native-host";
@@ -14,7 +14,6 @@ import { sessionStateName } from "../lib/sessions";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
-import { SessionStatusIcon } from "./session-status";
 import { Button } from "./ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -52,17 +51,20 @@ function writeExpandPrefs(prefs: ExpandPrefs) {
   }
 }
 
-const overlayRowClass =
-  "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent focus-visible:outline-ring";
+const rowClass = "group/row relative flex items-center rounded-md transition-colors hover:bg-accent";
 
-const sidebarRowClass =
-  "flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-accent focus-visible:outline-ring";
+const activeRowClass = "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]";
+
+const desktopActionClass =
+  "absolute right-1 size-7 shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100";
 
 export function LiveSessionsList({
   variant,
+  mobileDrawer = false,
   onNavigate,
 }: {
   variant: "sidebar" | "overlay";
+  mobileDrawer?: boolean;
   onNavigate?: () => void;
 }) {
   const board = useQuery(boardAttentionOptions());
@@ -136,24 +138,45 @@ export function LiveSessionsList({
     return bots.data?.bots.find((item) => item.id === botId)?.name ?? botId;
   }
 
-  function botMeta(botId: string, parentTitle?: string) {
+  const touchLayout = variant === "overlay" || mobileDrawer;
+
+  const rowLinkClass = cn(
+    "flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 focus-visible:outline-ring",
+    touchLayout ? "min-h-11 py-1.5 text-sm" : "min-h-8 py-1 text-xs",
+  );
+
+  const actionClass = touchLayout
+    ? mobileDrawer
+      ? "size-11 shrink-0"
+      : "size-11 shrink-0 sm:size-8"
+    : desktopActionClass;
+
+  function botMeta(botId: string, suffix?: string) {
     const bot = bots.data?.bots.find((item) => item.id === botId);
 
     return (
       <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
         <BotAvatar bot={bot ?? { id: botId, name: botId }} className="size-3.5 shrink-0 rounded-sm text-xs" />
-        <span className="truncate">{bot?.name ?? botId}</span>
-        {parentTitle ? (
+        <span className={cn("truncate", suffix ? "max-w-1/2 shrink-0" : "min-w-0")}>
+          {bot?.name ?? botId}
+        </span>
+        {suffix ? (
           <>
-            <span aria-hidden>·</span>
-            <span className="truncate">{parentTitle}</span>
+            <span className="shrink-0" aria-hidden>
+              ·
+            </span>
+            <span className="min-w-0 flex-1 truncate">{suffix}</span>
           </>
         ) : null}
       </span>
     );
   }
 
-  function renderSessionRow(row: LiveSessionRow, showMarkRead: boolean) {
+  function renderSessionRow(
+    row: LiveSessionRow,
+    options: { group: "needs" | "running" | "recent"; showMarkRead: boolean; disambiguator?: string },
+  ) {
+    const { group, showMarkRead, disambiguator } = options;
     const title = row.main ? "Main" : row.title.trim() || `Session #${row.id}`;
     const params = { botId: row.botId, sessionId: String(row.id) };
 
@@ -162,32 +185,61 @@ export function LiveSessionsList({
       : ({ to: "/b/$botId/s/$sessionId", params } as const);
 
     const active = row.main ? path === `/b/${row.botId}` : path === `/b/${row.botId}/s/${row.id}`;
+    const emphasize = group === "needs" || (showMarkRead && row.unread);
+    const hasOverlayAction = !touchLayout && showMarkRead && row.unread;
 
     return (
-      <div key={sessionKey(row)} className="flex items-center gap-0.5">
+      <div key={sessionKey(row)} className={cn(rowClass, active && activeRowClass)}>
         <Link
           {...rowHref}
           data-activity-row
           aria-current={active ? "page" : undefined}
           aria-label={`${title}, ${sessionStateName[row.state]} · ${botName(row.botId)}`}
           onClick={onNavigate}
-          className={cn(
-            variant === "sidebar" ? sidebarRowClass : overlayRowClass,
-            active && "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]",
-          )}
+          className={rowLinkClass}
         >
-          <SessionStatusIcon state={row.state} />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className={cn("truncate text-foreground", row.unread && "font-semibold")}>{title}</span>
-            {botMeta(row.botId, row.parentTitle)}
+            <span className={cn("truncate text-foreground", emphasize && "font-semibold")}>{title}</span>
+            {botMeta(row.botId, group === "recent" ? disambiguator : row.parentTitle)}
           </span>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{row.text}</span>
+          <span
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 text-xs tabular-nums",
+              hasOverlayAction &&
+                "transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0",
+            )}
+          >
+            {group === "needs" ? (
+              <span
+                className={cn(
+                  row.state === "failed"
+                    ? "text-red"
+                    : row.state === "offline"
+                      ? "text-muted-foreground"
+                      : "text-orange",
+                )}
+              >
+                {row.text}
+              </span>
+            ) : group === "running" ? (
+              row.text ? (
+                <span className="text-muted-foreground">{row.text}</span>
+              ) : (
+                <LoaderCircle className="size-3 shrink-0 text-primary motion-safe:animate-spin" aria-hidden />
+              )
+            ) : (
+              <>
+                <span className="text-muted-foreground">{row.text}</span>
+                <span className="size-1.5 shrink-0 rounded-full bg-green" aria-hidden />
+              </>
+            )}
+          </span>
         </Link>
         {showMarkRead && row.unread ? (
           <Button
             variant="ghost"
             size="icon-sm"
-            className={variant === "sidebar" ? "size-7 shrink-0" : "size-11 shrink-0 sm:size-8"}
+            className={actionClass}
             aria-label={`Mark ${title} as read`}
             title="Mark as read"
             disabled={seen.isPending}
@@ -196,6 +248,38 @@ export function LiveSessionsList({
             <Check className="size-3.5" aria-hidden />
           </Button>
         ) : null}
+      </div>
+    );
+  }
+
+  function renderRecentRow(row: RecentRow) {
+    const active = path === `/b/${row.botId}/s/${row.id}`;
+
+    return (
+      <div key={sessionKey(row)} className={cn(rowClass, active && activeRowClass)}>
+        <Link
+          to="/b/$botId/s/$sessionId"
+          params={{ botId: row.botId, sessionId: String(row.id) }}
+          data-activity-row
+          aria-current={active ? "page" : undefined}
+          onClick={onNavigate}
+          className={cn(rowLinkClass, !touchLayout && "group-hover/row:pr-9 group-focus-within/row:pr-9")}
+        >
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-foreground">{row.title}</span>
+            {botMeta(row.botId, row.disambiguator)}
+          </span>
+        </Link>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={actionClass}
+          aria-label={`Remove ${row.title} from Recent`}
+          title="Remove"
+          onClick={() => updateRecents({ remove: sessionKey(row) })}
+        >
+          <X className="size-3.5" aria-hidden />
+        </Button>
       </div>
     );
   }
@@ -243,7 +327,9 @@ export function LiveSessionsList({
             </span>
           </button>
           {needsExpanded ? (
-            <div className="flex flex-col gap-0.5">{needs.map((row) => renderSessionRow(row, true))}</div>
+            <div className="flex flex-col gap-0.5">
+              {needs.map((row) => renderSessionRow(row, { group: "needs", showMarkRead: true }))}
+            </div>
           ) : null}
         </section>
       ) : null}
@@ -272,7 +358,9 @@ export function LiveSessionsList({
             </span>
           </button>
           {prefs.running ? (
-            <div className="flex flex-col gap-0.5">{running.map((row) => renderSessionRow(row, false))}</div>
+            <div className="flex flex-col gap-0.5">
+              {running.map((row) => renderSessionRow(row, { group: "running", showMarkRead: false }))}
+            </div>
           ) : null}
         </section>
       ) : null}
@@ -291,12 +379,9 @@ export function LiveSessionsList({
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden />
             )}
-            {unreadDone.length > 0 ? (
-              <span className="size-1.5 shrink-0 rounded-full bg-green" aria-hidden />
-            ) : null}
             <span>Recent</span>
             {unreadDone.length > 0 ? (
-              <span className="ml-auto rounded-full bg-green-tint px-1.5 font-mono text-xs text-green tabular-nums">
+              <span className="rounded-full bg-green-tint px-1.5 font-mono text-xs text-green tabular-nums">
                 {unreadDone.length}
               </span>
             ) : null}
@@ -316,59 +401,16 @@ export function LiveSessionsList({
         </div>
         {prefs.recent ? (
           <div className="flex flex-col gap-0.5">
-            {unreadDone.map((row) => renderSessionRow(row, true))}
-            {recent.map((row) => {
-              const active = path === `/b/${row.botId}/s/${row.id}`;
-
-              return (
-                <div key={sessionKey(row)} className="group/recent flex items-center gap-0.5">
-                  <Link
-                    to="/b/$botId/s/$sessionId"
-                    params={{ botId: row.botId, sessionId: String(row.id) }}
-                    data-activity-row
-                    aria-current={active ? "page" : undefined}
-                    onClick={onNavigate}
-                    className={cn(
-                      variant === "sidebar" ? sidebarRowClass : overlayRowClass,
-                      active && "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]",
-                    )}
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-foreground">{row.title}</span>
-                      {botMeta(row.botId)}
-                    </span>
-                  </Link>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className={cn(
-                      variant === "sidebar"
-                        ? "size-7 shrink-0 opacity-0 group-hover/recent:opacity-100 focus-visible:opacity-100"
-                        : "size-11 shrink-0 sm:size-8",
-                    )}
-                    aria-label={`Remove ${row.title} from Recent`}
-                    title="Remove"
-                    onClick={() => updateRecents({ remove: sessionKey(row) })}
-                  >
-                    <X className="size-3.5" aria-hidden />
-                  </Button>
-                </div>
-              );
-            })}
+            {unreadDone.map((row) =>
+              renderSessionRow(row, {
+                group: "recent",
+                showMarkRead: true,
+                disambiguator: row.disambiguator,
+              }),
+            )}
+            {recent.map(renderRecentRow)}
             {!hasRecentContent ? (
               <p className="px-2 py-1.5 text-xs text-muted-foreground">No recent sessions yet.</p>
-            ) : null}
-            {variant === "sidebar" ? (
-              <Link
-                to="/sessions"
-                search={{}}
-                data-activity-row
-                onClick={onNavigate}
-                className="flex items-center justify-between rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-              >
-                <span>All sessions</span>
-                <ChevronRight className="size-3.5" aria-hidden />
-              </Link>
             ) : null}
           </div>
         ) : null}

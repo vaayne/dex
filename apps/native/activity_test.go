@@ -111,9 +111,9 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		t.Fatalf("unreadDone = %+v, want only id 10", view.unreadDone)
 	}
 
-	// Recent: excludes occupied (10) and current (20), capped at 5, uses live title for 30.
-	if len(view.recent) != 5 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[4].ID != 34 {
-		t.Fatalf("recent = %+v, want 5 items starting with id 30 ('Visited live title') and ending with 34", view.recent)
+	// Recent: excludes occupied (10) and current (20), shares 5 rows with unreadDone (1 + 4), uses live title for 30.
+	if len(view.recent) != 4 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[3].ID != 33 {
+		t.Fatalf("recent = %+v, want 4 items starting with id 30 ('Visited live title') and ending with 33", view.recent)
 	}
 
 	// Pill priority: needs > running > unread > idle.
@@ -142,6 +142,48 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 	idle := sessionActivity(&api.BoardAttention{}, now, nil, sessionKey{})
 	if idle.pill.tone != pillToneIdle || idle.pill.count != 0 || idle.pill.text != "" || idle.label != "Sessions" {
 		t.Fatalf("idle pill = %+v, label = %q", idle.pill, idle.label)
+	}
+}
+
+func TestSessionActivityCompactTextAndDisambiguator(t *testing.T) {
+	t.Parallel()
+	now := int64(10 * time.Minute / time.Millisecond)
+	twoMinAgo := now - 2*time.Minute.Milliseconds()
+	oneMonitor := 1
+
+	board := &api.BoardAttention{
+		Recent: []api.BoardRecentSession{
+			{BotId: "ops", Id: 10, Title: "Deploy"},
+			{BotId: "ops", Id: 11, Title: "Watch"},
+		},
+		Sessions: []api.BoardAttentionSession{
+			{BotId: "ops", Id: 1, Title: "Fresh run", State: api.BoardAttentionSessionStateRunning, Busy: true, Since: &now},
+			{BotId: "ops", Id: 10, Title: "Deploy", State: api.BoardAttentionSessionStateDone, Since: &twoMinAgo},
+			// Done with active monitor stays only in running, not unreadDone.
+			{BotId: "ops", Id: 11, Title: "Watch", State: api.BoardAttentionSessionStateDone, Busy: false, ActiveMonitors: &oneMonitor, Since: &twoMinAgo},
+		},
+	}
+	visits := []recentVisit{
+		{sessionKey: sessionKey{"ops", 20}, Title: "Deploy", At: 100},
+		{sessionKey: sessionKey{"coder", 21}, Title: "Deploy", At: 99},
+	}
+
+	view := sessionActivity(board, now, visits, sessionKey{})
+	if len(view.running) != 2 {
+		t.Fatalf("running = %+v, want 2 items", view.running)
+	}
+	runningTexts := map[int64]string{}
+	for _, row := range view.running {
+		runningTexts[row.ID] = row.text
+	}
+	if runningTexts[1] != "" || runningTexts[11] != "1 monitor" {
+		t.Fatalf("running texts = %+v, want 1:'', 11:'1 monitor'", runningTexts)
+	}
+	if len(view.unreadDone) != 1 || view.unreadDone[0].ID != 10 || view.unreadDone[0].text != "2m" || view.unreadDone[0].disambiguator != "#10" {
+		t.Fatalf("unreadDone = %+v, want id 10 with text '2m' and disambiguator '#10'", view.unreadDone)
+	}
+	if len(view.recent) != 2 || view.recent[0].disambiguator != "#20" || view.recent[1].disambiguator != "" {
+		t.Fatalf("recent = %+v, want ops#20 disambiguated and coder#21 empty", view.recent)
 	}
 }
 

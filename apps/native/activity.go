@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -36,6 +36,11 @@ type recentVisit struct {
 	sessionKey
 	Title string `json:"title"`
 	At    int64  `json:"at"`
+}
+
+type recentRow struct {
+	recentVisit
+	disambiguator string
 }
 
 type recentVisits struct {
@@ -91,6 +96,7 @@ type activityRow struct {
 	text           string
 	unread         bool
 	activeMonitors int
+	disambiguator  string
 }
 
 func (r activityRow) route() nativeRoute {
@@ -120,7 +126,7 @@ type sessionActivityView struct {
 	running    []activityRow
 	unreadDone []activityRow
 	status     []activityRow
-	recent     []recentVisit
+	recent     []recentRow
 	need       int
 	pill       activityPill
 	label      string
@@ -196,6 +202,7 @@ func sessionActivity(board *api.BoardAttention, now int64, visits []recentVisit,
 				needsKeys[row.sessionKey] = true
 			}
 		}
+		runningKeys := map[sessionKey]bool{}
 		for _, row := range projected {
 			if needsKeys[row.sessionKey] {
 				continue
@@ -203,10 +210,11 @@ func sessionActivity(board *api.BoardAttention, now int64, visits []recentVisit,
 			if (!row.main || row.activeMonitors > 0) &&
 				(row.state == api.SessionActivityStateRunning || row.state == api.SessionActivityStateQueued || row.activeMonitors > 0) {
 				view.running = append(view.running, row)
+				runningKeys[row.sessionKey] = true
 			}
 		}
 		for _, row := range projected {
-			if !row.main && row.state == api.SessionActivityStateDone && eligible[row.sessionKey] {
+			if !row.main && row.state == api.SessionActivityStateDone && eligible[row.sessionKey] && !runningKeys[row.sessionKey] {
 				view.unreadDone = append(view.unreadDone, row)
 			}
 		}
@@ -221,14 +229,40 @@ func sessionActivity(board *api.BoardAttention, now int64, visits []recentVisit,
 	for _, row := range view.status {
 		occupied[row.sessionKey] = true
 	}
+	recentLimit := max(0, 5-len(view.unreadDone))
 	for _, row := range visits {
+		if len(view.recent) >= recentLimit {
+			break
+		}
 		if occupied[row.sessionKey] || row.sessionKey == current {
 			continue
 		}
 		row.Title = cmp.Or(strings.TrimSpace(titles[row.sessionKey]), strings.TrimSpace(row.Title), "New session")
-		view.recent = append(view.recent, row)
-		if len(view.recent) == 5 {
-			break
+		view.recent = append(view.recent, recentRow{recentVisit: row})
+	}
+
+	// Same-title Sessions on one Bot show #id in the subtitle so each row is distinct.
+	titleCounts := map[string]map[string]int{}
+	countTitle := func(botID, title string) {
+		if titleCounts[botID] == nil {
+			titleCounts[botID] = map[string]int{}
+		}
+		titleCounts[botID][title]++
+	}
+	for _, row := range view.unreadDone {
+		countTitle(row.BotID, row.title)
+	}
+	for _, row := range view.recent {
+		countTitle(row.BotID, row.Title)
+	}
+	for i := range view.unreadDone {
+		if titleCounts[view.unreadDone[i].BotID][view.unreadDone[i].title] > 1 {
+			view.unreadDone[i].disambiguator = "#" + strconv.FormatInt(view.unreadDone[i].ID, 10)
+		}
+	}
+	for i := range view.recent {
+		if titleCounts[view.recent[i].BotID][view.recent[i].Title] > 1 {
+			view.recent[i].disambiguator = "#" + strconv.FormatInt(view.recent[i].ID, 10)
 		}
 	}
 
@@ -258,74 +292,66 @@ func sessionActivity(board *api.BoardAttention, now int64, visits []recentVisit,
 	return view
 }
 
+func compactAgo(at, now int64) string {
+	minutes := int(math.Round(float64(now-at) / 60_000))
+	if minutes < 1 {
+		return "now"
+	}
+	if minutes < 60 {
+		return strconv.Itoa(minutes) + "m"
+	}
+	hours := int(math.Round(float64(minutes) / 60))
+	if hours < 24 {
+		return strconv.Itoa(hours) + "h"
+	}
+	return strconv.Itoa(int(math.Round(float64(hours)/24))) + "d"
+}
+
 func activityRowText(row api.BoardAttentionSession, state api.SessionActivityState, now int64) string {
 	monitors := 0
 	if row.ActiveMonitors != nil {
 		monitors = *row.ActiveMonitors
 	}
+	monitorText := fmt.Sprintf("%d monitors", monitors)
+	if monitors == 1 {
+		monitorText = "1 monitor"
+	}
+	since := "now"
+	if row.Since != nil {
+		since = compactAgo(*row.Since, now)
+	}
+	silent := cmp.Or(row.ToolStartedAt, row.LastActivityAt)
 	switch state {
 	case api.SessionActivityStateAttention:
 		return "Needs you"
 	case api.SessionActivityStateRunning:
 		if !row.Busy && monitors > 0 {
-			if monitors == 1 {
-				return "1 monitor"
-			}
-			return fmt.Sprintf("%d monitors", monitors)
+			return monitorText
 		}
-		if elapsed := activityElapsed(row, state, now); elapsed != "" {
-			return elapsed
+		if since == "now" {
+			return ""
 		}
-		return "Running"
+		return since
 	case sessionStalledState:
-		if elapsed := activityElapsed(row, state, now); elapsed != "" {
-			return elapsed
+		if silent == nil {
+			return "Stalled"
 		}
-		return "Stalled"
+		return "Stalled " + compactAgo(*silent, now)
 	case api.SessionActivityStateQueued:
 		return "Queued"
 	case api.SessionActivityStateOffline:
 		return "Offline"
 	case api.SessionActivityStateDone:
-		return activityElapsed(row, state, now)
+		if !row.Busy && monitors > 0 {
+			return monitorText
+		}
+		return since
 	case api.SessionActivityStateFailed:
 		return "Failed"
 	case api.SessionActivityStateIdle:
 		return "Idle"
 	}
 	return ""
-}
-
-func activityElapsed(row api.BoardAttentionSession, state api.SessionActivityState, now int64) string {
-	at := row.Since
-	if state == sessionStalledState {
-		at = cmp.Or(row.ToolStartedAt, row.LastActivityAt)
-	}
-	if state != sessionStalledState && state != api.SessionActivityStateRunning && state != api.SessionActivityStateDone {
-		return ""
-	}
-	if at == nil || now-*at < time.Minute.Milliseconds() {
-		if state == api.SessionActivityStateDone {
-			return "Just now"
-		}
-		return ""
-	}
-	age := time.Duration(now-*at) * time.Millisecond
-	unit, count := "min", int(age.Minutes())
-	if age >= time.Hour {
-		unit, count = "h", int(age.Hours())
-	}
-	if age >= 24*time.Hour {
-		unit, count = "d", int(age.Hours()/24)
-	}
-	elapsed := fmt.Sprintf("%d %s", count, unit)
-	if state == sessionStalledState {
-		return "Stalled " + elapsed
-	}
-	if state == api.SessionActivityStateDone {
-		return elapsed + " ago"
-	}
-	return elapsed
 }
 
 type sessionsExpandPrefs struct {
@@ -537,18 +563,23 @@ func (s *workspaceShell) liveSessionsList(
 		}
 	}
 
-	botMeta := func(botID string, name func() string, parentTitle func() string) core.Node {
+	botMeta := func(botID string, name func() string, suffix func() string) core.Node {
 		return core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
 			Children: []core.Node{
 				core.Dynamic(func(*core.Scope) core.Node { return botAvatar(botID, name(), 14) }),
-				core.Text{ContentFunc: name, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Muted)},
+				core.Text{
+					ContentFunc: name,
+					MaxLines:    1,
+					Style:       ui.TypeCaption.Merge(core.Style{TextOverflow: core.EllipsizeTail, FlexShrink: core.NoShrink}),
+					StyleFunc:   ui.Colored(colors.Muted),
+				},
 				core.Show{
-					When: func() bool { return parentTitle != nil && parentTitle() != "" },
+					When: func() bool { return suffix != nil && suffix() != "" },
 					Then: func(*core.Scope) core.Node {
 						return core.Group{
-							core.Text{Content: "·", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-							core.Text{ContentFunc: parentTitle, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Muted)},
+							core.Text{Content: "·", Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)},
+							core.Text{ContentFunc: suffix, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Muted)},
 						}
 					},
 				},
@@ -556,10 +587,17 @@ func (s *workspaceShell) liveSessionsList(
 		}
 	}
 
-	renderSessionRow := func(rowCx *core.Scope, item func() activityRow, showMarkRead bool) core.Node {
+	renderSessionRow := func(rowCx *core.Scope, item func() activityRow, group string, showMarkRead bool) core.Node {
 		key := item().sessionKey
 		ref, autoFocus := nav.register(rowCx)
 		name := func() string { return s.botName(rowCx, key.BotID) }
+		suffix := func() string {
+			cur := item()
+			if group == "recent" {
+				return cur.disambiguator
+			}
+			return cur.parentTitle
+		}
 		rowBtn := base.Button{
 			TestID:    fmt.Sprintf("%s-row-%s-%d", prefix, key.BotID, key.ID),
 			Ref:       ref,
@@ -597,9 +635,6 @@ func (s *workspaceShell) liveSessionsList(
 				return st
 			},
 			Children: []core.Node{
-				core.Dynamic(func(iconCx *core.Scope) core.Node {
-					return sessionStatusIcon(iconCx, item().state, 14)
-				}),
 				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 					core.Text{
 						ContentFunc: func() string { return item().title },
@@ -607,15 +642,50 @@ func (s *workspaceShell) liveSessionsList(
 						Style:       ui.TypeBody.Merge(core.Style{TextOverflow: core.EllipsizeTail}),
 						StyleFunc: func() core.Style {
 							st := core.Style{Color: colors.Text()}
-							if item().unread {
+							if group == "needs" || (showMarkRead && item().unread) {
 								st.FontWeight = ui.Semibold
 							}
 							return st
 						},
 					},
-					botMeta(key.BotID, name, func() string { return item().parentTitle }),
+					botMeta(key.BotID, name, suffix),
 				}},
-				core.Text{ContentFunc: func() string { return item().text }, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)},
+				core.Dynamic(func(statusCx *core.Scope) core.Node {
+					cur := item()
+					switch group {
+					case "needs":
+						var tint func() core.Color
+						switch cur.state {
+						case api.SessionActivityStateFailed:
+							tint = colors.Danger
+						case api.SessionActivityStateOffline:
+							tint = colors.Muted
+						case api.SessionActivityStateAttention,
+							sessionStalledState,
+							api.SessionActivityStateDone,
+							api.SessionActivityStateIdle,
+							api.SessionActivityStateQueued,
+							api.SessionActivityStateRunning:
+							tint = colors.Warn
+						default:
+							tint = colors.Warn
+						}
+						return core.Text{Content: cur.text, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(tint)}
+					case "running":
+						if cur.text != "" {
+							return core.Text{Content: cur.text, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)}
+						}
+						return sessionStatusIcon(statusCx, api.SessionActivityStateRunning, 12)
+					default:
+						return core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+							Children: []core.Node{
+								core.Text{Content: cur.text, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+								groupDot(colors.Up),
+							},
+						}
+					}
+				}),
 			},
 		}
 		var trailing core.Node
@@ -639,7 +709,7 @@ func (s *workspaceShell) liveSessionsList(
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{rowBtn, trailing}}
 	}
 
-	renderRecentRow := func(rowCx *core.Scope, visit func() recentVisit) core.Node {
+	renderRecentRow := func(rowCx *core.Scope, visit func() recentRow) core.Node {
 		key := visit().sessionKey
 		ref, autoFocus := nav.register(rowCx)
 		name := func() string { return s.botName(rowCx, key.BotID) }
@@ -678,7 +748,7 @@ func (s *workspaceShell) liveSessionsList(
 			Children: []core.Node{
 				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 					core.Text{ContentFunc: func() string { return visit().Title }, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
-					botMeta(key.BotID, name, nil),
+					botMeta(key.BotID, name, func() string { return visit().disambiguator }),
 				}},
 			},
 		}
@@ -741,7 +811,7 @@ func (s *workspaceShell) liveSessionsList(
 										func() []activityRow { return model().needs },
 										func(item activityRow) sessionKey { return item.sessionKey },
 										func(rowCx *core.Scope, item func() activityRow, _ func() int) core.Node {
-											return renderSessionRow(rowCx, item, true)
+											return renderSessionRow(rowCx, item, "needs", true)
 										},
 									)
 								},
@@ -778,7 +848,7 @@ func (s *workspaceShell) liveSessionsList(
 										func() []activityRow { return model().running },
 										func(item activityRow) sessionKey { return item.sessionKey },
 										func(rowCx *core.Scope, item func() activityRow, _ func() int) core.Node {
-											return renderSessionRow(rowCx, item, false)
+											return renderSessionRow(rowCx, item, "running", false)
 										},
 									)
 								},
@@ -839,19 +909,19 @@ func (s *workspaceShell) liveSessionsList(
 					},
 					core.Show{
 						When: func() bool { return prefs().Recent },
-						Then: func(recentCx *core.Scope) core.Node {
+						Then: func(*core.Scope) core.Node {
 							children := []core.Node{
 								core.Each(
 									func() []activityRow { return model().unreadDone },
 									func(item activityRow) sessionKey { return item.sessionKey },
 									func(rowCx *core.Scope, item func() activityRow, _ func() int) core.Node {
-										return renderSessionRow(rowCx, item, true)
+										return renderSessionRow(rowCx, item, "recent", true)
 									},
 								),
 								core.Each(
-									func() []recentVisit { return model().recent },
-									func(item recentVisit) sessionKey { return item.sessionKey },
-									func(rowCx *core.Scope, visit func() recentVisit, _ func() int) core.Node {
+									func() []recentRow { return model().recent },
+									func(item recentRow) sessionKey { return item.sessionKey },
+									func(rowCx *core.Scope, visit func() recentRow, _ func() int) core.Node {
 										return renderRecentRow(rowCx, visit)
 									},
 								),
@@ -862,32 +932,6 @@ func (s *workspaceShell) liveSessionsList(
 									},
 									Then: func(*core.Scope) core.Node { return note("No recent sessions yet.") },
 								},
-							}
-							if variant == liveSessionsSidebar {
-								children = append(children, base.Button{
-									TestID: "sidebar-all-sessions",
-									Label:  locales.AllSessions(recentCx),
-									OnPress: func(core.PressEvent) {
-										if onNavigate != nil {
-											onNavigate()
-										}
-										s.open(nativeRoute{kind: routeSessions})
-									},
-									Style: core.Style{
-										Direction:      core.Row,
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifySpaceBetween,
-										MinHeight:      core.Pt(28),
-										Padding:        core.Symmetric(2, 8),
-										CornerRadius:   6,
-										Cursor:         core.CursorDefault,
-									},
-									StyleFunc: hoverLook,
-									Children: []core.Node{
-										core.Text{Content: locales.AllSessions(recentCx), Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}), StyleFunc: ui.Colored(colors.Muted)},
-										ui.Icon(lucide.ChevronRight, 14, colors.Muted),
-									},
-								})
 							}
 							return core.View{Style: core.Style{Gap: 2}, Children: children}
 						},

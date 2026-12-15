@@ -126,7 +126,11 @@ sets the order of the shell and workspace changes.
   only when `> 0`, collapsed by default with count, covering running, queued,
   and active Monitors without duplicating Tasks and delivery Sessions), and
   `Recent` (always present, collapsed by default, with unread green dots,
-  one-click mark-read, local visits, and `All sessions`). Persist expansion
+  one-click mark-read, and local visits; keep a single `All →` entry in the
+  `Sessions` header, align all session rows on one left edge without a leading
+  status-icon column, use compact elapsed text without repeating `"Running"`,
+  protect Bot names with `shrink-0` truncation priority, and disambiguate
+  same-title Recent rows with `#id` across Web and Native). Persist expansion
   preferences in local storage. Anchor Settings and workspace switching in one
   compact footer row.
 - **Top-bar live status pill.** Do not show a persistent pulse icon in the
