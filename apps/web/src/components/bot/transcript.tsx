@@ -1357,11 +1357,9 @@ function turnHasManualOpen(turnBlocks: ContentBlock[], choices: ReadonlyMap<stri
     if (block.kind !== "steps") continue;
 
     for (const step of block.steps) {
-      if (choices.get(`step:${step.id}`) === true) return true;
-    }
-
-    for (const entry of groupExploreRuns(block.steps)) {
-      if (entry.kind === "explore" && choices.get(`explore:${entry.id}`) === true) return true;
+      if (choices.get(`step:${step.id}`) === true || choices.get(`explore:${step.id}`) === true) {
+        return true;
+      }
     }
   }
 

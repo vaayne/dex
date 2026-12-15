@@ -21,12 +21,7 @@ function TraceLine({
     <div
       data-slot="trace-line"
       data-status={status}
-      className={cn(
-        "flex min-w-0 items-center gap-1.5",
-        status === "error" && "text-destructive",
-        status === "running" && "[&_[data-slot=trace-title]]:dex-shimmer",
-        className,
-      )}
+      className={cn("flex min-w-0 items-center gap-1.5", status === "error" && "text-destructive", className)}
       {...props}
     />
   );

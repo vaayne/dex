@@ -428,3 +428,21 @@ test("foldTurns folds paginated turns without a leading user message and skips s
     ).map((b) => b.kind),
   ).toEqual(["item", "fold", "item", "item"]);
 });
+
+test("foldTurns does not fold the running turn when only a queued user message follows", () => {
+  const cmd1: ToolItem = { ...base, id: "c1", name: "bash", args: { command: "echo 1" } };
+  const cmd2: ToolItem = { ...base, id: "c2", name: "bash", args: { command: "echo 2" } };
+
+  expect(
+    foldTurns(
+      blocks([
+        { kind: "user", id: "u1", text: "go" },
+        cmd1,
+        cmd2,
+        { kind: "thinking", id: "k1", text: "Still working..." },
+        { kind: "user", id: "q1", text: "follow up", queued: true },
+      ]),
+      true,
+    ).map((b) => b.kind),
+  ).toEqual(["item", "steps", "item"]);
+});

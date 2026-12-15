@@ -2,7 +2,7 @@
 /* eslint-disable anti-slop/no-runtime-typeof */
 import type { Item, TaskEntry, ToolItem } from "../api/generated/types.gen";
 import { artifactVersionUrl, artifactVersionUrlsIn } from "./native-host";
-import { isSystemInput, isTurnStart, type SystemInput } from "./session-state";
+import { isQueued, isSystemInput, isTurnStart, type SystemInput } from "./session-state";
 import { shellExplorationIntent } from "./shell-command";
 
 type ThinkingItem = Extract<Item, { kind: "thinking" }>;
@@ -121,7 +121,9 @@ export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)
     const hasFinalAnswer =
       last?.kind === "item" && last.item.kind === "assistant" && last.item.text.trim().length > 0;
 
-    const endedWithoutAnswer = !hasFinalAnswer && (end < grouped.length || !running);
+    const hasNextTurn = grouped.slice(end).some((block) => block.kind !== "item" || !isQueued(block.item));
+
+    const endedWithoutAnswer = !hasFinalAnswer && (hasNextTurn || !running);
 
     const middle = (hasFinalAnswer ? body.slice(0, -1) : endedWithoutAnswer ? body : []).filter(
       (block): block is ContentBlock => block.kind !== "system",
