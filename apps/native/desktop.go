@@ -34,7 +34,7 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 		}
 		separator := core.MenuItem{Separator: true}
 		dex := []core.MenuItem{{Label: locales.MenuAbout(cx), Role: core.MenuAbout}, separator}
-		if updater.CapabilityOf(cx).Managed == updater.ManagedSelf {
+		if canCheckAppUpdates(cx) {
 			dex = append(dex, core.MenuItem{Label: locales.TrayCheckUpdates(cx), OnSelect: checkUpdates})
 		}
 		dex = append(dex,
@@ -83,7 +83,7 @@ func setupMacDesktop(cx *core.Scope, commandsReady func() bool, command func(str
 				{Label: locales.QuickAskMenu(cx), OnSelect: toggleQuickAsk},
 				{Label: locales.TraySwitchWorkspace(cx), OnSelect: switchWorkspace},
 			}
-			if updater.CapabilityOf(cx).Managed == updater.ManagedSelf {
+			if canCheckAppUpdates(cx) {
 				items = append(items, core.MenuItem{Label: locales.TrayCheckUpdates(cx), OnSelect: checkUpdates})
 			}
 			return append(items, core.MenuItem{Separator: true}, core.MenuItem{

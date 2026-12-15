@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/recally-io/dex/apps/native/locales"
 )
 
@@ -74,4 +75,9 @@ func nativeChatWidth(cx *core.Scope) (*core.Signal[string], func(string)) {
 		_ = storage.SetItem(chatWidthKey, next)
 		state.Set(next)
 	}
+}
+
+func canCheckAppUpdates(cx *core.Scope) bool {
+	m := updater.CapabilityOf(cx).Managed
+	return m == updater.ManagedSelf || m == updater.ManagedPage
 }

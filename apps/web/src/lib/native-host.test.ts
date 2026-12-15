@@ -1,7 +1,9 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { syncSavedNativeAppearance } from "../components/theme";
 import {
+  checkNativeAppUpdates,
   closeTopNativeOverlay,
+  decodeNativeAppInfo,
   mobileParentRoute,
   mobileTabRoutes,
   supportsNativeMobileTabs,
@@ -23,6 +25,7 @@ import {
   playHaptic,
   postNativeHost,
   registerNativeBackOverlay,
+  useNativeAppInfo,
 } from "./native-host";
 
 function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1") {
@@ -573,4 +576,68 @@ test("a share decodes files as browser attachments", async () => {
   expect(share?.files[0]?.type).toBe("text/plain");
   expect(await share?.files[0]?.text()).toBe("hi");
   expect(decodeNativeShare({ text: 42 })).toBeNull();
+});
+
+test("app info decodes updater state and clears on embedded cleanup", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+
+  expect(
+    decodeNativeAppInfo({
+      version: "0.22.0",
+      build: "42",
+      managed: "self",
+      available: "0.23.0",
+      lastCheck: 1_700_000_000_000,
+      phase: "downloading",
+      progress: 65,
+    }),
+  ).toEqual({
+    version: "0.22.0",
+    build: "42",
+    managed: "self",
+    available: "0.23.0",
+    lastCheck: 1_700_000_000_000,
+    phase: "downloading",
+    progress: 65,
+  });
+
+  // Progress is only kept during downloading.
+  expect(
+    decodeNativeAppInfo({ version: "0.22.0", managed: "self", phase: "installing", progress: 50 }),
+  ).toEqual({
+    version: "0.22.0",
+    managed: "self",
+    phase: "installing",
+  });
+  expect(decodeNativeAppInfo({ version: "0.22.0", managed: "unknown" })).toBeNull();
+  expect(decodeNativeAppInfo({ version: 123, managed: "self" })).toBeNull();
+
+  const { page, messages } = androidHost("DexWorkspace/1 DexPlatform/Android DexEmbedded/1");
+  Object.assign(page, { __dexHostToken: "app-info-token" });
+
+  function Probe() {
+    const info = useNativeAppInfo();
+
+    return createElement("span", null, info ? `${info.version}:${info.managed}` : "none");
+  }
+
+  const stop = listenToEmbeddedShell(() => {});
+
+  try {
+    expect(renderToStaticMarkup(createElement(Probe))).toBe("<span>none</span>");
+    page.dispatchEvent(
+      new CustomEvent("dex-native-app-info", {
+        detail: { version: "0.22.0", managed: "self", phase: "idle" },
+      }),
+    );
+    expect(renderToStaticMarkup(createElement(Probe))).toBe("<span>0.22.0:self</span>");
+
+    checkNativeAppUpdates();
+    expect(messages).toContainEqual(["app-info-token", { op: "checkAppUpdates" }]);
+  } finally {
+    stop();
+  }
+
+  expect(renderToStaticMarkup(createElement(Probe))).toBe("<span>none</span>");
 });

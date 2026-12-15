@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/recally-io/dex/apps/native/locales"
 )
 
@@ -43,6 +44,9 @@ func (s *workspaceShell) commandDialog(cx *core.Scope) core.Node {
 		if s.quickAsk != nil {
 			add(locales.Actions(cx), locales.QuickAskTitle(cx), "ask")
 		}
+		if canCheckAppUpdates(cx) {
+			add(locales.Actions(cx), locales.CheckAppUpdates(cx), "checkAppUpdates")
+		}
 		// A Bot can appear both in the Bot group and with a pending question.
 		for i := range out {
 			out[i].ID = strconv.Itoa(i) + ":" + out[i].ID
@@ -61,6 +65,8 @@ func (s *workspaceShell) commandDialog(cx *core.Scope) core.Node {
 				if s.quickAsk != nil {
 					s.quickAsk()
 				}
+			case "checkAppUpdates":
+				updater.Check(cx)
 			default:
 				if route, ok := parseNativeRoute(id); ok {
 					s.open(route)

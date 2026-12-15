@@ -16,6 +16,7 @@ type HostMessage =
   | { op: "mcpOAuth"; url: string; nonce: string }
   | { op: "appearance"; value: "light" | "dark" | "system" }
   | { op: "chatWidth"; value: "centered" | "wide" }
+  | { op: "checkAppUpdates" }
   | { op: "badge"; count: number }
   | NativeStatus
   | {
@@ -35,6 +36,47 @@ type HostMessage =
 type NativeStatus = { op: "status"; working: number; attention: number; title: string; route: string };
 
 export type NativeMcpOAuthResult = { status: "ok" | "cancelled" } | { status: "error"; error: string };
+
+export type NativeAppUpdateManaged = "self" | "page" | "store" | "development" | "channel" | "unavailable";
+
+export type NativeAppUpdatePhase = "idle" | "downloading" | "installing";
+
+export type NativeAppInfo = {
+  version: string;
+  build?: string;
+  managed: NativeAppUpdateManaged;
+  store?: string;
+  available?: string;
+  lastCheck?: number;
+  phase?: NativeAppUpdatePhase;
+  progress?: number;
+};
+
+let nativeAppInfo: NativeAppInfo | null = null;
+const appInfoListeners = new Set<() => void>();
+
+function setNativeAppInfo(next: NativeAppInfo | null) {
+  nativeAppInfo = next;
+  appInfoListeners.forEach((listener) => listener());
+}
+
+function subscribeToAppInfo(listener: () => void) {
+  appInfoListeners.add(listener);
+
+  return () => appInfoListeners.delete(listener);
+}
+
+export function useNativeAppInfo(): NativeAppInfo | null {
+  return useSyncExternalStore(
+    subscribeToAppInfo,
+    () => nativeAppInfo,
+    () => nativeAppInfo,
+  );
+}
+
+export function checkNativeAppUpdates() {
+  postNativeHost({ op: "checkAppUpdates" });
+}
 
 let nativeOAuthSupported = false;
 const nativeOAuthWaiters = new Map<string, (result: NativeMcpOAuthResult) => void>();
@@ -470,6 +512,13 @@ export function listenToEmbeddedShell(
     if (event instanceof CustomEvent && event.detail === true) nativeOAuthSupported = true;
   }
 
+  function appInfo(event: Event) {
+    if (!(event instanceof CustomEvent)) return;
+    const decoded = decodeNativeAppInfo(event.detail);
+
+    if (decoded) setNativeAppInfo(decoded);
+  }
+
   window.addEventListener("dex-native-navigate", route);
   window.addEventListener("dex-native-share", share);
   window.addEventListener("dex-native-back", back);
@@ -477,6 +526,7 @@ export function listenToEmbeddedShell(
   window.addEventListener("dex-native-oauth-result", nativeOAuthResult);
   window.addEventListener("dex-host-ready", ready);
   window.addEventListener("dex-native-canvas-visible", canvasVisibility);
+  window.addEventListener("dex-native-app-info", appInfo);
   ready();
 
   return () => {
@@ -487,6 +537,8 @@ export function listenToEmbeddedShell(
     window.removeEventListener("dex-native-oauth-result", nativeOAuthResult);
     window.removeEventListener("dex-host-ready", ready);
     window.removeEventListener("dex-native-canvas-visible", canvasVisibility);
+    window.removeEventListener("dex-native-app-info", appInfo);
+    setNativeAppInfo(null);
     clearNativeOAuth();
     postNativeHost({ op: "unready" });
   };
@@ -728,4 +780,53 @@ export function decodeNativeShare(value: unknown): NativeShare | null {
     "botId" in value && isText(value.botId) && /^[\w-]+$/.test(value.botId) ? value.botId : undefined;
 
   return botId ? { text: value.text, files, botId } : { text: value.text, files };
+}
+
+function isManagedKind(value: unknown): value is NativeAppUpdateManaged {
+  return (
+    value === "self" ||
+    value === "page" ||
+    value === "store" ||
+    value === "development" ||
+    value === "channel" ||
+    value === "unavailable"
+  );
+}
+
+function isUpdatePhase(value: unknown): value is NativeAppUpdatePhase {
+  return value === "idle" || value === "downloading" || value === "installing";
+}
+
+// Validate the detail from the native dex-native-app-info CustomEvent.
+// eslint-disable-next-line anti-slop/no-unknown-parameters
+export function decodeNativeAppInfo(value: unknown): NativeAppInfo | null {
+  if (!(value && value instanceof Object && "version" in value && isText(value.version))) return null;
+
+  if (!("managed" in value && isManagedKind(value.managed))) return null;
+
+  const info: NativeAppInfo = {
+    version: value.version,
+    managed: value.managed,
+  };
+
+  if ("build" in value && isText(value.build) && value.build) info.build = value.build;
+
+  if ("store" in value && isText(value.store) && value.store) info.store = value.store;
+
+  if ("available" in value && isText(value.available) && value.available) info.available = value.available;
+
+  if ("lastCheck" in value && isNativeLength(value.lastCheck) && value.lastCheck > 0)
+    info.lastCheck = value.lastCheck;
+
+  if ("phase" in value && isUpdatePhase(value.phase)) info.phase = value.phase;
+
+  if (
+    info.phase === "downloading" &&
+    "progress" in value &&
+    isNativeLength(value.progress) &&
+    value.progress <= 100
+  )
+    info.progress = value.progress;
+
+  return info;
 }
