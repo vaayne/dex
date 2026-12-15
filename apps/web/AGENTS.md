@@ -7,8 +7,8 @@ Web UI. The server and the native app embed `dist/`; Git does not track it.
 `public/assets` points to `apps/assets/`. Keep only public files there.
 
 [OpenAPI](../../api/openapi.yaml) owns the HTTP contract. After a contract
-change, run `mise run generate:api`. Do not edit `src/api/generated/`.
-Run `mise run check:web` for types, lint, format, and Web tests.
+change, run `mise run generate api`. Do not edit `src/api/generated/`.
+Run `mise run check web` for types, lint, format, and Web tests.
 
 ## Routes and state
 
@@ -233,7 +233,7 @@ presentation when the form opens. A pending save blocks all dismissal paths.
 Use the stock Tailwind font size
 and radius scale. Do not use arbitrary pixel sizes such as `text-[13px]`. Use semantic color
 tokens only. Do not use palette colors such as `bg-blue-500` or raw colors
-such as `text-[#fff]` outside `ui/`; `check:web` rejects them.
+such as `text-[#fff]` outside `ui/`; `mise run check web` rejects them.
 
 For a PR that changes how the UI looks, take screenshots on the base branch and
 on the PR branch. Run `mise run dev:screenshots -- <out-dir> [<before-dir>]`.
@@ -267,10 +267,10 @@ the `data-[selected=true]` styles in `command.tsx` (marked `dex:`). Put the `/* 
 at the top of each `src/components/ui/` file, then run `bunx --no-install vp fmt`.
 Keep the stock radius in `src/styles.css`. Do not copy preset colors into it.
 
-Edit `theme/dex-teapot.json` to change shared colors. Run `mise run generate:theme`
+Edit `theme/dex-teapot.json` to change shared colors. Run `mise run generate theme`
 from the repository root and review the generated Web CSS and native sRGB tokens.
-Run `mise run check:theme-drift` to check both outputs without rewriting them.
+Run `mise run generate --check theme` to check both outputs without rewriting them.
 Edit `src/lib/genui/catalog.ts` to change the Generative UI component catalog,
-then run `mise run generate:genui` to update `internal/session/genui_prompt_gen.txt`
-and `mise run check:genui-drift` to check for drift.
-Run `mise run check:web` for the import, token, color, and font size and radius guards.
+then run `mise run generate genui` to update `internal/session/genui_prompt_gen.txt`
+and `mise run generate --check genui` to check for drift.
+Run `mise run check web` for the import, token, color, and font size and radius guards.

@@ -41,8 +41,8 @@ it does not demonstrate read state or selection.
    [Dex Design checklist](../../.agents/skills/dex-design/SKILL.md). Git tracks
    the checklist with this project. The installer handles only the ignored
    upstream skills.
-2. **Theme and host.** Edit `dex-teapot.json` and run `mise run generate:theme`
-   to update Web CSS and native sRGB tokens. `mise run check:theme-drift` checks
+2. **Theme and host.** Edit `dex-teapot.json` and run `mise run generate theme`
+   to update Web CSS and native sRGB tokens. `mise run generate --check theme` checks
    both artifacts without rewriting them. `styles.css` owns shared layout.
    The [native client contract](native-client.md#phase-2-os-services) defines
    the platform, focus, geometry, and appearance signals.
@@ -107,14 +107,14 @@ report a guessed native measurement or focus state as real.
 
 ## Verification matrix
 
-On Linux, run `mise run dev:screenshots`, `mise run check:web`,
-`mise run build:web`, `mise run check:go`, and `mise run check:native`.
-Run `mise run check:e2e` for Web interaction changes. Netcup has no Apple runner
+On Linux, run `mise run dev:screenshots`, `mise run check web`,
+`mise run build web`, `mise run check go`, and `mise run check native`.
+Run `mise run e2e` for Web interaction changes. Netcup has no Apple runner
 or SSH access to one. It also has no Android SDK or device.
 
 | Host         | What to verify                                                                                                                                              |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Netcup Linux | Chromium checks layout and behavior in simulated hosts. The native task cross-vets Darwin arm64. A Go cross-vet for Android does not check Java or the APK. |
-| macOS        | Run `mise run apple:test`. Check Quick Ask focus, traffic lights, full screen, drag, and appearance.                                                        |
+| macOS        | Run `mise run check apple`. Check Quick Ask focus, traffic lights, full screen, drag, and appearance.                                                       |
 | iOS          | Use Xcode and an iOS device or simulator. Check safe areas, keyboard, zoom, selection, swipe, and VoiceOver.                                                |
-| Android      | Run `mise run android:build` with SDK 35. Check safe areas, keyboard, Back, selection, swipe, and TalkBack.                                                 |
+| Android      | Run `mise run build android` with SDK 35. Check safe areas, keyboard, Back, selection, swipe, and TalkBack.                                                 |

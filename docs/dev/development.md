@@ -6,9 +6,7 @@ This document is for developers who build, run, and test dex.
 
 1. Install [mise](https://mise.jdx.dev).
 2. Run `mise install`.
-3. Run `mise run install`.
-4. Run `mise run skills:install`.
-5. Run `mise run hooks:install`.
+3. Run `mise run install all` (installs dependencies, Git hooks, and pinned agent skills; run `mise run install` for dependencies only).
 
 Run `mise run build` to create `bin/dex`.
 
@@ -49,7 +47,7 @@ For concurrent dev servers, set different `--port` values and set
 `DEX_API_URL` for each `dev:web`. To test an Outbound Machine, start the dev
 server with `--require-token --stored-token` and follow the
 [authenticated HTTPS setup](../remote-machines.md#put-dex-behind-https).
-Run `mise run dev:machine-release` to refresh the development archives after
+Run `.mise/scripts/dev-machine-release` to refresh the development archives after
 a change to `cmd/dex-agent` or its service templates. See the [server CLI](../../README.md#run-and-manage-dex) for defaults outside development.
 
 ## Packaging and scripts
@@ -64,26 +62,19 @@ GitHub entry point for installing dex. Run repository tasks through mise.
 
 Run `mise tasks` for the full list. The main tasks:
 
-| Task                | What it does                                                                                         |
-| ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `build`             | Builds `bin/dex` for this platform                                                                   |
-| `check`             | Fast local gate (< 60 s) and pre-push check; see [Verification](../../.agents/rules/verification.md) |
-| `check:quick`       | Alias for `check`                                                                                    |
-| `check:full`        | Full checks (tests and cross-builds); Full Check CI runs them in parallel jobs                       |
-| `check:go`          | golangci-lint, `go build`, `go test -race`; `internal/db` and `internal/app` run without `-race`     |
-| `check:app`         | The `internal/app` tests without the race detector; Full Check uses `check:go-shard`                 |
-| `check:native`      | Checks Go dependency boundaries and builds the server and native app with cgo off                    |
-| `documd`            | Renders one figure: `mise run documd <source> <png>`                                                 |
-| `generate:diagrams` | Renders all five tracked PlantUML figures                                                            |
-| `generate:db`       | Regenerates `internal/db/sqlc` and plugin stores                                                     |
-| `generate:api`      | Regenerates the Go server and the TS client from `api/openapi.yaml`                                  |
-| `generate:theme`    | Regenerates Teapot Web CSS and native sRGB tokens from `apps/web/theme/dex-teapot.json`              |
-| `build:web`         | Builds the web UI into `apps/web/dist`                                                               |
-| `check:web`         | `tsc`, `vp lint`, `vp fmt --check`, `vp test` in `apps/web/`                                         |
-| `dev:screenshots`   | Seeded UI screenshots: `mise run dev:screenshots -- <out-dir> [<before-dir>]`                        |
-| `check:e2e`         | Browser end-to-end tests in `apps/web/tests/` using `e2e` and the faux provider                      |
-| `check:api-drift`   | Fails when the generated API code differs from the contract                                          |
-| `check:theme-drift` | Checks generated Teapot colors without rewriting artifacts                                           |
+| Task              | What it does                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `install`         | Installs project dependencies (`install [all\|web\|go\|hooks\|skills]`)                               |
+| `format`          | Formats Go, Web, Markdown, and config files                                                           |
+| `generate`        | Generates or drift-checks artifacts (`generate [--check] [db\|api\|theme\|genui\|plugins\|diagrams]`) |
+| `check`           | Fast local gate (< 60 s) and pre-push check; also supports `pr`, `web`, `go`, `native`, and `apple`   |
+| `check:full`      | Full checks (tests and cross-builds); Full Check CI runs them in parallel jobs                        |
+| `e2e`             | Browser end-to-end tests in `apps/web/tests/` using `e2e` and the faux provider                       |
+| `build`           | Builds `bin/dex` (`build [server\|web\|apple\|android]`)                                              |
+| `dev:server`      | Runs dex locally on port 18787 with data in `~/.dex-dev`                                              |
+| `dev:web`         | Starts the Web UI Vite dev server with the local API proxy                                            |
+| `dev:screenshots` | Seeded UI screenshots: `mise run dev:screenshots -- [--design] <out-dir> [<before-dir>]`              |
+| `release:bump`    | Bumps `VERSION` and rolls `[Unreleased]` in `CHANGELOG.md` into a dated section                       |
 
 ## Tests
 
@@ -96,7 +87,7 @@ stdio servers. They do not call production services.
 
 See [Verification](../../.agents/rules/verification.md) to select checks.
 
-Run `mise run check:e2e` to run the browser end-to-end tests in `apps/web/tests/`.
+Run `mise run e2e` to run the browser end-to-end tests in `apps/web/tests/`.
 The suite builds `apps/web/dist`, starts `dex` with `DEX_FAKE_MODEL=1`, and
 drives the UI with `@e2e-dev/web`. Data defaults to `apps/web/.e2e/data/`.
 Set `DEX_E2E_DATA_DIR` to an empty directory for a fresh run.
@@ -107,7 +98,7 @@ credentials for that check.
 ## Diagrams
 
 Edit the diagram sources in `docs/assets/src/`, then run
-`mise run generate:diagrams`. Inspect the PNGs in `docs/assets/`. Keep each
+`mise run generate diagrams`. Inspect the PNGs in `docs/assets/`. Keep each
 source and its PNG in the same change.
 
 ## Debug

@@ -1,4 +1,4 @@
-// Code generated from apps/web/theme/dex-teapot.json by mise run generate:theme; DO NOT EDIT.
+// Code generated from apps/web/theme/dex-teapot.json by mise run generate theme; DO NOT EDIT.
 
 package theme
 

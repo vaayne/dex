@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-#MISE description="Build the development machine service archives that the dev server serves"
+# Build the development machine service archives that the dev server serves.
 set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
 
 data_dir="${DEX_DATA_DIR:-$HOME/.dex-dev}"
 out="$data_dir/machine-release"

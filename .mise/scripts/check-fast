@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
-#MISE description="Fast local checks (< 60s): static, changed-path drift, Web static, and Go lint/build"
+# Fast local check (< 60s): static checks, changed-path drift, Web static, and Go lint/build.
+# Both `mise run check` and the pre-push hook run this script.
 set -euo pipefail
 SECONDS=0
 
-# Both `mise run check` and the pre-push hook run this script.
-# It covers the static gate in .github/workflows/check-fast.yml, skips checks
-# whose inputs did not change since origin/main, and runs independent jobs in parallel.
-# Run targeted unit tests during development, and use `mise run check:full` or CI
-# for full test suites (-race, internal/app) and cross-builds.
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
 
 base="${DEX_CHECK_BASE:-$(git merge-base HEAD origin/main)}"
 changed="$({ git diff --name-only "$base"; git diff --name-only; git ls-files --others --exclude-standard; } | sort -u)"
 
 # A change to the tools or check scripts can affect any result, so run all fast checks.
 all=false
-if grep -qE '^(mise\.toml|prek\.toml|\.mise/tasks/)' <<<"$changed"; then all=true; fi
+if grep -qE '^(mise\.toml|prek\.toml|\.mise/(tasks|scripts)/)' <<<"$changed"; then all=true; fi
 touched() { $all || grep -qE "$1" <<<"$changed"; }
 
 logs="$(mktemp -d)"
@@ -33,25 +31,24 @@ job() {
   names+=("$name")
 }
 
-job static bash -c 'prek validate-config prek.toml && dprint check && mise run check:testpolicy'
+job static bash -c 'prek validate-config prek.toml && dprint check && .mise/scripts/check-testpolicy'
 if touched '^(apps/web/theme/|apps/native/internal/theme/tokens_gen\.go$)'; then
-  job theme-drift mise run check:theme-drift
+  job theme-drift mise run generate -- --check theme
 fi
 if touched '^(apps/web/scripts/genui-prompt\.mjs$|apps/web/src/lib/genui/|apps/web/(package\.json|bun\.lock)$|internal/session/genui_prompt_gen\.txt$)'; then
-  job genui-drift mise run check:genui-drift
+  job genui-drift mise run generate -- --check genui
 fi
 if touched '^(sqlc\.yaml|internal/db/|plugins/[^/]+/(migrations|queries|store)/)'; then
-  job db-drift mise run check:db-drift
+  job db-drift mise run generate -- --check db
 fi
 if touched '^(go\.(mod|sum)|api/|internal/api/|plugins/[^/]+/api/|apps/web/openapi-ts\.config\.ts|apps/web/package\.json|apps/web/bun\.lock|apps/web/src/api/generated/)'; then
-  job api-drift mise run check:api-drift
+  job api-drift mise run generate -- --check api
 fi
-# The drift inputs are the SDK and the src and dist directories of each built-in JS package.
-if touched '^(plugins/(sdk/|[^/]+/(src|dist)/)|\.mise/tasks/(build/plugins|check/plugin-drift)|mise\.toml$)'; then
-  job plugin-drift mise run check:plugin-drift
+if touched '^(plugins/(sdk/|[^/]+/(src|dist)/)|\.mise/(tasks/generate|scripts/)|mise\.toml$)'; then
+  job plugin-drift mise run generate -- --check plugins
 fi
 if touched '^apps/web/'; then
-  job web mise run check:web static
+  job web .mise/scripts/check-web static
 fi
 
 assets=true
@@ -59,7 +56,7 @@ if touched '(^go\.(mod|sum)$|^\.golangci\.yml$|\.go$|^(cmd|internal|plugins)/|^a
   # Only readers of the embedded assets need this barrier. Always reap the
   # independent jobs below, including when asset generation fails.
   if touched '^apps/(web|assets)/' || [[ ! -f apps/web/dist/index.html ]]; then
-    mise run build:web || assets=false
+    mise run build web || assets=false
   fi
   if $assets; then
     job go-lint bash -c 'golangci-lint fmt --diff && golangci-lint run'

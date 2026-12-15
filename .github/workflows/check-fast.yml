@@ -27,12 +27,8 @@ jobs:
       - run: mise run install
       - run: prek validate-config prek.toml
       - run: dprint check
-      - run: mise run check:testpolicy
-      - run: mise run check:db-drift
-      - run: mise run check:api-drift
-      - run: mise run check:plugin-drift
-      - run: mise run check:theme-drift
-      - run: mise run check:genui-drift
+      - run: .mise/scripts/check-testpolicy
+      - run: mise run generate --check
       - run: git diff --check
 
   web:
@@ -45,8 +41,8 @@ jobs:
         with:
           install: true
           cache: true
-      - run: mise run install:web
-      - run: mise run check:web static
+      - run: mise run install web
+      - run: mise run check web static
 
   go:
     name: Go lint and build
@@ -69,4 +65,4 @@ jobs:
             go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: mise run install
-      - run: mise run check:go static
+      - run: mise run check go static

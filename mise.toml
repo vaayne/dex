@@ -10,74 +10,14 @@ prek = "0.5.5"
 "aqua:pressly/goose" = "3.29.0"
 goreleaser = "2.18.3"
 
-[tasks.install]
-description = "Install project dependencies from the lockfiles"
-depends = ["install:web"]
-run = "go mod download"
-
 [tasks.format]
 description = "Format all files"
 run = ["dprint fmt", "golangci-lint fmt", "cd apps/web && bunx --no-install vp fmt"]
 
-# Fast local gate (< 60s). Matches the static checks in .github/workflows/check-fast.yml
-# for changed paths. Run `mise run check:full` for tests and cross-builds.
-[tasks.check]
-description = "Fast local checks (< 60s): static, changed-path drift, Web static, and Go lint/build"
-run = ".mise/tasks/check/quick"
-
-# Full Check (.github/workflows/check.yml) covers all these steps in parallel jobs.
+# Full Check (.github/workflows/check.yml) covers all steps of check:full in parallel jobs.
 [tasks."check:full"]
-description = "Full checks: formatting, lint, drift, tests, and cross-builds"
-run = [
-  "prek validate-config prek.toml",
-  "dprint check",
-  "mise run check:testpolicy",
-  "mise run check:db-drift",
-  "mise run check:api-drift",
-  "mise run check:plugin-drift",
-  "mise run check:theme-drift",
-  "mise run check:genui-drift",
-  "mise run check:web",
-  "mise run check:go",
-  "mise run check:native",
-]
-
-[tasks."generate:theme"]
-description = "Generate Web CSS and native sRGB tokens from the Teapot theme"
-run = "bun apps/web/theme/generate.mjs"
-
-[tasks."check:theme-drift"]
-description = "Check Teapot theme artifacts without rewriting them"
-run = "bun apps/web/theme/generate.mjs --check"
-
-[tasks."generate:genui"]
-description = "Generate the embedded Generative UI prompt catalog from the Web schema"
-run = "bun apps/web/scripts/genui-prompt.mjs"
-
-[tasks."check:genui-drift"]
-description = "Check the embedded Generative UI prompt catalog without rewriting it"
-run = "bun apps/web/scripts/genui-prompt.mjs --check"
-
-[tasks.build]
-description = "Build bin/dex with the native bot runtime and web UI"
-depends = ["build:web"]
-run = "go build -o bin/dex ./cmd/dex"
-
-[tasks."hooks:install"]
-description = "Install the prek-managed pre-push and commit-msg hooks"
-# Older clones have the pre-commit shim; remove it so commits stay fast.
-run = ["prek uninstall -t pre-commit", "prek install"]
-
-[tasks."build:web"]
-description = "Build the embedded web UI"
-dir = "apps/web"
-run = "bunx --no-install vp build"
-
-[tasks.documd]
-description = "Render a figure with documd: mise run documd <source> <png>"
-# mise refuses to install documd as a tool: it has fewer weekly downloads than the supply-chain
-# threshold. npx runs the pinned version on demand instead.
-run = "npx --yes @markdown-viewer/documd@5.3.2"
+description = "Full checks: formatting, lint, drift, all tests (-race, internal/app), and cross-builds"
+run = ".mise/tasks/check full"
 
 [tasks."dev:web"]
 description = "Start the web UI with the local API proxy"

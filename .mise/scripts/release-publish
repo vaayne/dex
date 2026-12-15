@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="Push the release tag and publish a GitHub release with the given files"
+# Push the release tag and publish a GitHub release with the given files.
 set -euo pipefail
 
-tag=${1:?Usage: mise run release:publish vX.Y.Z[-prerelease] <file>...}
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+tag=${1:?Usage: .mise/scripts/release-publish vX.Y.Z[-prerelease] <file>...}
 shift
 [[ $# -gt 0 ]] || { echo 'Expected at least one release file.' >&2; exit 2; }
 version=${tag#v}
@@ -34,7 +37,7 @@ else
   newest=$(printf '%s\n' "${latest#v}" "$version" | sort -V | tail -1)
   if [[ $newest == "$version" ]]; then flags=(--latest); else flags=(--latest=false); fi
 fi
-bash .mise/tasks/release/notes "$tag" >> "$work/notes.md"
+bash .mise/scripts/release-notes "$tag" >> "$work/notes.md"
 
 if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
   git tag -a "$tag" -m "Release $tag"

@@ -16,7 +16,7 @@ request IDs across the separate business and execution commits.
   on main, so `db.Open` also applies lower versions that are missing. A
   migration must not depend on a migration that another branch adds.
 - `plugins`, `plugin_sources`, and `bot_plugins` are core tables. JS plugins cannot add tables.
-- Write queries in `internal/db/queries/`. Run `mise run generate:db` and commit
-  `internal/db/sqlc/`. `mise run check:db-drift` fails when the committed code
+- Write queries in `internal/db/queries/`. Run `mise run generate db` and commit
+  `internal/db/sqlc/`. `mise run generate --check db` fails when the committed code
   differs from the generated code.
 - Use `STRICT` tables.
