@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.24.0] - 2026-12-15
+
+### Added
+
+- A live background activity bar above the chat composer shows running commands, scheduled monitors, and active direct child Sessions, with live output tails masked against Vault secrets and immediate Board attention refresh (#643).
+- Chat transcripts render live interactive `TaskCard` blocks that show current Task status and details inline (#637).
+- Native apps on macOS, iOS, and Android check for app updates from **Settings → About** and the `Cmd+K` menu. **Settings → About** now separates **This app** from **This server** (#640).
+- Create Runners with optional or auto-slugified short IDs, and reference Runners by unique name or ID across tools, APIs, and Runner dialogs (#642).
+- When a child Session calls `ask_user`, Dex routes the question to the originating external channel with source labels and clears superseded pending messages when the question is answered or stopped (#636).
+
+### Changed
+
+- Web and native clients use a refactored navigation hierarchy with a live sessions sidebar that surfaces active Sessions and **Needs you** items (#633).
+- The Board uses a three-layer ownership layout: **Needs you** at the top, **Open work** (**In Progress** and **Up Next**) in the middle, and collapsed **Completed** work at the bottom. Task Detail collapses long briefs by default and pins the composer above a newest-first timeline (#634).
+- The chat composer uses a three-layer quiet footer model with a slim context ring and cleaner focus handoff to pending approval and question cards (#635).
+- Automation runs open in the unified Session view with a follow-up composer and **Mark handled** action at the bottom. The legacy `ThreadPanel`, `ReplyComposer`, and `/board/results/$runId` route are removed (#644).
+- Dex ACP MCP tool calls render natively in chat transcripts and reuse the shared Runner file and shell tool cards (#632).
+- Task liveness replaces the 20-minute delay notice with `queued_stalled` and `execution_stalled` detection, routes Task attention to Main first (falling back to notifying the Owner if Main stops), and lets Owner chat turns close Tasks directly as `done` or cancel held Tasks (#639).
+- The ACP MCP server accepts protocol version `2026-07-28` and stops advertising `tools.listChanged` so long-lived subscription streams do not block the stdio bridge (#622).
+
+### Fixed
+
+- Chat transcripts stay pinned to the bottom when you switch Bots or when asynchronous content grows, and unpin only when you scroll up (#641).
+- Antigravity (`agy`) quota probes on remote Runners keep `stdin` open until `stdout` reaches EOF so the process finishes writing JSON before exit (#638).
+- Automation create and update validate working directories on the Automation's effective Runner instead of the control host, and skip re-checking unchanged paths so an offline Runner does not block pausing an Automation (#631).
+
 ## [v0.23.0] - 2026-12-14
 
 ### Added
@@ -252,7 +278,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.24.0...HEAD
+[v0.24.0]: https://github.com/vaayne/dex/compare/v0.23.0...v0.24.0
 [v0.23.0]: https://github.com/vaayne/dex/compare/v0.22.0...v0.23.0
 [v0.22.0]: https://github.com/vaayne/dex/compare/v0.21.3...v0.22.0
 [v0.21.3]: https://github.com/vaayne/dex/compare/v0.21.2...v0.21.3
