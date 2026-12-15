@@ -13,7 +13,7 @@ concurrency:
   group: full-check-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# The jobs run every step of `mise run check`. App tests run without the race detector,
+# The jobs run every step of `mise run check:full`. App tests run without the race detector,
 # engine and session race tests use separate jobs, and the Go job runs lint, builds, internal/db,
 # and all other packages, including the headless client tests. Keep coverage equal to mise.toml.
 jobs:
@@ -30,12 +30,8 @@ jobs:
       - run: mise run install
       - run: prek validate-config prek.toml
       - run: dprint check
-      - run: mise run check:testpolicy
-      - run: mise run check:db-drift
-      - run: mise run check:api-drift
-      - run: mise run check:plugin-drift
-      - run: mise run check:theme-drift
-      - run: mise run check:genui-drift
+      - run: .mise/scripts/check-testpolicy
+      - run: mise run generate --check
       - run: git diff --check
 
   web:
@@ -48,8 +44,8 @@ jobs:
         with:
           install: true
           cache: true
-      - run: mise run install:web
-      - run: mise run check:web
+      - run: mise run install web
+      - run: mise run check web
 
   go:
     name: Go lint and tests
@@ -76,7 +72,7 @@ jobs:
             go-test-${{ runner.os }}-
       # Go builds embed the web UI. install also downloads Go modules.
       - run: mise run install
-      - run: mise run check:go without-integration
+      - run: mise run check go without-integration
       # A restored cache keeps the entries of earlier runs, so it grows on each save. Go and
       # golangci-lint update the mtime of an entry they use when it is older than one hour. Delete
       # the entries this job did not use before the save.
@@ -119,7 +115,7 @@ jobs:
             go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: mise run install
-      - run: mise run check:go-shard ./internal/app ${{ strategy.job-index }} ${{ strategy.job-total }}
+      - run: .mise/scripts/check-go-shard ./internal/app ${{ strategy.job-index }} ${{ strategy.job-total }}
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -151,7 +147,7 @@ jobs:
             go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: go mod download
-      - run: mise run check:go-shard ./internal/engine 0 1
+      - run: .mise/scripts/check-go-shard ./internal/engine 0 1
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -187,7 +183,7 @@ jobs:
             go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: go mod download
-      - run: mise run check:go-shard ./internal/session ${{ strategy.job-index }} ${{ strategy.job-total }}
+      - run: .mise/scripts/check-go-shard ./internal/session ${{ strategy.job-index }} ${{ strategy.job-total }}
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -218,7 +214,7 @@ jobs:
             go-native-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-native-${{ runner.os }}-
       - run: mise run install
-      - run: mise run check:native
+      - run: mise run check native
       # Delete the build entries this job did not use, as in the Go job.
       - if: github.ref == 'refs/heads/main'
         run: find ~/.cache/go-build -type f -mmin +90 -delete

@@ -17,4 +17,4 @@ jobs:
         with:
           install: false
       - run: mise run install
-      - run: mise run android:build
+      - run: mise run build android

@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-#MISE description="Check Go dependency boundaries and build the server and native app without cgo"
-#MISE depends=["build:web"]
+# Check Go dependency boundaries and build the server and native app without cgo.
 set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
+  mise run build web
+fi
 
 if git ls-files worker internal/worker internal/workerbin | rg .; then
   echo "The native runtime must not retain worker sources or embedded worker binaries." >&2

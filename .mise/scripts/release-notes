@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-#MISE description="Check release metadata and print the changelog section for the tag"
+# Check release metadata and print the changelog section for the tag.
 set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
 
 tag=${1:?Expected a release tag}
 version=$(<VERSION)

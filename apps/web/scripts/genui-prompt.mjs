@@ -13,12 +13,12 @@ if (check) {
   try {
     current = readFileSync(target, "utf8");
   } catch {
-    console.error(`genui drift: missing ${target}; run mise run generate:genui`);
+    console.error(`genui drift: missing ${target}; run mise run generate genui`);
     process.exit(1);
   }
 
   if (current !== output) {
-    console.error(`genui drift: ${target} is out of date; run mise run generate:genui`);
+    console.error(`genui drift: ${target} is out of date; run mise run generate genui`);
     process.exit(1);
   }
 } else {

@@ -43,9 +43,9 @@ runs the script once to check its export before it saves the ZIP, manifest,
 and digest in `control.sqlite`. A new install is disabled. An update keeps
 its enabled choice, config, Sources, and credentials.
 
-Run `mise run build:plugins` after a change to a built-in package source.
+Run `mise run generate plugins` after a change to a built-in package source.
 Commit `plugins/<name>/dist/index.js` with the source. The
-`check:plugin-drift` task builds fresh bundles and compares them to the
+`mise run generate --check plugins` command builds fresh bundles and compares them to the
 committed files. The Go package embeds the manifest and bundle. The app receives
 the embedded packages from `plugins/builtin` without importing plugin
 implementations.

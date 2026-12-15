@@ -4,13 +4,13 @@
 
 [PR policy](../../.github/workflows/pr-policy.yml) checks the title, template,
 and Web screenshot evidence of each PR. It also checks the
-checklist when the PR is ready for review. Run `mise run check:pr <number>`
+checklist when the PR is ready for review. Run `mise run check pr <number>`
 locally. For file input, give the task a JSON file with `title`, `body`, `draft`,
 and a `files` array of paths. The task reads standard input with `-`.
 
 The workflow runs the PR and commit validator tests. To run them locally, use
 `mise exec -- node --test .mise/pr-policy/policy.test.mjs`. Run
-`mise run hooks:install` to install the `commit-msg` hook.
+`mise run install hooks` to install the `commit-msg` hook.
 
 After the workflow reports a result on GitHub, add `PR policy` as a required
 status check in the ruleset for `main`.
@@ -18,11 +18,11 @@ status check in the ruleset for `main`.
 [Check](../../.github/workflows/check-fast.yml) runs for each pull request and
 push to `main`. It checks lint, generated file drift, and Web types and format.
 It also builds the Go packages on Linux. It does not run tests. To run the Web
-and Go static checks locally, use `mise run check:web static` and `mise run check:go static`.
+and Go static checks locally, use `mise run check web static` and `mise run check go static`.
 The Go task builds the embedded Web assets first. The Go job can restore the
 existing Full Check Go cache. It never saves that cache.
 
-[Full Check](../../.github/workflows/check.yml) covers `mise run check` in parallel
+[Full Check](../../.github/workflows/check.yml) covers `mise run check:full` in parallel
 jobs, including tests and cross-builds. Release calls it before publication.
 Run Full Check manually for test or cross-build results before the next Nightly.
 
@@ -31,13 +31,13 @@ race detector, because it made them several times slower for little gain.
 An engine job runs `internal/engine` with the race detector, and two session
 jobs partition `internal/session` with the race detector; neither embeds the
 web UI, so they skip the frontend install and build. The Go job uses
-`check:go without-integration` for lint, builds, `internal/db` (without
+`mise run check go without-integration` for lint, builds, `internal/db` (without
 `-race`, since its migration tests run `modernc.org/sqlite` without package
 goroutines and warm the shared fresh-database test template), and all other
-packages with `-race`; local `check:go` still runs every package. Run
-`mise run check:go-shard ./internal/session 0 2` to repeat the first session
-partition locally, `mise run check:go-shard ./internal/engine 0 1` for engine
-tests, or `mise run check:app` for all app tests. The app, engine, and session
+packages with `-race`; local `mise run check go` still runs every package. Run
+`.mise/scripts/check-go-shard ./internal/session 0 2` to repeat the first session
+partition locally, `.mise/scripts/check-go-shard ./internal/engine 0 1` for engine
+tests, or `go test ./internal/app` for all app tests. The app, engine, and session
 jobs save their JSON timings as a seven-day artifact. The jobs share the main
 Go cache without saving duplicate archives. Before the save on `main`, the Go
 and native jobs delete the cache entries that they did not use, so the cache
@@ -45,7 +45,7 @@ does not grow on each run.
 The native job builds the server for darwin and linux on amd64 and arm64
 without cgo. It also checks that the native app compiles on Linux amd64 and
 that the server does not link NSGo.
-When you add a step to `check` in `mise.toml`, keep Full Check coverage in sync.
+When you add a step to `check:full` in `.mise/tasks/check`, keep Full Check coverage in sync.
 
 [Nightly](../../.github/workflows/nightly.yml) runs daily at 19:17 UTC on the
 latest commit of the default branch. It calls Full Check and both client
@@ -93,7 +93,7 @@ Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks th
 
 ### Publication order
 
-[`release:publish`](../../.mise/tasks/release/publish) pushes the `v<VERSION>` tag on the tested commit and creates the GitHub release.
+[`.mise/scripts/release-publish`](../../.mise/scripts/release-publish) pushes the `v<VERSION>` tag on the tested commit and creates the GitHub release.
 
 - **Stable release**: the workflow publishes all files together after Full Check, all smoke tests, and both app jobs pass. If one fails, there is no tag and no release.
 - **Release candidate**: the workflow publishes the server after Full Check and the Linux smoke tests pass. It adds each app when that app is ready. It does not wait for the macOS smoke test. If an app job or the macOS smoke test fails, the candidate stays public without that app or with the untested macOS server. For a temporary failure, use **Re-run failed jobs**. For a code fix, publish the next candidate.
@@ -110,7 +110,7 @@ Keep the Android distribution key and a recovery copy outside Git. Updates must 
 
 The repository secret `NSGO_UPDATES_KEY` holds the app update key. Both app jobs stop without it. See [app update setup](../../apps/native/README.md#configure-app-updates). Do not rename the app files or the appcasts: the appcasts name the app files, and the apps read the appcasts from the latest release by name.
 
-On an Apple silicon Mac, run `mise run release:mac-app` to build the same disk image and appcast without creating a tag or publishing a release. Set `NSGO_UPDATES_KEY` first; the task stops without it. The task reads `VERSION` by default, or accepts a tag such as `v1.2.3`, and needs that tag's section in `CHANGELOG.md`. Find `dex-<X.Y.Z>-macos-arm64.dmg` and `appcast-macos_arm64.xml` in `.local/release/<tag>/`. The app uses the numeric part for `CFBundleShortVersionString` and the workflow run number (locally, `1`) for `CFBundleVersion`.
+On an Apple silicon Mac, run `.mise/scripts/release-mac-app` to build the same disk image and appcast without creating a tag or publishing a release. Set `NSGO_UPDATES_KEY` first; the task stops without it. The task reads `VERSION` by default, or accepts a tag such as `v1.2.3`, and needs that tag's section in `CHANGELOG.md`. Find `dex-<X.Y.Z>-macos-arm64.dmg` and `appcast-macos_arm64.xml` in `.local/release/<tag>/`. The app uses the numeric part for `CFBundleShortVersionString` and the workflow run number (locally, `1`) for `CFBundleVersion`.
 
 To try the server build locally, run
 `mise exec -- goreleaser release --snapshot --clean --parallelism 1`. The output goes to

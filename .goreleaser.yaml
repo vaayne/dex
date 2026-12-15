@@ -3,7 +3,7 @@ version: 2
 
 before:
   hooks:
-    - mise run build:web
+    - mise run build web
 
 builds:
   - id: dex
@@ -49,7 +49,7 @@ archives:
 checksum:
   name_template: checksums.txt
 
-# release:publish makes the GitHub release and reads its notes from CHANGELOG.md.
+# .mise/scripts/release-publish makes the GitHub release and reads its notes from CHANGELOG.md.
 changelog:
   disable: true
 release:

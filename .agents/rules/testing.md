@@ -15,7 +15,7 @@ Read this before you write or change a test.
   in the PR. Use a Go overlay or an isolated checkout for this proof. Do not
   revert source files in a shared checkout while other agents run checks.
 - **No mocks.** Tests run the real native PiG engine, SQLite databases, and
-  a real HTTP server. `mise run check:testpolicy` rejects mock libraries.
+  a real HTTP server. `.mise/scripts/check-testpolicy` (run by `mise run check`) rejects mock libraries.
 - **MCP servers are real.** The `internal/app` tests run
   `internal/mcptest` as a stdio server (their own test binary) or over HTTP.
 - **Fakes only at system boundaries.** Use them for model providers and
@@ -52,8 +52,8 @@ Read this before you write or change a test.
 
 | Tier   | Scope                                                                                | Task                           |
 | ------ | ------------------------------------------------------------------------------------ | ------------------------------ |
-| E2E    | HTTP and business services with the native engine and real SQLite                    | `check:go` (`internal/app`)    |
-| Engine | Native admission, recovery, tools, MCP, transcript cases, subscriptions, and history | `check:go` (`internal/engine`) |
+| E2E    | HTTP and business services with the native engine and real SQLite                    | `check go` (`internal/app`)    |
+| Engine | Native admission, recovery, tools, MCP, transcript cases, subscriptions, and history | `check go` (`internal/engine`) |
 | Manual | A real provider through `mise run dev:server`                                        | On demand, with credentials    |
 
 Transcript regressions cover stream deltas, block replacement, tool end before

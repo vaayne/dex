@@ -153,7 +153,7 @@ The root `go.mod` serves both hosts. Core packages under `internal/` do not
 import `apps/`. `cmd/dex` does not import `apps/native/`, NSGo, the PiG TUI,
 or the PiG extension host. `cmd/dex-agent` does not depend on `apps/`,
 `internal/app`, `internal/settings`, `internal/session`, or `internal/engine`.
-Production entry points do not link test helpers. The `check:native` task
+Production entry points do not link test helpers. The `mise run check native` command
 checks these boundaries.
 
 Bot and Session do not depend on channel packages. The app binds channel

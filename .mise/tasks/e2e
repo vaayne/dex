@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Run browser end-to-end tests in apps/web/tests/"
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+mise run build web
+cd "$root/apps/web"
+exec bun run test:e2e "$@"

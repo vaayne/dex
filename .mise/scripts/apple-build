@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-#MISE description="Build local macOS arm64 and iOS Simulator apps without launching them"
-#MISE depends=["build:web"]
-#MISE dir="{{config_root}}/apps/native"
+# Build local macOS arm64 and iOS Simulator apps without launching them.
 set -euo pipefail
 
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
+  mise run build web
+fi
+
+cd "$root/apps/native"
 # NSGo uses the ambient API key even when the notary profile is empty.
 unset NSGO_NOTARY_KEY
 exec go tool nsgo build \

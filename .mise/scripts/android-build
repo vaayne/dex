@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
-#MISE description="Build an Android APK; require the release keystore when a tag is supplied"
-#MISE depends=["build:web"]
+# Build an Android APK; require the release keystore when a tag is supplied.
 set -euo pipefail
-cd "${MISE_PROJECT_ROOT:?}/apps/native"
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
+  mise run build web
+fi
+
+cd "$root/apps/native"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME to the Android SDK directory}}
 tools="$sdk/build-tools/35.0.0"
 platform="$sdk/platforms/android-35/android.jar"
@@ -16,7 +23,7 @@ javac --release 8 -classpath "$platform" -d "$work/classes" android/WorkspaceVie
 mv "$work/WorkspaceView.jar" .nsgo/android/
 args=(-channel none -target "$target" -output "$work/build")
 if [[ $# == 0 ]]; then
-  out="$MISE_PROJECT_ROOT/.local/android/Dex-$target.apk"
+  out="$root/.local/android/Dex-$target.apk"
 else
   tag=$1
   [[ $# == 1 && "$tag" == "v$(<../../VERSION)" && "$target" == android_arm64 ]]
@@ -25,11 +32,11 @@ else
     exit 1
   fi
   : "${NSGO_UPDATES_KEY:?Set NSGO_UPDATES_KEY to sign the APK update and the appcast}"
-  (cd "$MISE_PROJECT_ROOT" && bash .mise/tasks/release/notes "$tag") > "$work/notes.md"
+  (cd "$root" && bash .mise/scripts/release-notes "$tag") > "$work/notes.md"
   # A release updates itself from the appcast, which names this APK. Do not rename it.
   args=(-channel direct -target "$target" -output "$work/build" -release-notes "$work/notes.md")
   args+=(-keystore "$DEX_ANDROID_KEYSTORE" -version "${tag#v}" -build-number "$GITHUB_RUN_NUMBER")
-  out="$MISE_PROJECT_ROOT/.local/release/$tag/dex-${tag#v}-android-arm64.apk"
+  out="$root/.local/release/$tag/dex-${tag#v}-android-arm64.apk"
 fi
 go tool nsgo build "${args[@]}"
 shopt -s nullglob

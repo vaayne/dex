@@ -39,7 +39,7 @@ if [[ $(printf '%s\n' "$http_port" "$backend_port" "$https_port" "$alt_port" "$o
   exit 1
 fi
 
-mise run build:web
+mise run build web
 # The test build enables the faux provider and disables login shell discovery.
 mise exec -- go build -tags dex_e2e -o "$work/dex" ./cmd/dex
 mkdir "$work/http-home" "$work/tls-home" "$work/proxy-home"

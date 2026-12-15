@@ -18,7 +18,7 @@ The two Dex processes use fresh data and `faux/echo`. The token process uses `--
 
 ## Android emulator
 
-Use a disposable ARM64 Android emulator with a current system WebView. Install the debug APK from `mise run android:build`. Start the fixture above. The emulator must trust the fixture CA as a system CA before the app can connect. Use a writable Google APIs test image for this step; do not modify a phone or disable TLS verification in the app. An untrusted CA must show the offline screen.
+Use a disposable ARM64 Android emulator with a current system WebView. Install the debug APK from `mise run build android`. Start the fixture above. The emulator must trust the fixture CA as a system CA before the app can connect. Use a writable Google APIs test image for this step; do not modify a phone or disable TLS verification in the app. An untrusted CA must show the offline screen.
 
 Run the test with the emulator serial, fixture directory, and the primary and alternate HTTPS addresses from `QA_READY`:
 
@@ -32,7 +32,7 @@ The fixture sets a marker cookie on the primary Chat document. After restart, th
 
 ## Test iOS
 
-Run `mise run apple:build`. Set `SIM_APP` to the resulting iOS Simulator
+Run `mise run build apple`. Set `SIM_APP` to the resulting iOS Simulator
 `Dex.app` path. In a second terminal, pass that path and the fixture values to
 the runner:
 

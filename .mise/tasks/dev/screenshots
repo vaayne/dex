@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #MISE description="Take seeded UI screenshots: dev:screenshots -- [--design] <out-dir> [<before-dir>]"
-#MISE depends=["build:web"]
 set -euo pipefail
+
+mise run build web
 
 root="$(pwd)"
 mode=()

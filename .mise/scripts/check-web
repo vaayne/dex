@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-#MISE description="Check web types, lint, format, and reducer tests"
-#MISE dir="apps/web"
+# Check web types, lint, format, guards, and reducer tests.
 set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root/apps/web"
 
 mode="${1:-all}"
 case "$mode" in
   all|static) ;;
-  *) echo "Usage: mise run check:web [all|static]" >&2; exit 2 ;;
+  *) echo "Usage: .mise/scripts/check-web [all|static]" >&2; exit 2 ;;
 esac
 
 if git grep -nE '(^|/)atoms/|(^|/)primitives/|@central-icons-react|@base-ui/react' -- 'src/*.ts' 'src/*.tsx' 'src/*.css' ':!src/components/ui/'; then
