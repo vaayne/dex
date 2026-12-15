@@ -18,7 +18,7 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
 - On release builds, open **Settings → About** or choose **Check for Updates…** from the menu bar or Search to check for app updates. Development builds and store-managed builds display the app version and update channel note without a check button. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
 
-The native shell keeps one warm `DexEmbedded/1` canvas for Chat, Board, Task Detail, Automations, Artifacts, Integrations, and Settings. It hides the canvas only on the native Sessions page. On desktop, **Settings → General → Wide reading width** switches the chat column between centered and wide layouts.
+The native shell keeps one warm `DexEmbedded/1` canvas for Chat, Board, Task Detail, Automations, Artifacts, Integrations, and Settings. It hides the canvas only on the native Sessions page. On desktop, the chat header toggle and **Settings → General → Wide reading width** switch the chat column between centered and wide layouts.
 
 See the [Native Client](../../docs/dev/native-client.md) for the client boundaries and OS services.
 

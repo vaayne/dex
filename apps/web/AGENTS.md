@@ -19,8 +19,11 @@ Run `mise run check web` for types, lint, format, and Web tests.
   `/b/$botId/s/$sessionId` opens a Session. Global Automations live at
   `/automations` (with optional `?bot=$botId` filter); `/b/$botId/automations`
   redirects to `/automations?bot=$botId`, and `/b/$botId/automations/$automationId`
-  opens one Automation's detail page. Bot rows in the sidebar link directly to
-  new isolated sessions (`+`) and Bot settings (`/b/$botId/bot`, `⚙`).
+  opens one Automation's detail page. Bot rows in the sidebar link to Main
+  (`/b/$botId`) with `[BotAvatar] [name] [status dot]` only; the header
+  `[Bot ▾]` dropdown links to Main chat, Bot settings (`/b/$botId/bot`),
+  Automations (`/automations?bot=$botId`), and All sessions
+  (`/sessions?bot=$botId`).
   **All sessions** opens `/sessions` with all Bots.
   The `bot` and `q` search parameters select a Bot and search text.
   `/b/$botId/sessions` redirects to `/sessions?bot=$botId`. Bot settings link to `/integrations`, `/channels`, and
@@ -30,7 +33,7 @@ Run `mise run check web` for types, lint, format, and Web tests.
 - `/board` and `/board/$taskKey` show the
   [Board and Task views](../../docs/dev/tasks.md#board). Automation run updates
   link directly to `/b/$botId/s/$sessionId`.
-- `/artifacts` lists published files across Bots. `artifact`, `version`, `bot`, and
+- `/artifacts` lists published Artifacts across Bots. `artifact`, `version`, `bot`, and
   `session` link to a selection; a source Session selects its latest matching
   Version when no Version is explicit. `/b/$botId/artifacts` redirects here
   with its query string. Open in new tab links to the pinned Version URL.
@@ -46,8 +49,8 @@ Run `mise run check web` for types, lint, format, and Web tests.
   and above, and above the page in narrower windows.
 
 Server settings and Automation result state stay on the server. `localStorage`
-keeps theme, chat reading width (`dex-chat-width`, toggled in Settings →
-General), sidebar choices, sidebar Sessions expansion (`dex-sidebar-sessions-expand`),
+keeps theme, chat reading width (`dex-chat-width`, toggled in the Desktop chat
+header and in Settings → General), sidebar choices,
 and visits (`dex-recent-sessions`). `src/lib/app-state.tsx` keeps unsaved Bot
 instructions in memory by Bot ID. A full reload discards them.
 `src/lib/session-draft.ts` uses `sessionStorage` for a one-time composer draft
@@ -149,16 +152,16 @@ behavior and fallback.
 
 The application menu sends `dex-native-command` for Settings, Board, Search, and Toggle
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
-The sidebar lists four global views (Board, Automations, Artifacts, Integrations),
-fixed Bot rows with inline `+` (new isolated session) and `⚙` (Bot settings)
-actions, and a collapsible Sessions section (`Needs you`, `Running`, `Recent`)
-above Settings. `FullShell` renders the compact top-bar status pill only when
-the desktop sidebar is collapsed/rail or below `lg`. The Chat header keeps the
-right side clean: it shows the Session files button (`FolderOpen` + count) only
-when the Session or its descendant child Sessions have at least one Artifact
-(`includeDescendants=true`). Click the Bot name to open Main. Wide reading width
-lives in Settings → General under Appearance.
-The status pill opens a popover at `sm` or larger and a bottom sheet below `sm`.
+The sidebar lists four global views (Board, Automations, Artifacts, Integrations)
+and minimal Bot rows (`[BotAvatar] [name] [status dot]`) above Settings.
+`FullShell` always renders the compact top-bar status pill (`Activity`) at the
+far right across all viewports. The Bot header renders a `[Bot ▾]` dropdown on
+Main Chat, child Sessions, and Bot sub-pages. On Chat routes, the right side
+renders New isolated session (`SquarePen`), Session artifacts (`FolderOpen`,
+always visible, showing the count only when `> 0`, querying
+`includeDescendants=true`), and Wide reading width (`Maximize2`/`Minimize2`,
+Desktop only) before a vertical divider and the Sessions status pill.
+The status pill opens a `360px` popover at `sm` or larger and a bottom sheet below `sm`.
 `src/lib/session-seen.ts` marks an open Session seen without changing its last activity.
 Sign-in and the embedded pane do not render Web Activity. Legacy native tabs
 keep hiding top-level Web headers. `/sessions` is a detail page in that mode.
@@ -200,8 +203,9 @@ This contract applies when the host adds `DexEmbedded/1` alongside
 
 Chat uses fixed Version metadata before previewing HTML, with a 512 KiB cap.
 Do not mount previews in hidden Main or Board cards. The
-Chat files popover lists files from the current Session and its descendant child
-Sessions (`includeDescendants=true`), and stays hidden at 0 files.
+Session artifacts popover lists Artifacts from the current Session and its
+descendant child Sessions (`includeDescendants=true`), and shows an empty state
+at 0 Artifacts.
 
 Web renders the fixed Version URL in an opaque `sandbox="allow-scripts"`
 iframe. The response keeps the baseline CSP and `nosniff` headers. The Web

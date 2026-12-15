@@ -28,8 +28,7 @@ const (
 type activityDisplayMode uint8
 
 const (
-	activityHidden activityDisplayMode = iota
-	activityPopover
+	activityPopover activityDisplayMode = iota
 	activitySheet
 )
 
@@ -188,24 +187,11 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	openActivity := core.NewSignal(cx, false)
 	s.recents = newRecentVisits(cx, cmp.Or(s.client.origin, localWorkspaceTarget))
 	liveSessions := newLiveSessionsState(cx, s, active)
-	cx.Effect(func() {
-		if tier() == tierDesktop && dockedOpen.Get() {
-			openActivity.Set(false)
-		}
-	})
 	activityMode := core.NewMemo(cx, func() activityDisplayMode {
-		switch tier() {
-		case tierDesktop:
-			if dockedOpen.Get() {
-				return activityHidden
-			}
-			return activityPopover
-		case tierPad:
-			return activityPopover
-		case tierMobile:
+		if tier() == tierMobile {
 			return activitySheet
 		}
-		return activityHidden
+		return activityPopover
 	}).Get
 	artifactsParent := core.NewSignal(cx, nativeRoute{})
 	s.artifactsParent = artifactsParent.Get
@@ -348,19 +334,12 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 	}
 
-	sidebarSections := func(onCreateBot func(), onNavigate func(), touch bool) []ui.SidebarSection {
-		actionSize := core.Points(24)
-		actionIcon := core.Points(13)
-		if touch {
-			actionSize = 44
-			actionIcon = 16
-		}
+	sidebarSections := func(onCreateBot func()) []ui.SidebarSection {
 		bots := ui.SidebarSection{
 			TestID:  "sidebar-bots",
 			Title:   locales.TabBots(cx),
 			Actions: ui.Button{Icon: lucide.Plus, Label: locales.CreateBot(cx), TestID: "create-bot", Variant: ui.ButtonGhost, OnPress: onCreateBot},
 		}
-		selectedBot := activeBotID()
 		for _, bot := range s.store.bots.Get() {
 			if !notificationSegment(bot.ID) {
 				continue
@@ -399,16 +378,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})},
 				dot,
 			}
-			if selectedBot == botID {
-				rowChildren = append(rowChildren,
-					ui.IconButton{TestID: "new-isolated-session-" + botID, Label: locales.NewIsolatedSession(cx), Icon: lucide.Plus, Size: actionSize, IconSize: actionIcon, OnPress: func() {
-						s.newIsolatedSession(cx, nativeRoute{kind: routeChat, botID: botID})
-					}},
-					ui.IconButton{TestID: "bot-settings-" + botID, Label: locales.BotSettings(cx), Icon: lucide.Settings, Size: actionSize, IconSize: actionIcon, OnPress: func() {
-						s.open(workspaceWebRoute(path + "/bot"))
-					}},
-				)
-			}
 			bots.Items = append(bots.Items, ui.SidebarItem{ID: path, Text: name, Menu: menu, Content: core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: rowChildren,
 			}})
@@ -440,23 +409,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				ui.Icon(lucide.Cable, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabIntegrations(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})},
 			},
 		}}
-		sessionsSection := ui.SidebarSection{
-			TestID: "sidebar-sessions",
-			Title:  locales.Sessions(cx),
-			Actions: ui.Button{
-				TestID:  "sidebar-sessions-all",
-				Text:    "All →",
-				Variant: ui.ButtonGhost,
-				OnPress: func() {
-					if onNavigate != nil {
-						onNavigate()
-					}
-					s.open(nativeRoute{kind: routeSessions})
-				},
-			},
-			Note: s.liveSessionsList(cx, liveSessionsSidebar, touch, liveSessions, active, onNavigate, nil),
-		}
-		return []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem, automationsItem, artifactsItem, integrationsItem}}, bots, sessionsSection}
+		return []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem, automationsItem, artifactsItem, integrationsItem}}, bots}
 	}
 
 	colors := ui.ColorsOf(cx)
@@ -553,7 +506,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			}
 		},
 		SectionsFunc: func() []ui.SidebarSection {
-			return sidebarSections(func() { s.createBot.Set(true) }, nil, false)
+			return sidebarSections(func() { s.createBot.Set(true) })
 		},
 	}
 	searchShortcut := "mod+k"
@@ -741,7 +694,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					return sidebarSections(func() {
 						drawerOpen.Set(false)
 						s.createBot.Set(true)
-					}, func() { drawerOpen.Set(false) }, true)
+					})
 				},
 			},
 			core.View{
@@ -786,12 +739,14 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 						if len(controls) == 0 {
 							return nil
 						}
-						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: controls}
+						divider := core.View{
+							Style:     core.Style{Width: core.Pt(1), Height: core.Pt(16), Margin: core.Symmetric(0, 2), FlexShrink: core.NoShrink},
+							StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Border} },
+						}
+						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: append(controls, divider)}
 					}),
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						switch activityMode() {
-						case activityHidden:
-							return nil
 						case activityPopover:
 							return s.activityControl(cx, openActivity, false, active, liveSessions)
 						case activitySheet:

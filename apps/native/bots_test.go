@@ -42,7 +42,6 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.Type("id:bot-name", "Native Workshop")
 	app.Type("id:bot-instructions", "Write concise notes.")
 	app.Press("id:submit-bot")
-	app.WaitFor("id:sidebar-sessions", 15*time.Second)
 	app.WaitFor("id:route-header >> text:Native Workshop", 15*time.Second)
 	bots, err := client.ListBots(t.Context())
 	if err != nil {
@@ -170,10 +169,10 @@ func TestUserOpensANeedsAttentionSessionFromActivity(t *testing.T) {
 	// When the desktop workspace opens.
 	app := desktopTestWorkspace(t, client)
 	id := strconv.FormatInt(session.Id, 10)
-	// Then the expanded sidebar shows Needs you directly under sidebar-sessions, and the header hides open-activity.
-	app.WaitFor("id:sidebar-sessions-needs", 15*time.Second)
-	if app.Exists("id:open-activity") {
-		t.Fatal("desktop header showed open-activity while sidebar was expanded")
+	// Then the header status pill is always visible even while the desktop sidebar is expanded.
+	app.WaitFor(`label:"Sessions: 1 needs you"`, 15*time.Second)
+	if app.Exists("id:sidebar-sessions") {
+		t.Fatal("desktop sidebar should not render sidebar-sessions")
 	}
 	if app.Exists("id:desktop-sidebar >> id:sidebar-session-" + id) {
 		t.Fatal("desktop sidebar contains a Session under Bots")
@@ -182,11 +181,6 @@ func TestUserOpensANeedsAttentionSessionFromActivity(t *testing.T) {
 	app.Resize(800, 760)
 	app.WaitFor("id:pad-rail", 10*time.Second)
 	app.WaitFor(`label:"Sessions: 1 needs you"`, 15*time.Second)
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor("id:drawer-sidebar", 10*time.Second)
-	app.WaitFor("id:drawer-sidebar >> id:sidebar-sessions-needs", 10*time.Second)
-	app.Back()
-	app.WaitForGone("id:drawer-sidebar", 10*time.Second)
 	app.Press("id:open-activity")
 	app.WaitFor("id:overlay-sessions-row-default-"+id, 10*time.Second)
 	app.Press("id:overlay-sessions-row-default-" + id)
@@ -227,7 +221,7 @@ func TestUserKeepsActivityKeyboardFocusAcrossClockTicks(t *testing.T) {
 	// When the Owner moves focus to the footer and back, then the clock ticks.
 	app.Key("up")
 	if !app.Find("id:all-sessions").Focused {
-		t.Fatal("Up did not move focus to View all sessions")
+		t.Fatal("Up did not move focus to All sessions")
 	}
 	app.Key("down")
 	if !app.Find(row).Focused {

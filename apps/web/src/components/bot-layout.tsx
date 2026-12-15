@@ -1,20 +1,30 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
-import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { Check, ChevronDown } from "lucide-react";
 
-import type { Session } from "../api/generated/types.gen";
+import type { Bot, Session } from "../api/generated/types.gen";
 import {
   getSessionOptions,
   getMainSessionOptions,
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { SessionTitle, MainTimeline } from "../routes/session";
+import { useApp } from "../lib/app-state";
+import { instructionsDirty } from "../lib/instructions";
 import { BotNavigation } from "./bot-navigation";
 import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { sessionKey, updateRecents } from "../lib/recent-sessions";
 import { cn } from "../lib/utils";
 import {
@@ -22,6 +32,7 @@ import {
   isNativeWorkspace,
   postNativeHost,
   titleBarDragProps,
+  useNativeBackOverlay,
 } from "../lib/native-host";
 
 const channelNames = new Map([
@@ -228,6 +239,8 @@ function BotPane({ settings }: { settings: Settings }) {
     return () => window.removeEventListener("dex-host-ready", report);
   }, [embedded, openSession, path, session.data, needsParent, parent.data]);
 
+  const isChat = onMain || openSession > 0;
+
   return (
     <InPaneContext.Provider value>
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
@@ -238,40 +251,21 @@ function BotPane({ settings }: { settings: Settings }) {
           >
             {mobileParent ? !openSession ? <MobileBackLink parent={mobileParent} /> : null : <MenuButton />}
             <div data-no-drag className="flex min-w-0 flex-1 items-center gap-1.5">
-              {shown ? (
+              {isChat ? (
                 <>
-                  <Link
-                    to="/b/$botId"
-                    params={{ botId }}
-                    className="flex min-w-0 items-center gap-1 rounded-md hover:bg-accent"
-                    aria-label={settings.bot.name}
-                  >
-                    <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
-                    {shown.main ? (
-                      <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
-                    ) : (
-                      <span className="max-w-20 truncate text-sm sm:max-w-28">{settings.bot.name}</span>
-                    )}
-                  </Link>
-                  {shown.main ? null : (
+                  <BotHeaderMenu bot={settings.bot} onMain={onMain} path={path} />
+                  {!onMain && shown ? (
                     <>
                       <span className="text-muted-foreground" aria-hidden>
                         /
                       </span>
                       <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
                     </>
-                  )}
+                  ) : null}
                 </>
               ) : (
                 <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
-                  <Link
-                    to="/b/$botId"
-                    params={{ botId }}
-                    className="flex shrink-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                  >
-                    <BotAvatar bot={settings.bot} className="size-5 rounded-md text-xs" />
-                    <span className="max-w-28 truncate">{settings.bot.name}</span>
-                  </Link>
+                  <BotHeaderMenu bot={settings.bot} onMain={false} path={path} />
                   {botPageCrumbs(segment, sessionSegment).map((crumb) => (
                     <span key={crumb.label} className="flex min-w-0 items-center gap-1">
                       <span aria-hidden className="shrink-0 text-muted-foreground">
@@ -302,7 +296,12 @@ function BotPane({ settings }: { settings: Settings }) {
               )}
             </div>
             <div className="flex shrink-0 items-center justify-end gap-1">
-              <BotNavigation bot={settings.bot} sessionId={shown?.id} />
+              {isChat ? (
+                <>
+                  <BotNavigation bot={settings.bot} sessionId={shown?.id} />
+                  <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+                </>
+              ) : null}
               {activity}
             </div>
           </header>
@@ -315,5 +314,95 @@ function BotPane({ settings }: { settings: Settings }) {
         </div>
       </section>
     </InPaneContext.Provider>
+  );
+}
+
+function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path: string }) {
+  const botId = bot.id!;
+  const navigate = useNavigate();
+  const { draft } = useApp();
+  const dirty = instructionsDirty(draft, bot.instructions);
+  const automationFailed = Boolean(bot.activity?.automationFailed);
+  const [open, setOpen] = useState(false);
+  const [menuPath, setMenuPath] = useState(path);
+
+  if (menuPath !== path) {
+    setMenuPath(path);
+    setOpen(false);
+  }
+
+  useNativeBackOverlay(open, () => setOpen(false));
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            id={onMain ? "page-title" : undefined}
+            className={cn(
+              "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+              onMain ? "font-medium text-foreground" : "shrink-0 text-muted-foreground hover:text-foreground",
+            )}
+          />
+        }
+      >
+        <BotAvatar bot={bot} className="size-5 shrink-0 rounded-md text-xs" />
+        <span className={cn("truncate", !onMain && "max-w-20 sm:max-w-28")}>{bot.name}</span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56">
+        <DropdownMenuItem
+          onClick={() => {
+            setOpen(false);
+            void navigate({ to: "/b/$botId", params: { botId } });
+          }}
+        >
+          <span>Main chat</span>
+          {onMain ? <Check className="ml-auto size-4" aria-hidden /> : null}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            setOpen(false);
+            void navigate({ to: "/b/$botId/bot", params: { botId } });
+          }}
+        >
+          <span>Bot settings</span>
+          {dirty ? (
+            <span
+              role="img"
+              aria-label="Unsaved draft"
+              title="Unsaved draft"
+              className="ml-auto size-2 rounded-full bg-orange"
+            />
+          ) : null}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            setOpen(false);
+            void navigate({ to: "/automations", search: { bot: botId } });
+          }}
+        >
+          <span>Automations</span>
+          {automationFailed ? (
+            <span
+              role="img"
+              aria-label="Latest run failed"
+              title="Latest run failed"
+              className="ml-auto size-2 rounded-full bg-red"
+            />
+          ) : null}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => {
+            setOpen(false);
+            void navigate({ to: "/sessions", search: { bot: botId } });
+          }}
+        >
+          <span>All sessions</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

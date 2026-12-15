@@ -349,15 +349,13 @@ function FullShell() {
   }, [bots.isSuccess, summary.data, path]);
 
   const shell = useMemo(() => {
-    const desktopSidebarExpanded = sidebarOpen && sidebarMode !== "rail";
-
     return {
       openDrawer: () => setMenu(true),
       openSearch: () => changeSearch(true),
       nativeMobileTabs,
       mobileParent: nativeMobileTabs ? parent : null,
       attention,
-      activity: <Activity className={desktopSidebarExpanded ? "lg:hidden" : undefined} />,
+      activity: <Activity />,
       sidebar: {
         open: sidebarOpen,
         rail: sidebarMode === "rail",

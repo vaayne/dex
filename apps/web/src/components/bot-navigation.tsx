@@ -1,23 +1,39 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ChevronRight, FolderOpen } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronRight, FolderOpen, Maximize2, Minimize2, SquarePen } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
+import { createBotSession } from "../api/generated/sdk.gen";
 import { listArtifactsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { useApp } from "../lib/app-state";
+import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
+import { errorText, refreshSessions } from "../lib/queries";
 import { cn } from "../lib/utils";
 import { ArtifactIcon } from "./artifact-icon";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 /**
- * On-demand Files button in the Chat top bar. Invisible when the current session (and its
- * descendant child sessions) has produced 0 files; shows a subtle count and popover when > 0.
+ * Unified chat top-bar actions: New isolated session, Session artifacts (always present on chat
+ * routes, showing a count when > 0), and Desktop wide reading width toggle.
  */
 export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number }) {
   const botId = bot.id!;
+  const navigate = useNavigate();
+  const { notify } = useApp();
+  const wide = useChatWidth() === "wide";
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [route, setRoute] = useState({ botId, sessionId });
+
+  const newSession = useMutation({
+    mutationFn: async () => (await createBotSession({ path: { botId }, throwOnError: true })).data,
+    onSuccess: async (session) => {
+      await refreshSessions(botId);
+      await navigate({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(session.id) } });
+    },
+    onError: (cause) => notify(`Could not open a new session. ${errorText(cause)}`),
+  });
 
   const sessionArtifacts = useQuery({
     ...listArtifactsOptions({ query: { botId, sessionId: sessionId!, includeDescendants: true } }),
@@ -33,81 +49,112 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
   const selectTab = () => playHaptic("selection");
 
   const items = sessionArtifacts.data?.artifacts ?? [];
-
-  if (!sessionId || items.length === 0) return null;
+  const artifactsLabel = items.length > 0 ? `Session artifacts, ${items.length}` : "Session artifacts";
+  const widthLabel = wide ? "Use centered reading width" : "Use wide reading width";
 
   return (
-    <Popover open={artifactsOpen} onOpenChange={setArtifactsOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Session files, ${items.length}`}
-            title="Session files"
-            className={cn(
-              "h-11 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground sm:h-8",
-              artifactsOpen && "bg-accent text-foreground",
-            )}
-          />
-        }
+    <div className="flex shrink-0 items-center gap-0.5">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="New isolated session"
+        title="New isolated session"
+        disabled={newSession.isPending}
+        onClick={() => newSession.mutate()}
+        className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8"
       >
-        <FolderOpen size={15} aria-hidden />
-        <span className="font-mono text-xs tabular-nums">{items.length}</span>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1rem)] p-0">
-        <div className="flex items-center justify-between border-b border-border px-3 py-2">
-          <span className="text-xs font-semibold text-foreground">Session files</span>
-          <span className="font-mono text-xs text-muted-foreground tabular-nums">
-            {items.length} {items.length === 1 ? "file" : "files"}
-          </span>
-        </div>
-        <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto p-1.5">
-          {items.map((item) => {
-            const fromChild = item.sessionId !== sessionId;
-            const sourceLabel = fromChild ? item.sessionTitle || `Session #${item.sessionId}` : undefined;
+        <SquarePen size={15} aria-hidden />
+      </Button>
+      <Popover open={artifactsOpen} onOpenChange={setArtifactsOpen}>
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              size={items.length > 0 ? "sm" : "icon-sm"}
+              aria-label={artifactsLabel}
+              title="Session artifacts"
+              className={cn(
+                "shrink-0 text-muted-foreground hover:text-foreground",
+                items.length > 0 ? "h-11 gap-1.5 px-2 text-xs sm:h-8" : "size-11 sm:size-8",
+                artifactsOpen && "bg-accent text-foreground",
+              )}
+            />
+          }
+        >
+          <FolderOpen size={15} aria-hidden />
+          {items.length > 0 ? <span className="font-mono text-xs tabular-nums">{items.length}</span> : null}
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-80 max-w-[calc(100vw-1rem)] p-0">
+          <div className="flex items-center justify-between border-b border-border px-3 py-2">
+            <span className="text-xs font-semibold text-foreground">Session artifacts</span>
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+              {items.length} {items.length === 1 ? "artifact" : "artifacts"}
+            </span>
+          </div>
+          <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto p-1.5">
+            {items.length > 0 ? (
+              items.map((item) => {
+                const fromChild = item.sessionId !== sessionId;
+                const sourceLabel = fromChild ? item.sessionTitle || `Session #${item.sessionId}` : undefined;
 
-            return (
-              <Link
-                key={item.id}
-                to="/artifacts"
-                search={{ artifact: item.id, session: item.sessionId }}
-                onClick={() => {
-                  selectTab();
-                  setArtifactsOpen(false);
-                }}
-                className="flex items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent"
-              >
-                <ArtifactIcon name={item.name} className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium text-foreground">{item.name}</span>
-                  {sourceLabel ? (
-                    <span className="truncate text-xs text-muted-foreground">from {sourceLabel}</span>
-                  ) : null}
-                </span>
-                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                  v{item.version}
-                </span>
-                <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
-              </Link>
-            );
-          })}
-        </div>
-        <div className="border-t border-border bg-sidebar px-3 py-2">
-          <Link
-            to="/artifacts"
-            search={{ bot: botId }}
-            onClick={() => {
-              selectTab();
-              setArtifactsOpen(false);
-            }}
-            className="flex items-center justify-between text-xs font-medium text-primary hover:underline"
-          >
-            <span>All artifacts</span>
-            <ChevronRight size={13} aria-hidden />
-          </Link>
-        </div>
-      </PopoverContent>
-    </Popover>
+                return (
+                  <Link
+                    key={item.id}
+                    to="/artifacts"
+                    search={{ artifact: item.id, session: item.sessionId }}
+                    onClick={() => {
+                      selectTab();
+                      setArtifactsOpen(false);
+                    }}
+                    className="flex items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent"
+                  >
+                    <ArtifactIcon name={item.name} className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate font-medium text-foreground">{item.name}</span>
+                      {sourceLabel ? (
+                        <span className="truncate text-xs text-muted-foreground">from {sourceLabel}</span>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                      v{item.version}
+                    </span>
+                    <ChevronRight size={13} className="shrink-0 text-muted-foreground" aria-hidden />
+                  </Link>
+                );
+              })
+            ) : (
+              <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                No artifacts in this session yet.
+              </p>
+            )}
+          </div>
+          <div className="border-t border-border bg-sidebar px-3 py-2">
+            <Link
+              to="/artifacts"
+              search={{ bot: botId }}
+              onClick={() => {
+                selectTab();
+                setArtifactsOpen(false);
+              }}
+              className="flex items-center justify-between text-xs font-medium text-primary hover:underline"
+            >
+              <span>All artifacts</span>
+              <ChevronRight size={13} aria-hidden />
+            </Link>
+          </div>
+        </PopoverContent>
+      </Popover>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-pressed={wide}
+        aria-label={widthLabel}
+        title={widthLabel}
+        onClick={() => toggleChatWidth()}
+        className="hidden size-8 shrink-0 text-muted-foreground hover:text-foreground lg:inline-flex"
+      >
+        {wide ? <Minimize2 size={15} aria-hidden /> : <Maximize2 size={15} aria-hidden />}
+      </Button>
+    </div>
   );
 }

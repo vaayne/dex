@@ -110,10 +110,8 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 		t.Fatal("returning to the child session replaced the canvas")
 	}
 
-	// Session 42 has 0 files so the on-demand Session files trigger stays hidden.
-	if app.Exists("id:open-artifacts") {
-		t.Fatal("open-artifacts trigger rendered for a session with 0 files")
-	}
+	// Session 42 has 0 artifacts, and the Session artifacts trigger stays always visible on chat routes.
+	app.WaitFor("id:open-artifacts", 10*time.Second)
 	embeddedRoute(app, "/artifacts")
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
 	if app.Find(workspaceView).ID != id {
@@ -183,11 +181,9 @@ func TestUserKeepsMainOnTheBotRowWhenOpeningItByID(t *testing.T) {
 		t.Fatal("Session should select only its Bot")
 	}
 	embeddedRoute(app, "/board")
-	// With the desktop sidebar expanded, Recent lives in sidebar-sessions (collapsed by default).
-	if app.Exists("id:open-activity") {
-		t.Fatal("desktop header should hide the status pill while the sidebar is expanded")
-	}
-	app.Press("id:sidebar-sessions-recent")
+	// With the desktop sidebar expanded, Recent lives in the header Activity popover.
+	app.WaitFor("id:open-activity", 10*time.Second)
+	app.Press("id:open-activity")
 	app.WaitFor("text:Old session", 10*time.Second)
 }
 
@@ -515,6 +511,79 @@ func TestParentRouteFollowsBotProfileDrilldown(t *testing.T) {
 	}
 }
 
+func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses headless resize across desktop, pad, and mobile")
+	}
+	client := startNativeTestHTTP(t)
+	app := desktopTestWorkspace(t, client)
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+
+	// Desktop Chat header shows Bot dropdown, New session, 0-state Session artifacts, Wide width toggle, and Sessions pill.
+	app.WaitFor("id:bot-header-menu", 10*time.Second)
+	app.WaitFor("id:new-isolated-session", 10*time.Second)
+	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.WaitFor("id:toggle-chat-width", 10*time.Second)
+	app.WaitFor("id:open-activity", 10*time.Second)
+
+	// 0-state Session artifacts opens empty state cleanly.
+	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
+	app.WaitFor("id:artifacts-popover >> text:No artifacts in this session yet.", 10*time.Second)
+	app.Back()
+	app.WaitForGone("id:artifacts-popover", 10*time.Second)
+
+	// Wide reading width toggle flips dex.chat.width between wide and centered.
+	app.AccessibilityAction("id:toggle-chat-width", core.ActionActivate)
+	app.WaitUntil(10*time.Second, func() bool {
+		saved, _ := app.Storage().GetItem(chatWidthKey)
+		return saved == chatWidthWide
+	})
+	app.AccessibilityAction("id:toggle-chat-width", core.ActionActivate)
+	app.WaitUntil(10*time.Second, func() bool {
+		saved, _ := app.Storage().GetItem(chatWidthKey)
+		return saved == chatWidthCentered
+	})
+
+	// Pad and Mobile tiers hide toggle-chat-width while keeping new-isolated-session and open-artifacts.
+	app.Resize(800, 760)
+	app.WaitFor("id:pad-rail", 10*time.Second)
+	if app.Exists("id:toggle-chat-width") {
+		t.Fatal("Pad tier should hide toggle-chat-width")
+	}
+	app.WaitFor("id:new-isolated-session", 10*time.Second)
+	app.WaitFor("id:open-artifacts", 10*time.Second)
+
+	app.Resize(393, 852)
+	app.WaitForGone("id:pad-rail", 10*time.Second)
+	if app.Exists("id:toggle-chat-width") {
+		t.Fatal("Mobile tier should hide toggle-chat-width")
+	}
+	app.WaitFor("id:new-isolated-session", 10*time.Second)
+	app.WaitFor("id:open-artifacts", 10*time.Second)
+
+	// Back to Desktop: Bot header dropdown navigates to Bot settings and hides chat actions there.
+	app.Resize(1120, 760)
+	app.WaitFor("id:desktop-sidebar", 10*time.Second)
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:bot-menu-settings", 10*time.Second)
+	app.Press("id:bot-menu-settings")
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/b/default/bot"`) })
+	embeddedRoute(app, "/b/default/bot")
+	if app.Exists("id:new-isolated-session") || app.Exists("id:open-artifacts") || app.Exists("id:toggle-chat-width") {
+		t.Fatal("Bot settings page should not render chat header actions")
+	}
+	app.WaitFor("id:open-activity", 10*time.Second)
+
+	// Bot header dropdown on Bot settings navigates to All sessions.
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:bot-menu-all-sessions", 10*time.Second)
+	app.Press("id:bot-menu-all-sessions")
+	app.WaitFor("id:sessions-view", 10*time.Second)
+}
+
 func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
@@ -526,14 +595,8 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		app.WaitFor(workspaceView, 30*time.Second)
 		embeddedReady(app)
 		embeddedRoute(app, "/b/default")
-		// On Desktop width, the expanded sidebar owns Live Sessions; collapse it to use the header status pill.
-		if width == 1120 {
-			if app.Exists("id:open-activity") {
-				t.Fatal("desktop header should hide open-activity while sidebar is expanded")
-			}
-			app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-			app.WaitFor("id:open-activity", 10*time.Second)
-		}
+		// Header status pill is always present at both phone and desktop widths (even with sidebar expanded).
+		app.WaitFor("id:open-activity", 10*time.Second)
 		// When Activity opens on Chat, and later Board.
 		app.AccessibilityAction("id:open-activity", core.ActionActivate)
 		app.WaitFor("id:all-sessions", 10*time.Second)

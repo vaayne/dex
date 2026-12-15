@@ -117,38 +117,33 @@ sets the order of the shell and workspace changes.
 - **Sidebar and drawer.** Put Search at the top of the sidebar above the four
   global views: Board, Automations (`/automations`, with `?bot=$botId` filter),
   Artifacts, and Integrations. Put Create Bot in the Bots section title. Keep
-  Bot row positions fixed; provide `+` (New isolated session) and `⚙` (Bot
-  settings) on row hover/selection (and at least 44px touch targets for the
-  active Bot in mobile drawers). Below Bots and above Settings, show a
-  collapsible **Sessions** section with an `All →` link to `/sessions`:
-  `Needs you` (shown only when `> 0`, auto-expanded, including penetrated child
-  sessions with waits, failures, stalls, or offline runners), `Running` (shown
-  only when `> 0`, collapsed by default with count, covering running, queued,
-  and active Monitors without duplicating Tasks and delivery Sessions), and
-  `Recent` (always present, collapsed by default, with unread green dots,
-  one-click mark-read, and local visits; keep a single `All →` entry in the
-  `Sessions` header, align all session rows on one left edge without a leading
-  status-icon column, use compact elapsed text without repeating `"Running"`,
-  protect Bot names with `shrink-0` truncation priority, and disambiguate
-  same-title Recent rows with `#id` across Web and Native). Persist expansion
-  preferences in local storage. Anchor Settings and workspace switching in one
-  compact footer row.
-- **Top-bar live status pill.** Do not show a persistent pulse icon in the
-  header when the desktop sidebar is expanded. When the sidebar is collapsed to
-  a rail or hidden, or on narrow/mobile viewports, show one compact status pill
-  with a count (`Needs you` → `Running` → `Unread` → `Idle`) at the far right
-  of the header. It opens the same Live Sessions list as a popover on Desktop
-  and Pad, and a bottom sheet on a phone.
-- **Chat.** Use one left-aligned shell header with a clickable Bot name and a
-  `Bot / Session` breadcrumb on child Sessions. Keep the right side of the
-  header minimal for both Main and child Sessions: omit New isolated session,
-  the Bot menu, and any persistent pulse icon when the desktop sidebar is
-  expanded. Show the Session files (`FolderOpen` + count) button on demand only
-  when the current Session or its descendant child Sessions (along `parent_id`,
-  excluding independent isolated, Task delivery, and Automation Sessions) have
-  published at least one Artifact; hide it completely at 0 files. Label files
-  from descendant Sessions with their source Session title. Keep Wide reading
-  width (`760px` vs `1280px`) in Global Settings → General under Appearance.
+  Bot row positions fixed and minimal: show only `[BotAvatar] [name] [status dot]`
+  (no inline `+` or `⚙` buttons; native desktop keeps a right-click context
+  menu). Do not place a Sessions section in the sidebar or drawer. Anchor
+  Settings and workspace switching in one compact footer row.
+- **Top-bar live status pill.** Always show one compact status pill with a
+  count (`Needs you` → `Running` → `Unread` → `Idle`) at the far right of the
+  header across all viewports (Desktop, Pad, and Mobile, whether the sidebar is
+  expanded, rail, or collapsed). It opens the Live Sessions list (`Needs you`,
+  `Running`, and `Recent` — all expanded by default, with PR #652 compact
+  layout, `shrink-0` Bot names, `#id` disambiguation, and an `All sessions`
+  footer link to `/sessions`) in a `360px` popover on Desktop and Pad, and a
+  bottom sheet on a phone.
+- **Chat.** Use one left-aligned shell header where the Bot title is a
+  `[BotAvatar + Bot name + ChevronDown]` dropdown menu across Main Chat, child
+  Sessions, Task Sessions, Automation runs, and Bot sub-pages (`Main chat`,
+  `Bot settings` with unsaved draft indicator, `Automations` with failure
+  indicator, and `All sessions`). Child Sessions render `/ Session` (plus
+  parent/origin metadata) after the Bot menu, and Bot sub-pages render `/
+  Settings` breadcrumbs after it. On Chat routes, place three unified actions
+  to the left of a vertical divider before the always-present Sessions status
+  pill: **New isolated session** (`SquarePen`, all viewports), **Session
+  artifacts** (`FolderOpen`, always visible on Chat routes, showing the count
+  only when `> 0`, querying `includeDescendants=true`, and listing child
+  Artifacts with their source Session title), and **Wide reading width**
+  (`Maximize2` / `Minimize2`, Desktop only, synced with `dex-chat-width` and
+  Settings → General under Appearance). Omit chat actions and the vertical
+  divider on non-chat Bot sub-pages.
   Use the same three-layer composer for all writable Sessions, including Main.
   Layer 1 sits above the card and stays empty when idle; it holds alerts,
   notices, the collapsible single-row Monitors strip (aggregating this
@@ -177,12 +172,13 @@ sets the order of the shell and workspace changes.
 - **Artifacts.** Put the global `/artifacts` directory between Automations and
   Integrations. Use a collapsible list beside the preview on desktop and
   list-to-detail navigation with a Back control on phones. Keep standard
-  Dex controls for file search, Bot and type filters, and Version selection.
-  Primary phone actions use 44px touch targets. The Chat files popover lists
-  Artifacts from the current Session and its descendant child Sessions along
-  `parent_id`, with source Session labels for child files. Keep the preview stage clean: use the
-  information popover to explain script execution and the platform's
-  isolation limits. Keep Source available without running scripts. See
+  Dex controls for Artifact search, Bot and type filters, and Version selection.
+  Primary phone actions use 44px touch targets. The Session artifacts popover
+  lists Artifacts from the current Session and its descendant child Sessions
+  along `parent_id`, with source Session labels for child Artifacts. Keep the
+  preview stage clean: use the information popover to explain script execution
+  and the platform's isolation limits. Keep Source available without running
+  scripts. See
   [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
 - **Settings.** Keep Global Settings focused on five system areas (`General`,
   `Providers`, `Runners`, `Secrets`, and `About`). On every platform (Web,

@@ -187,7 +187,7 @@ func TestSessionActivityCompactTextAndDisambiguator(t *testing.T) {
 	}
 }
 
-func TestLiveSessionsSidebarPersistenceAndDesktopPillToggle(t *testing.T) {
+func TestLiveSessionsDesktopPillAlwaysVisibleAndPopoverControls(t *testing.T) {
 	t.Parallel()
 	client := startNativeTestHTTP(t)
 	setNativeTestModel(t, client, "echo")
@@ -195,50 +195,38 @@ func TestLiveSessionsSidebarPersistenceAndDesktopPillToggle(t *testing.T) {
 	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions", nil, &session); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Sidebar persistence check"}); err != nil {
+	if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Popover persistence check"}); err != nil {
 		t.Fatal(err)
 	}
 
 	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:sidebar-sessions-recent >> text:1", 20*time.Second)
-
-	// Desktop expanded sidebar hides the header status pill.
-	if app.Exists("id:open-activity") {
-		t.Fatal("header status pill should be hidden while desktop sidebar is expanded")
+	// Sidebar no longer embeds a Sessions section.
+	app.WaitFor("id:desktop-sidebar >> text:Dex", 15*time.Second)
+	if app.Exists("id:sidebar-sessions") {
+		t.Fatal("desktop sidebar should not render sidebar-sessions")
 	}
 
-	// Recent is collapsed by default in the sidebar; toggling expands it and persists preference.
-	rowID := "id:sidebar-sessions-row-default-" + strconv.FormatInt(session.Id, 10)
-	if app.Exists(rowID) {
-		t.Fatal("sidebar Recent should be collapsed by default")
-	}
-	app.Press("id:sidebar-sessions-recent")
-	app.WaitFor(rowID, 15*time.Second)
-	raw, _ := app.Storage().GetItem(sidebarSessionsExpandKey)
-	var saved sessionsExpandPrefs
-	if err := json.Unmarshal([]byte(raw), &saved); err != nil || !saved.Recent {
-		t.Fatalf("persisted expand prefs = %q (err=%v), want recent=true", raw, err)
-	}
-
-	// Clicking All -> navigates to All sessions.
-	app.Press("id:sidebar-sessions-all")
-	app.WaitFor("id:sessions-view", 15*time.Second)
-
-	// Collapsing the desktop sidebar shows the header status pill; opening the popover and
-	// re-expanding the sidebar closes the popover and hides the pill.
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor("id:open-activity", 10*time.Second)
+	// Desktop expanded sidebar always shows the header status pill.
+	app.WaitFor(`label:"Sessions: 1 unread"`, 20*time.Second)
 	app.Press("id:open-activity")
 	app.WaitFor("id:all-sessions", 10*time.Second)
-	// Desktop popover mark-read button keeps 32pt target size.
+	// Recent is expanded by default in the overlay, and desktop popover mark-read keeps 32pt target size.
+	rowID := "id:overlay-sessions-row-default-" + strconv.FormatInt(session.Id, 10)
+	app.WaitFor(rowID, 10*time.Second)
 	markBtn := app.WaitFor("id:overlay-sessions-mark-read-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
 	if markBtn.Frame.Size.Width != 32 || markBtn.Frame.Size.Height != 32 {
 		t.Fatalf("desktop popover mark-read size = %v, want 32x32", markBtn.Frame.Size)
 	}
 
+	// Clicking All sessions navigates to the native Sessions view.
+	app.Press("id:all-sessions")
+	app.WaitFor("id:sessions-view", 15*time.Second)
+
+	// Collapsing and re-expanding the desktop sidebar keeps open-activity present.
 	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitForGone("id:open-activity", 10*time.Second)
-	app.WaitForGone("id:all-sessions", 10*time.Second)
+	app.WaitFor("id:open-activity", 10*time.Second)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:open-activity", 10*time.Second)
 }
 
 func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
@@ -366,17 +354,15 @@ func TestMobileDrawerTouchTargetsAndSelectedBotActions(t *testing.T) {
 	app.WaitFor("id:sidebar-drawer", 10*time.Second)
 	app.WaitFor("id:drawer-sidebar >> text:Second Bot", 10*time.Second)
 
-	// Selected bot (default) shows 44pt + and gear buttons; unselected bot hides them.
-	newBtn := app.WaitFor("id:new-isolated-session-default", 10*time.Second)
-	gearBtn := app.WaitFor("id:bot-settings-default", 10*time.Second)
-	if newBtn.Frame.Size.Width < 44 || newBtn.Frame.Size.Height < 44 {
-		t.Fatalf("mobile selected bot + button size = %v, want >= 44x44", newBtn.Frame.Size)
-	}
-	if gearBtn.Frame.Size.Width < 44 || gearBtn.Frame.Size.Height < 44 {
-		t.Fatalf("mobile selected bot gear button size = %v, want >= 44x44", gearBtn.Frame.Size)
+	// Minimal Bot rows omit inline + and gear buttons across all bots.
+	if app.Exists("id:new-isolated-session-default") || app.Exists("id:bot-settings-default") {
+		t.Fatal("mobile drawer bot row should not show inline + or gear buttons")
 	}
 	if app.Exists("id:new-isolated-session-"+secondID) || app.Exists("id:bot-settings-"+secondID) {
 		t.Fatal("unselected bot should not show inline + or gear buttons")
+	}
+	if app.Exists("id:sidebar-sessions") {
+		t.Fatal("mobile drawer should not embed sidebar-sessions")
 	}
 
 	// Drawer close button and footer controls have 44pt touch targets.

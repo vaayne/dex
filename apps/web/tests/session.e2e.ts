@@ -199,16 +199,13 @@ describe("Sessions", () => {
   });
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {
-    const allSessions = screen
-      .getByRole("navigation", "Sessions")
-      .getByRole("link", "All →", { exact: true });
-
-    await allSessions.tap();
+    await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').tap();
+    await screen.getByRole("link", "All sessions", { exact: true }).tap();
     await expect(browser).toHaveURL("/sessions");
     await screen.getByRole("heading", "All sessions", { level: 1 }).waitFor();
     await browser.back();
 
-    await screen.getByRole("button", "New isolated session with Dex", { exact: true }).tap();
+    await screen.getByRole("button", "New isolated session", { exact: true }).tap();
 
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
     await expect(screen.getByRole("heading", "New session", { exact: true })).toBeVisible();

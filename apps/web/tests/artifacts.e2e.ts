@@ -48,9 +48,9 @@ test("shows session artifacts in a popover and previews versions on the Artifact
   try {
     artifactId = (await publishArtifact(client, path, fileName)).id;
 
-    // Clicking Session files opens the session popover listing this session's published artifact.
-    await screen.getByRole("button", /^Session files, 1$/).click();
-    await expect(screen.getByText("Session files")).toBeVisible();
+    // Clicking Session artifacts opens the session popover listing this session's published artifact.
+    await screen.getByRole("button", /^Session artifacts, 1$/).click();
+    await expect(screen.getByText("Session artifacts")).toBeVisible();
     await expect(screen.getByRole("link", "All artifacts", { exact: true })).toBeVisible();
     await browser
       .locator('[data-slot="popover-content"]')
