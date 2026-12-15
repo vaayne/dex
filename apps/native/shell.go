@@ -15,9 +15,54 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
+type chatHeaderMeta struct {
+	main          bool
+	channel       string
+	automationID  string
+	parentID      int64
+	parentBotID   string
+	parentBotName string
+	parentTitle   string
+	parentMain    bool
+	parentLoaded  bool
+}
+
+func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
+	meta := chatHeaderMeta{
+		main:          msg.Main != nil && *msg.Main,
+		channel:       strings.TrimSpace(msg.Channel),
+		parentBotName: strings.TrimSpace(msg.ParentBotName),
+		parentTitle:   strings.TrimSpace(msg.ParentTitle),
+		parentMain:    msg.ParentMain != nil && *msg.ParentMain,
+		parentLoaded:  msg.ParentMain != nil,
+	}
+	if notificationSegment(msg.AutomationID) {
+		meta.automationID = msg.AutomationID
+	}
+	if notificationSegment(msg.ParentBotID) {
+		meta.parentBotID = msg.ParentBotID
+	}
+	if msg.ParentID > 0 && (msg.ParentBotID == "" || meta.parentBotID != "") {
+		meta.parentID = msg.ParentID
+	}
+	return meta
+}
+
+func (m chatHeaderMeta) hasSwitchableParent() bool {
+	return !m.main && (m.channel == "" || m.channel == "web") && m.parentID > 0
+}
+
+func (m chatHeaderMeta) parentRoute(currentBotID string) nativeRoute {
+	parentBot := cmp.Or(m.parentBotID, currentBotID)
+	if m.parentMain {
+		return nativeRoute{kind: routeChat, botID: parentBot}
+	}
+	return nativeRoute{kind: routeChat, botID: parentBot, sessionID: m.parentID}
+}
+
 type workspaceShell struct {
 	ctx                                                context.Context
-	openChatArtifacts                                  func(artifactID string, sessionID int64)
+	openChatArtifacts                                  func(botID, artifactID string, sessionID int64)
 	artifactsParent                                    func() nativeRoute
 	syncWebRoute                                       func(nativeRoute)
 	webOverlayOpen                                     *core.Signal[bool]
@@ -27,6 +72,7 @@ type workspaceShell struct {
 	artifactAction                                     viewAction
 	chatSessionName                                    *core.Signal[string]
 	chatSessionMain                                    *core.Signal[*bool]
+	chatSessionMeta                                    *core.Signal[chatHeaderMeta]
 	recents                                            recentVisits
 	store                                              *workspaceStore
 	client                                             *workspaceClient
@@ -140,7 +186,7 @@ type breadcrumbCrumb struct {
 	icon  core.Node
 }
 
-func (s *workspaceShell) breadcrumbHeader(cx *core.Scope, crumbs []breadcrumbCrumb, leafTitle func() string) core.Node {
+func (s *workspaceShell) breadcrumbHeader(cx *core.Scope, crumbs []breadcrumbCrumb, leafTitle func() string, trailing ...core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	crumbButton := func(c breadcrumbCrumb) core.Node {
 		var children []core.Node
@@ -173,10 +219,15 @@ func (s *workspaceShell) breadcrumbHeader(cx *core.Scope, crumbs []breadcrumbCru
 		core.Text{ContentFunc: leafTitle, Role: core.RoleHeader, MaxLines: 1,
 			Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
 	)
+	for _, node := range trailing {
+		if node != nil {
+			nodes = append(nodes, node)
+		}
+	}
 	return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: nodes}
 }
 
-func (s *workspaceShell) botBreadcrumb(cx *core.Scope, botID string, parents []breadcrumbCrumb, leafTitle func() string) core.Node {
+func (s *workspaceShell) botBreadcrumb(cx *core.Scope, botID string, parents []breadcrumbCrumb, leafTitle func() string, trailing ...core.Node) core.Node {
 	botName := s.botName(cx, botID)
 	crumbs := make([]breadcrumbCrumb, 0, 1+len(parents))
 	crumbs = append(crumbs, breadcrumbCrumb{
@@ -185,7 +236,145 @@ func (s *workspaceShell) botBreadcrumb(cx *core.Scope, botID string, parents []b
 		icon:  botAvatar(botID, botName, 22),
 	})
 	crumbs = append(crumbs, parents...)
-	return s.breadcrumbHeader(cx, crumbs, leafTitle)
+	return s.breadcrumbHeader(cx, crumbs, leafTitle, trailing...)
+}
+
+func (s *workspaceShell) chatMetaBadge(r nativeRoute) core.Node {
+	if s.chatSessionMeta == nil {
+		return nil
+	}
+	return core.Dynamic(func(metaCx *core.Scope) core.Node {
+		meta := s.chatSessionMeta.Get()
+		colors := ui.ColorsOf(metaCx)
+		phone := windowLayoutTier(metaCx.Env().Window()) == tierMobile
+		pillStyle := core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          4,
+			FlexShrink:   core.NoShrink,
+			Height:       core.Pt(20),
+			Padding:      core.Symmetric(0, 8),
+			CornerRadius: 999,
+		}
+		pillBg := func() core.Style {
+			return core.Style{Background: ui.Alpha(colors.Text(), 0.08)}
+		}
+
+		if meta.channel != "" && meta.channel != "web" && meta.channel != "automation" {
+			return core.View{
+				TestID:    "chat-origin-pill",
+				Style:     pillStyle,
+				StyleFunc: pillBg,
+				Children: []core.Node{
+					ui.Icon(lucide.Send, 11, colors.Muted),
+					core.Text{
+						Content:   meta.channel + " · read-only",
+						MaxLines:  1,
+						Style:     ui.TypeCaption,
+						StyleFunc: ui.Colored(colors.Muted),
+					},
+				},
+			}
+		}
+
+		if meta.channel == "automation" {
+			pill := core.View{
+				TestID:    "chat-origin-pill",
+				Style:     pillStyle,
+				StyleFunc: pillBg,
+				Children: []core.Node{
+					ui.Icon(lucide.Clock, 11, colors.Muted),
+					core.Text{
+						Content:   "Automation",
+						MaxLines:  1,
+						Style:     ui.TypeCaption,
+						StyleFunc: ui.Colored(colors.Muted),
+					},
+				},
+			}
+			if meta.automationID == "" {
+				return pill
+			}
+			target := workspaceWebRoute("/b/" + r.botID + "/automations/" + meta.automationID)
+			btnStyle := core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				FlexShrink:     core.NoShrink,
+				CornerRadius:   999,
+				Cursor:         core.CursorDefault,
+			}
+			if phone {
+				btnStyle.MinWidth = core.Pt(44)
+				btnStyle.MinHeight = core.Pt(44)
+			}
+			return base.Button{
+				TestID:  "chat-automation-link",
+				Label:   "Automation",
+				OnPress: func(core.PressEvent) { s.open(target) },
+				Style:   btnStyle,
+				StyleFunc: func() core.Style {
+					return core.Style{Hover: &core.Style{Opacity: core.Alpha(0.8)}, FocusVisible: ui.FocusRing(metaCx, -2)}
+				},
+				Children: []core.Node{pill},
+			}
+		}
+
+		if meta.hasSwitchableParent() {
+			parentTitle := meta.parentTitle
+			switch {
+			case meta.parentMain:
+				parentTitle = "Main"
+			case parentTitle != "":
+			case meta.parentLoaded:
+				parentTitle = "a session"
+			default:
+				parentTitle = "…"
+			}
+			display := parentTitle
+			label := "Started by " + parentTitle
+			if meta.parentBotName != "" {
+				display = meta.parentBotName + " · " + parentTitle
+				label = "Started by " + parentTitle + " in " + meta.parentBotName
+			}
+			target := meta.parentRoute(r.botID)
+			children := []core.Node{ui.Icon(lucide.GitBranch, 13, colors.Muted)}
+			btnStyle := core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Gap:            4,
+				FlexShrink:     core.NoShrink,
+				CornerRadius:   6,
+				Cursor:         core.CursorDefault,
+			}
+			if phone {
+				btnStyle.MinWidth = core.Pt(44)
+				btnStyle.Height = core.Pt(44)
+			} else {
+				btnStyle.Padding = core.Symmetric(4, 6)
+				btnStyle.MaxWidth = core.Pt(160)
+				children = append(children, core.Text{
+					Content:   display,
+					MaxLines:  1,
+					Style:     ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
+					StyleFunc: ui.Colored(colors.Muted),
+				})
+			}
+			return base.Button{
+				TestID:  "chat-parent-link",
+				Label:   label,
+				OnPress: func(core.PressEvent) { s.open(target) },
+				Style:   btnStyle,
+				StyleFunc: func() core.Style {
+					return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(metaCx, -2)}
+				},
+				Children: children,
+			}
+		}
+
+		return nil
+	})
 }
 
 func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func() string) core.Node {
@@ -195,7 +384,7 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 			leafTitle := func() string {
 				return cmp.Or(s.chatSessionName.Get(), locales.Sessions(cx))
 			}
-			return s.botBreadcrumb(cx, r.botID, nil, leafTitle)
+			return s.botBreadcrumb(cx, r.botID, nil, leafTitle, s.chatMetaBadge(r))
 		}
 		botName := s.botName(cx, r.botID)
 		return core.View{TestID: "route-header", Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{
@@ -255,8 +444,11 @@ type sessionArtifactsSnapshot struct {
 	artifacts []api.Artifact
 }
 
-func artifactsRoutePath(artifactID string, sessionID int64) string {
+func artifactsRoutePath(botID, artifactID string, sessionID int64) string {
 	q := url.Values{}
+	if botID != "" {
+		q.Set("bot", botID)
+	}
 	if artifactID != "" {
 		q.Set("artifact", artifactID)
 	}
@@ -286,12 +478,6 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 		}
 		return sessionArtifactsSnapshot{sessionID: sid, artifacts: resp.Artifacts}, nil
 	})
-	currentSessionID := func() int64 {
-		if snap := list.value.GetUntracked(); snap != nil && snap.sessionID > 0 {
-			return snap.sessionID
-		}
-		return r.sessionID
-	}
 	return core.Show{
 		When: func() bool {
 			snap := list.value.Get()
@@ -381,7 +567,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 										Label: item.Name,
 										OnPress: func(core.PressEvent) {
 											open.Set(false)
-											s.openChatArtifacts(artifactID, itemSessionID)
+											s.openChatArtifacts("", artifactID, itemSessionID)
 										},
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
 										StyleFunc: func() core.Style {
@@ -431,7 +617,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 										Label:  locales.AllArtifacts(btnCx),
 										OnPress: func(core.PressEvent) {
 											open.Set(false)
-											s.openChatArtifacts("", currentSessionID())
+											s.openChatArtifacts(botID, "", 0)
 										},
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
 										StyleFunc: func() core.Style {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -20,6 +21,7 @@ type workspaceStore struct {
 	attentionProblem *core.Signal[string]
 	refreshAttention func()
 	held             *core.Signal[*api.ListHeldEvents200JSONResponse]
+	providerErrors   *core.Signal[int]
 	connected        *core.Signal[bool]
 	now              func() int64
 	listeners        map[string]map[*topicListener]struct{}
@@ -45,6 +47,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		attention:        core.NewSignal[*api.BoardAttention](cx, nil),
 		attentionProblem: core.NewSignal(cx, ""),
 		held:             core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
+		providerErrors:   core.NewSignal(cx, 0),
 		connected:        core.NewSignal(cx, false),
 		listeners:        make(map[string]map[*topicListener]struct{}),
 	}
@@ -72,6 +75,19 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	}, s.attention.Set, expire)
 	s.refreshAttention = refreshAttention
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
+	refreshSettings := workspaceFeed(ctx, post, func(ctx context.Context) (int, error) {
+		settings, err := client.GetSettings(ctx)
+		if err != nil {
+			return 0, err
+		}
+		count := 0
+		for _, p := range settings.Providers {
+			if p.Error != nil && *p.Error != "" {
+				count++
+			}
+		}
+		return count, nil
+	}, s.providerErrors.Set, expire)
 	var tick func()
 	tick = func() {
 		now.Set(time.Now().UnixMilli())
@@ -88,6 +104,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	go client.streamChanges(ctx, func() {
 		refreshBots()
 		board()
+		refreshSettings()
 		post(func() {
 			s.connected.Set(true)
 			// A reconnect can miss changes while the stream is down.
@@ -102,6 +119,8 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 				refreshBots()
 			case "board":
 				board()
+			case "settings":
+				refreshSettings()
 			}
 		}
 		post(func() {
@@ -135,8 +154,14 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 			}
 			seenQuestions[question.Id] = true
 			if !seed {
-				notices.show(cx, host.target, hostMessage{Kind: "ask", BotID: session.BotId, SessionSeg: sessionSegment(session),
-					ItemID: question.Id, Title: locales.QuestionNotification(cx), Body: question.Text})
+				notices.show(cx, host.target, hostMessage{
+					Kind:       "ask",
+					BotID:      session.BotId,
+					SessionSeg: sessionSegment(session),
+					ItemID:     question.Id,
+					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, s.bots.GetUntracked()),
+					Body:       question.Text,
+				})
 			}
 		}
 	})
@@ -252,7 +277,41 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 			count++
 		}
 	}
+	if attention.TaskAttention != nil {
+		for _, item := range *attention.TaskAttention {
+			if match(item.AssigneeBotId) {
+				count++
+			}
+		}
+	}
 	return count, working
+}
+
+func questionNotificationTitle(base string, session api.BoardAttentionSession, bots []api.Bot) string {
+	var parts []string
+	if session.TaskKey != nil {
+		if key := strings.TrimSpace(*session.TaskKey); key != "" {
+			parts = append(parts, key)
+		}
+	}
+	if !session.Main || len(parts) > 0 {
+		botName := strings.TrimSpace(session.BotId)
+		for _, bot := range bots {
+			if bot.ID == session.BotId {
+				if name := strings.TrimSpace(bot.Name); name != "" {
+					botName = name
+				}
+				break
+			}
+		}
+		if botName != "" {
+			parts = append(parts, botName)
+		}
+	}
+	if len(parts) == 0 {
+		return base
+	}
+	return base + " · " + strings.Join(parts, " · ")
 }
 
 func (s *workspaceStore) attentionCount() int {

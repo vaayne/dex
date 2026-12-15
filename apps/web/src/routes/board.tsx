@@ -74,13 +74,20 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     results,
     setup,
     taskReviews,
+    taskAttention,
     held: heldEvents,
     needsYouCount,
   } = attentionItems(summary.data, held.data, bot);
 
   const ownerReviewKeys = new Set(taskReviews.map((item) => item.key));
   const groups = partitionBoardTasks(tasks.data?.tasks ?? [], ownerReviewKeys);
-  const boardNeedsYouCount = needsYouCount + groups.unassignedReviews.length + groups.needsAttention.length;
+
+  const boardNeedsYouCount = boardNeedsYouTotal(
+    needsYouCount,
+    taskAttention.length,
+    groups.unassignedReviews.length,
+    groups.needsAttention.length,
+  );
 
   const upNextPrimary = [...groups.upNextPinned, ...groups.upNextReady];
   const upNextCount = upNextPrimary.length + groups.upNextBacklog.length;
@@ -789,4 +796,18 @@ function taskStatusDotClass(task: TaskSummary) {
   }
 
   return "size-2 shrink-0 rounded-full bg-muted-foreground/35";
+}
+
+/**
+ * Compute the Board "Needs you" section count without double-counting tasks that
+ * appear in both `attention.taskAttention` (counted in `needsYouCount`) and
+ * `groups.needsAttention` (rendered in the Board list).
+ */
+export function boardNeedsYouTotal(
+  needsYouCount: number,
+  taskAttentionCount: number,
+  unassignedReviewsCount: number,
+  needsAttentionCount: number,
+): number {
+  return needsYouCount - taskAttentionCount + unassignedReviewsCount + needsAttentionCount;
 }

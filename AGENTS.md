@@ -6,7 +6,7 @@ areas, read each matching rule. Do not load all rule files by default.
 ## Rules
 
 - Every task, Git commits, issues and PRs: [workflow](.agents/rules/workflow.md).
-- Code, dependencies, native execution and data: [implementation](.agents/rules/implementation.md).
+- Code, dependencies, native execution, cross-platform UI parity, and data: [implementation](.agents/rules/implementation.md).
 - Database schema, migrations and queries: [database](.agents/rules/database.md).
 - Writing or changing tests: [testing](.agents/rules/testing.md).
 - Documents and diagrams: [documentation](.agents/rules/documentation.md).

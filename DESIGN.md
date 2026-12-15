@@ -138,9 +138,7 @@ sets the order of the shell and workspace changes.
   a rail or hidden, or on narrow/mobile viewports, show one compact status pill
   with a count (`Needs you` → `Running` → `Unread` → `Idle`) at the far right
   of the header. It opens the same Live Sessions list as a popover on Desktop
-  and Pad, and a bottom sheet on a phone. Native shells keep the header
-  Activity control until the native sidebar adds the collapsible Sessions
-  section.
+  and Pad, and a bottom sheet on a phone.
 - **Chat.** Use one left-aligned shell header with a clickable Bot name and a
   `Bot / Session` breadcrumb on child Sessions. Keep the right side of the
   header minimal for both Main and child Sessions: omit New isolated session,

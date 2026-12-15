@@ -22,7 +22,7 @@ import type { Bot, Session } from "../api/generated/types.gen";
 import { AppProvider } from "../lib/app-state";
 import { handoffNativeArtifactLink } from "../lib/native-host";
 import { GeneralSettingsPage } from "../routes/general-settings";
-import { BotLayout } from "./bot-layout";
+import { BotLayout, buildEmbeddedTitleMessage } from "./bot-layout";
 import { Shell } from "./shell";
 
 const agent = "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1";
@@ -183,5 +183,62 @@ test.each(["Android", "iOS"])(
     expect(html).toContain('aria-label="Settings pages"');
     expect(html).toContain("Appearance");
     expect(html).toContain("Switch workspace");
+    expect(html).toMatch(/hidden w-full lg:block[\s\S]*Wide reading width/);
   },
 );
+
+test("buildEmbeddedTitleMessage sends channel, automation, and parent metadata immediately and enriches parent fields once loaded", () => {
+  const initial = buildEmbeddedTitleMessage("/b/coder/s/12", {
+    main: false,
+    title: "Child work",
+    channel: "web",
+    parentId: 5,
+    parentBotId: "default",
+    parentBotName: "Dex",
+  });
+
+  expect(initial).toEqual({
+    op: "embeddedTitle",
+    route: "/b/coder/s/12",
+    title: "Child work",
+    main: false,
+    channel: "web",
+    parentId: 5,
+    parentBotId: "default",
+    parentBotName: "Dex",
+  });
+
+  const enriched = buildEmbeddedTitleMessage(
+    "/b/coder/s/12",
+    {
+      main: false,
+      title: "Child work",
+      channel: "web",
+      parentId: 5,
+      parentBotId: "default",
+      parentBotName: "Dex",
+    },
+    { main: true, title: "" },
+  );
+
+  expect(enriched).toMatchObject({
+    parentTitle: "",
+    parentMain: true,
+  });
+
+  const auto = buildEmbeddedTitleMessage("/b/default/s/20", {
+    main: false,
+    title: "Daily check",
+    channel: "automation",
+    automationId: "daily",
+  });
+
+  expect(auto).toEqual({
+    op: "embeddedTitle",
+    route: "/b/default/s/20",
+    title: "Daily check",
+    main: false,
+    channel: "automation",
+    automationId: "daily",
+  });
+});
