@@ -1,6 +1,6 @@
 import { useId, useState, type ClipboardEvent } from "react";
 import type { Runner, RunnerConfig, SshHostEntry } from "../api/generated/types.gen";
-import { formatResolvedSshHost } from "../lib/runners";
+import { formatResolvedSshHost, validateRunnerName } from "../lib/runners";
 import { parseSshTargetInput } from "../lib/ssh-parse";
 import { Field, Input } from "./form";
 import { Note } from "./page";
@@ -69,8 +69,10 @@ export function useSshRunnerForm(
 
   const errors: SshFormController["errors"] = {};
 
-  if (!name.trim() || Array.from(name.trim()).length > 60) {
-    errors.name = "Enter a name between 1 and 60 characters.";
+  const nameError = validateRunnerName(name);
+
+  if (nameError) {
+    errors.name = nameError;
   }
 
   if (!host.trim()) {

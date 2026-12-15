@@ -17,6 +17,7 @@ import (
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/runner"
 )
 
 // ErrInvalid means that a requested bot change is invalid.
@@ -239,16 +240,17 @@ func (s *Service) cleanBot(ctx context.Context, a Bot) (Bot, error) {
 	if !slices.Contains(thinkingLevels, a.ThinkingLevel) {
 		return a, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, a.ThinkingLevel)
 	}
-	a.RunnerID = strings.TrimSpace(a.RunnerID)
-	if a.RunnerID == "local" {
-		a.RunnerID = ""
-	}
-	if a.RunnerID != "" {
-		if _, err := s.q.GetRunner(ctx, a.RunnerID); errors.Is(err, sql.ErrNoRows) {
-			return a, fmt.Errorf("%w: execution environment %q does not exist", ErrInvalid, a.RunnerID)
-		} else if err != nil {
-			return a, err
+	resolved, err := runner.ResolveRunner(ctx, s.q, a.RunnerID)
+	if err != nil {
+		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
+			return a, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
+		return a, err
+	}
+	if resolved.Kind == runner.KindLocal {
+		a.RunnerID = ""
+	} else {
+		a.RunnerID = resolved.ID
 	}
 	a.Provider = strings.TrimSpace(a.Provider)
 	a.ModelID = strings.TrimSpace(a.ModelID)

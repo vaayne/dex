@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
@@ -137,26 +138,51 @@ type binding struct {
 	sandboxID string
 }
 
+// Resolve resolves ref to its canonical Runner identity.
+// An empty or whitespace-only ref returns a zero Resolved with nil error.
+func (m *Manager) Resolve(ctx context.Context, ref string) (Resolved, error) {
+	return ResolveRunner(ctx, m.q, ref)
+}
+
+// ResolveForBot resolves ref for botID. An empty ref resolves the bot's default Runner
+// (returning LocalID / KindLocal when the bot has no explicit Runner).
+func (m *Manager) ResolveForBot(ctx context.Context, botID, ref string) (Resolved, error) {
+	if strings.TrimSpace(ref) != "" {
+		return ResolveRunner(ctx, m.q, ref)
+	}
+	if m.q == nil {
+		return Resolved{}, nil
+	}
+	bot, err := m.q.GetBot(ctx, botID)
+	if err != nil {
+		return Resolved{}, err
+	}
+	if bot.RunnerID == "" {
+		return Resolved{ID: LocalID, Name: LocalID, Kind: KindLocal}, nil
+	}
+	return ResolveRunner(ctx, m.q, bot.RunnerID)
+}
+
 // binding resolves runnerID for botID. Empty selects the environment of the bot, with
-// its sandbox. An explicit selection names local or a registered environment.
+// its sandbox. An explicit selection names local or a registered environment by ID or unique name.
 func (m *Manager) binding(ctx context.Context, botID, runnerID string) (binding, error) {
-	switch runnerID {
+	res, err := ResolveRunner(ctx, m.q, runnerID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrAmbiguous) {
+			return binding{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		return binding{}, err
+	}
+	switch res.ID {
 	case "":
 		return m.botBinding(ctx, botID)
 	case LocalID:
 		return binding{}, nil
 	}
-	row, err := m.q.GetRunner(ctx, runnerID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return binding{}, fmt.Errorf("%w: execution environment %s was removed", ErrUnavailable, runnerID)
+	if !IsRegisteredKind(res.Kind) {
+		return binding{}, fmt.Errorf("%w: %s has unsupported environment kind %s", ErrUnavailable, res.Name, res.Kind)
 	}
-	if err != nil {
-		return binding{}, err
-	}
-	if !IsRegisteredKind(Kind(row.Kind)) {
-		return binding{}, fmt.Errorf("%w: %s has unsupported environment kind %s", ErrUnavailable, row.Name, row.Kind)
-	}
-	return binding{spec: SpecFromRow(row)}, nil
+	return binding{spec: SpecFromRow(res.Row)}, nil
 }
 
 func (m *Manager) botBinding(ctx context.Context, botID string) (binding, error) {
@@ -221,12 +247,12 @@ func (m *Manager) Open(ctx context.Context, botID, runnerID string) (Handle, err
 		return nil, err
 	}
 	var l lease
-	if bound.spec.Kind == KindE2B && runnerID != "" {
+	if bound.spec.Kind == KindE2B && strings.TrimSpace(runnerID) != "" {
 		bot, getErr := m.q.GetBot(ctx, botID)
 		if getErr != nil {
 			return nil, getErr
 		}
-		if bot.RunnerID != runnerID {
+		if bot.RunnerID != bound.spec.ID {
 			l, err = m.e2b.openOverride(ctx, botID, bound.spec)
 		} else {
 			l, err = b.open(ctx, botID, bound.spec)

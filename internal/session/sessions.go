@@ -246,11 +246,11 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 	// a child in another bot runs in the environment of that bot. The cwd of the parent stays in
 	// the environment of the parent.
 	environment := inherited.RunnerID
-	if a.RunnerID != "" {
-		if err := checkRunner(ctx, s.q, a.RunnerID); err != nil {
+	if strings.TrimSpace(a.RunnerID) != "" {
+		var err error
+		if environment, err = checkRunner(ctx, s.q, a.RunnerID); err != nil {
 			return Ref{}, err
 		}
-		environment = a.RunnerID
 	}
 	cwd := inherited.Cwd
 	if source, err := s.q.GetBot(ctx, r.BotID); err != nil {
@@ -355,13 +355,15 @@ func (s *Service) ToolSessionFork(ctx context.Context, r engine.TaskContext, a F
 		}
 		return s.ref(ctx, s.q, c)
 	}
-	if a.RunnerID != "" {
-		if err := checkRunner(ctx, s.q, a.RunnerID); err != nil {
+	targetRunner := child.RunnerID
+	if strings.TrimSpace(a.RunnerID) != "" {
+		var err error
+		if targetRunner, err = checkRunner(ctx, s.q, a.RunnerID); err != nil {
 			return Ref{}, err
 		}
 	}
 	var ledger *tasksvc.Ledger
-	fork, err := s.fork(ctx, child, a.Entry, false, cmp.Or(a.RunnerID, child.RunnerID), func(ctx context.Context, q *sqlc.Queries, fork sqlc.Session) error {
+	fork, err := s.fork(ctx, child, a.Entry, false, targetRunner, func(ctx context.Context, q *sqlc.Queries, fork sqlc.Session) error {
 		var err error
 		ledger, err = storeChildTurn(ctx, q, r, fork, a.Message, "followUp", s.now().UnixMilli())
 		return err

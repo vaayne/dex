@@ -6,6 +6,9 @@ import {
   runnerOptionLabel,
   formatSandboxDiskSummary,
   machineInstallCommand,
+  slugifyRunnerId,
+  validateRunnerId,
+  validateRunnerName,
 } from "./runners";
 
 test("Runner labels name the type and connection without exposing the stored kind", () => {
@@ -51,4 +54,15 @@ test("machine setup uses one install command", () => {
   expect(machineInstallCommand("https://192.0.2.10/", "env-id", code)).toBe(
     `curl -fsSL 'https://192.0.2.10/install-machine.sh' | sh -s -- 'https://192.0.2.10' 'env-id' '${code}'`,
   );
+});
+
+test("validates custom Runner IDs, reserved names, and auto-slugification", () => {
+  expect(validateRunnerId("")).toBeUndefined();
+  expect(validateRunnerId("prod-mac-1")).toBeUndefined();
+  expect(validateRunnerId("Prod_Mac")).toContain("lowercase");
+  expect(validateRunnerId("local")).toContain("reserved");
+  expect(validateRunnerName(" LOCAL ")).toContain("reserved");
+  expect(slugifyRunnerId("Build Server #1!")).toBe("build-server-1");
+  expect(slugifyRunnerId("我的开发机")).toBe("");
+  expect(slugifyRunnerId("Probe")).toBe("");
 });

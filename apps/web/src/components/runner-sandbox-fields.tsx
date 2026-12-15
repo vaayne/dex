@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Runner, RunnerConfig } from "../api/generated/types.gen";
-import { detectSandboxPreset, type SandboxPreset } from "../lib/runners";
+import { detectSandboxPreset, validateRunnerName, type SandboxPreset } from "../lib/runners";
 import { Field, Input, RadioSegments, SavedSecret } from "./form";
 import { Note } from "./page";
 import { Button } from "./ui/button";
@@ -111,8 +111,10 @@ export function useSandboxRunnerForm(
 
   const errors: SandboxFormController["errors"] = {};
 
-  if (!name.trim() || Array.from(name.trim()).length > 60) {
-    errors.name = "Enter a name between 1 and 60 characters.";
+  const nameError = validateRunnerName(name);
+
+  if (nameError) {
+    errors.name = nameError;
   }
 
   if (preset !== "cloud") {
