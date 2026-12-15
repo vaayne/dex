@@ -128,11 +128,11 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (string,
 	}
 	brief := struct {
 		Title, Key, ID, Goal, Criteria, Limits, Result string
-		Revision, ReviewSeq                            int64
+		Revision                                       int64
 		Blockers                                       []Blocker
 	}{title, FormatKey(t.Number), t.ID, goal, t.AcceptanceCriteria,
 		"Task-local decisions and evidence only. No implied authorization for external effects.",
-		t.AcceptanceResult, t.Revision, t.ReviewSeq, blockers[:min(len(blockers), 16)]}
+		t.AcceptanceResult, t.Revision, blockers[:min(len(blockers), 16)]}
 	for _, text := range []*string{&brief.Goal, &brief.Criteria, &brief.Result} {
 		r := []rune(*text)
 		*text = string(r[:min(len(r), 2000)])
@@ -197,7 +197,7 @@ func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string,
 	if err != nil {
 		return updated, err
 	}
-	updated, _, err = l.append(ctx, Owner, updated, status, updated.Title, 0,
+	updated, _, err = l.append(ctx, Owner, updated, status, updated.Title,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), Content: note, CreatedAt: now})
 	if err != nil || stop {
 		return updated, err
@@ -208,12 +208,15 @@ func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string,
 // ResumeFromAttention lets the Assignee Bot's Main session restart a stalled or
 // failed delivery once per milestone during its bound attention wake turn.
 func (l *Ledger) ResumeFromAttention(ctx context.Context, actor Actor, source string, t sqlc.Task, note string, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, source, t, ActionResume); err != nil {
+	allowed, err := CanResumeAttention(ctx, l.q, actor, source, t)
+	if err != nil {
 		return t, err
+	}
+	if !allowed {
+		return t, ErrForbidden
 	}
 	content := "Task resumed by Main"
 	if strings.TrimSpace(note) != "" {
-		var err error
 		content, err = Content(note)
 		if err != nil {
 			return t, ErrInvalid
@@ -223,7 +226,7 @@ func (l *Ledger) ResumeFromAttention(ctx context.Context, actor Actor, source st
 	if err != nil {
 		return updated, err
 	}
-	updated, _, err = l.append(ctx, actor, updated, StatusInProgress, updated.Title, 0,
+	updated, _, err = l.append(ctx, actor, updated, StatusInProgress, updated.Title,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: attentionResumeMeta, Content: content, CreatedAt: now})
 	if err != nil {
 		return updated, err

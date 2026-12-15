@@ -230,6 +230,8 @@ test("buildEmbeddedTitleMessage sends channel, automation, and parent metadata i
     title: "Daily check",
     channel: "automation",
     automationId: "daily",
+    taskKey: "T-57",
+    taskTitle: "ACL simplification",
   });
 
   expect(auto).toEqual({
@@ -239,5 +241,7 @@ test("buildEmbeddedTitleMessage sends channel, automation, and parent metadata i
     main: false,
     channel: "automation",
     automationId: "daily",
+    taskKey: "T-57",
+    taskTitle: "ACL simplification",
   });
 });

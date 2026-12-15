@@ -6,7 +6,6 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -39,22 +38,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 
 	delivery := scopedActor(t.Context(), t, q, task.ResponsibleSessionID.Int64)
 
-	// Each permission string lists all allowed actions for that actor and origin.
-	actions := []struct {
-		name string
-		code rune
-		item tasksvc.Action
-	}{
-		{"edit", 'e', tasksvc.ActionEdit},
-		{"start", 't', tasksvc.ActionStart},
-		{"link-object", 'o', tasksvc.ActionLinkObject},
-		{"deliver", 'f', tasksvc.ActionDeliver},
-		{"split", 'd', tasksvc.ActionSplit},
-		{"create", 'c', tasksvc.ActionCreate},
-		{"owner", 'l', tasksvc.ActionOwner},
-		{"cancel", 'x', tasksvc.ActionCancel},
-		{"reopen", 'r', tasksvc.ActionReopen},
-	}
+	// Check CanRead, CanManage, CanDeliver, CanWrite across actors and origins.
 	origins := []struct {
 		name string
 		item string
@@ -66,60 +50,65 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"other", ""},
 	}
 	for _, row := range []struct {
-		name                      string
-		actor                     tasksvc.Actor
-		read                      bool
-		user, wake, result, other string
+		name    string
+		actor   tasksvc.Actor
+		read    bool
+		manage  bool
+		deliver []string
 	}{
-		{"owner", tasksvc.Owner, true, "etofdclxr", "", "", ""},
-		{"responsible-session", delivery, true, "etofdx", "etofdx", "etofdx", ""},
-		{"assignee-main", actorAt(1), true, "c", "", "", ""},
-		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, "c", "", "", ""},
-		{"unrelated-main", actorAt(2), false, "c", "", "", ""},
-		{"linked-main", actorAt(7), false, "c", "", "", ""},
-		{"assignee-session", actorAt(6), true, "c", "", "", ""},
-		{"linked-bot-session", actorAt(8), false, "c", "", "", ""},
-		{"unlinked-assignee-child", actorAt(3), false, "", "", "", ""},
-		{"historical-link", actorAt(4), false, "", "", "", ""},
-		{"unlinked-session-same-bot", actorAt(5), false, "", "", "", ""},
-		{"unrelated-bot-linked-session-id", botForInput(ctx, t, q, sqlc.Session{BotID: "other", ID: 4, ParentID: sql.NullInt64{Int64: 1, Valid: true}}, sqlc.Submission{}), false, "", "", "", ""},
-		{"source", tasksvc.Source, false, "", "", "", ""},
-		{"system", tasksvc.System, false, "", "", "", ""},
+		{"owner", tasksvc.Owner, true, true, nil},
+		{"responsible-session", delivery, true, true, []string{"user", "task-wake", "session-result"}},
+		{"assignee-main-no-source", actorAt(1), true, false, nil},
+		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, false, nil},
+		{"unrelated-main", actorAt(2), false, false, nil},
+		{"linked-main", actorAt(7), false, false, nil},
+		{"assignee-session-no-source", actorAt(6), true, false, nil},
+		{"linked-bot-session", actorAt(8), false, false, nil},
+		{"unlinked-assignee-child", actorAt(3), false, false, nil},
+		{"historical-link", actorAt(4), false, false, nil},
+		{"unlinked-session-same-bot", actorAt(5), false, false, nil},
+		{"unrelated-bot-linked-session-id", botForInput(ctx, t, q, sqlc.Session{BotID: "other", ID: 4, ParentID: sql.NullInt64{Int64: 1, Valid: true}}, sqlc.Submission{}), false, false, nil},
+		{"source", tasksvc.Source, false, false, nil},
+		{"system", tasksvc.System, false, false, nil},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			if read, err := tasksvc.CanRead(ctx, q, row.actor, task); err != nil || read != row.read {
 				t.Errorf("CanRead = %v, %v; want %v, nil", read, err, row.read)
 			}
-			permissions := []string{row.user, row.wake, row.result, "", row.other}
-			for i, source := range origins {
-				for _, action := range actions {
-					target := task
-					if action.item == tasksvc.ActionCreate {
-						target = sqlc.Task{}
-					}
-					want := strings.ContainsRune(permissions[i], action.code)
-					if allow, err := tasksvc.CanWrite(ctx, q, row.actor, source.item, target, action.item); err != nil || allow != want {
-						t.Errorf("CanWrite(%s, %s) = %v, %v; want %v, nil", source.name, action.name, allow, err, want)
-					}
+			for _, source := range origins {
+				wantManage := row.manage && source.item == db.SourceUser
+				if got := tasksvc.CanManage(row.actor, source.item, task); got != wantManage {
+					t.Errorf("CanManage(%s) = %v; want %v", source.name, got, wantManage)
+				}
+				wantDeliver := slices.Contains(row.deliver, source.name)
+				if got, err := tasksvc.CanDeliver(ctx, q, row.actor, source.item, task); err != nil || got != wantDeliver {
+					t.Errorf("CanDeliver(%s) = %v, %v; want %v, nil", source.name, got, err, wantDeliver)
+				}
+				wantWrite := wantManage || wantDeliver
+				if got, err := tasksvc.CanWrite(ctx, q, row.actor, source.item, task); err != nil || got != wantWrite {
+					t.Errorf("CanWrite(%s) = %v, %v; want %v, nil", source.name, got, err, wantWrite)
 				}
 			}
 		})
 	}
 
+	// Delivery session isolation: CanWrite on an unrelated Task of the same Bot is denied even on a user turn.
+	if allow, err := tasksvc.CanWrite(ctx, q, delivery, db.SourceUser, unrelated); err != nil || allow {
+		t.Errorf("delivery CanWrite on unrelated Task = %v, %v; want false, nil", allow, err)
+	}
 	for name, actor := range map[string]tasksvc.Actor{
 		"linked-session": actorAt(4),
 	} {
 		if read, err := tasksvc.CanRead(ctx, q, actor, unrelated); err != nil || read {
 			t.Errorf("%s read other Task = %v, %v; want false, nil", name, read, err)
 		}
-		if allow, err := tasksvc.CanWrite(ctx, q, actor, db.SourceUser, unrelated, tasksvc.ActionEdit); err != nil || allow {
+		if allow, err := tasksvc.CanWrite(ctx, q, actor, db.SourceUser, unrelated); err != nil || allow {
 			t.Errorf("%s post to other Task = %v, %v; want false, nil", name, allow, err)
 		}
 	}
-	for name, actor := range map[string]tasksvc.Actor{"owner": tasksvc.Owner, "assignee": tasksvc.Bot("assignee")} {
-		if allow, err := tasksvc.CanWrite(ctx, q, actor, db.SourceUser, unrelated, tasksvc.ActionSplit); err != nil || allow {
-			t.Errorf("%s split without an authorized root = %v, %v; want false, nil", name, allow, err)
-		}
+	// Splitting a source-created Task without authorized_by_root_id is still rejected.
+	if _, err := svc.SplitTask(ctx, tasksvc.Owner, db.SourceUser, unrelated.ID, tasksvc.SplitTaskParams{Title: "Sub"}, nil); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Errorf("owner split without an authorized root = %v; want ErrForbidden", err)
 	}
 }
 
@@ -328,10 +317,11 @@ func TestUserReopenedTaskFencesTheOldDelivery(t *testing.T) {
 		t.Fatalf("old delivery Session abort_pending = %d, %v", abort, err)
 	}
 	// And a late report of the old generation cannot write to the new one.
-	for _, action := range []tasksvc.Action{tasksvc.ActionEdit, tasksvc.ActionDeliver, tasksvc.ActionCancel} {
-		if allow, err := tasksvc.CanWrite(ctx, q, old, db.SourceTask, reopened, action); err != nil || allow {
-			t.Errorf("old delivery %s = %v, %v; want false, nil", action, allow, err)
-		}
+	if allow, err := tasksvc.CanWrite(ctx, q, old, db.SourceTask, reopened); err != nil || allow {
+		t.Errorf("old delivery CanWrite = %v, %v; want false, nil", allow, err)
+	}
+	if allow, err := tasksvc.CanDeliver(ctx, q, old, db.SourceTask, reopened); err != nil || allow {
+		t.Errorf("old delivery CanDeliver = %v, %v; want false, nil", allow, err)
 	}
 }
 
@@ -347,20 +337,20 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 			t.Fatal(err)
 		}
 		entry := taskEntry(t, q, before.ID, before.NextEntrySeq)
-		if after.Status != "in_review" || after.ReviewSeq != entry.Seq || entry.Kind != "status" ||
+		if after.Status != "in_review" || entry.Kind != "status" ||
 			after.Revision != before.Revision+1 || storedTask(t, q, before.ID) != after {
 			t.Fatalf("review entry %+v; projection %+v", entry, after)
 		}
 		return after
 	}
 	first := submit(task)
-	if _, err := svc.Review(ctx, tasksvc.Bot("assignee"), db.SourceUser, task.ID, "approve", first.ReviewSeq, ""); err == nil {
-		t.Fatal("the assignee approved their own work without being the reviewer")
+	if _, err := svc.Review(ctx, tasksvc.Bot("assignee"), db.SourceUser, task.ID, "approve", &first.Revision, ""); err == nil {
+		t.Fatal("bare bot without user source approved review")
 	}
 	assertBoardUnchanged(t, q, first)
 
 	const feedback = "Include the failure case"
-	changes, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, task.ID, "request_changes", first.ReviewSeq, feedback)
+	changes, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, task.ID, "request_changes", &first.Revision, feedback)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,13 +362,10 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 	if !changes.Task.ResponsibleSessionID.Valid || changes.Task.ResponsibleSessionID == task.ResponsibleSessionID {
 		t.Fatalf("requesting changes did not give the assignee fresh delivery: %+v", changes.Task)
 	}
-	if _, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, task.ID, "request_changes", first.ReviewSeq, "Replay"); !errors.Is(err, tasksvc.ErrConflict) {
+	if _, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, task.ID, "request_changes", nil, "Replay"); !errors.Is(err, tasksvc.ErrConflict) {
 		t.Fatalf("a settled review was decided again: %v", err)
 	}
 	latest := submit(changes.Task)
-	if latest.ReviewSeq <= first.ReviewSeq {
-		t.Fatalf("resubmission review seq = %d; want greater than %d", latest.ReviewSeq, first.ReviewSeq)
-	}
 	artifact, err := svc.PostEntry(ctx, tasksvc.Owner, db.SourceUser, task.ID, tasksvc.PostEntryParams{
 		Kind: "artifact", Content: "Test report",
 	}, nil)
@@ -386,15 +373,15 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 		t.Fatalf("posted artifact: %+v, %v", artifact, err)
 	}
 	withArtifact := storedTask(t, q, task.ID)
-	if withArtifact.ReviewSeq != latest.ReviewSeq || withArtifact.Status != "in_review" || withArtifact.Revision != latest.Revision+1 {
-		t.Fatalf("artifact changed review binding: before %+v; after %+v", latest, withArtifact)
+	if withArtifact.Status != "in_review" || withArtifact.Revision != latest.Revision+1 {
+		t.Fatalf("artifact changed status unexpectedly: before %+v; after %+v", latest, withArtifact)
 	}
-	if _, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, task.ID, "approve", first.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrConflict) {
-		t.Fatalf("approval of old submission: got %v; want ErrConflict", err)
+	if _, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, task.ID, "approve", &first.Revision, ""); !errors.Is(err, tasksvc.ErrRevision) {
+		t.Fatalf("approval with stale revision: got %v; want ErrRevision", err)
 	}
 	assertBoardUnchanged(t, q, withArtifact)
 
-	done, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, task.ID, "approve", latest.ReviewSeq, "")
+	done, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, task.ID, "approve", &withArtifact.Revision, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -613,7 +600,7 @@ func TestUserOwnerReviewKeepsVerifiedResultUntilAssigneeChanges(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = l.VerifyAcceptance(ctx, delivery, db.SourceTask, row, tasksvc.StatusInReview, "Verified", time.Now().UnixMilli())
+		_, err = l.Submit(ctx, delivery, db.SourceTask, row, tasksvc.StatusInReview, "Verified", time.Now().UnixMilli())
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -628,10 +615,40 @@ func TestUserOwnerReviewKeepsVerifiedResultUntilAssigneeChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := storedTask(t, q, initial.ID)
-	if row.Status != tasksvc.StatusInProgress || row.AcceptanceResult != "" || row.ReviewSeq != 0 || !row.ResponsibleSessionID.Valid {
+	if row.Status != tasksvc.StatusInProgress || row.AcceptanceResult != "" || !row.ResponsibleSessionID.Valid {
 		t.Fatalf("invalid review did not return to delivery: %+v", row)
 	}
-	if _, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, initial.ID, "approve", review.ReviewSeq, ""); !errors.Is(err, tasksvc.ErrConflict) {
+	if _, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, initial.ID, "approve", nil, ""); !errors.Is(err, tasksvc.ErrConflict) {
 		t.Fatalf("the Owner approved a review that no longer exists: %v", err)
+	}
+}
+
+func TestUserOwnerApproveNotePreservesDeliveryAcceptanceResult(t *testing.T) {
+	t.Parallel()
+	conn, q, svc := openBoardTest(t)
+	ctx := t.Context()
+	initial := createBoardTestTask(t, svc, "Keep delivery summary", tasksvc.StatusInProgress, "owner")
+	delivery := scopedActor(ctx, t, q, initial.ResponsibleSessionID.Int64)
+	if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, l *tasksvc.Ledger) error {
+		row, err := q.GetTask(ctx, initial.ID)
+		if err != nil {
+			return err
+		}
+		_, err = l.Submit(ctx, delivery, db.SourceTask, row, tasksvc.StatusInReview, "All tests passed", time.Now().UnixMilli())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	inReview := storedTask(t, q, initial.ID)
+	done, err := svc.Review(ctx, tasksvc.Owner, db.SourceUser, initial.ID, "approve", &inReview.Revision, "LGTM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Task.Status != tasksvc.StatusDone || done.Task.AcceptanceResult != "All tests passed" {
+		t.Fatalf("owner approval note overwrote AcceptanceResult: %+v", done.Task)
+	}
+	entry := taskEntry(t, q, initial.ID, inReview.NextEntrySeq)
+	if entry.Kind != tasksvc.KindReview || entry.Content != "LGTM" {
+		t.Fatalf("review entry did not keep approval note: %+v", entry)
 	}
 }

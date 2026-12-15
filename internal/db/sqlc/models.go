@@ -480,7 +480,6 @@ type Task struct {
 	CreatorKind          string         `json:"creator_kind"`
 	CreatorID            string         `json:"creator_id"`
 	ReviewerKind         string         `json:"reviewer_kind"`
-	ReviewSeq            int64          `json:"review_seq"`
 	NextEntrySeq         int64          `json:"next_entry_seq"`
 	Revision             int64          `json:"revision"`
 	ResponsibleSessionID sql.NullInt64  `json:"responsible_session_id"`

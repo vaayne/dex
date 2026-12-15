@@ -95,7 +95,7 @@ func (q *Queries) FindEventMonitor(ctx context.Context, arg FindEventMonitorPara
 }
 
 const findTaskByObject = `-- name: FindTaskByObject :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
 WHERE o.namespace = ? AND o.object_type = ? AND o.object_key = ?
 `
 
@@ -121,7 +121,6 @@ func (q *Queries) FindTaskByObject(ctx context.Context, arg FindTaskByObjectPara
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
-		&i.ReviewSeq,
 		&i.NextEntrySeq,
 		&i.Revision,
 		&i.ResponsibleSessionID,

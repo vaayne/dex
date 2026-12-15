@@ -4,8 +4,6 @@ package task
 import (
 	"context"
 	"database/sql"
-	"encoding/json/v2"
-	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -185,128 +183,66 @@ func (s *Service) PostEntry(ctx context.Context, actor Actor, source string, key
 	return entry, err
 }
 
-// TransitionStatus applies a Task transition and records any review wake in the same transaction.
+// TransitionStatus applies a Task status transition using the simplified ACL.
 func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, source string, task sqlc.Task, status string, now int64) (sqlc.Task, error) {
-	action, valid := transition(task, status)
-	if err := authorize(ctx, l.q, actor, source, task, action); err != nil {
-		return sqlc.Task{}, err
-	}
-	if !valid {
-		return sqlc.Task{}, ErrInvalid
-	}
-	if !IsOpenStatus(task.Status) || status == StatusCancelled || status == StatusReady {
+	switch {
+	case status == StatusCancelled:
+		if CanManage(actor, source, task) {
+			return l.Decide(ctx, actor, source, task, DecisionCancel, "", now)
+		}
+		return l.Submit(ctx, actor, source, task, StatusCancelled, "", now)
+	case !IsOpenStatus(task.Status) && status == StatusReady:
+		return l.Decide(ctx, actor, source, task, DecisionReopen, "", now)
+	case !IsOpenStatus(task.Status) && status == StatusInProgress:
+		if actor.kind != ActorOwner || !CanManage(actor, source, task) {
+			return sqlc.Task{}, ErrForbidden
+		}
 		var err error
 		task, err = l.fenceDelivery(ctx, task, now)
 		if err != nil {
 			return task, err
 		}
-	}
-
-	result, err := l.changeStatus(ctx, actor, task, status, now)
-	if err == nil && status == StatusInProgress {
-		result, err = l.startDelivery(ctx, result, now)
-	}
-	return result, err
-}
-
-func transition(task sqlc.Task, to string) (Action, bool) {
-	from := task.Status
-	switch {
-	case to == StatusCancelled:
-		return ActionCancel, IsOpenStatus(from)
-	case !IsOpenStatus(from) && to == StatusReady:
-		return ActionReopen, true
-	case !IsOpenStatus(from):
-		return ActionOwner, to == StatusInProgress
-	case to == StatusInReview:
-		return ActionDeliver, from == StatusInProgress
-	case to == StatusDone:
-		return ActionDeliver, from == StatusInProgress && task.ReviewerKind == ""
-	case to == StatusReady || to == StatusInProgress:
-		return ActionStart, from != to && from != StatusInReview
-	default:
-		return ActionStart, false
-	}
-}
-
-// Review records the decision and any Assignee wake in the same transaction.
-func (l *Ledger) Review(ctx context.Context, actor Actor, source string, task sqlc.Task, decision string, reviewSeq int64, feedback string, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, source, task, ActionOwner); err != nil {
-		return sqlc.Task{}, err
-	}
-	if task.Status != StatusInReview || decision == ReviewApprove && reviewSeq != task.ReviewSeq {
-		return sqlc.Task{}, ErrConflict
-	}
-	status := StatusDone
-	switch decision {
-	case ReviewApprove:
-		if task.AcceptanceResult == "" {
-			manual, err := l.manualReview(ctx, task)
+		result, err := l.changeStatus(ctx, actor, task, StatusInProgress, now)
+		if err != nil {
+			return result, err
+		}
+		return l.startDelivery(ctx, result, now)
+	case status == StatusDone:
+		if CanManage(actor, source, task) {
+			return l.Decide(ctx, actor, source, task, DecisionClose, "", now)
+		}
+		return sqlc.Task{}, ErrForbidden
+	case status == StatusInReview:
+		if task.Status != StatusInProgress {
+			return sqlc.Task{}, ErrInvalid
+		}
+		if actor.kind != ActorOwner || !CanManage(actor, source, task) {
+			return sqlc.Task{}, ErrForbidden
+		}
+		return l.changeStatus(ctx, actor, task, StatusInReview, now)
+	case status == StatusReady || status == StatusInProgress:
+		allowed, err := CanWrite(ctx, l.q, actor, source, task)
+		if err != nil {
+			return sqlc.Task{}, err
+		}
+		if !allowed {
+			return sqlc.Task{}, ErrForbidden
+		}
+		if task.Status == status || task.Status == StatusInReview || !IsOpenStatus(task.Status) {
+			return sqlc.Task{}, ErrInvalid
+		}
+		if status == StatusReady {
+			task, err = l.fenceDelivery(ctx, task, now)
 			if err != nil {
 				return task, err
 			}
-			if !manual {
-				return task, ErrConflict
-			}
 		}
-		blockers, err := ComputeBlockers(ctx, l.q, task)
-		if err != nil {
-			return task, err
+		result, err := l.changeStatus(ctx, actor, task, status, now)
+		if err == nil && status == StatusInProgress {
+			result, err = l.startDelivery(ctx, result, now)
 		}
-		if len(blockers) != 0 {
-			return task, ErrConflict
-		}
-	case ReviewRequestChanges:
-		status = StatusInProgress
+		return result, err
 	default:
 		return sqlc.Task{}, ErrInvalid
 	}
-	var err error
-	feedback = strings.TrimSpace(feedback)
-	if feedback != "" || decision == ReviewRequestChanges {
-		if feedback, err = Content(feedback); err != nil {
-			return sqlc.Task{}, err
-		}
-	}
-	meta, err := json.Marshal(struct {
-		Decision  string `json:"decision"`
-		ReviewSeq int64  `json:"reviewSeq"`
-		Status    string `json:"status"`
-	}{decision, task.ReviewSeq, status})
-	if err != nil {
-		return sqlc.Task{}, err
-	}
-	if decision == ReviewRequestChanges {
-		task, err = l.fenceDelivery(ctx, task, now)
-		if err != nil {
-			return task, err
-		}
-	}
-
-	result, entry, err := l.append(ctx, actor, task, status, task.Title, 0, sqlc.InsertTaskEntryParams{
-		Kind: KindReview, Content: feedback, MetaJson: string(meta), CreatedAt: now,
-	})
-	if err == nil {
-		if decision == ReviewRequestChanges {
-			result, err = l.startDelivery(ctx, result, now)
-		} else {
-			err = l.clearProgress(ctx, task)
-			if err == nil {
-				err = l.notifyDependents(ctx, task, result, now)
-			}
-			if err == nil {
-				err = l.enqueueTaskNotice(ctx, result, entry.ID, "accepted", "Review approved. "+result.AcceptanceResult, now)
-			}
-		}
-	}
-	return result, err
-}
-
-// manualReview recognizes the Owner's explicit transition without manufacturing an acceptance.
-func (l *Ledger) manualReview(ctx context.Context, t sqlc.Task) (bool, error) {
-	entry, err := l.q.GetTaskEntry(ctx, sqlc.GetTaskEntryParams{TaskID: t.ID, Seq: t.ReviewSeq})
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return entry.ActorKind == ActorOwner && entry.Kind == KindStatus && entry.MetaJson == statusMeta(StatusInReview), err
 }

@@ -170,7 +170,6 @@ test("summarizeTask respects priority and extracts PR chip", () => {
     status: "in_progress",
     assigneeBotId: "coder",
     reviewerKind: "owner",
-    reviewSeq: 0,
     revision: 1,
     blocked: false,
     blockerCount: 0,

@@ -182,7 +182,9 @@ SELECT
     c.seen_at,
     e.status AS last_status,
     e.reason AS last_reason,
-    e.settled_at AS last_settled_at
+    e.settled_at AS last_settled_at,
+    tk.number AS task_number,
+    tk.title AS task_title
 FROM sessions c
 JOIN bots a ON a.id = c.bot_id
 LEFT JOIN sessions p ON p.id = c.parent_id
@@ -192,6 +194,17 @@ LEFT JOIN submissions s ON s.session_id = c.id
 LEFT JOIN submissions e ON e.id = (
     SELECT x.id FROM submissions x WHERE x.session_id = c.id AND x.status <> 'pending'
     ORDER BY x.settled_at DESC, x.rowid DESC LIMIT 1
+)
+LEFT JOIN tasks tk ON tk.id = coalesce(
+    (SELECT t.id FROM tasks t
+     WHERE t.responsible_session_id = c.id
+       AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
+       AND t.responsible_session_id IS NOT NULL
+     LIMIT 1),
+    (SELECT ts.task_id FROM task_sessions ts
+     WHERE ts.session_id = c.id
+     ORDER BY ts.linked_at DESC, ts.task_id DESC
+     LIMIT 1)
 )
 WHERE (c.bot_id = @bot_id OR p.bot_id = @bot_id)
     AND (c.channel_key LIKE 'chat:%' OR c.parent_id IS NOT NULL)
@@ -238,7 +251,9 @@ SELECT
     c.seen_at,
     e.status AS last_status,
     e.reason AS last_reason,
-    e.settled_at AS last_settled_at
+    e.settled_at AS last_settled_at,
+    tk.number AS task_number,
+    tk.title AS task_title
 FROM sessions c
 JOIN bots b ON b.id = c.bot_id
 LEFT JOIN submissions s ON s.session_id = c.id
@@ -250,6 +265,17 @@ LEFT JOIN submissions e ON e.id = (
 LEFT JOIN sessions f ON f.id = c.forked_from
 LEFT JOIN sessions p ON p.id = c.parent_id
 LEFT JOIN bots pa ON pa.id = p.bot_id
+LEFT JOIN tasks tk ON tk.id = coalesce(
+    (SELECT t.id FROM tasks t
+     WHERE t.responsible_session_id = c.id
+       AND t.status IN ('backlog', 'ready', 'in_progress', 'in_review')
+       AND t.responsible_session_id IS NOT NULL
+     LIMIT 1),
+    (SELECT ts.task_id FROM task_sessions ts
+     WHERE ts.session_id = c.id
+     ORDER BY ts.linked_at DESC, ts.task_id DESC
+     LIMIT 1)
+)
 WHERE c.id = ? AND c.bot_id = ? AND NOT EXISTS (SELECT 1 FROM submissions ds WHERE ds.session_id = c.id AND ds.source = 'dream')
 GROUP BY c.id;
 

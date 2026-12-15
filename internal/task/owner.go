@@ -185,21 +185,12 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 		if err != nil {
 			return sqlc.Task{}, false, err
 		}
-		manual := false
-		if task.Status == StatusInReview && !assigned && task.AcceptanceResult == "" {
-			manual, err = l.manualReview(ctx, task)
-			if err != nil {
-				return sqlc.Task{}, false, err
-			}
-		}
 		if assigned {
 			task, err = l.fenceDelivery(ctx, task, now)
 			if err != nil {
 				return sqlc.Task{}, false, err
 			}
-		}
-		if task.Status == StatusInReview {
-			if assigned || task.AcceptanceResult == "" && !manual {
+			if task.Status == StatusInReview {
 				task, err = l.changeStatus(ctx, actor, task, StatusInProgress, now)
 				if err != nil {
 					return sqlc.Task{}, false, err
@@ -222,23 +213,9 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 			}
 			content += "\n" + note
 		}
-		task, _, err = l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, sqlc.InsertTaskEntryParams{
+		task, _, err = l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{
 			Kind: KindAssign, MetaJson: string(meta), Content: content, CreatedAt: now,
 		})
-		if err != nil {
-			return sqlc.Task{}, false, err
-		}
-	}
-
-	if (assigned || changedReviewer) && task.Status == StatusInReview {
-		// The new reviewer must get a different review sequence. An explicit
-		// Owner handoff keeps its provenance when the reviewer changes.
-		reviewActor, meta := actor, "{}"
-		if task.AcceptanceResult == "" {
-			reviewActor, meta = Owner, statusMeta(StatusInReview)
-		}
-		task, _, err = l.append(ctx, reviewActor, task, task.Status, task.Title, task.NextEntrySeq,
-			sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: meta, Content: "Review assignment changed", CreatedAt: now})
 		if err != nil {
 			return sqlc.Task{}, false, err
 		}
@@ -246,13 +223,26 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 	return task, restartDelivery, err
 }
 
-func (s *Service) Review(ctx context.Context, actor Actor, source string, key, decision string, seq int64, note string) (out Summary, err error) {
+func (s *Service) Review(ctx context.Context, actor Actor, source string, key, decision string, revision *int64, note string) (out Summary, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
 		task, err := Lookup(ctx, l.q, key)
 		if err != nil {
 			return err
 		}
-		task, err = l.Review(ctx, actor, source, task, decision, seq, note, now)
+		if err := checkRevision(task, revision); err != nil {
+			return err
+		}
+		if task.Status != StatusInReview {
+			return ErrConflict
+		}
+		switch decision {
+		case ReviewApprove:
+			task, err = l.Decide(ctx, actor, source, task, DecisionClose, note, now)
+		case ReviewRequestChanges:
+			task, err = l.Decide(ctx, actor, source, task, DecisionRequestChanges, note, now)
+		default:
+			return ErrInvalid
+		}
 		if err != nil {
 			return err
 		}

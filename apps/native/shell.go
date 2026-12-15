@@ -25,6 +25,8 @@ type chatHeaderMeta struct {
 	parentTitle   string
 	parentMain    bool
 	parentLoaded  bool
+	taskKey       string
+	taskTitle     string
 }
 
 func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
@@ -44,6 +46,10 @@ func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
 	}
 	if msg.ParentID > 0 && (msg.ParentBotID == "" || meta.parentBotID != "") {
 		meta.parentID = msg.ParentID
+	}
+	if notificationSegment(msg.TaskKey) && strings.HasPrefix(msg.TaskKey, "T-") {
+		meta.taskKey = msg.TaskKey
+		meta.taskTitle = strings.TrimSpace(msg.TaskTitle)
 	}
 	return meta
 }
@@ -485,6 +491,69 @@ func (s *workspaceShell) chatMetaBadge(r nativeRoute) core.Node {
 	})
 }
 
+func (s *workspaceShell) chatTaskBadge() core.Node {
+	if s.chatSessionMeta == nil {
+		return nil
+	}
+	return core.Dynamic(func(metaCx *core.Scope) core.Node {
+		meta := s.chatSessionMeta.Get()
+		if meta.main || meta.taskKey == "" {
+			return nil
+		}
+		colors := ui.ColorsOf(metaCx)
+		phone := windowLayoutTier(metaCx.Env().Window()) == tierMobile
+		pill := core.View{
+			Style: core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          4,
+				FlexShrink:   core.NoShrink,
+				Height:       core.Pt(20),
+				Padding:      core.Symmetric(0, 8),
+				CornerRadius: 999,
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: ui.Alpha(colors.Text(), 0.08)}
+			},
+			Children: []core.Node{
+				core.Text{
+					Content:   meta.taskKey,
+					MaxLines:  1,
+					Style:     ui.TypeCaption,
+					StyleFunc: ui.Colored(colors.Text),
+				},
+			},
+		}
+		btnStyle := core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			FlexShrink:     core.NoShrink,
+			CornerRadius:   999,
+			Cursor:         core.CursorDefault,
+		}
+		if phone {
+			btnStyle.MinWidth = core.Pt(44)
+			btnStyle.MinHeight = core.Pt(44)
+		}
+		label := "Task " + meta.taskKey
+		if meta.taskTitle != "" {
+			label += ": " + meta.taskTitle
+		}
+		taskKey := meta.taskKey
+		return base.Button{
+			TestID:  "chat-task-badge",
+			Label:   label,
+			OnPress: func(core.PressEvent) { s.open(nativeRoute{kind: routeTask, taskKey: taskKey}) },
+			Style:   btnStyle,
+			StyleFunc: func() core.Style {
+				return core.Style{Hover: &core.Style{Opacity: core.Alpha(0.8)}, FocusVisible: ui.FocusRing(metaCx, -2)}
+			},
+			Children: []core.Node{pill},
+		}
+	})
+}
+
 func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	if r.kind == routeChat && r.botID != "" {
@@ -492,7 +561,7 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 			leafTitle := func() string {
 				return cmp.Or(s.chatSessionName.Get(), locales.Sessions(cx))
 			}
-			return s.botBreadcrumb(cx, r.botID, nil, leafTitle, s.chatMetaBadge(r))
+			return s.botBreadcrumb(cx, r.botID, nil, leafTitle, s.chatMetaBadge(r), s.chatTaskBadge())
 		}
 		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{
 			s.botHeaderMenu(cx, r.botID, true, title),

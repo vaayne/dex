@@ -22,9 +22,9 @@ type Ledger struct {
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
 
-func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status, title string, reviewSeq int64, entry sqlc.InsertTaskEntryParams) (sqlc.Task, sqlc.TaskEntry, error) {
+func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status, title string, entry sqlc.InsertTaskEntryParams) (sqlc.Task, sqlc.TaskEntry, error) {
 	updated, err := l.q.AdvanceTask(ctx, sqlc.AdvanceTaskParams{
-		ID: task.ID, Revision: task.Revision, At: entry.CreatedAt, Status: status, Title: title, ReviewSeq: reviewSeq,
+		ID: task.ID, Revision: task.Revision, At: entry.CreatedAt, Status: status, Title: title,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrConflict
@@ -56,7 +56,7 @@ func (l *Ledger) append(ctx context.Context, actor Actor, task sqlc.Task, status
 }
 
 func (l *Ledger) record(ctx context.Context, actor Actor, task sqlc.Task, entry sqlc.InsertTaskEntryParams) (sqlc.TaskEntry, error) {
-	_, row, err := l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, entry)
+	_, row, err := l.append(ctx, actor, task, task.Status, task.Title, entry)
 	return row, err
 }
 
@@ -70,8 +70,8 @@ type CreateTaskParams struct {
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, source, sqlc.Task{}, ActionCreate); err != nil {
-		return sqlc.Task{}, err
+	if !CanManage(actor, source, sqlc.Task{}) {
+		return sqlc.Task{}, ErrForbidden
 	}
 	return l.createTask(ctx, actor, p, sqlc.Task{}, now)
 }
@@ -114,7 +114,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	if p.Note != "" {
 		entry.Kind, entry.Content, entry.MetaJson = KindNote, p.Note, `{"brief":true}`
 	}
-	updated, _, err := l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, entry)
+	updated, _, err := l.append(ctx, actor, task, task.Status, task.Title, entry)
 	if err != nil {
 		return updated, err
 	}
@@ -165,8 +165,12 @@ type PostEntryParams struct {
 }
 
 func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task sqlc.Task, p PostEntryParams, now int64) (sqlc.TaskEntry, error) {
-	if err := authorize(ctx, l.q, actor, source, task, ActionEdit); err != nil {
+	allowed, err := CanWrite(ctx, l.q, actor, source, task)
+	if err != nil {
 		return sqlc.TaskEntry{}, err
+	}
+	if !allowed {
+		return sqlc.TaskEntry{}, ErrForbidden
 	}
 	if p.Kind == "" {
 		p.Kind = KindNote
@@ -187,11 +191,7 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 }
 
 func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, status string, now int64) (sqlc.Task, error) {
-	reviewSeq := int64(0)
-	if status == StatusInReview {
-		reviewSeq = task.NextEntrySeq
-	}
-	updated, _, err := l.append(ctx, actor, task, status, task.Title, reviewSeq,
+	updated, _, err := l.append(ctx, actor, task, status, task.Title,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), CreatedAt: now})
 	if err == nil && (status == StatusDone || status == StatusInReview) {
 		err = l.clearProgress(ctx, task)
@@ -202,12 +202,16 @@ func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, 
 	return updated, err
 }
 
-// Rename changes the title without changing the Task status or review version.
+// Rename changes the title without changing the Task status.
 func (l *Ledger) Rename(ctx context.Context, actor Actor, source string, task sqlc.Task, title string, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, source, task, ActionEdit); err != nil {
+	allowed, err := CanWrite(ctx, l.q, actor, source, task)
+	if err != nil {
 		return sqlc.Task{}, err
 	}
-	updated, _, err := l.append(ctx, actor, task, task.Status, title, task.ReviewSeq,
+	if !allowed {
+		return sqlc.Task{}, ErrForbidden
+	}
+	updated, _, err := l.append(ctx, actor, task, task.Status, title,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(task.Status), Content: title, CreatedAt: now})
 	return updated, err
 }
@@ -233,7 +237,7 @@ func (l *Ledger) recordExternal(ctx context.Context, task sqlc.Task, content, ev
 	entry := sqlc.InsertTaskEntryParams{
 		Kind: KindExternal, Content: content, CreatedAt: now, EventID: sql.NullString{String: eventID, Valid: true},
 	}
-	updated, _, err := l.append(ctx, Source, task, task.Status, task.Title, task.ReviewSeq, entry)
+	updated, _, err := l.append(ctx, Source, task, task.Status, task.Title, entry)
 	return updated, err
 }
 

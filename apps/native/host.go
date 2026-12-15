@@ -148,6 +148,8 @@ type hostMessage struct {
 	ParentBotName string `json:"parentBotName"`
 	ParentTitle   string `json:"parentTitle"`
 	ParentMain    *bool  `json:"parentMain"`
+	TaskKey       string `json:"taskKey"`
+	TaskTitle     string `json:"taskTitle"`
 	Body          string `json:"body"`
 	Count         int    `json:"count"`
 	Name          string `json:"name"`

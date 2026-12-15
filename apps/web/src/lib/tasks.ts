@@ -1,4 +1,4 @@
-import type { TaskStatus, TaskSummary, TaskWorkState } from "../api/generated/types.gen";
+import type { TaskSession, TaskStatus, TaskSummary, TaskWorkState } from "../api/generated/types.gen";
 
 export const statusLabel: Record<TaskStatus, string> = {
   ready: "Ready",
@@ -18,7 +18,7 @@ export const workLabel: Record<TaskWorkState, string> = {
   queued: "Queued",
 };
 
-export function nextStatuses(status: TaskStatus, hasReviewer: boolean): TaskStatus[] {
+export function nextStatuses(status: TaskStatus): TaskStatus[] {
   switch (status) {
     case "done":
     case "cancelled":
@@ -26,10 +26,15 @@ export function nextStatuses(status: TaskStatus, hasReviewer: boolean): TaskStat
     case "in_review":
       return ["cancelled"];
     case "in_progress":
-      return hasReviewer ? ["ready", "in_review", "cancelled"] : ["ready", "in_review", "done", "cancelled"];
+      return ["ready", "in_review", "done", "cancelled"];
     case "ready":
-      return ["in_progress", "cancelled"];
+      return ["in_progress", "done", "cancelled"];
   }
+}
+
+/** ListTaskSessions returns ascending linked_at order, so the last entry is the latest session. */
+export function latestTaskSession(sessions?: readonly TaskSession[]): TaskSession | undefined {
+  return sessions && sessions.length > 0 ? sessions.at(-1) : undefined;
 }
 
 export function isClosed(status: TaskStatus) {

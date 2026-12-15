@@ -87,11 +87,10 @@ func TestUserBatchCommitsBeforeDeliveringOnlyTheExistingTaskDecision(t *testing.
 	*woken = nil
 	attach, create := batchEvent("attach"), batchEvent("create")
 	link := task.Object(attach.Objects[0])
-	if err := tasks.BindObject(ctx, "bot", target.ID, attach.Namespace, link, &task.Wait{
+	linkTestObject(ctx, t, conn, "bot", target.ID, attach.Namespace, link)
+	addTestWait(ctx, t, conn, "bot", target.ID, task.Wait{
 		Namespace: attach.Namespace, Object: link, Type: attach.Type, AfterAt: 1, Alert: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	create.TaskBotID, create.Title = "bot", "New Task"
 	q := sqlc.New(conn)
 	var notified []int64

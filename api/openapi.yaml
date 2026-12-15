@@ -182,6 +182,8 @@ paths:
       - $ref: "#/components/parameters/TaskKey"
     post:
       operationId: reviewTask
+      parameters:
+        - $ref: "#/components/parameters/TaskRevision"
       requestBody:
         required: true
         content:
@@ -196,6 +198,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
 
   /api/board/attention:
     get:
@@ -3284,7 +3287,6 @@ components:
         status,
         assigneeBotId,
         reviewerKind,
-        reviewSeq,
         revision,
         blocked,
         blockerCount,
@@ -3299,7 +3301,6 @@ components:
         status: { $ref: "#/components/schemas/TaskStatus" }
         assigneeBotId: { type: string }
         reviewerKind: { $ref: "#/components/schemas/TaskReviewerKind" }
-        reviewSeq: { type: integer, format: int64 }
         revision: { type: integer, format: int64 }
         blocked: { type: boolean }
         blockerCount: { type: integer, format: int64 }
@@ -3371,7 +3372,6 @@ components:
       required: [decision]
       properties:
         decision: { type: string, enum: [approve, request_changes] }
-        reviewSeq: { type: integer, format: int64 }
         note: { type: string, maxLength: 32000 }
     TaskSplit:
       type: object
@@ -3751,6 +3751,8 @@ components:
         settings: { $ref: "#/components/schemas/SessionSettings" }
         question: { $ref: "#/components/schemas/SessionQuestion" }
         forkedFrom: { $ref: "#/components/schemas/SessionOrigin" }
+        taskKey: { type: string }
+        taskTitle: { type: string }
         parentId:
           type: integer
           format: int64

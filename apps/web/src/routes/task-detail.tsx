@@ -38,6 +38,7 @@ import type {
   TaskRef,
   TaskReview,
   TaskReviewerKind,
+  TaskSession,
   TaskStatus,
   TaskSummary,
   TaskUpdate,
@@ -67,6 +68,7 @@ import { invalidateTasks } from "../lib/change-stream";
 import {
   isClosed,
   isLongBrief,
+  latestTaskSession,
   nextStatuses,
   sortTimelineNewestFirst,
   statusLabel,
@@ -221,6 +223,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           task={task}
           assignee={assignee}
           bots={bots}
+          latestSession={latestTaskSession(detail.sessions)}
           pending={patchTask.isPending}
           canSplit={detail.canSplit}
           hasParent={Boolean(detail.parentTask)}
@@ -303,6 +306,7 @@ function TaskPropertyStrip({
   task,
   assignee,
   bots,
+  latestSession,
   pending,
   canSplit,
   hasParent,
@@ -312,6 +316,7 @@ function TaskPropertyStrip({
   task: TaskSummary;
   assignee: Pick<Bot, "id" | "name">;
   bots: Bot[];
+  latestSession?: TaskSession;
   pending: boolean;
   canSplit: boolean;
   hasParent: boolean;
@@ -320,11 +325,12 @@ function TaskPropertyStrip({
 }) {
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [confirmForceClose, setConfirmForceClose] = useState(false);
   useNativeBackOverlay(statusOpen, () => setStatusOpen(false));
   useNativeBackOverlay(assigneeOpen, () => setAssigneeOpen(false));
   // Mirrors the server: an Owner attention hold accepts Resume; "delayed" is a notice.
   const held = Boolean(task.attentionReason && task.attentionReason !== "delayed");
-  const validNext = nextStatuses(task.status, task.reviewerKind !== "");
+  const validNext = nextStatuses(task.status);
   const statusOptions: TaskStatus[] = [task.status, ...validNext];
 
   const reviewerLabel = task.reviewerKind === "owner" ? "Owner" : "None";
@@ -348,6 +354,14 @@ function TaskPropertyStrip({
                 type="button"
                 onClick={() => {
                   setStatusOpen(false);
+
+                  if (option === "done" && task.blocked) {
+                    setConfirmForceClose(true);
+
+                    return;
+                  }
+
+                  setConfirmForceClose(false);
 
                   if (option !== task.status) onPatch({ status: option });
                 }}
@@ -420,6 +434,14 @@ function TaskPropertyStrip({
           >
             Delivery session
           </Link>
+        ) : latestSession ? (
+          <Link
+            to="/b/$botId/s/$sessionId"
+            params={{ botId: latestSession.botId, sessionId: String(latestSession.sessionId) }}
+            className={pillClass}
+          >
+            Latest session
+          </Link>
         ) : null}
         {!isClosed(task.status) && (task.workState === "needs_attention" || task.responsibleSessionId) ? (
           <Button
@@ -440,6 +462,34 @@ function TaskPropertyStrip({
           Updated {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
         </span>
       </div>
+
+      {confirmForceClose ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-orange/30 bg-orange-tint/40 px-3 py-2 text-xs text-foreground"
+        >
+          <span>
+            This task still has {task.blockerCount || 1} unresolved{" "}
+            {(task.blockerCount || 1) === 1 ? "blocker" : "blockers"}. Force close anyway?
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              size="xs"
+              variant="destructive"
+              disabled={pending}
+              onClick={() => {
+                setConfirmForceClose(false);
+                onPatch({ status: "done" });
+              }}
+            >
+              Force close
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setConfirmForceClose(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {task.attentionReason || task.nextCheckAt ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/70 pt-2 text-xs text-muted-foreground">
@@ -543,23 +593,26 @@ function ReviewActionCard({
   assigneeName: string;
 }) {
   const [requesting, setRequesting] = useState(false);
+  const [confirmApprove, setConfirmApprove] = useState(false);
   const [feedback, setFeedback] = useState("");
   const client = useQueryClient();
 
-  const reviewEntry = entries.find((entry) => entry.seq === task.reviewSeq);
+  const reviewEntry = [...entries]
+    .reverse()
+    .find((entry) => entry.kind === "status" && entry.status === "in_review");
 
   const review = useMutation({
     mutationFn: async (decision: TaskReview["decision"]) => {
       const { error, response } = await reviewTask({
         path: { taskKey: task.key },
+        headers: { "If-Match": task.revision },
         body: {
           decision,
-          reviewSeq: decision === "approve" ? task.reviewSeq : undefined,
           note: feedback.trim() || undefined,
         },
       });
 
-      if (response?.status === 409) {
+      if (response?.status === 409 || response?.status === 412) {
         await invalidateTasks(client);
         throw new TaskConflict("The review changed. Check the latest update before trying again.");
       }
@@ -570,6 +623,7 @@ function ReviewActionCard({
       if (decision === "approve") playHaptic("success");
       setFeedback("");
       setRequesting(false);
+      setConfirmApprove(false);
       await invalidateTasks(client);
     },
   });
@@ -595,9 +649,17 @@ function ReviewActionCard({
               size="sm"
               className="max-sm:min-h-11 pointer-coarse:min-h-11"
               disabled={review.isPending}
-              onClick={() => review.mutate("approve")}
+              onClick={() => {
+                if (task.blocked && !confirmApprove) {
+                  setConfirmApprove(true);
+
+                  return;
+                }
+
+                review.mutate("approve");
+              }}
             >
-              Approve
+              {confirmApprove ? "Approve anyway" : "Approve"}
             </Button>
             <Button
               size="sm"
@@ -611,6 +673,20 @@ function ReviewActionCard({
           </div>
         ) : null}
       </div>
+
+      {confirmApprove ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 text-xs text-foreground"
+        >
+          <span>
+            Unresolved blockers remain ({task.blockerCount || 1}). Click Approve anyway to force close.
+          </span>
+          <Button size="xs" variant="ghost" onClick={() => setConfirmApprove(false)}>
+            Cancel
+          </Button>
+        </div>
+      ) : null}
 
       {requesting ? (
         <div className="space-y-2.5">

@@ -628,9 +628,15 @@ func TestChatHeaderMetaBoundaryValidationAndArtifactsRoutePath(t *testing.T) {
 		ParentBotID:   "a/b",
 		ParentID:      -5,
 		ParentBotName: "Dex",
+		TaskKey:       "../bad",
+		TaskTitle:     "Bad",
 	})
-	if meta.automationID != "" || meta.parentBotID != "" || meta.parentID != 0 {
+	if meta.automationID != "" || meta.parentBotID != "" || meta.parentID != 0 || meta.taskKey != "" || meta.taskTitle != "" {
 		t.Fatalf("invalid segments were not cleared: %+v", meta)
+	}
+	nonTaskKey := chatHeaderMetaFromMessage(hostMessage{TaskKey: "X-1", TaskTitle: "Wrong prefix"})
+	if nonTaskKey.taskKey != "" || nonTaskKey.taskTitle != "" {
+		t.Fatalf("non-T- taskKey was not rejected: %+v", nonTaskKey)
 	}
 	badParentBot := chatHeaderMetaFromMessage(hostMessage{
 		Channel:     "web",
@@ -646,8 +652,10 @@ func TestChatHeaderMetaBoundaryValidationAndArtifactsRoutePath(t *testing.T) {
 		ParentBotID:  "default",
 		ParentID:     12,
 		ParentTitle:  "Parent chat",
+		TaskKey:      "T-57",
+		TaskTitle:    "ACL cleanup",
 	})
-	if valid.automationID != "daily-1" || valid.parentBotID != "default" || valid.parentID != 12 {
+	if valid.automationID != "daily-1" || valid.parentBotID != "default" || valid.parentID != 12 || valid.taskKey != "T-57" || valid.taskTitle != "ACL cleanup" {
 		t.Fatalf("valid segments were lost: %+v", valid)
 	}
 	if got := artifactsRoutePath("default", "", 0); got != "/artifacts?bot=default" {
@@ -686,6 +694,15 @@ func TestEmbeddedChatHeaderMetadataBadgesAndParentNavigation(t *testing.T) {
 	desktopApp.WaitFor("id:chat-parent-link >> text:…", 10*time.Second)
 	desktopApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/20","title":"Child run","main":false,"channel":"web","parentId":5,"parentBotId":"default","parentTitle":"","parentMain":false}`)
 	desktopApp.WaitFor("id:chat-parent-link >> text:a session", 10*time.Second)
+	desktopApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/20","title":"Child run","main":false,"channel":"web","parentId":5,"parentBotId":"default","parentTitle":"Parent run","parentMain":false,"taskKey":"T-57","taskTitle":"ACL cleanup"}`)
+	desktopApp.WaitFor("id:chat-parent-link >> text:Parent run", 10*time.Second)
+	desktopApp.WaitFor("id:chat-task-badge >> text:T-57", 10*time.Second)
+	desktopApp.AccessibilityAction("id:chat-task-badge", core.ActionActivate)
+	desktopApp.WaitUntil(10*time.Second, func() bool {
+		return webCommandCount(desktopApp, "dex-native-navigate", `"/board/T-57"`) > 0
+	})
+	embeddedRoute(desktopApp, "/board/T-57")
+	embeddedRoute(desktopApp, "/b/default/s/20")
 	desktopApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/20","title":"Child run","main":false,"channel":"web","parentId":5,"parentBotId":"default","parentTitle":"Parent run","parentMain":false}`)
 	desktopApp.WaitFor("id:chat-parent-link >> text:Parent run", 10*time.Second)
 	desktopApp.AccessibilityAction("id:chat-parent-link", core.ActionActivate)
@@ -693,19 +710,23 @@ func TestEmbeddedChatHeaderMetadataBadgesAndParentNavigation(t *testing.T) {
 		return webCommandCount(desktopApp, "dex-native-navigate", `"/b/default/s/5"`) > 0
 	})
 
-	// Mobile: ParentLink hides text and keeps at least a 44pt touch target.
+	// Mobile: ParentLink hides text and keeps at least a 44pt touch target; task badge also keeps >= 44pt height.
 	mobileApp := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 	mobileApp.WaitFor(workspaceView, 30*time.Second)
 	embeddedReady(mobileApp)
 	embeddedRoute(mobileApp, "/b/default")
 	embeddedRoute(mobileApp, "/b/default/s/21")
-	mobileApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/21","title":"Mobile child","main":false,"channel":"web","parentId":1,"parentBotId":"default","parentTitle":"Parent run","parentMain":true}`)
+	mobileApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/21","title":"Mobile child","main":false,"channel":"web","parentId":1,"parentBotId":"default","parentTitle":"Parent run","parentMain":true,"taskKey":"T-57","taskTitle":"ACL cleanup"}`)
 	mobileApp.WaitFor("id:chat-parent-link", 10*time.Second)
+	mobileApp.WaitFor("id:chat-task-badge >> text:T-57", 10*time.Second)
 	if mobileApp.Exists("id:chat-parent-link >> text:Parent run") {
 		t.Fatal("mobile ParentLink should hide text label")
 	}
 	if got := mobileApp.FindMounted("id:chat-parent-link").Frame.Size; got.Width < 44 || got.Height < 44 {
 		t.Fatalf("mobile ParentLink size = %+v, want at least 44x44", got)
+	}
+	if got := mobileApp.FindMounted("id:chat-task-badge").Frame.Size; got.Width < 44 || got.Height < 44 {
+		t.Fatalf("mobile chat-task-badge size = %+v, want at least 44x44", got)
 	}
 	mobileApp.AccessibilityAction("id:chat-parent-link", core.ActionActivate)
 	mobileApp.WaitUntil(10*time.Second, func() bool {

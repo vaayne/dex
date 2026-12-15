@@ -28,8 +28,12 @@ func delegationReviewer(mode string) (string, error) {
 }
 
 func (l *Ledger) SplitTask(ctx context.Context, actor Actor, source string, parent sqlc.Task, p SplitTaskParams, now int64) (sqlc.Task, error) {
-	if err := authorize(ctx, l.q, actor, source, parent, ActionSplit); err != nil {
+	allowed, err := CanWrite(ctx, l.q, actor, source, parent)
+	if err != nil {
 		return sqlc.Task{}, err
+	}
+	if !allowed || !parent.AuthorizedByRootID.Valid {
+		return sqlc.Task{}, ErrForbidden
 	}
 	if !IsOpenStatus(parent.Status) {
 		return sqlc.Task{}, ErrInvalid
@@ -112,7 +116,7 @@ func (l *Ledger) recordDependency(ctx context.Context, actor Actor, task, upstre
 	if err != nil {
 		return sqlc.Task{}, err
 	}
-	updated, _, err := l.append(ctx, actor, task, task.Status, task.Title, task.ReviewSeq, sqlc.InsertTaskEntryParams{
+	updated, _, err := l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{
 		Kind: KindStatus, Content: text, MetaJson: string(meta), CreatedAt: now,
 	})
 	return updated, err

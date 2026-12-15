@@ -40,7 +40,7 @@ func TestUserSplitsTaskAndFindsOwnerReview(t *testing.T) {
 	if len(work.TaskReviews) != 1 || work.TaskReviews[0].Key != upstream.Key {
 		t.Fatalf("Owner reviews = %+v", work.TaskReviews)
 	}
-	d.must(t, http.MethodPost, upstreamPath+"/review", map[string]any{"decision": "approve", "reviewSeq": upstream.ReviewSeq}, &upstream)
+	d.must(t, http.MethodPost, upstreamPath+"/review", map[string]any{"decision": "approve"}, &upstream)
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, tasks+"/"+downstream.Key, nil, &detail)
 	if detail.Task.Blocked {

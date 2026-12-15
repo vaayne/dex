@@ -88,7 +88,6 @@ type TaskInfo struct {
 	Blocked              bool          `json:"blocked"`
 	AssigneeBotID        string        `json:"assigneeBotId"`
 	ReviewerKind         string        `json:"reviewerKind"`
-	ReviewSeq            int64         `json:"reviewSeq"`
 	UpdatedAt            int64         `json:"updatedAt"`
 	Sessions             []TaskSession `json:"sessions,omitzero"`
 }
@@ -181,7 +180,7 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 	}
 	reviewer := enum("none", "owner")
 	tools = append(tools,
-		engine.NewContextJSONTool("task_split", "Create a subtask of a user-authorized Task from its responsible Session. Dependencies must be siblings. Set reviewer to owner to require Owner approval.",
+		engine.NewContextJSONTool("task_split", "Create a subtask of a user-authorized Task on a direct user turn or from its active delivery Session. Dependencies must be siblings. Set reviewer to owner to require Owner approval.",
 			engine.ObjectSchema([]string{"parentId", "title"}, map[string]any{
 				"parentId": id, "title": str, "assigneeBotId": str, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...),
 				"dependsOn": map[string]any{"type": "array", "items": id}, "reviewer": reviewer,
@@ -190,7 +189,7 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).AcpNative(botID, acp, true),
 		engine.NewContextJSONTool("task_new", "Create a Task on the Board only when asked. Ready is inert. In progress starts a dedicated delivery Session; send any follow-up there and do not dispatch a duplicate from this Session.",
 			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...)}), handlers.New != nil, handlers.New).AcpNative(botID, acp, false),
-		engine.NewContextJSONTool("task_update", "On direct user turns rename assigned Tasks, start unreserved ready work, cancel an unheld open Task, or reopen a done/cancelled Task to ready. On a direct Owner-origin user turn, Main or a top-level Session can also cancel a held Task or close an in_progress/in_review Task to done with a verified result. Non-user turns must only report and never quietly close a Task. During a Task attention wake, Main can call action=\"resume\" once per milestone if recovery is safe. In a delivery Session, verify the actual outcome and give the result for done or in_review; do not repeat a side effect for verification.",
+		engine.NewContextJSONTool("task_update", "On a direct user turn, rename, start, close, cancel, reopen, or link a child Session on an assigned Task (closing or cancelling fences any active delivery). Non-user turns outside delivery must only report and never quietly close a Task. During a Task attention wake, Main can call action=\"resume\" once per milestone if recovery is safe. In an active delivery Session, verify the actual outcome and provide result for done or in_review, or set cancelled to give up delivery; do not repeat a side effect for verification.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id": id, "action": enum("resume"), "note": str,
 				"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 160},

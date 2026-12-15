@@ -81,11 +81,11 @@ func TestUserTaskNoticeFallbackAndTimelineVisibility(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, err = ledger.VerifyAcceptance(ctx, actor, db.SourceTask, cur, tasksvc.StatusInReview, "Ready for review", time.Now().UnixMilli())
+			_, err = ledger.Submit(ctx, actor, db.SourceTask, cur, tasksvc.StatusInReview, "Ready for review", time.Now().UnixMilli())
 			return err
 		})
 		if err != nil {
-			t.Fatalf("VerifyAcceptance: %v", err)
+			t.Fatalf("Submit: %v", err)
 		}
 	}
 
