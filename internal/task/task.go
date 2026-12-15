@@ -7,7 +7,6 @@ import (
 )
 
 const (
-	StatusBacklog    = "backlog"
 	StatusReady      = "ready"
 	StatusInProgress = "in_progress"
 	StatusInReview   = "in_review"
@@ -63,7 +62,7 @@ func ParseKey(s string) (int64, bool) {
 
 func IsOpenStatus(status string) bool {
 	switch status {
-	case StatusBacklog, StatusReady, StatusInProgress, StatusInReview:
+	case StatusReady, StatusInProgress, StatusInReview:
 		return true
 	}
 	return false

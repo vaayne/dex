@@ -1,7 +1,6 @@
 import type { TaskStatus, TaskSummary, TaskWorkState } from "../api/generated/types.gen";
 
 export const statusLabel: Record<TaskStatus, string> = {
-  backlog: "Backlog",
   ready: "Ready",
   in_progress: "In Progress",
   in_review: "In Review",
@@ -10,7 +9,6 @@ export const statusLabel: Record<TaskStatus, string> = {
 };
 
 export const workLabel: Record<TaskWorkState, string> = {
-  stopped: "Stopped",
   needs_attention: "Needs attention",
   review: "Review",
   needs_input: "Needs input",
@@ -28,13 +26,9 @@ export function nextStatuses(status: TaskStatus, hasReviewer: boolean): TaskStat
     case "in_review":
       return ["cancelled"];
     case "in_progress":
-      return hasReviewer
-        ? ["backlog", "ready", "in_review", "cancelled"]
-        : ["backlog", "ready", "in_review", "done", "cancelled"];
-    case "backlog":
-      return ["ready", "in_progress", "cancelled"];
+      return hasReviewer ? ["ready", "in_review", "cancelled"] : ["ready", "in_review", "done", "cancelled"];
     case "ready":
-      return ["backlog", "in_progress", "cancelled"];
+      return ["in_progress", "cancelled"];
   }
 }
 
@@ -83,8 +77,8 @@ export function sortTimelineNewestFirst<T extends { seq: number }>(entries: read
   return [...entries].sort((a, b) => b.seq - a.seq);
 }
 
-export function isTaskHalted(task: Pick<TaskSummary, "blocked" | "stopped" | "workState">): boolean {
-  return Boolean(task.blocked || task.stopped || task.workState === "stopped");
+export function isTaskHalted(task: Pick<TaskSummary, "blocked">): boolean {
+  return Boolean(task.blocked);
 }
 
 export type BoardTaskGroups = {
@@ -92,14 +86,12 @@ export type BoardTaskGroups = {
   unassignedReviews: TaskSummary[];
   /** Open non-review tasks whose workState is needs_attention. */
   needsAttention: TaskSummary[];
-  /** Active in_progress tasks, with blocked or stopped tasks pinned first. */
+  /** Active in_progress tasks, with blocked tasks pinned first. */
   inProgress: TaskSummary[];
-  /** Blocked or stopped ready/backlog tasks, pinned at the top of Up Next (ready before backlog). */
+  /** Blocked ready tasks, pinned at the top of Up Next. */
   upNextPinned: TaskSummary[];
-  /** Non-blocked, non-stopped ready tasks in Up Next. */
+  /** Non-blocked ready tasks in Up Next. */
   upNextReady: TaskSummary[];
-  /** Non-blocked, non-stopped backlog tasks in Up Next. */
-  upNextBacklog: TaskSummary[];
   /** Closed (done or cancelled) tasks. */
   completed: TaskSummary[];
 };
@@ -116,10 +108,8 @@ export function partitionBoardTasks(
   const needsAttention: TaskSummary[] = [];
   const inProgressPinned: TaskSummary[] = [];
   const inProgressNormal: TaskSummary[] = [];
-  const upNextPinnedReady: TaskSummary[] = [];
-  const upNextPinnedBacklog: TaskSummary[] = [];
+  const upNextPinned: TaskSummary[] = [];
   const upNextReady: TaskSummary[] = [];
-  const upNextBacklog: TaskSummary[] = [];
   const completed: TaskSummary[] = [];
 
   for (const task of tasks) {
@@ -136,11 +126,8 @@ export function partitionBoardTasks(
       if (isTaskHalted(task)) inProgressPinned.push(task);
       else inProgressNormal.push(task);
     } else if (task.status === "ready") {
-      if (isTaskHalted(task)) upNextPinnedReady.push(task);
+      if (isTaskHalted(task)) upNextPinned.push(task);
       else upNextReady.push(task);
-    } else if (task.status === "backlog") {
-      if (isTaskHalted(task)) upNextPinnedBacklog.push(task);
-      else upNextBacklog.push(task);
     }
   }
 
@@ -148,9 +135,8 @@ export function partitionBoardTasks(
     unassignedReviews,
     needsAttention,
     inProgress: [...inProgressPinned, ...inProgressNormal],
-    upNextPinned: [...upNextPinnedReady, ...upNextPinnedBacklog],
+    upNextPinned,
     upNextReady,
-    upNextBacklog,
     completed,
   };
 }

@@ -17,10 +17,10 @@ to filter it. **Needs you** sits full-width at the top when items wait on the
 Owner (all **In Review** Tasks, open `needs_attention` Tasks, pending questions,
 CLI prompts, unconfigured Automations, and held events). Below it, open work
 uses up to two columns: **In Progress** for active delivery and **Up Next** for
-**Ready** Tasks ahead of **Backlog** Tasks. Blocked and stopped Tasks stay at
+**Ready** Tasks. Blocked Tasks stay at
 the top of their own column instead of a separate strip. **Completed** stays
 collapsed at the bottom. Quick add creates a Ready Task without starting a
-Session. Backlog and Ready stay idle. Creating a Task in progress or moving it
+Session. Ready stays idle. Creating a Task in progress or moving it
 to **In Progress** starts delivery. The Task stores the goal and acceptance
 criteria. The initial decision and binding commit together.
 
@@ -31,9 +31,9 @@ delivers the message to the responsible Session; **Note only** records a
 Timeline note without waking the Bot or scheduling work. A blocker does not
 count as active work. The Outbox tracks notification delivery, not the Task.
 
-**Stop delivery** records an Owner command, not a lifecycle status. It
-fences old Session inputs, approvals, waits, and external claims before it
-signals cancellation. **Resume delivery** creates a new Session. Reassignment
+**Stop delivery** fences old Session inputs, approvals, waits, and external
+claims before it signals cancellation, and returns the Task to **Ready**.
+Starting or resuming delivery creates a new Session. Reassignment
 also fences the old generation. Neither transfers questions, credentials,
 or control of an old Session. Old Session IDs stay reserved. An unresolved
 external effect remains evidence to inspect, not permission to retry it.
@@ -56,7 +56,7 @@ admission. A delivery Session can read and make Task-local decisions for that
 Task. Children report to their direct parent. They do not have Board tools.
 On a direct user turn, Main and ordinary top-level Sessions can create Tasks,
 post notes and rename open Tasks assigned to their Bot, and start unreserved
-Ready or Backlog work. They can also cancel an open Task that no delivery
+Ready work. They can also cancel an open Task that no delivery
 Session holds, and reopen a Done or Cancelled Task to Ready. On a direct
 Owner-origin user turn, they can also cancel a held Task or close an
 In Progress or In Review Task to Done (recorded with the Bot as actor); closing
@@ -64,9 +64,9 @@ or cancelling fences any active delivery. During a Task attention wake, Main
 can call `task_update` with `action: "resume"` once per milestone to restart a
 failed or stalled delivery without new user authorization. Non-user turns
 cannot close a Task. A delivery Session can cancel its own Task. A reopen,
-cancel, or close fences the old generation: it clears the responsible Session,
-closes its waits, and stops the old Session. A stopped Task needs an Owner
-resume. Submitting In Review or closing from a delivery Session follows the
+cancel, close, or stop fences the old generation: it clears the responsible Session,
+closes its waits, and stops the old Session. Stopping returns the Task to Ready.
+Submitting In Review or closing from a delivery Session follows the
 delivery rule. Only the Owner makes the review decision. Children cannot change
 the Task status.
 A historical Session link, report, external token, or raw Monitor wake grants no decision
@@ -77,7 +77,8 @@ receipt for the turn and the direct-parent relationship. A follow-up binds
 again. A result to the responsible parent is already its decision input;
 Dex does not also wake it. Intermediate parents receive their own results.
 Questions are answered in their original Session. A conflicting Task selector
-cannot consume them. Raw Continue, unscoped Fork, and Automation targeting
+cannot consume them. Continue in a delivery Session binds its receipt to the
+current Task generation. Unscoped Fork and Automation targeting
 cannot reuse a reserved Task Session.
 
 Delivery uses the Bot's normal tool policy. ACP CLIs keep their own

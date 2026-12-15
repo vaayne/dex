@@ -48,7 +48,7 @@ type Action string
 const (
 	ActionCreate     Action = "create"      // Create a top-level Task (Owner or unscoped Bot on user turn).
 	ActionEdit       Action = "edit"        // Post entry or rename (Owner, delivery Session, or assignee on live user turn).
-	ActionStart      Action = "start"       // Move Backlog/Ready/InProgress (unscoped assignee only when unreserved).
+	ActionStart      Action = "start"       // Move Ready/InProgress (unscoped assignee only when unreserved).
 	ActionLinkObject Action = "link_object" // Link external object (delivery Session, or assignee on unreserved gen-1 Task).
 	ActionDeliver    Action = "deliver"     // Link child Session, submit review, or complete (Owner or delivery Session).
 	ActionSplit      Action = "split"       // Split into subtasks (Owner or delivery Session, requires authorized root).
@@ -100,7 +100,7 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 	}
 	if !actor.scoped {
 		if action == ActionResume {
-			if !actor.isAssignee(task) || task.Status != StatusInProgress || task.Stopped != 0 ||
+			if !actor.isAssignee(task) || task.Status != StatusInProgress ||
 				!needsAttention(task) ||
 				source != db.SourceWake || !strings.HasPrefix(actor.sourceID, AttentionWakePrefix(task.ID, task.Generation)) {
 				return false, nil
@@ -113,7 +113,7 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 			}
 			return actor.sourceID != "", nil
 		}
-		if !user || !actor.isAssignee(task) || task.Stopped != 0 {
+		if !user || !actor.isAssignee(task) {
 			return false, nil
 		}
 		if action == ActionReopen {
@@ -132,7 +132,7 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 		if action == ActionCancel {
 			return actor.sourceID != "", nil
 		}
-		unreserved := !task.ResponsibleSessionID.Valid && (task.Status == StatusBacklog || task.Status == StatusReady)
+		unreserved := !task.ResponsibleSessionID.Valid && task.Status == StatusReady
 		if action == ActionEdit || unreserved && (action == ActionStart || action == ActionLinkObject && task.Generation == 1) {
 			return actor.sourceID != "", nil
 		}

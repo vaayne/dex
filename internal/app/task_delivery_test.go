@@ -36,13 +36,13 @@ func TestUserStartsIndependentTaskSessions(t *testing.T) {
 		}, &task, http.StatusCreated)
 		return task.Key
 	}
-	backlog := create("Later", "backlog")
+	ready := create("Later", "ready")
 
 	// When the Owner starts two Tasks on the same Bot.
 	first := create("First delivery", "in_progress")
 	second := create("Second delivery", "in_progress")
 
-	// Then each Task has a separate responsible Session, and Backlog does not start.
+	// Then each Task has a separate responsible Session, and Ready does not start.
 	responsible := func(key string) int64 {
 		t.Helper()
 		var detail struct {
@@ -57,8 +57,8 @@ func TestUserStartsIndependentTaskSessions(t *testing.T) {
 	if a == 0 || b == 0 || a == b || a == main.ID || b == main.ID {
 		t.Fatalf("want two distinct responsible Sessions outside Main; got %d and %d with Main %d", a, b, main.ID)
 	}
-	if id := responsible(backlog); id != 0 {
-		t.Fatalf("Backlog started Session %d", id)
+	if id := responsible(ready); id != 0 {
+		t.Fatalf("Ready started Session %d", id)
 	}
 	eventually(t, "Task delivery finishes while Main is busy", func() (bool, any) {
 		var detail api.TaskDetail
@@ -123,6 +123,9 @@ func TestUserStopsAndResumesOnlyTheCurrentTaskDelivery(t *testing.T) {
 	path := "/api/tasks/" + a.Key
 	var stopped, resumed api.TaskSummary
 	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, &stopped)
+	if stopped.Status != api.TaskStatusReady || stopped.ResponsibleSessionId != nil {
+		t.Fatalf("stop must return Task to ready without responsible Session: %+v", stopped)
+	}
 	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "resume"}, &resumed)
 	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId == oldID {
 		t.Fatalf("resume must allocate a new Session: %+v", resumed)
@@ -147,7 +150,7 @@ func TestUserStopsAndResumesOnlyTheCurrentTaskDelivery(t *testing.T) {
 	}
 }
 
-func TestUserCannotUseContinueOrAutomationToBypassTaskScope(t *testing.T) {
+func TestUserCannotUseAutomationToBypassTaskScopeAndCanContinueDelivery(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")
 	d.setModel(t, "echo")
@@ -159,17 +162,58 @@ func TestUserCannotUseContinueOrAutomationToBypassTaskScope(t *testing.T) {
 	conn := sessionDB(t, d)
 	waitQuiet(t, conn)
 
-	for _, tc := range []struct {
-		path string
-		body any
-	}{
-		{sessionPath(chat, "continue"), map[string]string{"id": uuid.NewV7().String()}},
-		{routinesPath, boundRoutine(chat, "A schedule may not inherit delivery scope")},
-	} {
-		resp := d.request(t, http.MethodPost, tc.path, taskJSON(t, tc.body), map[string]string{"Content-Type": "application/json"})
-		if resp.StatusCode < 400 {
-			t.Fatalf("unexpected bypass through %s: %d", tc.path, resp.StatusCode)
-		}
+	// Automation targeting a delivery Session is still rejected.
+	resp := d.request(t, http.MethodPost, routinesPath, taskJSON(t, boundRoutine(chat, "A schedule may not inherit delivery scope")), map[string]string{"Content-Type": "application/json"})
+	if resp.StatusCode < 400 {
+		t.Fatalf("unexpected bypass through %s: %d", routinesPath, resp.StatusCode)
+	}
+
+	// Continue on an active delivery Session binds its receipt to the Task generation,
+	// so session_new and task_update work after recovering from a failed turn.
+	d.setModel(t, "spawn")
+	d.send(t, chat, "session_new "+taskJSON(t, map[string]any{"title": "Continued worker", "message": "hello"}))
+	waitQuiet(t, conn)
+	d.setModel(t, "tool-retry")
+	continueID := uuid.NewV7().String()
+	d.must(t, http.MethodPost, sessionPath(chat, "continue"), map[string]string{"id": continueID}, nil, http.StatusAccepted)
+	waitQuiet(t, conn)
+	var children int
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions WHERE parent_id = ?`, chat).Scan(&children); err != nil || children != 1 {
+		t.Fatalf("children spawned via Continue = %d, %v; want 1", children, err)
+	}
+
+	d.setModel(t, "spawn")
+	d.send(t, chat, "task_update "+taskJSON(t, map[string]any{"id": task.Key, "status": "done", "result": "Completed after continue"}))
+	waitQuiet(t, conn)
+	d.setModel(t, "tool-retry")
+	d.must(t, http.MethodPost, sessionPath(chat, "continue"), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
+	waitQuiet(t, conn)
+	var detail api.TaskDetail
+	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
+	if detail.Task.Status != api.TaskStatusDone {
+		t.Fatalf("Task status after delivery Continue task_update = %q, want done", detail.Task.Status)
+	}
+
+	// A stopped delivery Session is fenced: Continue on the retired Session cannot mutate the Task.
+	d.setModel(t, "echo")
+	var fenced api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Fenced after stop", "assigneeBotId": "default", "status": "in_progress",
+	}, &fenced, http.StatusCreated)
+	oldChat := *fenced.ResponsibleSessionId
+	waitQuiet(t, conn)
+	d.setModel(t, "spawn")
+	d.send(t, oldChat, "task_update "+taskJSON(t, map[string]any{"id": fenced.Key, "status": "done", "result": "Should be fenced"}))
+	waitQuiet(t, conn)
+	d.must(t, http.MethodPatch, "/api/tasks/"+fenced.Key, map[string]string{"deliveryAction": "stop"}, nil)
+	waitQuiet(t, conn)
+	d.setModel(t, "tool-retry")
+	d.must(t, http.MethodPost, sessionPath(oldChat, "continue"), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
+	waitQuiet(t, conn)
+	var afterFenced api.TaskDetail
+	d.must(t, http.MethodGet, "/api/tasks/"+fenced.Key, nil, &afterFenced)
+	if afterFenced.Task.Status != api.TaskStatusReady {
+		t.Fatalf("fenced Task status after retired Session Continue = %q, want ready", afterFenced.Task.Status)
 	}
 }
 

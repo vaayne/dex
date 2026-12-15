@@ -194,12 +194,9 @@ func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, source strin
 	if !valid {
 		return sqlc.Task{}, ErrInvalid
 	}
-	if task.Stopped != 0 && status != StatusCancelled {
-		return task, ErrConflict
-	}
-	if !IsOpenStatus(task.Status) || status == StatusCancelled || status == StatusReady || status == StatusBacklog {
+	if !IsOpenStatus(task.Status) || status == StatusCancelled || status == StatusReady {
 		var err error
-		task, err = l.fenceDelivery(ctx, task, false, now)
+		task, err = l.fenceDelivery(ctx, task, now)
 		if err != nil {
 			return task, err
 		}
@@ -225,7 +222,7 @@ func transition(task sqlc.Task, to string) (Action, bool) {
 		return ActionDeliver, from == StatusInProgress
 	case to == StatusDone:
 		return ActionDeliver, from == StatusInProgress && task.ReviewerKind == ""
-	case to == StatusBacklog || to == StatusReady || to == StatusInProgress:
+	case to == StatusReady || to == StatusInProgress:
 		return ActionStart, from != to && from != StatusInReview
 	default:
 		return ActionStart, false
@@ -237,7 +234,7 @@ func (l *Ledger) Review(ctx context.Context, actor Actor, source string, task sq
 	if err := authorize(ctx, l.q, actor, source, task, ActionOwner); err != nil {
 		return sqlc.Task{}, err
 	}
-	if task.Stopped != 0 || task.Status != StatusInReview || decision == ReviewApprove && reviewSeq != task.ReviewSeq {
+	if task.Status != StatusInReview || decision == ReviewApprove && reviewSeq != task.ReviewSeq {
 		return sqlc.Task{}, ErrConflict
 	}
 	status := StatusDone
@@ -280,7 +277,7 @@ func (l *Ledger) Review(ctx context.Context, actor Actor, source string, task sq
 		return sqlc.Task{}, err
 	}
 	if decision == ReviewRequestChanges {
-		task, err = l.fenceDelivery(ctx, task, false, now)
+		task, err = l.fenceDelivery(ctx, task, now)
 		if err != nil {
 			return task, err
 		}

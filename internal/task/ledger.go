@@ -89,7 +89,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	switch p.Status {
 	case "":
 		p.Status = StatusReady
-	case StatusBacklog, StatusReady, StatusInProgress:
+	case StatusReady, StatusInProgress:
 	default:
 		return sqlc.Task{}, ErrInvalid
 	}

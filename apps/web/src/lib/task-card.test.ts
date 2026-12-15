@@ -115,7 +115,7 @@ test("extractTaskCards deduplicates same key in first-appearance order with late
       id: "2",
       name: "task_new",
       args: { title: "Second task" },
-      output: JSON.stringify({ key: "T-45", title: "Second task", status: "backlog" }),
+      output: JSON.stringify({ key: "T-45", title: "Second task", status: "ready" }),
     },
     {
       ...baseTool,
@@ -231,10 +231,10 @@ test("summarizeTask respects priority and extracts PR chip", () => {
   });
   expect(
     summarizeTask(
-      { ...baseSummary, goal: undefined, acceptanceResult: undefined, stopped: true },
+      { ...baseSummary, goal: undefined, acceptanceResult: undefined, workState: "working" },
       { key: "T-44" },
     ),
   ).toEqual({
-    text: "Delivery stopped",
+    text: "Working",
   });
 });

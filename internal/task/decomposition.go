@@ -124,7 +124,7 @@ func (l *Ledger) WakeIfUnblocked(ctx context.Context, task sqlc.Task, now int64)
 		return nil
 	}
 	blockers, err := ComputeBlockers(ctx, l.q, task)
-	if err == nil && len(blockers) == 0 && task.Status == StatusInProgress && task.Stopped == 0 && task.ResponsibleSessionID.Valid {
+	if err == nil && len(blockers) == 0 && task.Status == StatusInProgress && task.ResponsibleSessionID.Valid {
 		task, err = l.verifiedMilestone(ctx, task, now)
 		if err != nil {
 			return err

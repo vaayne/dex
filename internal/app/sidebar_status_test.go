@@ -343,31 +343,34 @@ func TestUserSeesAnOldSessionWhileContinueRuns(t *testing.T) {
 	d.must(t, http.MethodPost, continuePath(id), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
 	gate.waitStarted(t)
 
-	// Then the genuinely running Session stays on Board and in navigation, with its old activity time.
+	// Then the genuinely running Session stays on Board and in navigation, with its receipt start time.
 	d.expectSidebarCandidates(t, map[string][]int64{"default": {id}})
 	wantChange(stream, api.BoardAttentionSessionStateRunning)
-	if s := d.boardSession(t, id); s == nil || !s.Busy || s.Since != nil {
-		t.Fatalf("continued Board state = %+v, want busy with no receipt start time", s)
+	if s := d.boardSession(t, id); s == nil || !s.Busy || s.Since == nil {
+		t.Fatalf("continued Board state = %+v, want busy with receipt start time", s)
 	}
 	checkList := func(state api.SessionActivityState, busy bool) {
 		t.Helper()
 		var list api.SessionList
 		d.must(t, http.MethodGet, "/api/bots/default/sessions", nil, &list)
 		for _, s := range list.Sessions {
-			if s.Id == id && s.UpdatedAt == old && s.Activity != nil && s.Activity.State == state && s.Busy == busy {
+			if s.Id == id && s.UpdatedAt > old && s.Activity != nil && s.Activity.State == state && s.Busy == busy {
 				return
 			}
 		}
-		t.Fatalf("list did not show old Session %d as %s (busy=%t): %+v", id, state, busy, list.Sessions)
+		t.Fatalf("list did not show Session %d as %s (busy=%t): %+v", id, state, busy, list.Sessions)
 	}
 	checkList(api.SessionActivityStateRunning, true)
 
-	// Once it finishes, a fresh change subscriber sees the exit and the old idle row disappears.
+	// Once it finishes, the continued receipt produces an unread done result until the Owner sees it.
 	disconnect()
 	stream, disconnect = observe()
 	defer disconnect()
 	gate.open()
+	wantChange(stream, api.BoardAttentionSessionStateDone)
+	d.expectSidebarCandidates(t, map[string][]int64{"default": {id}})
+	checkList(api.SessionActivityStateDone, false)
+	d.markSeen(t, id)
 	wantChange(stream, "")
-	d.expectSidebarCandidates(t, nil)
 	checkList(api.SessionActivityStateIdle, false)
 }

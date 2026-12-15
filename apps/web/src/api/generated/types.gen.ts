@@ -205,7 +205,7 @@ export type TaskWait = {
     alert: boolean;
 };
 
-export type TaskStatus = 'backlog' | 'ready' | 'in_progress' | 'in_review' | 'done' | 'cancelled';
+export type TaskStatus = 'ready' | 'in_progress' | 'in_review' | 'done' | 'cancelled';
 
 export type TaskReviewerKind = '' | 'owner';
 
@@ -213,7 +213,7 @@ export type TaskList = {
     tasks: Array<TaskSummary>;
 };
 
-export type TaskWorkState = 'stopped' | 'needs_attention' | 'review' | 'needs_input' | 'waiting' | 'deciding' | 'working' | 'queued';
+export type TaskWorkState = 'needs_attention' | 'review' | 'needs_input' | 'waiting' | 'deciding' | 'working' | 'queued';
 
 export type TaskWork = {
     decisions: number;
@@ -240,7 +240,6 @@ export type TaskSummary = {
     responsibleSessionId?: number;
     goal?: string;
     acceptanceCriteria?: string;
-    stopped?: boolean;
     lastMilestoneAt?: number;
     nextCheckAt?: number;
     attentionReason?: string;
@@ -263,7 +262,7 @@ export type TaskSession = {
 
 export type TaskCreate = {
     title: string;
-    status?: 'backlog' | 'ready' | 'in_progress';
+    status?: 'ready' | 'in_progress';
     assigneeBotId: string;
     reviewerKind?: TaskReviewerKind;
     acceptanceCriteria?: string;
@@ -294,7 +293,7 @@ export type TaskSplit = {
     title: string;
     assigneeBotId?: string;
     note?: string;
-    status?: 'backlog' | 'ready' | 'in_progress';
+    status?: 'ready' | 'in_progress';
     reviewer?: 'none' | 'owner';
     dependsOn?: Array<string>;
 };

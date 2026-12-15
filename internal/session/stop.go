@@ -92,6 +92,10 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 				return "", err
 			}
 		}
+	} else if s.tasks != nil {
+		if _, err := ledger.StopDeliverySession(ctx, c.BotID, c.ID, now.Int64); err != nil {
+			return "", err
+		}
 	}
 	if err := q.InsertStoppedOutboxForSession(ctx, sqlc.InsertStoppedOutboxForSessionParams{BotID: c.BotID, SessionID: c.ID, Now: now.Int64}); err != nil {
 		return "", err

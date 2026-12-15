@@ -209,11 +209,11 @@ sets the order of the shell and workspace changes.
      permission prompts, unconfigured Automations, and held events, with an
      accurate non-duplicated count.
   2. Spacious 2-column open work below (**In Progress** on the left for active
-     `in_progress` tasks; **Up Next** on the right merging `ready` ahead of
-     `backlog` with a light `Backlog` divider). Hide empty columns so a single
-     active column fills the width and two columns share a 50/50 split. Do not
-     render a standalone `Blocked` strip; pin `blocked` and `stopped` tasks to
-     the top of their own column with an urgent status badge. Use scannable task
+     `in_progress` tasks; **Up Next** on the right for `ready` tasks). Hide
+     empty columns so a single active column fills the width and two columns
+     share a 50/50 split. Do not render a standalone `Blocked` strip; pin
+     `blocked` tasks to the top of their own column with an urgent status
+     badge. Use scannable task
      cards (key, relative update time, title, optional one-line goal preview,
      assignee avatar and name, and status badge).
   3. **Updates** (when present) and **Completed** (`done` and `cancelled`,

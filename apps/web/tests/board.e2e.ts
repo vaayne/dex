@@ -750,16 +750,15 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
     throwOnError: true,
   });
 
-  const { data: stoppedInProgress } = await createTask({
+  const { data: activeInProgress } = await splitTask({
     client,
-    body: { title: `Stopped active ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
-    throwOnError: true,
-  });
-
-  await updateTask({
-    client,
-    path: { taskKey: stoppedInProgress.key },
-    body: { deliveryAction: "stop" },
+    path: { taskKey: parent.key },
+    body: {
+      title: `Active in progress ${randomUUID()}`,
+      assigneeBotId: bot.id,
+      status: "in_progress",
+      dependsOn: [ownerReview.key],
+    },
     throwOnError: true,
   });
 
@@ -775,12 +774,6 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
     throwOnError: true,
   });
 
-  const { data: backlog } = await createTask({
-    client,
-    body: { title: `Backlog item ${randomUUID()}`, assigneeBotId: bot.id, status: "backlog" },
-    throwOnError: true,
-  });
-
   try {
     await app.open(`/board?bot=${bot.id}`);
 
@@ -792,7 +785,7 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
 
     const inProgress = screen.getByRole("region", "In Progress", { exact: true });
     await expect(
-      inProgress.getByRole("link", new RegExp(`${stoppedInProgress.title}.*Stopped`)),
+      inProgress.getByRole("link", new RegExp(`${activeInProgress.title}.*Blocked`)),
     ).toBeVisible();
     await expect(inProgress.getByRole("link", new RegExp(otherReview.title))).toHaveCount(0);
 
@@ -803,11 +796,10 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
     const upNext = screen.getByRole("region", "Up Next", { exact: true });
     await expect(upNext.getByRole("link", new RegExp(`${blockedUpNext.title}.*Blocked`))).toBeVisible();
     await expect(upNext.getByRole("link", new RegExp(parent.title))).toBeVisible();
-    await expect(upNext.getByRole("link", new RegExp(backlog.title))).toBeVisible();
 
-    // Verify blocked item is pinned above normal ready, and ready is above backlog.
+    // Verify blocked item is pinned above normal ready in Up Next.
     const upNextOrder = await browser.evaluate(
-      ({ blockedTitle, readyTitle, backlogTitle }) => {
+      ({ blockedTitle, readyTitle }) => {
         const section = document.querySelector('section[aria-label="Up Next"]');
 
         const links = [...(section?.querySelectorAll("a[data-board-row]") ?? [])].map(
@@ -817,37 +809,38 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
         return {
           blockedIdx: links.findIndex((text) => text.includes(blockedTitle)),
           readyIdx: links.findIndex((text) => text.includes(readyTitle)),
-          backlogIdx: links.findIndex((text) => text.includes(backlogTitle)),
         };
       },
-      { blockedTitle: blockedUpNext.title, readyTitle: parent.title, backlogTitle: backlog.title },
+      { blockedTitle: blockedUpNext.title, readyTitle: parent.title },
     );
 
     expect(upNextOrder.blockedIdx).toBe(0);
     expect(upNextOrder.readyIdx).toBeGreaterThan(upNextOrder.blockedIdx);
-    expect(upNextOrder.backlogIdx).toBeGreaterThan(upNextOrder.readyIdx);
 
     // One-click open from non-owner in_review row in Needs you.
     await needsYou.getByRole("link", new RegExp(otherReview.title)).click();
     await expect(browser).toHaveURL(`/board/${otherReview.key}`);
     await expect(screen.getByRole("heading", otherReview.title, { exact: true })).toBeVisible();
 
-    // Hides In Progress column when its only task closes.
+    // Stopping an in_progress task returns it to Up Next (ready) without Stopped text,
+    // and hides the In Progress column when empty.
     await app.open(`/board?bot=${bot.id}`);
     await updateTask({
       client,
-      path: { taskKey: stoppedInProgress.key },
-      body: { status: "cancelled" },
+      path: { taskKey: activeInProgress.key },
+      body: { deliveryAction: "stop" },
       throwOnError: true,
     });
     await expect(screen.getByRole("region", "In Progress", { exact: true })).toHaveCount(0);
+    const upNextAfterStop = screen.getByRole("region", "Up Next", { exact: true });
+    await expect(upNextAfterStop.getByRole("link", new RegExp(activeInProgress.title))).toBeVisible();
+    await expect(upNextAfterStop.getByText(/Stopped/)).toHaveCount(0);
   } finally {
     await Promise.all([
       updateTask({ client, path: { taskKey: ownerReview.key }, body: { status: "cancelled" } }),
       updateTask({ client, path: { taskKey: otherReview.key }, body: { status: "cancelled" } }),
-      updateTask({ client, path: { taskKey: stoppedInProgress.key }, body: { status: "cancelled" } }),
+      updateTask({ client, path: { taskKey: activeInProgress.key }, body: { status: "cancelled" } }),
       updateTask({ client, path: { taskKey: blockedUpNext.key }, body: { status: "cancelled" } }),
-      updateTask({ client, path: { taskKey: backlog.key }, body: { status: "cancelled" } }),
       updateTask({ client, path: { taskKey: parent.key }, body: { status: "cancelled" } }),
     ]);
   }

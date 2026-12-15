@@ -41,7 +41,7 @@ function formatEntryTime(at: number) {
 
 const touchTarget = "max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 
-function StatusGlyph({ status, stopped }: { status: TaskStatus; stopped?: boolean }) {
+function StatusGlyph({ status }: { status: TaskStatus }) {
   return (
     <span aria-hidden className="inline-flex size-4 shrink-0 items-center justify-center">
       {status === "done" ? (
@@ -51,11 +51,7 @@ function StatusGlyph({ status, stopped }: { status: TaskStatus; stopped?: boolea
       ) : status === "in_review" ? (
         <span className="size-2 rounded-full bg-orange" />
       ) : status === "in_progress" ? (
-        stopped ? (
-          <span className="size-2 rounded-full bg-muted-foreground/70" />
-        ) : (
-          <span className="size-2 rounded-full bg-primary motion-safe:animate-pulse" />
-        )
+        <span className="size-2 rounded-full bg-primary motion-safe:animate-pulse" />
       ) : (
         <span className="size-2 rounded-full border-2 border-muted-foreground" />
       )}
@@ -63,16 +59,12 @@ function StatusGlyph({ status, stopped }: { status: TaskStatus; stopped?: boolea
   );
 }
 
-function statusPillMeta(status: TaskStatus, workState?: TaskWorkState, stopped?: boolean, blocked?: boolean) {
+function statusPillMeta(status: TaskStatus, workState?: TaskWorkState, blocked?: boolean) {
   if (blocked) {
     return { label: "Blocked", className: "bg-orange-tint text-orange" };
   }
 
   if (status === "in_progress") {
-    if (stopped) {
-      return { label: "Stopped", className: "bg-secondary text-muted-foreground" };
-    }
-
     return {
       label: workState ? workLabel[workState] : "Working",
       className: "bg-primary/10 text-primary",
@@ -236,8 +228,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const title = liveTask?.title ?? taskRef.title ?? key;
   const status: TaskStatus = liveTask?.status ?? taskRef.status ?? "ready";
   const workState = liveTask?.workState ?? taskRef.workState;
-  const stopped = liveTask?.stopped ?? false;
-  const held = stopped || Boolean(liveTask?.attentionReason && liveTask.attentionReason !== "delayed");
+  const held = Boolean(liveTask?.attentionReason && liveTask.attentionReason !== "delayed");
   const blocked = liveTask?.blocked ?? taskRef.blocked ?? false;
   const assigneeBotId = liveTask?.assigneeBotId ?? taskRef.assigneeBotId ?? currentBotId;
   const responsibleSessionId = liveTask?.responsibleSessionId ?? taskRef.responsibleSessionId;
@@ -251,7 +242,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const latestEntry = latestEntries[0];
 
   const summary = summarizeTask(liveTask, taskRef, latestEntry);
-  const pill = statusPillMeta(status, workState, stopped, blocked);
+  const pill = statusPillMeta(status, workState, blocked);
 
   const patchTask = useMutation({
     mutationFn: async (changes: TaskUpdate) => {
@@ -313,7 +304,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
 
       if (!trimmed) return;
 
-      if (liveTask && status === "in_progress" && !stopped && liveTask.responsibleSessionId) {
+      if (liveTask && status === "in_progress" && liveTask.responsibleSessionId) {
         const sessionId = liveTask.responsibleSessionId;
 
         const id =
@@ -347,16 +338,14 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const busy = patchTask.isPending || submitReview.isPending || sendUpdate.isPending;
   const mutationError = patchTask.error ?? submitReview.error ?? sendUpdate.error;
 
-  const canMessageDelivery = Boolean(
-    liveTask && status === "in_progress" && !stopped && responsibleSessionId,
-  );
+  const canMessageDelivery = Boolean(liveTask && status === "in_progress" && responsibleSessionId);
 
   const canMutate = Boolean(liveTask);
 
   const toggleExpanded = () => setExpanded((prev) => !prev);
 
   const cardToneClass =
-    status === "in_progress" && !stopped
+    status === "in_progress"
       ? "border-primary/35"
       : status === "in_review"
         ? "border-orange/35"
@@ -366,7 +355,6 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
 
   const hasCollapsedPrimaryAction =
     status === "ready" ||
-    status === "backlog" ||
     status === "in_review" ||
     (status === "in_progress" && (held || Boolean(responsibleSessionId)));
 
@@ -392,7 +380,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
             onClick={toggleExpanded}
             className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-nowrap"
           >
-            <StatusGlyph status={status} stopped={stopped} />
+            <StatusGlyph status={status} />
             <span className="shrink-0 font-mono text-xs font-semibold text-muted-foreground tabular-nums">
               {key}
             </span>
@@ -443,7 +431,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               : "max-sm:ml-auto",
           )}
         >
-          {status === "ready" || status === "backlog" ? (
+          {status === "ready" ? (
             <Button
               type="button"
               size="xs"
@@ -740,7 +728,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                   </>
                 ) : null}
 
-                {status === "ready" || status === "backlog" ? (
+                {status === "ready" ? (
                   <>
                     <Button
                       type="button"

@@ -92,7 +92,7 @@ async function seed() {
     },
     {
       title: "Draft release notes for v0.9",
-      status: "backlog",
+      status: "ready",
       assigneeBotId: bots[2].id,
       note: "Highlight 3-layer Board layout, Task detail timeline, and native shell parity.",
     },

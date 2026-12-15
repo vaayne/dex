@@ -25,7 +25,6 @@ export type PrLink = {
 };
 
 const statusByName = new Map<string, TaskStatus>([
-  ["backlog", "backlog"],
   ["ready", "ready"],
   ["in_progress", "in_progress"],
   ["in_review", "in_review"],
@@ -34,7 +33,6 @@ const statusByName = new Map<string, TaskStatus>([
 ]);
 
 const workStateByName = new Map<string, TaskWorkState>([
-  ["stopped", "stopped"],
   ["needs_attention", "needs_attention"],
   ["review", "review"],
   ["needs_input", "needs_input"],
@@ -222,14 +220,10 @@ function collapseWhitespace(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function fallbackStatusSummary(status: TaskStatus, workState?: TaskWorkState, stopped?: boolean): string {
-  if (stopped) return "Delivery stopped";
-
+function fallbackStatusSummary(status: TaskStatus, workState?: TaskWorkState): string {
   if (workState) return workLabel[workState];
 
   switch (status) {
-    case "backlog":
-      return "In backlog";
     case "ready":
       return "Ready to start";
     case "in_progress":
@@ -271,12 +265,7 @@ export function summarizeTask(
   const workState = task?.workState ?? ref.workState;
 
   const text =
-    entryText ||
-    blockedText ||
-    acceptance ||
-    goal ||
-    note ||
-    fallbackStatusSummary(status, workState, task?.stopped);
+    entryText || blockedText || acceptance || goal || note || fallbackStatusSummary(status, workState);
 
   const pr =
     extractPrLink(text) ??

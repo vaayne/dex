@@ -274,10 +274,10 @@ func TestUserTaskBoardKeepsCancelAndReopenFromABotWithoutAUserTurn(t *testing.T)
 	conn, q, svc := openBoardTest(t)
 	ctx := t.Context()
 	assignee := tasksvc.Bot("assignee")
-	task := createBoardTestTask(t, svc, "Lifecycle control", "backlog", "")
-	ready, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusReady)})
+	task := createBoardTestTask(t, svc, "Lifecycle control", "ready", "")
+	ready, err := svc.Detail(ctx, task.ID)
 	if err != nil || ready.Task.Status != "ready" {
-		t.Fatalf("move backlog Task to ready: %+v, %v", ready, err)
+		t.Fatalf("read ready Task: %+v, %v", ready, err)
 	}
 
 	for _, status := range []string{"cancelled", "blocked"} {

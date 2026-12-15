@@ -855,7 +855,6 @@ func (e TaskBlockerKind) Valid() bool {
 
 // Defines values for TaskCreateStatus.
 const (
-	TaskCreateStatusBacklog    TaskCreateStatus = "backlog"
 	TaskCreateStatusInProgress TaskCreateStatus = "in_progress"
 	TaskCreateStatusReady      TaskCreateStatus = "ready"
 )
@@ -863,8 +862,6 @@ const (
 // Valid indicates whether the value is a known member of the TaskCreateStatus enum.
 func (e TaskCreateStatus) Valid() bool {
 	switch e {
-	case TaskCreateStatusBacklog:
-		return true
 	case TaskCreateStatusInProgress:
 		return true
 	case TaskCreateStatusReady:
@@ -1071,7 +1068,6 @@ func (e TaskSplitReviewer) Valid() bool {
 
 // Defines values for TaskSplitStatus.
 const (
-	TaskSplitStatusBacklog    TaskSplitStatus = "backlog"
 	TaskSplitStatusInProgress TaskSplitStatus = "in_progress"
 	TaskSplitStatusReady      TaskSplitStatus = "ready"
 )
@@ -1079,8 +1075,6 @@ const (
 // Valid indicates whether the value is a known member of the TaskSplitStatus enum.
 func (e TaskSplitStatus) Valid() bool {
 	switch e {
-	case TaskSplitStatusBacklog:
-		return true
 	case TaskSplitStatusInProgress:
 		return true
 	case TaskSplitStatusReady:
@@ -1092,7 +1086,6 @@ func (e TaskSplitStatus) Valid() bool {
 
 // Defines values for TaskStatus.
 const (
-	TaskStatusBacklog    TaskStatus = "backlog"
 	TaskStatusCancelled  TaskStatus = "cancelled"
 	TaskStatusDone       TaskStatus = "done"
 	TaskStatusInProgress TaskStatus = "in_progress"
@@ -1103,8 +1096,6 @@ const (
 // Valid indicates whether the value is a known member of the TaskStatus enum.
 func (e TaskStatus) Valid() bool {
 	switch e {
-	case TaskStatusBacklog:
-		return true
 	case TaskStatusCancelled:
 		return true
 	case TaskStatusDone:
@@ -1175,7 +1166,6 @@ const (
 	TaskWorkStateNeedsInput     TaskWorkState = "needs_input"
 	TaskWorkStateQueued         TaskWorkState = "queued"
 	TaskWorkStateReview         TaskWorkState = "review"
-	TaskWorkStateStopped        TaskWorkState = "stopped"
 	TaskWorkStateWaiting        TaskWorkState = "waiting"
 	TaskWorkStateWorking        TaskWorkState = "working"
 )
@@ -1192,8 +1182,6 @@ func (e TaskWorkState) Valid() bool {
 	case TaskWorkStateQueued:
 		return true
 	case TaskWorkStateReview:
-		return true
-	case TaskWorkStateStopped:
 		return true
 	case TaskWorkStateWaiting:
 		return true
@@ -3020,7 +3008,6 @@ type TaskSummary struct {
 	ReviewerKind         TaskReviewerKind `json:"reviewerKind"`
 	Revision             int64            `json:"revision"`
 	Status               TaskStatus       `json:"status"`
-	Stopped              *bool            `json:"stopped,omitempty"`
 	Title                string           `json:"title"`
 	UpdatedAt            int64            `json:"updatedAt"`
 	Work                 *TaskWork        `json:"work,omitempty"`

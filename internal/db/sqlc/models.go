@@ -485,7 +485,6 @@ type Task struct {
 	Revision             int64          `json:"revision"`
 	ResponsibleSessionID sql.NullInt64  `json:"responsible_session_id"`
 	Generation           int64          `json:"generation"`
-	Stopped              int64          `json:"stopped"`
 	AcceptanceCriteria   string         `json:"acceptance_criteria"`
 	LastMilestoneAt      int64          `json:"last_milestone_at"`
 	NextCheckAt          sql.NullInt64  `json:"next_check_at"`

@@ -89,14 +89,11 @@ describe("partitionBoardTasks", () => {
     expect(groups.inProgress.map((t) => t.key)).toEqual(["T-6"]);
   });
 
-  it("pins blocked and stopped tasks to the top of their own column and merges ready before backlog in Up Next", () => {
+  it("pins blocked tasks to the top of their own column in In Progress and Up Next", () => {
     const tasks = [
       makeTask({ key: "T-1", status: "in_progress", workState: "working" }),
       makeTask({ key: "T-2", status: "in_progress", blocked: true, workState: "waiting" }),
-      makeTask({ key: "T-3", status: "in_progress", stopped: true, workState: "stopped" }),
-      makeTask({ key: "T-4", status: "backlog" }),
       makeTask({ key: "T-5", status: "ready" }),
-      makeTask({ key: "T-6", status: "backlog", blocked: true }),
       makeTask({ key: "T-7", status: "ready", blocked: true }),
       makeTask({ key: "T-8", status: "done" }),
       makeTask({ key: "T-9", status: "cancelled" }),
@@ -104,10 +101,9 @@ describe("partitionBoardTasks", () => {
 
     const groups = partitionBoardTasks(tasks);
 
-    expect(groups.inProgress.map((t) => t.key)).toEqual(["T-2", "T-3", "T-1"]);
-    expect(groups.upNextPinned.map((t) => t.key)).toEqual(["T-7", "T-6"]);
+    expect(groups.inProgress.map((t) => t.key)).toEqual(["T-2", "T-1"]);
+    expect(groups.upNextPinned.map((t) => t.key)).toEqual(["T-7"]);
     expect(groups.upNextReady.map((t) => t.key)).toEqual(["T-5"]);
-    expect(groups.upNextBacklog.map((t) => t.key)).toEqual(["T-4"]);
     expect(groups.completed.map((t) => t.key)).toEqual(["T-8", "T-9"]);
   });
 });
