@@ -845,3 +845,86 @@ test("a final failure exposes Retry but keeps diagnostics behind a closed contro
   expect(html).toContain("Stopped by request");
   expect(html).toContain("Nothing to answer");
 });
+
+test("runner_* steps show a Runner badge and hide runnerId in expanded details", async () => {
+  const knownId = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+  const unknownUuid = "01a1fd71-fd87-707f-8611-e203e595c4ba";
+  const runners = new Map([[knownId, "Mac Studio"]]);
+
+  const readKnown: ToolItem = {
+    ...tool("r-read", "done", "const x = 1;"),
+    name: "runner_read",
+    args: { runnerId: knownId, path: "/repo/app.ts" },
+  };
+
+  const editLocal: ToolItem = {
+    ...tool("r-edit", "done", ""),
+    name: "runner_edit",
+    args: { runnerId: "local", path: "/repo/app.ts", oldText: "old", newText: "new" },
+  };
+
+  const bashUnknown: ToolItem = {
+    ...tool("r-bash", "done", "ok\n"),
+    name: "runner_bash",
+    args: { runnerId: unknownUuid, command: "echo ok" },
+  };
+
+  const writeKnown: ToolItem = {
+    ...tool("r-write", "done", "Saved"),
+    name: "runner_write",
+    args: { runnerId: knownId, path: "/repo/out.ts", content: "const y = 2;" },
+  };
+
+  const nativeRead: ToolItem = {
+    ...tool("n-read", "done", "const z = 3;"),
+    name: "read",
+    args: { path: "/repo/local.ts" },
+  };
+
+  const renderSingle = (item: ToolItem) =>
+    render(
+      createElement(Transcript, {
+        sessionId: 1,
+        items: [item],
+        running: false,
+        retry: () => {},
+        canRetry: false,
+        runners,
+      }),
+    );
+
+  const knownHtml = await renderSingle(readKnown);
+  expect(knownHtml).toContain(`data-runner="${knownId}"`);
+  expect(knownHtml).toContain(`title="Mac Studio (${knownId})"`);
+  expect(knownHtml).toContain(">Mac Studio</span>");
+
+  const localHtml = await renderSingle(editLocal);
+  expect(localHtml).toContain('data-runner="local"');
+  expect(localHtml).toContain('title="Local (local)"');
+  expect(localHtml).toContain(">Local</span>");
+  expect(localHtml).toContain('class="text-green">+1</span><span class="text-red">-1</span>');
+
+  const unknownHtml = await renderSingle(bashUnknown);
+  expect(unknownHtml).toContain(`data-runner="${unknownUuid}"`);
+  expect(unknownHtml).toContain(`title="${unknownUuid}"`);
+  expect(unknownHtml).toContain(">01a1fd71…</span>");
+
+  const nativeHtml = await renderSingle(nativeRead);
+  expect(nativeHtml).not.toContain("data-runner=");
+
+  for (const item of [readKnown, editLocal, bashUnknown, writeKnown]) {
+    const detail = renderToStaticMarkup(createElement(ToolDetails, { tool: item }));
+    expect(detail).not.toContain("runnerId:");
+  }
+
+  expect(renderToStaticMarkup(createElement(ToolDetails, { tool: readKnown }))).toContain(
+    'data-token="keyword">const</span>',
+  );
+  expect(renderToStaticMarkup(createElement(ToolDetails, { tool: editLocal }))).toContain(
+    'aria-label="Diff"',
+  );
+  expect(renderToStaticMarkup(createElement(ToolDetails, { tool: bashUnknown }))).toContain("$ echo ok</p>");
+  expect(renderToStaticMarkup(createElement(ToolDetails, { tool: writeKnown }))).toContain(
+    'data-token="keyword">const</span>',
+  );
+});

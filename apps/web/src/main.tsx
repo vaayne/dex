@@ -147,7 +147,37 @@ const botChannels = createRoute({
 
 const botSecrets = botPage("/secrets", BotSecretsPage);
 
-const automations = botPage("/automations", AutomationsPage);
+const legacyAutomations = createRoute({
+  getParentRoute: () => botPages,
+  path: "/automations",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/automations", search: { bot: params.botId }, replace: true });
+  },
+});
+
+const globalAutomations = createRoute({
+  getParentRoute: () => root,
+  path: "/automations",
+  validateSearch: (search: { bot?: unknown }) => {
+    // eslint-disable-next-line anti-slop/no-runtime-typeof
+    if (typeof search.bot === "string" && search.bot) return { bot: search.bot };
+
+    return {};
+  },
+  component: withPagePreload(AutomationsRoute, AutomationsPage),
+});
+
+function AutomationsRoute() {
+  const { bot } = globalAutomations.useSearch();
+  const navigate = globalAutomations.useNavigate();
+
+  return (
+    <AutomationsPage
+      botFilter={bot}
+      onBotFilterChange={(next) => void navigate({ search: next ? { bot: next } : {} })}
+    />
+  );
+}
 
 const board = createRoute({
   getParentRoute: () => root,
@@ -410,7 +440,7 @@ const router = createRouter({
       legacySessions,
       legacyArtifacts,
       channel,
-      automations,
+      legacyAutomations,
       automation,
       botSettings,
       skills,
@@ -422,6 +452,7 @@ const router = createRouter({
     bots,
     sessions,
     board,
+    globalAutomations,
     artifacts,
     integrations,
     taskDetail,

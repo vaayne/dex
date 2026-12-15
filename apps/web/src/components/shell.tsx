@@ -348,23 +348,24 @@ function FullShell() {
     }
   }, [bots.isSuccess, summary.data, path]);
 
-  const shell = useMemo(
-    () => ({
+  const shell = useMemo(() => {
+    const desktopSidebarExpanded = sidebarOpen && sidebarMode !== "rail";
+
+    return {
       openDrawer: () => setMenu(true),
       openSearch: () => changeSearch(true),
       nativeMobileTabs,
       mobileParent: nativeMobileTabs ? parent : null,
       attention,
-      activity: <Activity />,
+      activity: <Activity className={desktopSidebarExpanded ? "lg:hidden" : undefined} />,
       sidebar: {
         open: sidebarOpen,
         rail: sidebarMode === "rail",
         toggle: toggleSidebar,
         attention,
       },
-    }),
-    [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar],
-  );
+    };
+  }, [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar]);
 
   useSystemTheme(bots.isSuccess);
   useChatWidthSync(bots.isSuccess);
@@ -505,6 +506,8 @@ function FullShell() {
             attentionCount={attentionCount}
             className="max-w-[85vw]"
             compact={false}
+            mobileDrawer
+            onNavigate={() => setMenu(false)}
             onSearch={shell.openSearch}
             lead={
               <DialogClose

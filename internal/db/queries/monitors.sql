@@ -87,6 +87,12 @@ UPDATE monitors SET state = 'unknown' WHERE kind = 'command' AND state IN ('star
 -- and a command that has not started yet.
 SELECT count(*) FROM monitors WHERE session_id = ? AND state IN ('scheduled', 'starting', 'running');
 
+-- name: ListActiveMonitorSessions :many
+SELECT session_id, CAST(count(*) AS INTEGER) AS active_count
+FROM monitors
+WHERE state IN ('scheduled', 'starting', 'running')
+GROUP BY session_id;
+
 -- name: ListActiveCommandIDs :many
 SELECT id FROM monitors WHERE session_id = ? AND kind = 'command' AND state IN ('starting', 'running');
 

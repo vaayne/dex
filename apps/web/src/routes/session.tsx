@@ -512,6 +512,12 @@ function Session({
 
   const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const runnerList = runners.data?.runners ?? [];
+
+  const runnerNames = useMemo(
+    () => new Map((runners.data?.runners ?? []).map((env) => [env.id, env.name])),
+    [runners.data?.runners],
+  );
+
   const runsIn = session.data?.runnerId || runnerList.find((env) => env.default)?.id;
   const cliRunner = acpProvider?.runnerId || "local";
 
@@ -1008,6 +1014,7 @@ function Session({
               retry={retryText}
               canRetry={!isAcp && !readOnly && !reason && !pending}
               memory={memory}
+              runners={runnerNames}
               queuedActions={readOnly ? undefined : queuedActions}
               messageActions={readOnly ? undefined : messageActions}
             />

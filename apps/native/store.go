@@ -76,7 +76,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	tick = func() {
 		now.Set(time.Now().UnixMilli())
 		if attention := s.attention.GetUntracked(); s.connected.GetUntracked() && attention != nil && slices.ContainsFunc(attention.Sessions, func(session api.BoardAttentionSession) bool {
-			return session.State == api.BoardAttentionSessionStateRunning
+			return session.Busy
 		}) {
 			refreshAttention()
 			s.invalidate("sessions")

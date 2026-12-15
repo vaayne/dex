@@ -16,8 +16,12 @@ Run `mise run check:web` for types, lint, format, and Web tests.
 
 - `/` opens `/bots` when the native mobile host sends `DexMobileTabs/1`.
   Otherwise it opens `/b/default`. `/bots` lists Bots. `/b/$botId` opens Main.
-  `/b/$botId/s/$sessionId` opens a Session. The Bot menu opens `/automations` or `/bot`
-  below the Bot path. **View all sessions** opens `/sessions` with all Bots.
+  `/b/$botId/s/$sessionId` opens a Session. Global Automations live at
+  `/automations` (with optional `?bot=$botId` filter); `/b/$botId/automations`
+  redirects to `/automations?bot=$botId`, and `/b/$botId/automations/$automationId`
+  opens one Automation's detail page. Bot rows in the sidebar link directly to
+  new isolated sessions (`+`) and Bot settings (`/b/$botId/bot`, `⚙`).
+  **All sessions** opens `/sessions` with all Bots.
   The `bot` and `q` search parameters select a Bot and search text.
   `/b/$botId/sessions` redirects to `/sessions?bot=$botId`. Bot settings link to `/integrations`, `/channels`, and
   `/secrets` under the same path. The `/skills` redirect opens the Skills
@@ -41,7 +45,9 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   and above, and above the page in narrower windows.
 
 Server settings and Automation result state stay on the server. `localStorage`
-keeps theme, chat reading width (`dex-chat-width`), sidebar choices, and visits (`dex-recent-sessions`). `src/lib/app-state.tsx` keeps unsaved Bot
+keeps theme, chat reading width (`dex-chat-width`, toggled in Settings →
+General), sidebar choices, sidebar Sessions expansion (`dex-sidebar-sessions-expand`),
+and visits (`dex-recent-sessions`). `src/lib/app-state.tsx` keeps unsaved Bot
 instructions in memory by Bot ID. A full reload discards them.
 `src/lib/session-draft.ts` uses `sessionStorage` for a one-time composer draft
 handoff. It also holds pending native shares for the matching Main composer
@@ -135,12 +141,16 @@ behavior and fallback.
 
 The application menu sends `dex-native-command` for Settings, Board, Search, and Toggle
 Sidebar. Use the drawer below `lg` and the desktop sidebar at or above `lg`.
-The sidebar, rail, and drawer show Bot rows, not Session rows. `FullShell`
-provides the global Activity control at the right edge of each visible header.
-The Bot header places New isolated session, Artifacts, and the Bot menu before
-Activity. Click the Bot name to open Main. The Bot menu opens Automations and
-Bot settings. On desktop Chat it also has the Wide reading width checkbox.
-Activity opens a popover at `sm` or larger and a bottom sheet below `sm`.
+The sidebar lists four global views (Board, Automations, Artifacts, Integrations),
+fixed Bot rows with inline `+` (new isolated session) and `⚙` (Bot settings)
+actions, and a collapsible Sessions section (`Needs you`, `Running`, `Recent`)
+above Settings. `FullShell` renders the compact top-bar status pill only when
+the desktop sidebar is collapsed/rail or below `lg`. The Chat header keeps the
+right side clean: it shows the Session files button (`FolderOpen` + count) only
+when the Session or its descendant child Sessions have at least one Artifact
+(`includeDescendants=true`). Click the Bot name to open Main. Wide reading width
+lives in Settings → General under Appearance.
+The status pill opens a popover at `sm` or larger and a bottom sheet below `sm`.
 `src/lib/session-seen.ts` marks an open Session seen without changing its last activity.
 Sign-in and the embedded pane do not render Web Activity. Legacy native tabs
 keep hiding top-level Web headers. `/sessions` is a detail page in that mode.
@@ -181,7 +191,8 @@ This contract applies when the host adds `DexEmbedded/1` alongside
 
 Chat uses fixed Version metadata before previewing HTML, with a 512 KiB cap.
 Do not mount previews in hidden Main, its ThreadPanel, or Board cards. The
-Chat folder popover lists only files from the current Session.
+Chat files popover lists files from the current Session and its descendant child
+Sessions (`includeDescendants=true`), and stays hidden at 0 files.
 
 Web renders the fixed Version URL in an opaque `sandbox="allow-scripts"`
 iframe. The response keeps the baseline CSP and `nosniff` headers. The Web

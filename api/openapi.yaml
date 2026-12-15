@@ -2304,6 +2304,10 @@ paths:
           name: sessionId
           description: Only Artifacts that this Session published a Version of.
           schema: { type: integer, format: int64 }
+        - in: query
+          name: includeDescendants
+          description: When true with sessionId, include Artifacts published by descendant child sessions along parent_id (excluding automation and independent task delivery sessions).
+          schema: { type: boolean }
       responses:
         "200":
           description: Artifacts.
@@ -2750,6 +2754,23 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/automations:
+    get:
+      operationId: listAllAutomations
+      description: All automations across all active bots, oldest first.
+      parameters:
+        - in: query
+          name: botId
+          description: Optional bot ID filter.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The automations.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AutomationList" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/automations:
@@ -3942,6 +3963,10 @@ components:
           format: date-time,
           description: When the latest Version was published.,
         }
+        sessionTitle: {
+          type: string,
+          description: Optional title of the source Session that published the latest Version.,
+        }
     ArtifactVersion:
       type: object
       required: [
@@ -4110,9 +4135,10 @@ components:
       allOf:
         - $ref: "#/components/schemas/AutomationInput"
         - type: object
-          required: [id, nextRuns, createdAt, updatedAt]
+          required: [id, botId, nextRuns, createdAt, updatedAt]
           properties:
             id: { type: string }
+            botId: { type: string }
             nextRuns:
               type: array
               description: At most 3 times; empty when disabled or done.
@@ -4189,6 +4215,16 @@ components:
           type: integer
           format: int64
           description: When the running session becomes stalled if there is no new activity, in Unix milliseconds.
+        activeMonitors:
+          type: integer
+          description: Number of active timers, checks, or background commands running in this Session.
+        parentId:
+          type: integer
+          format: int64
+          description: Parent Session ID when this Session is a child Session.
+        parentTitle:
+          type: string
+          description: Title of the parent Session when this Session is a child Session.
         question: { $ref: "#/components/schemas/BoardAttentionQuestion" }
     BoardAttentionQuestion:
       type: object

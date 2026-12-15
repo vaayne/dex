@@ -17,6 +17,7 @@ import {
   ListChecks,
   Plug,
   Search,
+  Server,
   Terminal,
   Trash2,
   Bell,
@@ -49,6 +50,7 @@ import {
   seconds,
   foldTurns,
   stepSummary,
+  toolRunnerId,
   versionRef,
   type ContentBlock,
   type Step,
@@ -122,6 +124,25 @@ function Trace({ children }: { children: ReactNode }) {
 // The session of the transcript, to load a step that the server truncated.
 const TranscriptSession = createContext(0);
 
+// Runner names for the current bot, so runner_* steps show readable Runner labels.
+export const TranscriptRunners = createContext<ReadonlyMap<string, string> | undefined>(undefined);
+
+function formatRunnerBadge(runnerId: string, runners?: ReadonlyMap<string, string>) {
+  const known = runners?.get(runnerId);
+
+  if (known) {
+    return { id: runnerId, label: known, title: known === runnerId ? known : `${known} (${runnerId})` };
+  }
+
+  if (runnerId === "local") {
+    return { id: runnerId, label: "Local", title: "Local (local)" };
+  }
+
+  const label = runnerId.length > 12 ? `${runnerId.slice(0, 8)}…` : runnerId;
+
+  return { id: runnerId, label, title: runnerId };
+}
+
 /**
  * The server leaves out a long tool output or thought until its step opens. A committed item does
  * not change, so its full form loads once.
@@ -184,6 +205,8 @@ const doneToolIcons = new Map(
     think: <Brain aria-hidden />,
     plan: <ListChecks aria-hidden />,
     mcp: <Plug aria-hidden />,
+    tool_search: <Search aria-hidden />,
+    codemode: <Terminal aria-hidden />,
   }),
 );
 
@@ -262,6 +285,9 @@ function StepLine({
   onToggle: () => void;
 }) {
   const thought = step.kind === "thinking";
+  const runners = useContext(TranscriptRunners);
+  const runnerId = thought ? "" : toolRunnerId(step);
+  const runner = runnerId ? formatRunnerBadge(runnerId, runners) : undefined;
 
   const description = thought ? undefined : describeTool(step, memory);
   let verb = description?.verb ?? (activeThought ? "Thinking" : "Thought");
@@ -334,6 +360,16 @@ function StepLine({
             title={dispatch?.title ?? description?.title ?? target}
           >
             {target}
+          </span>
+        ) : null}
+        {runner ? (
+          <span
+            data-runner={runner.id}
+            title={runner.title}
+            className="inline-flex max-w-32 shrink-0 items-center gap-1 rounded-sm border border-border/60 bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+          >
+            <Server aria-hidden className="size-3 shrink-0" />
+            <span className="truncate">{runner.label}</span>
           </span>
         ) : null}
         {added || removed ? (
@@ -1029,6 +1065,7 @@ export function Transcript({
   queuedActions,
   messageActions,
   notifications,
+  runners,
 }: {
   sessionId: number;
   notifications?: TimelineNotification[];
@@ -1039,7 +1076,11 @@ export function Transcript({
   memory?: string;
   queuedActions?: QueuedActions;
   messageActions?: MessageActions;
+  runners?: ReadonlyMap<string, string>;
 }) {
+  const parentRunners = useContext(TranscriptRunners);
+  const effectiveRunners = runners ?? parentRunners;
+
   // CLI tool records use Dex's acp: ID prefix. Only native tool calls require a later result.
   const withNativeCalls = new Set(
     items.flatMap((item) =>
@@ -1153,7 +1194,11 @@ export function Transcript({
 
   for (const notice of notifications?.slice(next) ?? []) rows.push(notificationRow(notice));
 
-  return <TranscriptSession.Provider value={sessionId}>{rows}</TranscriptSession.Provider>;
+  return (
+    <TranscriptSession.Provider value={sessionId}>
+      <TranscriptRunners.Provider value={effectiveRunners}>{rows}</TranscriptRunners.Provider>
+    </TranscriptSession.Provider>
+  );
 }
 
 function TurnFold({ steps, children }: { steps: Step[]; children: (open: boolean) => ReactNode }) {

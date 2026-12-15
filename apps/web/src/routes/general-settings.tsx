@@ -14,6 +14,7 @@ import type { Bot } from "../api/generated/types.gen";
 import { findModel, saveBot, thinkingNames } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { isEmbeddedNativeWeb } from "../lib/native-host";
+import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { runnerOptionLabel } from "../lib/runners";
 import { queryClient } from "../lib/queries";
 import { ContextWindowRow } from "../components/context-window";
@@ -26,6 +27,7 @@ import { AppearanceSegments } from "../components/theme";
 import { ThinkingPicker } from "../components/thinking-picker";
 import { WorkspaceSettings } from "../components/workspace-settings";
 import { Button } from "../components/ui/button";
+import { Switch } from "../components/ui/switch";
 
 function Chevron() {
   return (
@@ -49,6 +51,8 @@ function Chevron() {
 export function GeneralSettingsPage() {
   const { notify } = useApp();
   const { nativeMobileTabs } = useContext(ShellContext);
+  const chatWidth = useChatWidth();
+  const wide = chatWidth === "wide";
   const settings = useQuery(getSettingsOptions());
   // New bots copy these fields from the built-in default bot.
   const template = useQuery(getBotOptions({ path: { botId: "default" } }));
@@ -86,7 +90,27 @@ export function GeneralSettingsPage() {
     >
       {!nativeMobileTabs ? (
         <Section title="Appearance">
-          <AppearanceSegments />
+          <div className="flex flex-col items-start gap-4">
+            <AppearanceSegments />
+            <Panel className="w-full">
+              <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                <div className="min-w-0 flex-1">
+                  <label htmlFor="wide-reading-width" className="text-sm font-medium text-foreground">
+                    Wide reading width
+                  </label>
+                  <p id="wide-reading-width-hint" className="mt-0.5 text-xs text-muted-foreground">
+                    Expand the desktop chat column from 760px to 1280px.
+                  </p>
+                </div>
+                <Switch
+                  id="wide-reading-width"
+                  aria-describedby="wide-reading-width-hint"
+                  checked={wide}
+                  onCheckedChange={toggleChatWidth}
+                />
+              </div>
+            </Panel>
+          </div>
         </Section>
       ) : null}
       {isEmbeddedNativeWeb() ? <WorkspaceSettings /> : null}

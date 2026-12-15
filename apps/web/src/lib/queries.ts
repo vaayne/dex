@@ -37,6 +37,7 @@ export async function refreshAutomations(botId: string) {
   await Promise.all([
     refreshSessions(botId),
     queryClient.invalidateQueries({ queryKey: [{ _id: "listAutomations", path: { botId } }] }),
+    queryClient.invalidateQueries({ queryKey: [{ _id: "listAllAutomations" }] }),
     queryClient.invalidateQueries({ queryKey: [{ _id: "getAutomation", path: { botId } }] }),
     queryClient.invalidateQueries({ queryKey: [{ _id: "listAutomationRuns", path: { botId } }] }),
     refreshBoardAttention(),
