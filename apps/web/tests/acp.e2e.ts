@@ -522,7 +522,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await screen.getByRole("navigation", "Model providers").getByRole("button", name, { exact: true }).tap();
     await screen.getByRole("option", "Model A", { exact: true }).tap();
     await expect(picker).toContainText("Model A");
-    await screen.getByRole("combobox", "Search models").press("Escape");
+    await expect(screen.getByRole("combobox", "Search models")).toHaveCount(0);
     await expect(browser).toHaveURL(url);
 
     // Opening a finished summary does not open the failing step.
@@ -612,7 +612,7 @@ test("the owner changes CLI models and switches to an API model in one session",
       .getByRole("button", legacyName, { exact: true })
       .tap();
     await screen.getByRole("option", "Model A", { exact: true }).tap();
-    await screen.getByRole("combobox", "Search models").press("Escape");
+    await expect(screen.getByRole("combobox", "Search models")).toHaveCount(0);
     await composer.fill("v1 fixture turn");
     await send.tap();
     await expect(screen.getByText("ACP v1 waiting", { exact: true })).toBeVisible();

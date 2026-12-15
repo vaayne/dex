@@ -201,7 +201,7 @@ export function Composer({
   useNativeBackOverlay(hasRunMenu && runMenuOpen, () => setRunMenuOpen(false));
   const sendMode: SendMode = running && !queueOnly ? mode : "followUp";
   const sendLabel = !running ? "Send message" : sendMode === "steer" ? "Steer this run" : "Queue message";
-  const splitLabel = sendMode === "steer" ? "Steer" : "Queue";
+  const splitLabel = !running ? "Send" : sendMode === "steer" ? "Steer" : "Queue";
 
   const splitTitle =
     blocked ||

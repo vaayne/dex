@@ -49,7 +49,7 @@ test("creates, renames, and permanently deletes a Bot after approval", async ({ 
     .getByRole("textbox", `Message ${manager.name}`, { exact: true })
     .fill(`bot_delete ${JSON.stringify({ bot: "Renamed path Bot", reason: "No longer in use" })}`);
   await screen.getByRole("button", "Send message", { exact: true }).tap();
-  await expect(screen.getByText("NEEDS YOU · DELETE BOT", { exact: true })).toBeVisible();
+  await expect(screen.getByText("Needs you · Delete bot", { exact: true })).toBeVisible();
   await screen.getByRole("button", /Delete Renamed path Bot/).tap();
   await expect(renamed).toHaveCount(0);
 

@@ -57,15 +57,20 @@ test("resolveContextUsage clamps ACP usage and estimates native usage across bou
   const items: Item[] = [
     { kind: "assistant", id: "a1", text: "old", usage: { input: 90_000, output: 5_000 } },
     { kind: "boundary", id: "b1", boundary: "reset" },
-    { kind: "assistant", id: "a2", text: "after reset", usage: { input: 20_000, output: 5_000 } },
+    {
+      kind: "assistant",
+      id: "a2",
+      text: "after reset",
+      usage: { input: 500, output: 500, contextTokens: 75_000 },
+    },
     { kind: "boundary", id: "b2", boundary: "runner" },
     { kind: "user", id: "u1", text: "hi" },
   ];
 
   expect(resolveContextUsage(false, items, undefined, 100_000)).toEqual({
-    used: 25_000,
+    used: 75_000,
     size: 100_000,
-    pct: 25,
+    pct: 75,
     estimated: true,
   });
   expect(

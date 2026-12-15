@@ -305,7 +305,7 @@ export function resolveContextUsage(
     if (item.kind === "boundary" && (item.boundary === "reset" || item.boundary === "compaction")) break;
 
     if (item.kind === "assistant" && item.usage) {
-      const used = item.usage.input + item.usage.output;
+      const used = item.usage.contextTokens ?? item.usage.input + item.usage.output;
 
       return used > 0
         ? { used, size: contextWindow, pct: clampPct(used, contextWindow), estimated: true }

@@ -4611,6 +4611,9 @@ components:
       properties:
         input: { type: integer }
         output: { type: integer }
+        contextTokens:
+          type: integer
+          description: Total context tokens reported by the provider, including cached tokens.
 
     Retry:
       type: object

@@ -3182,8 +3182,10 @@ type ToolItemStatus string
 
 // Usage defines model for Usage.
 type Usage struct {
-	Input  int `json:"input"`
-	Output int `json:"output"`
+	// ContextTokens Total context tokens reported by the provider, including cached tokens.
+	ContextTokens *int `json:"contextTokens,omitempty"`
+	Input         int  `json:"input"`
+	Output        int  `json:"output"`
 }
 
 // UserItem defines model for UserItem.

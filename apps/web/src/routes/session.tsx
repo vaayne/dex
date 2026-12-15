@@ -19,6 +19,7 @@ import {
   withdrawMessageMutation,
   resolveAcpInteractionMutation,
   listModelsOptions,
+  listSessionMonitorsOptions,
   listSessionsOptions,
   listBotsOptions,
   listBotRunnersOptions,
@@ -330,7 +331,7 @@ function Session({
   const wasRunning = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-  const lastClientHeight = useRef(0);
+  const lastScrollTop = useRef(0);
   const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
@@ -418,12 +419,15 @@ function Session({
 
     if (!state.running && wasRunning.current) {
       setAnnouncement("The bot finished.");
-      // A finished run may have asked a question, or consumed the answer to one.
+      // A finished run may have asked a question, consumed an answer, or created a monitor.
       void refetchSession();
+      void queryClient.invalidateQueries({
+        queryKey: listSessionMonitorsOptions({ path: { botId, sessionId } }).queryKey,
+      });
     }
 
     wasRunning.current = state.running;
-  }, [state.running, refetchSession]);
+  }, [state.running, refetchSession, queryClient, botId, sessionId]);
 
   const items = [
     ...state.items,
@@ -445,9 +449,11 @@ function Session({
     if (!pane || !container || !transcript) return;
 
     const measure = () => {
-      lastClientHeight.current = container.clientHeight;
+      if (pinned.current) {
+        container.scrollTop = container.scrollHeight;
+        lastScrollTop.current = container.scrollTop;
+      }
 
-      if (pinned.current) container.scrollTop = container.scrollHeight;
       setGutter(container.offsetWidth - container.clientWidth);
     };
 
@@ -1061,16 +1067,14 @@ function Session({
 
                   if (!el) return;
 
-                  // Shrinking the scroller (for example as the composer grows) is not a user scroll up.
-                  if (pinned.current && el.clientHeight < lastClientHeight.current) {
-                    lastClientHeight.current = el.clientHeight;
-                    el.scrollTop = el.scrollHeight;
+                  const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+                  const scrolledUp = el.scrollTop < lastScrollTop.current;
+                  lastScrollTop.current = el.scrollTop;
 
-                    return;
-                  }
+                  // Only an upward scroll unpins; layout or content growth keeps the view pinned.
+                  if (distance < 100) pinned.current = true;
+                  else if (scrolledUp) pinned.current = false;
 
-                  lastClientHeight.current = el.clientHeight;
-                  pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
                   setJump(!pinned.current);
                 }}
               >
@@ -1102,6 +1106,8 @@ function Session({
                         top: scroller.current.scrollHeight,
                         behavior: "instant",
                       });
+
+                      if (scroller.current) lastScrollTop.current = scroller.current.scrollTop;
                     }}
                   >
                     <ArrowDown aria-hidden className="size-4" />
