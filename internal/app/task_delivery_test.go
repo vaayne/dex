@@ -194,7 +194,8 @@ func TestUserCannotUseAutomationToBypassTaskScopeAndCanContinueDelivery(t *testi
 		t.Fatalf("Task status after delivery Continue task_update = %q, want done", detail.Task.Status)
 	}
 
-	// A stopped delivery Session is fenced: Continue on the retired Session cannot mutate the Task.
+	// A stopped delivery Session is fenced: Continue on the retired Session does not restore
+	// delivery scope (Rule B Submit such as in_review stays forbidden).
 	d.setModel(t, "echo")
 	var fenced api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
@@ -203,7 +204,7 @@ func TestUserCannotUseAutomationToBypassTaskScopeAndCanContinueDelivery(t *testi
 	oldChat := *fenced.ResponsibleSessionId
 	waitQuiet(t, conn)
 	d.setModel(t, "spawn")
-	d.send(t, oldChat, "task_update "+taskJSON(t, map[string]any{"id": fenced.Key, "status": "done", "result": "Should be fenced"}))
+	d.send(t, oldChat, "task_update "+taskJSON(t, map[string]any{"id": fenced.Key, "status": "in_review", "result": "Should be fenced"}))
 	waitQuiet(t, conn)
 	d.must(t, http.MethodPatch, "/api/tasks/"+fenced.Key, map[string]string{"deliveryAction": "stop"}, nil)
 	waitQuiet(t, conn)
