@@ -1,7 +1,11 @@
 import { expect, test } from "vite-plus/test";
 import type { TaskEntry, ToolItem } from "../api/generated/types.gen";
 import {
+  blocks,
   describeTool,
+  exploreSummary,
+  foldTurns,
+  groupExploreRuns,
   isEditTool,
   isParentReport,
   stepSummary,
@@ -369,4 +373,58 @@ test("taskDeliverables ignores foreign and legacy URLs", () => {
   const content = `https://example.com${versionUrl} /api/bots/default/artifacts/x.txt`;
 
   expect(taskDeliverables([entry(1, "artifact", content)])).toEqual([]);
+});
+
+test("groupExploreRuns collapses consecutive non-error exploration runs of 2+ steps only", () => {
+  const readA: ToolItem = { ...base, id: "r1", name: "read", args: { path: "/repo/a.ts" } };
+  const search: ToolItem = { ...base, id: "s1", name: "grep", args: { query: "foo" } };
+
+  const readErr: ToolItem = {
+    ...base,
+    id: "r-err",
+    name: "read",
+    status: "error",
+    args: { path: "/repo/b.ts" },
+  };
+
+  const singleRead: ToolItem = { ...base, id: "r2", name: "read", args: { path: "/repo/c.ts" } };
+  const cmd: ToolItem = { ...base, id: "c1", name: "bash", args: { command: "echo hi" } };
+
+  const entries = groupExploreRuns([readA, search, readErr, singleRead, cmd]);
+
+  expect(entries).toEqual([
+    { kind: "explore", id: "r1", steps: [readA, search] },
+    { kind: "step", step: readErr },
+    { kind: "step", step: singleRead },
+    { kind: "step", step: cmd },
+  ]);
+  expect(exploreSummary([readA, search])).toEqual({ title: "Explored 1 file, 1 search", running: false });
+  expect(exploreSummary([readA, { ...search, status: "running" }])).toEqual({
+    title: "Exploring 1 file, 1 search",
+    running: true,
+  });
+});
+
+test("foldTurns folds paginated turns without a leading user message and skips single-step turns", () => {
+  const cmd1: ToolItem = { ...base, id: "c1", name: "bash", args: { command: "echo 1" } };
+  const cmd2: ToolItem = { ...base, id: "c2", name: "bash", args: { command: "echo 2" } };
+  const answer = { kind: "assistant" as const, id: "a1", text: "Done." };
+
+  expect(foldTurns(blocks([cmd1, cmd2, answer])).map((b) => b.kind)).toEqual(["fold", "item"]);
+  expect(foldTurns(blocks([cmd1, answer])).map((b) => b.kind)).toEqual(["steps", "item"]);
+  expect(
+    foldTurns(blocks([cmd1, cmd2, { kind: "assistant", id: "empty", text: "  " }]), true).map((b) => b.kind),
+  ).toEqual(["steps", "item"]);
+  expect(
+    foldTurns(
+      blocks([
+        { kind: "user", id: "u1", text: "first" },
+        cmd1,
+        cmd2,
+        { kind: "user", id: "u2", text: "steer" },
+        answer,
+      ]),
+      false,
+    ).map((b) => b.kind),
+  ).toEqual(["item", "fold", "item", "item"]);
 });

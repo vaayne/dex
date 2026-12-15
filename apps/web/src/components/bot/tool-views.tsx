@@ -1,28 +1,33 @@
-import { Check, Square, X } from "lucide-react";
+import { ArrowUpRight, Check, Globe, Square, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ToolItem } from "../../api/generated/types.gen";
 import { parseAnsi } from "../../lib/ansi";
 import { highlightCode } from "../../lib/code-highlight";
 import { useLineOverflow } from "../../lib/line-overflow";
 import {
+  fileListEntries,
   highlightLimit,
   pathExtension,
   planChecklist,
   prettyJSON,
   toolDiff,
+  webSearchResults,
   type DiffLine,
 } from "../../lib/tool-details";
 import { arg, isEditTool, toolKind, toolRunnerId } from "../../lib/tools";
 import { cn } from "../../lib/utils";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "../ui/trace";
 import { HighlightedLines, Markdown } from "./markdown-view";
 
 const preText = "font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]";
 const outputBox = `${preText} max-h-60 overflow-auto rounded-md bg-muted px-3 py-2`;
+const errorSurface = "border border-destructive/40 bg-red-tint/40";
 
 export function ThoughtDetails({ text, loading }: { text: string; loading?: boolean }) {
   return (
-    <div className="mb-1 ml-6 max-h-80 overflow-auto border-l-2 border-border pl-3" aria-busy={loading}>
+    <div className="max-h-80 overflow-auto" aria-busy={loading}>
       <Markdown text={text} compact />
     </div>
   );
@@ -33,11 +38,13 @@ function TerminalOutput({
   commandAction,
   output,
   running,
+  error,
 }: {
   command: string;
   commandAction?: ReactNode;
   output: string;
   running: boolean;
+  error: boolean;
 }) {
   const pre = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
@@ -50,16 +57,25 @@ function TerminalOutput({
   }, [output, running]);
 
   return (
-    <div className="min-w-0 rounded-md bg-muted">
+    <div className={cn("min-w-0 rounded-md", error ? errorSurface : "bg-muted")}>
       {command ? (
-        <div className="flex items-start justify-between gap-2 border-b border-border py-1.5 pr-1.5 pl-3">
+        <div
+          className={cn(
+            "flex items-start justify-between gap-2 border-b py-1.5 pr-1.5 pl-3",
+            error ? "border-destructive/30" : "border-border",
+          )}
+        >
           <p className={cn(preText, "min-w-0 py-0.5 text-muted-foreground")}>$ {command}</p>
           {commandAction ? <div className="shrink-0">{commandAction}</div> : null}
         </div>
       ) : null}
       <pre
         ref={pre}
-        className={cn(outputBox, "overscroll-contain text-foreground [overflow-anchor:none]")}
+        className={cn(
+          outputBox,
+          error && "bg-transparent",
+          "overscroll-contain text-foreground [overflow-anchor:none]",
+        )}
         onScroll={(event) => {
           const box = event.currentTarget;
 
@@ -255,11 +271,20 @@ export function ToolDetails({
         })
         .join("\n");
 
+  const searchItems = !notice && !error && kind === "web_search" ? webSearchResults(tool.output) : null;
+  const fileList = !notice && !error && kind === "list" ? fileListEntries(tool.output) : null;
+
   let details: ReactNode;
 
   if (terminal)
     details = (
-      <TerminalOutput command={command} commandAction={commandAction} output={output} running={running} />
+      <TerminalOutput
+        command={command}
+        commandAction={commandAction}
+        output={output}
+        running={running}
+        error={error}
+      />
     );
   else if (notice) details = <pre className={outputBox}>{notice}</pre>;
   else if (savedFile)
@@ -269,7 +294,47 @@ export function ToolDetails({
       </p>
     );
   else if (diff) details = <DiffOutput lines={diff} />;
-  else if (!error && kind === "read" && tool.output) {
+  else if (searchItems) {
+    details = (
+      <Trace aria-label="Search results" className="gap-1">
+        {searchItems.map((item) => (
+          <a
+            key={item.url}
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group/link w-fit max-w-full rounded-md py-0.5 text-foreground transition-colors outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30"
+          >
+            <TraceLine>
+              <TraceIcon>
+                <Globe aria-hidden />
+              </TraceIcon>
+              <TraceTitle className="font-normal group-hover/link:underline">{item.title}</TraceTitle>
+              {item.host ? <TraceDescription>{item.host}</TraceDescription> : null}
+              <ArrowUpRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            </TraceLine>
+          </a>
+        ))}
+      </Trace>
+    );
+  } else if (fileList) {
+    details = (
+      <div aria-label="File list" className="flex flex-wrap gap-1.5">
+        {fileList.items.map((entry, index) => (
+          // File list entries can repeat across nested tool output blocks.
+          // oxlint-disable-next-line react/no-array-index-key
+          <Badge key={index} variant="secondary" className="max-w-full font-mono font-normal">
+            <span className="truncate">{entry}</span>
+          </Badge>
+        ))}
+        {fileList.remaining > 0 ? (
+          <Badge variant="outline" className="font-mono font-normal text-muted-foreground">
+            +{fileList.remaining} more
+          </Badge>
+        ) : null}
+      </div>
+    );
+  } else if (!error && kind === "read" && tool.output) {
     details = (
       <div className={codeBox}>
         <CodeOutput text={output} language={pathExtension(path)} />
@@ -293,7 +358,7 @@ export function ToolDetails({
     );
   } else if (kind === "plan" && !error && tool.output) {
     details = (
-      <div className="max-h-80 overflow-auto border-l-2 border-border pl-3">
+      <div className="max-h-80 overflow-auto">
         <PlanOutput output={output} />
       </div>
     );
@@ -301,15 +366,15 @@ export function ToolDetails({
     const json = prettyJSON(output);
 
     details = (
-      <div className={codeBox}>
+      <div className={cn(codeBox, error && errorSurface)}>
         <p className="px-3 pt-2 text-xs font-medium text-foreground [overflow-wrap:anywhere]">{tool.name}</p>
         {extra ? <ExtraArgs text={extra} /> : null}
-        <div className="mt-2 border-t border-border">
+        <div className={cn("mt-2 border-t", error ? "border-destructive/30" : "border-border")}>
           <CodeOutput text={json ?? output} language={json === null ? undefined : "json"} />
         </div>
       </div>
     );
-  } else details = <pre className={outputBox}>{output}</pre>;
+  } else details = <pre className={cn(outputBox, error && errorSurface)}>{output}</pre>;
 
   return (
     <>
@@ -324,7 +389,7 @@ export function ToolDetails({
         </div>
       ) : null}
       {details}
-      {extra && (!generic || savedFile) ? (
+      {extra && (!generic || savedFile || searchItems || fileList) ? (
         <div className="rounded-md border border-border">
           <ExtraArgs text={extra} />
         </div>

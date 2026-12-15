@@ -119,8 +119,8 @@ test("user sees one card with native execution status and no copied child text",
   );
 
   expect(html.match(/Child session: Check logs/g)).toHaveLength(1);
-  expect(html.indexOf("Ran 2 commands")).toBeLessThan(html.indexOf("Child session"));
-  expect(html).not.toContain('data-tool="a"');
+  expect(html.indexOf('data-tool="a"')).toBeLessThan(html.indexOf('data-tool="more"'));
+  expect(html.indexOf('data-tool="more"')).toBeLessThan(html.indexOf("Child session"));
   expect(html.indexOf("Child session")).toBeLessThan(html.indexOf('data-tool="b"'));
   expect(html).toContain('data-state="running"');
   expect(html).not.toContain("First line");
@@ -178,14 +178,15 @@ test("user sees an existing child as a card at its first send", async () => {
   expect(html).toMatch(/<a\b[^>]*href="\/b\/default\/s\/7"[^>]*>View session<\/a>/);
 });
 
-test("user sees a failed dispatch label with its diagnostic closed and no thread", async () => {
+test("user sees a failed dispatch label with its diagnostic expanded and no thread", async () => {
   const failed = { ...created("s1", 7, "Check logs"), status: "error" as const, output: "no model" };
 
   const html = await render(createElement(Steps, { steps: [failed] }));
 
   expect(html).toContain("not started");
-  expect(html).toContain('aria-expanded="false"');
-  expect(html).not.toContain("no model");
+  expect(html).toContain('aria-expanded="true"');
+  expect(html).toContain('data-status="error"');
+  expect(html).toContain("no model");
   expect(html).not.toContain("<a ");
 });
 
@@ -506,8 +507,9 @@ test("user sees a child report to its parent as a step, never as a thread line",
     transcript(milestone, final),
   ]);
 
-  expect(groupedHtml).toContain(">Reported to parent 2 times</span>");
-  expect(groupedHtml).not.toContain("Half done");
+  expect(groupedHtml.match(/>Reported to parent<\/span>/g)).toHaveLength(2);
+  expect(groupedHtml).toContain("Half done");
+  expect(groupedHtml).toContain("Checks pass");
 
   for (const html of [finalHtml, milestoneHtml]) {
     expect(html).toContain(">Reported to parent</span>");
@@ -518,14 +520,15 @@ test("user sees a child report to its parent as a step, never as a thread line",
   expect(threadCall(final)).toBeUndefined();
   expect(describeTool(milestone)).toMatchObject({ verb: "Reported to parent", target: "Half done" });
 
-  // A rejected report does not claim that it reached the parent.
+  // A rejected report does not claim that it reached the parent, and auto-expands its error output.
   const rejected = await transcript({
     ...report("rejected", { content: "Batched" }, "error"),
     output: "Report rejected",
   });
 
   expect(rejected).toContain(">Failed to report to parent</span>");
-  expect(rejected).not.toContain("Report rejected");
+  expect(rejected).toContain('aria-expanded="true"');
+  expect(rejected).toContain("Report rejected");
 
   // A streaming call without arguments yet is still the report of a child.
   expect(await transcript(report("pending", {}, "running"))).not.toContain("Sent to");
@@ -555,7 +558,7 @@ test("user sees a child report to its parent as a step, never as a thread line",
   // The first successful send is itself the entry point, even in a silent turn.
   expect(dispatchHtml).not.toContain("Internal trace (silent)");
   expect(malformedHtml).toContain("Could not send to");
-  expect(malformedHtml).toContain('aria-expanded="false"');
+  expect(malformedHtml).toContain('aria-expanded="true"');
   expect(malformedHtml).not.toContain("Internal trace (silent)");
 });
 

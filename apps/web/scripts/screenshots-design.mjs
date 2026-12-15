@@ -338,12 +338,18 @@ export async function captureDesign({ origin, out, before, request, say }) {
             `[data-tool="${fixture.failed}"]:not([inert] *) > button[aria-expanded]`,
           );
 
-          await failed.click();
+          if ((await failed.getAttribute("aria-expanded")) === "true") {
+            await failed.click();
+          }
+
           await running.scrollIntoViewIfNeeded();
           await shot("tools-collapsed");
           const done = page.getByRole("button", { name: /^Ran .*Bundle verified:/ });
           await done.press("Enter");
-          await failed.press("Enter");
+
+          if ((await failed.getAttribute("aria-expanded")) === "false") {
+            await failed.press("Enter");
+          }
 
           const failure = page
             .locator(`[data-tool="${fixture.failed}"] pre:not([inert] *)`)

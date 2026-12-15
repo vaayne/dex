@@ -47,17 +47,64 @@ export function blocks(items: Item[]): Block[] {
 
 export type TurnFold = { kind: "fold"; key: string; blocks: ContentBlock[]; steps: Step[] };
 
+export type TimelineEntry = { kind: "step"; step: Step } | { kind: "explore"; id: string; steps: ToolItem[] };
+
+function isChildCardStep(step: Step) {
+  if (step.kind !== "tool" || step.status !== "done") return false;
+
+  const name = dexTool(step);
+
+  return name === "session_new" || name === "session_fork" || name === "session_send";
+}
+
+/** Group consecutive non-error read-only exploration runs (>= 2 steps) into a single summary entry. */
+export function groupExploreRuns(steps: Step[]): TimelineEntry[] {
+  const out: TimelineEntry[] = [];
+  let run: ToolItem[] = [];
+
+  const flush = () => {
+    if (run.length >= 2) {
+      out.push({ kind: "explore", id: run[0].id, steps: run });
+    } else if (run.length === 1) {
+      out.push({ kind: "step", step: run[0] });
+    }
+
+    run = [];
+  };
+
+  for (const step of steps) {
+    if (step.kind === "tool" && step.status !== "error" && toolCategory(step) === "exploration") {
+      run.push(step);
+    } else {
+      flush();
+      out.push({ kind: "step", step });
+    }
+  }
+
+  flush();
+
+  return out;
+}
+
 /**
- * In a finished user turn that ends with an answer, the narration and steps before that answer.
- * A turn with an error or other items stays as is, so a failure always shows. The turns in open,
- * by user item ID, also stay as is: the live turn, and a turn that ran while the reader watched.
+ * Fold a turn's intermediate steps and narration into a single disclosure once the turn has a
+ * non-empty final assistant answer, or once the turn has ended (followed by another turn or no
+ * longer running), provided there are >= 2 visible non-card steps or intermediate assistant
+ * narration. Works even when pagination truncated the leading user message.
  */
-export function foldTurns(grouped: Block[], open: ReadonlySet<string> = new Set()): (Block | TurnFold)[] {
+export function foldTurns(grouped: Block[], running = false): (Block | TurnFold)[] {
   const out: (Block | TurnFold)[] = [];
   let start = 0;
 
   while (start < grouped.length) {
     const first = grouped[start];
+
+    if (first.kind === "system") {
+      out.push(first);
+      start++;
+      continue;
+    }
+
     let end = start + 1;
 
     while (end < grouped.length) {
@@ -67,30 +114,56 @@ export function foldTurns(grouped: Block[], open: ReadonlySet<string> = new Set(
       end++;
     }
 
-    // The segment ends before a system section, so this only narrows the type.
-    const middle = grouped.slice(start + 1, end - 1).filter((block) => block.kind !== "system");
-    const last = grouped[end - 1];
+    const hasUser = first.kind === "item" && first.item.kind === "user";
+    const body = grouped.slice(hasUser ? start + 1 : start, end);
+    const last = body.at(-1);
 
-    if (
-      first.kind === "item" &&
-      first.item.kind === "user" &&
-      last.kind === "item" &&
-      last.item.kind === "assistant" &&
-      !open.has(first.item.id) &&
-      middle.length >= 2 &&
+    const hasFinalAnswer =
+      last?.kind === "item" && last.item.kind === "assistant" && last.item.text.trim().length > 0;
+
+    const endedWithoutAnswer = !hasFinalAnswer && (end < grouped.length || !running);
+
+    const middle = (hasFinalAnswer ? body.slice(0, -1) : endedWithoutAnswer ? body : []).filter(
+      (block): block is ContentBlock => block.kind !== "system",
+    );
+
+    const allFoldable =
+      middle.length > 0 &&
       middle.every((block) =>
         block.kind === "steps"
           ? !block.steps.some((step) => step.kind === "tool" && step.status === "running")
           : block.item.kind === "assistant",
-      )
-    ) {
-      out.push(first, {
+      );
+
+    const visibleSteps = middle.flatMap((block) =>
+      block.kind === "steps"
+        ? block.steps.filter((step) => !isRedactedThought(step) && !isChildCardStep(step))
+        : [],
+    );
+
+    const hasNarration = middle.some(
+      (block) =>
+        block.kind === "item" && block.item.kind === "assistant" && block.item.text.trim().length > 0,
+    );
+
+    if ((hasFinalAnswer || endedWithoutAnswer) && allFoldable && (visibleSteps.length >= 2 || hasNarration)) {
+      const firstMiddle = middle[0];
+
+      const anchor = hasUser
+        ? first.item.id
+        : firstMiddle.kind === "steps"
+          ? firstMiddle.key
+          : firstMiddle.item.id;
+
+      if (hasUser) out.push(first);
+      out.push({
         kind: "fold",
-        key: `fold-${first.item.id}`,
+        key: `fold-${anchor}`,
         blocks: middle,
-        steps: middle.flatMap((block) => (block.kind === "steps" ? block.steps : [])),
+        steps: visibleSteps,
       });
-      out.push(last);
+
+      if (hasFinalAnswer && last) out.push(last);
     } else out.push(...grouped.slice(start, end));
 
     start = end;
@@ -432,7 +505,7 @@ export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
   };
 }
 
-function explorationTargets(tools: ToolItem[]) {
+export function explorationTargets(tools: ToolItem[]) {
   const paths = new Set<string>();
   let reads = 0;
   let searches = 0;
@@ -464,6 +537,15 @@ function explorationTargets(tools: ToolItem[]) {
   if (lists) names.push(`${lists} ${lists === 1 ? "list" : "lists"}`);
 
   return names.join(", ");
+}
+
+export function exploreSummary(tools: ToolItem[]) {
+  const running = tools.some((tool) => tool.status === "running");
+
+  return {
+    title: `${running ? "Exploring" : "Explored"} ${explorationTargets(tools)}`,
+    running,
+  };
 }
 
 export function isRedactedThought(step: Step) {

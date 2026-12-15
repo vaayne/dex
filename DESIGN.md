@@ -44,9 +44,13 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
   literal `canvas` or `surface` token aliases in `apps/web`.
 - **Do** keep one primary focal anchor per screen. Reserve `primary` for
   primary actions and human-in-the-loop approvals.
-- **Do** show intermediate chat steps as closed, compact summaries from the
-  start. Keep running and failure status visible without showing tool output.
-  Promote only human-approval steps into bordered focal cards.
+- **Do** render live reasoning and tool steps as a flat, single-line `Trace`
+  timeline (aggregating only consecutive read-only exploration runs of 2+
+  steps), auto-expanding active thinking with text and failed tool steps while
+  keeping normal tool outputs closed on demand. Collapse finished turns before a
+  non-empty final answer into a single-layer `TurnFold` summary (one click to
+  reach the flat timeline) while keeping human-approval steps, child cards,
+  task cards, and deliverable cards outside disclosures.
 - **Don't** nest cards inside cards, add decorative gradients, or introduce
   arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
 - **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or
