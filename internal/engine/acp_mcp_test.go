@@ -43,7 +43,7 @@ func checkAcpToolCancellation(t *testing.T, code bool) {
 	defer server.Close()
 	started := make(chan struct{})
 	exited := make(chan struct{})
-	tool := newContextTextTool("wait_for_cancel", "Wait until Dex cancels the tool.", ObjectSchema(nil, map[string]any{}), true,
+	tool := NewContextTextTool("wait_for_cancel", "Wait until Dex cancels the tool.", ObjectSchema(nil, map[string]any{}), true,
 		func(ctx context.Context, _ TaskContext, _ struct{}) (string, error) {
 			close(started)
 			defer close(exited)
@@ -130,7 +130,7 @@ func TestAcpGrantServesModernAndLegacyMCPClients(t *testing.T) {
 	}
 	server := httptest.NewServer(bridge)
 	defer server.Close()
-	tool := newContextTextTool("ping", "Return pong.", ObjectSchema(nil, map[string]any{}), true,
+	tool := NewContextTextTool("ping", "Return pong.", ObjectSchema(nil, map[string]any{}), true,
 		func(context.Context, TaskContext, struct{}) (string, error) { return "pong", nil })
 	registration := tool.Native("default")
 	catalog := newAcpTools()

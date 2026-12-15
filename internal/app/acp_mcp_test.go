@@ -375,13 +375,14 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("ACP wire fixture (%s): system=%d bytes; MCP tool definitions (JSON)=%d bytes (%d tools); session/resume=%d bytes", kind, len(text), len(schema), len(got), len(raw))
-			assertDexSkillIntroductions(t, text, taskRead, slices.Contains(want, "automation_list"), false, true, kind == "Main")
+			assertDexSkillIntroductions(t, text, taskRead, slices.Contains(want, "automation_list"), slices.Contains(want, "genui_catalog"), true, kind == "Main")
 			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
 				"You are the front desk": kind == "Main", "You are the main bot loop": kind != "Main",
 				"This is a child session":                                        child,
 				"Use session_new, session_send, session_fork for delegation.":    slices.Contains(want, "session_new"),
 				"Start background commands with monitor_create and no schedule.": slices.Contains(want, "monitor_create"),
+				"Use ask_user when you need the user to decide":                  slices.Contains(want, "ask_user"),
 				"Use call_tool with an exact tool name":                          true,
 				"Each entry is one bullet":                                       false, "Available Dex tools:": false,
 				"shared-memory-fixture-marker": false, "agent-memory-fixture-marker": false, "project-fixture-marker": false,
@@ -400,9 +401,7 @@ func TestUserSeesAcpToolsForEachSessionKind(t *testing.T) {
 
 func deferredAcpTool(name string) bool {
 	switch name {
-	case "ask_user", "bot_delete", "genui_catalog", "notify_user", "session_report",
-		"skill_import", "memory_source_read", "automation_report",
-		"bash", "read", "write", "edit", "codemode", "tool_search":
+	case "skill_import", "bash", "read", "write", "edit", "codemode", "tool_search":
 		return true
 	}
 	return strings.HasPrefix(name, "channel_") || strings.HasPrefix(name, "mcp_server_")

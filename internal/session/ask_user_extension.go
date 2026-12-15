@@ -29,19 +29,25 @@ const askUserRules = `Use ask_user when you need the user to decide between 2 to
 
 // AskUserExtension adds the question tool. Only Main and top-level Web sessions have it. The question is
 // saved in control; the engine only ends the turn.
-func AskUserExtension(botID string, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
-	return &engine.Extension{Name: "ask-user", Sections: []*durable.PromptSection{
-		harness.Section("ask-user", func(context.Context, durable.PromptInput) (*string, error) { return new(askUserRules), nil }, harness.SectionOptions{Tag: new(false)}),
-	}, Tools: []*durable.ToolRegistration{{
-		Name:        "ask_user",
-		Description: "Ask the user one question with 2 to 4 options and end this turn. The user can pick an option or write another answer.",
-		Parameters: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []string{"question", "options"},
-			"properties": map[string]any{
-				"question": map[string]any{"type": "string", "minLength": 1},
-				"options":  map[string]any{"type": "array", "minItems": 2, "maxItems": 4, "items": map[string]any{"type": "string", "minLength": 1}},
-			},
+func AskUserExtension(botID string, acp engine.AcpTools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
+	const description = "Ask the user one question with 2 to 4 options and end this turn. The user can pick an option or write another answer."
+	schema := map[string]any{
+		"type": "object", "additionalProperties": false, "required": []string{"question", "options"},
+		"properties": map[string]any{
+			"question": map[string]any{"type": "string", "minLength": 1},
+			"options":  map[string]any{"type": "array", "minItems": 2, "maxItems": 4, "items": map[string]any{"type": "string", "minLength": 1}},
 		},
+	}
+	sent := func(ctx context.Context, call engine.TaskContext, args AskUserArgs) (string, error) {
+		question, err := ask(ctx, call, args)
+		if err != nil {
+			return "", err
+		}
+		data, err := json.Marshal(question)
+		return "The question is sent to the user. Your turn ends now. " + string(data), err
+	}
+	native := &durable.ToolRegistration{
+		Name: "ask_user", Description: description, Parameters: schema,
 		Replay: durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 			if ask == nil {
@@ -55,18 +61,24 @@ func AskUserExtension(botID string, ask func(context.Context, engine.TaskContext
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			question, err := ask(ctx, call, args)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
-			data, err := json.Marshal(question)
+			text, err := sent(ctx, call, args)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			return durable.ToolExecutionResult{
-				Output:  []ai.ToolResultMessageContent{ai.TextContent{Text: "The question is sent to the user. Your turn ends now. " + string(data)}},
+				Output:  []ai.ToolResultMessageContent{ai.TextContent{Text: text}},
 				Control: &durable.ToolControl{Terminate: true},
 			}, nil
 		}),
-	}}}
+	}
+	acpTool := engine.NewContextTextTool("ask_user", description, schema, ask != nil, func(ctx context.Context, call engine.TaskContext, args AskUserArgs) (string, error) {
+		text, err := sent(ctx, call, args)
+		if err != nil {
+			return "", err
+		}
+		return text + AcpTurnEnds, nil
+	})
+	return &engine.Extension{Name: "ask-user", Sections: []*durable.PromptSection{
+		acp.ExposeSection(harness.Section("ask-user", func(context.Context, durable.PromptInput) (*string, error) { return new(askUserRules), nil }, harness.SectionOptions{Tag: new(false)})),
+	}, Tools: []*durable.ToolRegistration{acp.Expose(native, acpTool, false)}}
 }

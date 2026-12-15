@@ -289,8 +289,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
-				session.FrontDeskExtension(rt.AcpTools), session.OutboxExtension(id, outbox), session.ChildOutboxExtension(id, outbox),
-				session.AskUserExtension(id, sessions.ToolAskUser), bot.ReadExtension(id, rt.AcpTools, botHandlers), bot.ManageExtension(id, rt.AcpTools, botHandlers),
+				session.FrontDeskExtension(rt.AcpTools), session.OutboxExtension(id, rt.AcpTools, outbox), session.ChildOutboxExtension(id, rt.AcpTools, outbox),
+				session.AskUserExtension(id, rt.AcpTools, sessions.ToolAskUser), bot.ReadExtension(id, rt.AcpTools, botHandlers), bot.ManageExtension(id, rt.AcpTools, botHandlers),
 			}
 			optional = append(optional, pairing.ChannelExtensions(id, pairing.ChannelTools{
 				Read: func(ctx context.Context, c engine.TaskContext, view, bot string) (any, error) {
@@ -301,11 +301,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 				},
 			})...)
 			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, taskTools), session.ChildExtension(rt.AcpTools),
-				session.DreamMessageExtension(id, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
-				session.ArtifactExtension(id, rt.AcpTools, artifactTools), session.GenUIExtension())
+				session.DreamMessageExtension(id, rt.AcpTools, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
+				session.ArtifactExtension(id, rt.AcpTools, artifactTools), session.GenUIExtension(rt.AcpTools))
 			return engine.ExtensionSet{
 				Before: map[string][]*engine.Extension{
-					"tool-search": {session.CheckExtension(id, sessions.ToolReportCheck)},
+					"tool-search": {session.CheckExtension(id, rt.AcpTools, sessions.ToolReportCheck)},
 					"vault": {
 						automation.ToolExtension(id, rt.AcpTools, automation.ToolHandlers{
 							List: routineTools.List, Get: routineTools.Get, Create: routineTools.Create, Update: routineTools.Update, Run: routineTools.Run,

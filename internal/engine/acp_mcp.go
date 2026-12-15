@@ -135,7 +135,7 @@ func checkAcpTextPrefix(ctx context.Context, reader durableenv.BinaryReader) err
 
 // acpFileTool runs the same confined operation that native tools use.
 func acpFileTool(native *durable.ToolRegistration, envFor func(context.Context) (durableenv.ExecutionEnv, error)) ContextJSONTool {
-	return newContextTextTool(native.Name, native.Description, native.Parameters, true, func(ctx context.Context, _ TaskContext, args map[string]any) (string, error) {
+	return NewContextTextTool(native.Name, native.Description, native.Parameters, true, func(ctx context.Context, _ TaskContext, args map[string]any) (string, error) {
 		var env durableenv.ExecutionEnv
 		if envFor != nil {
 			var err error

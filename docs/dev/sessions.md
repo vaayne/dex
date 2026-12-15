@@ -579,19 +579,23 @@ waiting for the Owner. When Dex cannot ask, it selects a `reject_once` option or
 cancels the request. The CLI reports that tool call as failed and continues the
 turn.
 
+The ACP MCP catalog includes the turn-ending tools `notify_user`, `ask_user`,
+`session_report`, and `bot_delete`. Dex cannot end a CLI turn as native
+`Terminate` does. The ACP result tells the CLI to stop and write no more text.
+Text that the CLI still writes does not repeat the outcome:
+`exit_action = notify_user` suppresses the channel reply, `reported_final`
+suppresses the parent result, and the open question blocks a second
+`ask_user` or `bot_delete` in the same Session. A second final `notify_user`
+call is a new notice, because each ACP call has its own operation key.
+
 The following tools are outside the ACP MCP catalog:
 
-- `ask_user` and `bot_delete`: they must end the turn after they record an approval or question.
-- `notify_user` in all modes: final notices require turn control, and the bridge does not limit the tool to non-final modes.
-- `session_report`: final reports require turn control.
 - `channel_*`: their arguments can be sensitive. ACP transcript cards now hide them as native cards do. Check the permission card before adding these tools.
 - `skill_import`: it requires source file access in the native environment.
 - `mcp_server_*`: server management needs Bot reload and configuration masking support.
-- `automation_report`: the ACP prompt does not supply the required reporting instructions.
 - Plugin tools: permission checks require a native tool call to pin the plugin.
 - PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools. Use `runner_*` for an explicit Runner.
 - PiG `codemode` and `tool_search`: they depend on the native tool runtime.
-- `memory_source_read`: it applies only to Dream sessions.
 
 ## Web notifications
 

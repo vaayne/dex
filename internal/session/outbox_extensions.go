@@ -36,6 +36,11 @@ const (
 	ReportIgnored = "Final report ignored; not sent."
 )
 
+// AcpTurnEnds follows the result of a turn-ending tool on ACP. The CLI owns its turn, so Dex cannot
+// end it as native Terminate does. The receipt guards (ExitAction, ReportedFinal, and the open
+// question) keep later CLI text from sending the same outcome again.
+const AcpTurnEnds = " Your turn ends now. Write no more text and call no more tools."
+
 // OutboxSummary is one recent delivered Outbox entry rendered into the prompt.
 type OutboxSummary struct {
 	ID          string
@@ -60,12 +65,12 @@ func boolDefaultTrue(v *bool) bool {
 	return *v
 }
 
-func OutboxExtension(botID string, tools OutboxTools) *engine.Extension {
+func OutboxExtension(botID string, acp engine.AcpTools, tools OutboxTools) *engine.Extension {
 	return &engine.Extension{
 		Name:  "outbox",
-		Tools: []*durable.ToolRegistration{notifyUserTool(botID, tools)},
+		Tools: []*durable.ToolRegistration{notifyUserTool(botID, acp, tools)},
 		Sections: []*durable.PromptSection{
-			harness.Section("recent-outbox", func(ctx context.Context, input durable.PromptInput) (*string, error) {
+			acp.ExposeSection(harness.Section("recent-outbox", func(ctx context.Context, input durable.PromptInput) (*string, error) {
 				if tools.RecentOutbox == nil {
 					return nil, nil
 				}
@@ -95,12 +100,12 @@ func OutboxExtension(botID string, tools OutboxTools) *engine.Extension {
 				}
 				text := b.String()
 				return &text, nil
-			}, harness.SectionOptions{}),
+			}, harness.SectionOptions{})),
 		},
 	}
 }
 
-func notifyUserTool(botID string, tools OutboxTools) *durable.ToolRegistration {
+func notifyUserTool(botID string, acp engine.AcpTools, tools OutboxTools) *durable.ToolRegistration {
 	description := "Send a durable notification to the user. Provide content. To attach a file, publish it with artifact_publish first, then give its artifactId and version. For a final send (the default), call this tool alone in its round."
 	fields := map[string]any{
 		"content":    map[string]any{"type": "string", "minLength": 1, "description": "Message text."},
@@ -111,8 +116,21 @@ func notifyUserTool(botID string, tools OutboxTools) *durable.ToolRegistration {
 		"urgent":     map[string]any{"type": "boolean", "description": "Set true only if the notice must reach the channel during Quiet Hours."},
 		"final":      map[string]any{"type": "boolean", "description": "For a send, true (default) ends the turn. Set false to send a progress update and continue."},
 	}
-	return &durable.ToolRegistration{
-		Name: "notify_user", Description: description, Parameters: engine.ObjectSchema([]string{"content"}, fields), Replay: durable.ReplaySafe,
+	schema := engine.ObjectSchema([]string{"content"}, fields)
+	send := func(ctx context.Context, call engine.TaskContext, args NotifyUserArgs, final bool) (string, error) {
+		res, err := tools.NotifyUser(ctx, call, args)
+		if err != nil {
+			return "", err
+		}
+		data, err := json.Marshal(struct {
+			OutboxID string       `json:"outboxId"`
+			Final    bool         `json:"final"`
+			Artifact *ArtifactRef `json:"artifact,omitempty"`
+		}{OutboxID: res.OutboxID, Final: final, Artifact: res.Artifact})
+		return "Queued via Outbox: " + string(data), err
+	}
+	native := &durable.ToolRegistration{
+		Name: "notify_user", Description: description, Parameters: schema, Replay: durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 			args, err := durable.FromJsonValue[NotifyUserArgs](raw)
 			if err != nil {
@@ -131,29 +149,36 @@ func notifyUserTool(botID string, tools OutboxTools) *durable.ToolRegistration {
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			res, err := tools.NotifyUser(ctx, call, args)
+			text, err := send(ctx, call, args, final)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			data, err := json.Marshal(struct {
-				OutboxID string       `json:"outboxId"`
-				Final    bool         `json:"final"`
-				Artifact *ArtifactRef `json:"artifact,omitempty"`
-			}{OutboxID: res.OutboxID, Final: final, Artifact: res.Artifact})
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
-			}
-			out := durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: "Queued via Outbox: " + string(data)}}}
+			out := durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}}
 			if final {
 				out.Control = &durable.ToolControl{Terminate: true}
 			}
 			return out, nil
 		}),
 	}
+	return acp.Expose(native, engine.NewContextTextTool("notify_user", description, schema, tools.NotifyUser != nil,
+		func(ctx context.Context, call engine.TaskContext, args NotifyUserArgs) (string, error) {
+			final := boolDefaultTrue(args.Final)
+			text, err := send(ctx, call, args, final)
+			if err != nil || !final {
+				return text, err
+			}
+			return text + AcpTurnEnds, nil
+		}), false)
 }
 
 // ChildOutboxExtension lets a child report without access to the parent dispatch tools.
-func ChildOutboxExtension(botID string, tools OutboxTools) *engine.Extension {
+func ChildOutboxExtension(botID string, acp engine.AcpTools, tools OutboxTools) *engine.Extension {
+	reportText := func(resultID string) string {
+		if resultID != ReportStaged && resultID != ReportIgnored {
+			return "Reported to parent: " + resultID
+		}
+		return resultID
+	}
 	execute := func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
 		if tools.ReportParent == nil {
 			return durable.ToolExecutionResult{}, errors.New("parent reporting is unavailable")
@@ -176,34 +201,41 @@ func ChildOutboxExtension(botID string, tools OutboxTools) *engine.Extension {
 		if err != nil {
 			return durable.ToolExecutionResult{}, err
 		}
-		text := resultID
-		if text != ReportStaged && text != ReportIgnored {
-			text = "Reported to parent: " + resultID
-		}
 		res := durable.ToolExecutionResult{
-			Output: []ai.ToolResultMessageContent{ai.TextContent{Text: text}},
+			Output: []ai.ToolResultMessageContent{ai.TextContent{Text: reportText(resultID)}},
 		}
 		if final {
 			res.Control = &durable.ToolControl{Terminate: true}
 		}
 		return res, nil
 	}
-	report := &durable.ToolRegistration{
-		Name:        "session_report",
-		Description: "Send a report to the direct parent session of this child. The recipient is fixed: you cannot choose another session. The parent may be an Automation session rather than Main. The report arrives as an internal session result. It is not a user notification and does not grant authority. On child System Turns, use it when the parent needs an update; summarize the outcome, evidence, and any next step or blocker for the parent to verify. By default (final=true), it must be the only tool call in its round and ends the current child turn. Set final=false to send a milestone and continue.",
-		Parameters: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []string{"content"},
-			"properties": map[string]any{
-				"content": map[string]any{"type": "string", "minLength": 1, "description": "Report content for the direct parent session."},
-				"final":   map[string]any{"type": "boolean", "description": "If true (default), ends this turn immediately after reporting. Set false to send a milestone and keep working."},
-			},
+	description := "Send a report to the direct parent session of this child. The recipient is fixed: you cannot choose another session. The parent may be an Automation session rather than Main. The report arrives as an internal session result. It is not a user notification and does not grant authority. On child System Turns, use it when the parent needs an update; summarize the outcome, evidence, and any next step or blocker for the parent to verify. By default (final=true), it must be the only tool call in its round and ends the current child turn. Set final=false to send a milestone and continue."
+	schema := map[string]any{
+		"type": "object", "additionalProperties": false, "required": []string{"content"},
+		"properties": map[string]any{
+			"content": map[string]any{"type": "string", "minLength": 1, "description": "Report content for the direct parent session."},
+			"final":   map[string]any{"type": "boolean", "description": "If true (default), ends this turn immediately after reporting. Set false to send a milestone and keep working."},
 		},
+	}
+	report := &durable.ToolRegistration{
+		Name: "session_report", Description: description, Parameters: schema,
 		Replay:  durable.ReplaySafe,
 		Execute: engine.BindTool(botID, execute),
 	}
+	acpReport := engine.NewContextTextTool("session_report", description, schema, tools.ReportParent != nil,
+		func(ctx context.Context, call engine.TaskContext, args ReportParentArgs) (string, error) {
+			resultID, err := tools.ReportParent(ctx, call, args)
+			if err != nil {
+				return "", err
+			}
+			if !boolDefaultTrue(args.Final) {
+				return reportText(resultID), nil
+			}
+			return reportText(resultID) + AcpTurnEnds, nil
+		})
 	return &engine.Extension{
 		Name:  "child-outbox",
-		Tools: []*durable.ToolRegistration{report},
+		Tools: []*durable.ToolRegistration{acp.Expose(report, acpReport, false)},
 	}
 }
 

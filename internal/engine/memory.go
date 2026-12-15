@@ -172,7 +172,7 @@ func (m *memoryRepo) tools(botID string, acpTools AcpTools) []*durable.ToolRegis
 		CaseSensitive bool   `json:"caseSensitive"`
 		MaxResults    int    `json:"maxResults"`
 	}
-	search := newContextTextTool("memory_search", "Search files inside dex's long-term memory folder. Searches shared memory and this bot's agents/<botId>/ files; cannot access .git, symlinks, or other bots' folders.",
+	search := NewContextTextTool("memory_search", "Search files inside dex's long-term memory folder. Searches shared memory and this bot's agents/<botId>/ files; cannot access .git, symlinks, or other bots' folders.",
 		map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,

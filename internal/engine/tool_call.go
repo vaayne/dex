@@ -87,7 +87,7 @@ type ContextJSONTool struct {
 
 // NewContextJSONTool binds a typed handler for native and explicitly allowed ACP calls.
 func NewContextJSONTool[A, R any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (R, error)) ContextJSONTool {
-	tool := newContextTextTool(name, description, schema, present, func(ctx context.Context, source TaskContext, args A) (string, error) {
+	tool := NewContextTextTool(name, description, schema, present, func(ctx context.Context, source TaskContext, args A) (string, error) {
 		result, err := invoke(ctx, source, args)
 		if err != nil {
 			return "", err
@@ -99,7 +99,8 @@ func NewContextJSONTool[A, R any](name, description string, schema map[string]an
 	return tool
 }
 
-func newContextTextTool[A any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (string, error)) ContextJSONTool {
+// NewContextTextTool binds a typed handler that returns plain text for native and explicitly allowed ACP calls.
+func NewContextTextTool[A any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (string, error)) ContextJSONTool {
 	return ContextJSONTool{name: name, description: description, schema: schema, decode: func(raw any) (func(context.Context, TaskContext) (string, error), error) {
 		if !present {
 			return nil, errors.New("session service is unavailable")
