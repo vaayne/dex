@@ -231,7 +231,6 @@ export type TaskSummary = {
     status: TaskStatus;
     assigneeBotId: string;
     reviewerKind: TaskReviewerKind;
-    reviewSeq: number;
     revision: number;
     blocked: boolean;
     blockerCount: number;
@@ -285,7 +284,6 @@ export type TaskEntryCreate = {
 
 export type TaskReview = {
     decision: 'approve' | 'request_changes';
-    reviewSeq?: number;
     note?: string;
 };
 
@@ -537,6 +535,8 @@ export type Session = {
     settings: SessionSettings;
     question?: SessionQuestion;
     forkedFrom?: SessionOrigin;
+    taskKey?: string;
+    taskTitle?: string;
     /**
      * The session that created this child session. Absent on any other session.
      */
@@ -2678,6 +2678,12 @@ export type CreateTaskEntryResponse = CreateTaskEntryResponses[keyof CreateTaskE
 
 export type ReviewTaskData = {
     body: TaskReview;
+    headers?: {
+        /**
+         * The expected Task revision as a decimal integer.
+         */
+        'If-Match'?: number;
+    };
     path: {
         /**
          * A Task key such as T-42, or the Task UUID.
@@ -2701,6 +2707,10 @@ export type ReviewTaskErrors = {
      * The request failed.
      */
     409: Error;
+    /**
+     * The request failed.
+     */
+    412: Error;
 };
 
 export type ReviewTaskError = ReviewTaskErrors[keyof ReviewTaskErrors];

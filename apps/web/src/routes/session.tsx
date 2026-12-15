@@ -198,6 +198,19 @@ export function SessionTitle({
           parentBotName={session.parentBotName}
         />
       ) : null}
+      {!session.main && session.taskKey ? (
+        <Link
+          to="/board/$taskKey"
+          params={{ taskKey: session.taskKey }}
+          title={session.taskTitle || session.taskKey}
+          aria-label={
+            session.taskTitle ? `Task ${session.taskKey}: ${session.taskTitle}` : `Task ${session.taskKey}`
+          }
+          className="inline-flex h-5 shrink-0 items-center rounded-full bg-secondary px-2 font-mono text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80"
+        >
+          {session.taskKey}
+        </Link>
+      ) : null}
     </>
   );
 }

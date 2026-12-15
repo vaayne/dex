@@ -25,7 +25,7 @@ UPDATE tasks SET revision = revision WHERE 0;
 
 -- name: AdvanceTask :one
 UPDATE tasks SET next_entry_seq = next_entry_seq + 1, revision = revision + 1,
-  updated_at = max(updated_at, CAST(@at AS INTEGER)), status = @status, review_seq = @review_seq, title = @title
+  updated_at = max(updated_at, CAST(@at AS INTEGER)), status = @status, title = @title
 WHERE id = @id AND revision = @revision
 RETURNING *;
 

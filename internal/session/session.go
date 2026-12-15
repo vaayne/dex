@@ -67,6 +67,8 @@ type Session struct {
 	Question *Question
 	// ForkedFrom is the source of a fork. Get sets it; list rows leave it nil.
 	ForkedFrom *Origin
+	// TaskKey and TaskTitle identify the Task currently or most recently associated with this Session.
+	TaskKey, TaskTitle string
 }
 
 // Settings are the settings that one session overrides. An empty field follows the bot's setting.
@@ -760,6 +762,9 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			sessions[i].BotID, sessions[i].BotName = r.BotID, r.BotName
 		}
 		sessions[i].ParentBotID, sessions[i].ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
+		if r.TaskNumber.Valid {
+			sessions[i].TaskKey, sessions[i].TaskTitle = tasksvc.FormatKey(r.TaskNumber.Int64), r.TaskTitle.String
+		}
 	}
 	return sessions, nil
 }
@@ -796,6 +801,9 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	}
 	c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 	c.ParentBotID, c.ParentBotName = otherBot(botID, r.ParentBotID, r.ParentBotName)
+	if r.TaskNumber.Valid {
+		c.TaskKey, c.TaskTitle = tasksvc.FormatKey(r.TaskNumber.Int64), r.TaskTitle.String
+	}
 	return c, nil
 }
 

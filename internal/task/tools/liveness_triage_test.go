@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
@@ -339,5 +340,56 @@ func TestUserCloseForOwnerFencesActiveWorkAndExecutionStallEscalates(t *testing.
 	check2, err := q.GetTask(ctx, stallRow.ID)
 	if err != nil || check2.AttentionReason != "execution_stalled" {
 		t.Fatalf("admitted and milestone both >=2h should trigger execution_stalled, got %+v, %v", check2, err)
+	}
+}
+
+func TestUserDeliverySessionUserTurnRoutesToDecideAndBypassesReviewerAndBlockers(t *testing.T) {
+	t.Parallel()
+	s, conn := openTools(t)
+	ctx := t.Context()
+	q := sqlc.New(conn)
+
+	row, err := s.tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+		AssigneeBotID: "assignee", Title: "Reviewed blocked task", Status: tasksvc.StatusInProgress, ReviewerKind: tasksvc.ActorOwner,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Add an unresolved wait blocker.
+	if n, err := q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{
+		BotID: "assignee", TaskID: row.ID, Namespace: "fixture", ObjectType: "pr", ObjectKey: "42",
+	}); err != nil || n != 1 {
+		t.Fatalf("link object: %d, %v", n, err)
+	}
+	if n, err := q.AddTaskWait(ctx, sqlc.AddTaskWaitParams{
+		BotID: "assignee", TaskID: row.ID, Namespace: "fixture", EventType: "ci", ObjectType: "pr", ObjectKey: "42", AfterAt: 1,
+	}); err != nil || n != 1 {
+		t.Fatalf("add wait: %d, %v", n, err)
+	}
+
+	// On a task wake turn (Rule B), Submit refuses done because of ReviewerKind and blockers.
+	if _, err := s.Update(ctx, scopedToolCall(ctx, t, conn, row, "wake-done"), TaskUpdateArgs{
+		ID: tasksvc.FormatKey(row.Number), Status: tasksvc.StatusDone, Result: "Trying from wake",
+	}); !errors.Is(err, tasksvc.ErrInvalid) {
+		t.Fatalf("delivery wake turn should not bypass owner reviewer: got %v, want ErrInvalid", err)
+	}
+
+	// On a direct user turn inside the delivery Session (Rule A), CanManage routes to Decide and closes cleanly.
+	sid := row.ResponsibleSessionID.Int64
+	execID := 300 + sid
+	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET execution_id = ? WHERE id = ?`, execID, sid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, origin, source) VALUES ('delivery-user-turn', ?, 'close it', 'pending', 10, 'web', 'user')`, sid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES ('delivery-user-turn', ?, ?)`, row.ID, row.Generation); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := s.Update(ctx, toolCall("assignee", execID, "delivery-user-turn", "user-close-in-delivery"), TaskUpdateArgs{
+		ID: tasksvc.FormatKey(row.Number), Status: tasksvc.StatusDone, Result: "User confirmed force close",
+	})
+	if err != nil || closed.Status != tasksvc.StatusDone || closed.AcceptanceResult != "User confirmed force close" {
+		t.Fatalf("delivery user turn Decide close failed: %+v, %v", closed, err)
 	}
 }

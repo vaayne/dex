@@ -60,20 +60,22 @@ func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {
 	d.must(t, http.MethodPost, uuidPath+"/entries", map[string]string{"kind": "assign", "content": "Forged entry"}, nil, http.StatusBadRequest)
 	var revised api.TaskDetail
 	d.must(t, http.MethodGet, keyPath, nil, &revised)
-	if revised.Task.Title != task.Title || revised.Task.ReviewSeq <= 0 {
+	if revised.Task.Title != task.Title || revised.Task.Status != "in_review" {
 		t.Fatalf("unexpected review: %+v", revised)
 	}
 
-	// Then the Owner can request changes, and approval for the first submission cannot complete the second.
+	// Then the Owner can request changes, and approval with a stale If-Match revision fails with 412.
 	reviewPath := uuidPath + "/review"
 	d.must(t, http.MethodPost, reviewPath, map[string]string{"decision": "request_changes", "note": "Add tests"}, &task)
 	if task.Status != "in_progress" {
 		t.Fatalf("status = %s after request changes", task.Status)
 	}
 	withRevision(http.MethodPatch, keyPath, task.Revision, http.StatusOK, `{"status":"in_review"}`)
-	d.must(t, http.MethodPost, reviewPath, map[string]any{"decision": "approve", "reviewSeq": revised.Task.ReviewSeq}, nil, http.StatusConflict)
+	withRevision(http.MethodPost, reviewPath, revised.Task.Revision, http.StatusPreconditionFailed, `{"decision":"approve"}`)
 	d.must(t, http.MethodGet, keyPath, nil, &revised)
-	d.must(t, http.MethodPost, reviewPath, map[string]any{"decision": "approve", "reviewSeq": revised.Task.ReviewSeq}, &task)
+	withRevision(http.MethodPost, reviewPath, revised.Task.Revision, http.StatusOK, `{"decision":"approve"}`)
+	d.must(t, http.MethodGet, keyPath, nil, &revised)
+	task = revised.Task
 	if task.Status != "done" {
 		t.Fatalf("status = %s, want done", task.Status)
 	}

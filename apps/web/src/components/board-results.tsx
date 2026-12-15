@@ -164,23 +164,35 @@ export function TaskReviewRow({
   bot: Pick<Bot, "id" | "name">;
 }) {
   const client = useQueryClient();
+  const [confirmBlockedCount, setConfirmBlockedCount] = useState<number | null>(null);
 
   const approve = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (force: boolean) => {
       const detail = await getTask({ path: { taskKey: task.key }, throwOnError: true });
+
+      if (detail.data.task.blocked && !force) {
+        setConfirmBlockedCount(detail.data.task.blockerCount || 1);
+
+        return false;
+      }
 
       const { error, response } = await reviewTask({
         path: { taskKey: task.key },
-        body: { decision: "approve", reviewSeq: detail.data.task.reviewSeq },
+        headers: { "If-Match": detail.data.task.revision },
+        body: { decision: "approve" },
       });
 
-      if (response?.status === 409) {
+      if (response?.status === 409 || response?.status === 412) {
         throw new Error("This review changed. Open the task to inspect the latest update.");
       }
 
       if (error) throw new Error(errorText(error));
+
+      return true;
     },
-    onSuccess: () => {
+    onSuccess: (approved) => {
+      if (!approved) return;
+      setConfirmBlockedCount(null);
       playHaptic("success");
 
       return invalidateTasks(client);
@@ -204,15 +216,32 @@ export function TaskReviewRow({
           <p className="mt-0.5 text-xs text-muted-foreground">{bot.name} · Waiting for your review</p>
         </div>
       </div>
+      {confirmBlockedCount !== null ? (
+        <div role="alert" className="pl-9 text-xs text-orange">
+          This task has {confirmBlockedCount} unresolved {confirmBlockedCount === 1 ? "blocker" : "blockers"}.
+          Approve anyway to force close?
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2 pl-9">
         <Button
           size="sm"
           className={controlSize}
           disabled={approve.isPending}
-          onClick={() => approve.mutate()}
+          onClick={() => approve.mutate(confirmBlockedCount !== null)}
         >
-          Approve
+          {confirmBlockedCount !== null ? "Approve anyway" : "Approve"}
         </Button>
+        {confirmBlockedCount !== null ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className={controlSize}
+            disabled={approve.isPending}
+            onClick={() => setConfirmBlockedCount(null)}
+          >
+            Cancel
+          </Button>
+        ) : null}
         <Link
           className={buttonVariants({ variant: "ghost", size: "sm", className: controlSize })}
           to="/board/$taskKey"

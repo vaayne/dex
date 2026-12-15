@@ -19,6 +19,8 @@ type HostMessage =
       parentBotName?: string;
       parentTitle?: string;
       parentMain?: boolean;
+      taskKey?: string;
+      taskTitle?: string;
     }
   | { op: "embeddedOverlay"; open: boolean }
   | { op: "authRequired" }

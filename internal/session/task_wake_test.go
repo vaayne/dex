@@ -27,14 +27,14 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 		t.Fatal(err)
 	}
 	object := tasksvc.Object{Type: "issue", Key: "scope"}
-	if err := tasks.LinkObject(ctx, "bot", tsk.ID, "test", object); err != nil {
-		t.Fatal(err)
+	if n, err := r.q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: "bot", TaskID: tsk.ID, Namespace: "test", ObjectType: object.Type, ObjectKey: object.Key}); err != nil || n != 1 {
+		t.Fatalf("link object: %d, %v", n, err)
 	}
 	create := func(i int) string {
 		t.Helper()
 		key := fmt.Sprintf("gate-%d", i)
-		if err := tasks.AddWait(ctx, "bot", tsk.ID, tasksvc.Wait{Namespace: "test", Type: key, Object: object, AfterAt: 1, Alert: true}); err != nil {
-			t.Fatal(err)
+		if n, err := r.q.AddTaskWait(ctx, sqlc.AddTaskWaitParams{BotID: "bot", TaskID: tsk.ID, Namespace: "test", EventType: key, ObjectType: object.Type, ObjectKey: object.Key, AfterAt: 1, Alert: 1}); err != nil || n != 1 {
+			t.Fatalf("add wait: %d, %v", n, err)
 		}
 		e, err := events.Accept(ctx, event.Event{Namespace: "test", ReceiptKey: key, Type: key, Objects: []event.Object{event.Object(object)}, Content: "untrusted body", OccurredAt: int64(i), ResolveWait: true})
 		if err != nil || !e.Alerted {
@@ -142,5 +142,40 @@ func TestUserTaskFollowUpRunsAfterActiveTurnSettles(t *testing.T) {
 	next := awaitReceipt(t, r, "followup-task")
 	if first.Status != "done" || next.Status != "done" || !strings.Contains(next.Answer.String, "next-after-first") {
 		t.Fatalf("follow-up did not execute after the active turn: first=%+v next=%+v", first, next)
+	}
+}
+
+func TestUserSessionDetailsAndListExposeActiveAndHistoricalTaskLink(t *testing.T) {
+	t.Parallel()
+	r := startNative(t, "echo")
+	ctx := t.Context()
+
+	tasks := tasksvc.New(r.conn, nil)
+	tsk, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+		AssigneeBotID: "bot", Title: "Bidirectional link", Status: tasksvc.StatusInProgress,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKey := tasksvc.FormatKey(tsk.Number)
+	sid := tsk.ResponsibleSessionID.Int64
+
+	// While active, Get and List expose TaskKey and TaskTitle.
+	got, err := r.service.Get(ctx, "bot", sid)
+	if err != nil || got.TaskKey != wantKey || got.TaskTitle != "Bidirectional link" {
+		t.Fatalf("active Get = %+v, %v; want %s", got, err, wantKey)
+	}
+	listed, err := r.service.List(ctx, "bot")
+	if err != nil || len(listed) == 0 || listed[0].TaskKey != wantKey || listed[0].TaskTitle != "Bidirectional link" {
+		t.Fatalf("active List = %+v, %v; want %s", listed, err, wantKey)
+	}
+
+	// After closing the Task (clearing responsible_session_id), task_sessions fallback still exposes TaskKey and TaskTitle.
+	if _, err := tasks.UpdateTask(ctx, tsk.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusDone)}); err != nil {
+		t.Fatal(err)
+	}
+	gotAfter, err := r.service.Get(ctx, "bot", sid)
+	if err != nil || gotAfter.TaskKey != wantKey || gotAfter.TaskTitle != "Bidirectional link" {
+		t.Fatalf("closed Get = %+v, %v; want %s", gotAfter, err, wantKey)
 	}
 }

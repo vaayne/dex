@@ -2557,8 +2557,10 @@ type Session struct {
 	RunnerId *string `json:"runnerId,omitempty"`
 
 	// Settings The settings that a session overrides. An absent field follows the bot's setting. provider and modelId are both present or both absent.
-	Settings SessionSettings `json:"settings"`
-	Title    string          `json:"title"`
+	Settings  SessionSettings `json:"settings"`
+	TaskKey   *string         `json:"taskKey,omitempty"`
+	TaskTitle *string         `json:"taskTitle,omitempty"`
+	Title     string          `json:"title"`
 
 	// ToolStartedAt Legacy start timestamp of the oldest running tool.
 	ToolStartedAt *int64 `json:"toolStartedAt,omitempty"`
@@ -2945,9 +2947,8 @@ type TaskRef struct {
 
 // TaskReview defines model for TaskReview.
 type TaskReview struct {
-	Decision  TaskReviewDecision `json:"decision"`
-	Note      *string            `json:"note,omitempty"`
-	ReviewSeq *int64             `json:"reviewSeq,omitempty"`
+	Decision TaskReviewDecision `json:"decision"`
+	Note     *string            `json:"note,omitempty"`
 }
 
 // TaskReviewDecision defines model for TaskReview.Decision.
@@ -3004,7 +3005,6 @@ type TaskSummary struct {
 	NextCheckAt          *int64           `json:"nextCheckAt,omitempty"`
 	Number               int64            `json:"number"`
 	ResponsibleSessionId *int64           `json:"responsibleSessionId,omitempty"`
-	ReviewSeq            int64            `json:"reviewSeq"`
 	ReviewerKind         TaskReviewerKind `json:"reviewerKind"`
 	Revision             int64            `json:"revision"`
 	Status               TaskStatus       `json:"status"`
@@ -3519,6 +3519,12 @@ type RemoveTaskDependencyParams struct {
 
 // CreateTaskEntryParams defines parameters for CreateTaskEntry.
 type CreateTaskEntryParams struct {
+	// IfMatch The expected Task revision as a decimal integer.
+	IfMatch *TaskRevision `json:"If-Match,omitempty"`
+}
+
+// ReviewTaskParams defines parameters for ReviewTask.
+type ReviewTaskParams struct {
 	// IfMatch The expected Task revision as a decimal integer.
 	IfMatch *TaskRevision `json:"If-Match,omitempty"`
 }
@@ -4727,7 +4733,7 @@ type ServerInterface interface {
 	CreateTaskEntry(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params CreateTaskEntryParams)
 
 	// (POST /api/tasks/{taskKey}/review)
-	ReviewTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey)
+	ReviewTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params ReviewTaskParams)
 
 	// (POST /api/tasks/{taskKey}/split)
 	SplitTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params SplitTaskParams)
@@ -8810,8 +8816,32 @@ func (siw *ServerInterfaceWrapper) ReviewTask(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReviewTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch TaskRevision
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReviewTask(w, r, taskKey)
+		siw.Handler.ReviewTask(w, r, taskKey, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16871,6 +16901,7 @@ func (response CreateTaskEntry412JSONResponse) VisitCreateTaskEntryResponse(w ht
 
 type ReviewTaskRequestObject struct {
 	TaskKey TaskKey `json:"taskKey"`
+	Params  ReviewTaskParams
 	Body    *ReviewTaskJSONRequestBody
 }
 
@@ -16930,6 +16961,20 @@ func (response ReviewTask409JSONResponse) VisitReviewTaskResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReviewTask412JSONResponse Error
+
+func (response ReviewTask412JSONResponse) VisitReviewTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(412)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -21564,10 +21609,11 @@ func (sh *strictHandler) CreateTaskEntry(w http.ResponseWriter, r *http.Request,
 }
 
 // ReviewTask operation middleware
-func (sh *strictHandler) ReviewTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey) {
+func (sh *strictHandler) ReviewTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params ReviewTaskParams) {
 	var request ReviewTaskRequestObject
 
 	request.TaskKey = taskKey
+	request.Params = params
 
 	var body ReviewTaskJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {

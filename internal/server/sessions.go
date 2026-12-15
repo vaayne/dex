@@ -52,6 +52,8 @@ func sessionView(c session.Session) api.Session {
 	if o := c.ForkedFrom; o != nil {
 		out.ForkedFrom = &api.SessionOrigin{Id: o.ID, Title: o.Title, Main: o.Main}
 	}
+	out.TaskKey = optional(c.TaskKey)
+	out.TaskTitle = optional(c.TaskTitle)
 	if q := c.Question; q != nil {
 		out.Question = &api.SessionQuestion{Id: q.ID, Text: q.Text, Options: q.Options, Status: api.SessionQuestionStatus(q.Status)}
 		if q.Answer != "" {

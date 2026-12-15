@@ -78,18 +78,18 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	}
 	child := toolCall("other", 4, "child-user", "child")
 	session := toolCall("assignee", 5, "session-user", "chat")
-	link := tasksvc.Link{Namespace: "fixture", Name: "PR", Object: tasksvc.Object{Type: "pull", Key: "9"}, WaitEvent: "review"}
+	link := tasksvc.Link{Namespace: "fixture", Name: "PR", Object: tasksvc.Object{Type: "pull", Key: "9"}}
 	if _, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unlinked child read: %v", err)
 	}
 	delivery := func(key string) engine.TaskContext {
 		return scopedToolCall(t.Context(), t, conn, row, key)
 	}
-	if _, err := s.Update(ctx, main("user", "link-child"), TaskUpdateArgs{ID: task.Key, Session: "4"}); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Fatalf("Main cannot bind a historical child: %v", err)
-	}
 	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET parent_id = ? WHERE id = 4`, row.ResponsibleSessionID.Int64); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, main("user", "link-not-child"), TaskUpdateArgs{ID: task.Key, Session: "4"}); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("Main cannot bind a session that is not its direct child: %v", err)
 	}
 	if _, err := s.Update(ctx, delivery("link-child"), TaskUpdateArgs{ID: task.Key, Session: "4"}); err != nil {
 		t.Fatalf("link cross-Bot child: %v", err)
@@ -170,6 +170,12 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	}
 	if err := pluginLink(ctx, s, delivery("link-result"), task.Key, link); err != nil {
 		t.Fatal(err)
+	}
+	if n, err := sqlc.New(conn).AddTaskWait(ctx, sqlc.AddTaskWaitParams{
+		BotID: "assignee", TaskID: task.ID, Namespace: link.Namespace, EventType: "review",
+		ObjectType: link.Object.Type, ObjectKey: link.Object.Key, AfterAt: 1,
+	}); err != nil || n != 1 {
+		t.Fatalf("add wait: %d, %v", n, err)
 	}
 	list, err := s.List(ctx, delivery("list"), TaskListArgs{Status: "in_progress"})
 	if err != nil || len(list) != 1 || list[0].Key != task.Key || !list[0].Blocked {

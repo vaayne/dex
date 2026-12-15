@@ -22,7 +22,7 @@ import { invalidateTasks } from "../../lib/change-stream";
 import { artifactVersionUrlsIn, playHaptic } from "../../lib/native-host";
 import { errorText } from "../../lib/queries";
 import { extractPrLink, summarizeTask, type PrLink, type TaskCardRef } from "../../lib/task-card";
-import { statusLabel, workLabel } from "../../lib/tasks";
+import { latestTaskSession, statusLabel, workLabel } from "../../lib/tasks";
 import { cn, newId } from "../../lib/utils";
 import { BotAvatar } from "../bot-avatar";
 import { Button } from "../ui/button";
@@ -115,10 +115,12 @@ function PrChip({ pr }: { pr: PrLink }) {
 function SessionAction({
   botId,
   sessionId,
+  label = "Open session",
 }: {
   botId: string;
   sessionId: number;
   variant?: "outline" | "secondary" | "ghost";
+  label?: string;
 }) {
   const currentBotId = useBotId();
   const targetBotId = botId || currentBotId;
@@ -132,7 +134,7 @@ function SessionAction({
         touchTarget,
       )}
     >
-      Open session
+      {label}
     </Link>
   );
 }
@@ -203,6 +205,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const [expanded, setExpanded] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [requestingChanges, setRequestingChanges] = useState(false);
+  const [confirmForceApprove, setConfirmForceApprove] = useState(false);
   const [reviewFeedback, setReviewFeedback] = useState("");
   const pendingMessage = useRef<{ id: string; text: string; sessionId: number } | null>(null);
   const drawerId = useId();
@@ -232,6 +235,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const blocked = liveTask?.blocked ?? taskRef.blocked ?? false;
   const assigneeBotId = liveTask?.assigneeBotId ?? taskRef.assigneeBotId ?? currentBotId;
   const responsibleSessionId = liveTask?.responsibleSessionId ?? taskRef.responsibleSessionId;
+  const latestSession = latestTaskSession(detail?.sessions);
 
   const bots = botsQuery.data?.bots ?? [];
   const botById = new Map<string | undefined, Bot>(bots.map((bot) => [bot.id, bot]));
@@ -276,9 +280,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
 
       const { error, response } = await reviewTask({
         path: { taskKey: liveTask.key },
+        headers: { "If-Match": liveTask.revision },
         body: {
           decision,
-          reviewSeq: decision === "approve" ? liveTask.reviewSeq : undefined,
           note: note?.trim() || undefined,
         },
       });
@@ -293,10 +297,21 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
     onSuccess: async (_, { decision }) => {
       if (decision === "approve") playHaptic("success");
       setRequestingChanges(false);
+      setConfirmForceApprove(false);
       setReviewFeedback("");
       await invalidateTasks(client);
     },
   });
+
+  function handleApprove() {
+    if (blocked && !confirmForceApprove) {
+      setConfirmForceApprove(true);
+
+      return;
+    }
+
+    submitReview.mutate({ decision: "approve" });
+  }
 
   const sendUpdate = useMutation({
     mutationFn: async (text: string) => {
@@ -465,9 +480,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               size="xs"
               disabled={!canMutate || busy}
               className={cn("h-7 px-2.5", touchTarget)}
-              onClick={() => submitReview.mutate({ decision: "approve" })}
+              onClick={handleApprove}
             >
-              Approve
+              {confirmForceApprove ? "Approve anyway" : "Approve"}
             </Button>
           ) : null}
 
@@ -489,6 +504,19 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
           </button>
         </div>
       </div>
+
+      {/* Force-close confirmation when collapsed */}
+      {!expanded && confirmForceApprove ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-orange-tint/40 px-3.5 py-2 text-xs text-foreground"
+        >
+          <span>Unresolved blockers remain. Click Approve anyway to force close.</span>
+          <Button type="button" size="xs" variant="ghost" onClick={() => setConfirmForceApprove(false)}>
+            Cancel
+          </Button>
+        </div>
+      ) : null}
 
       {/* Inline error feedback when collapsed */}
       {!expanded && mutationError ? (
@@ -514,7 +542,11 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       : `${entries.length} ${entries.length === 1 ? "update" : "updates"}`}
             </span>
             <span className="font-mono tabular-nums">
-              {responsibleSessionId ? `${assigneeBot.name} / s/${responsibleSessionId}` : "No session yet"}
+              {responsibleSessionId
+                ? `${assigneeBot.name} / s/${responsibleSessionId}`
+                : latestSession
+                  ? `${latestSession.botName} / s/${latestSession.sessionId}`
+                  : "No session yet"}
             </span>
           </div>
 
@@ -681,6 +713,13 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                         sessionId={responsibleSessionId}
                         variant="secondary"
                       />
+                    ) : latestSession ? (
+                      <SessionAction
+                        botId={latestSession.botId}
+                        sessionId={latestSession.sessionId}
+                        variant="secondary"
+                        label="Latest session"
+                      />
                     ) : null}
                     <Button
                       type="button"
@@ -702,10 +741,21 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       size="xs"
                       disabled={!canMutate || busy}
                       className={cn("h-7 px-2.5", touchTarget)}
-                      onClick={() => submitReview.mutate({ decision: "approve" })}
+                      onClick={handleApprove}
                     >
-                      Approve
+                      {confirmForceApprove ? "Approve anyway" : "Approve"}
                     </Button>
+                    {confirmForceApprove ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className={cn("h-7 px-2.5", touchTarget)}
+                        onClick={() => setConfirmForceApprove(false)}
+                      >
+                        Cancel
+                      </Button>
+                    ) : null}
                     {!requestingChanges ? (
                       <Button
                         type="button"
@@ -723,6 +773,13 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                         botId={assigneeBotId}
                         sessionId={responsibleSessionId}
                         variant="outline"
+                      />
+                    ) : latestSession ? (
+                      <SessionAction
+                        botId={latestSession.botId}
+                        sessionId={latestSession.sessionId}
+                        variant="outline"
+                        label="Latest session"
                       />
                     ) : null}
                   </>
@@ -769,6 +826,13 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                         botId={assigneeBotId}
                         sessionId={responsibleSessionId}
                         variant="secondary"
+                      />
+                    ) : latestSession ? (
+                      <SessionAction
+                        botId={latestSession.botId}
+                        sessionId={latestSession.sessionId}
+                        variant="secondary"
+                        label="Latest session"
                       />
                     ) : null}
                   </>

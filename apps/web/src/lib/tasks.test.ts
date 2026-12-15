@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { TaskSummary } from "../api/generated/types.gen";
-import { briefPreview, isLongBrief, partitionBoardTasks, sortTimelineNewestFirst } from "./tasks";
+import {
+  briefPreview,
+  isLongBrief,
+  latestTaskSession,
+  nextStatuses,
+  partitionBoardTasks,
+  sortTimelineNewestFirst,
+} from "./tasks";
 
 function makeTask(overrides: Partial<TaskSummary> & Pick<TaskSummary, "key" | "status">): TaskSummary {
   return {
@@ -9,7 +16,6 @@ function makeTask(overrides: Partial<TaskSummary> & Pick<TaskSummary, "key" | "s
     title: overrides.key,
     assigneeBotId: "default",
     reviewerKind: "",
-    reviewSeq: 0,
     revision: 1,
     blocked: false,
     blockerCount: 0,
@@ -105,5 +111,24 @@ describe("partitionBoardTasks", () => {
     expect(groups.upNextPinned.map((t) => t.key)).toEqual(["T-7"]);
     expect(groups.upNextReady.map((t) => t.key)).toEqual(["T-5"]);
     expect(groups.completed.map((t) => t.key)).toEqual(["T-8", "T-9"]);
+  });
+});
+
+describe("nextStatuses", () => {
+  it("allows closing ready and in_progress tasks directly to done", () => {
+    expect(nextStatuses("in_progress")).toContain("done");
+    expect(nextStatuses("ready")).toContain("done");
+  });
+});
+
+describe("latestTaskSession", () => {
+  it("returns the last entry from ascending linked sessions", () => {
+    expect(latestTaskSession([])).toBeUndefined();
+    expect(
+      latestTaskSession([
+        { sessionId: 10, botId: "a", botName: "A", title: "First", linkedAt: 1, state: "completed" },
+        { sessionId: 20, botId: "b", botName: "B", title: "Latest", linkedAt: 2, state: "completed" },
+      ]),
+    ).toMatchObject({ sessionId: 20, botId: "b" });
   });
 });

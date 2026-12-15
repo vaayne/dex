@@ -182,15 +182,11 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 }
 
 func (h *handler) ReviewTask(ctx context.Context, req api.ReviewTaskRequestObject) (api.ReviewTaskResponseObject, error) {
-	b := req.Body
-	if b == nil {
+	b, rev := req.Body, req.Params.IfMatch
+	if b == nil || rev != nil && *rev < 0 {
 		return nil, errInvalid
 	}
-	var seq int64
-	if b.ReviewSeq != nil {
-		seq = *b.ReviewSeq
-	}
-	row, err := h.Tasks.Review(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, string(b.Decision), seq, deref(b.Note))
+	row, err := h.Tasks.Review(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, string(b.Decision), rev, deref(b.Note))
 	if err != nil {
 		return nil, taskError(err)
 	}
@@ -202,7 +198,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	out := api.TaskSummary{
 		Id: t.ID, Key: tasksvc.FormatKey(t.Number), Number: t.Number, Title: t.Title, Status: api.TaskStatus(t.Status),
 		AssigneeBotId: t.AssigneeBotID, ReviewerKind: api.TaskReviewerKind(t.ReviewerKind),
-		ReviewSeq: t.ReviewSeq, Revision: t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		Revision: t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 		Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),
 	}
 	out.ResponsibleSessionId = nonzero(t.ResponsibleSessionID.Int64)

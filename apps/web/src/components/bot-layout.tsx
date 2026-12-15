@@ -68,7 +68,15 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
 
 type EmbeddedTitleSession = Pick<
   Session,
-  "main" | "title" | "channel" | "automationId" | "parentId" | "parentBotId" | "parentBotName"
+  | "main"
+  | "title"
+  | "channel"
+  | "automationId"
+  | "parentId"
+  | "parentBotId"
+  | "parentBotName"
+  | "taskKey"
+  | "taskTitle"
 >;
 
 type EmbeddedTitleParent = Pick<Session, "main" | "title">;
@@ -85,6 +93,8 @@ type EmbeddedTitleMessage = {
   parentBotName?: string;
   parentTitle?: string;
   parentMain?: boolean;
+  taskKey?: string;
+  taskTitle?: string;
 };
 
 export function buildEmbeddedTitleMessage(
@@ -108,6 +118,10 @@ export function buildEmbeddedTitleMessage(
   if (session.parentBotId) message.parentBotId = session.parentBotId;
 
   if (session.parentBotName) message.parentBotName = session.parentBotName;
+
+  if (session.taskKey) message.taskKey = session.taskKey;
+
+  if (session.taskTitle) message.taskTitle = session.taskTitle;
 
   if (parent) {
     message.parentTitle = parent.title || "";

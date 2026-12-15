@@ -27,8 +27,8 @@ func TestUserDelegatesFromDeliveryAndReassignsOnlyAsOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := TaskSplitArgs{ParentID: parent.Key, Title: "Build", Status: tasksvc.StatusInProgress, AssigneeBotID: "reviewer", Reviewer: "owner"}
-	if _, err := s.Split(ctx, main("split"), args); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Fatalf("Main must not start a duplicate Worker: %v", err)
+	if _, err := s.Split(ctx, toolCall("assignee", 1, "wake", "split-wake"), args); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("Main non-user turn must not split a Task: %v", err)
 	}
 	delivery := scopedToolCall(t.Context(), t, conn, root, "split")
 	delegated, err := s.Split(ctx, delivery, args)
@@ -84,8 +84,8 @@ func TestUserDeliveryReadsTrustedUpstreamContextWithoutGrantingChildAccess(t *te
 	bindToolWorker(t, conn, "child-user")
 
 	object := tasksvc.Object{Type: "item", Key: "1"}
-	if err := s.tasks.LinkObject(ctx, "assignee", upstream.ID, "fixture", object); err != nil {
-		t.Fatal(err)
+	if n, err := q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: "assignee", TaskID: upstream.ID, Namespace: "fixture", ObjectType: object.Type, ObjectKey: object.Key}); err != nil || n != 1 {
+		t.Fatalf("link object: %d, %v", n, err)
 	}
 	const external = "This external text must stay off the model"
 	if _, err := event.New(conn, s.tasks).Accept(ctx, event.Event{

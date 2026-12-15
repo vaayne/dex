@@ -29,15 +29,9 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 	}
 	const namespace = "test/account"
 	linked, elsewhere, free := event.Object{Type: "proposal", Key: "1"}, event.Object{Type: "proposal", Key: "2"}, event.Object{Type: "proposal", Key: "3"}
-	if err := tasks.LinkObject(ctx, "default", review.ID, namespace, tasksvc.Object(linked)); err != nil {
-		t.Fatal(err)
-	}
-	if err := tasks.LinkObject(ctx, "default", other.ID, namespace, tasksvc.Object(elsewhere)); err != nil {
-		t.Fatal(err)
-	}
-	if err := tasks.AddWait(ctx, "default", review.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: tasksvc.Object(linked), AfterAt: 1, Alert: true}); err != nil {
-		t.Fatal(err)
-	}
+	linkTestObject(ctx, t, conn, "default", review.ID, namespace, tasksvc.Object(linked))
+	linkTestObject(ctx, t, conn, "default", other.ID, namespace, tasksvc.Object(elsewhere))
+	addTestWait(ctx, t, conn, "default", review.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: tasksvc.Object(linked), AfterAt: 1, Alert: true})
 	entry := func(key string, objects ...event.Object) event.Event {
 		return event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: objects, Content: "Text " + key, OccurredAt: 10, HoldConflicts: true}
 	}
@@ -102,7 +96,7 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 	if len(waits) != 1 || waits[0].ResolvedBy.Valid || len(*woken) != 0 {
 		t.Fatalf("an owner decision must not resolve a wait or wake a Session: %+v, woken %v", waits, *woken)
 	}
-	if len(detail.Entries) != 5 || detail.Entries[3].EventID.String != unmatched || detail.Entries[4].EventID.String != conflict.EventID {
+	if len(detail.Entries) != 3 || detail.Entries[1].EventID.String != unmatched || detail.Entries[2].EventID.String != conflict.EventID {
 		t.Fatalf("the Task timeline must show both events: %+v", detail.Entries)
 	}
 	// The attach linked the free object, so its next event routes to the Task without the owner.

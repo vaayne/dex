@@ -20,9 +20,8 @@ func TestUserGetsOnlyTheGrantedEventEffects(t *testing.T) {
 	}
 	entry := batchEvent("linked")
 	object := task.Object(entry.Objects[0])
-	if err := tasks.BindObject(ctx, "bot", target.ID, entry.Namespace, object, &task.Wait{Namespace: entry.Namespace, Object: object, Type: entry.Type, AfterAt: 1}); err != nil {
-		t.Fatal(err)
-	}
+	linkTestObject(ctx, t, conn, "bot", target.ID, entry.Namespace, object)
+	addTestWait(ctx, t, conn, "bot", target.ID, task.Wait{Namespace: entry.Namespace, Object: object, Type: entry.Type, AfterAt: 1})
 	// A create-only event on the linked object cannot resolve its wait.
 	entry.CreateTask, entry.ResolveWait, entry.TaskBotID, entry.Title = true, false, "bot", "New"
 	if got, err := store.Accept(ctx, entry); err != nil || got.TaskID != target.ID || got.ResolvedWaits != 0 {

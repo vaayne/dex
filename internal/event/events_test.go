@@ -1,6 +1,7 @@
 package event_test
 
 import (
+	"context"
 	"database/sql"
 	"path/filepath"
 	"strings"
@@ -32,15 +33,9 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 	unrelated := tasksvc.Object{Type: "proposal", Key: "2"}
 	const namespace = "test/account"
 	*woken = nil // Ignore the initial delivery decision.
-	if err := tasks.LinkObject(ctx, "default", task.ID, namespace, object); err != nil {
-		t.Fatal(err)
-	}
-	if err := tasks.LinkObject(ctx, "default", other.ID, namespace, unrelated); err != nil {
-		t.Fatal(err)
-	}
-	if err := tasks.AddWait(ctx, "default", task.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: object, Revision: "v2", AfterAt: 100, Alert: true}); err != nil {
-		t.Fatal(err)
-	}
+	linkTestObject(ctx, t, conn, "default", task.ID, namespace, object)
+	linkTestObject(ctx, t, conn, "default", other.ID, namespace, unrelated)
+	addTestWait(ctx, t, conn, "default", task.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: object, Revision: "v2", AfterAt: 100, Alert: true})
 
 	old := event.Event{Namespace: namespace, ReceiptKey: "push-old", ChangeKey: "review-1", Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v2", Content: "Old review", OccurredAt: 100, ResolveWait: true}
 	if result, err := s.Accept(ctx, old); err != nil || result.ResolvedWaits != 0 || result.TaskID != task.ID {
@@ -84,7 +79,7 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 		t.Fatalf("expected exactly one wake, got %d, %v", alerts, err)
 	}
 	detail, err := tasks.Detail(ctx, task.ID)
-	if err != nil || len(detail.Entries) != 5 || detail.Entries[4].Content != "New review" {
+	if err != nil || len(detail.Entries) != 3 || detail.Entries[2].Content != "New review" {
 		t.Fatalf("timeline: %+v, %v", detail, err)
 	}
 	waits := detail.Waits
@@ -110,9 +105,8 @@ func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
 			t.Fatal(err)
 		}
 		taskIDs[object] = task.ID
-		if err := tasks.BindObject(ctx, "default", task.ID, namespace, object, &tasksvc.Wait{Namespace: namespace, Type: "review", Object: object, AfterAt: 1, Alert: alert}); err != nil {
-			t.Fatal(err)
-		}
+		linkTestObject(ctx, t, conn, "default", task.ID, namespace, object)
+		addTestWait(ctx, t, conn, "default", task.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: object, AfterAt: 1, Alert: alert})
 	}
 	if _, err := tasks.UpdateTask(ctx, taskIDs[closed], tasksvc.UpdateParams{Status: new(tasksvc.StatusCancelled)}); err != nil {
 		t.Fatal(err)
@@ -164,4 +158,28 @@ func openEventStore(t *testing.T, path string) (*event.Service, *tasksvc.Service
 	woken := new([]int64)
 	tasks := tasksvc.New(conn, func(id int64) { *woken = append(*woken, id) })
 	return event.New(conn, tasks), tasks, conn, woken
+}
+
+func linkTestObject(ctx context.Context, t *testing.T, conn *sql.DB, botID, taskID, namespace string, object tasksvc.Object) {
+	t.Helper()
+	if n, err := sqlc.New(conn).LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{
+		BotID: botID, TaskID: taskID, Namespace: namespace, ObjectType: object.Type, ObjectKey: object.Key,
+	}); err != nil || n != 1 {
+		t.Fatalf("link test object: %d, %v", n, err)
+	}
+}
+
+func addTestWait(ctx context.Context, t *testing.T, conn *sql.DB, botID, taskID string, wait tasksvc.Wait) {
+	t.Helper()
+	var alert int64
+	if wait.Alert {
+		alert = 1
+	}
+	if n, err := sqlc.New(conn).AddTaskWait(ctx, sqlc.AddTaskWaitParams{
+		BotID: botID, TaskID: taskID, Namespace: wait.Namespace, EventType: wait.Type,
+		ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, Revision: wait.Revision,
+		AfterAt: wait.AfterAt, Alert: alert, DeadlineAt: sql.NullInt64{Int64: wait.Deadline, Valid: wait.Deadline > 0},
+	}); err != nil || n != 1 {
+		t.Fatalf("add test wait: %d, %v", n, err)
+	}
 }

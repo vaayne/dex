@@ -42,23 +42,6 @@ func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sq
 // Scoped reports whether the Actor is running inside a Task delivery Session.
 func (a Actor) Scoped() bool { return a.scoped }
 
-// Action names a Board capability tier.
-type Action string
-
-const (
-	ActionCreate     Action = "create"      // Create a top-level Task (Owner or unscoped Bot on user turn).
-	ActionEdit       Action = "edit"        // Post entry or rename (Owner, delivery Session, or assignee on live user turn).
-	ActionStart      Action = "start"       // Move Ready/InProgress (unscoped assignee only when unreserved).
-	ActionLinkObject Action = "link_object" // Link external object (delivery Session, or assignee on unreserved gen-1 Task).
-	ActionDeliver    Action = "deliver"     // Link child Session, submit review, or complete (Owner or delivery Session).
-	ActionSplit      Action = "split"       // Split into subtasks (Owner or delivery Session, requires authorized root).
-	ActionCancel     Action = "cancel"      // Cancel an open Task (Owner, its delivery Session, or assignee on a direct user turn).
-	ActionReopen     Action = "reopen"      // Move a done or cancelled Task to Ready (Owner, or assignee on a live user turn).
-	ActionResume     Action = "resume"      // Resume a Task needing attention during its bound Main attention wake turn.
-	ActionClose      Action = "close"       // Close an in_progress or in_review Task on a direct user turn from a non-delivery Session.
-	ActionOwner      Action = "owner"       // Review decision only (Owner only).
-)
-
 func (a Actor) isBot() bool { return a.kind == ActorBot && a.botID != "" }
 
 func (a Actor) isAssignee(task sqlc.Task) bool {
@@ -83,84 +66,80 @@ func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) 
 	return actor.bound(ctx, q, task.ID)
 }
 
-// CanWrite checks role and the source of the run input inside the transaction
-// that applies the action. Bot write paths rely on the caller running
-// session.CheckToolWrite in the same transaction first. Event routing uses the
-// configured Source rule instead of the general creation path.
-func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task, action Action) (bool, error) {
-	user := source == db.SourceUser
+// CanManage reports Rule A: Owner HTTP, or a non-child Bot on a direct user
+// turn operating on its own Bot's Task (or creating a new top-level Task when
+// not inside a delivery Session). Pure in-memory check.
+func CanManage(actor Actor, source string, task sqlc.Task) bool {
+	if source != db.SourceUser {
+		return false
+	}
 	if actor.kind == ActorOwner {
-		return user && (action != ActionSplit || task.AuthorizedByRootID.Valid), nil
+		return true
 	}
-	if !actor.isBot() || actor.child {
-		return false, nil
+	if !actor.isBot() || actor.child || actor.sourceID == "" {
+		return false
 	}
-	if action == ActionCreate {
-		return user && !actor.scoped, nil
+	if task.ID == "" {
+		return !actor.scoped
 	}
-	if !actor.scoped {
-		if action == ActionResume {
-			if !actor.isAssignee(task) || task.Status != StatusInProgress ||
-				!needsAttention(task) ||
-				source != db.SourceWake || !strings.HasPrefix(actor.sourceID, AttentionWakePrefix(task.ID, task.Generation)) {
-				return false, nil
-			}
-			resumes, err := q.CountRecentAttentionResumes(ctx, sqlc.CountRecentAttentionResumesParams{
-				TaskID: task.ID, LastMilestoneAt: task.LastMilestoneAt,
-			})
-			if err != nil || resumes >= 1 {
-				return false, err
-			}
-			return actor.sourceID != "", nil
-		}
-		if !user || !actor.isAssignee(task) {
-			return false, nil
-		}
-		if action == ActionReopen {
-			// transition() allows a reopen only from done or cancelled.
-			return actor.sourceID != "", nil
-		}
-		if !IsOpenStatus(task.Status) {
-			return false, nil
-		}
-		if action == ActionClose {
-			if task.Status != StatusInProgress && task.Status != StatusInReview {
-				return false, nil
-			}
-			return actor.sourceID != "", nil
-		}
-		if action == ActionCancel {
-			return actor.sourceID != "", nil
-		}
-		unreserved := !task.ResponsibleSessionID.Valid && task.Status == StatusReady
-		if action == ActionEdit || unreserved && (action == ActionStart || action == ActionLinkObject && task.Generation == 1) {
-			return actor.sourceID != "", nil
-		}
+	return actor.isAssignee(task)
+}
+
+// CanDeliver reports Rule B: the active delivery Session bound to the current
+// generation of an in_progress Task on a user, task wake, or child result turn.
+func CanDeliver(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
+	if task.Status != StatusInProgress {
 		return false, nil
 	}
 	if source != db.SourceUser && source != db.SourceTask && source != db.SourceChild {
 		return false, nil
 	}
-	bound, err := actor.bound(ctx, q, task.ID)
-	if err != nil || !bound {
-		return false, err
+	return actor.bound(ctx, q, task.ID)
+}
+
+// CanWrite reports A ∪ B for general Task writes (PostEntry, Rename, SplitTask,
+// linkObject, AuthorizeSessionLink). A scoped delivery Session stays isolated
+// to its bound Task.
+func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
+	if actor.scoped {
+		return CanDeliver(ctx, q, actor, source, task)
 	}
-	switch action {
-	case ActionEdit, ActionStart, ActionLinkObject, ActionDeliver, ActionCancel:
+	if CanManage(actor, source, task) {
 		return true, nil
-	case ActionSplit:
-		return task.AuthorizedByRootID.Valid, nil
-	case ActionOwner, ActionCreate, ActionReopen, ActionResume, ActionClose:
+	}
+	return CanDeliver(ctx, q, actor, source, task)
+}
+
+// CanResumeAttention reports Rule C: the sole non-user write exception, allowing
+// Main to resume a stalled or failed Task once per milestone during its matching
+// task-attention wake turn.
+func CanResumeAttention(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
+	if !actor.isBot() || actor.child || actor.scoped || actor.sourceID == "" {
 		return false, nil
 	}
-	return false, nil
+	if !actor.isAssignee(task) || task.Status != StatusInProgress ||
+		!needsAttention(task) ||
+		source != db.SourceWake || !strings.HasPrefix(actor.sourceID, AttentionWakePrefix(task.ID, task.Generation)) {
+		return false, nil
+	}
+	resumes, err := q.CountRecentAttentionResumes(ctx, sqlc.CountRecentAttentionResumesParams{
+		TaskID: task.ID, LastMilestoneAt: task.LastMilestoneAt,
+	})
+	if err != nil || resumes >= 1 {
+		return false, err
+	}
+	return true, nil
 }
 
 // AuthorizeSessionLink checks both the Task and the parent of the Session to link.
 // The child can belong to another Bot; its parent still controls the link.
 func AuthorizeSessionLink(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task, sessionID int64) error {
-	if err := authorize(ctx, q, actor, source, task, ActionDeliver); err != nil {
+	allowed, err := CanWrite(ctx, q, actor, source, task)
+	if err != nil {
 		return err
+	}
+	if !allowed {
+		return ErrForbidden
 	}
 	if actor.kind == ActorOwner {
 		return nil
@@ -181,12 +160,4 @@ func AuthorizeSessionLink(ctx context.Context, q *sqlc.Queries, actor Actor, sou
 		return notChild
 	}
 	return nil
-}
-
-func authorize(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task, action Action) error {
-	ok, err := CanWrite(ctx, q, actor, source, task, action)
-	if err == nil && !ok {
-		return ErrForbidden
-	}
-	return err
 }

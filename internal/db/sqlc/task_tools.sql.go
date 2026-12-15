@@ -10,7 +10,7 @@ import (
 )
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.number = ?
 `
 
@@ -30,7 +30,6 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, number int64) (Task, erro
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
-		&i.ReviewSeq,
 		&i.NextEntrySeq,
 		&i.Revision,
 		&i.ResponsibleSessionID,
@@ -82,7 +81,7 @@ func (q *Queries) LinkTaskSession(ctx context.Context, arg LinkTaskSessionParams
 }
 
 const listBotTasks = `-- name: ListBotTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (CAST(?1 AS TEXT) = '' OR t.id = ?1)
 AND t.assignee_bot_id = ?2
 AND (CAST(?3 AS TEXT) = 'all' OR t.status = ?3
@@ -119,7 +118,6 @@ func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]T
 			&i.CreatorKind,
 			&i.CreatorID,
 			&i.ReviewerKind,
-			&i.ReviewSeq,
 			&i.NextEntrySeq,
 			&i.Revision,
 			&i.ResponsibleSessionID,

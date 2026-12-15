@@ -199,21 +199,15 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			}
 			return taskInfo(ctx, q, task)
 		}
-		if a.Status == tasksvc.StatusDone && !actor.Scoped() {
-			if title != "" || a.Session != "" {
-				return TaskInfo{}, invalid("acceptance is a separate decision")
-			}
-			task, err = l.CloseForOwner(ctx, actor, source, task, a.Result, now)
-			if err != nil {
-				return TaskInfo{}, err
-			}
-			return taskInfo(ctx, q, task)
-		}
 		if a.Status == tasksvc.StatusDone || a.Status == tasksvc.StatusInReview {
 			if title != "" || a.Session != "" {
 				return TaskInfo{}, invalid("acceptance is a separate decision")
 			}
-			task, err = l.VerifyAcceptance(ctx, actor, source, task, a.Status, a.Result, now)
+			if a.Status == tasksvc.StatusDone && tasksvc.CanManage(actor, source, task) {
+				task, err = l.Decide(ctx, actor, source, task, tasksvc.DecisionClose, a.Result, now)
+			} else {
+				task, err = l.Submit(ctx, actor, source, task, a.Status, a.Result, now)
+			}
 			if err != nil {
 				return TaskInfo{}, err
 			}
@@ -222,9 +216,17 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 
 		if a.Status != "" && a.Status != task.Status {
 			closing := a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) && a.Status == tasksvc.StatusReady
-			task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now)
+			if a.Status == tasksvc.StatusCancelled {
+				if tasksvc.CanManage(actor, source, task) {
+					task, err = l.Decide(ctx, actor, source, task, tasksvc.DecisionCancel, a.Result, now)
+				} else {
+					task, err = l.Submit(ctx, actor, source, task, tasksvc.StatusCancelled, a.Result, now)
+				}
+			} else {
+				task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now)
+			}
 			if closing && errors.Is(err, tasksvc.ErrForbidden) {
-				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot can cancel or reopen its Task, in a direct user turn of Main or a top-level Session; cancelling a held Task requires an Owner-origin direct user turn or the delivery Session", err)
+				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot on a direct user turn, or the active delivery Session for cancel, can apply this status change", err)
 			}
 			if err != nil {
 				return TaskInfo{}, err
@@ -260,7 +262,7 @@ func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, ac
 	if err != nil {
 		return task, err
 	}
-	allowed, err := tasksvc.CanWrite(ctx, q, actor, source, task, tasksvc.ActionLinkObject)
+	allowed, err := tasksvc.CanWrite(ctx, q, actor, source, task)
 	if err != nil {
 		return task, err
 	}
@@ -273,18 +275,6 @@ func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, ac
 	}
 	if n == 0 {
 		return task, invalid("%s is linked to another Task", l.Name)
-	}
-	if l.WaitEvent != "" {
-		if !tasksvc.IsOpenStatus(task.Status) {
-			return task, invalid("a closed Task cannot wait for %s", l.Name)
-		}
-		var alert int64
-		if l.Alert {
-			alert = 1
-		}
-		if _, err := q.AddTaskWait(ctx, sqlc.AddTaskWaitParams{BotID: task.AssigneeBotID, TaskID: task.ID, Namespace: l.Namespace, ObjectType: l.Object.Type, ObjectKey: l.Object.Key, EventType: l.WaitEvent, Revision: l.WaitRevision, AfterAt: now, Alert: alert}); err != nil {
-			return task, err
-		}
 	}
 	if err := ledger.RecordAssociation(ctx, actor, task, "Linked "+l.Name, now); err != nil {
 		return task, err

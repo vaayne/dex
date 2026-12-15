@@ -38,6 +38,11 @@ const (
 
 	ReviewApprove        = "approve"
 	ReviewRequestChanges = "request_changes"
+
+	DecisionClose          = "close"
+	DecisionRequestChanges = "request_changes"
+	DecisionCancel         = "cancel"
+	DecisionReopen         = "reopen"
 )
 
 var (
