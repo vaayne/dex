@@ -65,8 +65,8 @@ func (s *Service) UserOrigin(origin string) bool {
 	return origin == "web" || s.channelRoute(origin).User
 }
 
-// ownerOrigin excludes channel routes that cannot perform owner actions.
-func (s *Service) ownerOrigin(origin string) bool {
+// OwnerOrigin excludes channel routes that cannot perform owner actions.
+func (s *Service) OwnerOrigin(origin string) bool {
 	return origin == "web" || s.channelRoute(origin).Owner
 }
 

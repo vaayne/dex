@@ -128,7 +128,7 @@ type deleteReservation struct {
 }
 
 func (s *Service) reserveAnswerDelete(ctx context.Context, botID, sourceKey, origin string, m Message) deleteReservation {
-	if m.AnswersQuestion == "" || !s.ownerOrigin(origin) {
+	if m.AnswersQuestion == "" || !s.OwnerOrigin(origin) {
 		return deleteReservation{}
 	}
 	if _, err := s.q.GetSubmission(ctx, m.ID); err == nil {

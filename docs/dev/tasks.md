@@ -2,7 +2,9 @@
 
 A Task is a work item with a stable key such as `T-42`. The Assignee Bot
 owns delivery. A dedicated Session under that Bot owns execution. Main can
-accept the Owner's request. It does not supervise all work for the Bot.
+accept the Owner's request, triage attention wakes for its Bot with a bounded
+resume, and close or cancel held work on a direct Owner-origin user turn. It
+does not supervise all work for the Bot.
 
 ![A Task has one responsible Session; children report to their parent](../assets/task-board.png)
 
@@ -47,13 +49,18 @@ Task. Children report to their direct parent. They do not have Board tools.
 On a direct user turn, Main and ordinary top-level Sessions can create Tasks,
 post notes and rename open Tasks assigned to their Bot, and start unreserved
 Ready or Backlog work. They can also cancel an open Task that no delivery
-Session holds, and reopen a Done or Cancelled Task to Ready. They cannot take
-over a running delivery or accept it. A delivery Session can cancel its own
-Task. A reopen or cancel fences the old generation: it clears the responsible
-Session, closes its waits, and stops the old Session. A stopped Task needs an
-Owner resume. Recording acceptance (Done or In Review) follows the delivery rule: the Owner
-or the delivery Session that holds the Task. Only the Owner makes the review
-decision. Children cannot change the Task status.
+Session holds, and reopen a Done or Cancelled Task to Ready. On a direct
+Owner-origin user turn, they can also cancel a held Task or close an
+In Progress or In Review Task to Done (recorded with the Bot as actor); closing
+or cancelling fences any active delivery. During a Task attention wake, Main
+can call `task_update` with `action: "resume"` once per milestone to restart a
+failed or stalled delivery without new user authorization. Non-user turns
+cannot close a Task. A delivery Session can cancel its own Task. A reopen,
+cancel, or close fences the old generation: it clears the responsible Session,
+closes its waits, and stops the old Session. A stopped Task needs an Owner
+resume. Submitting In Review or closing from a delivery Session follows the
+delivery rule. Only the Owner makes the review decision. Children cannot change
+the Task status.
 A historical Session link, report, external token, or raw Monitor wake grants no decision
 right. Scope must still be current in each mutation transaction.
 
@@ -95,10 +102,17 @@ A failed check does not roll back another Task or its notice.
 Settlement and the scheduler inspect current scope, pending inputs,
 child Sessions, waits, Processes, and blockers. If no next step
 remains, Dex records one recovery input per generation and verified
-milestone. A check with no next step escalates. Verified progress or Owner
-resume reopens the budget. A silent live obligation gets a delay update
-without starting another Session. Restart does not replay an uncertain
-command. A legacy active Task with ambiguous scope needs Owner attention.
+milestone. A check with no next step escalates. Live work without an active
+Process or Monitor escalates as `queued_stalled` if the oldest queued input has
+waited at least 20 minutes, or `execution_stalled` if the oldest admitted input
+has run for at least 2 hours without a verified milestone; otherwise the check
+defers quietly without posting a delay notice. When a Task needs attention and
+its `auto_resumes` budget is 0, Dex wakes the Assignee Bot's Main Session first.
+If Main settles without resuming the Task, Dex sends the Owner notice with
+Main's diagnosis. If `auto_resumes` is already exhausted, Dex notifies the Owner
+directly. Verified progress or fencing resets `auto_resumes`. Restart does not
+replay an uncertain command. A legacy active Task with ambiguous scope needs
+Owner attention.
 
 Decision and notification intent commit together. Notices use the original
 Owner route when there is a saved submission. Otherwise the fact stays on

@@ -61,7 +61,15 @@ func toolCall(bot string, conversation int64, source, key string) engine.TaskCon
 
 func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	s, conn := openTools(t)
+	s.ConfigureChannelOrigins(
+		func(origin string) bool { return origin == "web" || origin == "telegram:guest" },
+		func(origin string) bool { return origin == "web" },
+	)
 	ctx := t.Context()
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin)
+		VALUES ('guest-user', 1, 'x', 'pending', 1, 'user', 'telegram:guest')`); err != nil {
+		t.Fatal(err)
+	}
 	main := func(source, key string) engine.TaskContext { return toolCall("assignee", 1, source, key) }
 	task, err := s.New(ctx, main("user", "create"), TaskNewArgs{Title: "Ship login", Status: tasksvc.StatusInProgress})
 	if err != nil || task.Key != "T-1" || task.Status != tasksvc.StatusInProgress {
@@ -132,8 +140,8 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 			_, err := s.Update(ctx, session, TaskUpdateArgs{ID: task.Key, Status: "in_progress"})
 			return err
 		}},
-		{"cancel on user turn", tasksvc.ErrForbidden, func() error {
-			_, err := s.Update(ctx, main("user", "cancel"), TaskUpdateArgs{ID: task.Key, Status: "cancelled"})
+		{"cancel held Task on non-Owner user turn", tasksvc.ErrForbidden, func() error {
+			_, err := s.Update(ctx, main("guest-user", "cancel"), TaskUpdateArgs{ID: task.Key, Status: "cancelled"})
 			return err
 		}},
 		{"post from Monitor or Process wake", tasksvc.ErrForbidden, func() error {

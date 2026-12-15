@@ -499,7 +499,7 @@ func scopedActor(ctx context.Context, t *testing.T, q *sqlc.Queries, id int64) t
 
 func botForInput(ctx context.Context, t *testing.T, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) tasksvc.Actor {
 	t.Helper()
-	actor, err := tasksvc.BotForInput(ctx, q, conv, src)
+	actor, err := tasksvc.BotForInput(ctx, q, conv, src, src.Origin == "web")
 	if err != nil {
 		t.Fatal(err)
 	}

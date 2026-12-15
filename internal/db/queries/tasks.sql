@@ -38,6 +38,9 @@ RETURNING *;
 -- name: GetTaskEntry :one
 SELECT * FROM task_entries WHERE task_id = ? AND seq = ?;
 
+-- name: GetTaskEntryByID :one
+SELECT * FROM task_entries WHERE id = ? AND task_id = ?;
+
 -- name: TaskForInput :one
 SELECT task_id FROM task_inputs WHERE submission_id = ?;
 

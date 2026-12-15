@@ -16,3 +16,9 @@ WHERE id = @id AND source = 'task' AND status = 'pending' AND admitted_at IS NUL
 
 -- name: ClearTaskWakeAssociation :exec
 DELETE FROM task_inputs WHERE submission_id = ?;
+
+-- name: CreateMainAttentionWake :execrows
+-- Route Task attention to the Assignee Bot's Main session before notifying the Owner.
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context)
+VALUES (@id, @session_id, @content, 'null', NULL, '', 'wake', 'followUp', 'pending', @created_at, '{}')
+ON CONFLICT DO NOTHING;

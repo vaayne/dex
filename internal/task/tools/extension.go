@@ -50,6 +50,8 @@ type TaskNewArgs struct {
 }
 
 type TaskUpdateArgs struct {
+	Action  string `json:"action,omitempty"`
+	Note    string `json:"note,omitempty"`
 	Result  string `json:"result,omitempty"`
 	ID      string `json:"id"`
 	Title   string `json:"title,omitempty"`
@@ -188,9 +190,10 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).AcpNative(botID, acp, true),
 		engine.NewContextJSONTool("task_new", "Create a Task on the Board only when asked. Ready is inert. In progress starts a dedicated delivery Session; send any follow-up there and do not dispatch a duplicate from this Session.",
 			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:3]...)}), handlers.New != nil, handlers.New).AcpNative(botID, acp, false),
-		engine.NewContextJSONTool("task_update", "On direct user turns rename assigned Tasks, start unreserved ready/backlog work, cancel an open Task that no delivery Session holds, or reopen a done/cancelled Task to ready. Other delivery decisions, and cancelling a held Task, require the responsible Session. For done or in_review, first verify the actual outcome and give the result. Do not repeat a side effect for verification.",
+		engine.NewContextJSONTool("task_update", "On direct user turns rename assigned Tasks, start unreserved ready/backlog work, cancel an unheld open Task, or reopen a done/cancelled Task to ready. On a direct Owner-origin user turn, Main or a top-level Session can also cancel a held Task or close an in_progress/in_review Task to done with a verified result. Non-user turns must only report and never quietly close a Task. During a Task attention wake, Main can call action=\"resume\" once per milestone if recovery is safe. In a delivery Session, verify the actual outcome and give the result for done or in_review; do not repeat a side effect for verification.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
-				"id": id, "title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
+				"id": id, "action": enum("resume"), "note": str,
+				"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
 				"status": enum(statuses...), "result": str,
 				"session": map[string]any{"type": "string", "minLength": 1, "description": "The ID of a direct child Session. It can belong to another Bot."},
 			}), handlers.Update != nil, handlers.Update).AcpNative(botID, acp, false),

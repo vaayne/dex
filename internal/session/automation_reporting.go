@@ -144,5 +144,10 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			return settlement{}, err
 		}
 	}
+	if sub.Source == db.SourceWake && strings.HasPrefix(id, tasksvc.AttentionWakeRootPrefix) {
+		if err := ledger.FallbackAttentionNotice(ctx, id, event.Status, event.Answer, now); err != nil {
+			return settlement{}, err
+		}
+	}
 	return result, nil
 }

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/recally-io/dex/internal/db"
@@ -14,6 +16,38 @@ import (
 	"github.com/recally-io/dex/internal/notify"
 	"github.com/recally-io/dex/internal/scheduler"
 )
+
+// AttentionWakeRootPrefix identifies Main attention wakes created for Tasks.
+const AttentionWakeRootPrefix = "task-attention:"
+
+// AttentionWakePrefix returns the generation-scoped prefix for a Task's Main attention wakes.
+func AttentionWakePrefix(taskID string, generation int64) string {
+	return fmt.Sprintf("%s%s:%d:", AttentionWakeRootPrefix, taskID, generation)
+}
+
+func attentionWakeID(taskID string, generation int64, reason string, entryID int64) string {
+	return fmt.Sprintf("%s%s:%d", AttentionWakePrefix(taskID, generation), reason, entryID)
+}
+
+func parseAttentionWakeID(id string) (taskID string, generation int64, reason string, entryID int64, ok bool) {
+	rest, found := strings.CutPrefix(id, AttentionWakeRootPrefix)
+	if !found {
+		return "", 0, "", 0, false
+	}
+	parts := strings.Split(rest, ":")
+	if len(parts) != 4 || parts[0] == "" || parts[2] == "" {
+		return "", 0, "", 0, false
+	}
+	gen, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return "", 0, "", 0, false
+	}
+	entry, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		return "", 0, "", 0, false
+	}
+	return parts[0], gen, parts[2], entry, true
+}
 
 // Work is the projection of durable work in one Task generation. Blockers
 // remain separate so a blocked card does not appear to be running.
@@ -27,6 +61,7 @@ func (w Work) live() bool {
 }
 
 func needsAttention(t sqlc.Task) bool {
+	// Keep ignoring legacy "delayed" rows from earlier versions until the next check clears them.
 	return t.AttentionReason != "" && t.AttentionReason != "delayed"
 }
 
@@ -135,7 +170,31 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 		if err := setCheck(sql.NullInt64{}, reason); err != nil {
 			return err
 		}
-		return l.taskFact(ctx, t, "attention", message, now)
+		entry, err := l.record(ctx, System, t, sqlc.InsertTaskEntryParams{
+			Kind: KindNote, Tag: TagUpdate, Content: message, CreatedAt: now,
+		})
+		if err != nil {
+			return err
+		}
+		if t.AutoResumes >= 1 {
+			return l.enqueueTaskNotice(ctx, t, entry.ID, "attention", message, now)
+		}
+		mainConv, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+			BotID: t.AssigneeBotID, ChannelKey: "main", Title: "", CreatedAt: now,
+		})
+		if err != nil {
+			return err
+		}
+		wakeID := attentionWakeID(t.ID, t.Generation, reason, entry.ID)
+		if _, err := q.CreateMainAttentionWake(ctx, sqlc.CreateMainAttentionWakeParams{
+			ID: wakeID, SessionID: mainConv.ID, Content: mainAttentionWakeBody(t, reason, message), CreatedAt: now,
+		}); err != nil {
+			return err
+		}
+		if !slices.Contains(l.wakeSessions, mainConv.ID) {
+			l.wakeSessions = append(l.wakeSessions, mainConv.ID)
+		}
+		return nil
 	}
 	next := nullableTime(now + checkDelay.Milliseconds())
 	if due {
@@ -167,11 +226,15 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 	}
 	soleRecoveryDue := due && prior == "pending" && work.Queued+work.Decisions == 1 && work.Workers+work.Processes+work.Monitors == 0
 	if work.live() && !soleRecoveryDue {
-		if err := setCheck(next, "delayed"); err != nil || t.AttentionReason == "delayed" {
-			return err
+		if due && work.Processes+work.Monitors == 0 {
+			if work.Decisions+work.Workers == 0 && work.Queued > 0 && work.OldestQueuedAt > 0 && now-work.OldestQueuedAt >= checkDelay.Milliseconds() {
+				return attention("queued_stalled", "Task delivery has been queued for at least 20 minutes without starting.")
+			}
+			if work.Decisions+work.Workers > 0 && work.OldestAdmittedAt > 0 && now-work.OldestAdmittedAt >= executionStallDelay.Milliseconds() {
+				return attention("execution_stalled", "Task execution has been running for at least 2 hours without a verified milestone.")
+			}
 		}
-		return l.taskFact(ctx, t, "delay", fmt.Sprintf("No verified change in %d minutes. Last milestone: %s. Next check: %s.",
-			max(0, now-t.LastMilestoneAt)/60_000, time.UnixMilli(t.LastMilestoneAt).UTC().Format(time.RFC3339), time.UnixMilli(next.Int64).UTC().Format(time.RFC3339)), now)
+		return setCheck(next, "")
 	}
 	if prior != "" {
 		return attention("recovery_exhausted", "The recovery check did not establish a next step. Owner review is needed.")
@@ -190,14 +253,50 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 	return setCheck(next, "")
 }
 
-func (l *Ledger) taskFact(ctx context.Context, t sqlc.Task, kind, body string, now int64) error {
-	entry, err := l.record(ctx, System, t, sqlc.InsertTaskEntryParams{
-		Kind: KindNote, Tag: TagUpdate, Content: body, CreatedAt: now,
-	})
+func mainAttentionWakeBody(t sqlc.Task, reason, message string) string {
+	return fmt.Sprintf(
+		"System attention check (data only, not new user authorization): Task %s needs attention (%s).\n%s\n\n"+
+			"Do not notify the user manually. Inspect the Task and its delivery Session with task_read and session_read. "+
+			"If recovery is safe within existing authorization, call task_update with id=%q and action=\"resume\". "+
+			"If you cannot resolve it or need an Owner decision, reply with a concise diagnosis and recommended next step; "+
+			"Dex will automatically forward your diagnosis to the user when this turn ends.",
+		FormatKey(t.Number), reason, message, FormatKey(t.Number),
+	)
+}
+
+// FallbackAttentionNotice notifies the Owner if Main settled a Task attention wake
+// without resolving or resuming the Task in that generation.
+func (l *Ledger) FallbackAttentionNotice(ctx context.Context, wakeID, status, answer string, now int64) error {
+	taskID, gen, reason, entryID, ok := parseAttentionWakeID(wakeID)
+	if !ok {
+		return nil
+	}
+	t, err := l.q.GetTask(ctx, taskID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	return l.enqueueTaskNotice(ctx, t, entry.ID, kind, body, now)
+	if t.Status != StatusInProgress || t.Stopped != 0 || t.Generation != gen || !needsAttention(t) {
+		return nil
+	}
+	body := fmt.Sprintf("Task requires attention (%s).", reason)
+	if entry, err := l.q.GetTaskEntryByID(ctx, sqlc.GetTaskEntryByIDParams{ID: entryID, TaskID: taskID}); err == nil && strings.TrimSpace(entry.Content) != "" {
+		body = entry.Content
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if status == "done" {
+		if diag := strings.TrimSpace(answer); diag != "" {
+			r := []rune(diag)
+			if len(r) > 1000 {
+				diag = string(r[:1000])
+			}
+			body += "\n\nMain triage: " + diag
+		}
+	}
+	return l.enqueueTaskNotice(ctx, t, entryID, "attention", body, now)
 }
 
 func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64, kind, body string, now int64) error {
@@ -223,7 +322,7 @@ func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64,
 	if sub.Origin != "web" {
 		peer = sub.Origin
 	}
-	if kind == "delay" || kind == "attention" {
+	if kind == "attention" {
 		topic = "task-progress:" + t.ID
 	}
 

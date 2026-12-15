@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 	"time"
 	"uuid"
 
@@ -13,7 +14,10 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-const checkDelay = 20 * time.Minute
+const (
+	checkDelay          = 20 * time.Minute
+	executionStallDelay = 2 * time.Hour
+)
 
 // DeliveryTask returns the Task whose responsible Session is the Session or
 // one of its ancestors. Links are history and never give this scope.
@@ -186,6 +190,39 @@ func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string,
 	updated, _, err = l.append(ctx, Owner, updated, status, updated.Title, 0,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, Content: note, CreatedAt: now})
 	if err != nil || stop {
+		return updated, err
+	}
+	return l.startDelivery(ctx, updated, now)
+}
+
+// ResumeFromAttention lets the Assignee Bot's Main session restart a stalled or
+// failed delivery once per milestone during its bound attention wake turn.
+func (l *Ledger) ResumeFromAttention(ctx context.Context, actor Actor, source string, t sqlc.Task, note string, now int64) (sqlc.Task, error) {
+	if err := authorize(ctx, l.q, actor, source, t, ActionResume); err != nil {
+		return t, err
+	}
+	content := "Task resumed by Main"
+	if strings.TrimSpace(note) != "" {
+		var err error
+		content, err = Content(note)
+		if err != nil {
+			return t, ErrInvalid
+		}
+	}
+	prev := t.AutoResumes
+	updated, err := l.fenceDelivery(ctx, t, false, now)
+	if err != nil {
+		return updated, err
+	}
+	updated, err = l.q.SetTaskAutoResumes(ctx, sqlc.SetTaskAutoResumesParams{
+		ID: updated.ID, Generation: updated.Generation, AutoResumes: prev + 1,
+	})
+	if err != nil {
+		return updated, err
+	}
+	updated, _, err = l.append(ctx, actor, updated, StatusInProgress, updated.Title, 0,
+		sqlc.InsertTaskEntryParams{Kind: KindStatus, Content: content, CreatedAt: now})
+	if err != nil {
 		return updated, err
 	}
 	return l.startDelivery(ctx, updated, now)

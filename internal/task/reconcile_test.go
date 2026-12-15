@@ -27,6 +27,7 @@ func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 			INSERT INTO submissions (id,session_id,content,origin,source,status,created_at,channel_context)
 			VALUES ('owner-route',1,'verify fixture','telegram:42','user','done',1,'{"accountId":"123"}')`)
 			row := createBoardTestTask(t, svc, "Verify stale attention", tasksvc.StatusInProgress, "")
+			boardExec(t, conn, `UPDATE tasks SET auto_resumes = 1 WHERE id = ?`, row.ID)
 			boardExec(t, conn, `INSERT INTO operations (key,bot_id,session_id,source_request_id,action,result)
 			VALUES ('assignee/new','assignee',1,'owner-route','new',json_object('id',?))`, row.ID)
 			const peer = "telegram:42"
