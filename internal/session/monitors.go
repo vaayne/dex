@@ -346,6 +346,32 @@ func (m MonitorInfo) completionTime() int64 {
 
 var ErrProcessStateUnknown = errors.New("cannot verify the identity of this process after Dex crashed; check it manually before stopping it")
 
+// MonitorCommandDetail returns the literal command and, for a Process, a bounded tail of recent
+// output masked against the Bot's Vault secrets.
+func (s *Service) MonitorCommandDetail(ctx context.Context, botID string, sessionID int64, id string) (string, string, error) {
+	if key, ok := strings.CutPrefix(id, "command-"); ok && s.background != nil {
+		if _, err := botSession(ctx, s.q, botID, sessionID); err != nil {
+			return "", "", err
+		}
+		command, output, err := s.background.CommandDetail(ctx, sessionID, key)
+		if errors.Is(err, background.ErrNotFound) {
+			return "", "", ErrNotFound
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if output != "" && s.engine != nil {
+			output, err = s.engine.MaskVault(ctx, botID, output)
+			if err != nil {
+				return "", "", err
+			}
+		}
+		return command, output, nil
+	}
+	command, err := s.MonitorCommand(ctx, botID, sessionID, id)
+	return command, "", err
+}
+
 // MonitorCommand returns only the literal command after the caller authorizes the Session.
 func (s *Service) MonitorCommand(ctx context.Context, botID string, sessionID int64, id string) (string, error) {
 	if key, ok := strings.CutPrefix(id, "command-"); ok && s.background != nil {
@@ -403,6 +429,7 @@ func (s *Service) stopMonitor(ctx context.Context, botID string, sessionID int64
 	case err != nil:
 		return MonitorInfo{}, err
 	}
+	s.activityChanged()
 	return monitorInfo(row), nil
 }
 
@@ -467,6 +494,7 @@ func (s *Service) cancelMonitor(ctx context.Context, botID string, sessionID int
 		return MonitorInfo{}, err
 	}
 	s.signal(sessionID)
+	s.activityChanged()
 	return monitorInfo(row), nil
 }
 

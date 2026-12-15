@@ -134,7 +134,7 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 					"eventType":       map[string]any{"type": "string", "description": "Trusted Source condition. The event type."},
 					"revision":        map[string]any{"type": "string", "description": "Trusted Source condition. The exact revision."},
 					"deadlineAt":      map[string]any{"type": "integer", "minimum": 1, "description": "Trusted Source condition. Deadline in Unix milliseconds, within 7 days."},
-					"label":           map[string]any{"type": "string", "description": "A command that starts at once only. A short name for this command."},
+					"label":           map[string]any{"type": "string", "description": "A command that starts at once only. A short, readable display label shown in the UI (e.g. 'Run unit tests')."},
 				}), tools.Set != nil && tools.StartProcess != nil, func(ctx context.Context, source engine.TaskContext, a createMonitorArgs) (MonitorInfo, error) {
 					command := strings.TrimSpace(a.Command)
 					scheduled := a.At != "" || a.DelaySeconds != 0

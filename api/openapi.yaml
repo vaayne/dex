@@ -5873,6 +5873,11 @@ components:
           type: string,
           description: Original unexpanded command text. May contain sensitive parameters.,
         }
+        output: {
+          type: string,
+          description: Bounded tail of recent output for a process monitor,
+          masked against Vault secrets.,
+        }
 
     Monitor:
       type: object
@@ -5897,6 +5902,10 @@ components:
         createdAt: { type: integer, format: int64 }
         endedAt: { type: integer, format: int64 }
         exitStatus: { type: integer }
+        label: {
+          type: string,
+          description: Optional explicit display label set when starting a process monitor.,
+        }
         prompt: { type: string }
         dueAt: { type: integer, format: int64 }
         intervalSeconds: { type: integer }

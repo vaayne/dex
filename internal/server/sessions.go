@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/background"
 	"github.com/recally-io/dex/internal/session"
 	"github.com/recally-io/dex/internal/upload"
 )
@@ -316,20 +317,31 @@ func (h *handler) GetSessionMonitorCommand(ctx context.Context, req api.GetSessi
 	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
 		return nil, err
 	}
-	command, err := h.Sessions.MonitorCommand(ctx, botID(ctx), req.SessionId, req.MonitorId)
+	command, output, err := h.Sessions.MonitorCommandDetail(ctx, botID(ctx), req.SessionId, req.MonitorId)
 	if err != nil {
 		return nil, err
 	}
+	body := api.MonitorCommand{Command: command}
+	if output != "" {
+		body.Output = &output
+	}
 	return api.GetSessionMonitorCommand200JSONResponse{
-		Body:    api.MonitorCommand{Command: command},
+		Body:    body,
 		Headers: api.GetSessionMonitorCommand200ResponseHeaders{CacheControl: "no-store"},
 	}, nil
 }
 
-// Project the public summary explicitly. Process labels may contain command text.
+// Project the public summary explicitly. Process labels are included only when explicitly set,
+// never when falling back to historical truncated command text.
 func monitorResponse(m session.MonitorInfo) api.Monitor {
 	out := api.Monitor{Id: m.ID, Type: api.MonitorType(m.Type), State: api.MonitorState(m.State), CreatedAt: m.CreatedAt, EndedAt: m.EndedAt, ExitStatus: m.ExitStatus}
-	if m.Type != "process" {
+	if m.Type == "process" {
+		if m.Label != "" && m.Label != background.CutLabel(m.Command) {
+			if folded := foldMonitorLabel(m.Label); folded != "" {
+				out.Label = &folded
+			}
+		}
+	} else {
 		out.DueAt = &m.DueAt
 		out.Prompt = &m.Prompt
 		out.IntervalSeconds = &m.IntervalSeconds
@@ -339,6 +351,14 @@ func monitorResponse(m session.MonitorInfo) api.Monitor {
 		out.Outcome = &m.Outcome
 	}
 	return out
+}
+
+func foldMonitorLabel(label string) string {
+	folded := strings.Join(strings.Fields(label), " ")
+	if utf8.RuneCountInString(folded) <= 60 {
+		return folded
+	}
+	return string([]rune(folded)[:60])
 }
 
 func (h *handler) GetMainSession(ctx context.Context, _ api.GetMainSessionRequestObject) (api.GetMainSessionResponseObject, error) {

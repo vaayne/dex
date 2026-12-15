@@ -149,18 +149,25 @@ sets the order of the shell and workspace changes.
   width (`760px` vs `1280px`) in Global Settings → General under Appearance.
   Use the same three-layer composer for all writable Sessions, including Main.
   Layer 1 sits above the card and stays empty when idle; it holds alerts,
-  notices, the collapsible single-row Monitors strip (hidden when there are no
-  monitors and no error), and exclusive focus cards for bot questions and CLI
-  permissions with a toggle to reveal the composer and a Stop action when
-  stoppable. Layer 2 is a single-bordered card with only `+` (attachments) and a
-  borderless model and thinking button on the left, and a single primary action
-  slot on the right (disabled send, terracotta send, ink stop when running with
-  no draft, or a terracotta split button for `Steer` / `Queue` and `Stop` when
-  running with a draft). Layer 3 is a 24px borderless footer below the card with
-  one Location trigger on the left (opening an `AdaptiveOverlay` for Runner and
-  inline project browsing) and ACP mode plus a 16px Context ring on the right.
-  Show active reminders, checks, and processes before at most three recent
-  completions in Monitors, and keep Outbox out of this strip. Keep approvals,
+  notices, the collapsible single-row Monitors strip (aggregating this
+  Session's monitors and direct active sub-sessions, hidden when there are no
+  monitors, active sub-sessions, or errors), and exclusive focus cards for bot
+  questions and CLI permissions with a toggle to reveal the composer and a Stop
+  action when stoppable. Layer 2 is a single-bordered card with only `+`
+  (attachments) and a borderless model and thinking button on the left, and a
+  single primary action slot on the right (disabled send, terracotta send, ink
+  stop when running with no draft, or a terracotta split button for `Steer` /
+  `Queue` and `Stop` when running with a draft). Layer 3 is a 24px borderless
+  footer below the card with one Location trigger on the left (opening an
+  `AdaptiveOverlay` for Runner and inline project browsing) and ACP mode plus a
+  16px Context ring on the right. Show active sub-sessions and active
+  reminders, checks, and processes before at most three recent completions in
+  Monitors, and keep Outbox out of this strip. Use tiered collapsed cues
+  (red error, warm orange for needs-attention sub-sessions or unknown state,
+  terracotta pulse with live `tabular-nums` elapsed time for running processes
+  and sub-sessions, quiet clock with countdown for scheduled waits, and muted
+  collapse once all work ends) while showing explicit process labels and
+  on-demand live masked output tails in expanded command details. Keep approvals,
   blocking errors, and their corrective actions visible. Make each primary
   touch target at least 44px wide and 44px high. Center Jump to latest on the
   transcript reading column above the composer. Use the same Web transcript and

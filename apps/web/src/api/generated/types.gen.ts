@@ -2232,6 +2232,10 @@ export type MonitorCommand = {
      * Original unexpanded command text. May contain sensitive parameters.
      */
     command: string;
+    /**
+     * Bounded tail of recent output for a process monitor
+     */
+    output?: string;
 };
 
 export type Monitor = {
@@ -2241,6 +2245,10 @@ export type Monitor = {
     createdAt: number;
     endedAt?: number;
     exitStatus?: number;
+    /**
+     * Optional explicit display label set when starting a process monitor.
+     */
+    label?: string;
     prompt?: string;
     dueAt?: number;
     intervalSeconds?: number;

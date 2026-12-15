@@ -76,9 +76,16 @@ Context ring. Clicking Location opens an `AdaptiveOverlay` (Dialog on desktop,
 Drawer on narrow screens) with Runner (using `runnerEditable`, not transcript
 content) and an inline project browser that does not send the composer draft.
 Session Monitors are separate from header Activity and render as a collapsible
-strip in Layer 1 for both writable and read-only Sessions, hidden when there are
-no monitors and no query error. The list query runs only while the Session is
-visible and ready. Command detail uses local state, not the query cache. `src/lib/attachments.ts` uploads files as the Owner adds
+strip in Layer 1 for both writable and read-only Sessions, aggregating the
+Session's monitors with direct active sub-sessions from `boardAttentionOptions`
+and staying hidden when there are no monitors, active sub-sessions, or query
+errors. The list query runs only while the Session is visible and ready, and
+invalidates when `boardAttention` reports a change in the current Session's
+`activeMonitors`. A local 1s timer updates live elapsed durations and
+countdowns only while active work or scheduled waits are present. Process
+monitors display only explicit labels (never command fallback text). Command
+detail uses local state (`no-store`), not the query cache, and polls running
+processes every 2.5s for live Vault-masked output tails. `src/lib/attachments.ts` uploads files as the Owner adds
 them; a message contains only upload IDs. The [session contract](../../docs/dev/sessions.md)
 owns Stop, fork, and result behavior. [Execution](../../docs/dev/execution.md)
 owns the event and history format. Activity and All sessions check the clock every

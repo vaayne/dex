@@ -84,7 +84,11 @@ func unknownProcessWarning(ctx context.Context, q *sqlc.Queries, botID string) (
 	var summary strings.Builder
 	fmt.Fprintf(&summary, " Unknown processes: %d. Dex will not signal them. Check them manually before approving. Use the Bot's Sessions and monitor_list to inspect recent processes and working directories.", len(processes))
 	for _, process := range processes[:min(len(processes), 3)] {
-		label, _ := cutRunes(strings.Join(strings.Fields(process.Label), " "), 24)
+		rawLabel := strings.Join(strings.Fields(process.Label), " ")
+		if rawLabel == "" {
+			rawLabel = "process " + process.ID[max(0, len(process.ID)-8):]
+		}
+		label, _ := cutRunes(rawLabel, 24)
 		fmt.Fprintf(&summary, " %s (PID %d; directory hidden).", strconv.QuoteToGraphic(label), process.Pid)
 	}
 	if len(processes) > 3 {

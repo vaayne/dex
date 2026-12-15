@@ -123,7 +123,7 @@ describe("Monitors", () => {
         return pre?.scrollWidth === pre?.clientWidth;
       }),
     ).toBe(true);
-    expect(await requests()).toBe("2");
+    expect(Number(await requests())).toBeGreaterThanOrEqual(2);
     await panel.getByRole("button", "Stop", { exact: true }).click();
     await panel.getByRole("button", "Keep running", { exact: true }).click();
     await expect(panel.getByText("Running", { exact: true })).toBeVisible();
@@ -239,5 +239,33 @@ describe("Monitors", () => {
     await expect(panel.getByRole("alert")).toContainText("Could not stop monitor: Retry fixture");
     await confirm.click();
     await expect(panel.getByText("Stopped", { exact: true })).toBeVisible();
+  });
+
+  test("shows explicit label in collapsed bar and live output tail in expanded detail", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open("/");
+    const work = await fixture(new URL(await browser.url()).origin);
+    const command = "printf 'live-step-%d\\n' 1; sleep 1; printf 'live-step-%d\\n' 2; exec sleep 60";
+    await work.create({ command, wake: "none", label: "Build pipeline" });
+    await expect.poll(async () => (await work.monitors())[0]?.state, { timeout: 10000 }).toBe("running");
+
+    await app.open(work.path);
+    const trigger = screen.getByRole("button", /^Monitors: 1 active/);
+    await expect(trigger).toContainText("Build pipeline");
+    await trigger.click();
+
+    const panel = screen.getByRole("region", "Monitors");
+    await expect(panel.getByRole("list", "Active").getByText("Build pipeline")).toBeVisible();
+    await panel.getByRole("button", "Show command", { exact: true }).click();
+    await expect(panel.getByText("Live output")).toBeVisible();
+    await expect(panel.getByText(/live-step-1/)).toBeVisible();
+    await expect(panel.getByText(/live-step-2/)).toBeVisible({ timeout: 8000 });
+
+    await panel.getByRole("button", "Stop", { exact: true }).click();
+    await panel.getByRole("button", "Confirm stop", { exact: true }).click();
+    await expect(screen.getByRole("button", /^Monitors: 0 active/)).toBeVisible();
   });
 });

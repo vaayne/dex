@@ -83,6 +83,7 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		}
 		return MonitorInfo{}, err
 	}
+	s.activityChanged()
 	return monitorInfo(row), nil
 }
 

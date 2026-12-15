@@ -198,6 +198,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, errors.Join(err, conn.Close())
 	}
 	changes := new(change.Broker)
+	bg.SetOnStateChange(func() { changes.Publish(change.TopicBoard) })
 	tasks := tasksvc.New(conn, wakeSession)
 	tasks.SetOnPeer(func(peer string) {
 		if bots != nil {
