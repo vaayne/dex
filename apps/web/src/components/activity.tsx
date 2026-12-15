@@ -263,7 +263,7 @@ export function LiveSessionsList({
           data-activity-row
           aria-current={active ? "page" : undefined}
           onClick={onNavigate}
-          className={rowLinkClass}
+          className={cn(rowLinkClass, !touchLayout && "group-hover/row:pr-9 group-focus-within/row:pr-9")}
         >
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-foreground">{row.title}</span>
