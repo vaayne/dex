@@ -286,6 +286,7 @@ test("keeps visit order while work finishes in the background and the page reloa
   const { data: a } = await createBotSession({ client, path, throwOnError: true });
   const pathA = `/b/${bot.id}/s/${a.id}`;
   const pathB = `/b/${bot.id}/s/${b.id}`;
+
   const runningRowA = browser.locator(
     `[data-slot="popover-content"] [aria-label="Running"] a[href="${pathA}"]`,
   );
@@ -381,6 +382,7 @@ test("keeps visit order while work finishes in the background and the page reloa
   const statusRowA = browser.locator(`[data-slot="popover-content"] a[href="${pathA}"]`);
   await expect(statusRowA).toHaveAccessibleName(/Done|Failed/, { timeout: 15_000 });
   await browser.locator(`[data-slot="popover-content"] a[href="${pathA}"] + button`).click();
+
   // Other E2E tests on the shared server can leave unread completions that fill the 5-row Recent budget.
   const markAllRead = browser
     .locator('[data-slot="popover-content"]')
@@ -393,11 +395,7 @@ test("keeps visit order while work finishes in the background and the page reloa
   await order();
 });
 
-test("reads finished work on open or by dismissal and keeps the history", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("reads finished work on open or by dismissal and keeps the history", async ({ app, browser }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await browser.clock.install({ time: Date.now() });
   await app.open("/board");
@@ -452,6 +450,7 @@ test("reads finished work on open or by dismissal and keeps the history", async 
   const openedPath = `/b/${bot.id}/s/${opened.id}`;
   const readPath = `/b/${bot.id}/s/${read.id}`;
   const popover = browser.locator('[data-slot="popover-content"]');
+
   const recentRow = (path: string) =>
     browser.locator(`[data-slot="popover-content"] [aria-label="Recent"] a[href="${path}"]`);
 
