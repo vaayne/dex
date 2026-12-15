@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.25.0] - 2026-12-15
+
+### Added
+
+- Expose seven core Dex platform tools (`notify_user`, `automation_report`, `ask_user`, `session_report`, `bot_delete`, `memory_source_read`, `genui_catalog`) and their prompt sections to the ACP MCP bridge (#660).
+- Attach the latest Artifact version published directly by a non-duplicate `changed` Automation run to its outbox notification. Channels with native file support such as Telegram deliver the file attachment after the text message, and other channels receive an Artifacts reference (#659).
+- Add bidirectional Task and Session navigation across Web and native clients: Session headers show a clickable `T-xx` badge linking to the Task, and Task Detail and `TaskCard` fall back to the latest linked Session after a Task is stopped or closed (#657).
+- Add `Automations`, `All sessions`, recent `Sessions`, and CLI or Task attention entries to the native `Cmd+K` command palette (#651).
+
+### Changed
+
+- Simplify Web and native navigation to a minimal sidebar without a `Sessions` section or inline Bot row buttons. Use a top-left `[Bot ▾]` dropdown for Bot identity and subpages, a top-right action bar with an always-visible `Sessions` status pill (popover on desktop and tablet, bottom sheet on mobile) backed by the aligned Sessions list, embedded chat header metadata (Automation origin, channel badges, and parent links), and unified `Artifacts` terminology (#650, #651, #652, #655).
+- Remove user-facing read-only Session limits so Automation and legacy IM Sessions accept direct Web input in place, enforce Automation rules per turn instead of per Session, and allow `followUp`, `steer`, and `ask_user` replies in any Task delivery Session regardless of Task status (#653).
+- Simplify the Task lifecycle to five states by removing `stopped` and `backlog` (Stop now fences delivery and returns the Task to `ready`), unify user-origin checks, permanently link delivery Sessions in `task_sessions`, allow `Continue` inside active delivery Sessions, collapse Task ACL and closeout into `Submit` and `Decide` with force-close confirmation for unresolved blockers, and replace `review_seq` with `If-Match` revision locking (#654, #656, #657).
+- Refactor Web reasoning and tool-use traces onto Base UI `Collapsible` and `Trace` primitives with a flat chronological timeline, grouped read-only exploration steps, single-layer historical turn folding, auto-expanded streaming thoughts and tool errors, clickable `web_search` links, compact `list` path badges, and lightweight Diff, Runner, and duration tail badges (#658).
+- Hide ended monitors from the Session activity strip above the chat composer so idle conversations no longer keep a `recently ended monitors` bar pinned (#648).
+- Streamline local `mise run check` into a fast changed-path static gate and consolidate public `mise tasks` from 40 to 11, moving CI and internal helpers under `.mise/scripts/` (#649).
+
+### Fixed
+
+- Route Telegram, Feishu, and WeChat `/stop` commands through atomic `StopDeliverySession` so stopping a delivery Session from an external channel fences its Task in the same transaction as Web Stop (#656).
+- Deliver fallback Task attention and acceptance notices to the Assignee Bot's `main` Session when a Task has no creation submission, and show source-less Web notices in the Timeline (#654).
+- Fix inverted native Bot status dot colors, add Automations and Provider error indicators, include `TaskKey` and Bot name in native child `ask_user` notifications, count `needs_attention` Tasks in Web and native Board badges without double-counting, hide the desktop-only `Wide reading width` toggle on mobile, and prevent `done` Sessions with active monitors from appearing in both `Running` and unread `Recent` (#650, #651, #652).
+
 ## [v0.24.0] - 2026-12-15
 
 ### Added
@@ -278,7 +302,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.25.0...HEAD
+[v0.25.0]: https://github.com/vaayne/dex/compare/v0.24.0...v0.25.0
 [v0.24.0]: https://github.com/vaayne/dex/compare/v0.23.0...v0.24.0
 [v0.23.0]: https://github.com/vaayne/dex/compare/v0.22.0...v0.23.0
 [v0.22.0]: https://github.com/vaayne/dex/compare/v0.21.3...v0.22.0
