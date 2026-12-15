@@ -20,10 +20,10 @@ func taskForInput(ctx context.Context, q *sqlc.Queries, id string) (string, erro
 	return taskID, err
 }
 
-// inDelivery reports whether c is the responsible Session of a Task or one of
-// its descendants.
+// inDelivery reports whether c is the responsible Session of an actively
+// running Task or one of its descendants.
 func inDelivery(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
-	_, ok, err := tasksvc.DeliveryTask(ctx, q, c.ID)
+	_, ok, err := tasksvc.ActiveDeliveryTask(ctx, q, c.ID)
 	return ok, err
 }
 
@@ -40,9 +40,9 @@ func deliveryScope(ctx context.Context, q *sqlc.Queries, c sqlc.Session, receipt
 }
 
 // Independent inputs have no Task receipt. Never let them bypass delivery
-// ownership, including through a fork, steering or an Automation target.
+// ownership, including through a fork, channel routing, or an Automation target.
 func acceptsIndependentInput(ctx context.Context, q *sqlc.Queries, c sqlc.Session) (bool, error) {
-	if ok, err := Writable(ctx, q, c); err != nil || !ok {
+	if dreaming, err := InDream(ctx, q, c); err != nil || dreaming {
 		return false, err
 	}
 	scoped, err := inDelivery(ctx, q, c)
@@ -74,13 +74,17 @@ func taskForMessage(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, m M
 		}
 		selected = task.ID
 	}
-	if t, scoped, err := tasksvc.DeliveryTask(ctx, q, conv.ID); err != nil {
+	t, activeDelivery, err := tasksvc.ActiveDeliveryTask(ctx, q, conv.ID)
+	if err != nil {
 		return "", err
-	} else if scoped {
+	}
+	if activeDelivery {
 		if selected != "" && selected != t.ID {
 			return "", ErrTaskConflict
 		}
 		selected = t.ID
+	} else if selected == "" {
+		return "", nil
 	}
 	if m.AnswersQuestion == "" {
 		return selected, nil

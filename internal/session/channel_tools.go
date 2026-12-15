@@ -16,7 +16,7 @@ func (s *Service) ChannelToolCaller(ctx context.Context, r engine.TaskContext) (
 	if err != nil || !s.ownerInput(source) {
 		return 0, errChannelToolCaller
 	}
-	if ok, err := Writable(ctx, s.q, conv); err != nil || !ok {
+	if dreaming, err := InDream(ctx, s.q, conv); err != nil || dreaming {
 		return 0, cmp.Or(err, errChannelToolCaller)
 	}
 	return conv.ID, nil

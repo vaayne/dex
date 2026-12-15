@@ -117,7 +117,7 @@ export function SessionsPage({
     <FramedPage
       headerTitle="All sessions"
       title="All sessions"
-      description="Find and manage sessions across your Bots. Automation runs are read-only."
+      description="Find and manage sessions across your Bots."
       toolbar={
         <div className="flex flex-col gap-3">
           <Input

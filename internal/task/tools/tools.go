@@ -62,8 +62,8 @@ func caller(ctx context.Context, q *sqlc.Queries, c engine.TaskContext) (sqlc.Se
 	if err != nil {
 		return conv, source, err
 	}
-	if ok, err := session.Writable(ctx, q, conv); err != nil || !ok {
-		return conv, source, cmp.Or(err, invalid("Tasks need main or a writable Session"))
+	if dreaming, err := session.InDream(ctx, q, conv); err != nil || dreaming {
+		return conv, source, cmp.Or(err, invalid("Tasks cannot run in dream sessions"))
 	}
 	return conv, source, nil
 }

@@ -3,7 +3,6 @@ package session
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/recally-io/dex/internal/change"
@@ -13,8 +12,7 @@ import (
 )
 
 var (
-	ErrProjectForbidden = errors.New("only writable sessions can set a project directory")
-	ErrProjectInvalid   = runner.ErrInvalidPath
+	ErrProjectInvalid = runner.ErrInvalidPath
 )
 
 // SetProject saves control state first. API changes apply on the next submit.
@@ -38,8 +36,8 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 	if err != nil {
 		return "", err
 	}
-	if ok, err := Writable(ctx, s.q, conv); err != nil || !ok {
-		return "", cmp.Or(err, ErrProjectForbidden)
+	if dreaming, err := InDream(ctx, s.q, conv); err != nil || dreaming {
+		return "", cmp.Or(err, ErrNotFound)
 	}
 	path, err = s.engine.ResolveProjectPath(ctx, botID, conv.RunnerID, path)
 	if err != nil {

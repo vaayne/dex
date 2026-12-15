@@ -69,7 +69,7 @@ Keep manual disclosure choices through streamed updates and completion.
 Historical turn folds keep the final answer and any Owner interaction outside
 step disclosures.
 Main can keep its composer mounted while hidden. Browser tests must skip
-`[inert]` subtrees. All writable Sessions share the three-layer composer:
+`[inert]` subtrees. All Sessions share the three-layer composer:
 Layer 1 above the card holds alerts, the collapsible Monitors strip, and
 exclusive focus cards (hiding the composer until the Owner chooses to message
 the Bot instead); Layer 2 holds `+` attachments, the borderless model and
@@ -80,7 +80,7 @@ Context ring. Clicking Location opens an `AdaptiveOverlay` (Dialog on desktop,
 Drawer on narrow screens) with Runner (using `runnerEditable`, not transcript
 content) and an inline project browser that does not send the composer draft.
 Session Monitors are separate from header Activity and render as a collapsible
-strip in Layer 1 for both writable and read-only Sessions, aggregating the
+strip in Layer 1 for all Sessions, aggregating the
 Session's monitors with direct active sub-sessions from `boardAttentionOptions`
 and staying hidden when there are no monitors, active sub-sessions, or query
 errors. The list query runs only while the Session is visible and ready, and

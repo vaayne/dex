@@ -28,7 +28,7 @@ bot/key constraint makes `GET /api/bots/{botId}/sessions/main` safe to repeat.
 It creates the control record on demand. Messages use
 `POST /api/bots/{botId}/sessions/{sessionId}/messages`. Main defaults to the Bot's model and
 thinking settings.
-`POST /api/bots/{botId}/sessions` takes no body and returns a writable
+`POST /api/bots/{botId}/sessions` takes no body and returns a
 session (`201`).
 Its stored channel key starts with `chat:`. One SQLite write reuses the newest Web session
 with no ordinary message, or creates one. Concurrent opens reuse the same row.
@@ -49,12 +49,12 @@ projection, but lists only active work and unread results. `busy` alone does not
 
 ### Composer settings
 
-Main and other writable sessions use the same composer controls. Settings opens
+Main and all other non-dream sessions use the same composer controls. Settings opens
 a non-modal popover next to the gear. It shows Runner, Project, and the ACP
 controls that the current model supports. Browse or save a directory in the
 same panel. A project change takes effect with the next message.
 
-`runnerEditable` reports whether a writable session can still pick its Runner.
+`runnerEditable` reports whether a session can still pick its Runner.
 The server uses the same conditions as the Runner write: no native execution,
 no fork origin, and no input receipt. Locked sessions still show the effective
 Runner. A change in progress blocks composer sends. If an input locks the Runner
@@ -625,7 +625,7 @@ reads an entry.
 
 ## Questions
 
-`ask_user` requires an active source input in a writable Web Session.
+`ask_user` requires an active non-automated source input in a non-dream Session.
 It asks one question of at most 1000 characters with 2 to 4 options of at most
 200 characters each. A `questions` row stores the text, options, and state:
 `open`, `answered`, `consumed`, or `dismissed`. A partial unique index allows
@@ -659,7 +659,7 @@ a "no answer" reply.
 A [tool policy](plugins.md#tool-policies) that returns `ask` denies the call.
 In the same writer transaction, `ToolApprove` saves a Question with the
 action `tool` in the Session of the call, under the rules of `ask_user`: an
-active source input in a writable Web Session, and no other active
+active non-automated source input in a non-dream Session, and no other active
 Question. The tool key of the call is the Question key, so a rerun of the call
 after a restart gets the same Question. A Session with another Question gets a tool error and no
 Question. **Nothing runs until the Owner approves.**
@@ -765,7 +765,7 @@ tool key, and the call returns at once.
   a restart consumes the rows that survived.
 - One row applies per pass, and a row is deleted as soon as it applies. A key that
   exists already queues nothing, so a replayed tool call applies once.
-- A session that is gone or no longer writable drops its rows. A CLI that
+- A session that is gone or owned by a Dream drops its rows. A CLI that
   advertises no compact command, or has not reported its commands yet, reports
   `ErrAcpCompact` and drops its row rather than sending a command that the CLI
   would read as text.

@@ -106,10 +106,10 @@ func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
 	run := d.runNow(t, routine.ID)
 	readonly := base("default", run.SessionID)
 	assertStatus(http.MethodGet, readonly+"/monitors", http.StatusOK)
-	assertStatus(http.MethodGet, readonly+stop, http.StatusForbidden)
-	assertStatus(http.MethodDelete, readonly+stop, http.StatusForbidden)
-	assertStatus(http.MethodGet, readonly+"/monitors/"+monitor.ID, http.StatusForbidden)
-	assertStatus(http.MethodDelete, readonly+"/monitors/"+monitor.ID, http.StatusForbidden)
+	assertStatus(http.MethodGet, readonly+stop, http.StatusNotFound)
+	assertStatus(http.MethodDelete, readonly+stop, http.StatusNotFound)
+	assertStatus(http.MethodGet, readonly+"/monitors/"+monitor.ID, http.StatusNotFound)
+	assertStatus(http.MethodDelete, readonly+"/monitors/"+monitor.ID, http.StatusNotFound)
 	// When the Process exits before Stop arrives, then the response retains the actual zero exit.
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)

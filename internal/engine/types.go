@@ -73,7 +73,6 @@ type Input struct {
 	RequestID, Content, Kind, Origin, Source string
 	Attachments                              []Attachment
 	Options
-	Automation bool
 	// Child marks an input to a conversation that has a parent.
 	Child bool
 	// FrontDesk selects communication guidance, not an execution mode or authority.

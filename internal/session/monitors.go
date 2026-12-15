@@ -123,7 +123,7 @@ func (s *Service) ToolMonitorSet(ctx context.Context, r engine.TaskContext, a Mo
 				return MonitorInfo{}, err
 			}
 		} else {
-			if ok, err := Writable(ctx, q, conv); err != nil || !ok || conv.ParentID.Valid {
+			if dreaming, err := InDream(ctx, q, conv); err != nil || dreaming || conv.ParentID.Valid {
 				return MonitorInfo{}, cmp.Or(err, errMonitorTarget)
 			}
 			if !wait.ValidMonitor(now.UnixMilli()) {
@@ -350,7 +350,7 @@ var ErrProcessStateUnknown = errors.New("cannot verify the identity of this proc
 // output masked against the Bot's Vault secrets.
 func (s *Service) MonitorCommandDetail(ctx context.Context, botID string, sessionID int64, id string) (string, string, error) {
 	if key, ok := strings.CutPrefix(id, "command-"); ok && s.background != nil {
-		if _, err := botSession(ctx, s.q, botID, sessionID); err != nil {
+		if _, err := s.nonDreamSession(ctx, botID, sessionID); err != nil {
 			return "", "", err
 		}
 		command, output, err := s.background.CommandDetail(ctx, sessionID, key)

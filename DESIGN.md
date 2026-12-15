@@ -144,7 +144,7 @@ sets the order of the shell and workspace changes.
   (`Maximize2` / `Minimize2`, Desktop only, synced with `dex-chat-width` and
   Settings → General under Appearance). Omit chat actions and the vertical
   divider on non-chat Bot sub-pages.
-  Use the same three-layer composer for all writable Sessions, including Main.
+  Use the same three-layer composer for all Sessions, including Main, Automations, and child Sessions.
   Layer 1 sits above the card and stays empty when idle; it holds alerts,
   notices, the collapsible single-row Monitors strip (aggregating this
   Session's monitors and direct active sub-sessions, hidden when there are no

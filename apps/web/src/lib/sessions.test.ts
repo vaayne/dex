@@ -21,7 +21,6 @@ test("Users find Owner waits before other work", () => {
     id,
     channel: "web",
     main: false,
-    readOnly: false,
     runnerEditable: false,
     cwd: "",
     title: "",

@@ -169,7 +169,6 @@ SELECT
     c.execution_id,
     -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
     CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
-    CAST((c.channel_key = 'main' OR c.channel_key LIKE 'chat:%') AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = c.id) AS INTEGER) AS writable,
     CAST(coalesce((SELECT r.automation_id FROM automation_runs r WHERE r.session_id = c.id LIMIT 1), '') AS TEXT) AS automation_id,
     CAST(max(
         c.created_at,
@@ -223,8 +222,8 @@ SELECT
     c.execution_id,
     -- Match the start guard in SetSessionRunner. The existing join checks all receipts.
     CAST(c.execution_id IS NULL AND c.forked_from IS NULL AND count(s.id) = 0 AS INTEGER) AS runner_editable,
-    CAST((c.channel_key = 'main' OR c.channel_key LIKE 'chat:%') AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = c.id) AS INTEGER) AS writable,
     CAST(coalesce((SELECT r.automation_id FROM automation_runs r WHERE r.session_id = c.id LIMIT 1), '') AS TEXT) AS automation_id,
+    CAST(coalesce(max(s.source = 'user' AND s.origin = 'web'), 0) AS INTEGER) AS has_owner_message,
     c.forked_from,
     f.title AS forked_from_title,
     f.channel_key AS forked_from_key,
@@ -408,12 +407,6 @@ LEFT JOIN submissions s ON s.id = r.id
 WHERE r.automation_id = sqlc.arg(automation_id)
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT sqlc.arg(row_limit);
-
--- name: CountAutomationPending :one
--- The messages without an answer in any Session that the Automation owns.
-SELECT count(*) FROM submissions s
-WHERE s.status = 'pending'
-    AND EXISTS (SELECT 1 FROM automation_runs r WHERE r.automation_id = @automation_id AND r.session_id = s.session_id);
 
 -- name: GetSessionOwner :one
 -- The Dream or the Automation that owns a Session. Both are empty for a chat.

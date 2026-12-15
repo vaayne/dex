@@ -496,17 +496,13 @@ export type SessionActivity = {
 export type Session = {
     id: number;
     /**
-     * External channel sessions are read-only in the web UI.
+     * The channel or origin of this session.
      */
     channel: 'web' | 'telegram' | 'wechat' | 'feishu' | 'automation';
     /**
      * This is the bot's main timeline.
      */
     main: boolean;
-    /**
-     * The web cannot send messages to this session now. A child session is writable at any time.
-     */
-    readOnly: boolean;
     /**
      * The automation that created the session.
      */
@@ -520,7 +516,7 @@ export type Session = {
      */
     runnerId?: string;
     /**
-     * The writable Session can still select a Runner before any input or native execution. Forks cannot change Runner.
+     * The Session can still select a Runner before any input or native execution. Forks cannot change Runner.
      */
     runnerEditable: boolean;
     title: string;

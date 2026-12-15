@@ -226,7 +226,7 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 					})
 				}}
 			}
-			nodes := []core.Node{item(locales.ForkSession(row), "fork", false), item(locales.CompactSession(row), "compact", c.ReadOnly || c.Busy)}
+			nodes := []core.Node{item(locales.ForkSession(row), "fork", false), item(locales.CompactSession(row), "compact", c.Busy)}
 			if c.Main {
 				nodes = append(nodes, item(locales.ClearMain(row), "clear", c.Busy))
 			}

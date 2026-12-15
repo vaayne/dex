@@ -139,12 +139,13 @@ func TestUserAutomationReusesItsSessionAndSkipsWhileBusy(t *testing.T) {
 		return !tr.running && n == 2
 	})
 
-	// The run stays readable; web input goes to the main timeline.
+	// The Owner can also reply directly in the Automation session.
 	status, raw := d.call(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", first.SessionID),
 		map[string]string{"id": uuid.NewV7().String(), "text": "echo reply"})
-	if status != http.StatusForbidden {
+	if status != http.StatusAccepted {
 		t.Fatalf("automation reply: %d %s", status, raw)
 	}
+	d.watch(t, first.SessionID).until(t, "owner reply in automation session", answered("bash: reply"))
 }
 
 func TestInvalidAutomationsAreRefused(t *testing.T) {

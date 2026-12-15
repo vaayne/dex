@@ -37,12 +37,12 @@ func (s *ToolService) toolCaller(ctx context.Context, q *sqlc.Queries, c engine.
 	if err != nil {
 		return conv, source, err
 	}
-	writable, err := session.Writable(ctx, q, conv)
+	dreaming, err := session.InDream(ctx, q, conv)
 	if err != nil {
 		return conv, source, err
 	}
-	if !writable || session.ToolInput(source, s.userOrigin) != db.SourceUser {
-		return conv, source, fmt.Errorf("%w: automation tools require a user input in a writable session", ErrInvalid)
+	if dreaming || session.ToolInput(source, s.userOrigin) != db.SourceUser {
+		return conv, source, fmt.Errorf("%w: automation tools require a user input in a non-dream session", ErrInvalid)
 	}
 	return conv, source, nil
 }

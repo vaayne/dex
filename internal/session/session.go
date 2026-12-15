@@ -49,9 +49,6 @@ type Session struct {
 	Settings          Settings
 	effectiveProvider string
 	effectiveRunnerID string
-	// Writable is true when the web UI can send input to the session now. Main, Session and child
-	// sessions are writable. A Session that an Automation owns is not.
-	Writable bool
 	// AutomationID names the Automation that owns this Session, or empty for ordinary chats.
 	AutomationID string
 	// ParentID is the session that created this child session. It is zero for any other session.
@@ -268,9 +265,14 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 var ErrMessageID = errors.New("the message ID belongs to another input")
 
 // Send accepts Web input only. A destination key never supplies an identity.
+// Non-chat keys (such as historical channel sessions) must already exist.
 func (s *Service) Send(ctx context.Context, botID, channelKey string, m Message) (int64, error) {
-	if !entry(channelKey) {
-		return 0, ErrNotFound
+	if channelKey != MainKey && !strings.HasPrefix(channelKey, sessionPrefix) {
+		if _, err := s.q.GetSessionByKey(ctx, sqlc.GetSessionByKeyParams{BotID: botID, ChannelKey: channelKey}); errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrNotFound
+		} else if err != nil {
+			return 0, err
+		}
 	}
 	return s.enqueue(ctx, botID, channelKey, "", db.SourceUser, "web", m, false)
 }
@@ -450,7 +452,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			}
 		}
 		if source == db.SourceUser {
-			if ok, err := Writable(ctx, q, conv); err != nil || !ok {
+			if dreaming, err := InDream(ctx, q, conv); err != nil || dreaming {
 				return 0, cmp.Or(err, ErrNotFound)
 			}
 		}
@@ -490,7 +492,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				return 0, err
 			}
 		}
-		if m.WhenBusy == "steer" || (channelInput && m.AnswersQuestion == "") {
+		if channelInput && m.AnswersQuestion == "" {
 			if ok, err := acceptsIndependentInput(ctx, q, conv); err != nil || !ok {
 				return 0, cmp.Or(err, ErrTaskConflict)
 			}
@@ -572,12 +574,14 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			if prior.SessionID != conv.ID || prior.Source != source || prior.Origin != origin || prior.Attachments != string(attachments) || cmp.Or(prior.WhenBusy, "followUp") != cmp.Or(m.WhenBusy, "followUp") {
 				return 0, ErrMessageID
 			}
-			priorTask, err := taskForInput(ctx, q, m.ID)
-			if err != nil {
-				return 0, err
-			}
-			if priorTask != taskID {
-				return 0, ErrMessageID
+			if taskID != "" {
+				priorTask, err := taskForInput(ctx, q, m.ID)
+				if err != nil {
+					return 0, err
+				}
+				if priorTask != taskID {
+					return 0, ErrMessageID
+				}
 			}
 			original, err := originalMessageContent(ctx, q, prior, m.AnswersQuestion)
 			if err != nil {
@@ -748,7 +752,7 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
 			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-			Writable: r.Writable != 0, AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
+			AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
 			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
 		sessions[i].Ended, sessions[i].EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
@@ -783,8 +787,9 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	}
 	c := Session{
 		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		Busy: r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
-		Writable: r.Writable != 0, AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
+		HasOwnerMessage: r.HasOwnerMessage != 0,
+		Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
+		AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom:        forkOrigin(r),
 		effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		RunningSince: r.RunningSince, SeenAt: r.SeenAt,
@@ -887,16 +892,17 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(source), nativeOrigin(current)
 	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
 	taskWake := source == db.SourceTask
-	delivery, scoped, err := tasksvc.DeliveryTask(ctx, s.q, conv.ID)
+	delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, s.q, conv.ID)
 	if err != nil {
 		return err
 	}
-	// A delivery waits in control storage, never in a native follow-up queue.
-	// Only an explicit user reject is terminal. ACP can steer plain Web text
-	// after reserving its single native follow-up slot.
+	// A delivery waits in control storage, never in a native follow-up queue,
+	// except when the Owner steers directly. Only an explicit user reject is
+	// terminal. ACP can steer plain Web text after reserving its single native
+	// follow-up slot.
 	steerAcp := false
 	switch {
-	case taskWake || scoped:
+	case taskWake || (scoped && (source != db.SourceUser || current.WhenBusy != "steer")):
 		input.WhenBusy = "reject"
 	case input.ACP && current.WhenBusy == "steer":
 		input.WhenBusy = "followUp"
@@ -912,7 +918,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		input.ModelSuffix = systemTurnSuffix + taskWakeSuffix
 	case !input.ACP && (source == db.SourceChild || source == db.SourceWake):
 		input.ModelSuffix = systemTurnSuffix
-	case source == db.SourceAutomation && !input.Automation:
+	case source == db.SourceAutomation:
 		input.ModelSuffix = BoundRoutineCheckSuffix
 	case source == db.SourceUser && isChannelOrigin(current.Origin):
 		input.ModelSuffix = ChannelReplySuffix
@@ -1025,7 +1031,7 @@ func checkAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := checkRunScope(ctx, q, conv, id); errors.Is(err, sql.ErrNoRows) {
+	if err := checkRunScope(ctx, q, conv, source); errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%w: Task scope is no longer current", engine.ErrInvalidInput)
 	} else if err != nil {
 		return err
@@ -1069,7 +1075,6 @@ func inputForSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, op
 	}
 	input := engine.Input{
 		Options: options, Child: conv.ParentID.Valid, FrontDesk: conv.ChannelKey == MainKey,
-		Automation: o.AutomationID != "",
 	}
 	// Dream entries cite the sessions they read instead of using the chat source.
 	if o.DreamID != "" {

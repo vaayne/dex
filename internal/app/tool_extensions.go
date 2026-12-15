@@ -32,17 +32,17 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		edit.Remove = []string{"sessions", "session-reading", "monitors", "work-loop", "automations", "artifact-tools", "outbox"}
 		edit.Add = []string{"dream-message"}
 		return edit
-	case input.Automation:
-		edit.Remove = []string{"automations", "outbox"}
-		edit.Add = []string{"automation-check", "bots", "artifact-tools"}
 	default:
-		// A bound Automation uses this same selection. Handlers authorize each
-		// call against its own receipt, not the current extension list.
+		// All non-dream sessions share the same interactive toolset; handlers
+		// authorize each call against its own receipt. Strip automation-check and
+		// restore automations so persisted pre-upgrade Automation sessions work
+		// seamlessly when the Owner joins the conversation.
+		edit.Remove = append(edit.Remove, "automation-check")
 		if input.FrontDesk {
 			edit.Remove = append(edit.Remove, "work-loop")
 			edit.Add = append(edit.Add, "front-desk")
 		}
-		edit.Add = append(edit.Add, "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage")
+		edit.Add = append(edit.Add, "automations", "channel-read", "channel-manage", "ask-user", "outbox", "artifact-tools", "bots", "bot-manage")
 		if !input.Child {
 			edit.Add = append(edit.Add, "tasks")
 		}

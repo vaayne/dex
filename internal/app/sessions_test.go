@@ -18,7 +18,6 @@ import (
 type sessionInfo struct {
 	sessionListItem
 	Main      bool   `json:"main"`
-	ReadOnly  bool   `json:"readOnly"`
 	UpdatedAt int64  `json:"updatedAt"`
 	ParentID  *int64 `json:"parentId"`
 }
@@ -50,7 +49,7 @@ func TestUserCreatesAndReusesEmptySessionSession(t *testing.T) {
 	d := startDex(t, dir, "")
 	main := d.mainSession(t)
 	first := d.newSession(t)
-	if first.ID == main || first.Main || first.ReadOnly || first.Channel != "web" || first.Title != "" {
+	if first.ID == main || first.Main || first.Channel != "web" || first.Title != "" {
 		t.Fatalf("new session: %+v", first)
 	}
 	if again := d.newSession(t); again.ID != first.ID {
