@@ -80,11 +80,6 @@ export type ModelOverride = {
   save: (model: Model | null) => Promise<void>;
 };
 
-/** Model selection closes on success; failed model saves and thinking changes stay open. */
-export function nextModelPickerOpen(event: "model-saved" | "model-failed" | "thinking-saved"): boolean {
-  return event !== "model-saved";
-}
-
 // An anchored, non-modal model list. A click on a model saves it at once; the list stays open
 // with the error when the save fails. Without override, the list sets the bot's model.
 export function ModelPicker({
@@ -111,7 +106,7 @@ export function ModelPicker({
           ? saveModel(botId, model.provider, model.id)
           : Promise.resolve(),
     onSuccess: (_, model) => {
-      setOpen(nextModelPickerOpen("model-saved"));
+      setOpen(false);
 
       if (!override && model) notify(`The bot model is now ${model.name}. It applies from the next message.`);
     },

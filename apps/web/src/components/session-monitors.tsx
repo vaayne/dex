@@ -23,14 +23,6 @@ function isActive(m: Monitor) {
   return m.state === "scheduled" || m.state === "starting" || m.state === "running";
 }
 
-export function partitionMonitors(monitors: Monitor[]) {
-  const active = monitors.filter(isActive);
-  const unconfirmed = monitors.filter((m) => m.state === "unknown");
-  const ended = monitors.filter((m) => !isActive(m) && m.state !== "unknown").slice(0, 3);
-
-  return { active, unconfirmed, ended };
-}
-
 function duration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
 
@@ -109,17 +101,20 @@ function MonitorStrip({
 
   if (!query.error && monitors.length === 0) return null;
 
-  const { active, unconfirmed, ended } = partitionMonitors(monitors);
+  const active = monitors.filter(isActive);
+  const unconfirmed = monitors.filter((m) => m.state === "unknown");
+  const ended = monitors.filter((m) => !isActive(m) && m.state !== "unknown").slice(0, 3);
   const quiet = !query.error && active.length === 0 && unconfirmed.length === 0;
   const label = `Monitors: ${active.length} active`;
+  const count = (n: number, kind: string) => `${n} ${kind} monitor${n === 1 ? "" : "s"}`;
 
   const summary = query.error
     ? "Monitors unavailable"
     : active.length > 0
-      ? `${active.length} active monitor${active.length === 1 ? "" : "s"}`
+      ? count(active.length, "active")
       : unconfirmed.length > 0
-        ? `${unconfirmed.length} unconfirmed monitor${unconfirmed.length === 1 ? "" : "s"}`
-        : `${ended.length} recently ended monitor${ended.length === 1 ? "" : "s"}`;
+        ? count(unconfirmed.length, "unconfirmed")
+        : count(ended.length, "recently ended");
 
   const preview = active[0]?.prompt || unconfirmed[0]?.prompt || ended[0]?.prompt;
 
@@ -162,11 +157,7 @@ function MonitorStrip({
         >
           {summary}
         </span>
-        {preview && !query.error ? (
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">{preview}</span>
-        ) : (
-          <span className="flex-1" />
-        )}
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{!query.error ? preview : null}</span>
         <ChevronDown
           aria-hidden
           className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}

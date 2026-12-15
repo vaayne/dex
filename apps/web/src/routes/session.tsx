@@ -33,13 +33,14 @@ import { useAttachments } from "../lib/attachments";
 import { sessionKind, sessionTime } from "../lib/sessions";
 import { SessionMonitors } from "../components/session-monitors";
 import {
+  ContextRing,
+  resolveContextUsage,
   SessionAcpMode,
   SessionLocationDialog,
   SessionLocationTrigger,
   SessionModel,
   sessionSettingsSaveKey,
 } from "../components/session-settings";
-import { ContextRing, resolveContextUsage } from "../components/context-ring";
 import { sessionRunnerSaveKey, useRunnerSendBlock } from "../components/session-runner";
 import { sessionProjectSaveKey } from "../components/session-project";
 import {
@@ -71,14 +72,6 @@ import { MainPane, Note } from "../components/page";
 import { Button, buttonVariants } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { cn, newId } from "../lib/utils";
-
-/** Keep the composer revealed only while the same pending interaction stays active. */
-export function resolveRevealedPendingKey(
-  revealedKey: string | null,
-  pendingKey: string | null,
-): string | null {
-  return revealedKey !== null && revealedKey === pendingKey ? revealedKey : null;
-}
 
 export function SessionPage({ sessionId }: { sessionId?: number }) {
   const botId = useBotId();
@@ -487,7 +480,8 @@ function Session({
   const savingProject = useIsMutating({ mutationKey: sessionProjectSaveKey(sessionId) }) > 0;
   const savingSettings = savingModelOrMode || savingProject;
   const savingRunner = useIsMutating({ mutationKey: sessionRunnerSaveKey(sessionId) }) > 0;
-  const settingsPending = savingRunner || savingSettings;
+  const locationPending = savingRunner || savingProject;
+  const settingsPending = locationPending || savingModelOrMode;
 
   const reason = !modelReady
     ? "Choose an available model before you send."
@@ -607,12 +601,12 @@ function Session({
         ]),
   ];
 
-  const contextUsage = resolveContextUsage({
+  const contextUsage = resolveContextUsage(
     isAcp,
-    acpUsage: session.data?.acpUsage,
     items,
-    contextWindow: settings.bot.contextWindow ?? settings.contextWindow,
-  });
+    session.data?.acpUsage,
+    settings.bot.contextWindow ?? settings.contextWindow,
+  );
 
   async function sendText(
     text: string,
@@ -704,14 +698,14 @@ function Session({
   const interaction = running ? session.data?.acpInteraction : undefined;
   const openQuestion = session.data?.question?.status === "open" ? session.data.question : undefined;
   const pendingKey = interaction ? `acp:${interaction.id}` : openQuestion ? `q:${openQuestion.id}` : null;
-  const nextRevealedKey = resolveRevealedPendingKey(revealedPendingKey, pendingKey);
+  const nextRevealedKey = revealedPendingKey === pendingKey ? revealedPendingKey : null;
 
   if (nextRevealedKey !== revealedPendingKey) setRevealedPendingKey(nextRevealedKey);
 
   const composerRevealed = Boolean(pendingKey && nextRevealedKey === pendingKey);
   const hideComposer = Boolean(pendingKey) && !composerRevealed;
 
-  if ((!visible || (hideComposer && !settingsPending)) && locationOpen) setLocationOpen(false);
+  if ((!visible || (hideComposer && !locationPending)) && locationOpen) setLocationOpen(false);
 
   const resolving = resolveInteraction.variables?.body.interactionId === interaction?.id;
 
@@ -865,8 +859,11 @@ function Session({
                   {contextUsage ? (
                     <ContextRing
                       usage={contextUsage}
-                      canCompact={!isAcp && !empty && !running && !pending}
-                      onCompact={() => void compactCommand.run("").catch(() => {})}
+                      onCompact={
+                        !isAcp && !empty && !running && !pending
+                          ? () => void compactCommand.run("").catch(() => {})
+                          : undefined
+                      }
                     />
                   ) : null}
                 </div>
@@ -920,11 +917,11 @@ function Session({
           onTextChange={setDraft}
         />
       )}
-      {visible && locationOpen && (!hideComposer || settingsPending) && session.data ? (
+      {visible && locationOpen && (!hideComposer || locationPending) && session.data ? (
         <SessionLocationDialog
           session={session.data}
           settings={settings}
-          pending={savingRunner || savingProject}
+          pending={locationPending}
           triggerRef={locationTriggerRef}
           onClose={() => setLocationOpen(false)}
         />

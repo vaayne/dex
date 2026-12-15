@@ -3,7 +3,7 @@ import { useRef, useState, type RefObject } from "react";
 import { ChevronDown, Cpu, Folder, Shield } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
-import type { AcpMode, Session, SessionSettingsInput } from "../api/generated/types.gen";
+import type { AcpMode, AcpUsage, Item, Session, SessionSettingsInput } from "../api/generated/types.gen";
 import { patchSessionSettings } from "../api/generated/sdk.gen";
 import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
@@ -23,6 +23,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 // The Composer waits for this save. The model of a CLI provider selects the machine of the next message.
 export const sessionSettingsSaveKey = (sessionId: number) => ["patchSessionSettings", sessionId];
@@ -277,5 +278,144 @@ export function SessionAcpMode({
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const clampPct = (used: number, size: number) => Math.min(100, Math.max(0, Math.round((100 * used) / size)));
+
+export function resolveContextUsage(
+  isAcp: boolean,
+  items: Item[],
+  acpUsage?: AcpUsage,
+  contextWindow?: number,
+) {
+  if (isAcp) {
+    if (!acpUsage || acpUsage.size <= 0) return null;
+    const { used, size, cost } = acpUsage;
+
+    return { used, size, pct: clampPct(used, size), cost, estimated: false };
+  }
+
+  if (!contextWindow || contextWindow <= 0) return null;
+
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+
+    if (item.kind === "boundary" && (item.boundary === "reset" || item.boundary === "compaction")) break;
+
+    if (item.kind === "assistant" && item.usage) {
+      const used = item.usage.input + item.usage.output;
+
+      return used > 0
+        ? { used, size: contextWindow, pct: clampPct(used, contextWindow), estimated: true }
+        : null;
+    }
+  }
+
+  return null;
+}
+
+export function ContextRing({
+  usage,
+  onCompact,
+}: {
+  usage: NonNullable<ReturnType<typeof resolveContextUsage>>;
+  onCompact?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  useNativeBackOverlay(open, () => setOpen(false));
+
+  const tone = usage.pct >= 90 ? "text-red" : usage.pct >= 75 ? "text-orange" : "text-muted-foreground";
+  const barTone = usage.pct >= 90 ? "bg-red" : usage.pct >= 75 ? "bg-orange" : "bg-foreground";
+  const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
+  const summary = `${count(usage.used)} / ${count(usage.size)} tokens`;
+
+  const price =
+    usage.cost && /^[A-Z]{3}$/i.test(usage.cost.currency)
+      ? new Intl.NumberFormat("en-US", {
+          style: "currency",
+          currency: usage.cost.currency.toUpperCase(),
+        }).format(usage.cost.amount)
+      : null;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className={cn(
+              "size-6 shrink-0 rounded-full hover:bg-accent max-sm:size-11 pointer-coarse:size-11",
+              tone,
+            )}
+          />
+        }
+        aria-label={`Context usage: ${usage.pct}%`}
+        title={`${summary} (${usage.pct}%)`}
+      >
+        <svg
+          viewBox="0 0 18 18"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          className="size-4 -rotate-90"
+          aria-hidden
+        >
+          <circle cx="9" cy="9" r="6.5" className="opacity-20" />
+          <circle
+            cx="9"
+            cy="9"
+            r="6.5"
+            pathLength={100}
+            strokeLinecap="round"
+            strokeDasharray={100}
+            strokeDashoffset={100 - usage.pct}
+          />
+        </svg>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="end"
+        sideOffset={6}
+        aria-label="Context usage"
+        className="w-60 gap-2 rounded-xl p-3 shadow-raised"
+      >
+        <div className="flex items-baseline justify-between gap-2 text-xs font-medium">
+          <span className="text-foreground">Context</span>
+          <span className={cn("tabular-nums", tone)}>{usage.pct}%</span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+          <div
+            className={cn("h-full rounded-full transition-all", barTone)}
+            style={{ width: `${usage.pct}%` }}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {summary}
+          {usage.estimated ? " · Estimated" : null}
+        </p>
+        {price ? <p className="text-xs text-muted-foreground tabular-nums">Cost {price}</p> : null}
+        {onCompact ? (
+          <div className="border-t border-border pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              className="w-full max-sm:min-h-11 pointer-coarse:min-h-11"
+              onClick={() => {
+                setOpen(false);
+                onCompact();
+              }}
+            >
+              Compact context
+            </Button>
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 }

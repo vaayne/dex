@@ -391,11 +391,12 @@ export function Composer({
               e.nativeEvent.keyCode !== 229
             ) {
               e.preventDefault();
-              const alternate = (e.metaKey || e.ctrlKey) && running && !queueOnly;
 
-              const nextMode = alternate
-                ? resolveEnterSendMode(sendMode, { running, queueOnly, alternate: true })
-                : undefined;
+              const nextMode = resolveEnterSendMode(sendMode, {
+                running,
+                queueOnly,
+                alternate: e.metaKey || e.ctrlKey,
+              });
 
               void send(true, nextMode).catch(() => {});
             }

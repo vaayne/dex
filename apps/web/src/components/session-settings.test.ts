@@ -1,13 +1,6 @@
 import { expect, test } from "vite-plus/test";
-import { nextModelPickerOpen } from "./model-picker";
-import { defaultAcpMode } from "./session-settings";
-import type { AcpMode } from "../api/generated/types.gen";
-
-test("nextModelPickerOpen closes on model save and stays open on model error or thinking save", () => {
-  expect(nextModelPickerOpen("model-saved")).toBe(false);
-  expect(nextModelPickerOpen("model-failed")).toBe(true);
-  expect(nextModelPickerOpen("thinking-saved")).toBe(true);
-});
+import { defaultAcpMode, resolveContextUsage } from "./session-settings";
+import type { AcpMode, Item } from "../api/generated/types.gen";
 
 test("defaultAcpMode prefers full-access only for agy", () => {
   // Given mode lists reported by Antigravity and another ACP CLI.
@@ -46,4 +39,42 @@ test("defaultAcpMode prefers full-access only for agy", () => {
       "agy",
     )?.id,
   ).toBe("bypass");
+});
+
+test("resolveContextUsage clamps ACP usage and estimates native usage across boundaries", () => {
+  expect(resolveContextUsage(true, [], undefined, 100_000)).toBeNull();
+  expect(resolveContextUsage(true, [], { used: 500, size: 0 }, 100_000)).toBeNull();
+  expect(
+    resolveContextUsage(true, [], { used: 150_000, size: 100_000, cost: { amount: 0.42, currency: "USD" } }),
+  ).toEqual({
+    used: 150_000,
+    size: 100_000,
+    pct: 100,
+    cost: { amount: 0.42, currency: "USD" },
+    estimated: false,
+  });
+
+  const items: Item[] = [
+    { kind: "assistant", id: "a1", text: "old", usage: { input: 90_000, output: 5_000 } },
+    { kind: "boundary", id: "b1", boundary: "reset" },
+    { kind: "assistant", id: "a2", text: "after reset", usage: { input: 20_000, output: 5_000 } },
+    { kind: "boundary", id: "b2", boundary: "runner" },
+    { kind: "user", id: "u1", text: "hi" },
+  ];
+
+  expect(resolveContextUsage(false, items, undefined, 100_000)).toEqual({
+    used: 25_000,
+    size: 100_000,
+    pct: 25,
+    estimated: true,
+  });
+  expect(
+    resolveContextUsage(
+      false,
+      [...items, { kind: "boundary", id: "b3", boundary: "compaction" }],
+      undefined,
+      100_000,
+    ),
+  ).toBeNull();
+  expect(resolveContextUsage(false, items, undefined, 0)).toBeNull();
 });
