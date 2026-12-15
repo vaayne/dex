@@ -159,6 +159,11 @@ func (a *workspaceClient) ListHeldEvents(ctx context.Context) (*api.ListHeldEven
 	return out, a.doJSON(ctx, http.MethodGet, "/api/events/held", nil, out)
 }
 
+func (a *workspaceClient) GetSettings(ctx context.Context) (*api.Settings, error) {
+	out := new(api.Settings)
+	return out, a.doJSON(ctx, http.MethodGet, "/api/settings", nil, out)
+}
+
 func (a *workspaceClient) GetMainSession(ctx context.Context, botID string) (api.Session, error) {
 	var out api.Session
 	err := a.doJSON(ctx, http.MethodGet, botPath(botID)+"/sessions/main", nil, &out)

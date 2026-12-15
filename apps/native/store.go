@@ -20,6 +20,7 @@ type workspaceStore struct {
 	attentionProblem *core.Signal[string]
 	refreshAttention func()
 	held             *core.Signal[*api.ListHeldEvents200JSONResponse]
+	providerErrors   *core.Signal[int]
 	connected        *core.Signal[bool]
 	now              func() int64
 	listeners        map[string]map[*topicListener]struct{}
@@ -45,6 +46,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		attention:        core.NewSignal[*api.BoardAttention](cx, nil),
 		attentionProblem: core.NewSignal(cx, ""),
 		held:             core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
+		providerErrors:   core.NewSignal(cx, 0),
 		connected:        core.NewSignal(cx, false),
 		listeners:        make(map[string]map[*topicListener]struct{}),
 	}
@@ -72,6 +74,19 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	}, s.attention.Set, expire)
 	s.refreshAttention = refreshAttention
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
+	refreshSettings := workspaceFeed(ctx, post, func(ctx context.Context) (int, error) {
+		settings, err := client.GetSettings(ctx)
+		if err != nil {
+			return 0, err
+		}
+		count := 0
+		for _, p := range settings.Providers {
+			if p.Error != nil && *p.Error != "" {
+				count++
+			}
+		}
+		return count, nil
+	}, s.providerErrors.Set, expire)
 	var tick func()
 	tick = func() {
 		now.Set(time.Now().UnixMilli())
@@ -88,6 +103,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	go client.streamChanges(ctx, func() {
 		refreshBots()
 		board()
+		refreshSettings()
 		post(func() {
 			s.connected.Set(true)
 			// A reconnect can miss changes while the stream is down.
@@ -102,6 +118,8 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 				refreshBots()
 			case "board":
 				board()
+			case "settings":
+				refreshSettings()
 			}
 		}
 		post(func() {
