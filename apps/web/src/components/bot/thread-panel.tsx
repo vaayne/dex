@@ -168,9 +168,7 @@ export function ThreadView({
       if (!container || !content) return;
 
       const observer = new ResizeObserver(() => {
-        if (container.clientHeight > 0 && scroll.pinned.current) {
-          scroll.scrollToBottom(container);
-        }
+        if (scroll.pinned.current) scroll.scrollToBottom(container);
       });
 
       observer.observe(content);

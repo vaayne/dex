@@ -347,6 +347,11 @@ describe("Chat scroll pinning", () => {
     });
 
     await expect(screen.getByText("echo: unpinned-new-message", { exact: true })).toBeAttached();
+    // Wait two animation frames so ResizeObserver has a chance to run before verifying no pull-back.
+    await browser.evaluate(
+      () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
     const afterGrow = await readScrollMetrics(browser);
     expect(afterGrow).not.toBeNull();
     expect(afterGrow!.gap).toBeGreaterThan(100);

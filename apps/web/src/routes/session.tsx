@@ -462,10 +462,7 @@ function Session({
     if (!pane || !container || !transcript) return;
 
     const measure = () => {
-      if (container.clientHeight > 0 && scroll.pinned.current) {
-        scroll.scrollToBottom(container);
-      }
-
+      if (scroll.pinned.current) scroll.scrollToBottom(container);
       setGutter(container.offsetWidth - container.clientWidth);
     };
 
@@ -483,10 +480,6 @@ function Session({
     !state.notifications?.entries.length &&
     state.historyBefore === undefined &&
     connection === "ready";
-
-  useLayoutEffect(() => {
-    if (visible && !blank) scroll.restoreOnVisible(scroller.current);
-  }, [visible, blank, scroll]);
 
   const bots = useQuery(listBotsOptions());
 
@@ -1020,9 +1013,7 @@ function Session({
                 onScroll={() => {
                   const el = scroller.current;
 
-                  if (el && el.clientHeight > 0) {
-                    setJump(!scroll.onScroll(el));
-                  }
+                  if (el) setJump(!scroll.onScroll(el));
                 }}
               >
                 {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
