@@ -7,7 +7,19 @@ type HostMessage =
   | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
   | { op: "ready"; embedded: true }
   | { op: "openNativeRoute" | "embeddedRoute"; route: string }
-  | { op: "embeddedTitle"; route: string; title: string; main: boolean }
+  | {
+      op: "embeddedTitle";
+      route: string;
+      title: string;
+      main: boolean;
+      channel?: string;
+      automationId?: string;
+      parentId?: number;
+      parentBotId?: string;
+      parentBotName?: string;
+      parentTitle?: string;
+      parentMain?: boolean;
+    }
   | { op: "embeddedOverlay"; open: boolean }
   | { op: "authRequired" }
   | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }

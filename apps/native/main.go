@@ -724,6 +724,7 @@ func root(cx *core.Scope) core.Node {
 							s.artifactAction = newViewAction(view, s)
 							s.chatSessionName = core.NewSignal(view, "")
 							s.chatSessionMain = core.NewSignal[*bool](view, nil)
+							s.chatSessionMeta = core.NewSignal(view, chatHeaderMeta{})
 							s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
 							host.nativeStore = s.store
 							shell = s

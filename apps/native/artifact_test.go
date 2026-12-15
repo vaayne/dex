@@ -99,10 +99,10 @@ func TestUserOpensSessionArtifactsPopoverAndNavigatesToAllArtifacts(t *testing.T
 	app.WaitFor("id:artifacts-popover >> text:main-report.md", 10*time.Second)
 	app.WaitFor("id:all-artifacts", 10*time.Second)
 	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
-	wantAllRoute := `"/artifacts?session=` + strconv.FormatInt(mainSess.Id, 10) + `"`
+	wantAllRoute := `"/artifacts?bot=default"`
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", wantAllRoute) })
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
-	embeddedRoute(app, "/artifacts?session="+strconv.FormatInt(mainSess.Id, 10))
+	embeddedRoute(app, "/artifacts?bot=default")
 	app.AccessibilityAction("id:artifacts-back-to-chat", core.ActionActivate)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
 }

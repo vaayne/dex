@@ -4,6 +4,7 @@ import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
+import type { Session } from "../api/generated/types.gen";
 import {
   getSessionOptions,
   getMainSessionOptions,
@@ -52,6 +53,57 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
     default:
       return [];
   }
+}
+
+type EmbeddedTitleSession = Pick<
+  Session,
+  "main" | "title" | "channel" | "automationId" | "parentId" | "parentBotId" | "parentBotName"
+>;
+
+type EmbeddedTitleParent = Pick<Session, "main" | "title">;
+
+type EmbeddedTitleMessage = {
+  op: "embeddedTitle";
+  route: string;
+  title: string;
+  main: boolean;
+  channel?: string;
+  automationId?: string;
+  parentId?: number;
+  parentBotId?: string;
+  parentBotName?: string;
+  parentTitle?: string;
+  parentMain?: boolean;
+};
+
+export function buildEmbeddedTitleMessage(
+  route: string,
+  session: EmbeddedTitleSession,
+  parent?: EmbeddedTitleParent,
+): EmbeddedTitleMessage {
+  const message: EmbeddedTitleMessage = {
+    op: "embeddedTitle",
+    route,
+    title: session.title || "",
+    main: session.main,
+  };
+
+  if (session.channel) message.channel = session.channel;
+
+  if (session.automationId) message.automationId = session.automationId;
+
+  if (session.parentId !== undefined) message.parentId = session.parentId;
+
+  if (session.parentBotId) message.parentBotId = session.parentBotId;
+
+  if (session.parentBotName) message.parentBotName = session.parentBotName;
+
+  if (parent) {
+    message.parentTitle = parent.title || "";
+    message.parentMain = parent.main;
+  }
+
+  return message;
 }
 
 /**
@@ -128,6 +180,21 @@ function BotPane({ settings }: { settings: Settings }) {
   const embedded = isEmbeddedNativeWeb();
   const mountMain = onMain || visitedMain || isNativeWorkspace();
 
+  const needsParent = Boolean(
+    !session.data?.main &&
+    session.data?.parentId !== undefined &&
+    ["web", ""].includes(session.data?.channel ?? ""),
+  );
+
+  const parentBotId = session.data?.parentBotId ?? botId;
+  const parentId = session.data?.parentId ?? 0;
+
+  // Share query cache with ParentLink without blocking initial embeddedTitle dispatch.
+  const parent = useQuery({
+    ...getSessionOptions({ path: { botId: parentBotId, sessionId: parentId } }),
+    enabled: embedded && openSession > 0 && needsParent && parentId > 0,
+  });
+
   const visitedSession = useRef<string | undefined>(undefined);
   const loadedTitle = session.data?.title ?? "";
   const recordVisit = !embedded && !!openSession && session.isSuccess && !session.data.main;
@@ -147,12 +214,11 @@ function BotPane({ settings }: { settings: Settings }) {
 
   useEffect(() => {
     if (!embedded || !openSession || !session.data) return;
-    const { main: isMain, title = "" } = session.data;
+    const message = buildEmbeddedTitleMessage(path, session.data, needsParent ? parent.data : undefined);
 
     const report = () =>
       queueMicrotask(() => {
-        if (location.pathname === path)
-          postNativeHost({ op: "embeddedTitle", route: path, title, main: isMain });
+        if (location.pathname === path) postNativeHost(message);
       });
 
     // The shell must report the route before the host can apply its title.
@@ -160,7 +226,7 @@ function BotPane({ settings }: { settings: Settings }) {
     window.addEventListener("dex-host-ready", report);
 
     return () => window.removeEventListener("dex-host-ready", report);
-  }, [embedded, openSession, path, session.data]);
+  }, [embedded, openSession, path, session.data, needsParent, parent.data]);
 
   return (
     <InPaneContext.Provider value>

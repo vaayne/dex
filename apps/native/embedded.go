@@ -125,6 +125,9 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 	clearSessionTitle := func() {
 		s.chatSessionName.Set("")
 		s.chatSessionMain.Set(nil)
+		if s.chatSessionMeta != nil {
+			s.chatSessionMeta.Set(chatHeaderMeta{})
+		}
 	}
 	navigate := func(r nativeRoute) {
 		path := r.path()
@@ -218,6 +221,9 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			if r := active(); ready.GetUntracked() && r.kind == routeChat && pendingPath == "" && msg.Route == r.path() {
 				s.chatSessionName.Set(msg.Title)
 				s.chatSessionMain.Set(msg.Main)
+				if s.chatSessionMeta != nil {
+					s.chatSessionMeta.Set(chatHeaderMetaFromMessage(msg))
+				}
 			}
 		case "embeddedOverlay":
 			if ready.GetUntracked() {

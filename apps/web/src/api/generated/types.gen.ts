@@ -852,6 +852,10 @@ export type BoardAttention = {
      */
     results: Array<AutomationResultSummary>;
     taskReviews: Array<BoardAttentionTaskReview>;
+    /**
+     * In-progress Tasks whose work state is needs_attention.
+     */
+    taskAttention?: Array<BoardAttentionTaskReview>;
 };
 
 export type BoardRecentSession = {

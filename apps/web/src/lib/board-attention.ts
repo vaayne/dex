@@ -36,11 +36,17 @@ export function attentionItems(
   const results = (attention?.results ?? []).filter(forBot);
   const setup = (attention?.automations ?? []).filter((item) => item.setup && forBot(item));
   const taskReviews = (attention?.taskReviews ?? []).filter((item) => !bot || item.assigneeBotId === bot);
+  const taskAttention = (attention?.taskAttention ?? []).filter((item) => !bot || item.assigneeBotId === bot);
   // A held event has no Bot until the Owner attaches it. Blocked Tasks have their own section.
   const held = bot ? undefined : heldEvents;
 
   const needsYouCount =
-    questions.length + interactions.length + setup.length + taskReviews.length + (held?.total ?? 0);
+    questions.length +
+    interactions.length +
+    setup.length +
+    taskReviews.length +
+    taskAttention.length +
+    (held?.total ?? 0);
 
   return {
     questions,
@@ -48,6 +54,7 @@ export function attentionItems(
     results,
     setup,
     taskReviews,
+    taskAttention,
     held,
     needsYouCount,
     count: needsYouCount + results.length,

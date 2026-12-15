@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,5 +156,70 @@ func TestUserSeesOnlyActionableAutomationResultsAcrossBots(t *testing.T) {
 				t.Fatalf("%s %s: %d %s", id, action, status, body)
 			}
 		}
+	}
+}
+
+func TestBoardAttentionReportsInProgressTaskAttentionWithoutDuplicatingReviews(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDexWith(t, app.Config{DataDir: dir, AutomationCheck: time.Hour})
+
+	var inProg struct {
+		ID  string `json:"id"`
+		Key string `json:"key"`
+	}
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"title": "Needs attention task", "status": "in_progress", "assigneeBotId": "default",
+	}, &inProg, http.StatusCreated)
+
+	var inReview struct {
+		ID  string `json:"id"`
+		Key string `json:"key"`
+	}
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"title": "Owner review task", "status": "in_progress", "assigneeBotId": "default", "reviewerKind": "owner",
+	}, &inReview, http.StatusCreated)
+	d.must(t, http.MethodPatch, "/api/tasks/"+inReview.Key, map[string]any{"status": "in_review"}, nil)
+
+	var healthy struct {
+		ID  string `json:"id"`
+		Key string `json:"key"`
+	}
+	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
+		"title": "Healthy in progress task", "status": "in_progress", "assigneeBotId": "default",
+	}, &healthy, http.StatusCreated)
+
+	conn, err := db.Open(t.Context(), filepath.Join(dir, "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	// Set attention_reason on both the in_progress and in_review tasks to verify strict disjointness.
+	if _, err := conn.ExecContext(t.Context(), `UPDATE tasks SET attention_reason = 'stalled' WHERE id IN (?, ?)`, inProg.ID, inReview.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	var attention api.BoardAttention
+	d.must(t, http.MethodGet, "/api/board/attention", nil, &attention)
+	if attention.TaskAttention == nil {
+		t.Fatal("taskAttention must be an array, not nil")
+	}
+	if len(*attention.TaskAttention) != 1 || (*attention.TaskAttention)[0].Key != inProg.Key || (*attention.TaskAttention)[0].AssigneeBotId != "default" {
+		t.Fatalf("taskAttention = %+v, want only %s", *attention.TaskAttention, inProg.Key)
+	}
+	if len(attention.TaskReviews) != 1 || attention.TaskReviews[0].Key != inReview.Key {
+		t.Fatalf("taskReviews = %+v, want only %s", attention.TaskReviews, inReview.Key)
+	}
+
+	// Clearing attention_reason returns an empty array rather than null.
+	if _, err := conn.ExecContext(t.Context(), `UPDATE tasks SET attention_reason = '' WHERE id = ?`, inProg.ID); err != nil {
+		t.Fatal(err)
+	}
+	status, raw := d.call(t, http.MethodGet, "/api/board/attention", nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET /api/board/attention: %d %s", status, raw)
+	}
+	if !strings.Contains(raw, `"taskAttention":[]`) {
+		t.Fatalf("expected empty taskAttention array in JSON, got %s", raw)
 	}
 }

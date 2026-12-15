@@ -29,9 +29,22 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 	if err != nil {
 		return nil, err
 	}
+	tasks, err := h.Tasks.ListTasks(ctx, task.Filter{})
+	if err != nil {
+		return nil, err
+	}
+	taskAttention := make([]api.BoardAttentionTaskReview, 0)
+	for _, t := range tasks {
+		if t.Task.Status == task.StatusInProgress && t.State(t.Task) == "needs_attention" {
+			taskAttention = append(taskAttention, api.BoardAttentionTaskReview{
+				Key: task.FormatKey(t.Task.Number), Title: t.Task.Title, AssigneeBotId: t.Task.AssigneeBotID,
+			})
+		}
+	}
 	out := api.BoardAttention{
 		Sessions: []api.BoardAttentionSession{}, Recent: []api.BoardRecentSession{}, Automations: []api.BoardAttentionAutomation{},
 		Results: make([]api.AutomationResultSummary, 0, len(results)), TaskReviews: make([]api.BoardAttentionTaskReview, 0, len(reviews)),
+		TaskAttention: &taskAttention,
 	}
 	for _, r := range results {
 		out.Results = append(out.Results, api.AutomationResultSummary{

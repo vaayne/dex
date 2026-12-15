@@ -53,6 +53,9 @@ Read these files before changing any UI:
 
 ## Visual self-critique checklist
 
+- [ ] **Cross-platform parity**: Check both Web (desktop and mobile) and native
+  clients (shell views and `DexEmbedded/1` bridge) per the
+  [cross-platform UI parity rule](../../rules/implementation.md#rules).
 - [ ] **Focal discipline**: One primary focal anchor per screen.
 - [ ] **Contrast (WCAG AA)**: Body, metadata, primary buttons (rest + hover),
   and tinted badges meet `>= 4.5:1` in Light and Dark modes.

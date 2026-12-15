@@ -220,7 +220,9 @@ Use [DESIGN.md](../../DESIGN.md) and the
 [dex-design](../../.agents/skills/dex-design/SKILL.md) skill for visual
 direction and review criteria; [docs/design/prototype.html](../../docs/design/prototype.html)
 is an in-memory, reference-only proposal. The routes, host handshakes, and
-component contracts in this file remain authoritative.
+component contracts in this file remain authoritative. Follow the
+[cross-platform UI parity rule](../../.agents/rules/implementation.md#rules)
+to keep Web and native clients in sync.
 
 Compose the stock shadcn components in `src/components/ui/` in domain
 components. Keep route logic outside `ui/`. Do not add new primitives,

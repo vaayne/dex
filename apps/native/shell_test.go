@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -480,7 +481,7 @@ func TestParentRouteFollowsBotProfileDrilldown(t *testing.T) {
 		if !ok {
 			t.Fatalf("parse %q failed", tc.route)
 		}
-		got := parentRoute(r, nativeRoute{}, nativeRoute{})
+		got := parentRoute(r, nativeRoute{}, nativeRoute{}, chatHeaderMeta{})
 		if tc.want == "" {
 			if got != nil {
 				t.Errorf("parentRoute(%q) = %q, want nil", tc.route, got.path())
@@ -490,6 +491,23 @@ func TestParentRouteFollowsBotProfileDrilldown(t *testing.T) {
 		if got == nil || got.path() != tc.want {
 			t.Errorf("parentRoute(%q) = %v, want %q", tc.route, got, tc.want)
 		}
+	}
+
+	childRoute := nativeRoute{kind: routeChat, botID: "coder", sessionID: 42}
+	if got := parentRoute(childRoute, nativeRoute{}, nativeRoute{}, chatHeaderMeta{
+		channel: "web", parentID: 7, parentBotID: "default",
+	}); got == nil || got.path() != "/b/default/s/7" {
+		t.Errorf("switchable child parentRoute = %v, want /b/default/s/7", got)
+	}
+	if got := parentRoute(childRoute, nativeRoute{}, nativeRoute{}, chatHeaderMeta{
+		channel: "web", parentID: 7, parentBotID: "default", parentMain: true,
+	}); got == nil || got.path() != "/b/default" {
+		t.Errorf("main parent child parentRoute = %v, want /b/default", got)
+	}
+	if got := parentRoute(childRoute, nativeRoute{}, nativeRoute{}, chatHeaderMeta{
+		channel: "automation", parentID: 7, parentBotID: "default",
+	}); got == nil || got.path() != "/b/coder" {
+		t.Errorf("automation child parentRoute = %v, want /b/coder", got)
 	}
 }
 
@@ -525,4 +543,154 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		app.Back()
 		app.WaitFor("id:route-header >> text:Board", 10*time.Second)
 	}
+}
+
+func TestChatHeaderMetaBoundaryValidationAndArtifactsRoutePath(t *testing.T) {
+	t.Parallel()
+	meta := chatHeaderMetaFromMessage(hostMessage{
+		Channel:       "automation",
+		AutomationID:  "../evil",
+		ParentBotID:   "a/b",
+		ParentID:      -5,
+		ParentBotName: "Dex",
+	})
+	if meta.automationID != "" || meta.parentBotID != "" || meta.parentID != 0 {
+		t.Fatalf("invalid segments were not cleared: %+v", meta)
+	}
+	valid := chatHeaderMetaFromMessage(hostMessage{
+		Channel:      "web",
+		AutomationID: "daily-1",
+		ParentBotID:  "default",
+		ParentID:     12,
+		ParentTitle:  "Parent chat",
+	})
+	if valid.automationID != "daily-1" || valid.parentBotID != "default" || valid.parentID != 12 {
+		t.Fatalf("valid segments were lost: %+v", valid)
+	}
+	if got := artifactsRoutePath("default", "", 0); got != "/artifacts?bot=default" {
+		t.Fatalf("all artifacts path = %q, want /artifacts?bot=default", got)
+	}
+	if got := artifactsRoutePath("", "art-1", 42); got != "/artifacts?artifact=art-1&session=42" {
+		t.Fatalf("item artifact path = %q, want /artifacts?artifact=art-1&session=42", got)
+	}
+}
+
+func TestEmbeddedChatHeaderMetadataBadgesAndParentNavigation(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless shell at desktop and mobile widths")
+	}
+
+	// Desktop: verify read-only channel pill, clickable Automation badge, and ParentLink with title.
+	desktopApp := nsgotest.Start(t, root, nsgotest.Size(1120, 852), nsgotest.Environment(core.Environment{OS: core.OSMacOS, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	desktopApp.WaitFor(workspaceView, 30*time.Second)
+	embeddedReady(desktopApp)
+	embeddedRoute(desktopApp, "/b/default")
+	embeddedRoute(desktopApp, "/b/default/s/10")
+	desktopApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/10","title":"Telegram thread","main":false,"channel":"telegram"}`)
+	desktopApp.WaitFor("id:chat-origin-pill >> text:telegram · read-only", 10*time.Second)
+
+	desktopApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/10","title":"Daily check","main":false,"channel":"automation","automationId":"daily"}`)
+	desktopApp.WaitFor("id:chat-automation-link >> text:Automation", 10*time.Second)
+	desktopApp.AccessibilityAction("id:chat-automation-link", core.ActionActivate)
+	desktopApp.WaitUntil(10*time.Second, func() bool {
+		return webCommandCount(desktopApp, "dex-native-navigate", `"/b/default/automations/daily"`) > 0
+	})
+	embeddedRoute(desktopApp, "/b/default/automations/daily")
+
+	embeddedRoute(desktopApp, "/b/default/s/20")
+	desktopApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/20","title":"Child run","main":false,"channel":"web","parentId":5,"parentBotId":"default","parentTitle":"Parent run","parentMain":false}`)
+	desktopApp.WaitFor("id:chat-parent-link >> text:Parent run", 10*time.Second)
+	desktopApp.AccessibilityAction("id:chat-parent-link", core.ActionActivate)
+	desktopApp.WaitUntil(10*time.Second, func() bool {
+		return webCommandCount(desktopApp, "dex-native-navigate", `"/b/default/s/5"`) > 0
+	})
+
+	// Mobile: ParentLink hides text and keeps at least a 44pt touch target.
+	mobileApp := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	mobileApp.WaitFor(workspaceView, 30*time.Second)
+	embeddedReady(mobileApp)
+	embeddedRoute(mobileApp, "/b/default")
+	embeddedRoute(mobileApp, "/b/default/s/21")
+	mobileApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/21","title":"Mobile child","main":false,"channel":"web","parentId":1,"parentBotId":"default","parentTitle":"Parent run","parentMain":true}`)
+	mobileApp.WaitFor("id:chat-parent-link", 10*time.Second)
+	if mobileApp.Exists("id:chat-parent-link >> text:Parent run") {
+		t.Fatal("mobile ParentLink should hide text label")
+	}
+	if got := mobileApp.FindMounted("id:chat-parent-link").Frame.Size; got.Width < 44 || got.Height < 44 {
+		t.Fatalf("mobile ParentLink size = %+v, want at least 44x44", got)
+	}
+	mobileApp.AccessibilityAction("id:chat-parent-link", core.ActionActivate)
+	mobileApp.WaitUntil(10*time.Second, func() bool {
+		return webCommandCount(mobileApp, "dex-native-navigate", `"/b/default"`) > 0
+	})
+}
+
+func TestCommandItemsIncludeNavigationAttentionAndDeduplicatedSessions(t *testing.T) {
+	t.Parallel()
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		taskAttention := []api.BoardAttentionTaskReview{{Key: "T-7", Title: "Stalled task", AssigneeBotId: "coder"}}
+		s := &workspaceShell{
+			store: &workspaceStore{
+				bots: core.NewSignalFunc(cx, []api.Bot{
+					{ID: "default", Name: "Dex"},
+					{ID: "coder", Name: "Coder"},
+				}, nil),
+				attention: core.NewSignal(cx, &api.BoardAttention{
+					Sessions: []api.BoardAttentionSession{
+						{Id: 1, BotId: "default", Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning},
+						{Id: 11, BotId: "coder", Title: "CLI wait", Main: false, State: api.BoardAttentionSessionStateAttention},
+					},
+					Recent: []api.BoardRecentSession{
+						{Id: 11, BotId: "coder", Title: "CLI wait"},
+						{Id: 12, BotId: "default", Title: "Recent chat"},
+					},
+					TaskAttention: &taskAttention,
+				}),
+			},
+			recents: recentVisits{
+				rows: core.NewSignalFunc(cx, []recentVisit{
+					{BotID: "default", ID: 12, Title: "Recent chat"},
+					{BotID: "coder", ID: 13, Title: "Local visit"},
+				}, nil),
+			},
+		}
+		items := s.commandItems(cx)
+		find := func(group, label, route string) bool {
+			for _, item := range items {
+				_, target, _ := strings.Cut(item.ID, ":")
+				if item.Group == group && item.Label == label && target == route {
+					return true
+				}
+			}
+			return false
+		}
+		if !find("Navigation", "Automations", automationsPath) {
+			t.Errorf("missing Automations in Navigation: %+v", items)
+		}
+		if !find("Navigation", "All sessions", "/sessions") {
+			t.Errorf("missing All sessions in Navigation: %+v", items)
+		}
+		if !find("Needs Attention", "CLI wait", "/b/coder/s/11") {
+			t.Errorf("missing CLI attention item: %+v", items)
+		}
+		if !find("Needs Attention", "Stalled task", "/board/T-7") {
+			t.Errorf("missing TaskAttention item: %+v", items)
+		}
+		sessionCount := 0
+		for _, item := range items {
+			if item.Group == "Sessions" {
+				sessionCount++
+			}
+		}
+		if sessionCount != 3 {
+			t.Errorf("Sessions group count = %d, want 3 deduplicated non-main sessions: %+v", sessionCount, items)
+		}
+		if !find("Sessions", "CLI wait · Coder", "/b/coder/s/11") ||
+			!find("Sessions", "Recent chat · Dex", "/b/default/s/12") ||
+			!find("Sessions", "Local visit · Coder", "/b/coder/s/13") {
+			t.Errorf("Sessions entries mismatch: %+v", items)
+		}
+		return core.View{}
+	})
 }

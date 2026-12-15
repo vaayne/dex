@@ -7,7 +7,8 @@ Read this before you report work as complete.
 | Go code or the PiG dependency    | `mise run check:go`                                                          |
 | Migrations or queries            | `mise run check:db-drift` and `mise run check:go`                            |
 | HTTP contract                    | `mise run check:api-drift`, `mise run check:go`, and `mise run check:web`    |
-| Web UI                           | `mise run check:web`                                                         |
+| Web UI                           | `mise run check:web` and native shell/bridge tests when UI or bridges change |
+| Native shell or bridge           | `mise exec -- go test -race ./apps/native/...` and `mise run check:web`      |
 | Documents and configuration only | `mise exec -- dprint check`                                                  |
 | Diagram sources                  | `mise run generate:diagrams`, inspect PNGs, then `mise exec -- dprint check` |
 | Before a commit or PR            | `mise run check`                                                             |
@@ -24,6 +25,11 @@ For web UI interaction, navigation, or browser flow changes, also run
 `mise run check:e2e` (runs the `e2e` browser suite in `apps/web/tests/`). `check:web`
 does not run browser tests. Report a failed browser task as a verification gap
 even when the aggregate check passes.
+
+For cross-platform UI changes (see [implementation](implementation.md#rules)),
+check both Web and native clients. When you change Web UI, also check the native
+shell and `DexEmbedded/1` bridge tests (`go test -race ./apps/native/...`). When
+you change the native shell or bridge, also check Web alignment (`mise run check:web`).
 
 A change to a provider or to model handling also needs a manual run against a
 real provider (`mise run dev:server`, with a key in Settings), because the tests use the

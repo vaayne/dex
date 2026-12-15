@@ -92,7 +92,7 @@ export function GeneralSettingsPage() {
         <Section title="Appearance">
           <div className="flex flex-col items-start gap-4">
             <AppearanceSegments />
-            <Panel className="w-full">
+            <Panel className="hidden w-full lg:block">
               <div className="flex items-center justify-between gap-4 px-4 py-3.5">
                 <div className="min-w-0 flex-1">
                   <label htmlFor="wide-reading-width" className="text-sm font-medium text-foreground">
