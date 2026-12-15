@@ -1,4 +1,4 @@
-import type { TaskWorkState, TaskStatus } from "../api/generated/types.gen";
+import type { TaskStatus, TaskSummary, TaskWorkState } from "../api/generated/types.gen";
 
 export const statusLabel: Record<TaskStatus, string> = {
   backlog: "Backlog",
@@ -81,4 +81,76 @@ export function isLongBrief(parts: readonly (string | null | undefined)[]): bool
 /** Returns a new array of timeline entries ordered newest-first by sequence number. */
 export function sortTimelineNewestFirst<T extends { seq: number }>(entries: readonly T[]): T[] {
   return [...entries].sort((a, b) => b.seq - a.seq);
+}
+
+export function isTaskHalted(task: Pick<TaskSummary, "blocked" | "stopped" | "workState">): boolean {
+  return Boolean(task.blocked || task.stopped || task.workState === "stopped");
+}
+
+export type BoardTaskGroups = {
+  /** Open in_review tasks without an owner reviewer (owner reviews come from attention.taskReviews). */
+  unassignedReviews: TaskSummary[];
+  /** Open non-review tasks whose workState is needs_attention. */
+  needsAttention: TaskSummary[];
+  /** Active in_progress tasks, with blocked or stopped tasks pinned first. */
+  inProgress: TaskSummary[];
+  /** Blocked or stopped ready/backlog tasks, pinned at the top of Up Next (ready before backlog). */
+  upNextPinned: TaskSummary[];
+  /** Non-blocked, non-stopped ready tasks in Up Next. */
+  upNextReady: TaskSummary[];
+  /** Non-blocked, non-stopped backlog tasks in Up Next. */
+  upNextBacklog: TaskSummary[];
+  /** Closed (done or cancelled) tasks. */
+  completed: TaskSummary[];
+};
+
+/**
+ * Partition Board tasks into the 3-layer "ball in whose court" model without double-counting
+ * owner-reviewed tasks already owned by `attention.taskReviews`.
+ */
+export function partitionBoardTasks(
+  tasks: readonly TaskSummary[],
+  ownerReviewKeys: ReadonlySet<string> = new Set(),
+): BoardTaskGroups {
+  const unassignedReviews: TaskSummary[] = [];
+  const needsAttention: TaskSummary[] = [];
+  const inProgressPinned: TaskSummary[] = [];
+  const inProgressNormal: TaskSummary[] = [];
+  const upNextPinnedReady: TaskSummary[] = [];
+  const upNextPinnedBacklog: TaskSummary[] = [];
+  const upNextReady: TaskSummary[] = [];
+  const upNextBacklog: TaskSummary[] = [];
+  const completed: TaskSummary[] = [];
+
+  for (const task of tasks) {
+    if (isClosed(task.status)) {
+      completed.push(task);
+    } else if (task.status === "in_review") {
+      // Owner reviews are owned by attention.taskReviews (with Approve actions).
+      if (task.reviewerKind !== "owner" && !ownerReviewKeys.has(task.key)) {
+        unassignedReviews.push(task);
+      }
+    } else if (task.workState === "needs_attention") {
+      needsAttention.push(task);
+    } else if (task.status === "in_progress") {
+      if (isTaskHalted(task)) inProgressPinned.push(task);
+      else inProgressNormal.push(task);
+    } else if (task.status === "ready") {
+      if (isTaskHalted(task)) upNextPinnedReady.push(task);
+      else upNextReady.push(task);
+    } else if (task.status === "backlog") {
+      if (isTaskHalted(task)) upNextPinnedBacklog.push(task);
+      else upNextBacklog.push(task);
+    }
+  }
+
+  return {
+    unassignedReviews,
+    needsAttention,
+    inProgress: [...inProgressPinned, ...inProgressNormal],
+    upNextPinned: [...upNextPinnedReady, ...upNextPinnedBacklog],
+    upNextReady,
+    upNextBacklog,
+    completed,
+  };
 }

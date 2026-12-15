@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { briefPreview, isLongBrief, sortTimelineNewestFirst } from "./tasks";
+import type { TaskSummary } from "../api/generated/types.gen";
+import { briefPreview, isLongBrief, partitionBoardTasks, sortTimelineNewestFirst } from "./tasks";
+
+function makeTask(overrides: Partial<TaskSummary> & Pick<TaskSummary, "key" | "status">): TaskSummary {
+  return {
+    id: overrides.key,
+    number: Number(overrides.key.replace(/\D/g, "")) || 1,
+    title: overrides.key,
+    assigneeBotId: "default",
+    reviewerKind: "",
+    reviewSeq: 0,
+    revision: 1,
+    blocked: false,
+    blockerCount: 0,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
 
 describe("briefPreview", () => {
   it("returns empty string for empty or whitespace-only text", () => {
@@ -44,5 +62,52 @@ describe("sortTimelineNewestFirst", () => {
 
     expect(sorted.map((item) => item.id)).toEqual(["c", "b", "a"]);
     expect(input.map((item) => item.id)).toEqual(["a", "c", "b"]);
+  });
+});
+
+describe("partitionBoardTasks", () => {
+  it("routes all in_review and needs_attention tasks to Needs you without double-counting owner reviews", () => {
+    const tasks = [
+      makeTask({ key: "T-1", status: "in_review", reviewerKind: "owner" }),
+      makeTask({ key: "T-2", status: "in_review", reviewerKind: "owner", workState: "needs_attention" }),
+      makeTask({ key: "T-3", status: "in_review", reviewerKind: "" }),
+      makeTask({
+        key: "T-4",
+        status: "in_review",
+        reviewerKind: "",
+        workState: "needs_attention",
+        blocked: true,
+      }),
+      makeTask({ key: "T-5", status: "in_progress", workState: "needs_attention" }),
+      makeTask({ key: "T-6", status: "in_progress", workState: "working" }),
+    ];
+
+    const groups = partitionBoardTasks(tasks, new Set(["T-1", "T-2"]));
+
+    expect(groups.unassignedReviews.map((t) => t.key)).toEqual(["T-3", "T-4"]);
+    expect(groups.needsAttention.map((t) => t.key)).toEqual(["T-5"]);
+    expect(groups.inProgress.map((t) => t.key)).toEqual(["T-6"]);
+  });
+
+  it("pins blocked and stopped tasks to the top of their own column and merges ready before backlog in Up Next", () => {
+    const tasks = [
+      makeTask({ key: "T-1", status: "in_progress", workState: "working" }),
+      makeTask({ key: "T-2", status: "in_progress", blocked: true, workState: "waiting" }),
+      makeTask({ key: "T-3", status: "in_progress", stopped: true, workState: "stopped" }),
+      makeTask({ key: "T-4", status: "backlog" }),
+      makeTask({ key: "T-5", status: "ready" }),
+      makeTask({ key: "T-6", status: "backlog", blocked: true }),
+      makeTask({ key: "T-7", status: "ready", blocked: true }),
+      makeTask({ key: "T-8", status: "done" }),
+      makeTask({ key: "T-9", status: "cancelled" }),
+    ];
+
+    const groups = partitionBoardTasks(tasks);
+
+    expect(groups.inProgress.map((t) => t.key)).toEqual(["T-2", "T-3", "T-1"]);
+    expect(groups.upNextPinned.map((t) => t.key)).toEqual(["T-7", "T-6"]);
+    expect(groups.upNextReady.map((t) => t.key)).toEqual(["T-5"]);
+    expect(groups.upNextBacklog.map((t) => t.key)).toEqual(["T-4"]);
+    expect(groups.completed.map((t) => t.key)).toEqual(["T-8", "T-9"]);
   });
 });

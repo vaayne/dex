@@ -168,14 +168,24 @@ sets the order of the shell and workspace changes.
   and show inherited shared entries alongside Bot overrides), and Archive.
   Show clickable `Bot / Settings / Page` breadcrumbs on both Web and native
   shells.
-- **Board.** Use a wide page (`max-w-[1120px]`) with one quick-add bar. Show
-  Owner reviews only in Needs You (the single `primary` focal anchor). Render
-  Blocked tasks in a responsive card grid above open lanes. Split open lanes
-  into In Progress, Ready, and Later; hide empty lanes and adapt the column
-  count to the remaining non-empty lanes. Use scannable task cards in open and
-  Blocked lanes (key, relative update time, title, optional one-line goal
-  preview, assignee avatar and name, and status badge). Keep Updates below the
-  board and Completed collapsed by default using compact single-line rows.
+- **Board.** Use a wide page (`max-w-[1120px]`) with one quick-add bar and a
+  3-layer "ball in whose court" layout:
+  1. Full-width **Needs you** at the top (the single `primary` focal anchor,
+     hidden when empty): owns every `in_review` task (owner-reviewed tasks keep
+     inline `Approve` actions; non-owner `in_review` tasks show a one-click
+     inspection row), open `needs_attention` tasks, `ask_user` questions, CLI
+     permission prompts, unconfigured Automations, and held events, with an
+     accurate non-duplicated count.
+  2. Spacious 2-column open work below (**In Progress** on the left for active
+     `in_progress` tasks; **Up Next** on the right merging `ready` ahead of
+     `backlog` with a light `Backlog` divider). Hide empty columns so a single
+     active column fills the width and two columns share a 50/50 split. Do not
+     render a standalone `Blocked` strip; pin `blocked` and `stopped` tasks to
+     the top of their own column with an urgent status badge. Use scannable task
+     cards (key, relative update time, title, optional one-line goal preview,
+     assignee avatar and name, and status badge).
+  3. **Updates** (when present) and **Completed** (`done` and `cancelled`,
+     collapsed by default using compact single-line rows) at the bottom.
 - **Task Detail.** Place a compact Status & Action Bar at the top (Status,
   Assignee Bot, Reviewer, work state, Blocked badge, Delivery session,
   Stop/Resume delivery, Updated time, short attention/next-check facts, and

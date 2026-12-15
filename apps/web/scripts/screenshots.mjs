@@ -75,6 +75,14 @@ async function seed() {
       status: "in_progress",
       assigneeBotId: bots[0].id,
       note: "归纳 12 位用户的核心痛点与高频工作流，输出一页结论摘要。",
+      moveTo: "in_review",
+    },
+    {
+      title: "Audit runner reconnect telemetry",
+      status: "in_progress",
+      assigneeBotId: ops,
+      note: "Verify reconnect backoff and heartbeat logs across local and remote runners.",
+      stop: true,
     },
     {
       title: "Rotate staging SSH keys",
@@ -86,13 +94,20 @@ async function seed() {
       title: "Draft release notes for v0.9",
       status: "backlog",
       assigneeBotId: bots[2].id,
-      note: "Highlight Board multi-lane view, Task detail layout, and native shell parity.",
+      note: "Highlight 3-layer Board layout, Task detail timeline, and native shell parity.",
     },
     {
       title: "检查家里 NAS 的备份",
       status: "ready",
       assigneeBotId: bots[3].id,
       note: "核对最近 7 天的增量快照校验结果。",
+    },
+    {
+      title: "Migrate SQLite WAL defaults",
+      status: "in_progress",
+      assigneeBotId: bots[2].id,
+      note: "Confirm busy timeout and journal mode across fresh workspaces.",
+      moveTo: "done",
     },
     {
       title: "Fix flaky e2e test on Android",
@@ -124,6 +139,14 @@ async function seed() {
       acceptanceCriteria: item.acceptanceCriteria,
     });
 
+    if (item.moveTo) {
+      await j("PATCH", `/api/tasks/${created.key}`, { status: item.moveTo });
+    }
+
+    if (item.stop) {
+      await j("PATCH", `/api/tasks/${created.key}`, { deliveryAction: "stop" });
+    }
+
     if (item.extraNotes?.length) {
       featuredTaskKey = created.key;
 
@@ -132,6 +155,37 @@ async function seed() {
       }
     }
   }
+
+  // Seed an owner-reviewed task and dependent tasks to show Needs you + pinned Blocked badges.
+  const releaseParent = await j("POST", "/api/tasks", {
+    title: "Prepare v0.24 release checklist",
+    status: "ready",
+    assigneeBotId: bots[2].id,
+    note: "Coordinate changelog approval, staging smoke checks, and final publish.",
+  });
+
+  const ownerReview = await j("POST", `/api/tasks/${releaseParent.key}/split`, {
+    title: "Approve v0.24 release notes",
+    assigneeBotId: bots[2].id,
+    status: "in_progress",
+    reviewer: "owner",
+  });
+
+  await j("PATCH", `/api/tasks/${ownerReview.key}`, { status: "in_review" });
+
+  await j("POST", `/api/tasks/${releaseParent.key}/split`, {
+    title: "Run staging soak verification",
+    assigneeBotId: ops,
+    status: "in_progress",
+    dependsOn: [ownerReview.key],
+  });
+
+  await j("POST", `/api/tasks/${releaseParent.key}/split`, {
+    title: "Publish release binaries",
+    assigneeBotId: ops,
+    status: "ready",
+    dependsOn: [ownerReview.key],
+  });
 
   return { featuredTaskKey };
 }

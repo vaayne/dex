@@ -16,7 +16,7 @@ import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/au
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
-import { briefPreview, isClosed, statusLabel, workLabel } from "../lib/tasks";
+import { briefPreview, isClosed, partitionBoardTasks, statusLabel, workLabel } from "../lib/tasks";
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
@@ -76,65 +76,22 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     taskReviews,
     held: heldEvents,
     needsYouCount,
-    count,
   } = attentionItems(summary.data, held.data, bot);
 
-  const allTasks = tasks.data?.tasks ?? [];
-  const blockedTasks: TaskSummary[] = [];
-  const inProgressTasks: TaskSummary[] = [];
-  const readyTasks: TaskSummary[] = [];
-  const laterTasks: TaskSummary[] = [];
-  const completedTasks: TaskSummary[] = [];
+  const ownerReviewKeys = new Set(taskReviews.map((item) => item.key));
+  const groups = partitionBoardTasks(tasks.data?.tasks ?? [], ownerReviewKeys);
+  const boardNeedsYouCount = needsYouCount + groups.unassignedReviews.length + groups.needsAttention.length;
 
-  for (const task of allTasks) {
-    if (isClosed(task.status)) {
-      completedTasks.push(task);
-    } else if (task.status === "in_review" && task.reviewerKind === "owner") {
-      // The attention query owns the Owner review rows.
-      continue;
-    } else if (task.blocked) {
-      blockedTasks.push(task);
-    } else if (task.status === "in_progress" || task.status === "in_review") {
-      inProgressTasks.push(task);
-    } else if (task.status === "ready") {
-      readyTasks.push(task);
-    } else if (task.status === "backlog") {
-      laterTasks.push(task);
-    }
-  }
-
-  const openLanes = [
-    {
-      title: "In Progress",
-      tasks: inProgressTasks,
-      dotClass: "size-2 shrink-0 rounded-full bg-green",
-    },
-    {
-      title: "Ready",
-      tasks: readyTasks,
-      dotClass: "size-2 shrink-0 rounded-full border-[1.5px] border-foreground/60",
-    },
-    {
-      title: "Later",
-      tasks: laterTasks,
-      dotClass: "size-2 shrink-0 rounded-full bg-muted-foreground/35",
-    },
-  ].filter((lane) => lane.tasks.length > 0);
-
-  const openLaneGrid =
-    openLanes.length === 1
-      ? openLaneGridClass[1]
-      : openLanes.length === 2
-        ? openLaneGridClass[2]
-        : openLaneGridClass[3];
+  const upNextPrimary = [...groups.upNextPinned, ...groups.upNextReady];
+  const upNextCount = upNextPrimary.length + groups.upNextBacklog.length;
+  const openColumnCount = (groups.inProgress.length > 0 ? 1 : 0) + (upNextCount > 0 ? 1 : 0);
 
   const hasAnyContent =
-    count > 0 ||
-    blockedTasks.length > 0 ||
-    inProgressTasks.length > 0 ||
-    readyTasks.length > 0 ||
-    laterTasks.length > 0 ||
-    completedTasks.length > 0;
+    boardNeedsYouCount > 0 ||
+    results.length > 0 ||
+    groups.inProgress.length > 0 ||
+    upNextCount > 0 ||
+    groups.completed.length > 0;
 
   const loadingAttention = summary.isPending || held.isPending;
 
@@ -179,8 +136,8 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
             <Spinner /> Loading attention items…
           </p>
         ) : null}
-        {needsYouCount > 0 ? (
-          <BoardSection title="Needs you" count={needsYouCount} emphasis="needs">
+        {boardNeedsYouCount > 0 ? (
+          <BoardSection title="Needs you" count={boardNeedsYouCount} emphasis="needs">
             <ul className="divide-y divide-border">
               {questions.map(({ session, question }) => (
                 <QuestionRow
@@ -219,6 +176,12 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
               ))}
               {taskReviews.map((task) => (
                 <TaskReviewRow key={task.key} task={task} bot={botOf(task.assigneeBotId)} />
+              ))}
+              {groups.unassignedReviews.map((task) => (
+                <NeedsYouTaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} kind="review" />
+              ))}
+              {groups.needsAttention.map((task) => (
+                <NeedsYouTaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} kind="attention" />
               ))}
               {setup.map(({ botId, id, name, targetSessionId }) => {
                 const setupBot = botOf(botId);
@@ -264,36 +227,52 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
           </p>
         ) : null}
 
-        {blockedTasks.length > 0 ? (
-          <BoardSection
-            title="Blocked"
-            count={blockedTasks.length}
-            dotClass="size-2 shrink-0 rounded-full bg-orange"
-          >
-            <ul className="mt-2.5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {blockedTasks.map((task) => (
-                <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-              ))}
-            </ul>
-          </BoardSection>
-        ) : null}
-
-        {openLanes.length > 0 ? (
-          <div className={openLaneGrid}>
-            {openLanes.map((lane) => (
+        {openColumnCount > 0 ? (
+          <div className={openColumnCount === 1 ? openLaneGridClass[1] : openLaneGridClass[2]}>
+            {groups.inProgress.length > 0 ? (
               <BoardSection
-                key={lane.title}
-                title={lane.title}
-                count={lane.tasks.length}
-                dotClass={lane.dotClass}
+                title="In Progress"
+                count={groups.inProgress.length}
+                dotClass="size-2 shrink-0 rounded-full bg-green"
               >
                 <ul className="mt-2.5 space-y-2.5">
-                  {lane.tasks.map((task) => (
+                  {groups.inProgress.map((task) => (
                     <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
                   ))}
                 </ul>
               </BoardSection>
-            ))}
+            ) : null}
+
+            {upNextCount > 0 ? (
+              <BoardSection
+                title="Up Next"
+                count={upNextCount}
+                dotClass="size-2 shrink-0 rounded-full border-[1.5px] border-foreground/60"
+              >
+                {upNextPrimary.length > 0 ? (
+                  <ul className="mt-2.5 space-y-2.5">
+                    {upNextPrimary.map((task) => (
+                      <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+                    ))}
+                  </ul>
+                ) : null}
+                {groups.upNextBacklog.length > 0 ? (
+                  <>
+                    {upNextPrimary.length > 0 ? (
+                      <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+                        <span>Backlog</span>
+                        <span aria-hidden className="h-px flex-1 bg-border" />
+                      </div>
+                    ) : null}
+                    <ul className={upNextPrimary.length > 0 ? "mt-2 space-y-2.5" : "mt-2.5 space-y-2.5"}>
+                      {groups.upNextBacklog.map((task) => (
+                        <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+              </BoardSection>
+            ) : null}
           </div>
         ) : null}
 
@@ -303,7 +282,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
           <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
         ) : null}
 
-        {completedTasks.length > 0 ? (
+        {groups.completed.length > 0 ? (
           <section aria-label="Completed">
             <button
               type="button"
@@ -317,11 +296,11 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                 <ChevronRight className="size-4" aria-hidden />
               )}
               <span>Completed</span>
-              <span className="font-mono text-xs">{completedTasks.length}</span>
+              <span className="font-mono text-xs">{groups.completed.length}</span>
             </button>
             {showCompleted ? (
               <ul className="mt-1 divide-y divide-border">
-                {completedTasks.map((task) => (
+                {groups.completed.map((task) => (
                   <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} muted />
                 ))}
               </ul>
@@ -458,9 +437,8 @@ function BoardUpdates({
 }
 
 const openLaneGridClass = {
-  1: "grid grid-cols-1 gap-5",
-  2: "grid grid-cols-1 gap-5 md:grid-cols-2",
-  3: "grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3",
+  1: "grid grid-cols-1 gap-6",
+  2: "grid grid-cols-1 gap-6 md:grid-cols-2",
 } as const;
 
 function BoardSection({
@@ -586,6 +564,59 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
   );
 }
 
+function NeedsYouTaskRow({
+  task,
+  bot,
+  kind,
+}: {
+  task: TaskSummary;
+  bot: Pick<Bot, "id" | "name">;
+  kind: "review" | "attention";
+}) {
+  const reason =
+    kind === "attention" && task.attentionReason && task.attentionReason !== "delayed"
+      ? task.attentionReason.replaceAll("_", " ")
+      : "";
+
+  const subtitle =
+    kind === "review"
+      ? `${bot.name} · Ready for review`
+      : reason
+        ? `${bot.name} · ${reason}`
+        : `${bot.name} · Delivery needs attention`;
+
+  const badgeLabel = kind === "review" ? "In Review" : "Needs attention";
+
+  return (
+    <li>
+      <Link
+        to="/board/$taskKey"
+        params={{ taskKey: task.key }}
+        data-board-row
+        className="-mx-2 flex min-h-11 flex-wrap items-center justify-between gap-3 rounded-md px-2 py-3.5 transition-colors outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
+          <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+              <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{task.key}</span>
+              {task.title}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2 pl-9 sm:pl-0">
+          <span className="rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange">
+            {badgeLabel}
+          </span>
+          <span className={buttonVariants({ variant: "secondary", size: "sm" })}>Open task</span>
+        </div>
+      </Link>
+    </li>
+  );
+}
+
 function TaskCard({ task, bot }: { task: TaskSummary; bot: Pick<Bot, "id" | "name"> }) {
   const hint = taskStatusHint(task);
   const preview = briefPreview(task.goal);
@@ -698,35 +729,58 @@ function TaskRow({
 type TaskHint = { label: string; urgent?: boolean };
 
 function taskStatusHint(task: TaskSummary): TaskHint {
-  if (task.status === "in_review" && task.reviewerKind === "owner") {
-    return { label: "Review", urgent: true };
+  if (isClosed(task.status)) {
+    return { label: statusLabel[task.status] };
   }
 
-  if (
-    task.workState === "stopped" ||
-    task.workState === "needs_attention" ||
-    task.workState === "needs_input"
-  ) {
-    return { label: workLabel[task.workState], urgent: true };
+  const stopped = Boolean(task.stopped || task.workState === "stopped");
+
+  if (task.blocked && stopped) {
+    return { label: "Blocked · Stopped", urgent: true };
   }
 
   if (task.blocked) {
-    return { label: task.workState ? `Blocked · ${workLabel[task.workState]}` : "Blocked", urgent: true };
+    if (task.workState) {
+      return { label: `Blocked · ${workLabel[task.workState]}`, urgent: true };
+    }
+
+    return { label: task.status === "backlog" ? "Blocked · Backlog" : "Blocked", urgent: true };
+  }
+
+  if (stopped) {
+    return { label: "Stopped", urgent: true };
+  }
+
+  if (task.workState === "needs_attention" || task.workState === "needs_input") {
+    return { label: workLabel[task.workState], urgent: true };
   }
 
   if (task.status === "in_review") {
-    return { label: "Bot review" };
+    return { label: "In Review", urgent: true };
   }
 
   return { label: task.workState ? workLabel[task.workState] : statusLabel[task.status] };
 }
 
 function taskStatusDotClass(task: TaskSummary) {
-  if (task.blocked || (task.status === "in_review" && task.reviewerKind === "owner")) {
+  if (isClosed(task.status)) {
+    return task.status === "done"
+      ? "size-2 shrink-0 rounded-full bg-green"
+      : "size-2 shrink-0 rounded-full bg-muted-foreground/35";
+  }
+
+  if (
+    task.blocked ||
+    task.stopped ||
+    task.workState === "stopped" ||
+    task.workState === "needs_attention" ||
+    task.workState === "needs_input" ||
+    task.status === "in_review"
+  ) {
     return "size-2 shrink-0 rounded-full bg-orange";
   }
 
-  if (task.workState === "deciding" || task.workState === "working" || task.status === "done") {
+  if (task.workState === "deciding" || task.workState === "working") {
     return "size-2 shrink-0 rounded-full bg-green";
   }
 

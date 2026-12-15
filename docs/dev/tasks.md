@@ -10,10 +10,16 @@ Source: [task-board.html](../assets/src/task-board.html).
 
 ## Board and lifecycle
 
-Board (`/board`) shows open Tasks across Bots. Use `/board?bot=<id>` to
-filter it. Quick add creates a Ready Task without starting a Session.
-Backlog and Ready stay idle. Creating a Task in progress or moving it to
-**In Progress** starts delivery. The Task stores the goal and acceptance
+Board (`/board`) groups work in three layers across Bots. Use `/board?bot=<id>`
+to filter it. **Needs you** sits full-width at the top when items wait on the
+Owner (all **In Review** Tasks, open `needs_attention` Tasks, pending questions,
+CLI prompts, unconfigured Automations, and held events). Below it, open work
+uses up to two columns: **In Progress** for active delivery and **Up Next** for
+**Ready** Tasks ahead of **Backlog** Tasks. Blocked and stopped Tasks stay at
+the top of their own column instead of a separate strip. **Completed** stays
+collapsed at the bottom. Quick add creates a Ready Task without starting a
+Session. Backlog and Ready stay idle. Creating a Task in progress or moving it
+to **In Progress** starts delivery. The Task stores the goal and acceptance
 criteria. The initial decision and binding commit together.
 
 Open a Task to see its Timeline, evidence, linked Sessions, execution and
