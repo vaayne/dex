@@ -199,13 +199,16 @@ describe("Sessions", () => {
   });
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {
-    await screen.getByRole("button", /^Activity/).tap();
-    await screen.getByRole("link", "View all sessions", { exact: true }).tap();
+    const allSessions = screen
+      .getByRole("navigation", "Sessions")
+      .getByRole("link", "All →", { exact: true });
+
+    await allSessions.tap();
     await expect(browser).toHaveURL("/sessions");
     await screen.getByRole("heading", "All sessions", { level: 1 }).waitFor();
     await browser.back();
 
-    await screen.getByRole("button", "New isolated session", { exact: true }).tap();
+    await screen.getByRole("button", "New isolated session with Dex", { exact: true }).tap();
 
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
     await expect(screen.getByRole("heading", "New session", { exact: true })).toBeVisible();
@@ -237,8 +240,7 @@ describe("Sessions", () => {
     await send.tap();
     await screen.getByText(`echo: ${handoff}`, { exact: true }).waitFor();
 
-    await screen.getByRole("button", /^Activity/).tap();
-    await screen.getByRole("link", "View all sessions", { exact: true }).tap();
+    await allSessions.tap();
 
     const row = screen
       .getByRole("main")
