@@ -61,6 +61,7 @@ import {
   type Step,
   type SystemBlock,
   type TimelineEntry,
+  type TurnFold as TurnFoldBlock,
 } from "../../lib/tools";
 import { useLineOverflow } from "../../lib/line-overflow";
 import { toolDiff } from "../../lib/tool-details";
@@ -1275,41 +1276,45 @@ export function Transcript({
     );
   }
 
+  function renderFold(block: TurnFoldBlock) {
+    const hasManualOpen = turnHasManualOpen(block.blocks, choices);
+    const open = choices.get(block.key) ?? hasManualOpen;
+
+    return (
+      <TurnFold
+        key={block.key}
+        steps={block.steps}
+        open={open}
+        onOpenChange={(isOpen) => choose(block.key, isOpen)}
+        foldedCards={
+          open
+            ? null
+            : block.blocks.map((inner) =>
+                inner.kind === "steps" ? (
+                  <Steps
+                    key={inner.key}
+                    steps={inner.steps}
+                    threads={threads}
+                    taskCards={turnTaskCards.get(inner.key)}
+                    memory={memory}
+                    folded
+                  />
+                ) : null,
+              )
+        }
+      >
+        <div className="flex min-w-0 flex-col gap-2">{block.blocks.map((inner) => content(inner))}</div>
+      </TurnFold>
+    );
+  }
+
   // Place notices between turns so they cannot split a tool group or enter a system trace.
   const rows: ReactNode[] = [];
   let next = 0;
 
   grouped.forEach((block, index) => {
     if (block.kind === "fold") {
-      const hasManualOpen = turnHasManualOpen(block.blocks, choices);
-      const open = choices.get(block.key) ?? hasManualOpen;
-
-      rows.push(
-        <TurnFold
-          key={block.key}
-          steps={block.steps}
-          open={open}
-          onOpenChange={(isOpen) => choose(block.key, isOpen)}
-          foldedCards={
-            open
-              ? null
-              : block.blocks.map((inner) =>
-                  inner.kind === "steps" ? (
-                    <Steps
-                      key={inner.key}
-                      steps={inner.steps}
-                      threads={threads}
-                      taskCards={turnTaskCards.get(inner.key)}
-                      memory={memory}
-                      folded
-                    />
-                  ) : null,
-                )
-          }
-        >
-          <div className="flex min-w-0 flex-col gap-2">{block.blocks.map((inner) => content(inner))}</div>
-        </TurnFold>,
-      );
+      rows.push(renderFold(block));
 
       return;
     }
@@ -1333,6 +1338,7 @@ export function Transcript({
               : undefined
           }
           content={content}
+          fold={renderFold}
           streaming={running && index === grouped.length - 1}
         />
       ) : (
@@ -1469,11 +1475,13 @@ function SystemSection({
   block,
   child,
   content,
+  fold,
   streaming,
 }: {
   block: SystemBlock;
   child?: ChildThread;
   content: (b: ContentBlock, silent?: string) => ReactNode;
+  fold: (b: TurnFoldBlock) => ReactNode;
   streaming: boolean;
 }) {
   const { item } = block;
@@ -1522,13 +1530,17 @@ function SystemSection({
         ? `Wake: ${item.title}`
         : item.title;
 
+  const renderedBody = silent
+    ? body.map((part) => content(part, silent))
+    : foldTurns(body, streaming).map((part) =>
+        part.kind === "fold" ? fold(part) : part.kind === "system" ? null : content(part),
+      );
+
   return (
     <section aria-label={label} className="mt-5 flex min-w-0 flex-col gap-3 first:mt-0">
       {card}
       {marker ? <TranscriptItem item={item} live={false} retry={() => {}} canRetry={false} /> : null}
-      {body.length ? (
-        <div className="flex min-w-0 flex-col gap-3">{body.map((part) => content(part, silent))}</div>
-      ) : null}
+      {body.length ? <div className="flex min-w-0 flex-col gap-3">{renderedBody}</div> : null}
     </section>
   );
 }

@@ -983,3 +983,34 @@ test("runner_* steps show a Runner badge and hide runnerId in expanded details",
     'data-token="keyword">const</span>',
   );
 });
+
+test("a system turn with a reply folds its intermediate steps into a single summary", async () => {
+  const items: Item[] = [
+    { kind: "session_result", id: "result-1", title: "Run checks" },
+    { ...tool("s1", "done", "ok"), args: { command: "git status" } },
+    { ...tool("s2", "done", "ok"), args: { command: "go test ./..." } },
+    { kind: "assistant", id: "a-sys", text: "All checks passed." },
+  ];
+
+  const html = await render(
+    createElement(Transcript, { sessionId: 1, items, running: false, retry: () => {}, canRetry: false }),
+  );
+
+  expect(html).toContain("Ran 2 commands");
+  expect(html).toContain("All checks passed.");
+  expect(html).not.toContain('data-tool="s1"');
+  expect(html).not.toContain('data-tool="s2"');
+
+  const liveHtml = await render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items: items.slice(0, 3),
+      running: true,
+      retry: () => {},
+      canRetry: false,
+    }),
+  );
+
+  expect(liveHtml).toContain('data-tool="s1"');
+  expect(liveHtml).toContain('data-tool="s2"');
+});
