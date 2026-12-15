@@ -21,8 +21,6 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
-const sidebarSessionsExpandKey = "dex-sidebar-sessions-expand"
-
 type sessionKey struct {
 	BotID string `json:"botId"`
 	ID    int64  `json:"id"`
@@ -361,25 +359,12 @@ type sessionsExpandPrefs struct {
 
 type liveSessionsState struct {
 	model         func() sessionActivityView
-	sidebarPrefs  *core.Signal[sessionsExpandPrefs]
-	overlayPrefs  *core.Signal[sessionsExpandPrefs]
+	prefs         *core.Signal[sessionsExpandPrefs]
 	needsExpanded *core.Signal[bool]
 	markAction    viewAction
-	savePrefs     func(sessionsExpandPrefs)
 }
 
 func newLiveSessionsState(cx *core.Scope, s *workspaceShell, active func() nativeRoute) *liveSessionsState {
-	storage := cx.Storage()
-	var raw string
-	cx.Untrack(func() {
-		raw, _ = storage.GetItem(sidebarSessionsExpandKey)
-	})
-	var prefs sessionsExpandPrefs
-	if raw != "" {
-		if json.Unmarshal([]byte(raw), &prefs) != nil {
-			prefs = sessionsExpandPrefs{}
-		}
-	}
 	model := core.NewMemoFunc(cx, func() sessionActivityView {
 		r := active()
 		return sessionActivity(s.store.attention.Get(), s.store.now(), s.recents.rows.Get(), sessionKey{r.botID, r.sessionID})
@@ -395,39 +380,21 @@ func newLiveSessionsState(cx *core.Scope, s *workspaceShell, active func() nativ
 	})
 	return &liveSessionsState{
 		model:         model,
-		sidebarPrefs:  core.NewSignal(cx, prefs),
-		overlayPrefs:  core.NewSignal(cx, sessionsExpandPrefs{Running: true, Recent: true}),
+		prefs:         core.NewSignal(cx, sessionsExpandPrefs{Running: true, Recent: true}),
 		needsExpanded: needsExpanded,
 		markAction:    newViewAction(cx, s),
-		savePrefs: func(next sessionsExpandPrefs) {
-			if data, err := json.Marshal(next); err == nil {
-				_ = storage.SetItem(sidebarSessionsExpandKey, string(data))
-			}
-		},
 	}
 }
 
-func (st *liveSessionsState) toggleGroup(variant liveSessionsVariant, group string) {
-	if variant == liveSessionsSidebar {
-		next := st.sidebarPrefs.GetUntracked()
-		switch group {
-		case "running":
-			next.Running = !next.Running
-		case "recent":
-			next.Recent = !next.Recent
-		}
-		st.sidebarPrefs.Set(next)
-		st.savePrefs(next)
-		return
-	}
-	next := st.overlayPrefs.GetUntracked()
+func (st *liveSessionsState) toggleGroup(group string) {
+	next := st.prefs.GetUntracked()
 	switch group {
 	case "running":
 		next.Running = !next.Running
 	case "recent":
 		next.Recent = !next.Recent
 	}
-	st.overlayPrefs.Set(next)
+	st.prefs.Set(next)
 }
 
 func (st *liveSessionsState) markRead(client *workspaceClient, keys []sessionKey) {
@@ -442,13 +409,6 @@ func (st *liveSessionsState) markRead(client *workspaceClient, keys []sessionKey
 		return problem
 	}, nil)
 }
-
-type liveSessionsVariant uint8
-
-const (
-	liveSessionsSidebar liveSessionsVariant = iota
-	liveSessionsOverlay
-)
 
 type liveSessionsNav struct {
 	links   map[*core.Ref]struct{}
@@ -469,7 +429,6 @@ func (n *liveSessionsNav) register(cx *core.Scope) (ref *core.Ref, autoFocus boo
 
 func (s *workspaceShell) liveSessionsList(
 	cx *core.Scope,
-	variant liveSessionsVariant,
 	touch bool,
 	state *liveSessionsState,
 	active func() nativeRoute,
@@ -477,30 +436,14 @@ func (s *workspaceShell) liveSessionsList(
 	nav *liveSessionsNav,
 ) core.Node {
 	colors := ui.ColorsOf(cx)
-	prefix := "sidebar-sessions"
-	if variant == liveSessionsOverlay {
-		prefix = "overlay-sessions"
-	}
+	const prefix = "overlay-sessions"
 	model := state.model
-	prefs := func() sessionsExpandPrefs {
-		if variant == liveSessionsSidebar {
-			return state.sidebarPrefs.Get()
-		}
-		return state.overlayPrefs.Get()
-	}
+	prefs := state.prefs.Get
 
-	actionSize := core.Points(28)
+	actionSize := core.Points(32)
 	actionIcon := core.Points(14)
-	rowMinHeight := core.Points(36)
-	if variant == liveSessionsOverlay {
-		rowMinHeight = 44
-		actionSize = 32
-		if touch {
-			actionSize = 44
-			actionIcon = 16
-		}
-	} else if touch {
-		rowMinHeight = 44
+	rowMinHeight := core.Points(44)
+	if touch {
 		actionSize = 44
 		actionIcon = 16
 	}
@@ -777,7 +720,7 @@ func (s *workspaceShell) liveSessionsList(
 						},
 					}
 				}
-				if s.store.attention.Get() == nil && variant == liveSessionsOverlay {
+				if s.store.attention.Get() == nil {
 					return note(locales.Loading(fbCx))
 				}
 				return nil
@@ -821,7 +764,7 @@ func (s *workspaceShell) liveSessionsList(
 				},
 			},
 
-			// 2. Running: only rendered when > 0, collapsed by default in sidebar.
+			// 2. Running: only rendered when > 0.
 			core.Show{
 				When: func() bool { return len(model().running) > 0 },
 				Then: func(*core.Scope) core.Node {
@@ -833,7 +776,7 @@ func (s *workspaceShell) liveSessionsList(
 								Label:     "Running",
 								Style:     groupBtnStyle,
 								StyleFunc: hoverLook,
-								OnPress:   func(core.PressEvent) { state.toggleGroup(variant, "running") },
+								OnPress:   func(core.PressEvent) { state.toggleGroup("running") },
 								Children: []core.Node{
 									chevronIcon(func() bool { return prefs().Running }),
 									groupDot(colors.Accent),
@@ -858,7 +801,7 @@ func (s *workspaceShell) liveSessionsList(
 				},
 			},
 
-			// 3. Recent: always present, collapsed by default in sidebar.
+			// 3. Recent: always present.
 			core.View{
 				Style: core.Style{Gap: 2},
 				Children: []core.Node{
@@ -870,7 +813,7 @@ func (s *workspaceShell) liveSessionsList(
 								Label:     "Recent",
 								Style:     groupBtnStyle,
 								StyleFunc: hoverLook,
-								OnPress:   func(core.PressEvent) { state.toggleGroup(variant, "recent") },
+								OnPress:   func(core.PressEvent) { state.toggleGroup("recent") },
 								Children: []core.Node{
 									chevronIcon(func() bool { return prefs().Recent }),
 									core.Show{
@@ -1052,7 +995,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 				Children: []core.Node{
 					core.View{
 						Style:    core.Style{Padding: core.Symmetric(6, 8)},
-						Children: []core.Node{s.liveSessionsList(overlayCx, liveSessionsOverlay, phone, state, active, dismiss, nav)},
+						Children: []core.Node{s.liveSessionsList(overlayCx, phone, state, active, dismiss, nav)},
 					},
 				},
 			},
@@ -1060,7 +1003,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 				Ref:       footer,
 				AutoFocus: focusFooter,
 				TestID:    "all-sessions",
-				Label:     "View all sessions",
+				Label:     locales.AllSessions(overlayCx),
 				OnPress: func(core.PressEvent) {
 					dismiss()
 					s.open(nativeRoute{kind: routeSessions})
@@ -1078,7 +1021,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 					return core.Style{BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(overlayCx, -2)}
 				},
 				Children: []core.Node{
-					core.Text{Content: "View all sessions", Style: ui.TypeBody},
+					core.Text{Content: locales.AllSessions(overlayCx), Style: ui.TypeBody},
 					ui.Icon(lucide.ChevronRight, 16, colors.Muted),
 				},
 			},
@@ -1102,7 +1045,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 	}
 	return base.Popover{TestID: "open-activity", Open: opened.Get, OnOpenChange: change, Placement: core.PlaceBottom, Align: core.AlignEnd, Offset: 4, Margin: 8,
 		LabelFunc: label, Tooltip: tooltip, Style: style, StyleFunc: look, Trigger: face,
-		PopupStyle: core.Style{Padding: core.All(0), Width: core.Pt(352)}, PopupStyleFunc: func() core.Style {
+		PopupStyle: core.Style{Padding: core.All(0), Width: core.Pt(360)}, PopupStyleFunc: func() core.Style {
 			return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1})
 		},
 		Children: []core.Node{content}}

@@ -403,7 +403,7 @@ export function ArtifactsPage({
     <MainPane headerTitle="Artifacts">
       <div className="flex h-full min-h-0">
         <aside
-          aria-label="Artifact files"
+          aria-label="Artifacts"
           className={cn(
             "min-h-0 min-w-0 flex-1 flex-col bg-sidebar/30 sm:w-64 sm:flex-none sm:border-r sm:border-border lg:w-72",
             (desktop ? listOpen : !mobileDetailOpen) ? "flex" : "hidden",
@@ -496,8 +496,8 @@ export function ArtifactsPage({
             ) : (
               <Empty title={all.length ? "No matching artifacts" : "No artifacts yet"}>
                 {all.length
-                  ? "Change the filters to see more files."
-                  : "Files published by your Bots appear here."}
+                  ? "Change the filters to see more artifacts."
+                  : "Artifacts published by your Bots appear here."}
               </Empty>
             )}
           </div>
@@ -547,7 +547,7 @@ export function ArtifactsPage({
                             : "Select an artifact"
                       }
                     >
-                      Choose a file from the list to preview it.
+                      Choose an artifact from the list to preview it.
                     </Empty>
                   )}
                 </div>

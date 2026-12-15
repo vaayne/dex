@@ -200,14 +200,13 @@ test("shows running work in Activity instead of the sidebar and drawer", async (
       throwOnError: true,
     });
 
-    // Given work on another Bot, its status is in sidebar Sessions (collapsed by default) and in the mobile status pill.
+    // Given work on another Bot, its status is in top-bar Activity popover and in the mobile status pill.
     await app.open("/b/default");
     await expect(row).toHaveCount(0);
-    const sessionsNav = screen.getByRole("navigation", "Sessions");
-    const runningToggle = sessionsNav.getByRole("button", /^Running/);
-    await expect(runningToggle).toBeVisible({ timeout: 15_000 });
-    await runningToggle.click();
-    await browser.locator(`#desktop-sidebar [aria-label="Running"] a[href="${path}"]`).click();
+    const pill = screen.getByRole("button", /^Sessions:.*running/);
+    await expect(pill).toBeVisible({ timeout: 15_000 });
+    await pill.click();
+    await browser.locator(`[data-slot="popover-content"] [aria-label="Running"] a[href="${path}"]`).click();
     await expect(browser).toHaveURL(path);
     await browser.setViewport({ width: 390, height: 844 });
     const header = screen.getByRole("button", /^Sessions:.*running/);
@@ -287,8 +286,10 @@ test("keeps visit order while work finishes in the background and the page reloa
   const { data: a } = await createBotSession({ client, path, throwOnError: true });
   const pathA = `/b/${bot.id}/s/${a.id}`;
   const pathB = `/b/${bot.id}/s/${b.id}`;
-  const sessionsNav = screen.getByRole("navigation", "Sessions");
-  const runningRowA = browser.locator(`#desktop-sidebar [aria-label="Running"] a[href="${pathA}"]`);
+
+  const runningRowA = browser.locator(
+    `[data-slot="popover-content"] [aria-label="Running"] a[href="${pathA}"]`,
+  );
 
   const order = () =>
     expect
@@ -296,7 +297,9 @@ test("keeps visit order while work finishes in the background and the page reloa
         browser.evaluate(
           ({ first, second }) =>
             Array.from(
-              document.querySelectorAll('#desktop-sidebar [aria-label="Recent"] a[data-activity-row]'),
+              document.querySelectorAll(
+                '[data-slot="popover-content"] [aria-label="Recent"] a[data-activity-row]',
+              ),
             )
               .map((row) => row.getAttribute("href"))
               .filter((href) => href === first || href === second),
@@ -335,10 +338,10 @@ test("keeps visit order while work finishes in the background and the page reloa
     );
     await expect.poll(async () => (await sessions()).child?.busy, { timeout: 15_000 }).toBe(true);
     await send(gatedMessage(parentMarker));
-    const runningToggle = sessionsNav.getByRole("button", /^Running/);
-    await expect(runningToggle).toBeVisible({ timeout: 15_000 });
-    await runningToggle.click();
+    await expect(screen.getByRole("button", /^Sessions:.*running/)).toBeVisible({ timeout: 15_000 });
+    await screen.getByRole("button", /^Sessions:.*running/).click();
     await expect(runningRowA).toHaveAccessibleName(/Running/, { timeout: 15_000 });
+    await browser.keyboard.press("Escape");
     await app.open(pathB);
     await send('bash {"command":"echo newer work"}');
     await expect(screen.getByText("tool: newer work", { exact: true })).toBeVisible({ timeout: 15_000 });
@@ -373,23 +376,26 @@ test("keeps visit order while work finishes in the background and the page reloa
     )
     .toEqual({ replied: true, delivered: true, parentBusy: false, childBusy: false });
 
-  // When A's unread result is dismissed, B remains above A in visit order (and expansion persists across reload).
+  // When A's unread result is dismissed, B remains above A in visit order across reload.
   await app.open(`/b/${bot.id}`);
-  const recentToggle = sessionsNav.getByRole("button", /^Recent/);
-  await recentToggle.click();
-  const statusRowA = browser.locator(`#desktop-sidebar nav[aria-label="Sessions"] a[href="${pathA}"]`);
+  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
+  const statusRowA = browser.locator(`[data-slot="popover-content"] a[href="${pathA}"]`);
   await expect(statusRowA).toHaveAccessibleName(/Done|Failed/, { timeout: 15_000 });
-  await browser.locator(`#desktop-sidebar nav[aria-label="Sessions"] a[href="${pathA}"] + button`).click();
+  await browser.locator(`[data-slot="popover-content"] a[href="${pathA}"] + button`).click();
+
+  // Other E2E tests on the shared server can leave unread completions that fill the 5-row Recent budget.
+  const markAllRead = browser
+    .locator('[data-slot="popover-content"]')
+    .getByRole("button", "Mark read", { exact: true });
+
+  if ((await markAllRead.count()) > 0) await markAllRead.click();
   await order();
   await browser.reload();
+  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await order();
 });
 
-test("reads finished work on open or by dismissal and keeps the history", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("reads finished work on open or by dismissal and keeps the history", async ({ app, browser }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await browser.clock.install({ time: Date.now() });
   await app.open("/board");
@@ -439,31 +445,34 @@ test("reads finished work on open or by dismissal and keeps the history", async 
   const opened = await finished("first result");
   const read = await finished("second result");
 
-  // Both are unread in sidebar Sessions -> Recent. Opening one marks it read automatically.
+  // Both are unread in Activity -> Recent. Opening one marks it read automatically.
   await app.open(`/b/${bot.id}`);
   const openedPath = `/b/${bot.id}/s/${opened.id}`;
   const readPath = `/b/${bot.id}/s/${read.id}`;
-  const sessionsNav = screen.getByRole("navigation", "Sessions");
+  const popover = browser.locator('[data-slot="popover-content"]');
 
   const recentRow = (path: string) =>
-    browser.locator(`#desktop-sidebar [aria-label="Recent"] a[href="${path}"]`);
+    browser.locator(`[data-slot="popover-content"] [aria-label="Recent"] a[href="${path}"]`);
 
-  const recentToggle = sessionsNav.getByRole("button", /^Recent/);
-  await recentToggle.click();
+  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await expect(recentRow(openedPath)).toBeVisible();
   await expect(recentRow(readPath)).toBeVisible();
   await recentRow(openedPath).click();
   await expect(browser).toHaveURL(openedPath);
+  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await expect(recentRow(openedPath)).toHaveCount(0, { timeout: 15_000 });
 
   // Mark the other unread row without navigating and reopen it from All sessions.
-  await browser.locator(`#desktop-sidebar [aria-label="Recent"] a[href="${readPath}"] + button`).click();
+  await browser
+    .locator(`[data-slot="popover-content"] [aria-label="Recent"] a[href="${readPath}"] + button`)
+    .click();
   await expect(recentRow(readPath)).toHaveCount(0);
   await expect(browser).toHaveURL(openedPath);
-  await sessionsNav.getByRole("link", "All →", { exact: true }).click();
+  await popover.getByRole("link", "All sessions", { exact: true }).click();
   await browser.locator(`main a[href="${readPath}"]`).click();
   await expect(browser).toHaveURL(readPath);
-  await sessionsNav.getByRole("link", "All →", { exact: true }).click();
+  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
+  await popover.getByRole("link", "All sessions", { exact: true }).click();
   await browser.locator(`main a[href="${openedPath}"]`).click();
   await expect(browser).toHaveURL(openedPath);
 });

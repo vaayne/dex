@@ -464,7 +464,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await expect(browser).toHaveURL("/b/default");
 
   const sessionsButton = screen.getByRole("button", /^Sessions/);
-  const allSessionsLink = screen.getByRole("link", "View all sessions", { exact: true });
+  const allSessionsLink = screen.getByRole("link", "All sessions", { exact: true });
 
   await sessionsButton.click();
   await expect(allSessionsLink).toBeVisible();
@@ -542,6 +542,13 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
 
   const path = { botId: "default", sessionId: publisher.id };
 
+  if (publisher.id !== createdSessionId) {
+    await browser.evaluate((target) => {
+      window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: target }));
+    }, `/b/default/s/${publisher.id}`);
+    await expect(browser).toHaveURL(new RegExp(`/b/default/s/${publisher.id}$`));
+  }
+
   let artifactId = "";
 
   await mkdir(workspaceDir, { recursive: true });
@@ -557,8 +564,8 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       throwOnError: true,
     });
     artifactId = (await publishArtifact(client, path, fileName)).id;
-    await screen.getByRole("button", /^Session files, 1$/).click();
-    await expect(screen.getByText("Session files")).toBeVisible();
+    await screen.getByRole("button", /^Session artifacts, 1$/).click();
+    await expect(screen.getByText("Session artifacts")).toBeVisible();
     await browser
       .locator('[data-slot="popover-content"]')
       .getByRole("link", new RegExp(`^${fileName}`))
@@ -917,14 +924,17 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
 
   expect(await press("#desktop-sidebar .dex-sidebar-titlebar", 1)).toBe(false);
   expect(await press(".dex-pane-titlebar", 2)).toBe(false);
-  expect(await press(".dex-pane-titlebar h1", 1)).toBe(true);
+  expect(await press(".dex-pane-titlebar #page-title", 1)).toBe(true);
   expect(await press(".dex-pane-titlebar button", 2)).toBe(true);
   const dragOps = async () => (await operations()).split("\n").filter((line) => line.includes('"window'));
 
   expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
+  await expect(screen.getByRole("menu")).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(screen.getByRole("menu")).toBeHidden();
   await screen.getByRole("button", "Hide sidebar", { exact: true }).click();
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-  await expect(screen.getByRole("link", "View all sessions", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("link", "All sessions", { exact: true })).toBeVisible();
   expect(await press('[data-slot="popover-content"] a', 1)).toBe(true);
   expect(await press('[data-slot="popover-content"] a', 2)).toBe(true);
   expect(await dragOps()).toHaveLength(2);

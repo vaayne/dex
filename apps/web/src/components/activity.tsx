@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -19,54 +18,13 @@ import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { queryClient } from "../lib/queries";
 
-const expandStorageKey = "dex-sidebar-sessions-expand";
-
 type ExpandPrefs = { running: boolean; recent: boolean };
-
-const expandPrefsSchema = z.object({
-  running: z.boolean().catch(false),
-  recent: z.boolean().catch(false),
-});
-
-function readExpandPrefs(): ExpandPrefs {
-  try {
-    const raw = localStorage.getItem(expandStorageKey);
-
-    if (!raw) return { running: false, recent: false };
-    const parsed = expandPrefsSchema.safeParse(JSON.parse(raw));
-
-    if (parsed.success) return parsed.data;
-  } catch {
-    // Ignore corrupt localStorage entries.
-  }
-
-  return { running: false, recent: false };
-}
-
-function writeExpandPrefs(prefs: ExpandPrefs) {
-  try {
-    localStorage.setItem(expandStorageKey, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage quota errors.
-  }
-}
 
 const rowClass = "group/row relative flex items-center rounded-md transition-colors hover:bg-accent";
 
 const activeRowClass = "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]";
 
-const desktopActionClass =
-  "absolute right-1 size-7 shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100";
-
-export function LiveSessionsList({
-  variant,
-  mobileDrawer = false,
-  onNavigate,
-}: {
-  variant: "sidebar" | "overlay";
-  mobileDrawer?: boolean;
-  onNavigate?: () => void;
-}) {
+export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
   const board = useQuery(boardAttentionOptions());
   const bots = useQuery(listBotsOptions());
   const now = useNow();
@@ -91,24 +49,10 @@ export function LiveSessionsList({
     if (needs.length > 0 && prevNeedsCount === 0) setNeedsExpanded(true);
   }
 
-  const [sidebarPrefs, setSidebarPrefs] = useState<ExpandPrefs>(() =>
-    variant === "sidebar" ? readExpandPrefs() : { running: true, recent: true },
-  );
-
-  const [overlayPrefs, setOverlayPrefs] = useState<ExpandPrefs>({ running: true, recent: true });
-  const prefs = variant === "sidebar" ? sidebarPrefs : overlayPrefs;
+  const [prefs, setPrefs] = useState<ExpandPrefs>({ running: true, recent: true });
 
   function toggleGroup(group: "running" | "recent") {
-    if (variant === "sidebar") {
-      setSidebarPrefs((prev) => {
-        const next = { ...prev, [group]: !prev[group] };
-        writeExpandPrefs(next);
-
-        return next;
-      });
-    } else {
-      setOverlayPrefs((prev) => ({ ...prev, [group]: !prev[group] }));
-    }
+    setPrefs((prev) => ({ ...prev, [group]: !prev[group] }));
   }
 
   const seen = useMutation({
@@ -138,18 +82,10 @@ export function LiveSessionsList({
     return bots.data?.bots.find((item) => item.id === botId)?.name ?? botId;
   }
 
-  const touchLayout = variant === "overlay" || mobileDrawer;
+  const rowLinkClass =
+    "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm focus-visible:outline-ring";
 
-  const rowLinkClass = cn(
-    "flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 focus-visible:outline-ring",
-    touchLayout ? "min-h-11 py-1.5 text-sm" : "min-h-8 py-1 text-xs",
-  );
-
-  const actionClass = touchLayout
-    ? mobileDrawer
-      ? "size-11 shrink-0"
-      : "size-11 shrink-0 sm:size-8"
-    : desktopActionClass;
+  const actionClass = "size-11 shrink-0 sm:size-8";
 
   function botMeta(botId: string, suffix?: string) {
     const bot = bots.data?.bots.find((item) => item.id === botId);
@@ -186,7 +122,6 @@ export function LiveSessionsList({
 
     const active = row.main ? path === `/b/${row.botId}` : path === `/b/${row.botId}/s/${row.id}`;
     const emphasize = group === "needs" || (showMarkRead && row.unread);
-    const hasOverlayAction = !touchLayout && showMarkRead && row.unread;
 
     return (
       <div key={sessionKey(row)} className={cn(rowClass, active && activeRowClass)}>
@@ -202,13 +137,7 @@ export function LiveSessionsList({
             <span className={cn("truncate text-foreground", emphasize && "font-semibold")}>{title}</span>
             {botMeta(row.botId, group === "recent" ? disambiguator : row.parentTitle)}
           </span>
-          <span
-            className={cn(
-              "flex shrink-0 items-center gap-1.5 text-xs tabular-nums",
-              hasOverlayAction &&
-                "transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0",
-            )}
-          >
+          <span className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
             {group === "needs" ? (
               <span
                 className={cn(
@@ -263,7 +192,7 @@ export function LiveSessionsList({
           data-activity-row
           aria-current={active ? "page" : undefined}
           onClick={onNavigate}
-          className={cn(rowLinkClass, !touchLayout && "group-hover/row:pr-9 group-focus-within/row:pr-9")}
+          className={rowLinkClass}
         >
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-foreground">{row.title}</span>
@@ -295,7 +224,7 @@ export function LiveSessionsList({
         <div className="px-2 py-1">
           <Failure title="Could not load sessions" error={board.error} retry={() => void board.refetch()} />
         </div>
-      ) : board.isPending && variant === "overlay" ? (
+      ) : board.isPending ? (
         <div className="px-2 py-2">
           <Loading label="Loading sessions" />
         </div>
@@ -334,7 +263,7 @@ export function LiveSessionsList({
         </section>
       ) : null}
 
-      {/* 2. Running: only rendered when > 0, collapsed by default in sidebar */}
+      {/* 2. Running: only rendered when > 0 */}
       {running.length > 0 ? (
         <section aria-label="Running" className="flex flex-col gap-0.5">
           <button
@@ -365,7 +294,7 @@ export function LiveSessionsList({
         </section>
       ) : null}
 
-      {/* 3. Recent: always present, collapsed by default in sidebar */}
+      {/* 3. Recent: always present */}
       <section aria-label="Recent" className="flex flex-col gap-0.5">
         <div className="flex items-center gap-1">
           <button
@@ -420,8 +349,8 @@ export function LiveSessionsList({
 }
 
 /**
- * Single compact status pill shown in the top bar when the desktop sidebar is collapsed/rail or on
- * narrow/mobile viewports. Opens the same Live Sessions list in a popover (sm+) or bottom sheet (< sm).
+ * Compact status pill shown at the far right of the top bar across all viewports.
+ * Opens the Live Sessions list in a popover (sm+) or bottom sheet (< sm).
  */
 export function Activity({ className }: { className?: string }) {
   const board = useQuery(boardAttentionOptions());
@@ -449,7 +378,7 @@ export function Activity({ className }: { className?: string }) {
   const body = (
     <div ref={content} className="flex min-h-0 flex-col">
       <div className="min-h-0 overflow-y-auto overscroll-contain px-2 py-2">
-        <LiveSessionsList variant="overlay" onNavigate={close} />
+        <LiveSessionsList onNavigate={close} />
       </div>
       <div className="shrink-0 border-t border-border bg-sidebar px-3 py-1">
         <Link
@@ -459,7 +388,7 @@ export function Activity({ className }: { className?: string }) {
           onClick={close}
           className="flex min-h-11 items-center justify-between rounded-md px-2 text-sm font-medium hover:bg-accent focus-visible:outline-ring"
         >
-          View all sessions <ChevronRight className="size-4" aria-hidden />
+          All sessions <ChevronRight className="size-4" aria-hidden />
         </Link>
       </div>
     </div>
@@ -523,7 +452,7 @@ export function Activity({ className }: { className?: string }) {
           aria-label="Live sessions"
           initialFocus={firstRow}
           finalFocus={trigger}
-          className="flex max-h-[min(30rem,var(--available-height))] w-88 max-w-full flex-col gap-0 overflow-hidden p-0"
+          className="flex max-h-[min(30rem,var(--available-height))] w-90 max-w-full flex-col gap-0 overflow-hidden p-0"
         >
           {overlay === "popover" ? body : null}
         </PopoverContent>

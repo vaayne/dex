@@ -128,10 +128,10 @@ func TestUserOpensANewIsolatedSessionWithoutTheCurrentProjectDirectory(t *testin
 	}
 
 	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:new-isolated-session-default", 10*time.Second)
+	app.WaitFor("id:new-isolated-session", 10*time.Second)
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
-	app.AccessibilityAction("id:new-isolated-session-default", core.ActionActivate)
+	app.AccessibilityAction("id:new-isolated-session", core.ActionActivate)
 
 	var createdID int64
 	app.WaitUntil(10*time.Second, func() bool {
@@ -181,12 +181,12 @@ func TestUserOpensANewIsolatedSessionDuringSidebarRefresh(t *testing.T) {
 	client := &workspaceClient{origin: remote.URL}
 
 	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:new-isolated-session-default", 10*time.Second)
+	app.WaitFor("id:new-isolated-session", 10*time.Second)
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
 
 	// When the Owner clicks New isolated session and a Bot list update rebuilds the sidebar before the request completes.
-	app.AccessibilityAction("id:new-isolated-session-default", core.ActionActivate)
+	app.AccessibilityAction("id:new-isolated-session", core.ActionActivate)
 	select {
 	case <-started:
 	case <-time.After(10 * time.Second):

@@ -244,7 +244,8 @@ describe("Chat scroll pinning", () => {
     const botsNav = screen.getByRole("navigation", "Bots", { exact: true });
 
     // Case 1: Pinned at bottom -> Bot Settings -> Main stays at bottom.
-    await botsNav.getByRole("link", `${botName} settings`, { exact: true }).tap();
+    await screen.getByRole("button", botName, { exact: true }).tap();
+    await screen.getByRole("menuitem", "Bot settings").tap();
     await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
     await screen.getByRole("textbox", "Name", { exact: true }).waitFor();
 
@@ -277,7 +278,8 @@ describe("Chat scroll pinning", () => {
 
     await expect(screen.getByRole("button", "Jump to latest", { exact: true })).toBeVisible();
 
-    await botsNav.getByRole("link", `${botName} settings`, { exact: true }).tap();
+    await screen.getByRole("button", botName, { exact: true }).tap();
+    await screen.getByRole("menuitem", "Bot settings").tap();
     await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
     await screen.getByRole("textbox", "Name", { exact: true }).waitFor();
 

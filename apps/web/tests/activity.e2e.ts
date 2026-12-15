@@ -52,7 +52,7 @@ function fixture(url: string) {
   return { client, bot, send, attention, newSession };
 }
 
-test("hides top-bar Activity when desktop sidebar is expanded and shows status pill on narrow or collapsed views", async ({
+test("shows persistent top-bar Activity and unified chat header controls across viewports", async ({
   app,
   browser,
   screen,
@@ -62,30 +62,56 @@ test("hides top-bar Activity when desktop sidebar is expanded and shows status p
   const bot = await f.bot("Headers");
   const row = await f.newSession(bot.id, "Review header controls");
 
-  // Desktop expanded sidebar: top bar is slim (no Bot menu, no New isolated session, no status pill).
+  // Desktop expanded sidebar: sidebar omits Sessions and inline Bot actions; top bar always shows
+  // [Bot ▾], New isolated session, 0-state Session artifacts, Wide reading width, and Sessions pill.
   await browser.setViewport({ width: 1440, height: 880 });
   await app.open(`/b/${bot.id}`);
-  await expect(screen.getByRole("button", "Bot menu")).toHaveCount(0);
-  await expect(browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]')).toBeHidden();
   await expect(browser.locator('#desktop-sidebar nav[aria-label="Workspace"] a')).toHaveCount(4);
-  await expect(browser.locator('#desktop-sidebar nav[aria-label="Sessions"]')).toBeVisible();
+  await expect(browser.locator('#desktop-sidebar nav[aria-label="Sessions"]')).toHaveCount(0);
+  await expect(browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]')).toBeVisible();
+  await expect(screen.getByRole("button", "New isolated session", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Session artifacts", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Use wide reading width", { exact: true })).toBeVisible();
 
-  // Collapsing the desktop sidebar reveals the compact status pill in the top bar.
+  // 0-state Session artifacts opens empty state cleanly.
+  await screen.getByRole("button", "Session artifacts", { exact: true }).click();
+  await expect(screen.getByText("No artifacts in this session yet.")).toBeVisible();
+  await browser.keyboard.press("Escape");
+
+  // [Bot ▾] dropdown opens Main chat / Bot settings / Automations / All sessions.
+  await screen.getByRole("button", bot.name, { exact: true }).click();
+  await expect(screen.getByRole("menuitem", "Main chat")).toBeVisible();
+  await expect(screen.getByRole("menuitem", "Bot settings")).toBeVisible();
+  await expect(screen.getByRole("menuitem", "Automations")).toBeVisible();
+  await expect(screen.getByRole("menuitem", "All sessions")).toBeVisible();
+  await screen.getByRole("menuitem", "Bot settings").click();
+  await expect(browser).toHaveURL(`/b/${bot.id}/bot`);
+  // Non-chat Bot sub-pages hide chat actions while keeping the Sessions pill.
+  await expect(screen.getByRole("button", "New isolated session", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("button", "Session artifacts", { exact: true })).toHaveCount(0);
+  await expect(browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]')).toBeVisible();
+  await app.open(`/b/${bot.id}`);
+
+  // Collapsing and re-expanding the desktop sidebar keeps the status pill visible.
   await screen.getByRole("button", "Hide sidebar").click();
   await expect(browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]')).toBeVisible();
   await screen.getByRole("button", /^Show sidebar/).click();
+  await expect(browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]')).toBeVisible();
 
-  // Phone and Pad viewports show the compact status pill at the right edge of the header.
+  // Phone and Pad viewports show the status pill and chat actions, while hiding Wide reading width.
   await browser.setViewport({ width: 375, height: 880 });
   await app.open(row.path);
   await expect(browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]')).toBeVisible();
+  await expect(screen.getByRole("button", "New isolated session", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Use wide reading width", { exact: true })).toBeHidden();
 
   await browser.setViewport({ width: 768, height: 880 });
   await app.open(row.path);
   await expect(browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]')).toBeVisible();
+  await expect(screen.getByRole("button", "Use wide reading width", { exact: true })).toBeHidden();
 });
 
-test("auto-expands Needs you in sidebar Sessions and clears when answered", async ({
+test("auto-expands Needs you in Activity popover and clears when answered", async ({
   app,
   browser,
   screen,
@@ -110,12 +136,16 @@ test("auto-expands Needs you in sidebar Sessions and clears when answered", asyn
     'ask_user {"question":"Approve the release?","options":["Ship","Hold"]}',
   );
 
-  // Needs you appears and auto-expands in the sidebar Sessions section.
-  const needsRegion = browser.locator('#desktop-sidebar [aria-label="Needs you"]');
-  await expect(needsRegion).toBeVisible({ timeout: 15_000 });
+  // Needs you appears on the top-bar status pill and auto-expands inside the popover.
+  const pill = screen.getByRole("button", /^Sessions: \d+ needs you/);
+  await expect(pill).toBeVisible({ timeout: 15_000 });
+  await pill.click();
+
+  const needsRegion = browser.locator('[data-slot="popover-content"] [aria-label="Needs you"]');
+  await expect(needsRegion).toBeVisible();
 
   const link = browser.locator(
-    `#desktop-sidebar [aria-label="Needs you"] a[href="/b/${ops.id}/s/${askSession.id}"]`,
+    `[data-slot="popover-content"] [aria-label="Needs you"] a[href="/b/${ops.id}/s/${askSession.id}"]`,
   );
 
   await expect(link).toBeVisible();
@@ -130,10 +160,12 @@ test("auto-expands Needs you in sidebar Sessions and clears when answered", asyn
   await link.click();
   await expect(browser).toHaveURL(`/b/${ops.id}/s/${askSession.id}`);
   await screen.getByRole("button", /Ship/).click();
+  await expect(screen.getByRole("button", /Ship/)).toHaveCount(0, { timeout: 15_000 });
+  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await expect(link).toHaveCount(0, { timeout: 15_000 });
 });
 
-test("routes Automations globally, moves Wide reading width to Settings General, and supports mobile sheet", async ({
+test("routes Automations globally, syncs Wide reading width between header and Settings, and supports mobile sheet", async ({
   app,
   browser,
   screen,
@@ -190,22 +222,30 @@ test("routes Automations globally, moves Wide reading width to Settings General,
   await app.open(`/b/${bot.id}/automations`);
   await expect(browser).toHaveURL(`/automations?bot=${bot.id}`);
 
-  // Wide reading width lives in Settings -> General.
+  // Wide reading width toggles in Desktop chat header and stays synced with Settings -> General.
+  await app.open(row.path);
+  const wideToggle = screen.getByRole("button", "Use wide reading width", { exact: true });
+  await expect(wideToggle).toHaveAttribute("aria-pressed", "false");
+  await wideToggle.click();
+  await expect.poll(() => browser.evaluate(() => document.documentElement.dataset.chatWidth)).toBe("wide");
+  await expect(screen.getByRole("button", "Use centered reading width", { exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
   await app.open("/settings/general");
   const wideSwitch = screen.getByRole("switch", "Wide reading width");
-  await expect(wideSwitch).toHaveAttribute("aria-checked", "false");
-  await wideSwitch.click();
-  await expect.poll(() => browser.evaluate(() => document.documentElement.dataset.chatWidth)).toBe("wide");
   await expect(wideSwitch).toHaveAttribute("aria-checked", "true");
   await wideSwitch.click();
   await expect(wideSwitch).toHaveAttribute("aria-checked", "false");
+  await expect.poll(() => browser.evaluate(() => document.documentElement.dataset.chatWidth)).toBeUndefined();
 
   // Mobile 375px: top-bar status pill opens the bottom sheet and links to /sessions.
   await browser.setViewport({ width: 375, height: 790 });
   await app.open(row.path);
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await expect(browser.locator('[data-slot="drawer-content"]')).toBeVisible();
-  await screen.getByRole("link", "View all sessions").click();
+  await screen.getByRole("link", "All sessions").click();
   await expect(browser).toHaveURL("/sessions");
   await expect(screen.getByRole("button", /^All bots/)).toHaveAttribute("aria-pressed", "true");
   await screen.getByRole("button", new RegExp(`^${bot.name}`)).click();

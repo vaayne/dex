@@ -80,10 +80,10 @@ Child Sessions report to their parent.
 Live Sessions aggregate Session state across all Bots from `GET /api/board/attention` into three collapsible groups:
 
 - **Needs you** (shown only when `> 0`, auto-expanded): every Session in `attention`, unread `failed`, `stalled`, or `offline`, including Main and penetrated child Sessions (with `parentTitle` when available).
-- **Running** (shown only when `> 0`, collapsed by default with count): non-Main Sessions in `running` or `queued`, plus any Session (including Main) with `activeMonitors > 0`. Each Task delivery Session appears once.
-- **Recent** (always present, collapsed by default): unread `done` top-level Sessions (with a green dot and one-click mark-read) followed by up to five local visits on this device (newest visit first, excluding the current Session and rows already in Needs you / Running / unread), plus the **All sessions** link.
+- **Running** (shown only when `> 0`, expanded by default with count): non-Main Sessions in `running` or `queued`, plus any Session (including Main) with `activeMonitors > 0`. Each Task delivery Session appears once.
+- **Recent** (always present, expanded by default): unread `done` top-level Sessions (with a green dot and one-click mark-read) followed by up to five local visits on this device (newest visit first, excluding the current Session and rows already in Needs you / Running / unread), plus the **All sessions** footer link.
 
-On Web desktop with an expanded sidebar, these three groups live directly in the sidebar **Sessions** section (below **Bots** and above **Settings**), with expansion preferences for `Running` and `Recent` persisted in `localStorage` (`dex-sidebar-sessions-expand`), and the top bar omits a persistent pulse icon. When the desktop sidebar is collapsed or in icon-rail mode, or on narrow/mobile viewports, the header shows one compact status pill (`Needs you` → `Running` → `Unread` → `Idle`) at the far right that opens the same Live Sessions list (popover on Desktop/Pad, bottom sheet on phone). Native shells keep the header Activity trigger until the native sidebar adds the collapsible Sessions section.
+Across Web and Native on Desktop, Pad, and Mobile, the header always shows one compact status pill (`Needs you` → `Running` → `Unread` → `Idle`) at the far right. It opens the Live Sessions list in a `360px` popover on Desktop and Pad, or a bottom sheet on Mobile. Neither the sidebar nor the mobile drawer embeds a Sessions section.
 
 Recently opened keeps up to twenty visits on this device, newest visit first.
 Only opening a loaded non-Main Session records a visit. A title change
@@ -106,7 +106,7 @@ in **Recent** marks all unread `done` results. Neither changes `updatedAt`.
 Admission, ACP interactions, seen changes, and Runner connections
 refresh both navigation and Board data.
 
-**View all sessions** opens `/sessions`. The list searches by title or Bot name
+**All sessions** opens `/sessions`. The list searches by title or Bot name
 and filters by Bot or kind. It merges the existing Bot lists by executing Bot
 and Session ID. `/b/{botId}/sessions` opens it with a preselected Bot filter.
 A filter also matches Sessions from the selected Bot's list. Navigation and
