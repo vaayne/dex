@@ -137,7 +137,7 @@ func (w Wait) ValidMonitor(now int64) bool {
 
 // RegisterWait binds a trusted Source condition to the current delivery.
 func (l *Ledger) RegisterWait(ctx context.Context, conv sqlc.Session, source sqlc.Submission, wait Wait, now int64) (sqlc.TaskWait, error) {
-	actor, err := BotForInput(ctx, l.q, conv, source, false)
+	actor, err := BotForInput(ctx, l.q, conv, source)
 	if err != nil {
 		return sqlc.TaskWait{}, err
 	}

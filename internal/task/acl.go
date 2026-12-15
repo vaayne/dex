@@ -13,13 +13,12 @@ import (
 
 // Actor is the authenticated identity, separate from the source of the run input.
 type Actor struct {
-	kind        string
-	botID       string
-	child       bool
-	sessionID   int64
-	sourceID    string
-	scoped      bool
-	ownerOrigin bool
+	kind      string
+	botID     string
+	child     bool
+	sessionID int64
+	sourceID  string
+	scoped    bool
 }
 
 var (
@@ -34,10 +33,10 @@ func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID} }
 // BotForInput preserves the exact source for transaction-local authorization.
 // Main and ordinary conversations have the same Board policy. A Session in a
 // Task delivery is scoped to that delivery.
-func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission, owner bool) (Actor, error) {
+func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) (Actor, error) {
 	_, scoped, err := ActiveDeliveryTask(ctx, q, conv.ID)
 	return Actor{kind: ActorBot, botID: conv.BotID, sessionID: conv.ID, sourceID: src.ID,
-		child: conv.ParentID.Valid, scoped: scoped, ownerOrigin: owner}, err
+		child: conv.ParentID.Valid, scoped: scoped}, err
 }
 
 // Scoped reports whether the Actor is running inside a Task delivery Session.
@@ -53,10 +52,10 @@ const (
 	ActionLinkObject Action = "link_object" // Link external object (delivery Session, or assignee on unreserved gen-1 Task).
 	ActionDeliver    Action = "deliver"     // Link child Session, submit review, or complete (Owner or delivery Session).
 	ActionSplit      Action = "split"       // Split into subtasks (Owner or delivery Session, requires authorized root).
-	ActionCancel     Action = "cancel"      // Cancel an open Task (Owner, its delivery Session, or assignee; held Tasks require an Owner origin).
+	ActionCancel     Action = "cancel"      // Cancel an open Task (Owner, its delivery Session, or assignee on a direct user turn).
 	ActionReopen     Action = "reopen"      // Move a done or cancelled Task to Ready (Owner, or assignee on a live user turn).
 	ActionResume     Action = "resume"      // Resume a Task needing attention during its bound Main attention wake turn.
-	ActionClose      Action = "close"       // Close an in_progress or in_review Task on a direct Owner-origin user turn from a non-delivery Session.
+	ActionClose      Action = "close"       // Close an in_progress or in_review Task on a direct user turn from a non-delivery Session.
 	ActionOwner      Action = "owner"       // Review decision only (Owner only).
 )
 
@@ -85,8 +84,9 @@ func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) 
 }
 
 // CanWrite checks role and the source of the run input inside the transaction
-// that applies the action. Event routing uses the configured Source rule
-// instead of the general creation path.
+// that applies the action. Bot write paths rely on the caller running
+// session.CheckToolWrite in the same transaction first. Event routing uses the
+// configured Source rule instead of the general creation path.
 func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task, action Action) (bool, error) {
 	user := source == db.SourceUser
 	if actor.kind == ActorOwner {
@@ -111,34 +111,30 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 			if err != nil || resumes >= 1 {
 				return false, err
 			}
-			return actor.liveWake(ctx, q)
+			return actor.sourceID != "", nil
 		}
 		if !user || !actor.isAssignee(task) || task.Stopped != 0 {
 			return false, nil
 		}
 		if action == ActionReopen {
 			// transition() allows a reopen only from done or cancelled.
-			return actor.directUser(ctx, q)
+			return actor.sourceID != "", nil
 		}
 		if !IsOpenStatus(task.Status) {
 			return false, nil
 		}
 		if action == ActionClose {
-			if !actor.ownerOrigin || (task.Status != StatusInProgress && task.Status != StatusInReview) {
+			if task.Status != StatusInProgress && task.Status != StatusInReview {
 				return false, nil
 			}
-			return actor.directUser(ctx, q)
+			return actor.sourceID != "", nil
 		}
 		if action == ActionCancel {
-			// While a responsible Session holds the Task, an unscoped Session needs an Owner-origin direct user turn.
-			if task.ResponsibleSessionID.Valid && !actor.ownerOrigin {
-				return false, nil
-			}
-			return actor.directUser(ctx, q)
+			return actor.sourceID != "", nil
 		}
 		unreserved := !task.ResponsibleSessionID.Valid && (task.Status == StatusBacklog || task.Status == StatusReady)
 		if action == ActionEdit || unreserved && (action == ActionStart || action == ActionLinkObject && task.Generation == 1) {
-			return actor.directUser(ctx, q)
+			return actor.sourceID != "", nil
 		}
 		return false, nil
 	}
@@ -158,33 +154,6 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 		return false, nil
 	}
 	return false, nil
-}
-
-func (a Actor) directUser(ctx context.Context, q *sqlc.Queries) (bool, error) {
-	if a.sourceID == "" {
-		return false, nil
-	}
-	source, err := q.GetSubmission(ctx, a.sourceID)
-	if err != nil {
-		return false, err
-	}
-	return source.SessionID == a.sessionID && source.Source == db.SourceUser &&
-		source.Status == "pending" && source.StopRequested == 0 && source.ChannelRevoked == 0, nil
-}
-
-func (a Actor) liveWake(ctx context.Context, q *sqlc.Queries) (bool, error) {
-	if a.sourceID == "" {
-		return false, nil
-	}
-	source, err := q.GetSubmission(ctx, a.sourceID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return source.SessionID == a.sessionID && source.Source == db.SourceWake &&
-		source.Status == "pending" && source.StopRequested == 0, nil
 }
 
 // AuthorizeSessionLink checks both the Task and the parent of the Session to link.

@@ -77,9 +77,9 @@ func TestUserDelegatesWorkWithoutGrantingChildBoardAccess(t *testing.T) {
 	var detail api.TaskDetail
 	eventually(t, "child linked to delivery", func() (bool, any) {
 		d.must(t, http.MethodGet, path, nil, &detail)
-		return len(detail.Sessions) == 1, detail.Sessions
+		return len(detail.Sessions) == 2 && detail.Sessions[0].SessionId == *task.ResponsibleSessionId, detail.Sessions
 	})
-	child := detail.Sessions[0].SessionId
+	child := detail.Sessions[1].SessionId
 	w := d.watch(t, child)
 	w.until(t, "child is idle", func(tr *transcript) bool { return !tr.running })
 

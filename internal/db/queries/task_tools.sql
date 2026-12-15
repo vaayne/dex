@@ -16,11 +16,13 @@ SELECT EXISTS (SELECT 1 FROM task_entries
   WHERE task_id = @task_id AND kind = 'status' AND trust <> 'external' AND content = @title);
 
 -- name: ListTaskSessions :many
--- The state is the outcome of the latest parent turn of the linked Session.
+-- The state is the outcome of the latest turn of a top-level delivery Session,
+-- or the latest parent turn of a linked child Session.
 SELECT c.id AS session_id, c.bot_id, a.name AS bot_name, c.title, s.linked_at,
-  CAST(coalesce((SELECT CASE WHEN p.status = 'pending' THEN 'running' WHEN p.status = 'done' THEN 'completed'
+  CAST(coalesce((SELECT CASE WHEN p.status = 'pending' AND c.abort_pending = 0 THEN 'running'
+      WHEN p.status = 'pending' THEN 'cancelled' WHEN p.status = 'done' THEN 'completed'
       WHEN p.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END
-    FROM submissions p WHERE p.session_id = c.id AND p.source = 'parent' ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state
+    FROM submissions p WHERE p.session_id = c.id AND (c.parent_id IS NULL OR p.source = 'parent') ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state
 FROM task_sessions s JOIN sessions c ON c.id = s.session_id JOIN bots a ON a.id = c.bot_id
 WHERE s.task_id = @task_id
 ORDER BY s.linked_at, c.id;

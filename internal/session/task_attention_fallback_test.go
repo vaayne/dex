@@ -121,7 +121,7 @@ func TestUserAttentionWakeFallbackNotifiesOnlyWhenUnresolved(t *testing.T) {
 			_ = tx.Rollback()
 			t.Fatal(err)
 		}
-		actor, err := tasksvc.BotForInput(ctx, qtx, mainRow, sub, false)
+		actor, err := tasksvc.BotForInput(ctx, qtx, mainRow, sub)
 		if err != nil {
 			t.Fatal(err)
 		}

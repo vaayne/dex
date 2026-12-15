@@ -40,13 +40,14 @@ func TestUserTracksSessionsFromTwoBotsOnOneTask(t *testing.T) {
 	start("Implement login", "", task.Id)
 	start("Review login", "Coder", task.Id)
 
-	// Then the Board keeps both links in link order.
+	// Then the Board keeps the delivery session and both child links in link order.
 	d.must(t, http.MethodGet, path, nil, &detail)
-	if len(detail.Sessions) != 2 {
-		t.Fatalf("Board must show both sessions: %+v", detail.Sessions)
+	if len(detail.Sessions) != 3 {
+		t.Fatalf("Board must show delivery and both child sessions: %+v", detail.Sessions)
 	}
-	first, second := detail.Sessions[0], detail.Sessions[1]
-	if first.BotId != "default" || first.Title != "Implement login" || first.LinkedAt == 0 ||
+	delivery, first, second := detail.Sessions[0], detail.Sessions[1], detail.Sessions[2]
+	if delivery.SessionId != *task.ResponsibleSessionId || delivery.LinkedAt == 0 ||
+		first.BotId != "default" || first.Title != "Implement login" || first.LinkedAt == 0 ||
 		second.BotId != coder.ID || second.BotName != "Coder" || second.Title != "Review login" || second.LinkedAt == 0 {
 		t.Fatalf("unexpected session links: %+v", detail.Sessions)
 	}
@@ -57,8 +58,8 @@ func TestUserTracksSessionsFromTwoBotsOnOneTask(t *testing.T) {
 	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]any{"id": task.Id, "session": child}, &updated)
 	var tool tasktools.TaskDetail
 	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_read", map[string]string{"id": task.Id}, &tool)
-	if len(updated.Sessions) != 3 || len(tool.Sessions) != 3 || tool.Sessions[2].ID != child ||
-		tool.Sessions[2].BotID != coder.ID || tool.Sessions[2].BotName != "Coder" {
-		t.Fatalf("task_read must show all three links: update=%+v read=%+v", updated.Sessions, tool.Sessions)
+	if len(updated.Sessions) != 4 || len(tool.Sessions) != 4 || tool.Sessions[3].ID != child ||
+		tool.Sessions[3].BotID != coder.ID || tool.Sessions[3].BotName != "Coder" {
+		t.Fatalf("task_read must show delivery and all three child links: update=%+v read=%+v", updated.Sessions, tool.Sessions)
 	}
 }

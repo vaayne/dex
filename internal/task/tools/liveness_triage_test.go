@@ -202,14 +202,9 @@ func TestUserExhaustedAutoResumeNotifiesOwnerDirectly(t *testing.T) {
 
 func TestUserOwnerOriginControlsHeldCancelAndClose(t *testing.T) {
 	t.Parallel()
-	// Given channel policies where telegram:owner and web are Owner origins, while telegram:guest is user-only.
+	// Given channel policies where telegram:owner and web are authorized user origins, while telegram:guest is not.
 	s, conn := openTools(t)
-	s.ConfigureChannelOrigins(
-		func(origin string) bool {
-			return origin == "web" || origin == "telegram:owner" || origin == "telegram:guest"
-		},
-		func(origin string) bool { return origin == "web" || origin == "telegram:owner" },
-	)
+	s.ConfigureChannelOrigins(func(origin string) bool { return origin == "web" || origin == "telegram:owner" })
 	ctx := t.Context()
 	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin) VALUES
 		('guest-turn', 1, 'guest', 'pending', 1, 'user', 'telegram:guest'),

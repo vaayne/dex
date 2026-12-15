@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
@@ -24,12 +23,11 @@ var ErrInvalid = errors.New("invalid task tool call")
 
 // Service checks the caller and applies each change with its replay record in one transaction.
 type Service struct {
-	db                 *sql.DB
-	q                  *sqlc.Queries
-	now                func() time.Time
-	tasks              *tasksvc.Service
-	channelUserOrigin  func(string) bool
-	channelOwnerOrigin func(string) bool
+	db                *sql.DB
+	q                 *sqlc.Queries
+	now               func() time.Time
+	tasks             *tasksvc.Service
+	channelUserOrigin func(string) bool
 }
 
 func New(conn *sql.DB) *Service {
@@ -42,9 +40,8 @@ func (s *Service) ConfigureTasks(tasks *tasksvc.Service) {
 }
 
 // ConfigureChannelOrigins binds the owner of channel origin rules before the tools start.
-func (s *Service) ConfigureChannelOrigins(userOrigin, ownerOrigin func(string) bool) {
+func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
 	s.channelUserOrigin = userOrigin
-	s.channelOwnerOrigin = ownerOrigin
 }
 
 // Handlers binds the engine tools to this service.
@@ -119,8 +116,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
 		return zero, errors.Join(tasksvc.ErrForbidden, err)
 	}
-	owner := session.ToolInput(source, s.channelOwnerOrigin) == db.SourceUser
-	actor, err := tasksvc.BotForInput(ctx, q, conv, source, owner)
+	actor, err := tasksvc.BotForInput(ctx, q, conv, source)
 	if err != nil {
 		return zero, err
 	}

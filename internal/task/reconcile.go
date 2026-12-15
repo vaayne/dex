@@ -309,39 +309,77 @@ func (l *Ledger) FallbackAttentionNotice(ctx context.Context, wakeID, status, an
 }
 
 func (l *Ledger) enqueueTaskNotice(ctx context.Context, t sqlc.Task, fact int64, kind, body string, now int64) error {
+	var (
+		conv               sqlc.Session
+		peer               string
+		channelContext     string
+		sourceSubmissionID sql.NullString
+		writeWeb           bool
+	)
 	id, err := l.q.TaskCreationSource(ctx, t.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil // A source-free fact stays on Board.
-	}
-	if err != nil {
+	fallback := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !fallback {
 		return err
 	}
-	sub, err := l.q.GetSubmission(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+	if !fallback {
+		sub, err := l.q.GetSubmission(ctx, id)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			fallback = true
+		case err != nil || sub.Source != db.SourceUser || sub.ChannelRevoked != 0:
+			return err
+		default:
+			conv, err = l.q.GetSession(ctx, sub.SessionID)
+			if err != nil {
+				return err
+			}
+			if sub.Origin != "web" {
+				peer = sub.Origin
+			}
+			channelContext = sub.ChannelContext
+			sourceSubmissionID = sql.NullString{String: sub.ID, Valid: true}
+			writeWeb = sub.Origin == "web"
+		}
 	}
-	if err != nil || sub.Source != db.SourceUser || sub.ChannelRevoked != 0 {
-		return err
+	if fallback {
+		conv, err = l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+			BotID: t.AssigneeBotID, ChannelKey: "main", Title: "", CreatedAt: now,
+		})
+		if err != nil {
+			return err
+		}
+		target, err := l.q.GetPrimaryNotificationTarget(ctx, t.AssigneeBotID)
+		if err == nil {
+			peer = target.Peer
+			ctxJSON, err := json.Marshal(struct {
+				AccountID string `json:"accountId,omitempty"`
+			}{AccountID: target.AccountID})
+			if err != nil {
+				return err
+			}
+			channelContext = string(ctxJSON)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		writeWeb = true
 	}
-	conv, err := l.q.GetSession(ctx, sub.SessionID)
-	if err != nil {
-		return err
-	}
-	peer, topic := "", ""
-	if sub.Origin != "web" {
-		peer = sub.Origin
-	}
+
+	topic := ""
 	if kind == "attention" {
 		topic = "task-progress:" + t.ID
+	}
+	noticeBody := FormatKey(t.Number) + ": " + body
+	if t.ResponsibleSessionID.Valid {
+		noticeBody = fmt.Sprintf("%s (session #%d): %s", FormatKey(t.Number), t.ResponsibleSessionID.Int64, body)
 	}
 
 	event := fmt.Sprintf("task:%s:%d:%d:%s", t.ID, t.Generation, fact, kind)
 	receipt, err := notify.EnqueueInTx(ctx, l.q, notify.Message{
 		ID: event, EventID: event, BotID: conv.BotID, SessionID: conv.ID,
-		SourceSubmissionID: sql.NullString{String: sub.ID, Valid: true},
-		Kind:               "proactive", Peer: peer, ChannelContext: sub.ChannelContext,
-		TopicKey: topic, Body: FormatKey(t.Number) + ": " + body,
-		WriteWeb: sub.Origin == "web", AllowSupersede: topic != "", Deferrable: true,
+		SourceSubmissionID: sourceSubmissionID,
+		Kind:               "proactive", Peer: peer, ChannelContext: channelContext,
+		TopicKey: topic, Body: noticeBody,
+		WriteWeb: writeWeb, AllowSupersede: topic != "", Deferrable: true,
 		Now: time.UnixMilli(now),
 	})
 	if err != nil || receipt.ID == "" {
