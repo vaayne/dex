@@ -6,6 +6,9 @@ import {
   runnerOptionLabel,
   formatSandboxDiskSummary,
   machineInstallCommand,
+  slugifyRunnerId,
+  validateRunnerId,
+  validateRunnerName,
 } from "./runners";
 
 test("Runner labels name the type and connection without exposing the stored kind", () => {
@@ -51,4 +54,35 @@ test("machine setup uses one install command", () => {
   expect(machineInstallCommand("https://192.0.2.10/", "env-id", code)).toBe(
     `curl -fsSL 'https://192.0.2.10/install-machine.sh' | sh -s -- 'https://192.0.2.10' 'env-id' '${code}'`,
   );
+});
+
+test("validates custom Runner IDs, reserved names, and auto-slugification", () => {
+  expect(validateRunnerId("")).toBeUndefined();
+  expect(validateRunnerId("   ")).toBeUndefined();
+  expect(validateRunnerId("prod-mac-1")).toBeUndefined();
+  expect(validateRunnerId("a")).toBeUndefined();
+  expect(validateRunnerId("a".repeat(32))).toBeUndefined();
+
+  expect(validateRunnerId("Prod-Mac")).toContain("lowercase");
+  expect(validateRunnerId("prod_mac")).toContain("lowercase");
+  expect(validateRunnerId("-leading")).toContain("lowercase");
+  expect(validateRunnerId("a".repeat(33))).toContain("lowercase");
+
+  for (const reserved of ["local", "probe", "ssh-config", "default", "new", "all"]) {
+    expect(validateRunnerId(reserved)).toContain("reserved");
+  }
+
+  expect(validateRunnerName("Build Server")).toBeUndefined();
+  expect(validateRunnerName("")).toBeDefined();
+  expect(validateRunnerName("local")).toContain("reserved");
+  expect(validateRunnerName(" LOCAL ")).toContain("reserved");
+
+  expect(slugifyRunnerId("Build Server #1!")).toBe("build-server-1");
+  expect(slugifyRunnerId("  Vaayne's MacBook Pro (M4 Max) - Home Office  ")).toBe(
+    "vaayne-s-macbook-pro-m4-max-home",
+  );
+  expect(slugifyRunnerId("我的开发机")).toBe("");
+  expect(slugifyRunnerId("Probe")).toBe("");
+  expect(slugifyRunnerId("SSH Config")).toBe("");
+  expect(slugifyRunnerId("Local")).toBe("");
 });

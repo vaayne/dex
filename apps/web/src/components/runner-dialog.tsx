@@ -9,6 +9,7 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { refreshRunners } from "../lib/queries";
+import { slugifyRunnerId, validateRunnerId, validateRunnerName } from "../lib/runners";
 import { cn } from "../lib/utils";
 import { AdaptiveOverlay } from "./dialog";
 import { SandboxRunnerFields, useSandboxRunnerForm } from "./runner-sandbox-fields";
@@ -79,9 +80,12 @@ export function RunnerDialog({
   const [machineKind, setMachineKind] = useState<RunnerKind>(existing?.kind === "runner" ? "runner" : "ssh");
 
   const [tried, setTried] = useState(false);
+  const [runnerId, setRunnerId] = useState("");
   const [serviceName, setServiceName] = useState(existing?.kind === "runner" ? existing.name : "");
   const [desc, setDesc] = useState(existing?.desc ?? "");
   const descTooLong = Array.from(desc).length > 500;
+  const serviceNameError = validateRunnerName(serviceName);
+  const idError = !existing ? validateRunnerId(runnerId) : undefined;
   const [probeResult, setProbeResult] = useState<RunnerTestResult | null>(null);
 
   // An Outbound Machine must exist before Dex can issue its install command, so the
@@ -144,6 +148,11 @@ export function RunnerDialog({
   const active = kind === "ssh" ? ssh : sandbox;
   const place: Place = kind === "e2b" ? "sandbox" : "machine";
 
+  const currentName =
+    kind === "ssh" ? ssh.viewProps.name : kind === "e2b" ? sandbox.viewProps.name : serviceName;
+
+  const suggestedId = !existing ? slugifyRunnerId(currentName) : "";
+
   const showSsh = (key: keyof typeof ssh.errors) => (tried ? ssh.errors[key] : undefined);
 
   const showSandbox = (key: keyof typeof sandbox.errors) => (tried ? sandbox.errors[key] : undefined);
@@ -159,7 +168,9 @@ export function RunnerDialog({
   function submit() {
     setTried(true);
 
-    if (pending || descTooLong || (kind === "runner" ? !serviceName.trim() : active.hasErrors)) return;
+    if (pending || descTooLong || idError || (kind === "runner" ? !!serviceNameError : active.hasErrors)) {
+      return;
+    }
 
     const fields = kind === "runner" ? { name: serviceName.trim(), kind, config: {} } : active.submitBody();
 
@@ -168,7 +179,8 @@ export function RunnerDialog({
     if (existing) {
       update.mutate({ path: { runnerId: existing.id }, body });
     } else {
-      create.mutate({ body });
+      const trimmedId = runnerId.trim();
+      create.mutate({ body: trimmedId ? { ...body, id: trimmedId } : body });
     }
   }
 
@@ -302,7 +314,10 @@ export function RunnerDialog({
         ) : kind === "e2b" ? (
           <SandboxRunnerFields controller={sandbox} show={showSandbox} />
         ) : (
-          <Field label="Name" error={tried && !serviceName.trim() ? "Enter a name." : undefined}>
+          <Field
+            label="Name"
+            error={tried || serviceName.trim().toLowerCase() === "local" ? serviceNameError : undefined}
+          >
             {(ids) => (
               <Input
                 {...ids}
@@ -310,6 +325,31 @@ export function RunnerDialog({
                 value={created?.name ?? serviceName}
                 disabled={!!created}
                 onChange={(event) => setServiceName(event.target.value)}
+              />
+            )}
+          </Field>
+        )}
+
+        {existing ? (
+          <Field label="ID" hint="Fixed after creation.">
+            {(ids) => <Input {...ids} className="font-mono" value={existing.id} readOnly disabled />}
+          </Field>
+        ) : (
+          <Field
+            label="ID"
+            hint="Optional. Lowercase letters, digits, and hyphens (max 32). Auto-generated from name when blank. Fixed after creation."
+            error={runnerId.trim() || tried ? idError : undefined}
+          >
+            {(ids) => (
+              <Input
+                {...ids}
+                className="font-mono"
+                maxLength={32}
+                spellCheck={false}
+                placeholder={suggestedId || "Auto-generated from name"}
+                value={created?.id ?? runnerId}
+                disabled={pending || !!created}
+                onChange={(event) => setRunnerId(event.target.value)}
               />
             )}
           </Field>
@@ -338,7 +378,7 @@ export function RunnerDialog({
               type="button"
               size="xs"
               variant="outline"
-              disabled={pending || descTooLong || !serviceName.trim()}
+              disabled={pending || descTooLong || !!idError || !!serviceNameError}
               onClick={submit}
             >
               {pending ? <Spinner /> : null}

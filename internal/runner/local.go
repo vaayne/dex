@@ -74,10 +74,23 @@ func (p *localProvider) Stamp(_ context.Context, _, runnerID string) (string, er
 	return localStamp, nil
 }
 
+// Resolve resolves ref for the local-only provider.
+func (p *localProvider) Resolve(_ context.Context, ref string) (Resolved, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return Resolved{}, nil
+	}
+	if strings.EqualFold(ref, LocalID) {
+		return Resolved{ID: LocalID, Name: LocalID, Kind: KindLocal}, nil
+	}
+	return Resolved{}, fmt.Errorf("%w: %q does not exist; call runner_list", ErrNotFound, ref)
+}
+
 // localOnly accepts the selections that the provider without control storage can serve.
 func localOnly(runnerID string) error {
-	if runnerID != "" && runnerID != LocalID {
-		return fmt.Errorf("%w: %s is not configured", ErrUnavailable, runnerID)
+	trimmed := strings.TrimSpace(runnerID)
+	if trimmed != "" && !strings.EqualFold(trimmed, LocalID) {
+		return fmt.Errorf("%w: %s is not configured", ErrUnavailable, trimmed)
 	}
 	return nil
 }

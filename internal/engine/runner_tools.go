@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -17,7 +18,17 @@ import (
 
 const runnerIDField = "runnerId"
 
-const runnerToolGuide = "Use your file and shell tools here. To work on another Runner, use runner_read, runner_write, runner_edit, or runner_bash with its runnerId (runner_list shows the IDs). A relative path there starts in that Runner's Bot workspace."
+const runnerToolGuide = "Use your file and shell tools here. To work on another Runner, use runner_read, runner_write, runner_edit, or runner_bash with its runnerId (runner_list shows the IDs and names). A relative path there starts in that Runner's Bot workspace."
+
+func formatRunnerPrompt(name, id string) string {
+	if id == "" {
+		return "You work on the Bot's default Runner. " + runnerToolGuide
+	}
+	if name != "" && name != id {
+		return "You work on Runner " + name + " (" + id + "). " + runnerToolGuide
+	}
+	return "You work on Runner " + id + ". " + runnerToolGuide
+}
 
 // runnerCodingTools exposes the existing coding tools with an explicit Runner target.
 func runnerCodingTools(acp AcpTools, envs *environments, base *durable.Extension) *Extension {
@@ -32,10 +43,8 @@ func runnerCodingTools(acp AcpTools, envs *environments, base *durable.Extension
 				Key: "runner-tools",
 				Tag: new(false),
 				Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
-					if id := envs.currentRunnerID(ctx, int64(input.ConversationId)); id != "" {
-						return new("You work on Runner " + id + ". " + runnerToolGuide), nil
-					}
-					return new("You work on the Bot's default Runner. " + runnerToolGuide), nil
+					name, id := envs.currentRunner(ctx, int64(input.ConversationId))
+					return new(formatRunnerPrompt(name, id)), nil
 				},
 			}),
 		},
@@ -113,6 +122,7 @@ func (a runnerEnvAPI) Env() durableenv.ExecutionEnv { return a.env }
 
 func splitRunnerArgs(args map[string]any) (string, map[string]any, error) {
 	runnerID, ok := args[runnerIDField].(string)
+	runnerID = strings.TrimSpace(runnerID)
 	if !ok || runnerID == "" {
 		return "", nil, errors.New("runnerId is required")
 	}
@@ -167,25 +177,43 @@ func executeRunnerToolForAcp(ctx context.Context, args map[string]any, envs *env
 	return result, nil
 }
 
-func (e *environments) currentRunnerID(ctx context.Context, conversationID int64) string {
+func (e *environments) currentRunner(ctx context.Context, conversationID int64) (name, id string) {
 	if project, ok := AcpProjectForTool(ctx); ok && project.RunnerID != "" {
-		return project.RunnerID
+		return e.describeRunner(ctx, project.RunnerID)
 	}
 	if e == nil {
-		return ""
+		return "", ""
 	}
 	if e.selected != nil && conversationID > 0 {
-		if id, err := e.selected(ctx, Ref{BotID: e.botID, ID: conversationID}); err == nil && id != "" {
-			return id
+		if sel, err := e.selected(ctx, Ref{BotID: e.botID, ID: conversationID}); err == nil && sel != "" {
+			return e.describeRunner(ctx, sel)
+		}
+	}
+	if p, ok := e.provider.(botRunnerResolver); ok {
+		if res, err := p.ResolveForBot(ctx, e.botID, ""); err == nil && res.ID != "" {
+			return res.Name, res.ID
 		}
 	}
 	e.mu.Lock()
 	own := e.own
 	e.mu.Unlock()
 	if own != nil && own.Kind() == runner.KindLocal {
-		return runner.LocalID
+		return runner.LocalID, runner.LocalID
 	}
-	return ""
+	return "", ""
+}
+
+func (e *environments) describeRunner(ctx context.Context, ref string) (name, id string) {
+	if e != nil {
+		if res, err := resolveProviderRunner(ctx, e.provider, ref); err == nil && res.ID != "" {
+			return res.Name, res.ID
+		}
+	}
+	ref = strings.TrimSpace(ref)
+	if strings.EqualFold(ref, runner.LocalID) {
+		return runner.LocalID, runner.LocalID
+	}
+	return "", ref
 }
 
 type runnerToolAPI struct {
@@ -259,7 +287,7 @@ func runnerToolSchema(base map[string]any) map[string]any {
 	properties[runnerIDField] = map[string]any{
 		"type":        "string",
 		"minLength":   1,
-		"description": "local or a registered Runner ID from runner_list.",
+		"description": "local, a registered Runner ID, or a unique Runner name from runner_list.",
 	}
 	schema["properties"] = properties
 	required, _ := schema["required"].([]any)

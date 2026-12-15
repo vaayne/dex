@@ -2425,9 +2425,12 @@ type RunnerInput struct {
 	Config *RunnerConfig `json:"config,omitempty"`
 
 	// Description Optional plain text. Omit on update to keep the saved description. Send an empty string to clear it.
-	Description *string    `json:"desc,omitempty"`
-	Kind        RunnerKind `json:"kind"`
-	Name        string     `json:"name"`
+	Description *string `json:"desc,omitempty"`
+
+	// Id Optional short slug ID on create (1 to 32 lowercase letters, digits, or hyphens). Auto-generated from name when omitted. Cannot change after creation.
+	Id   *string    `json:"id,omitempty"`
+	Kind RunnerKind `json:"kind"`
+	Name string     `json:"name"`
 
 	// Secret Write-only secret. Required for E2B Cloud; optional for custom E2B endpoints. Empty or omitted on update keeps the saved secret.
 	Secret *string `json:"secret,omitempty"`
@@ -15674,6 +15677,20 @@ func (response CreateRunner400JSONResponse) VisitCreateRunnerResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRunner409JSONResponse Error
+
+func (response CreateRunner409JSONResponse) VisitCreateRunnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

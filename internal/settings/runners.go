@@ -1,21 +1,44 @@
 package settings
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
-	"uuid"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
+
+const maxRunnerIDLen = 32
+
+var runnerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+// reservedRunnerIDs cannot be assigned as a Runner ID: "local" selects the built-in
+// control host, "probe" and "ssh-config" collide with static /api/settings/runners/*
+// routes, and "default", "new", and "all" are reserved sentinel values.
+var reservedRunnerIDs = []string{
+	runner.LocalID,
+	"probe",
+	"ssh-config",
+	"default",
+	"new",
+	"all",
+}
 
 var (
 	// ErrNotFound means the requested execution environment does not exist.
@@ -37,7 +60,9 @@ type Runner struct {
 }
 
 // RunnerInput creates or updates an execution environment.
+// ID is optional on create and cannot change on update.
 type RunnerInput struct {
+	ID          string
 	Name        string
 	Description *string
 	Kind        string
@@ -68,16 +93,18 @@ func (s *Service) CreateRunner(ctx context.Context, in RunnerInput) (Runner, err
 	if err != nil {
 		return Runner{}, err
 	}
-	id := uuid.NewV7().String()
-	name, kind, configJSON, err := s.prepareRunnerInput(id, in, in.Secret)
+	customID := strings.TrimSpace(in.ID)
+	if customID != "" {
+		if customID, err = validateCustomRunnerID(customID); err != nil {
+			return Runner{}, err
+		}
+	}
+	name, kind, configJSON, err := s.prepareRunnerInput(cmp.Or(customID, "probe"), in, in.Secret)
 	if err != nil {
 		return Runner{}, err
 	}
 	now := time.Now().UnixMilli()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	row, err := s.q.CreateRunner(ctx, sqlc.CreateRunnerParams{
-		ID:          id,
+	params := sqlc.CreateRunnerParams{
 		Name:        name,
 		Description: desc.String,
 		Kind:        string(kind),
@@ -85,11 +112,80 @@ func (s *Service) CreateRunner(ctx context.Context, in RunnerInput) (Runner, err
 		Secret:      strings.TrimSpace(in.Secret),
 		CreatedAt:   now,
 		UpdatedAt:   now,
-	})
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if customID != "" {
+		params.ID = customID
+		row, err := s.q.CreateRunner(ctx, params)
+		if isUniqueConstraintErr(err) {
+			return Runner{}, fmt.Errorf("%w: a Runner with the ID %q already exists", ErrConflict, customID)
+		}
+		if err != nil {
+			return Runner{}, err
+		}
+		return runnerView(row)
+	}
+	existing, err := s.q.ListRunners(ctx)
 	if err != nil {
 		return Runner{}, err
 	}
-	return runnerView(row)
+	used := make(map[string]bool, len(existing))
+	for _, r := range existing {
+		used[r.ID] = true
+	}
+	base := slugifyRunnerID(name)
+	suffix := 1
+	const maxInsertAttempts = 64
+	for range maxInsertAttempts {
+		var cand string
+		if base != "" {
+			for {
+				cand = slugWithSuffix(base, suffix)
+				suffix++
+				if !used[cand] && !isReservedRunnerID(cand) {
+					break
+				}
+			}
+		} else {
+			for {
+				cand, err = randomRunnerID()
+				if err != nil {
+					return Runner{}, err
+				}
+				if !used[cand] {
+					break
+				}
+			}
+		}
+		params.ID = cand
+		row, err := s.q.CreateRunner(ctx, params)
+		if err == nil {
+			return runnerView(row)
+		}
+		if isUniqueConstraintErr(err) {
+			used[cand] = true
+			continue
+		}
+		return Runner{}, err
+	}
+	// Fallback to random short ID if concurrent slug collisions exhausted attempts.
+	for range 16 {
+		cand, err := randomRunnerID()
+		if err != nil {
+			return Runner{}, err
+		}
+		params.ID = cand
+		row, err := s.q.CreateRunner(ctx, params)
+		if err == nil {
+			return runnerView(row)
+		}
+		if isUniqueConstraintErr(err) {
+			continue
+		}
+		return Runner{}, err
+	}
+	return Runner{}, fmt.Errorf("%w: could not allocate a unique Runner ID", ErrConflict)
 }
 
 // UpdateRunner saves an environment and reports whether to invalidate runtime state.
@@ -108,6 +204,9 @@ func (s *Service) UpdateRunner(ctx context.Context, id string, in RunnerInput) (
 	}
 	if strings.TrimSpace(in.Kind) != saved.Kind {
 		return Runner{}, false, fmt.Errorf("%w: environment kind cannot change after creation", ErrInvalid)
+	}
+	if requestedID := strings.TrimSpace(in.ID); requestedID != "" && requestedID != saved.ID {
+		return Runner{}, false, fmt.Errorf("%w: Runner ID cannot change after creation", ErrInvalid)
 	}
 	desc, err := normalizeRunnerDescription(in.Description)
 	if err != nil {
@@ -273,6 +372,9 @@ func (s *Service) prepareRunnerInput(envID string, in RunnerInput, secret string
 	if n := utf8.RuneCountInString(name); n < 1 || n > 60 {
 		return "", "", "", fmt.Errorf("%w: name must be 1 to 60 characters", ErrInvalid)
 	}
+	if strings.EqualFold(name, runner.LocalID) {
+		return "", "", "", fmt.Errorf("%w: %q is reserved for the built-in Local Runner", ErrInvalid, name)
+	}
 	if s.envs == nil {
 		return "", "", "", errors.New("execution environment manager is not configured")
 	}
@@ -287,6 +389,75 @@ func (s *Service) prepareRunnerInput(envID string, in RunnerInput, secret string
 		return "", "", "", wrapInvalidConfig(err)
 	}
 	return name, kind, normalizedCfg, nil
+}
+
+func isReservedRunnerID(id string) bool {
+	return slices.Contains(reservedRunnerIDs, id)
+}
+
+func validateCustomRunnerID(raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	if !runnerIDPattern.MatchString(id) {
+		return "", fmt.Errorf("%w: ID must be 1 to 32 lowercase letters, digits, or hyphens, starting with a letter or digit", ErrInvalid)
+	}
+	if isReservedRunnerID(id) {
+		return "", fmt.Errorf("%w: %q is a reserved Runner ID; choose another ID", ErrInvalid, id)
+	}
+	return id, nil
+}
+
+func slugifyRunnerID(name string) string {
+	var b strings.Builder
+	b.Grow(min(len(name), maxRunnerIDLen))
+	prevDash := true
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			if b.Len() >= maxRunnerIDLen {
+				break
+			}
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash {
+			if b.Len() >= maxRunnerIDLen {
+				break
+			}
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	slug := strings.TrimRight(b.String(), "-")
+	if slug == "" || isReservedRunnerID(slug) {
+		return ""
+	}
+	return slug
+}
+
+func slugWithSuffix(base string, n int) string {
+	if n <= 1 {
+		return base
+	}
+	suffix := "-" + strconv.Itoa(n)
+	maxBase := maxRunnerIDLen - len(suffix)
+	if len(base) > maxBase {
+		base = strings.TrimRight(base[:maxBase], "-")
+	}
+	return base + suffix
+}
+
+func randomRunnerID() (string, error) {
+	var buf [4]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", err
+	}
+	return "r-" + hex.EncodeToString(buf[:]), nil
+}
+
+func isUniqueConstraintErr(err error) bool {
+	if sqliteErr, ok := errors.AsType[*sqlite.Error](err); ok {
+		code := sqliteErr.Code()
+		return code == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY || code == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+	}
+	return false
 }
 
 func normalizeRunnerDescription(raw *string) (sql.NullString, error) {
