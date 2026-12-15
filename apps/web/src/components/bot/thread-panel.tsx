@@ -8,6 +8,7 @@ import { BotContext, useBotId } from "../../lib/bot-scope";
 import { useNativeBackOverlay } from "../../lib/native-host";
 import { mergeHistory } from "../../lib/session-state";
 import { useSessionStream } from "../../lib/session-stream";
+import { usePinnedScroll } from "../../lib/use-pinned-scroll";
 import { threadState, type ThreadRef } from "../../lib/threads";
 import { Failure, Loading } from "../feedback";
 import { IconButton } from "../icon-button";
@@ -127,7 +128,7 @@ export function ThreadView({
   const foundBot = bots.data?.bots.find((item) => item.id === botId);
   const unavailable = (bots.isSuccess && !foundBot) || session.isError;
   const bot = foundBot?.name ?? (bots.isSuccess ? "Deleted Bot" : botId);
-  const pinned = useRef(true);
+  const scroll = usePinnedScroll();
   const close = useRef<HTMLButtonElement>(null);
 
   const wide = useSyncExternalStore(
@@ -160,19 +161,24 @@ export function ThreadView({
     };
   }, [wide, opener]);
 
-  const scroller = useCallback((container: HTMLDivElement | null) => {
-    const content = container?.firstElementChild;
+  const scroller = useCallback(
+    (container: HTMLDivElement | null) => {
+      const content = container?.firstElementChild;
 
-    if (!container || !content) return;
+      if (!container || !content) return;
 
-    const observer = new ResizeObserver(() => {
-      if (pinned.current) container.scrollTop = container.scrollHeight;
-    });
+      const observer = new ResizeObserver(() => {
+        if (container.clientHeight > 0 && scroll.pinned.current) {
+          scroll.scrollToBottom(container);
+        }
+      });
 
-    observer.observe(content);
+      observer.observe(content);
 
-    return () => observer.disconnect();
-  }, []);
+      return () => observer.disconnect();
+    },
+    [scroll],
+  );
 
   const statusState = threadState(status, connection === "ready");
 
@@ -216,9 +222,7 @@ export function ThreadView({
         ref={scroller}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
         onScroll={(event) => {
-          const el = event.currentTarget;
-
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+          scroll.onScroll(event.currentTarget);
         }}
       >
         <div className="flex flex-col gap-3 px-4 py-5">

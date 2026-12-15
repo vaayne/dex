@@ -49,6 +49,7 @@ import {
 } from "../lib/session-draft";
 import { ArtifactPreviewVisibility, playHaptic } from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
+import { usePinnedScroll } from "../lib/use-pinned-scroll";
 import { Composer } from "../components/composer";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
@@ -346,7 +347,7 @@ function Session({
   const clear = useClearContext(sessionId, state.running, () => setAnnouncement("Context cleared."));
   const wasRunning = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  const scroll = usePinnedScroll();
   const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
   const queryClient = useQueryClient();
   const send = useMutation(sendMessageMutation());
@@ -461,7 +462,10 @@ function Session({
     if (!pane || !container || !transcript) return;
 
     const measure = () => {
-      if (pinned.current) container.scrollTop = container.scrollHeight;
+      if (container.clientHeight > 0 && scroll.pinned.current) {
+        scroll.scrollToBottom(container);
+      }
+
       setGutter(container.offsetWidth - container.clientWidth);
     };
 
@@ -472,13 +476,17 @@ function Session({
     observer.observe(container);
 
     return () => observer.disconnect();
-  }, []);
+  }, [scroll]);
 
   const blank =
     !items.length &&
     !state.notifications?.entries.length &&
     state.historyBefore === undefined &&
     connection === "ready";
+
+  useLayoutEffect(() => {
+    if (visible && !blank) scroll.restoreOnVisible(scroller.current);
+  }, [visible, blank, scroll]);
 
   const bots = useQuery(listBotsOptions());
 
@@ -1012,9 +1020,8 @@ function Session({
                 onScroll={() => {
                   const el = scroller.current;
 
-                  if (el) {
-                    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
-                    setJump(!pinned.current);
+                  if (el && el.clientHeight > 0) {
+                    setJump(!scroll.onScroll(el));
                   }
                 }}
               >
@@ -1040,12 +1047,8 @@ function Session({
                     title="Jump to latest"
                     className="pointer-events-auto size-11 rounded-full shadow-card"
                     onClick={() => {
-                      pinned.current = true;
+                      scroll.pinToBottom(scroller.current);
                       setJump(false);
-                      scroller.current?.scrollTo({
-                        top: scroller.current.scrollHeight,
-                        behavior: "instant",
-                      });
                     }}
                   >
                     <ArrowDown aria-hidden className="size-4" />
