@@ -1,6 +1,13 @@
 import { expect, test } from "vite-plus/test";
 import type { ToolItem } from "../api/generated/types.gen";
-import { pathExtension, planChecklist, prettyJSON, toolDiff } from "./tool-details";
+import {
+  fileListEntries,
+  pathExtension,
+  planChecklist,
+  prettyJSON,
+  toolDiff,
+  webSearchResults,
+} from "./tool-details";
 import { compactPath } from "./tools";
 
 const edit: ToolItem = { kind: "tool", id: "edit", name: "edit", args: {}, status: "done", output: "" };
@@ -161,4 +168,49 @@ test("reads the older Antigravity edit chunks as a diff", () => {
   const args = { ReplacementChunks: [{ TargetContent: "old", ReplacementContent: "new" }] };
 
   expect(changes({ ...edit, name: "Edit file", cliKind: "edit", args })).toEqual(["-old", "+new"]);
+});
+
+test("webSearchResults extracts safe http(s) links from JSON and Markdown and rejects unsafe protocols", () => {
+  const json = JSON.stringify({
+    results: [
+      { title: "Dex Docs", url: "https://www.example.com/docs" },
+      { title: "Duplicate", url: "https://www.example.com/docs" },
+      { title: "XSS", url: "javascript:alert(1)" },
+      { title: "Data", url: "data:text/html,hi" },
+      { name: "Plain HTTP", link: "http://localhost:8080/status" },
+    ],
+  });
+
+  expect(webSearchResults(json)).toEqual([
+    { title: "Dex Docs", url: "https://www.example.com/docs", host: "example.com" },
+    { title: "Plain HTTP", url: "http://localhost:8080/status", host: "localhost" },
+  ]);
+
+  const markdown = [
+    "- [Guide](https://docs.example.org/guide)",
+    "- ![Ignored image](https://docs.example.org/img.png)",
+    "- [Bad](javascript:void(0))",
+  ].join("\n");
+
+  expect(webSearchResults(markdown)).toEqual([
+    { title: "Guide", url: "https://docs.example.org/guide", host: "docs.example.org" },
+  ]);
+
+  expect(webSearchResults("[Unsafe](javascript:alert(1))")).toBeNull();
+  expect(webSearchResults("plain text without links")).toBeNull();
+});
+
+test("fileListEntries parses clean path lists with a 50-item cap and rejects multi-column ls output", () => {
+  const paths = Array.from({ length: 53 }, (_, i) => `src/file-${i}.ts`).join("\n");
+  const parsed = fileListEntries(paths);
+
+  expect(parsed?.items).toHaveLength(50);
+  expect(parsed?.items[0]).toBe("src/file-0.ts");
+  expect(parsed?.remaining).toBe(3);
+
+  expect(fileListEntries("total 16\n-rw-r--r-- 1 user staff 120 Jan 1 README.md")).toBeNull();
+  expect(fileListEntries("drwxr-xr-x 2 user staff 64 Jan 1 src")).toBeNull();
+  expect(fileListEntries("a.ts    b.ts")).toBeNull();
+  expect(fileListEntries("This is a descriptive error sentence with many words")).toBeNull();
+  expect(fileListEntries("   \n\n ")).toBeNull();
 });

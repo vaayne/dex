@@ -60,14 +60,19 @@ in memory. Shared files do not go into session storage.
 each write, so one save does not overwrite another field with stale data.
 
 `src/lib/session-stream.ts` consumes the engine's transcript projection.
-The shared transcript shows native and CLI actions, thoughts, and child cards
-in order. A contiguous trace uses a compact summary for multiple steps even
-while running. The summary keeps activity and failure status visible. Groups
-and individual steps start closed, including failures; open a step to load
-its full data. The active thought may show a Thinking label without text.
-Keep manual disclosure choices through streamed updates and completion.
-Historical turn folds keep the final answer and any Owner interaction outside
-step disclosures.
+The shared transcript renders native and CLI actions, thoughts, and child cards
+in order using the `src/components/ui/collapsible.tsx` and
+`src/components/ui/trace.tsx` primitives. While a turn is running, steps render
+as a flat timeline without an outer summary wrapper, collapsing only consecutive
+read-only exploration runs (`>= 2` non-error read/search/list steps) into one
+`Exploring …` / `Explored …` row. An active thought with text auto-expands while
+streaming and auto-collapses once thinking finishes unless the Owner toggled it;
+failed tool steps auto-expand with destructive styling so diagnostics are visible
+immediately; normal tool steps stay closed until opened to load full data.
+`Transcript` lifts disclosure choices and thought durations so manual expansions
+survive the transition into a single-layer historical `TurnFold` once a non-empty
+final answer starts (keeping `ChildCard`, `TaskCard`, and `VersionCard` outside
+disclosures).
 Main can keep its composer mounted while hidden. Browser tests must skip
 `[inert]` subtrees. All Sessions share the three-layer composer:
 Layer 1 above the card holds alerts, the collapsible Monitors strip, and
@@ -228,7 +233,8 @@ component contracts in this file remain authoritative. Follow the
 [cross-platform UI parity rule](../../.agents/rules/implementation.md#rules)
 to keep Web and native clients in sync.
 
-Compose the stock shadcn components in `src/components/ui/` in domain
+Compose the stock shadcn components in `src/components/ui/` (including
+`collapsible.tsx` and `trace.tsx`) in domain
 components. Keep route logic outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in

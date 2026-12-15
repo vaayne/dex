@@ -335,11 +335,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(
       screen.getByText("ACP created the session: model-a, low, auto", { exact: true }),
     ).toBeVisible();
-    const liveCommands = screen.getByRole("button", "Running 4 commands", { exact: true });
     const secondCommand = screen.getByRole("button", /^Running printf second-live$/);
-    await expect(liveCommands).toHaveAttribute("aria-expanded", "false");
-    await expect(secondCommand).toHaveCount(0);
-    await liveCommands.press("Enter");
     await expect(secondCommand).toHaveAttribute("aria-expanded", "false");
     const thirdCommand = screen.getByRole("button", /^Running printf third-live$/);
     await thirdCommand.press("Enter");
@@ -353,27 +349,31 @@ test("the owner changes CLI models and switches to an API model in one session",
     await steer.press("Enter");
     await expect(screen.getByText("Received: steered follow-up", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Stop run")).toHaveCount(0);
-    const finishedCommands = screen.getByRole("button", "Ran 4 commands · 3 failed", { exact: true });
-    await expect(finishedCommands).toHaveAttribute("aria-expanded", "true");
+
+    const finishedTurn = screen.getByRole("button", "Explored 1 file, ran 4 commands · 3 failed", {
+      exact: true,
+    });
+
+    await expect(finishedTurn).toHaveAttribute("aria-expanded", "true");
     const firstFailed = screen.getByRole("button", /^Failed to run printf first-live$/);
     const secondFailed = screen.getByRole("button", /^Failed to run printf second-live$/);
-    await expect(firstFailed).toHaveAttribute("aria-expanded", "false");
+    // Untouched failed steps auto-expand; a step the owner manually closed stays closed.
+    await expect(firstFailed).toHaveAttribute("aria-expanded", "true");
     await expect(secondFailed).toHaveAttribute("aria-expanded", "false");
-    await expect(screen.getByText(/private diagnostic/)).toHaveCount(0);
     await expect(screen.getByText("Third command output", { exact: true })).toBeVisible();
     await expect(screen.getByText("Manually opened diagnostic", { exact: true })).toBeVisible();
     await secondFailed.press("Enter");
     await expect(screen.getByText("Live failure: private diagnostic", { exact: true })).toBeVisible();
-    await finishedCommands.press("Enter");
+    await finishedTurn.press("Enter");
     await expect(secondFailed).toHaveCount(0);
-    await finishedCommands.press("Enter");
+    await finishedTurn.press("Enter");
     await expect(secondFailed).toHaveAttribute("aria-expanded", "true");
     await secondFailed.press("Enter");
-    await finishedCommands.press("Enter");
     const notes = screen.getByRole("button", /^Read notes\.txt$/);
     await expect(notes).toHaveAttribute("aria-expanded", "true");
     await expect(screen.getByText("Notes checked", { exact: true })).toBeVisible();
     await notes.press("Enter");
+    await finishedTurn.press("Enter");
 
     // The draft cannot go to the old model while the new model is saving.
     const patchArrived = Promise.withResolvers<void>();
@@ -525,7 +525,7 @@ test("the owner changes CLI models and switches to an API model in one session",
     await expect(screen.getByRole("combobox", "Search models")).toHaveCount(0);
     await expect(browser).toHaveURL(url);
 
-    // Opening a finished summary does not open the failing step.
+    // Opening a finished summary reveals the flat timeline with the failing step auto-expanded.
     await browser.setViewport({ width: 390, height: 844 });
 
     const summary = screen.getByRole(
@@ -544,19 +544,21 @@ test("the owner changes CLI models and switches to an API model in one session",
 
     await expect(diagnostic).toHaveCount(0);
     await summary.press("Space");
-    await expect(fetch).toHaveAttribute("aria-expanded", "false");
-    await expect(diagnostic).toHaveCount(0);
-    await fetch.press("Enter");
+    await expect(fetch).toHaveAttribute("aria-expanded", "true");
     await expect(diagnostic).toBeVisible();
     await summary.press("Space");
     await expect(diagnostic).toHaveCount(0);
     await summary.press("Enter");
     await expect(diagnostic).toBeVisible();
 
+    const exploreGroup = screen.getByRole("button", "Explored 1 file, 1 search", { exact: true });
+    await expect(exploreGroup).toHaveAttribute("aria-expanded", "false");
+    await exploreGroup.press("Enter");
+
     // Long commands and CLI titles fit in direct rows. A CLI title does not create a child card.
     const rows = browser.locator("[data-tool] > button");
-    await expect(rows.nth(1)).toHaveText(/^Ran\s*printf 0+$/);
-    await expect(rows.nth(2)).toHaveText(/^Failed to fetch\s*0+/);
+    await expect(rows.nth(0)).toHaveText(/^Ran\s*printf 0+$/);
+    await expect(rows.nth(1)).toHaveText(/^Failed to fetch\s*0+/);
     await expect(screen.getByRole("button", /^Completed Session new$/)).toBeVisible();
     await expect(screen.getByRole("region", /^Child session: Not a child session$/)).toHaveCount(0);
     await expect(rows.filter({ hasText: "ACP: " })).toHaveCount(0);
@@ -570,7 +572,7 @@ test("the owner changes CLI models and switches to an API model in one session",
           ),
         ),
       )
-      .toEqual([true, true, true, true, true, true]);
+      .toEqual([true, true, true, true, true]);
     const commandStep = screen.getByRole("button", /^Ran printf 0+$/);
     const commandOutput = screen.getByText("Command finished", { exact: true });
     await commandStep.press("Enter");

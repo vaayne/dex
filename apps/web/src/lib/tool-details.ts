@@ -268,3 +268,123 @@ export function planChecklist(output: string): PlanEntry[] | null {
 
   return entries.length ? entries : null;
 }
+
+export type WebSearchResult = {
+  title: string;
+  url: string;
+  host?: string;
+};
+
+function parseSafeHttpUrl(raw: string): { url: string; host?: string } | null {
+  try {
+    const parsed = new URL(raw.trim());
+
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+
+    const host = parsed.hostname.replace(/^www\./, "") || undefined;
+
+    return { url: parsed.href, host };
+  } catch {
+    return null;
+  }
+}
+
+type RawSearchItem = {
+  url?: unknown;
+  link?: unknown;
+  href?: unknown;
+  title?: unknown;
+  name?: unknown;
+} | null;
+
+type RawSearchPayload =
+  | RawSearchItem[]
+  | { results?: RawSearchItem[]; items?: RawSearchItem[]; data?: RawSearchItem[] }
+  | null;
+
+export function webSearchResults(output: string): WebSearchResult[] | null {
+  const trimmed = output.trim();
+
+  if (!trimmed) return null;
+
+  const seen = new Set<string>();
+  const out: WebSearchResult[] = [];
+
+  const pushResult = (rawUrl: string, rawTitle?: string) => {
+    const safe = parseSafeHttpUrl(rawUrl);
+
+    if (!safe || seen.has(safe.url)) return;
+
+    seen.add(safe.url);
+    const title = rawTitle && rawTitle.trim() ? rawTitle.trim() : (safe.host ?? safe.url);
+    out.push({ title, url: safe.url, host: safe.host });
+  };
+
+  if (/^[[{]/.test(trimmed)) {
+    try {
+      const parsed: RawSearchPayload = JSON.parse(trimmed);
+
+      const list = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === "object"
+          ? [parsed.results, parsed.items, parsed.data].find(Array.isArray)
+          : undefined;
+
+      if (list) {
+        for (const item of list) {
+          if (!item || typeof item !== "object") continue;
+
+          const candidateUrl = item.url ?? item.link ?? item.href;
+          const candidateTitle = item.title ?? item.name;
+
+          if (typeof candidateUrl === "string") {
+            pushResult(candidateUrl, typeof candidateTitle === "string" ? candidateTitle : undefined);
+          }
+        }
+
+        if (out.length) return out;
+      }
+    } catch {
+      // Fall through to Markdown link extraction.
+    }
+  }
+
+  for (const match of trimmed.matchAll(/(!?)\[([^\]\n]+)\]\(([^)\s]+)\)/g)) {
+    if (match[1] === "!") continue;
+
+    pushResult(match[3], match[2]);
+  }
+
+  return out.length ? out : null;
+}
+
+const maxFileListEntries = 50;
+
+export function fileListEntries(output: string): { items: string[]; remaining: number } | null {
+  const entries: string[] = [];
+
+  for (const raw of lines(output)) {
+    const entry = raw.trim();
+
+    if (!entry) continue;
+
+    if (
+      entry.length > 240 ||
+      /^total\s+\d+$/i.test(entry) ||
+      /^[dlcbps-][rwxstST-]{9}[@.+]?\s+/.test(entry) ||
+      /\t| {2,}/.test(entry) ||
+      entry.split(" ").length > 4
+    ) {
+      return null;
+    }
+
+    entries.push(entry);
+  }
+
+  if (!entries.length) return null;
+
+  return {
+    items: entries.slice(0, maxFileListEntries),
+    remaining: Math.max(0, entries.length - maxFileListEntries),
+  };
+}
