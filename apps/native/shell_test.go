@@ -557,6 +557,14 @@ func TestChatHeaderMetaBoundaryValidationAndArtifactsRoutePath(t *testing.T) {
 	if meta.automationID != "" || meta.parentBotID != "" || meta.parentID != 0 {
 		t.Fatalf("invalid segments were not cleared: %+v", meta)
 	}
+	badParentBot := chatHeaderMetaFromMessage(hostMessage{
+		Channel:     "web",
+		ParentBotID: "../evil",
+		ParentID:    12,
+	})
+	if badParentBot.parentBotID != "" || badParentBot.parentID != 0 || badParentBot.hasSwitchableParent() {
+		t.Fatalf("invalid parentBotId must also clear parentID: %+v", badParentBot)
+	}
 	valid := chatHeaderMetaFromMessage(hostMessage{
 		Channel:      "web",
 		AutomationID: "daily-1",
@@ -599,6 +607,10 @@ func TestEmbeddedChatHeaderMetadataBadgesAndParentNavigation(t *testing.T) {
 	embeddedRoute(desktopApp, "/b/default/automations/daily")
 
 	embeddedRoute(desktopApp, "/b/default/s/20")
+	desktopApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/20","title":"Child run","main":false,"channel":"web","parentId":5,"parentBotId":"default"}`)
+	desktopApp.WaitFor("id:chat-parent-link >> text:…", 10*time.Second)
+	desktopApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/20","title":"Child run","main":false,"channel":"web","parentId":5,"parentBotId":"default","parentTitle":"","parentMain":false}`)
+	desktopApp.WaitFor("id:chat-parent-link >> text:a session", 10*time.Second)
 	desktopApp.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/20","title":"Child run","main":false,"channel":"web","parentId":5,"parentBotId":"default","parentTitle":"Parent run","parentMain":false}`)
 	desktopApp.WaitFor("id:chat-parent-link >> text:Parent run", 10*time.Second)
 	desktopApp.AccessibilityAction("id:chat-parent-link", core.ActionActivate)
@@ -638,7 +650,7 @@ func TestCommandItemsIncludeNavigationAttentionAndDeduplicatedSessions(t *testin
 				}, nil),
 				attention: core.NewSignal(cx, &api.BoardAttention{
 					Sessions: []api.BoardAttentionSession{
-						{Id: 1, BotId: "default", Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning},
+						{Id: 1, BotId: "default", Title: "", Main: true, State: api.BoardAttentionSessionStateAttention},
 						{Id: 11, BotId: "coder", Title: "CLI wait", Main: false, State: api.BoardAttentionSessionStateAttention},
 					},
 					Recent: []api.BoardRecentSession{
@@ -670,6 +682,9 @@ func TestCommandItemsIncludeNavigationAttentionAndDeduplicatedSessions(t *testin
 		}
 		if !find("Navigation", "All sessions", "/sessions") {
 			t.Errorf("missing All sessions in Navigation: %+v", items)
+		}
+		if !find("Needs Attention", "Main Chat", "/b/default") {
+			t.Errorf("missing Main CLI attention item: %+v", items)
 		}
 		if !find("Needs Attention", "CLI wait", "/b/coder/s/11") {
 			t.Errorf("missing CLI attention item: %+v", items)

@@ -29,7 +29,7 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := h.Tasks.ListTasks(ctx, task.Filter{})
+	tasks, err := h.Tasks.ListTasks(ctx, task.Filter{Status: task.StatusInProgress})
 	if err != nil {
 		return nil, err
 	}

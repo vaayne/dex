@@ -32,7 +32,14 @@ func (s *workspaceShell) commandItems(cx *core.Scope) []base.CommandItem {
 			case ses.Question != nil:
 				add(locales.NeedsAttention(cx), ses.Question.Text, routeForQuestion(ses).path())
 			case ses.State == api.BoardAttentionSessionStateAttention:
-				title := cmp.Or(strings.TrimSpace(ses.Title), "Session #"+strconv.FormatInt(ses.Id, 10))
+				title := strings.TrimSpace(ses.Title)
+				if title == "" {
+					if ses.Main {
+						title = locales.MainChat(cx)
+					} else {
+						title = "Session #" + strconv.FormatInt(ses.Id, 10)
+					}
+				}
 				add(locales.NeedsAttention(cx), title, routeForQuestion(ses).path())
 			}
 		}

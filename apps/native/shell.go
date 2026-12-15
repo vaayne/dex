@@ -24,6 +24,7 @@ type chatHeaderMeta struct {
 	parentBotName string
 	parentTitle   string
 	parentMain    bool
+	parentLoaded  bool
 }
 
 func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
@@ -33,6 +34,7 @@ func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
 		parentBotName: strings.TrimSpace(msg.ParentBotName),
 		parentTitle:   strings.TrimSpace(msg.ParentTitle),
 		parentMain:    msg.ParentMain != nil && *msg.ParentMain,
+		parentLoaded:  msg.ParentMain != nil,
 	}
 	if notificationSegment(msg.AutomationID) {
 		meta.automationID = msg.AutomationID
@@ -40,7 +42,7 @@ func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
 	if notificationSegment(msg.ParentBotID) {
 		meta.parentBotID = msg.ParentBotID
 	}
-	if msg.ParentID > 0 {
+	if msg.ParentID > 0 && (msg.ParentBotID == "" || meta.parentBotID != "") {
 		meta.parentID = msg.ParentID
 	}
 	return meta
@@ -320,10 +322,13 @@ func (s *workspaceShell) chatMetaBadge(r nativeRoute) core.Node {
 
 		if meta.hasSwitchableParent() {
 			parentTitle := meta.parentTitle
-			if meta.parentMain {
+			switch {
+			case meta.parentMain:
 				parentTitle = "Main"
-			}
-			if parentTitle == "" {
+			case parentTitle != "":
+			case meta.parentLoaded:
+				parentTitle = "a session"
+			default:
 				parentTitle = "…"
 			}
 			display := parentTitle
