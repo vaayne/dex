@@ -473,6 +473,9 @@ RETURNING allowed_users;
 -- name: CountPendingSession :one
 SELECT count(*) FROM submissions WHERE session_id = ? AND status = 'pending';
 
+-- name: CountQueuedSession :one
+SELECT count(*) FROM submissions WHERE session_id = ? AND status = 'pending' AND admitted_at IS NULL;
+
 -- name: AdmitSubmission :exec
 UPDATE submissions SET admitted_at = ? WHERE id = ? AND admitted_at IS NULL;
 

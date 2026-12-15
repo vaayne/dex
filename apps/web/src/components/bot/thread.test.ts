@@ -487,29 +487,34 @@ test("user sees a child report to its parent as a step, never as a thread line",
     title: "Monitor",
   });
 
-  const transcript = (...tools: ToolItem[]) =>
+  const renderTranscript = (running: boolean, ...tools: ToolItem[]) =>
     render(
       createElement(Transcript, {
         sessionId: 2,
         items: [mark(tools[0].id), ...tools],
-        running: false,
+        running,
         retry: () => {},
         canRetry: false,
       }),
     );
 
+  const transcript = (...tools: ToolItem[]) => renderTranscript(false, ...tools);
+
   const final = report("final", { content: "Checks pass" });
   const milestone = report("milestone", { content: "Half done", final: false });
 
-  const [finalHtml, milestoneHtml, groupedHtml] = await Promise.all([
+  const [finalHtml, milestoneHtml, liveGroupedHtml, foldedGroupedHtml] = await Promise.all([
     transcript(final),
     transcript(milestone),
+    renderTranscript(true, milestone, final),
     transcript(milestone, final),
   ]);
 
-  expect(groupedHtml.match(/>Reported to parent<\/span>/g)).toHaveLength(2);
-  expect(groupedHtml).toContain("Half done");
-  expect(groupedHtml).toContain("Checks pass");
+  expect(liveGroupedHtml.match(/>Reported to parent<\/span>/g)).toHaveLength(2);
+  expect(liveGroupedHtml).toContain("Half done");
+  expect(liveGroupedHtml).toContain("Checks pass");
+  expect(foldedGroupedHtml).not.toContain("Sent to");
+  expect(foldedGroupedHtml).not.toContain("Internal trace (silent)");
 
   for (const html of [finalHtml, milestoneHtml]) {
     expect(html).toContain(">Reported to parent</span>");

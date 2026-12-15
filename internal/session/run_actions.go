@@ -135,11 +135,14 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 			if c.AbortPending != 0 {
 				return ErrSessionBusy
 			}
-			pending, err := q.CountPendingSession(ctx, sessionID)
+			// Reject only unadmitted queued inputs; an already-admitted submission
+			// whose engine turn just finished (CheckIdle passed) may still be
+			// committing settlement in settleNative.
+			queued, err := q.CountQueuedSession(ctx, sessionID)
 			if err != nil {
 				return err
 			}
-			if pending != 0 {
+			if queued != 0 {
 				return engine.ErrBusy
 			}
 			now := s.now().UnixMilli()
