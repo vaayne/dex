@@ -224,7 +224,7 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		media := telegramMedia{Method: method, Chat: r.FormValue("chat_id"), Topic: r.FormValue("message_thread_id"), Name: header.Filename, Body: string(body), At: time.Now()}
+		media := telegramMedia{Method: method, Chat: r.FormValue("chat_id"), Topic: r.FormValue("message_thread_id"), Name: header.Filename, Caption: r.FormValue("caption"), Body: string(body), At: time.Now()}
 		f.mediaAttempts <- media
 		if f.failMedia.Load() || f.mediaFailAfter.Load() > 0 && f.mediaSuccesses.Load() >= f.mediaFailAfter.Load() {
 			_ = json.MarshalWrite(w, map[string]any{"ok": false, "error_code": 500, "description": "temporary media failure"})

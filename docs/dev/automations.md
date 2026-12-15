@@ -75,7 +75,11 @@ has no channel delivery.
 
 An Automation run can call `artifact_publish`, `artifact_list`, and `artifact_get`,
 but it cannot send with `notify_user`. This also applies when it runs in Main or a
-Web Session. Use the Artifact Version link in the run result. Use the Automation notification setting to send the result.
+Web Session. When a non-duplicate `changed` run settles with a resolved notification
+target, Dex automatically attaches the last Artifact Version published directly by
+that run (`requestId == runID`) to the Automation notification. Channels with native
+file support (such as Telegram) receive the text message followed by the file
+attachment; other channels receive the Dex Artifacts reference in the message text.
 A bound run sees the target Session's tool schema. Main and Web sessions keep
 the full `notify_user` schema so queued runs do not change active user turns.
 Dex uses the stored input source to deny sends from the Automation.
@@ -129,7 +133,17 @@ exposes these fields in the automation's run history.
 A `changed` run that is not a duplicate queues one Outbox entry with kind
 `automation`. Its body is the Automation name and outcome, then the full final
 answer of the run. If the answer is empty, Dex uses the report summary, and then
-the failure reason. Channel delivery splits a long body into parts.
+the failure reason. Channel delivery splits a long body into parts. If the run
+published one or more Artifact Versions directly during its turn, Dex reads the
+latest Version for that run before opening the settlement write transaction and
+attaches it to the Outbox entry. Unchanged runs, duplicate runs, failed runs, and
+runs that did not call `automation_report` never attach files. If the Artifact is
+missing or unreadable at settlement, or if a file was published only by a child
+Session (which has a different request ID), Dex logs a warning when applicable and
+delivers the plain-text notification without failing settlement. If Automations
+later require multiple attachments per run or explicit file selection, add an
+explicit artifact reference list to `automation_report` instead of exposing
+`notify_user` inside Automation runs.
 
 Failed runs and runs skipped due to no model, a missing or unavailable
 Runner, or a missed schedule can queue an alert in the channel

@@ -2,6 +2,7 @@ package artifact_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -297,5 +298,41 @@ func TestUserCannotPublishOutsideWorkspaceOrOverTheLimit(t *testing.T) {
 	}
 	if rows, err := s.List(artifact.Filter{}); err != nil || len(rows) != 0 {
 		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+}
+
+func TestLatestFromRequestSelectsMatchingRequestOnly(t *testing.T) {
+	t.Parallel()
+	s, data := newService(t)
+	if _, _, err := s.LatestFromRequest(""); !errors.Is(err, artifact.ErrNotFound) {
+		t.Fatalf("empty requestID err=%v, want ErrNotFound", err)
+	}
+	if _, _, err := s.LatestFromRequest("missing"); !errors.Is(err, artifact.ErrNotFound) {
+		t.Fatalf("missing requestID err=%v, want ErrNotFound", err)
+	}
+	writeSource(t, data, "report.html", "<h1>v1</h1>")
+	v1, err := s.Publish(t.Context(), engine.TaskContext{BotID: "default", SourceRequestID: "req-1"}, 1, artifact.PublishArgs{Path: "report.html"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSource(t, data, "report.html", "<h1>v2</h1>")
+	v2, err := s.Publish(t.Context(), engine.TaskContext{BotID: "default", SourceRequestID: "req-2"}, 1, artifact.PublishArgs{Path: "report.html", ArtifactID: v1.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSource(t, data, "extra.html", "<h1>extra</h1>")
+	v3, err := s.Publish(t.Context(), engine.TaskContext{BotID: "default", SourceRequestID: "req-2"}, 1, artifact.PublishArgs{Path: "extra.html"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// req-1 must return v1, never the newer v2 published by req-2 on the same Artifact.
+	id, got, err := s.LatestFromRequest("req-1")
+	if err != nil || id != v1.ID || got.Number != 1 || got.FileName != "report.html" {
+		t.Fatalf("req-1 got (%q, %+v, %v), want (%q, v1)", id, got, err, v1.ID)
+	}
+	// req-2 published v2 then v3; the newest publish for req-2 wins.
+	id, got, err = s.LatestFromRequest("req-2")
+	if err != nil || id != v3.ID || got.Number != 1 || got.FileName != "extra.html" {
+		t.Fatalf("req-2 got (%q, %+v, %v), want (%q, v1; v2=%+v)", id, got, err, v3.ID, v2)
 	}
 }
