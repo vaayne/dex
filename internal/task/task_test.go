@@ -158,8 +158,8 @@ func TestUserTaskBoardLinksOnlyDirectChildrenAcrossBots(t *testing.T) {
 		}
 	}
 	links, err := q.ListTaskSessions(ctx, task.ID)
-	if err != nil || len(links) != 3 {
-		t.Fatalf("links = %+v, %v; want three links", links, err)
+	if err != nil || len(links) != 4 || links[0].SessionID != task.ResponsibleSessionID.Int64 {
+		t.Fatalf("links = %+v, %v; want delivery session plus three child links", links, err)
 	}
 	// Each new link is a Timeline fact. A replay adds nothing.
 	var decisions int
@@ -499,7 +499,7 @@ func scopedActor(ctx context.Context, t *testing.T, q *sqlc.Queries, id int64) t
 
 func botForInput(ctx context.Context, t *testing.T, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) tasksvc.Actor {
 	t.Helper()
-	actor, err := tasksvc.BotForInput(ctx, q, conv, src, src.Origin == "web")
+	actor, err := tasksvc.BotForInput(ctx, q, conv, src)
 	if err != nil {
 		t.Fatal(err)
 	}

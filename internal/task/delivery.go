@@ -103,6 +103,9 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if err != nil {
 		return t, err
 	}
+	if _, err := l.q.LinkTaskSession(ctx, sqlc.LinkTaskSessionParams{TaskID: t.ID, SessionID: conv.ID, LinkedAt: now}); err != nil {
+		return t, err
+	}
 	_, err = l.queueWake(ctx, t.AssigneeBotID, t, WakeAssigned, now)
 	return t, err
 }

@@ -61,10 +61,7 @@ func toolCall(bot string, conversation int64, source, key string) engine.TaskCon
 
 func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	s, conn := openTools(t)
-	s.ConfigureChannelOrigins(
-		func(origin string) bool { return origin == "web" || origin == "telegram:guest" },
-		func(origin string) bool { return origin == "web" },
-	)
+	s.ConfigureChannelOrigins(func(origin string) bool { return origin == "web" })
 	ctx := t.Context()
 	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin)
 		VALUES ('guest-user', 1, 'x', 'pending', 1, 'user', 'telegram:guest')`); err != nil {
@@ -97,7 +94,7 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if _, err := s.Update(ctx, delivery("link-child"), TaskUpdateArgs{ID: task.Key, Session: "4"}); err != nil {
 		t.Fatalf("link cross-Bot child: %v", err)
 	}
-	if links, err := sqlc.New(conn).ListTaskSessions(ctx, row.ID); err != nil || len(links) != 1 || links[0].BotID != "other" {
+	if links, err := sqlc.New(conn).ListTaskSessions(ctx, row.ID); err != nil || len(links) != 2 || links[0].SessionID != row.ResponsibleSessionID.Int64 || links[1].BotID != "other" {
 		t.Fatalf("linked Sessions: %+v, %v", links, err)
 	}
 	if _, err := s.Read(ctx, child, TaskReadArgs{ID: task.Key}); !errors.Is(err, ErrInvalid) {
@@ -182,7 +179,7 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		t.Fatalf("post from wake: %v", err)
 	}
 	got, err := s.Read(ctx, main("wake", "read"), TaskReadArgs{ID: task.Key, Tags: []string{"handoff"}})
-	if err != nil || len(got.Entries) != 1 || got.Entries[0].Seq != entry.Seq || len(got.Blockers) != 1 || got.Blockers[0].Kind != "wait" || len(got.Sessions) == 0 || got.Sessions[0].ID != "4" {
+	if err != nil || len(got.Entries) != 1 || got.Entries[0].Seq != entry.Seq || len(got.Blockers) != 1 || got.Blockers[0].Kind != "wait" || len(got.Sessions) != 2 || got.Sessions[1].ID != "4" {
 		t.Fatalf("filtered detail or replay: %+v, %v", got, err)
 	}
 	if _, err := s.Update(ctx, main("wake", "finish"), TaskUpdateArgs{ID: task.Key, Status: "done"}); !errors.Is(err, tasksvc.ErrForbidden) {

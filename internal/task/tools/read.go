@@ -82,7 +82,7 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	actor, err := tasksvc.BotForInput(ctx, q, conv, source, false)
+	actor, err := tasksvc.BotForInput(ctx, q, conv, source)
 	if err != nil {
 		return TaskDetail{}, err
 	}

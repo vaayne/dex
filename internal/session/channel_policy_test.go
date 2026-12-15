@@ -15,7 +15,7 @@ import (
 func bindTestChannelPolicy(s *Service) {
 	s.ConfigureChannelPolicy(ChannelPolicy{
 		CheckPeer: func(peer string) error {
-			if !testChannelRoute(peer).Owner {
+			if !testChannelRoute(peer).User {
 				return ErrChannelUnauthorized
 			}
 			return nil
@@ -39,9 +39,9 @@ func testChannelRoute(peer string) ChannelRoute {
 	platform, _, _ := strings.Cut(peer, ":")
 	switch platform {
 	case "telegram", "feishu":
-		return ChannelRoute{User: true, Owner: true, Quote: true}
+		return ChannelRoute{User: true, Quote: true}
 	case "wechat":
-		return ChannelRoute{User: true, Owner: true}
+		return ChannelRoute{User: true}
 	default:
 		return ChannelRoute{}
 	}

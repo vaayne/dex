@@ -79,11 +79,11 @@ func channelRoute(peer string) session.ChannelRoute {
 	}
 	switch platform {
 	case "telegram":
-		return session.ChannelRoute{User: true, Owner: telegrampolicy.PrivatePeer(peer), Quote: true}
+		return session.ChannelRoute{User: telegrampolicy.PrivatePeer(peer), Quote: true}
 	case "feishu":
-		return session.ChannelRoute{User: true, Owner: true, Quote: true}
+		return session.ChannelRoute{User: true, Quote: true}
 	case "wechat":
-		return session.ChannelRoute{User: true, Owner: true}
+		return session.ChannelRoute{User: true}
 	default:
 		return session.ChannelRoute{}
 	}

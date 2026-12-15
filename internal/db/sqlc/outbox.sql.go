@@ -515,12 +515,12 @@ func (q *Queries) ListRecentDeliveredOutbox(ctx context.Context, sessionID int64
 const listTimelineNotifications = `-- name: ListTimelineNotifications :many
 SELECT CAST(o.rowid AS INTEGER) AS position, o.id, o.body, o.created_at
 FROM outbox_messages o
-JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session_id
+LEFT JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session_id
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
 WHERE o.channel = 'web' AND o.session_id = ?1 AND o.bot_id = ?2
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
-  AND (s.origin = 'web' OR s.source <> 'user')
+  AND (o.source_submission_id IS NULL OR s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(?3 AS INTEGER)
   AND (CAST(?4 AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
       WHERE prior.id = ?4 AND prior.channel = 'web' AND prior.session_id = ?1 AND prior.bot_id = ?2))

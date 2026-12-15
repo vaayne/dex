@@ -15,7 +15,6 @@ var ErrChannelUnauthorized = errors.New("channel input is not authorized")
 // ChannelRoute describes how a channel peer can interact with a Session.
 type ChannelRoute struct {
 	User  bool
-	Owner bool
 	Quote bool
 }
 
@@ -63,11 +62,6 @@ func (s *Service) channelRoute(peer string) ChannelRoute {
 // UserOrigin reports whether a person on the web or a channel wrote the input.
 func (s *Service) UserOrigin(origin string) bool {
 	return origin == "web" || s.channelRoute(origin).User
-}
-
-// OwnerOrigin excludes channel routes that cannot perform owner actions.
-func (s *Service) OwnerOrigin(origin string) bool {
-	return origin == "web" || s.channelRoute(origin).Owner
 }
 
 func isChannelOrigin(origin string) bool {

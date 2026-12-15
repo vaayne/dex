@@ -54,7 +54,7 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", task.ResponsibleSessionID), start, nil, http.StatusAccepted)
 	eventually(t, "the Task links the child Session", func() (bool, any) {
 		d.must(t, http.MethodGet, path, nil, &detail)
-		return len(detail.Sessions) == 1 && detail.Sessions[0].Title == "Login work", detail.Sessions
+		return len(detail.Sessions) == 2 && detail.Sessions[0].SessionId == task.ResponsibleSessionID && detail.Sessions[1].Title == "Login work", detail.Sessions
 	})
 	// Delivery can be idle before the child result arrives. Wait for that result to settle
 	// before the next tool interaction, so it cannot consume the owner's answer wait.
@@ -65,13 +65,13 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 		err := conn.QueryRowContext(t.Context(), `SELECT status FROM submissions WHERE id = ?`, work.ResultID).Scan(&status)
 		return err == nil && status != "pending", fmt.Sprintf("status=%s err=%v", status, err)
 	})
-	child := fmt.Sprint(detail.Sessions[0].SessionId)
+	child := fmt.Sprint(detail.Sessions[1].SessionId)
 
 	// When delivery records progress, and the Owner attaches a held event of the PR to the Task.
 	var updated tasktools.TaskInfo
 	taskToolJSON(t, d, task.ResponsibleSessionID, "task_update", map[string]any{"id": task.Key, "session": child}, &updated)
-	if len(updated.Sessions) != 1 || updated.Sessions[0].ID != child {
-		t.Fatalf("task_update must keep the single child link: %+v", updated)
+	if len(updated.Sessions) != 2 || updated.Sessions[1].ID != child {
+		t.Fatalf("task_update must keep the delivery and single child link: %+v", updated)
 	}
 	var appended tasktools.TaskEntryInfo
 	taskToolJSON(t, d, task.ResponsibleSessionID, "task_post", map[string]string{"id": task.Key, "content": "PR #2 is open"}, &appended)

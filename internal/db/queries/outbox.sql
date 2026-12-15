@@ -147,12 +147,12 @@ ON CONFLICT DO NOTHING;
 -- rowid is only a live read position; history sends the durable ID as its cursor.
 SELECT CAST(o.rowid AS INTEGER) AS position, o.id, o.body, o.created_at
 FROM outbox_messages o
-JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session_id
+LEFT JOIN submissions s ON s.id = o.source_submission_id AND s.session_id = o.session_id
 JOIN sessions c ON c.id = o.session_id AND c.bot_id = o.bot_id
 JOIN bots a ON a.id = c.bot_id
 WHERE o.channel = 'web' AND o.session_id = @session_id AND o.bot_id = @bot_id
   AND (c.channel_key = 'main' OR c.channel_key LIKE 'chat:%')
-  AND (s.origin = 'web' OR s.source <> 'user')
+  AND (o.source_submission_id IS NULL OR s.origin = 'web' OR s.source <> 'user')
   AND o.rowid > CAST(@after_position AS INTEGER)
   AND (CAST(@before_id AS TEXT) = '' OR o.rowid < (SELECT CAST(prior.rowid AS INTEGER) FROM outbox_messages prior
       WHERE prior.id = @before_id AND prior.channel = 'web' AND prior.session_id = @session_id AND prior.bot_id = @bot_id))

@@ -209,7 +209,7 @@ func (s *Service) answerContent(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 	}
 	d := answerDecision{Content: answerPrefix + row.Text + "\n" + answer, SourceSubmissionID: row.SourceSubmissionID}
 	if row.Action.Valid {
-		return d, d.decide(ctx, tx, q, row, answer, s.OwnerOrigin(origin), reservation, s.now())
+		return d, d.decide(ctx, tx, q, row, answer, s.UserOrigin(origin), reservation, s.now())
 	}
 	return d, nil
 }
