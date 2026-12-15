@@ -119,9 +119,9 @@ func TestUserStopsCurrentChannelAnswer(t *testing.T) {
 	}
 }
 
-func TestUserCannotWriteToAnyExternalChannelOnWeb(t *testing.T) {
+func TestUserCanWriteToLegacyExternalChannelSessionsOnWeb(t *testing.T) {
 	t.Parallel()
-	// Given external channel sessions in control storage.
+	// Given legacy external channel sessions in control storage.
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
 	d.setModel(t, "echo")
@@ -139,21 +139,15 @@ func TestUserCannotWriteToAnyExternalChannelOnWeb(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// When the web sends input or changes settings, the server refuses it.
-		for method, body := range map[string]any{http.MethodPost: map[string]any{"id": uuid.NewV7().String(), "text": "not allowed"}, http.MethodPut: map[string]string{"thinkingLevel": "high"}} {
-			suffix := "messages"
-			if method == http.MethodPut {
-				suffix = "settings"
-			}
-			status, raw := d.call(t, method, fmt.Sprintf("/api/bots/default/sessions/%d/%s", id, suffix), body)
-			if status != http.StatusForbidden {
-				t.Fatalf("%s %s: %d %s", platform, method, status, raw)
-			}
-		}
+		// When the web sends input or changes settings, the server accepts them in place.
+		w := d.watch(t, id)
+		d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", id), map[string]any{"id": uuid.NewV7().String(), "text": "web follow-up"}, nil, http.StatusAccepted)
+		w.until(t, platform+" web reply", answered("echo: web follow-up"))
+		d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/settings", id), map[string]string{"thinkingLevel": "high"}, nil, http.StatusOK)
 	}
-	// Then Sessions excludes the old channel sessions.
-	if sessions := d.sessions(t); len(sessions) != 0 {
-		t.Fatalf("old channels in Sessions: %+v", sessions)
+	// Then Web replies stay on Web and never enqueue external IM outbox messages.
+	if n := count(t, conn, "SELECT count(*) FROM outbox_messages WHERE channel <> 'web'"); n != 0 {
+		t.Fatalf("external outbox_messages = %d, want 0", n)
 	}
 }
 

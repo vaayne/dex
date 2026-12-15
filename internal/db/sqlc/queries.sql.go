@@ -84,6 +84,17 @@ func (q *Queries) CountPendingSession(ctx context.Context, sessionID int64) (int
 	return count, err
 }
 
+const countQueuedSession = `-- name: CountQueuedSession :one
+SELECT count(*) FROM submissions WHERE session_id = ? AND status = 'pending' AND admitted_at IS NULL
+`
+
+func (q *Queries) CountQueuedSession(ctx context.Context, sessionID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countQueuedSession, sessionID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createAccessTokenIfMissing = `-- name: CreateAccessTokenIfMissing :exec
 INSERT INTO access_token (id, token) VALUES (1, ?) ON CONFLICT (id) DO NOTHING
 `
