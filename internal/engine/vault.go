@@ -19,6 +19,20 @@ func (a *Bots) VaultList(ctx context.Context, botID string) ([]vault.Metadata, e
 	return snapshot.All(), err
 }
 
+func (a *Bots) MaskVault(ctx context.Context, botID, text string) (string, error) {
+	if text == "" {
+		return "", nil
+	}
+	if !botIDPattern.MatchString(botID) {
+		return "", ErrInvalidInput
+	}
+	snapshot, err := a.vault.Load(ctx, botID)
+	if err != nil {
+		return "", err
+	}
+	return snapshot.Mask(text), nil
+}
+
 func (a *Bots) VaultEdit(ctx context.Context, botID, scope, name string, value *string) error {
 	if !botIDPattern.MatchString(botID) {
 		return ErrInvalidInput

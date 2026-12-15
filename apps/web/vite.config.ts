@@ -47,5 +47,5 @@ export default defineConfig({
     ignorePatterns: ["dist/**", "src/api/generated/**", "tools/oxlint/anti-slop/**", "bun.lock"],
     printWidth: 110,
   },
-  test: { include: ["src/**/*.test.ts"] },
+  test: { include: ["src/**/*.test.{ts,tsx}"] },
 });

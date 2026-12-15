@@ -180,6 +180,7 @@ type processResult struct {
 // runningProcess controls one launched background command.
 type runningProcess interface {
 	PID() int64
+	Tail() string
 	Wait() processResult
 	Terminate(grace time.Duration)
 	Abandon()
@@ -203,11 +204,12 @@ type Manager struct {
 
 	wg sync.WaitGroup // supervisors and delayed kills
 
-	mu        sync.Mutex // starts, so the cap and the call key checks are atomic
-	closed    bool
-	procs     map[string]*proc
-	envOpener ExecEnvOpener
-	storeWake func(context.Context, *sqlc.Queries, sqlc.CreateSessionWakeParams, bool) (int64, error)
+	mu            sync.Mutex // starts, so the cap and the call key checks are atomic
+	closed        bool
+	procs         map[string]*proc
+	envOpener     ExecEnvOpener
+	onStateChange func()
+	storeWake     func(context.Context, *sqlc.Queries, sqlc.CreateSessionWakeParams, bool) (int64, error)
 }
 
 // New returns a manager. changed runs after a wake-up is stored and may be nil.
@@ -219,6 +221,13 @@ func New(db *sql.DB, now func() time.Time, limits Limits, storeWake func(context
 func (m *Manager) ConfigureEnvOpener(opener ExecEnvOpener) {
 	m.mu.Lock()
 	m.envOpener = opener
+	m.mu.Unlock()
+}
+
+// SetOnStateChange registers a callback invoked when a process finishes without waking a session.
+func (m *Manager) SetOnStateChange(fn func()) {
+	m.mu.Lock()
+	m.onStateChange = fn
 	m.mu.Unlock()
 }
 
@@ -345,7 +354,7 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (sqlc.Monitor, error
 	if err != nil {
 		return sqlc.Monitor{}, err
 	}
-	label := cmp.Or(strings.TrimSpace(p.Label), cut(p.Command, 60))
+	label := strings.TrimSpace(p.Label)
 	timeoutMs := sql.NullInt64{}
 	if p.Timeout > 0 {
 		timeoutMs = sql.NullInt64{Int64: p.Timeout.Milliseconds(), Valid: true}
@@ -542,6 +551,13 @@ func (m *Manager) finish(p *proc, state string, status int, reason, tailText str
 	}
 	if target != 0 && m.changed != nil {
 		m.changed(target)
+	} else {
+		m.mu.Lock()
+		onStateChange := m.onStateChange
+		m.mu.Unlock()
+		if onStateChange != nil {
+			onStateChange()
+		}
 	}
 }
 
@@ -748,6 +764,28 @@ func (m *Manager) CommandText(ctx context.Context, sessionID int64, id string) (
 	return row.Command, nil
 }
 
+// CommandDetail returns the literal command and a bounded tail of recent output for a Process
+// in the owning session.
+func (m *Manager) CommandDetail(ctx context.Context, sessionID int64, id string) (string, string, error) {
+	row, err := m.owned(ctx, sessionID, id)
+	if err != nil {
+		return "", "", err
+	}
+	m.mu.Lock()
+	p := m.procs[id]
+	m.mu.Unlock()
+	var out string
+	if p != nil {
+		out = p.run.Tail()
+		if p.maskOutput != nil {
+			out = p.maskOutput(out)
+		}
+	} else if row.OutputPath != "" {
+		out = tail(row.OutputPath)
+	}
+	return row.Command, out, nil
+}
+
 func (m *Manager) owned(ctx context.Context, sessionID int64, id string) (sqlc.Monitor, error) {
 	row, err := m.q.GetMonitor(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (row.SessionID != sessionID || row.Kind != KindCommand) {
@@ -850,6 +888,10 @@ type localProc struct {
 
 func (p *localProc) PID() int64 {
 	return int64(p.cmd.Process.Pid)
+}
+
+func (p *localProc) Tail() string {
+	return tail(p.outputPath)
 }
 
 func (p *localProc) Wait() processResult {
@@ -1091,6 +1133,17 @@ type envProc struct {
 
 func (p *envProc) PID() int64 { return 0 }
 
+func (p *envProc) Tail() string {
+	p.outMu.Lock()
+	total := p.totalBytes
+	fallback := bytes.Clone(p.tailFallback)
+	p.outMu.Unlock()
+	if len(fallback) == 0 {
+		return ""
+	}
+	return formatTailBytes(fallback, total > int64(len(fallback)))
+}
+
 func (p *envProc) activate() {
 	p.readyOnce.Do(func() { close(p.ready) })
 }
@@ -1276,7 +1329,7 @@ func (p *proc) flush(m *Manager) {
 	}
 	p.sent++
 	params := sqlc.CreateSessionWakeParams{SessionID: p.row.SessionID, SourceID: p.row.SourceSubmissionID, CreatedAt: m.now().UnixMilli()}
-	err := encodeWake(&params, p.row, fmt.Sprint(p.sent), result{ID: p.row.ID, Label: p.row.Label, Event: "lines", Lines: lines, Omitted: omitted, OutputFile: p.row.OutputPath})
+	err := encodeWake(&params, p.row, fmt.Sprint(p.sent), result{ID: p.row.ID, Label: cmp.Or(p.row.Label, CutLabel(p.row.Command)), Event: "lines", Lines: lines, Omitted: omitted, OutputFile: p.row.OutputPath})
 	var stored int64
 	if err == nil {
 		err = retryStore("store background lines wake-up", p.row.ID, func() (err error) {
@@ -1326,7 +1379,7 @@ type result struct {
 }
 
 func endBody(row sqlc.Monitor, state string, status int, reason string, limits Limits, tailText string) result {
-	body := result{ID: row.ID, Label: row.Label, Event: state, ExitStatus: &status, OutputFile: row.OutputPath}
+	body := result{ID: row.ID, Label: cmp.Or(row.Label, CutLabel(row.Command)), Event: state, ExitStatus: &status, OutputFile: row.OutputPath}
 	switch reason {
 	case reasonTimeout:
 		body.Notice = fmt.Sprintf("dex ended the command after its timeout of %d seconds.", row.TimeoutMs.Int64/1000)
@@ -1384,6 +1437,11 @@ func formatTailBytes(data []byte, trimmedStart bool) string {
 		lines = lines[len(lines)-tailLines:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// CutLabel returns the truncated command text used as an internal fallback label.
+func CutLabel(command string) string {
+	return cut(command, 60)
 }
 
 func cut(s string, n int) string {

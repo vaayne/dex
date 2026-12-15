@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/recally-io/dex/internal/background"
 )
 
 func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
@@ -54,7 +56,7 @@ func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
 	if got := read(); len(got) != 2 || got[1].ID != monitor.ID || got[0].ID != p.ID || got[0].State != "running" || got[0].Exit != nil {
 		t.Fatalf("running: %+v", got)
 	}
-	assertDetail := func(path, want string) {
+	assertDetail := func(path, want string, allowOutput bool) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, d.srv.URL+path, nil)
 		if err != nil {
@@ -67,8 +69,16 @@ func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
 		defer reply.Body.Close()
 		raw, err := io.ReadAll(reply.Body)
 		var result map[string]string
-		if err != nil || json.Unmarshal(raw, &result) != nil || reply.StatusCode != http.StatusOK || reply.Header.Get("Cache-Control") != "no-store" || len(result) != 1 || result["command"] != want {
-			t.Fatalf("expected only the literal command with no-store; status %d cache %q keys %d", reply.StatusCode, reply.Header.Get("Cache-Control"), len(result))
+		if err != nil || json.Unmarshal(raw, &result) != nil || reply.StatusCode != http.StatusOK || reply.Header.Get("Cache-Control") != "no-store" || result["command"] != want {
+			t.Fatalf("expected literal command with no-store; status %d cache %q body %s", reply.StatusCode, reply.Header.Get("Cache-Control"), raw)
+		}
+		if !allowOutput && len(result) != 1 {
+			t.Fatalf("expected only command key; got %v", result)
+		}
+		for k := range result {
+			if k != "command" && (!allowOutput || k != "output") {
+				t.Fatalf("unexpected key %q in detail response: %v", k, result)
+			}
 		}
 	}
 	assertStatus := func(method, path string, want int) {
@@ -78,8 +88,8 @@ func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
 		}
 	}
 	stop := "/monitors/" + p.ID
-	assertDetail(route+stop, command)
-	assertDetail(route+"/monitors/"+monitor.ID, check)
+	assertDetail(route+stop, command, true)
+	assertDetail(route+"/monitors/"+monitor.ID, check, false)
 	var bot struct {
 		ID string `json:"id"`
 	}
@@ -125,4 +135,101 @@ func TestUserInspectsAndControlsOwnedSessionBackgroundWork(t *testing.T) {
 	if got := read(); len(got) != 3 {
 		t.Fatalf("recent and unknown: %+v", got)
 	}
+}
+
+func TestUserSeesExplicitMonitorLabelAndMaskedLiveOutput(t *testing.T) {
+	t.Parallel()
+	// Given a Bot with a Vault secret and a labeled background process that prints it.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	session := bgSession(t, d)
+	const secretVal = "super-secret-live-token-98765"
+	saveVault(t, d, "default", "agent", "LIVE_SECRET", secretVal)
+	d.applied(t)
+
+	gate := filepath.Join(dir, "done.gate")
+	cmd := fmt.Sprintf("printf 'step-1 %%s\\n' \"$LIVE_SECRET\"; until test -f '%s'; do sleep 0.05; done; printf 'step-2 %%s\\n' \"$LIVE_SECRET\"", gate)
+	labeled := bgStart(t, d, session, map[string]any{
+		"command": cmd,
+		"wake":    "none",
+		"label":   "  Run   unit\ntests  ",
+		"vault":   true,
+	})
+	// Also start an unlabeled process and simulate a legacy row whose label equals CutLabel(command).
+	legacyCmd := "printf 'legacy-secret-cmd-canary'; exec sleep 60"
+	legacy := bgStart(t, d, session, map[string]any{"command": legacyCmd, "wake": "none"})
+	conn := controlWriteDB(t, dir)
+	if _, err := conn.ExecContext(t.Context(), `UPDATE monitors SET label = ? WHERE id = ?`, background.CutLabel(legacyCmd), strings.TrimPrefix(legacy.ID, "command-")); err != nil {
+		t.Fatal(err)
+	}
+
+	route := fmt.Sprintf("/api/bots/default/sessions/%d/monitors", session)
+
+	// When the Owner lists monitors.
+	status, raw := d.call(t, http.MethodGet, route, nil)
+	if status != http.StatusOK {
+		t.Fatalf("list monitors: %d %s", status, raw)
+	}
+	if strings.Contains(raw, "legacy-secret-cmd-canary") || strings.Contains(raw, secretVal) {
+		t.Fatalf("monitor list leaked command or secret: %s", raw)
+	}
+	var list struct {
+		Monitors []struct {
+			ID    string  `json:"id"`
+			Label *string `json:"label"`
+		} `json:"monitors"`
+	}
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]*string, len(list.Monitors))
+	for _, m := range list.Monitors {
+		byID[m.ID] = m.Label
+	}
+	// Then the explicitly labeled monitor exposes a single-line folded label, while the legacy fallback row exposes none.
+	if byID[labeled.ID] == nil || *byID[labeled.ID] != "Run unit tests" {
+		t.Fatalf("labeled monitor label = %v, want %q", byID[labeled.ID], "Run unit tests")
+	}
+	if byID[legacy.ID] != nil {
+		t.Fatalf("legacy auto-cut label leaked: %q", *byID[legacy.ID])
+	}
+
+	// When the Owner inspects the running process detail, live output is returned and Vault secrets are masked.
+	detailURL := route + "/" + labeled.ID
+	eventually(t, "masked live output while running", func() (bool, any) {
+		st, body := d.call(t, http.MethodGet, detailURL, nil)
+		if st != http.StatusOK {
+			return false, fmt.Sprintf("%d %s", st, body)
+		}
+		if strings.Contains(body, secretVal) {
+			t.Fatalf("live output leaked unmasked secret: %s", body)
+		}
+		var detail struct {
+			Command string `json:"command"`
+			Output  string `json:"output"`
+		}
+		if err := json.Unmarshal([]byte(body), &detail); err != nil {
+			return false, err.Error()
+		}
+		return detail.Command == cmd && strings.Contains(detail.Output, "step-1 [vault:LIVE_SECRET]"), detail
+	})
+
+	// When the process exits, detail output still masks the Vault secret from the output file.
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "masked output after exit", func() (bool, any) {
+		st, body := d.call(t, http.MethodGet, detailURL, nil)
+		if st != http.StatusOK {
+			return false, fmt.Sprintf("%d %s", st, body)
+		}
+		if strings.Contains(body, secretVal) {
+			t.Fatalf("post-exit output leaked unmasked secret: %s", body)
+		}
+		var detail struct {
+			Output string `json:"output"`
+		}
+		_ = json.Unmarshal([]byte(body), &detail)
+		return strings.Contains(detail.Output, "step-2 [vault:LIVE_SECRET]"), detail
+	})
 }

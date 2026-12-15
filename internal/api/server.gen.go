@@ -1994,19 +1994,22 @@ type ModelList struct {
 
 // Monitor defines model for Monitor.
 type Monitor struct {
-	CreatedAt       int64        `json:"createdAt"`
-	DueAt           *int64       `json:"dueAt,omitempty"`
-	EndedAt         *int64       `json:"endedAt,omitempty"`
-	ExitStatus      *int         `json:"exitStatus,omitempty"`
-	ExpiresAt       *int64       `json:"expiresAt,omitempty"`
-	Id              string       `json:"id"`
-	IntervalSeconds *int         `json:"intervalSeconds,omitempty"`
-	MaxRuns         *int         `json:"maxRuns,omitempty"`
-	Outcome         *string      `json:"outcome,omitempty"`
-	Prompt          *string      `json:"prompt,omitempty"`
-	Runs            *int         `json:"runs,omitempty"`
-	State           MonitorState `json:"state"`
-	Type            MonitorType  `json:"type"`
+	CreatedAt       int64  `json:"createdAt"`
+	DueAt           *int64 `json:"dueAt,omitempty"`
+	EndedAt         *int64 `json:"endedAt,omitempty"`
+	ExitStatus      *int   `json:"exitStatus,omitempty"`
+	ExpiresAt       *int64 `json:"expiresAt,omitempty"`
+	Id              string `json:"id"`
+	IntervalSeconds *int   `json:"intervalSeconds,omitempty"`
+
+	// Label Optional explicit display label set when starting a process monitor.
+	Label   *string      `json:"label,omitempty"`
+	MaxRuns *int         `json:"maxRuns,omitempty"`
+	Outcome *string      `json:"outcome,omitempty"`
+	Prompt  *string      `json:"prompt,omitempty"`
+	Runs    *int         `json:"runs,omitempty"`
+	State   MonitorState `json:"state"`
+	Type    MonitorType  `json:"type"`
 }
 
 // MonitorState defines model for Monitor.State.
@@ -2019,6 +2022,9 @@ type MonitorType string
 type MonitorCommand struct {
 	// Command Original unexpanded command text. May contain sensitive parameters.
 	Command string `json:"command"`
+
+	// Output Bounded tail of recent output for a process monitor
+	Output *string `json:"output,omitempty"`
 }
 
 // MonitorList defines model for MonitorList.

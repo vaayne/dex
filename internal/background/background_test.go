@@ -545,3 +545,60 @@ func TestUserProcessLinesKeepTaskScopeAndExitQueuesOneDecision(t *testing.T) {
 		t.Fatalf("decision=%+v, err=%v", decision, err)
 	}
 }
+
+func TestCommandDetailReturnsLiveTailAndNotifiesStateChangeWithoutWake(t *testing.T) {
+	t.Parallel()
+	// Given a manager with an onStateChange callback and a WakeNone command with a gate.
+	f := newFixture(t, background.Limits{})
+	stateChanges := make(chan struct{}, 4)
+	f.m.SetOnStateChange(func() {
+		select {
+		case stateChanges <- struct{}{}:
+		default:
+		}
+	})
+	gate := filepath.Join(f.dir, "gate")
+	cmd := fmt.Sprintf("printf 'line-one\\nline-two\\n'; until test -f %s; do sleep 0.02; done; printf 'line-three\\n'", gate)
+
+	// When the command starts without an explicit label.
+	unlabeled := f.start(cmd, background.WakeNone)
+	if unlabeled.Label != "" {
+		t.Fatalf("unlabeled process stored non-empty label %q", unlabeled.Label)
+	}
+
+	// Then CommandDetail returns the live output tail while running.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		gotCmd, gotOut, err := f.m.CommandDetail(t.Context(), f.conv, unlabeled.ID)
+		if err != nil {
+			t.Fatalf("CommandDetail running: %v", err)
+		}
+		if gotCmd != cmd {
+			t.Fatalf("CommandDetail command = %q, want %q", gotCmd, cmd)
+		}
+		if strings.Contains(gotOut, "line-two") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for live tail; last output %q", gotOut)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// When the command exits with WakeNone.
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.waitExited(unlabeled.ID)
+
+	// Then onStateChange fires and CommandDetail still returns the tail after exit.
+	select {
+	case <-stateChanges:
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected onStateChange callback when WakeNone command exited")
+	}
+	_, finalOut, err := f.m.CommandDetail(t.Context(), f.conv, unlabeled.ID)
+	if err != nil || !strings.Contains(finalOut, "line-three") {
+		t.Fatalf("CommandDetail after exit: out=%q err=%v", finalOut, err)
+	}
+}
