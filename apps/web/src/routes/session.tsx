@@ -54,13 +54,12 @@ import { ArtifactPreviewVisibility, playHaptic } from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
 import { usePinnedScroll } from "../lib/use-pinned-scroll";
 import { Composer } from "../components/composer";
+import { AutomationFollowUp } from "../components/automation-follow-up";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
 import { AcpInteractionCard } from "../components/bot/acp-interaction-card";
 import { GenUIActionContext } from "../components/bot/genui-view";
 import { ThreadContext } from "../components/bot/thread";
-import { ThreadPanel } from "../components/bot/thread-panel";
-import type { ThreadRef } from "../lib/threads";
 import {
   RetryNotice,
   Transcript,
@@ -285,6 +284,7 @@ function Session({
   useMarkSeen(botId, sessionId);
 
   const readOnly = session.data?.readOnly ?? true;
+  const isAutomation = session.data?.channel === "automation";
 
   const refetchSession = session.refetch;
 
@@ -316,11 +316,9 @@ function Session({
   const setDraft = main ? app.setComposerText : setLocalDraft;
 
   const [jump, setJump] = useState(false);
-  const [thread, setThread] = useState<{ ref: ThreadRef; opener: HTMLButtonElement } | null>(null);
 
   const threads = useMemo(
     () => ({
-      open: (ref: ThreadRef, opener: HTMLButtonElement) => setThread({ ref, opener }),
       children: state.children,
       connection,
     }),
@@ -971,7 +969,7 @@ function Session({
       </div>
     ) : (
       <>
-        {readOnly ? (
+        {readOnly && !isAutomation ? (
           <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground shadow-card">
             <Lock className="mt-0.5 size-3.5 shrink-0" />
             <p>{readOnlyCopy(session.data?.channel)}</p>
@@ -1095,24 +1093,7 @@ function Session({
                 </div>
               ) : null}
             </div>
-            {readOnly ? (
-              session.data ? (
-                <div
-                  className={cn(
-                    "mx-auto w-full shrink-0 px-3 pb-3 empty:hidden sm:px-8 sm:pb-5",
-                    chatWidth === "wide" ? "max-w-[calc(1280px+4rem)]" : "max-w-[calc(760px+4rem)]",
-                  )}
-                  style={gutter ? { marginRight: gutter } : undefined}
-                >
-                  <SessionMonitors
-                    sessionId={session.data.id}
-                    writable={false}
-                    visible={visible}
-                    ready={connection === "ready"}
-                  />
-                </div>
-              ) : null
-            ) : (
+            {!readOnly ? (
               <div
                 className={cn(
                   "shrink-0 px-3 pb-3 sm:px-8 sm:pb-5",
@@ -1192,12 +1173,51 @@ function Session({
                   ) : null}
                 </div>
               </div>
-            )}
+            ) : session.data ? (
+              isAutomation ? (
+                <div
+                  className="shrink-0 px-3 pb-3 sm:px-8 sm:pb-5"
+                  style={gutter ? { marginRight: gutter } : undefined}
+                >
+                  <div
+                    className={cn(
+                      "relative mx-auto flex w-full flex-col gap-2",
+                      chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
+                    )}
+                  >
+                    <SessionMonitors
+                      sessionId={session.data.id}
+                      writable={false}
+                      visible={visible}
+                      ready={connection === "ready"}
+                    />
+                    <AutomationFollowUp
+                      botId={botId}
+                      botName={settings.bot.name}
+                      sessionId={sessionId}
+                      automationId={session.data.automationId}
+                      sessionRunning={running}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className={cn(
+                    "mx-auto w-full shrink-0 px-3 pb-3 empty:hidden sm:px-8 sm:pb-5",
+                    chatWidth === "wide" ? "max-w-[calc(1280px+4rem)]" : "max-w-[calc(760px+4rem)]",
+                  )}
+                  style={gutter ? { marginRight: gutter } : undefined}
+                >
+                  <SessionMonitors
+                    sessionId={session.data.id}
+                    writable={false}
+                    visible={visible}
+                    ready={connection === "ready"}
+                  />
+                </div>
+              )
+            ) : null}
           </div>
-          {/* A hidden Main must also unmount the thread and its narrow-screen portal. */}
-          {visible && thread ? (
-            <ThreadPanel thread={thread.ref} opener={thread.opener} onClose={() => setThread(null)} />
-          ) : null}
         </div>
       </ThreadContext.Provider>
       {status}
@@ -1211,5 +1231,5 @@ function readOnlyCopy(channel?: SessionInfo["channel"]) {
   if (channel === "telegram" || channel === "wechat" || channel === "feishu")
     return `You can read this conversation here. Reply in ${names[channel]}.`;
 
-  return channel === "automation" ? "You can read this run here." : "You can read this conversation here.";
+  return "You can read this conversation here.";
 }

@@ -1,4 +1,4 @@
-import { useContext, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Check, ChevronDown, FileText, GitPullRequest, Send, X } from "lucide-react";
@@ -27,7 +27,6 @@ import { cn, newId } from "../../lib/utils";
 import { BotAvatar } from "../bot-avatar";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { ThreadContext } from "./thread";
 
 class TaskConflict extends Error {}
 
@@ -124,29 +123,13 @@ function PrChip({ pr }: { pr: PrLink }) {
 function SessionAction({
   botId,
   sessionId,
-  variant = "outline",
 }: {
   botId: string;
   sessionId: number;
   variant?: "outline" | "secondary" | "ghost";
 }) {
-  const threadContext = useContext(ThreadContext);
   const currentBotId = useBotId();
   const targetBotId = botId || currentBotId;
-
-  if (threadContext?.open) {
-    return (
-      <Button
-        type="button"
-        variant={variant}
-        size="xs"
-        className={cn("h-7 px-2.5", touchTarget)}
-        onClick={(event) => threadContext.open?.({ sessionId, botId: targetBotId }, event.currentTarget)}
-      >
-        Open session
-      </Button>
-    );
-  }
 
   return (
     <Link

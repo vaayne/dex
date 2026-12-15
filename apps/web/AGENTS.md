@@ -27,8 +27,9 @@ Run `mise run check:web` for types, lint, format, and Web tests.
   `/secrets` under the same path. The `/skills` redirect opens the Skills
   section of Bot Integrations. Bot Integrations also selects the plugin tools
   of the Bot.
-- `/board`, `/board/$taskKey`, and `/board/results/$runId` show the
-  [Board and Task views](../../docs/dev/tasks.md#board).
+- `/board` and `/board/$taskKey` show the
+  [Board and Task views](../../docs/dev/tasks.md#board). Automation run updates
+  link directly to `/b/$botId/s/$sessionId`.
 - `/artifacts` lists published files across Bots. `artifact`, `version`, `bot`, and
   `session` link to a selection; a source Session selects its latest matching
   Version when no Version is explicit. `/b/$botId/artifacts` redirects here
@@ -198,7 +199,7 @@ This contract applies when the host adds `DexEmbedded/1` alongside
 ### Artifact preview
 
 Chat uses fixed Version metadata before previewing HTML, with a 512 KiB cap.
-Do not mount previews in hidden Main, its ThreadPanel, or Board cards. The
+Do not mount previews in hidden Main or Board cards. The
 Chat files popover lists files from the current Session and its descendant child
 Sessions (`includeDescendants=true`), and stays hidden at 0 files.
 

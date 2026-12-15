@@ -86,11 +86,8 @@ func parseNativeRoute(raw string) (nativeRoute, bool) {
 				return nativeRoute{kind: routeBoard, botID: bot}, true
 			}
 		}
-		if len(parts) == 2 && notificationSegment(parts[1]) && parts[1] != "results" {
+		if len(parts) == 2 && notificationSegment(parts[1]) {
 			return nativeRoute{kind: routeTask, taskKey: parts[1]}, true
-		}
-		if len(parts) == 3 && parts[1] == "results" && notificationSegment(parts[2]) {
-			return web()
 		}
 	case "b":
 		if len(parts) < 2 || !notificationSegment(parts[1]) {

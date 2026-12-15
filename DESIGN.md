@@ -22,8 +22,8 @@ parity across Desktop and Mobile.
   own identity (`BotAvatar`), Main view (`/b/$botId`), Session tree
   (`/b/$botId/s/$sessionId`), Automations, and settings.
 - **Auxiliary control tower — Board**: `/board` aggregates cross-bot tasks and
-  attention. Shipped Board links open `/board/$taskKey` (or
-  `/board/results/$runId`). Proposal patterns in `docs/design/prototype.html`
+  attention. Shipped Board links open `/board/$taskKey` (and automation run
+  sessions at `/b/$botId/s/$sessionId`). Proposal patterns in `docs/design/prototype.html`
   explore tighter lane grouping and session jump flows without overriding
   existing routes.
 - **Progressive disclosure**: Keep the main pane calm. Place secondary context

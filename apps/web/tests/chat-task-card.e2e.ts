@@ -119,7 +119,7 @@ test("renders live interactive TaskCard in chat with zero N+1, inline actions, t
 
   // 2. Click Start directly on collapsed card -> transitions to in_progress.
   await renamedCard.getByRole("button", "Start", { exact: true }).click();
-  await expect(renamedCard.getByRole("button", "Open session", { exact: true })).toBeVisible({
+  await expect(renamedCard.getByRole("link", "Open session", { exact: true })).toBeVisible({
     timeout: 15_000,
   });
   expect(detailRequests).toEqual([]);

@@ -430,8 +430,8 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await expectNav("bots", false, false);
   await pickTab("board");
   await expectNav("board", false, false);
-  await send("dex-native-navigate", "/board/results/999999");
-  await expect(browser).toHaveURL("/board/results/999999");
+  await send("dex-native-navigate", "/board/T-1");
+  await expect(browser).toHaveURL("/board/T-1");
   await expectNav("board", true, true);
   await screen.getByRole("link", "Back to Board").click();
   await expect(browser).toHaveURL("/board");

@@ -15,14 +15,13 @@ import { Button } from "../ui/button";
 import { Markdown } from "./markdown-view";
 import { FailureDetails } from "./failure-details";
 
-/** The page that shows the thread panel provides this. Without it, a thread opens as a session page. */
+/** Live child execution state provided by the parent session stream. */
 export const ThreadContext = createContext<{
-  open?: (thread: ThreadRef, opener: HTMLButtonElement) => void;
   children?: Record<number, ThreadState>;
   connection?: "connecting" | "ready" | "error";
 } | null>(null);
 
-/** A card, a line or a button that opens one child session. */
+/** A link that opens one child session as a session page. */
 function ThreadOpen({
   thread,
   className,
@@ -32,7 +31,6 @@ function ThreadOpen({
   className?: string;
   children: ReactNode;
 }) {
-  const context = useContext(ThreadContext);
   const botId = useBotId();
 
   const bots = useQuery(listBotsOptions());
@@ -41,17 +39,6 @@ function ThreadOpen({
   if (!thread || !bots.data?.bots.some((bot) => bot.id === owner)) {
     return <span className="ml-auto text-xs text-muted-foreground">Session unavailable</span>;
   }
-
-  if (context?.open)
-    return (
-      <button
-        type="button"
-        onClick={(event) => context.open?.(thread, event.currentTarget)}
-        className={className}
-      >
-        {children}
-      </button>
-    );
 
   return (
     <Link

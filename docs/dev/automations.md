@@ -60,7 +60,8 @@ Each run stores its effective Runner and project (`automation_runs.runner_id`
 and `cwd`) and, for owned sessions, `automation_runs.session_id`. A reused
 Session continues only if the last run has the same recorded Runner. Otherwise
 Dex starts a new Session and links the new run to it. The old transcript stays
-readable and read-only.
+readable and read-only, and its Session page offers a bottom follow-up composer
+that starts a new writable Session from that run.
 
 The `configured_channel_addresses` view defines authorized recipients directly
 from channel settings. The shared `operations` table stores committed tool
@@ -156,12 +157,16 @@ The query excludes dismissed results unless `includeDismissed=true`.
 `POST /api/automations/results/{runId}/read` and `/dismiss` keep the first
 timestamp and return `404` for runs that do not qualify. Repeated writes are safe.
 
-The Web UI uses the shared list for Automation history and result detail
-(`/board/results/$runId`). Board groups unhandled results under **Updates**. It refreshes
-the list every 10 seconds while either page is open. Read and dismiss writes
-invalidate the result list and Board attention. Dismissed details remain readable by URL.
+The Web UI uses the shared list for Board **Updates**, Automation history, and
+Automation Session follow-up. Both Board and the Automation detail page link
+runs directly to `/b/$botId/s/$sessionId` (there is no separate
+`/board/results/$runId` route). Board groups unhandled results under **Updates**
+and refreshes every 10 seconds while open. Opening an Automation Session marks
+all unread results for that Session as read, shows a bottom composer to follow
+up in a new writable Session, and lets the Owner mark a failed run handled.
+Read and dismiss writes invalidate the result list and Board attention.
 Continue in a session pins the run's available Local or Machine Runner and
 sets its project. A Sandbox, unavailable Runner, or missing Runner record
 prevents creation. The first message quotes the Automation name, outcome,
-summary, and run transcript reference. A retry in the same detail view keeps the Session and
+summary, and run transcript reference. A retry in the same Session view keeps the Session and
 message request IDs.

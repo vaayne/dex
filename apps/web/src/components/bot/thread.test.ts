@@ -8,7 +8,6 @@ import { listBotsOptions, listSessionsOptions } from "../../api/generated/@tanst
 import { threadCall, threadState } from "../../lib/threads";
 import { describeTool } from "../../lib/tools";
 import { ThreadContext } from "./thread";
-import { ThreadView } from "./thread-panel";
 import { Steps, Transcript } from "./transcript";
 
 const bash = (id: string): ToolItem => ({
@@ -69,8 +68,6 @@ const session = (id: number, title: string, busy: boolean): Session => ({
   settings: {},
   parentId: 1,
 });
-
-const answer = "First line\nSecond line\nThird line";
 
 function seeded(ids = ["default", "coder", "ops"]) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
@@ -179,17 +176,7 @@ test("user sees an existing child as a card at its first send", async () => {
   expect(html).toContain("Child session: Check logs");
   expect(html).not.toContain("Sent to");
   expect(html).toContain('href="/b/default/s/7"');
-
-  // With a panel on the page, the action is a button instead of a link.
-  const inPanel = await render(
-    createElement(
-      ThreadContext.Provider,
-      { value: { open: () => {} } },
-      createElement(Steps, { steps: [send] }),
-    ),
-  );
-
-  expect(inPanel).toMatch(/<button type="button"[^>]*>View session<\/button>/);
+  expect(html).toMatch(/<a\b[^>]*href="\/b\/default\/s\/7"[^>]*>View session<\/a>/);
 });
 
 test("user sees a failed dispatch label with its diagnostic closed and no thread", async () => {
@@ -238,40 +225,6 @@ test("user sees a failed result as one line and no line for a completed child", 
   expect(html).toContain("Main reply");
 });
 
-test("user sees the child transcript in the panel, with its title, bot and state", async () => {
-  const client = seeded();
-
-  const items: Item[] = [
-    { kind: "user", id: "u1", text: "Check the logs" },
-    { kind: "assistant", id: "a1", text: answer },
-  ];
-
-  const html = await render(
-    createElement(ThreadView, {
-      botId: "default",
-      sessionId: 7,
-      session: { data: session(7, "Check logs", false), isError: false, isPending: false, refetch: () => {} },
-      items,
-      running: false,
-      status: "idle",
-      connection: "ready",
-      reconnect: () => {},
-      onPage: () => {},
-      onClose: () => {},
-    }),
-    client,
-  );
-
-  expect(html).toContain('aria-label="Child session"');
-  expect(html).toContain("Check logs");
-  expect(html).toContain("Check the logs");
-  expect(html).toContain("Third line");
-  expect(html).toContain('data-state="idle"');
-  expect(html).not.toContain('data-state="done"');
-  expect(html).toContain('aria-label="Close child session"');
-  expect(html).toContain('href="/b/default/s/7"');
-});
-
 test("thread state is current state, and disconnect makes it unknown", () => {
   expect(threadState("running")).toBe("running");
   expect(threadState("waiting")).toBe("waiting");
@@ -280,29 +233,11 @@ test("thread state is current state, and disconnect makes it unknown", () => {
   expect(threadState()).toBe("unavailable");
 });
 
-test("user sees preparation before a child exists and running without text", async () => {
+test("user sees preparation before a child exists", async () => {
   const pending = { ...created("pending", 7, "Check logs"), status: "running" as const, output: "" };
   const preparation = await render(createElement(Steps, { steps: [pending] }));
   expect(preparation).toContain("Preparing delegation");
   expect(preparation).not.toContain("starting");
-
-  const html = await render(
-    createElement(ThreadView, {
-      botId: "default",
-      sessionId: 7,
-      session: { data: session(7, "Check logs", true), isError: false, isPending: false, refetch: () => {} },
-      items: [{ kind: "user", id: "dispatch", text: "Go" }],
-      running: true,
-      status: "running",
-      connection: "ready",
-      reconnect: () => {},
-      onPage: () => {},
-      onClose: () => {},
-    }),
-  );
-
-  expect(html).toContain("Running");
-  expect(html).not.toContain("Waiting for model");
 });
 
 const terminalWake = {
