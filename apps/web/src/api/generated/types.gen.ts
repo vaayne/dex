@@ -1482,6 +1482,10 @@ export type RunnerList = {
 };
 
 export type RunnerInput = {
+    /**
+     * Optional short slug ID on create (1 to 32 lowercase letters, digits, or hyphens). Auto-generated from name when omitted. Cannot change after creation.
+     */
+    id?: string;
     name: string;
     /**
      * Optional plain text. Omit on update to keep the saved description. Send an empty string to clear it.
@@ -3764,6 +3768,10 @@ export type CreateRunnerErrors = {
      * The request failed.
      */
     400: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
     /**
      * The request failed.
      */

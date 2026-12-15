@@ -1380,6 +1380,11 @@ func (a *Bots) ExecEnv(ctx context.Context, botID, runnerID, cwd string, extraEn
 	if !botIDPattern.MatchString(botID) {
 		return nil, "", "", nil, ErrInvalidInput
 	}
+	resolved, err := resolveProviderRunner(ctx, a.config.ExecEnv, runnerID)
+	if err != nil {
+		return nil, "", "", nil, err
+	}
+	runnerID = resolved.ID
 	if err := a.begin(botID); err != nil {
 		return nil, "", "", nil, err
 	}

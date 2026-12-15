@@ -36,22 +36,26 @@ func (s *Service) SessionRunner(ctx context.Context, ref engine.Ref) (string, er
 	return conv.RunnerID, nil
 }
 
-// checkRunner validates an explicit selection without opening the environment.
-func checkRunner(ctx context.Context, q *sqlc.Queries, runnerID string) error {
-	if runnerID == runner.LocalID {
-		return nil
-	}
-	row, err := q.GetRunner(ctx, runnerID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: %s does not exist; call runner_list", ErrRunnerInvalid, runnerID)
-	}
+// checkRunner resolves and validates an explicit selection without opening the environment.
+// It returns the canonical Runner ID (LocalID or a saved Runner's ID), or empty when ref is empty.
+func checkRunner(ctx context.Context, q *sqlc.Queries, ref string) (string, error) {
+	res, err := runner.ResolveRunner(ctx, q, ref)
 	if err != nil {
-		return err
+		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
+			return "", fmt.Errorf("%w: %w", ErrRunnerInvalid, err)
+		}
+		return "", err
 	}
-	if !runner.IsRegisteredKind(runner.Kind(row.Kind)) {
-		return fmt.Errorf("%w: %s has unsupported Runner kind %s", ErrRunnerInvalid, row.Name, row.Kind)
+	if res.ID == "" {
+		return "", nil
 	}
-	return nil
+	if res.Kind == runner.KindLocal {
+		return runner.LocalID, nil
+	}
+	if !runner.IsRegisteredKind(res.Kind) {
+		return "", fmt.Errorf("%w: %s has unsupported Runner kind %s", ErrRunnerInvalid, res.Name, res.Kind)
+	}
+	return res.ID, nil
 }
 
 // effectiveRunner is the environment that a session with selection id runs in: id, or the
@@ -100,10 +104,9 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 	if ok, err := Writable(ctx, q, conv); err != nil || !ok {
 		return Session{}, cmp.Or(err, ErrProjectForbidden)
 	}
-	if runnerID != "" {
-		if err := checkRunner(ctx, q, runnerID); err != nil {
-			return Session{}, err
-		}
+	runnerID, err = checkRunner(ctx, q, runnerID)
+	if err != nil {
+		return Session{}, err
 	}
 	n, err := q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{RunnerID: runnerID, ID: id, BotID: botID})
 	if err != nil {

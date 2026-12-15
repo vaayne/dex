@@ -444,17 +444,20 @@ func (s *Service) SpeechEndpoint(ctx context.Context, id string) (speech.Endpoin
 }
 
 func (s *Service) checkACP(ctx context.Context, p *Provider) error {
-	if p.RunnerID == runner.LocalID {
-		p.RunnerID = ""
-	}
-	if p.RunnerID != "" {
-		r, err := s.q.GetRunner(ctx, p.RunnerID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+	res, err := runner.ResolveRunner(ctx, s.q, p.RunnerID)
+	if err != nil {
+		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
-		if r.Kind != string(runner.KindRunner) {
+		return err
+	}
+	if res.ID == "" || res.Kind == runner.KindLocal {
+		p.RunnerID = ""
+	} else {
+		if res.Kind != runner.KindRunner {
 			return fmt.Errorf("%w: ACP is not supported on this Runner", ErrInvalid)
 		}
+		p.RunnerID = res.ID
 	}
 	p.Args = strings.TrimSpace(p.Args)
 	if strings.ContainsRune(p.Args, '\x00') {

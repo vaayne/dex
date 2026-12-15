@@ -37,7 +37,7 @@ type ToolPatch struct {
 	TargetSessionID *int64        `json:"targetConversationId,omitempty"`
 	Enabled         *bool         `json:"enabled,omitempty"`
 	Cwd             *string       `json:"cwd,omitempty"`
-	// RunnerID is local or an SSH Machine ID; empty follows the bot's Runner.
+	// RunnerID is local, an SSH Machine ID, or a unique SSH Machine name; empty follows the bot's Runner.
 	RunnerID *string `json:"runnerId,omitempty"`
 }
 
@@ -95,7 +95,7 @@ func ToolExtension(botID string, acp engine.AcpTools, handlers ToolHandlers) *en
 		variant("once", map[string]any{"at": map[string]any{"type": "integer", "minimum": 1, "description": "Unix milliseconds."}}, "at"),
 	}}
 	props := func() map[string]any {
-		return map[string]any{"notification": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"mode"}, "properties": map[string]any{"mode": map[string]any{"type": "string", "enum": []string{"none", "default", "target"}}, "targetId": str()}}, "name": str(), "prompt": str(), "schedule": schedule, "timeZone": map[string]any{"type": "string", "description": "Explicit IANA time zone, for example Asia/Shanghai or UTC."}, "session": map[string]any{"type": "string", "enum": []string{"new", "reuse", "session"}}, "targetConversationId": map[string]any{"type": "integer", "minimum": 1, "description": "Required in session mode. An existing writable session of this bot."}, "enabled": map[string]any{"type": "boolean"}, "cwd": map[string]any{"type": "string", "description": "Absolute project directory on the Runner of the automation. Omit to inherit this conversation. Empty uses the bot workspace."}, "runnerId": map[string]any{"type": "string", "description": "local or an SSH Machine ID from runner_list. Omit to inherit the Runner of this session. Empty follows the bot's Runner. A run never uses another Runner: when this one is removed, runs are skipped. A new Runner drops the inherited cwd."}}
+		return map[string]any{"notification": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"mode"}, "properties": map[string]any{"mode": map[string]any{"type": "string", "enum": []string{"none", "default", "target"}}, "targetId": str()}}, "name": str(), "prompt": str(), "schedule": schedule, "timeZone": map[string]any{"type": "string", "description": "Explicit IANA time zone, for example Asia/Shanghai or UTC."}, "session": map[string]any{"type": "string", "enum": []string{"new", "reuse", "session"}}, "targetConversationId": map[string]any{"type": "integer", "minimum": 1, "description": "Required in session mode. An existing writable session of this bot."}, "enabled": map[string]any{"type": "boolean"}, "cwd": map[string]any{"type": "string", "description": "Absolute project directory on the Runner of the automation. Omit to inherit this conversation. Empty uses the bot workspace."}, "runnerId": map[string]any{"type": "string", "description": "local, an SSH Machine ID, or a unique SSH Machine name from runner_list. Omit to inherit the Runner of this session. Empty follows the bot's Runner. A run never uses another Runner: when this one is removed, runs are skipped. A new Runner drops the inherited cwd."}}
 	}
 	create := map[string]any{"type": "object", "properties": props(), "required": []string{"name", "prompt", "schedule", "timeZone"}, "additionalProperties": false}
 	updateProps := props()

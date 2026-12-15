@@ -198,6 +198,7 @@ func runnerInput(body api.RunnerInput) (settings.RunnerInput, error) {
 		return settings.RunnerInput{}, err
 	}
 	return settings.RunnerInput{
+		ID:          deref(body.Id),
 		Name:        body.Name,
 		Description: body.Description,
 		Kind:        string(body.Kind),

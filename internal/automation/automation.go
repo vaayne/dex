@@ -229,7 +229,7 @@ func (s *Service) Create(ctx context.Context, botID string, in Input) (Automatio
 	if err := s.checkTarget(ctx, botID, in); err != nil {
 		return Automation{}, err
 	}
-	if err := s.checkRunner(ctx, in.RunnerID, ""); err != nil {
+	if in.RunnerID, err = s.checkRunner(ctx, in.RunnerID, ""); err != nil {
 		return Automation{}, err
 	}
 	if in.Cwd, err = s.project(ctx, botID, in, sqlc.Automation{}); err != nil {
@@ -266,7 +266,7 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 	if err := s.checkTarget(ctx, botID, in); err != nil {
 		return Automation{}, err
 	}
-	if err := s.checkRunner(ctx, in.RunnerID, row.RunnerID); err != nil {
+	if in.RunnerID, err = s.checkRunner(ctx, in.RunnerID, row.RunnerID); err != nil {
 		return Automation{}, err
 	}
 	if in.Cwd, err = s.project(ctx, botID, in, row); err != nil {
@@ -292,24 +292,32 @@ func (s *Service) Update(ctx context.Context, botID string, id string, in Input)
 	return s.view(ctx, row)
 }
 
-// checkRunner allows an empty ID, LocalID, or a saved SSH Runner. An Automation
+// checkRunner resolves and validates an Automation's Runner selection. It allows
+// an empty ID, LocalID, or a saved SSH Runner (by ID or unique name). An Automation
 // can use E2B or Outbound only if it follows the Bot's Runner. The current ID
 // stays valid for editing or pausing the Automation after its Runner is removed.
-func (s *Service) checkRunner(ctx context.Context, id, current string) error {
-	if id == "" || id == current || id == runner.LocalID {
-		return nil
+func (s *Service) checkRunner(ctx context.Context, id, current string) (string, error) {
+	id = strings.TrimSpace(id)
+	if id == "" || id == current {
+		return id, nil
 	}
-	row, err := s.q.GetRunner(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return invalid("the Runner " + id + " does not exist")
-	}
+	res, err := runner.ResolveRunner(ctx, s.q, id)
 	if err != nil {
-		return err
+		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
+			return "", invalid(err.Error())
+		}
+		return "", err
 	}
-	if runner.Kind(row.Kind) != runner.KindSSH {
-		return invalid(fmt.Sprintf("%s is a %s Runner; select Local or an SSH Runner", row.Name, row.Kind))
+	if res.Kind == runner.KindLocal {
+		return runner.LocalID, nil
 	}
-	return nil
+	if res.ID == current {
+		return res.ID, nil
+	}
+	if res.Kind != runner.KindSSH {
+		return "", invalid(fmt.Sprintf("%s is a %s Runner; select Local or an SSH Runner", res.Name, res.Kind))
+	}
+	return res.ID, nil
 }
 
 // project returns the cwd of in, checked on the Runner that runs the Automation. An empty

@@ -212,22 +212,28 @@ func applyPatch(in *Input, p ToolPatch) {
 func (s *ToolService) Create(ctx context.Context, c engine.TaskContext, p ToolPatch) (ToolInfo, error) {
 	var out ToolInfo
 	// The Automation uses the Session's Runner and working directory.
-	input := func(conv sqlc.Session) Input {
+	input := func(svc *Service, conv sqlc.Session) Input {
+		patch := p
+		if patch.RunnerID != nil {
+			if resolved, err := svc.checkRunner(ctx, *patch.RunnerID, ""); err == nil {
+				patch.RunnerID = &resolved
+			}
+		}
 		in := Input{Enabled: true, Session: "new", Cwd: conv.Cwd, RunnerID: conv.RunnerID, Notification: &Notification{Mode: "default"}}
-		applyPatch(&in, p)
+		applyPatch(&in, patch)
 		return in
 	}
 	conv, replay, err := s.operation(ctx, s.service.q, c, "create", &out)
 	if err != nil || replay {
 		return out, err
 	}
-	resolve := s.prepareProject(ctx, c.BotID, input(conv), sqlc.Automation{Cwd: conv.Cwd, RunnerID: conv.RunnerID})
+	resolve := s.prepareProject(ctx, c.BotID, input(s.service, conv), sqlc.Automation{Cwd: conv.Cwd, RunnerID: conv.RunnerID})
 	err = s.mutate(ctx, c, "create", func(local *Service, conv sqlc.Session) (any, error) {
 		if p.ID != "" || p.Name == nil || p.Prompt == nil || p.Schedule == nil || p.TimeZone == nil {
 			return nil, invalid("name, prompt, schedule and explicit timeZone are required")
 		}
 		local.resolveProject = resolve
-		a, err := local.Create(ctx, c.BotID, input(conv))
+		a, err := local.Create(ctx, c.BotID, input(local, conv))
 		return toolView(a), err
 	}, &out)
 	return out, err
@@ -242,16 +248,24 @@ func (s *ToolService) Update(ctx context.Context, c engine.TaskContext, p ToolPa
 	if err != nil {
 		return out, err
 	}
-	in := saved.Input
-	applyPatch(&in, p)
+	apply := func(svc *Service, base Input, currentRunner string) Input {
+		patch := p
+		if patch.RunnerID != nil {
+			if resolved, err := svc.checkRunner(ctx, *patch.RunnerID, currentRunner); err == nil {
+				patch.RunnerID = &resolved
+			}
+		}
+		applyPatch(&base, patch)
+		return base
+	}
+	in := apply(s.service, saved.Input, saved.RunnerID)
 	resolve := s.prepareProject(ctx, c.BotID, in, sqlc.Automation{Cwd: saved.Cwd, RunnerID: saved.RunnerID})
 	err = s.mutate(ctx, c, "update", func(local *Service, _ sqlc.Session) (any, error) {
 		a, err := local.Get(ctx, c.BotID, p.ID)
 		if err != nil {
 			return nil, err
 		}
-		in := a.Input
-		applyPatch(&in, p)
+		in := apply(local, a.Input, a.RunnerID)
 		local.resolveProject = resolve
 		a, err = local.Update(ctx, c.BotID, p.ID, in)
 		return toolView(a), err
@@ -263,6 +277,13 @@ func (s *ToolService) Update(ctx context.Context, c engine.TaskContext, p ToolPa
 // remote Runner and the transaction holds the writer lock. The transaction gets the result
 // only for the same Runner and path, so a concurrent change cannot save an unchecked path.
 func (s *ToolService) prepareProject(ctx context.Context, botID string, in Input, saved sqlc.Automation) func(context.Context, string, string, string) (string, error) {
+	resolved, checkErr := s.service.checkRunner(ctx, in.RunnerID, saved.RunnerID)
+	if checkErr != nil {
+		return func(_ context.Context, _, _, _ string) (string, error) {
+			return "", checkErr
+		}
+	}
+	in.RunnerID = resolved
 	in.Cwd = strings.TrimSpace(in.Cwd)
 	cwd, err := s.service.project(ctx, botID, in, saved)
 	return func(_ context.Context, _, runnerID, path string) (string, error) {

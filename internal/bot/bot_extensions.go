@@ -100,7 +100,7 @@ func ManageExtension(botID string, acp engine.AcpTools, h Handlers) *engine.Exte
 			"thinkingLevel":    map[string]any{"type": "string", "enum": []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}},
 			"fallbackProvider": map[string]any{"type": "string", "description": "Provider of the fallback model. Empty with an empty fallbackModelId means no fallback."},
 			"fallbackModelId":  str,
-			"runnerId":         map[string]any{"type": "string", "description": "Registered Runner ID. Empty or \"local\" selects this computer."},
+			"runnerId":         map[string]any{"type": "string", "description": "Registered Runner ID or unique Runner name. Empty or \"local\" selects this computer."},
 		}
 	}
 	update := fields()

@@ -2,6 +2,53 @@ import type { Runner, RunnerConfig, SshHostEntry } from "../api/generated/types.
 
 export type SandboxPreset = "cloud" | "local" | "custom";
 
+export const runnerIdPattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+const reservedRunnerIds = new Set(["local", "probe", "ssh-config", "default", "new", "all"]);
+
+export function validateRunnerId(raw: string): string | undefined {
+  const id = raw.trim();
+
+  if (!id) return undefined;
+
+  if (!runnerIdPattern.test(id)) {
+    return "Use 1 to 32 lowercase letters, digits, or hyphens. Start with a letter or digit.";
+  }
+
+  if (reservedRunnerIds.has(id)) {
+    return `"${id}" is a reserved Runner ID. Choose another ID.`;
+  }
+
+  return undefined;
+}
+
+export function validateRunnerName(raw: string): string | undefined {
+  const name = raw.trim();
+
+  if (!name || Array.from(name).length > 60) {
+    return "Enter a name between 1 and 60 characters.";
+  }
+
+  if (name.toLowerCase() === "local") {
+    return '"local" is reserved for the built-in Local Runner.';
+  }
+
+  return undefined;
+}
+
+export function slugifyRunnerId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32)
+    .replace(/-+$/, "");
+
+  if (!slug || reservedRunnerIds.has(slug)) return "";
+
+  return slug;
+}
+
 function isCustomE2BConfig(cfg: RunnerConfig): boolean {
   return !!(cfg.apiUrl || cfg.domain || cfg.envdUrl);
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 	"uuid"
 
 	"github.com/recally-io/dex/internal/change"
@@ -36,19 +37,23 @@ func (s *Service) Fork(ctx context.Context, botID string, sessionID, entryID int
 	if scoped, err := inDelivery(ctx, s.q, conv); err != nil || scoped {
 		return Session{}, cmp.Or(err, ErrTaskConflict)
 	}
-	target := cmp.Or(runnerID, conv.RunnerID)
+	runnerID = strings.TrimSpace(runnerID)
+	resolvedRunnerID, resolveErr := checkRunner(ctx, s.q, runnerID)
+	target := cmp.Or(resolvedRunnerID, conv.RunnerID)
 	if requestID != "" {
 		if receipt, err := s.q.GetOperation(ctx, requestID); err == nil {
+			// If the Runner was removed after the first call, a retry with its ID still matches.
+			if resolveErr != nil {
+				target = cmp.Or(runnerID, conv.RunnerID)
+			}
 			return s.forkReplay(ctx, botID, receipt, sessionID, entryID, before, target)
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return Session{}, err
 		}
 	}
 	// Only a new fork needs a target that still exists. A retry gets its fork after a removal.
-	if runnerID != "" {
-		if err := checkRunner(ctx, s.q, runnerID); err != nil {
-			return Session{}, err
-		}
+	if resolveErr != nil {
+		return Session{}, resolveErr
 	}
 	var store func(context.Context, *sqlc.Queries, sqlc.Session) error
 	if requestID != "" {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,12 +84,47 @@ func (e *environments) session(ctx context.Context, conversationID int64) (sessi
 		}
 	}
 	s, err := e.byID(ctx, id)
+	if id != "" && errors.Is(err, runner.ErrNotFound) {
+		err = fmt.Errorf("%w: execution environment %s was removed", runner.ErrUnavailable, id)
+	}
 	s.ID = id
 	return s, err
 }
 
+type runnerResolver interface {
+	Resolve(ctx context.Context, ref string) (runner.Resolved, error)
+}
+
+type botRunnerResolver interface {
+	ResolveForBot(ctx context.Context, botID, ref string) (runner.Resolved, error)
+}
+
+// resolveProviderRunner normalizes ref to its canonical Runner identity before it enters
+// lease or in-flight open maps. An empty or whitespace-only ref stays empty (bot default).
+func resolveProviderRunner(ctx context.Context, provider runner.Provider, ref string) (runner.Resolved, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return runner.Resolved{}, nil
+	}
+	if p, ok := provider.(runnerResolver); ok {
+		return p.Resolve(ctx, ref)
+	}
+	if strings.EqualFold(ref, runner.LocalID) {
+		return runner.Resolved{ID: runner.LocalID, Name: runner.LocalID, Kind: runner.KindLocal}, nil
+	}
+	return runner.Resolved{ID: ref}, nil
+}
+
 // byID returns the lease of an explicit environment, or the bot's own environment for an empty id.
 func (e *environments) byID(ctx context.Context, id string) (sessionEnv, error) {
+	resolved, err := resolveProviderRunner(ctx, e.provider, id)
+	if err != nil {
+		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
+			return sessionEnv{}, fmt.Errorf("%w: %w", runner.ErrUnavailable, err)
+		}
+		return sessionEnv{}, err
+	}
+	id = resolved.ID
 	// Read control storage at every call. Never execute with a removed or stale lease.
 	stamp, err := e.provider.Stamp(ctx, e.botID, id)
 	if err != nil {
@@ -315,6 +351,11 @@ func (a *Bots) withRunner(ctx context.Context, botID, runnerID string, fn func(r
 	if !botIDPattern.MatchString(botID) {
 		return ErrInvalidInput
 	}
+	resolved, err := resolveProviderRunner(ctx, a.config.ExecEnv, runnerID)
+	if err != nil {
+		return err
+	}
+	runnerID = resolved.ID
 	if err := a.begin(botID); err != nil {
 		return err
 	}
