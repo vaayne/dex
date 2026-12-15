@@ -108,7 +108,7 @@ export function SessionModel({ session, settings }: { session: Session; settings
           size="sm"
           className="h-7 min-w-0 max-w-56 shrink gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground sm:max-w-80 max-sm:min-h-11 pointer-coarse:h-11 pointer-coarse:min-w-11"
           aria-label="Set model"
-          disabled={pending || session.readOnly}
+          disabled={pending}
           title={effective.model?.reasoning ? `${effective.label} · ${thinking}` : effective.label}
         >
           <span className="truncate font-medium text-foreground">{effective.label}</span>
@@ -146,7 +146,6 @@ export function SessionLocationTrigger({
       type="button"
       variant="ghost"
       size="sm"
-      disabled={session.readOnly}
       aria-label="Session location"
       aria-expanded={open}
       title={title}
@@ -259,7 +258,7 @@ export function SessionAcpMode({
         }
         aria-label="Set ACP mode"
         title={modeName}
-        disabled={pending || settingsPending || session.readOnly}
+        disabled={pending || settingsPending}
       >
         <Shield className="size-3 shrink-0" aria-hidden />
         <span className="truncate">{modeName}</span>

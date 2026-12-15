@@ -223,8 +223,8 @@ func TestToolApprovalDeniesWhereTheSessionCannotAsk(t *testing.T) {
 	if _, err := r.service.ToolAskUser(t.Context(), inOpen, AskUserArgs{Question: "Which one?", Options: []string{"a", "b"}}); err != nil {
 		t.Fatal(err)
 	}
-	routine, inRoutine := webSession(t, r, "source-routine")
-	if _, err := r.conn.ExecContext(t.Context(), "UPDATE sessions SET channel_key = 'automation:nightly' WHERE id = ?", routine); err != nil {
+	_, inRoutine := webSession(t, r, "source-routine")
+	if _, err := r.conn.ExecContext(t.Context(), "UPDATE submissions SET source = 'automation', origin = '' WHERE id = 'source-routine'"); err != nil {
 		t.Fatal(err)
 	}
 

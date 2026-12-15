@@ -34,7 +34,7 @@ func (s *Service) Status(botID string, c Session) Status {
 		return Status{State: StatusRunning, Since: c.RunningSince}
 	case c.Busy:
 		return Status{State: StatusQueued}
-	case c.ParentID != 0 || c.ChannelKey == MainKey || !c.Writable || c.EndedAt <= c.SeenAt:
+	case c.ParentID != 0 || c.ChannelKey == MainKey || (c.AutomationID != "" && !c.HasOwnerMessage) || c.EndedAt <= c.SeenAt:
 		return Status{}
 	}
 	switch c.Ended {

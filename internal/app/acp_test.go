@@ -311,7 +311,7 @@ func TestUserAcpRoutineKeepsItsSessionWhenTheProjectChanges(t *testing.T) {
 	var routine automationInfo
 	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
 	first := d.runNow(t, routine.ID)
-	d.watch(t, first.SessionID).until(t, "first routine reply", answered("new: inspect project"))
+	d.watch(t, first.SessionID).until(t, "first routine reply", answeredWith("new: inspect project"))
 	settledRoutine(t, d, routine.ID, first.ID)
 
 	// When the Routine runs again, it loads the original session in the same directory.
@@ -319,12 +319,11 @@ func TestUserAcpRoutineKeepsItsSessionWhenTheProjectChanges(t *testing.T) {
 	if second.SessionID != first.SessionID {
 		t.Fatal("routine did not reuse its ACP session")
 	}
-	d.watch(t, second.SessionID).until(t, "second routine reply", answered("loaded: inspect project"))
+	d.watch(t, second.SessionID).until(t, "second routine reply", answeredWith("loaded: inspect project"))
 	settledRoutine(t, d, routine.ID, second.ID)
 
-	// Then a different project replaces only the CLI session.
-	body["cwd"] = t.TempDir()
-	d.must(t, http.MethodPut, "/api/bots/default/automations/"+routine.ID, body, nil)
+	// Then a different session project replaces only the CLI session.
+	d.must(t, http.MethodPut, projectURL(first.SessionID), map[string]string{"cwd": t.TempDir()}, nil)
 	moved := d.runNow(t, routine.ID)
 	if moved.SessionID != first.SessionID {
 		t.Fatal("routine did not reuse the Dex session")
@@ -349,7 +348,7 @@ func TestUserKeepsUpgradedAcpRoutineOnTheSameRunner(t *testing.T) {
 	var routine automationInfo
 	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
 	first := d.runNow(t, routine.ID)
-	d.watch(t, first.SessionID).until(t, "first Routine reply", answered("new: inspect project"))
+	d.watch(t, first.SessionID).until(t, "first Routine reply", answeredWith("new: inspect project"))
 	settledRoutine(t, d, routine.ID, first.ID)
 	if _, err := sessionDB(t, d).ExecContext(t.Context(), "UPDATE sessions SET runner_id = ? WHERE id = ?", "local", first.SessionID); err != nil {
 		t.Fatal(err)
@@ -360,7 +359,7 @@ func TestUserKeepsUpgradedAcpRoutineOnTheSameRunner(t *testing.T) {
 	if second.SessionID != first.SessionID {
 		t.Fatalf("same effective Runner retired session %d for %d", first.SessionID, second.SessionID)
 	}
-	d.watch(t, second.SessionID).until(t, "reused CLI session", answered("loaded: inspect project"))
+	d.watch(t, second.SessionID).until(t, "reused CLI session", answeredWith("loaded: inspect project"))
 	settledRoutine(t, d, routine.ID, second.ID)
 
 	// Then an actual Runner change starts a separate session.

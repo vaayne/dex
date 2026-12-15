@@ -69,7 +69,7 @@ function renderStrip(
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <BotContext.Provider value={botId}>
-        <SessionMonitors sessionId={sessionId} writable visible ready />
+        <SessionMonitors sessionId={sessionId} visible ready />
       </BotContext.Provider>
     </QueryClientProvider>,
   );

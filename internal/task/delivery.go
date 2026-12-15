@@ -30,6 +30,17 @@ func DeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.T
 	return t, err == nil, err
 }
 
+// ActiveDeliveryTask returns the Task whose responsible Session is the Session
+// or one of its ancestors, only while that Task is actively in progress and
+// not stopped.
+func ActiveDeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.Task, bool, error) {
+	t, ok, err := DeliveryTask(ctx, q, sessionID)
+	if err != nil || !ok || t.Status != StatusInProgress || t.Stopped != 0 {
+		return sqlc.Task{}, false, err
+	}
+	return t, true, nil
+}
+
 // BindInput associates the new receipt with the current generation of the
 // delivery of its Session in the writer.
 func BindInput(ctx context.Context, q *sqlc.Queries, id string) error {
@@ -230,8 +241,8 @@ func (s *Service) StopDeliverySession(ctx context.Context, botID string, id int6
 		if err != nil || c.BotID != botID {
 			return err
 		}
-		t, ok, err := DeliveryTask(ctx, l.q, id)
-		if err != nil || !ok || t.ResponsibleSessionID.Int64 != id || !IsOpenStatus(t.Status) {
+		t, ok, err := ActiveDeliveryTask(ctx, l.q, id)
+		if err != nil || !ok || t.ResponsibleSessionID.Int64 != id {
 			return err
 		}
 		handled = true

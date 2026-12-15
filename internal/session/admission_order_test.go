@@ -69,10 +69,8 @@ func openNativeTest(t *testing.T, dir, model string, wrap ...func(runner.Provide
 			return engine.ExtensionEdit{Remove: []string{"sessions", "outbox"}, Add: []string{"child-outbox"}}
 		case input.Origin == "dream":
 			return engine.ExtensionEdit{Remove: []string{"sessions", "session-reading"}, Add: []string{"dream-message"}}
-		case !input.Automation:
-			return engine.ExtensionEdit{Add: []string{"outbox"}}
 		default:
-			return engine.ExtensionEdit{}
+			return engine.ExtensionEdit{Add: []string{"outbox"}}
 		}
 	}})
 	if err != nil {

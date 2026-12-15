@@ -13,7 +13,6 @@ type webSession struct {
 	ID       int64  `json:"id"`
 	Channel  string `json:"channel"`
 	Busy     bool   `json:"busy"`
-	ReadOnly bool   `json:"readOnly"`
 	ParentID *int64 `json:"parentId"`
 
 	// The list sets the activity fields while a session is busy.
@@ -58,7 +57,7 @@ func TestUserOpensTheChildSessionOfAResultLink(t *testing.T) {
 	d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", child.conversation(t)), nil, &opened)
 
 	// Then it gets the child session, which is writable and names its parent.
-	if opened.ID != child.conversation(t) || opened.ParentID == nil || *opened.ParentID != parent || opened.ReadOnly || opened.Channel != "web" {
+	if opened.ID != child.conversation(t) || opened.ParentID == nil || *opened.ParentID != parent || opened.Channel != "web" {
 		t.Fatalf("turn %s opened %+v; child=%+v parent=%d", turn, opened, child, parent)
 	}
 	// And the session list carries the same parent link.

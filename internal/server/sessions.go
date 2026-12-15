@@ -22,13 +22,10 @@ const (
 	maxAttachments = 10
 )
 
-// errReadOnly is a message to a session that the web UI cannot write to.
-var errReadOnly = errors.New("this session is read-only; send messages in Main, a separate Web session, or a child session")
-
 func sessionView(c session.Session) api.Session {
 	out := api.Session{
 		Id: c.ID, Channel: api.SessionChannelWeb, Title: c.Title, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Busy: c.Busy,
-		Cwd: c.Cwd, RunnerId: optional(c.RunnerID), Settings: c.Settings, Main: c.ChannelKey == session.MainKey, ReadOnly: !c.Writable, RunnerEditable: c.Writable && c.RunnerEditable,
+		Cwd: c.Cwd, RunnerId: optional(c.RunnerID), Settings: c.Settings, Main: c.ChannelKey == session.MainKey, RunnerEditable: c.RunnerEditable,
 	}
 	if strings.HasPrefix(c.ChannelKey, "telegram:") {
 		out.Channel = api.SessionChannelTelegram
@@ -169,7 +166,7 @@ func (h *handler) SendMessage(ctx context.Context, req api.SendMessageRequestObj
 	if err != nil {
 		return nil, err
 	}
-	c, err := h.writableSession(ctx, req.SessionId)
+	c, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -180,9 +177,6 @@ func (h *handler) SendMessage(ctx context.Context, req api.SendMessageRequestObj
 }
 
 func (h *handler) WithdrawMessage(ctx context.Context, req api.WithdrawMessageRequestObject) (api.WithdrawMessageResponseObject, error) {
-	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
-		return nil, err
-	}
 	m, err := h.Sessions.Withdraw(ctx, botID(ctx), req.SessionId, req.MessageId)
 	if err != nil {
 		return nil, err
@@ -192,18 +186,6 @@ func (h *handler) WithdrawMessage(ctx context.Context, req api.WithdrawMessageRe
 		out.Attachments = []api.Attachment{}
 	}
 	return out, nil
-}
-
-// writableSession returns session id, or errReadOnly for a session that the web UI cannot write to.
-func (h *handler) writableSession(ctx context.Context, id int64) (session.Session, error) {
-	c, err := h.Sessions.Get(ctx, botID(ctx), id)
-	if err != nil {
-		return session.Session{}, err
-	}
-	if !c.Writable {
-		return session.Session{}, errReadOnly
-	}
-	return c, nil
 }
 
 func (h *handler) SetSessionProject(ctx context.Context, req api.SetSessionProjectRequestObject) (api.SetSessionProjectResponseObject, error) {
@@ -260,9 +242,6 @@ func (h *handler) PatchSessionSettings(ctx context.Context, req api.PatchSession
 }
 
 func (h *handler) AbortSession(ctx context.Context, req api.AbortSessionRequestObject) (api.AbortSessionResponseObject, error) {
-	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
-		return nil, err
-	}
 	if err := h.Sessions.Stop(ctx, botID(ctx), req.SessionId, req.Params.RunTarget); err != nil {
 		return nil, err
 	}
@@ -280,7 +259,7 @@ func (h *handler) ResolveAcpInteraction(ctx context.Context, req api.ResolveAcpI
 	if req.Body == nil || req.Body.InteractionID == "" {
 		return nil, errInvalid
 	}
-	c, err := h.writableSession(ctx, req.SessionId)
+	c, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +282,7 @@ func (h *handler) ListSessionMonitors(ctx context.Context, req api.ListSessionMo
 }
 
 func (h *handler) StopSessionMonitor(ctx context.Context, req api.StopSessionMonitorRequestObject) (api.StopSessionMonitorResponseObject, error) {
-	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
+	if _, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId); err != nil {
 		return nil, err
 	}
 	row, err := h.Sessions.StopMonitor(ctx, botID(ctx), req.SessionId, req.MonitorId)
@@ -314,9 +293,6 @@ func (h *handler) StopSessionMonitor(ctx context.Context, req api.StopSessionMon
 }
 
 func (h *handler) GetSessionMonitorCommand(ctx context.Context, req api.GetSessionMonitorCommandRequestObject) (api.GetSessionMonitorCommandResponseObject, error) {
-	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
-		return nil, err
-	}
 	command, output, err := h.Sessions.MonitorCommandDetail(ctx, botID(ctx), req.SessionId, req.MonitorId)
 	if err != nil {
 		return nil, err
@@ -379,9 +355,6 @@ func (h *handler) ClearContext(ctx context.Context, req api.ClearContextRequestO
 	if err != nil {
 		return nil, errors.Join(errInvalid, err)
 	}
-	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
-		return nil, err
-	}
 	handoff := strings.TrimSpace(deref(req.Body.Handoff))
 	if utf8.RuneCountInString(handoff) > maxMessage {
 		return nil, errors.Join(errInvalid, errors.New("the handoff must have at most 32000 characters"))
@@ -407,9 +380,6 @@ func (h *handler) CompactSession(ctx context.Context, req api.CompactSessionRequ
 	if utf8.RuneCountInString(instructions) > maxMessage {
 		return nil, errors.Join(errInvalid, errors.New("the instructions must have at most 32000 characters"))
 	}
-	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
-		return nil, err
-	}
 	if err := h.Sessions.Compact(ctx, botID(ctx), req.SessionId, instructions, requestID); err != nil {
 		return nil, err
 	}
@@ -419,9 +389,6 @@ func (h *handler) CompactSession(ctx context.Context, req api.CompactSessionRequ
 func (h *handler) ForkSession(ctx context.Context, req api.ForkSessionRequestObject) (api.ForkSessionResponseObject, error) {
 	if req.Body == nil || req.Body.EntryId <= 0 {
 		return nil, errInvalid
-	}
-	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
-		return nil, err
 	}
 	requestID := ""
 	if req.Body.Id != nil {
@@ -449,9 +416,6 @@ func (h *handler) ContinueSession(ctx context.Context, req api.ContinueSessionRe
 	id, err := uuid.Parse(req.Body.Id)
 	if err != nil {
 		return nil, errors.Join(errInvalid, err)
-	}
-	if _, err := h.writableSession(ctx, req.SessionId); err != nil {
-		return nil, err
 	}
 	if err := h.Sessions.Continue(ctx, botID(ctx), req.SessionId, id.String()); err != nil {
 		return nil, err

@@ -17,14 +17,7 @@ import {
   X,
 } from "lucide-react";
 import type { Artifact, ArtifactVersion } from "../api/generated/types.gen";
-import {
-  createBotSession,
-  deleteArtifact,
-  getMainSession,
-  getSession,
-  renameArtifact,
-  setSessionProject,
-} from "../api/generated/sdk.gen";
+import { deleteArtifact, getMainSession, getSession, renameArtifact } from "../api/generated/sdk.gen";
 import {
   listArtifactsOptions,
   listArtifactVersionsOptions,
@@ -246,17 +239,7 @@ export function ArtifactsPage({
 
       if (source && !source.data && source.response?.status !== 404)
         throw new Error("Could not load the source session");
-      let target = source?.data ?? (await getMainSession({ path: { botId }, throwOnError: true })).data;
-
-      if (target.readOnly) {
-        const cwd = target.cwd;
-        target = (await createBotSession({ path: { botId }, throwOnError: true })).data;
-        await setSessionProject({
-          path: { botId, sessionId: target.id },
-          body: { cwd: cwd ?? "" },
-          throwOnError: true,
-        });
-      }
+      const target = source?.data ?? (await getMainSession({ path: { botId }, throwOnError: true })).data;
 
       putSessionDraft(
         botId,

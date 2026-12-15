@@ -4,7 +4,7 @@ import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, Clock, GitBranch, Lock, Send } from "lucide-react";
+import { ArrowDown, Clock, GitBranch, Send } from "lucide-react";
 import type { Attachment, UserItem, MessageInput, Session as SessionInfo } from "../api/generated/types.gen";
 import {
   getSessionOptions,
@@ -54,7 +54,7 @@ import { ArtifactPreviewVisibility, playHaptic } from "../lib/native-host";
 import { useChatWidth } from "../lib/chat-width";
 import { usePinnedScroll } from "../lib/use-pinned-scroll";
 import { Composer } from "../components/composer";
-import { AutomationFollowUp } from "../components/automation-follow-up";
+import { automationResultsOptions, useDismissResults, useReadResultsOnOpen } from "../lib/automation-results";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
 import { AcpInteractionCard } from "../components/bot/acp-interaction-card";
@@ -236,7 +236,7 @@ function OriginPill({ session }: { session: SessionInfo }) {
   if (!["web", "automation"].includes(session.channel))
     return (
       <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
-        <Send className="size-[11px]" /> {session.channel} · read-only
+        <Send className="size-[11px]" /> {session.channel}
       </Badge>
     );
 
@@ -283,7 +283,7 @@ function Session({
 
   useMarkSeen(botId, sessionId);
 
-  const readOnly = session.data?.readOnly ?? true;
+  const hasSession = Boolean(session.data);
   const isAutomation = session.data?.channel === "automation";
 
   const refetchSession = session.refetch;
@@ -302,7 +302,7 @@ function Session({
 
   const sessions = useQuery({
     ...listSessionsOptions({ path: { botId } }),
-    enabled: !readOnly,
+    enabled: hasSession,
   });
 
   // Main stops only the run that it shows. Stop never reaches child sessions.
@@ -344,7 +344,7 @@ function Session({
 
   useEffect(() => {
     function receive() {
-      const shared = main && !readOnly ? takeMainSessionDraft(botId) : undefined;
+      const shared = main && hasSession ? takeMainSessionDraft(botId) : undefined;
       const text = [takeSessionDraft(botId, sessionId), shared?.text].filter(Boolean).join("\n\n");
 
       applyDraft(text, shared?.files ?? []);
@@ -354,7 +354,7 @@ function Session({
     window.addEventListener(sessionDraftEvent, receive);
 
     return () => window.removeEventListener(sessionDraftEvent, receive);
-  }, [botId, sessionId, main, readOnly]);
+  }, [botId, sessionId, main, hasSession]);
 
   // A session with its own model sends with that model, not the bot's.
   const own = session.data?.settings;
@@ -736,9 +736,10 @@ function Session({
     setRevealedPendingKey((current) => (current === pendingKey ? null : pendingKey));
   }
 
-  const composer = readOnly ? null : (
+  const composer = !hasSession ? null : (
     <>
       <div className="mb-2 flex flex-col gap-2 empty:hidden">
+        {isAutomation ? <AutomationResultStrip sessionId={sessionId} /> : null}
         {withdraw.error ? (
           <div role="alert">
             <Note tone="warn">
@@ -794,12 +795,7 @@ function Session({
           </p>
         ) : null}
         {session.data ? (
-          <SessionMonitors
-            sessionId={session.data.id}
-            writable={!session.data.readOnly}
-            visible={visible}
-            ready={connection === "ready"}
-          />
+          <SessionMonitors sessionId={session.data.id} visible={visible} ready={connection === "ready"} />
         ) : null}
         {interaction ? (
           <AcpInteractionCard
@@ -941,7 +937,7 @@ function Session({
     sendReplyRef.current = sendText;
   });
 
-  const canReplyGenUI = !readOnly && !reason;
+  const canReplyGenUI = hasSession && !reason;
 
   const genUIActions = useMemo(
     () => ({
@@ -969,12 +965,6 @@ function Session({
       </div>
     ) : (
       <>
-        {readOnly && !isAutomation ? (
-          <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground shadow-card">
-            <Lock className="mt-0.5 size-3.5 shrink-0" />
-            <p>{readOnlyCopy(session.data?.channel)}</p>
-          </div>
-        ) : null}
         {connection === "connecting" ? (
           <p role="status" className="px-1 text-sm text-muted-foreground">
             Connecting to the chat…
@@ -1012,11 +1002,11 @@ function Session({
               notifications={state.notifications?.entries}
               running={running}
               retry={retryText}
-              canRetry={!isAcp && !readOnly && !reason && !pending}
+              canRetry={!isAcp && hasSession && !reason && !pending}
               memory={memory}
               runners={runnerNames}
-              queuedActions={readOnly ? undefined : queuedActions}
-              messageActions={readOnly ? undefined : messageActions}
+              queuedActions={hasSession ? queuedActions : undefined}
+              messageActions={hasSession ? messageActions : undefined}
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>
@@ -1030,9 +1020,6 @@ function Session({
             <BotAvatar bot={settings.bot} className="animate-[bob_1.2s_ease-in-out_infinite]" />
             {`${settings.bot.name} is working…`}
           </div>
-        ) : null}
-        {blank && readOnly ? (
-          <p className="my-auto py-12 text-center text-sm text-muted-foreground">{`No messages yet.`}</p>
         ) : null}
       </>
     );
@@ -1093,7 +1080,7 @@ function Session({
                 </div>
               ) : null}
             </div>
-            {!readOnly ? (
+            {hasSession ? (
               <div
                 className={cn(
                   "shrink-0 px-3 pb-3 sm:px-8 sm:pb-5",
@@ -1173,49 +1160,6 @@ function Session({
                   ) : null}
                 </div>
               </div>
-            ) : session.data ? (
-              isAutomation ? (
-                <div
-                  className="shrink-0 px-3 pb-3 sm:px-8 sm:pb-5"
-                  style={gutter ? { marginRight: gutter } : undefined}
-                >
-                  <div
-                    className={cn(
-                      "relative mx-auto flex w-full flex-col gap-2",
-                      chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
-                    )}
-                  >
-                    <SessionMonitors
-                      sessionId={session.data.id}
-                      writable={false}
-                      visible={visible}
-                      ready={connection === "ready"}
-                    />
-                    <AutomationFollowUp
-                      botId={botId}
-                      botName={settings.bot.name}
-                      sessionId={sessionId}
-                      automationId={session.data.automationId}
-                      sessionRunning={running}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div
-                  className={cn(
-                    "mx-auto w-full shrink-0 px-3 pb-3 empty:hidden sm:px-8 sm:pb-5",
-                    chatWidth === "wide" ? "max-w-[calc(1280px+4rem)]" : "max-w-[calc(760px+4rem)]",
-                  )}
-                  style={gutter ? { marginRight: gutter } : undefined}
-                >
-                  <SessionMonitors
-                    sessionId={session.data.id}
-                    writable={false}
-                    visible={visible}
-                    ready={connection === "ready"}
-                  />
-                </div>
-              )
             ) : null}
           </div>
         </div>
@@ -1225,11 +1169,46 @@ function Session({
   );
 }
 
-function readOnlyCopy(channel?: SessionInfo["channel"]) {
-  const names = { telegram: "Telegram", wechat: "WeChat", feishu: "Feishu" };
+function AutomationResultStrip({ sessionId }: { sessionId: number }) {
+  const results = useQuery(automationResultsOptions());
+  const dismiss = useDismissResults();
 
-  if (channel === "telegram" || channel === "wechat" || channel === "feishu")
-    return `You can read this conversation here. Reply in ${names[channel]}.`;
+  const matchedResults = useMemo(
+    () => (results.data?.results ?? []).filter((item) => item.sessionId === sessionId),
+    [results.data?.results, sessionId],
+  );
 
-  return "You can read this conversation here.";
+  // Mark every unread result sharing this session as read (covers reuse-mode runs).
+  useReadResultsOnOpen(matchedResults);
+
+  const unhandledFailed = matchedResults.find((item) => item.outcome === "failed" && !item.dismissed);
+
+  const hasHandledFailure =
+    !unhandledFailed && matchedResults.some((item) => item.outcome === "failed" && item.dismissed);
+
+  if (!unhandledFailed && !hasHandledFailure && !dismiss.error) return null;
+
+  return (
+    <>
+      {dismiss.error ? <Failure title="Could not mark handled" error={dismiss.error} /> : null}
+      {unhandledFailed ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground shadow-card">
+          <span>This automation run failed.</span>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={dismiss.isPending}
+            onClick={() => dismiss.mutate(unhandledFailed.runId)}
+          >
+            Mark handled
+          </Button>
+        </div>
+      ) : hasHandledFailure ? (
+        <div className="flex items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+          <span>Handled</span>
+        </div>
+      ) : null}
+    </>
+  );
 }

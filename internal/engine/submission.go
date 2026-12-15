@@ -169,7 +169,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 					// different routines use the same busy session. Rejecting foreign
 					// follow-up origins also preserves the QueueAll routing invariant
 					// that inputs from different channels never merge into one run.
-					if m.Origin != input.Origin || (input.Origin == "automation" && !input.Automation) {
+					if m.Origin != input.Origin || input.Origin == "automation" {
 						return nil, ErrOriginBusy
 					}
 				}

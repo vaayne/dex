@@ -279,13 +279,11 @@ func TestBotToolCallerNeedsAPersonInMainOrASession(t *testing.T) {
 		{"main", "automation", "", true, false},
 		{"main", "dream", "", true, false},
 		{"main", "unknown", "", true, false},
-		{"task:child", "web", "", true, false},
 		{"chat:automation-run", "", "automation", true, false},
 		{"chat:dream-one", "", "dream", true, false},
-		// Reading is allowed in Main, a Session, and an automation session.
+		// Reading is allowed in any non-dream session.
 		{"main", "task", "", false, true},
 		{"chat:automation-run", "", "automation", false, true},
-		{"task:child", "task", "", false, false},
 		{"chat:dream-one", "", "dream", false, false},
 	} {
 		next++

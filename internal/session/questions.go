@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"github.com/recally-io/dex/internal/change"
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	tasksvc "github.com/recally-io/dex/internal/task"
@@ -151,10 +152,10 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 	if err != nil {
 		return QuestionInfo{}, 0, err
 	}
-	if ok, err := Writable(ctx, q, conv); err != nil {
+	if dreaming, err := InDream(ctx, q, conv); err != nil {
 		return QuestionInfo{}, 0, err
-	} else if !ok {
-		return QuestionInfo{}, 0, fmt.Errorf("%w: only writable Web sessions ask the user", ErrQuestionInvalid)
+	} else if dreaming || source.Source == db.SourceAutomation {
+		return QuestionInfo{}, 0, fmt.Errorf("%w: automated and dream runs cannot ask the user", ErrQuestionInvalid)
 	}
 
 	if action != nil {

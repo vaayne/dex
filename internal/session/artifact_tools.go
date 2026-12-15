@@ -91,7 +91,7 @@ func (s *Service) artifactCaller(ctx context.Context, r engine.TaskContext) (sql
 	if err != nil {
 		return conv, err
 	}
-	if dreaming, err := inDream(ctx, s.q, conv); err != nil || dreaming {
+	if dreaming, err := InDream(ctx, s.q, conv); err != nil || dreaming {
 		return conv, cmp.Or(err, errors.New("dream sessions cannot use artifacts"))
 	}
 	if s.artifacts == nil {

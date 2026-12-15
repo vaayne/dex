@@ -2533,7 +2533,7 @@ type Session struct {
 	// Busy True while a message of the session has no answer yet.
 	Busy bool `json:"busy"`
 
-	// Channel External channel sessions are read-only in the web UI.
+	// Channel The channel or origin of this session.
 	Channel   SessionChannel `json:"channel"`
 	CreatedAt int64          `json:"createdAt"`
 
@@ -2562,10 +2562,7 @@ type Session struct {
 	// Question The question that the bot asked with ask_user. It waits for the user, or its answer waits in the queue.
 	Question *SessionQuestion `json:"question,omitempty"`
 
-	// ReadOnly The web cannot send messages to this session now. A child session is writable at any time.
-	ReadOnly bool `json:"readOnly"`
-
-	// RunnerEditable The writable Session can still select a Runner before any input or native execution. Forks cannot change Runner.
+	// RunnerEditable The Session can still select a Runner before any input or native execution. Forks cannot change Runner.
 	RunnerEditable bool `json:"runnerEditable"`
 
 	// RunnerId The Runner that the Session selects: "local" or a registered Runner ID. An empty value follows the default Runner of the bot.
@@ -2582,7 +2579,7 @@ type Session struct {
 	UpdatedAt int64 `json:"updatedAt"`
 }
 
-// SessionChannel External channel sessions are read-only in the web UI.
+// SessionChannel The channel or origin of this session.
 type SessionChannel string
 
 // SessionActivity Navigation state. Idle does not indicate a successful turn.

@@ -38,7 +38,7 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 	if s.leaseUntil.Load() != 0 {
 		return WithdrawnMessage{}, engine.ErrMaintenance
 	}
-	conv, err := s.writableSession(ctx, botID, sessionID)
+	conv, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return WithdrawnMessage{}, err
 	}

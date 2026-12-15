@@ -111,7 +111,7 @@ func (s *Service) queueCompact(ctx context.Context, r engine.TaskContext, caller
 			return errSessionInvalid
 		}
 		owner = s.ownerInput(source)
-		if ok, err := Writable(ctx, q, conv); err != nil || !ok {
+		if dreaming, err := InDream(ctx, q, conv); err != nil || dreaming {
 			return cmp.Or(err, ErrNotFound)
 		}
 		if !conv.ExecutionID.Valid {
@@ -272,9 +272,9 @@ func (s *Service) runSessionAction(ctx context.Context, row sqlc.SessionAction) 
 	if err != nil {
 		return false, err
 	}
-	if ok, err := Writable(ctx, s.q, conv); err != nil {
+	if dreaming, err := InDream(ctx, s.q, conv); err != nil {
 		return false, err
-	} else if !ok {
+	} else if dreaming {
 		return true, nil
 	}
 	pending, err := s.q.PendingCount(ctx, conv.ID)
