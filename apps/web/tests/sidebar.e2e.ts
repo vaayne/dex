@@ -286,8 +286,9 @@ test("keeps visit order while work finishes in the background and the page reloa
   const { data: a } = await createBotSession({ client, path, throwOnError: true });
   const pathA = `/b/${bot.id}/s/${a.id}`;
   const pathB = `/b/${bot.id}/s/${b.id}`;
-  const popover = browser.locator('[data-slot="popover-content"]');
-  const runningRowA = popover.locator(`[aria-label="Running"] a[href="${pathA}"]`);
+  const runningRowA = browser.locator(
+    `[data-slot="popover-content"] [aria-label="Running"] a[href="${pathA}"]`,
+  );
 
   const order = () =>
     expect
@@ -377,9 +378,15 @@ test("keeps visit order while work finishes in the background and the page reloa
   // When A's unread result is dismissed, B remains above A in visit order across reload.
   await app.open(`/b/${bot.id}`);
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-  const statusRowA = popover.locator(`a[href="${pathA}"]`);
+  const statusRowA = browser.locator(`[data-slot="popover-content"] a[href="${pathA}"]`);
   await expect(statusRowA).toHaveAccessibleName(/Done|Failed/, { timeout: 15_000 });
-  await popover.locator(`a[href="${pathA}"] + button`).click();
+  await browser.locator(`[data-slot="popover-content"] a[href="${pathA}"] + button`).click();
+  // Other E2E tests on the shared server can leave unread completions that fill the 5-row Recent budget.
+  const markAllRead = browser
+    .locator('[data-slot="popover-content"]')
+    .getByRole("button", "Mark read", { exact: true });
+
+  if ((await markAllRead.count()) > 0) await markAllRead.click();
   await order();
   await browser.reload();
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
@@ -445,7 +452,8 @@ test("reads finished work on open or by dismissal and keeps the history", async 
   const openedPath = `/b/${bot.id}/s/${opened.id}`;
   const readPath = `/b/${bot.id}/s/${read.id}`;
   const popover = browser.locator('[data-slot="popover-content"]');
-  const recentRow = (path: string) => popover.locator(`[aria-label="Recent"] a[href="${path}"]`);
+  const recentRow = (path: string) =>
+    browser.locator(`[data-slot="popover-content"] [aria-label="Recent"] a[href="${path}"]`);
 
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await expect(recentRow(openedPath)).toBeVisible();
@@ -456,7 +464,9 @@ test("reads finished work on open or by dismissal and keeps the history", async 
   await expect(recentRow(openedPath)).toHaveCount(0, { timeout: 15_000 });
 
   // Mark the other unread row without navigating and reopen it from All sessions.
-  await popover.locator(`[aria-label="Recent"] a[href="${readPath}"] + button`).click();
+  await browser
+    .locator(`[data-slot="popover-content"] [aria-label="Recent"] a[href="${readPath}"] + button`)
+    .click();
   await expect(recentRow(readPath)).toHaveCount(0);
   await expect(browser).toHaveURL(openedPath);
   await popover.getByRole("link", "All sessions", { exact: true }).click();

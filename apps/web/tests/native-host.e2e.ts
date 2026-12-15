@@ -542,6 +542,13 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
 
   const path = { botId: "default", sessionId: publisher.id };
 
+  if (publisher.id !== createdSessionId) {
+    await browser.evaluate((target) => {
+      window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: target }));
+    }, `/b/default/s/${publisher.id}`);
+    await expect(browser).toHaveURL(new RegExp(`/b/default/s/${publisher.id}$`));
+  }
+
   let artifactId = "";
 
   await mkdir(workspaceDir, { recursive: true });
@@ -922,6 +929,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   const dragOps = async () => (await operations()).split("\n").filter((line) => line.includes('"window'));
 
   expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
+  await browser.keyboard.press("Escape");
   await screen.getByRole("button", "Hide sidebar", { exact: true }).click();
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await expect(screen.getByRole("link", "All sessions", { exact: true })).toBeVisible();

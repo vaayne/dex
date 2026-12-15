@@ -199,8 +199,12 @@ describe("Sessions", () => {
   });
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {
-    await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').tap();
-    await screen.getByRole("link", "All sessions", { exact: true }).tap();
+    const openAllSessions = async () => {
+      await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').tap();
+      await screen.getByRole("link", "All sessions", { exact: true }).tap();
+    };
+
+    await openAllSessions();
     await expect(browser).toHaveURL("/sessions");
     await screen.getByRole("heading", "All sessions", { level: 1 }).waitFor();
     await browser.back();
@@ -218,6 +222,7 @@ describe("Sessions", () => {
     await send.tap();
     const response = screen.getByRole("article").filter({ hasText: `echo: ${prompt}` });
     const fork = response.getByRole("button", "Fork from here", { exact: true });
+    await fork.waitFor();
     const hasRunnerMenu = (await fork.getAttribute("aria-haspopup")) === "menu";
     await fork.tap();
 
@@ -237,7 +242,7 @@ describe("Sessions", () => {
     await send.tap();
     await screen.getByText(`echo: ${handoff}`, { exact: true }).waitFor();
 
-    await allSessions.tap();
+    await openAllSessions();
 
     const row = screen
       .getByRole("main")

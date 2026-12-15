@@ -165,13 +165,18 @@ test("keeps Board, Artifacts, and Integrations above Bots and Settings in the fi
       footerLabels: [...(bottom?.querySelectorAll("a") ?? [])].map((link) => link.textContent?.trim() ?? ""),
       bottom: bottom?.getBoundingClientRect().bottom ?? Infinity,
       height: window.innerHeight,
-      botsScroll: bots ? getComputedStyle(bots).overflowY : "",
+      botsScroll: bots?.parentElement ? getComputedStyle(bots.parentElement).overflowY : "",
       workspaceAboveBots:
         (top?.getBoundingClientRect().bottom ?? Infinity) <= (bots?.getBoundingClientRect().top ?? 0),
     };
   });
 
-  expect(layout.topLabels).toEqual([expect.stringMatching(/^Board/), "Artifacts", "Integrations"]);
+  expect(layout.topLabels).toEqual([
+    expect.stringMatching(/^Board/),
+    "Automations",
+    "Artifacts",
+    "Integrations",
+  ]);
   expect(layout.footerLabels).toEqual(["Settings"]);
   expect(layout.workspaceAboveBots).toBe(true);
   expect(layout.bottom <= layout.height).toBe(true);

@@ -137,7 +137,7 @@ test("auto-expands Needs you in Activity popover and clears when answered", asyn
   );
 
   // Needs you appears on the top-bar status pill and auto-expands inside the popover.
-  const pill = browser.locator('.dex-pane-titlebar [aria-label^="Sessions: 1 needs you"]');
+  const pill = screen.getByRole("button", /^Sessions: \d+ needs you/);
   await expect(pill).toBeVisible({ timeout: 15_000 });
   await pill.click();
 
@@ -160,9 +160,9 @@ test("auto-expands Needs you in Activity popover and clears when answered", asyn
   await link.click();
   await expect(browser).toHaveURL(`/b/${ops.id}/s/${askSession.id}`);
   await screen.getByRole("button", /Ship/).click();
-  await expect(browser.locator('.dex-pane-titlebar [aria-label*="needs you"]')).toHaveCount(0, {
-    timeout: 15_000,
-  });
+  await expect(screen.getByRole("button", /Ship/)).toHaveCount(0, { timeout: 15_000 });
+  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
+  await expect(link).toHaveCount(0, { timeout: 15_000 });
 });
 
 test("routes Automations globally, syncs Wide reading width between header and Settings, and supports mobile sheet", async ({
