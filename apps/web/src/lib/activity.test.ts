@@ -7,16 +7,17 @@ function session(id: number, state: BoardAttentionSession["state"], extra = {}):
   return { id, botId: "ops", title: `Work ${id}`, main: false, busy: false, state, since: id, ...extra };
 }
 
-test("the Owner sees cross-Bot waits first without background-only runs", () => {
-  // Given a Main wait, an unlisted child, and eligible unread and active work.
+test("the Owner sees Needs you, Running, and unread Recent buckets with penetrated child sessions", () => {
+  // Given a Main wait, a running child session, a stalled session, a queued session, an unread done session, and an unread failure.
   const sessions = [
-    session(1, "running"),
+    session(1, "running", { parentId: 2, parentTitle: "Main", busy: true }),
     session(2, "attention", { main: true }),
     session(3, "failed"),
     session(4, "done"),
-    session(5, "running", { stalledAt: 1 }),
+    session(5, "running", { stalledAt: 1, parentId: 2, parentTitle: "Main", busy: true }),
     session(6, "queued"),
     session(7, "attention", { botId: "writer" }),
+    session(8, "running", { main: true, activeMonitors: 2 }),
   ];
 
   const board = {
@@ -27,21 +28,33 @@ test("the Owner sees cross-Bot waits first without background-only runs", () => 
     taskReviews: [],
   } satisfies BoardAttention;
 
-  // When the Owner checks Activity.
+  // When the Owner checks live Sessions.
   const view = activity(board, 2, [], undefined);
-  // Then the waits come first, and the background run does not count.
-  expect(view.status.map(({ id }) => id)).toEqual([7, 2, 5, 6, 4, 3]);
-  expect(view.label).toBe("Activity: 2 needs you, 2 waiting, 2 unread");
-  expect(view.need).toBe(2);
+  // Then Needs you contains attention, stalled, and failed (including penetrated child sessions).
+  expect(view.needs.map(({ id }) => id)).toEqual([7, 2, 5, 3]);
+  // Running contains active running/queued sessions and Main when it holds active Monitors.
+  expect(view.running.map(({ id }) => id)).toEqual([8, 1, 6]);
+  expect(view.running[0]?.text).toBe("2 monitors");
+  // Unread done goes to Recent.
+  expect(view.unreadDone.map(({ id }) => id)).toEqual([4]);
+  expect(view.pill).toEqual({ tone: "needs", count: 4, text: "4 needs you" });
+  expect(view.label).toBe("Sessions: 4 needs you, 3 running, 1 unread");
 
-  const noWaits = activity(
-    { ...board, sessions: sessions.filter((row) => row.state !== "attention") },
+  // When Needs you clears, the pill falls back to Running, then Unread, then Idle.
+  const runningOnly = activity(
+    { ...board, sessions: [session(1, "running", { busy: true }), session(4, "done")] },
     2,
     [],
     undefined,
   );
 
-  expect(noWaits.dot).toBe("failed");
+  expect(runningOnly.pill).toEqual({ tone: "running", count: 1, text: "1 running" });
+
+  const unreadOnly = activity({ ...board, sessions: [session(4, "done")] }, 2, [], undefined);
+  expect(unreadOnly.pill).toEqual({ tone: "unread", count: 1, text: "1 unread" });
+
+  const idle = activity({ ...board, sessions: [] }, 2, [], undefined);
+  expect(idle.pill).toEqual({ tone: "idle", count: 0, text: "" });
 });
 
 test("the Owner can reopen, rename, remove, and clear local visits without changing visit order", () => {

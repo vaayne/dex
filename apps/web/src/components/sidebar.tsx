@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Cable, FolderOpen, ListTodo, Plus, Search, Settings } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Cable, CalendarClock, FolderOpen, ListTodo, Plus, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
+import { createBotSession } from "../api/generated/sdk.gen";
 import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import type { BotStatus } from "../lib/board-attention";
 import { titleBarDragProps } from "../lib/native-host";
+import { errorText, refreshSessions } from "../lib/queries";
 import { cn } from "../lib/utils";
+import { LiveSessionsList } from "./activity";
 import { BotAvatar } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
 import { Button, buttonVariants } from "./ui/button";
@@ -42,8 +45,10 @@ export function Sidebar({
   attentionCount,
   lead,
   onSearch,
+  onNavigate,
   className,
   compact: savedCompact = false,
+  mobileDrawer = false,
   resize,
 }: {
   path: string;
@@ -52,8 +57,10 @@ export function Sidebar({
   attentionCount: number;
   lead: ReactNode;
   onSearch: () => void;
+  onNavigate?: () => void;
   className?: string;
   compact?: boolean;
+  mobileDrawer?: boolean;
   resize?: SidebarResize;
 }) {
   const bots = useQuery(listBotsOptions());
@@ -62,6 +69,7 @@ export function Sidebar({
   const sidebar = useRef<HTMLElement>(null);
   const [preview, setPreview] = useState<{ compact: boolean; width: number } | null>(null);
   const compact = preview?.compact ?? savedCompact;
+  const anyAutomationFailed = (bots.data?.bots ?? []).some((bot) => bot.activity?.automationFailed);
 
   const drag = useRef<{
     pointer: number;
@@ -222,54 +230,84 @@ export function Sidebar({
           </Button>
         </div>
       </div>
-      <WorkspaceNav area={area} attentionCount={attentionCount} compact={compact} />
-      <nav
-        aria-label="Bots"
+      <WorkspaceNav
+        area={area}
+        attentionCount={attentionCount}
+        automationFailed={anyAutomationFailed}
+        compact={compact}
+      />
+      <div
         className={cn(
           "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pb-3",
           compact ? "items-center px-0" : "px-2",
         )}
       >
-        {compact ? null : (
-          <div className="mt-2 flex items-center justify-between px-2 py-1">
-            <span className="text-xs font-semibold text-muted-foreground">Bots</span>
+        <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
+          {compact ? null : (
+            <div className="mt-2 flex items-center justify-between px-2 py-1">
+              <span className="text-xs font-semibold text-muted-foreground">Bots</span>
+              <button
+                type="button"
+                aria-label="New bot"
+                title="New bot"
+                onClick={() => setCreating(true)}
+                className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <Plus className="size-3.5" aria-hidden />
+              </button>
+            </div>
+          )}
+          {(bots.data?.bots ?? []).map((bot) => (
+            <BotContext.Provider key={bot.id} value={bot.id!}>
+              <BotGroup
+                bot={bot}
+                status={statuses.get(bot.id!)}
+                open={bot.id === openBot}
+                compact={compact}
+                mobileDrawer={mobileDrawer}
+                onNavigate={onNavigate}
+              />
+            </BotContext.Provider>
+          ))}
+          {compact ? (
             <button
               type="button"
               aria-label="New bot"
               title="New bot"
               onClick={() => setCreating(true)}
-              className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "sm" }),
+                row,
+                "mt-1 size-9 justify-center rounded-lg p-0",
+              )}
             >
-              <Plus className="size-3.5" aria-hidden />
+              <Plus className="size-4 shrink-0" aria-hidden />
             </button>
-          </div>
+          ) : null}
+          {bots.isError ? (
+            <p role="alert" className={compact ? "sr-only" : "px-2 text-xs text-red"}>
+              Could not load the bots.
+            </p>
+          ) : null}
+        </nav>
+
+        {compact ? null : (
+          <nav aria-label="Sessions" className="mt-3 flex flex-col gap-1 border-t border-border pt-2">
+            <div className="flex items-center justify-between px-2 py-0.5">
+              <span className="text-xs font-semibold text-muted-foreground">Sessions</span>
+              <Link
+                to="/sessions"
+                search={{}}
+                onClick={onNavigate}
+                className="text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                All →
+              </Link>
+            </div>
+            <LiveSessionsList variant="sidebar" onNavigate={onNavigate} />
+          </nav>
         )}
-        {(bots.data?.bots ?? []).map((bot) => (
-          <BotContext.Provider key={bot.id} value={bot.id!}>
-            <BotGroup bot={bot} status={statuses.get(bot.id!)} open={bot.id === openBot} compact={compact} />
-          </BotContext.Provider>
-        ))}
-        {compact ? (
-          <button
-            type="button"
-            aria-label="New bot"
-            title="New bot"
-            onClick={() => setCreating(true)}
-            className={cn(
-              buttonVariants({ variant: "ghost", size: "sm" }),
-              row,
-              "mt-1 size-9 justify-center rounded-lg p-0",
-            )}
-          >
-            <Plus className="size-4 shrink-0" aria-hidden />
-          </button>
-        ) : null}
-        {bots.isError ? (
-          <p role="alert" className={compact ? "sr-only" : "px-2 text-xs text-red"}>
-            Could not load the bots.
-          </p>
-        ) : null}
-      </nav>
+      </div>
       <Footer area={area} compact={compact} />
       <WorkspaceSwitcher
         compact={compact}
@@ -307,19 +345,23 @@ export function Sidebar({
   );
 }
 
-/** Board, Artifacts, and Integrations sit at the top of the sidebar as workspace-level views above Bots. */
+/** Board, Automations, Artifacts, and Integrations sit at the top of the sidebar as workspace-level views above Bots. */
 function WorkspaceNav({
   area,
   attentionCount,
+  automationFailed,
   compact,
 }: {
   area: string | undefined;
   attentionCount: number;
+  automationFailed: boolean;
   compact: boolean;
 }) {
   const boardLabel = attentionCount
     ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
     : "Board";
+
+  const automationsLabel = automationFailed ? "Automations, latest run failed" : "Automations";
 
   const link = cn(
     buttonVariants({ variant: "ghost", size: "sm" }),
@@ -356,6 +398,29 @@ function WorkspaceNav({
             >
               {attentionCount}
             </span>
+          )
+        ) : null}
+      </Link>
+      <Link
+        to="/automations"
+        search={{}}
+        aria-current={area === "automations" ? "page" : undefined}
+        aria-label={automationsLabel}
+        title={compact ? automationsLabel : undefined}
+        className={link}
+      >
+        <CalendarClock size={15} aria-hidden />
+        {compact ? null : "Automations"}
+        {automationFailed ? (
+          compact ? (
+            <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-red" />
+          ) : (
+            <span
+              role="img"
+              aria-label="Latest run failed"
+              title="Latest run failed"
+              className="ml-auto size-2 rounded-full bg-red"
+            />
           )
         ) : null}
       </Link>
@@ -434,47 +499,146 @@ function BotGroup({
   status,
   open,
   compact,
+  mobileDrawer,
+  onNavigate,
 }: {
   bot: Bot;
   status: BotStatus;
   open: boolean;
   compact: boolean;
+  mobileDrawer: boolean;
+  onNavigate?: () => void;
 }) {
-  const { draft } = useApp();
+  const botId = bot.id!;
+  const navigate = useNavigate();
+  const { draft, notify } = useApp();
   const dirty = instructionsDirty(draft, bot.instructions);
+
+  const newSession = useMutation({
+    mutationFn: async () => (await createBotSession({ path: { botId }, throwOnError: true })).data,
+    onSuccess: async (session) => {
+      onNavigate?.();
+      await refreshSessions(botId);
+      await navigate({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(session.id) } });
+    },
+    onError: (cause) => notify(`Could not open a new session. ${errorText(cause)}`),
+  });
 
   const label = [bot.name, dirty ? "instructions draft" : "", status ? statusLabel[status] : ""]
     .filter(Boolean)
     .join(", ");
 
+  if (compact) {
+    return (
+      <Link
+        to="/b/$botId"
+        params={{ botId }}
+        aria-current={open ? "page" : undefined}
+        aria-label={label}
+        title={label}
+        className={cn(
+          "relative flex size-9 items-center justify-center rounded-lg p-0 text-sm hover:bg-accent",
+          current,
+          open ? "font-semibold" : "font-medium text-muted-foreground",
+        )}
+      >
+        <BotAvatar bot={bot} className="size-6 rounded-md text-xs" />
+        {status ? (
+          <span
+            role="img"
+            aria-label={statusLabel[status]}
+            title={statusLabel[status]}
+            className={cn(
+              "absolute top-1 right-1 size-2 shrink-0 rounded-full",
+              status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-primary",
+            )}
+          />
+        ) : null}
+      </Link>
+    );
+  }
+
+  const showActionsAlways = mobileDrawer && open;
+  const actionSize = mobileDrawer ? "size-11" : "size-6";
+
   return (
-    <Link
-      to="/b/$botId"
-      params={{ botId: bot.id! }}
-      aria-current={open ? "page" : undefined}
-      aria-label={label}
-      title={label}
+    <div
       className={cn(
-        "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent",
-        current,
-        open ? "font-semibold" : "font-medium text-muted-foreground",
-        compact && "relative size-9 justify-center p-0",
+        "group/bot relative flex items-center rounded-lg transition-colors hover:bg-accent",
+        mobileDrawer ? "min-h-11" : "h-9",
+        open && "bg-card text-foreground shadow-[0_0_0_1px_var(--border),0_1px_2px_rgb(0_0_0/0.06)]",
       )}
     >
-      <BotAvatar bot={bot} className={compact ? "size-6 rounded-md text-xs" : "size-5 text-xs"} />
-      {compact ? null : <span className="min-w-0 flex-1 truncate">{bot.name}</span>}
-      {status ? (
-        <span
-          role="img"
-          aria-label={statusLabel[status]}
-          title={statusLabel[status]}
+      <Link
+        to="/b/$botId"
+        params={{ botId }}
+        aria-current={open ? "page" : undefined}
+        aria-label={label}
+        title={label}
+        onClick={onNavigate}
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          mobileDrawer ? "min-h-11" : "h-9",
+          open
+            ? "font-semibold text-foreground"
+            : "font-medium text-muted-foreground group-hover/bot:text-foreground",
+        )}
+      >
+        <BotAvatar bot={bot} className="size-5 shrink-0 text-xs" />
+        <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+        {status ? (
+          <span
+            role="img"
+            aria-label={statusLabel[status]}
+            title={statusLabel[status]}
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-primary",
+              !showActionsAlways && "group-hover/bot:hidden group-focus-within/bot:hidden",
+            )}
+          />
+        ) : null}
+      </Link>
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-0.5 pr-1",
+          showActionsAlways
+            ? "opacity-100"
+            : open
+              ? "opacity-70 transition-opacity group-hover/bot:opacity-100 group-focus-within/bot:opacity-100"
+              : "pointer-events-none opacity-0 transition-opacity group-hover/bot:pointer-events-auto group-hover/bot:opacity-100 group-focus-within/bot:pointer-events-auto group-focus-within/bot:opacity-100",
+        )}
+      >
+        <button
+          type="button"
+          aria-label={`New isolated session with ${bot.name}`}
+          title="New isolated session"
+          disabled={newSession.isPending}
+          onClick={() => newSession.mutate()}
           className={cn(
-            "size-2 shrink-0 rounded-full",
-            compact && "absolute top-1 right-1",
-            status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-primary",
+            "flex items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50",
+            actionSize,
           )}
-        />
-      ) : null}
-    </Link>
+        >
+          <Plus className="size-3.5" aria-hidden />
+        </button>
+        <Link
+          to="/b/$botId/bot"
+          params={{ botId }}
+          aria-label={`${bot.name} settings${dirty ? ", unsaved draft" : ""}`}
+          title={dirty ? "Bot settings (unsaved draft)" : "Bot settings"}
+          onClick={onNavigate}
+          className={cn(
+            "relative flex items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
+            actionSize,
+          )}
+        >
+          <Settings className="size-3.5" aria-hidden />
+          {dirty ? (
+            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-orange" />
+          ) : null}
+        </Link>
+      </div>
+    </div>
   );
 }

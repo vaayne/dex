@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
@@ -94,5 +95,99 @@ func TestUserDoesNotStartWhenTheArtifactUpgradeFailsAndKeepsOldFiles(t *testing.
 	// Then the old file stays in place for the next start.
 	if body, err := os.ReadFile(filepath.Join(data, "agents", "b-valid", "artifacts", "keep.md")); err != nil || string(body) != "keep" {
 		t.Fatalf("old file = %q, %v", body, err)
+	}
+}
+
+func TestUserSeesDescendantSessionArtifactsWithoutUnrelatedSessions(t *testing.T) {
+	t.Parallel()
+	// Given a parent session, a child session spawned from it, and an unrelated isolated session.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	parent := d.newSession(t)
+
+	// Publish an artifact in the parent session first so the next newSession creates a separate session.
+	telegramSource(t, dir, "parent.txt", []byte("from parent"))
+	var parentArt deliveredArtifact
+	taskToolJSON(t, d, parent.ID, "artifact_publish", map[string]any{"path": "parent.txt"}, &parentArt)
+
+	unrelated := d.newSession(t)
+	if unrelated.ID == parent.ID {
+		t.Fatalf("unrelated session reused parent ID %d", parent.ID)
+	}
+	telegramSource(t, dir, "unrelated.txt", []byte("from unrelated"))
+	var unrelatedArt deliveredArtifact
+	taskToolJSON(t, d, unrelated.ID, "artifact_publish", map[string]any{"path": "unrelated.txt"}, &unrelatedArt)
+
+	// Spawn a child session from parent whose turn publishes child.html.
+	telegramSource(t, dir, "child.html", []byte("<p>from child</p>"))
+	d.send(t, parent.ID, `session_new {"title":"Mockup worker","message":"artifact_publish {\"path\":\"child.html\"}"}`)
+
+	// Wait until the descendant artifact query sees both parent and child artifacts.
+	var tree api.ListArtifacts200JSONResponse
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		tree = api.ListArtifacts200JSONResponse{}
+		d.must(t, http.MethodGet, fmt.Sprintf("/api/artifacts?botId=default&sessionId=%d&includeDescendants=true", parent.ID), nil, &tree)
+		if len(tree.Artifacts) == 2 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if len(tree.Artifacts) != 2 {
+		t.Fatalf("descendant artifacts = %+v, want 2", tree.Artifacts)
+	}
+
+	// Then both parent and child artifacts appear (newest first), child carries its sessionTitle, and unrelated is excluded.
+	if tree.Artifacts[0].Name != "child.html" || tree.Artifacts[1].Id != parentArt.ID {
+		t.Fatalf("descendant artifacts = %+v, want [child.html, %s]", tree.Artifacts, parentArt.ID)
+	}
+	if tree.Artifacts[0].SessionTitle == nil || *tree.Artifacts[0].SessionTitle != "Mockup worker" {
+		t.Fatalf("child sessionTitle = %v, want Mockup worker", tree.Artifacts[0].SessionTitle)
+	}
+	for _, a := range tree.Artifacts {
+		if a.Id == unrelatedArt.ID {
+			t.Fatalf("unrelated artifact %s leaked into descendant list", unrelatedArt.ID)
+		}
+	}
+
+	// Without includeDescendants, only the parent's own artifact is returned.
+	var direct api.ListArtifacts200JSONResponse
+	d.must(t, http.MethodGet, fmt.Sprintf("/api/artifacts?botId=default&sessionId=%d", parent.ID), nil, &direct)
+	if len(direct.Artifacts) != 1 || direct.Artifacts[0].Id != parentArt.ID {
+		t.Fatalf("direct artifacts = %+v, want only parent", direct.Artifacts)
+	}
+}
+
+func TestUserListsAllAutomationsAcrossBots(t *testing.T) {
+	t.Parallel()
+	// Given two bots each with an automation.
+	s := startBots(t)
+	body := map[string]any{
+		"name":     "Morning check",
+		"prompt":   "check status",
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"},
+		"timeZone": "UTC",
+		"session":  "new",
+		"enabled":  false,
+	}
+	s.d.must(t, http.MethodPost, "/api/bots/default/automations", body, nil, http.StatusCreated)
+	body["name"] = "Coder check"
+	s.d.must(t, http.MethodPost, "/api/bots/"+s.b.ID+"/automations", body, nil, http.StatusCreated)
+
+	// When listing all automations across bots.
+	var all api.ListAllAutomations200JSONResponse
+	s.d.must(t, http.MethodGet, "/api/automations", nil, &all)
+	if len(all.Automations) != 2 {
+		t.Fatalf("all automations = %+v, want 2", all.Automations)
+	}
+	if all.Automations[0].BotID != "default" || all.Automations[1].BotID != s.b.ID {
+		t.Fatalf("botIds = [%s, %s], want [default, %s]", all.Automations[0].BotID, all.Automations[1].BotID, s.b.ID)
+	}
+
+	// And filtering by botId returns only that bot's automations.
+	var filtered api.ListAllAutomations200JSONResponse
+	s.d.must(t, http.MethodGet, "/api/automations?botId="+s.b.ID, nil, &filtered)
+	if len(filtered.Automations) != 1 || filtered.Automations[0].Name != "Coder check" || filtered.Automations[0].BotID != s.b.ID {
+		t.Fatalf("filtered automations = %+v", filtered.Automations)
 	}
 }

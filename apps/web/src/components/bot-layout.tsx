@@ -29,7 +29,7 @@ const channelNames = new Map([
   ["feishu", "Feishu / Lark"],
 ]);
 
-type BotCrumb = { label: string; to?: "/b/$botId/bot" | "/b/$botId/automations" };
+type BotCrumb = { label: string; to?: "/b/$botId/bot" | "/automations" };
 
 function botPageCrumbs(segment: string | undefined, detail: string | undefined): BotCrumb[] {
   switch (segment) {
@@ -47,7 +47,7 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
       ];
     case "automations":
       return detail
-        ? [{ label: "Automations", to: "/b/$botId/automations" }, { label: "Automation" }]
+        ? [{ label: "Automations", to: "/automations" }, { label: "Automation" }]
         : [{ label: "Automations" }];
     default:
       return [];
@@ -211,7 +211,15 @@ function BotPane({ settings }: { settings: Settings }) {
                       <span aria-hidden className="shrink-0 text-muted-foreground">
                         /
                       </span>
-                      {crumb.to ? (
+                      {crumb.to === "/automations" ? (
+                        <Link
+                          to="/automations"
+                          search={{ bot: botId }}
+                          className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          {crumb.label}
+                        </Link>
+                      ) : crumb.to ? (
                         <Link
                           to={crumb.to}
                           params={{ botId }}
@@ -228,12 +236,7 @@ function BotPane({ settings }: { settings: Settings }) {
               )}
             </div>
             <div className="flex shrink-0 items-center justify-end gap-1">
-              <BotNavigation
-                bot={settings.bot}
-                sessionId={shown?.id}
-                showWidthToggle={onMain || openSession > 0}
-              />
-              <span aria-hidden className="h-5 w-px bg-border" />
+              <BotNavigation bot={settings.bot} sessionId={shown?.id} />
               {activity}
             </div>
           </header>

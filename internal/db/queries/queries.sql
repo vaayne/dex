@@ -367,6 +367,9 @@ SELECT * FROM automations WHERE id = ? AND bot_id = ?;
 -- name: ListAutomations :many
 SELECT * FROM automations WHERE bot_id = ? ORDER BY created_at, id;
 
+-- name: ListAllAutomations :many
+SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id ORDER BY a.created_at, a.id;
+
 -- name: ListDueAutomations :many
 SELECT a.* FROM automations a JOIN bots b ON b.id = a.bot_id
 WHERE a.enabled = 1 AND a.next_due_at <= ? ORDER BY a.next_due_at;

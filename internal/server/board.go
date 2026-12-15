@@ -83,19 +83,45 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			out.Automations = append(out.Automations, item)
 		}
 	}
+	activeMonitors, err := h.Sessions.ListActiveMonitorCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sessionTitles := make(map[int64]string, len(sources))
+	for _, c := range sources {
+		if c.ChannelKey == session.MainKey {
+			sessionTitles[c.ID] = "Main"
+		} else {
+			sessionTitles[c.ID] = c.Title
+		}
+	}
 	cutoff := time.Now().Add(-idleSidebarAge).UnixMilli()
 	for i, activity := range h.sessionActivities(ctx, sources) {
 		c := sources[i]
+		monitors := activeMonitors[c.ID]
 		if sidebarCandidate(c.Session, activity.State, cutoff) {
 			out.Recent = append(out.Recent, api.BoardRecentSession{Id: c.ID, BotId: c.owner, Title: c.Title, UpdatedAt: c.UpdatedAt})
 		}
-		if activity.State == api.SessionActivityStateIdle {
+		state := activity.State
+		if state == api.SessionActivityStateIdle && monitors == 0 {
 			continue
+		}
+		if state == api.SessionActivityStateIdle && monitors > 0 {
+			state = api.SessionActivityStateRunning
 		}
 		item := api.BoardAttentionSession{
 			Id: c.ID, BotId: c.owner, Title: c.Title, Main: c.ChannelKey == session.MainKey, Busy: c.Busy || activity.State == api.SessionActivityStateRunning,
-			State: api.BoardAttentionSessionState(activity.State), Since: activity.Since, StalledAt: activity.StalledAt,
+			State: api.BoardAttentionSessionState(state), Since: activity.Since, StalledAt: activity.StalledAt,
 			LastActivityAt: activity.LastActivityAt, ToolStartedAt: activity.ToolStartedAt,
+		}
+		if monitors > 0 {
+			item.ActiveMonitors = new(monitors)
+		}
+		if c.ParentID != 0 {
+			item.ParentId = new(c.ParentID)
+			if pt := sessionTitles[c.ParentID]; pt != "" {
+				item.ParentTitle = new(pt)
+			}
 		}
 		if q := c.Question; q != nil && q.Status == "open" {
 			item.Question = &api.BoardAttentionQuestion{Id: q.ID, Text: q.Text, Options: q.Options}

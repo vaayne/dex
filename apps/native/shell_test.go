@@ -109,19 +109,15 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 		t.Fatal("returning to the child session replaced the canvas")
 	}
 
-	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
-	app.WaitFor("id:all-artifacts", 10*time.Second)
-	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
-	app.WaitUntil(10*time.Second, func() bool {
-		return webCommand(app, "dex-native-navigate", `"/artifacts?session=42"`)
-	})
-	embeddedRoute(app, "/b/default/artifacts?session=42")
+	// Session 42 has 0 files so the on-demand Session files trigger stays hidden.
+	if app.Exists("id:open-artifacts") {
+		t.Fatal("open-artifacts trigger rendered for a session with 0 files")
+	}
+	embeddedRoute(app, "/artifacts")
 	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
 	if app.Find(workspaceView).ID != id {
 		t.Fatal("opening Artifacts replaced the canvas")
 	}
-	app.Back()
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/b/default/s/42"`) })
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes","main":false}`)
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
@@ -388,46 +384,21 @@ func TestUserTogglesAndSyncsDesktopChatWidth(t *testing.T) {
 	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}), nsgotest.Size(1120, 760))
 	app.WaitFor("id:workspace-shell", 15*time.Second)
 	app.WaitFor(workspaceView, 15*time.Second)
-	app.WaitFor("id:bot-menu", 10*time.Second)
 	embeddedReady(app)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-chat-width", `"centered"`) })
-	app.Press("id:bot-menu")
-	app.WaitFor("id:open-automations", 10*time.Second)
-	app.WaitFor("id:open-bot-settings", 10*time.Second)
-	app.Press("id:toggle-chat-width")
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-chat-width", `"wide"`) })
-	if saved, _ := app.Storage().GetItem(chatWidthKey); saved != chatWidthWide {
-		t.Fatalf("saved chat width = %q", saved)
+	// Wide reading width now lives in Settings -> General and syncs via hostMessage.
+	if app.Exists("id:bot-menu") {
+		t.Fatal("chat header still renders removed bot-menu")
 	}
+	app.Emit(workspaceView, "hostMessage", `{"op":"chatWidth","value":"wide"}`)
+	app.WaitUntil(10*time.Second, func() bool { saved, _ := app.Storage().GetItem(chatWidthKey); return saved == chatWidthWide })
 	app.Emit(workspaceView, "hostMessage", `{"op":"chatWidth","value":"centered"}`)
 	app.WaitUntil(10*time.Second, func() bool { saved, _ := app.Storage().GetItem(chatWidthKey); return saved == chatWidthCentered })
-
-	// Narrowing to Pad and Mobile hides the checkbox, even when the Bot menu is open.
-	for _, width := range []core.Points{820, 393} {
-		app.Resize(width, 852)
-		app.AccessibilityAction("id:bot-menu", core.ActionActivate)
-		app.WaitFor("id:open-bot-settings", 10*time.Second)
-		if app.Exists("id:toggle-chat-width") {
-			t.Fatalf("width %v rendered desktop width control", width)
-		}
-		app.Key("Escape")
-		app.WaitForGone("id:open-bot-settings", 10*time.Second)
-	}
 
 	restored := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, chatWidthKey: chatWidthWide}), nsgotest.Size(1120, 760))
 	restored.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(restored)
 	restored.WaitUntil(10*time.Second, func() bool { return webCommand(restored, "dex-native-chat-width", `"wide"`) })
-
-	if nsgotest.Target() != "" {
-		return
-	}
-	mobile := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}),
-		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
-	mobile.WaitFor(workspaceView, 15*time.Second)
-	if mobile.Exists("id:toggle-chat-width") {
-		t.Fatal("mobile chat header rendered the desktop reading width toggle")
-	}
 }
 
 func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {
@@ -494,8 +465,9 @@ func TestParentRouteFollowsBotProfileDrilldown(t *testing.T) {
 		{"/b/default/integrations", "/b/default/bot"},
 		{"/b/default/secrets", "/b/default/bot"},
 		{"/b/default/channels/telegram", "/b/default/bot"},
-		{"/b/default/automations", "/b/default"},
-		{"/b/default/automations/daily", "/b/default/automations"},
+		{"/b/default/automations", ""},
+		{"/automations", ""},
+		{"/b/default/automations/daily", "/automations?bot=default"},
 		{"/b/default/artifacts", ""},
 		{"/artifacts", ""},
 		{"/board", ""},

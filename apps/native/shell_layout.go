@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"math"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,7 +110,7 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
 					return new(workspaceWebRoute("/b/" + bot + "/bot"))
 				}
 				if section == "automations" && detail != "" {
-					return new(workspaceWebRoute("/b/" + bot + "/automations"))
+					return new(workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(bot)))
 				}
 				return new(nativeRoute{kind: routeChat, botID: bot})
 			}
@@ -270,6 +271,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		if r.isArtifacts() {
 			return artifactsPath
 		}
+		if r.isAutomations() {
+			return automationsPath
+		}
 		if r.kind == routeWeb {
 			if botID, _, _, ok := botSubpage(r.path()); ok {
 				return "/b/" + botID
@@ -281,7 +285,13 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		return r.path()
 	}
 
-	sidebarSections := func(onCreateBot func()) []ui.SidebarSection {
+	sidebarSections := func(onCreateBot func(), touch bool) []ui.SidebarSection {
+		actionSize := core.Points(24)
+		actionIcon := core.Points(13)
+		if touch {
+			actionSize = 44
+			actionIcon = 16
+		}
 		bots := ui.SidebarSection{
 			TestID:  "sidebar-bots",
 			Title:   locales.TabBots(cx),
@@ -291,14 +301,17 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			if !notificationSegment(bot.ID) {
 				continue
 			}
-			path := "/b/" + bot.ID
+			botID := bot.ID
+			path := "/b/" + botID
 			destinations := []routeLabel{
-				{locales.MainChat, nativeRoute{kind: routeChat, botID: bot.ID}},
-				{locales.Sessions, nativeRoute{kind: routeSessions, botID: bot.ID}},
-				{locales.Automations, workspaceWebRoute(path + "/automations")},
+				{locales.MainChat, nativeRoute{kind: routeChat, botID: botID}},
+				{locales.Sessions, nativeRoute{kind: routeSessions, botID: botID}},
+				{locales.Automations, workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(botID))},
 				{locales.BotSettings, workspaceWebRoute(path + "/bot")},
 			}
-			var menu []core.Node
+			menu := []core.Node{
+				ui.MenuItem{Text: locales.NewIsolatedSession(cx), OnSelect: func() { s.newIsolatedSession(cx, nativeRoute{kind: routeChat, botID: botID}) }},
+			}
 			for _, item := range destinations {
 				menu = append(menu, ui.MenuItem{Text: item.label(cx), OnSelect: func() { s.open(item.route) }})
 			}
@@ -313,10 +326,18 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					return core.Style{Background: color}
 				}}
 			}
-			name := cmp.Or(bot.Name, bot.ID)
+			name := cmp.Or(bot.Name, botID)
 			bots.Items = append(bots.Items, ui.SidebarItem{ID: path, Text: name, Menu: menu, Content: core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
-					botAvatar(bot.ID, name, 20), core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, dot,
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+					botAvatar(botID, name, 20),
+					core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})},
+					dot,
+					ui.IconButton{TestID: "new-isolated-session-" + botID, Label: locales.NewIsolatedSession(cx), Icon: lucide.Plus, Size: actionSize, IconSize: actionIcon, OnPress: func() {
+						s.newIsolatedSession(cx, nativeRoute{kind: routeChat, botID: botID})
+					}},
+					ui.IconButton{TestID: "bot-settings-" + botID, Label: locales.BotSettings(cx), Icon: lucide.Settings, Size: actionSize, IconSize: actionIcon, OnPress: func() {
+						s.open(workspaceWebRoute(path + "/bot"))
+					}},
 				},
 			}})
 		}
@@ -330,13 +351,14 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				ui.Icon(lucide.ListTodo, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabBoard(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, badgeNode,
 			},
 		}}
+		automationsItem := ui.SidebarItem{ID: automationsPath, TestID: "sidebar-automations", Text: locales.Automations(cx), Icon: lucide.CalendarClock}
 		artifactsItem := ui.SidebarItem{ID: artifactsPath, TestID: "sidebar-artifacts", Text: locales.Artifacts(cx), Icon: lucide.FolderOpen}
 		integrationsItem := ui.SidebarItem{ID: "/integrations", Text: locales.TabIntegrations(cx), Content: core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 				ui.Icon(lucide.Cable, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabIntegrations(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})},
 			},
 		}}
-		return []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem, artifactsItem, integrationsItem}}, bots}
+		return []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem, automationsItem, artifactsItem, integrationsItem}}, bots}
 	}
 
 	colors := ui.ColorsOf(cx)
@@ -424,7 +446,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			}
 		},
 		SectionsFunc: func() []ui.SidebarSection {
-			return sidebarSections(func() { s.createBot.Set(true) })
+			return sidebarSections(func() { s.createBot.Set(true) }, false)
 		},
 	}
 	searchShortcut := "mod+k"
@@ -510,6 +532,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					}
 				}},
 			),
+			railButton("rail-automations", locales.Automations(cx), func() bool { return active().isAutomations() }, func() { s.open(workspaceWebRoute(automationsPath)) }, ui.Icon(lucide.CalendarClock, 16, colors.Muted)),
 			railButton("rail-artifacts", locales.Artifacts(cx), func() bool { return active().isArtifacts() }, func() { s.open(workspaceWebRoute(artifactsPath)) }, ui.Icon(lucide.FolderOpen, 16, colors.Muted)),
 			railButton("rail-integrations", locales.TabIntegrations(cx), func() bool { return routeTab(active()) == 2 }, func() { s.open(workspaceWebRoute("/integrations")) }, ui.Icon(lucide.Cable, 16, colors.Muted)),
 			railDivider(),
@@ -612,7 +635,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					return sidebarSections(func() {
 						drawerOpen.Set(false)
 						s.createBot.Set(true)
-					})
+					}, true)
 				},
 			},
 			core.View{
@@ -652,9 +675,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			} else if botID, _, _, ok := botSubpage(r.path()); r.kind == routeWeb && ok {
 				r.botID = botID
 				controls = s.chatActions(cx, r, tier(), false)
-			}
-			if len(controls) > 0 {
-				controls = append(controls, core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(20)}, StyleFunc: ui.Filled(colors.Line)})
 			}
 			controls = append(controls, s.activityControl(cx, openActivity, tier() == tierMobile, active))
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: controls}

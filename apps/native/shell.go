@@ -81,6 +81,9 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		if r.isArtifacts() {
 			return locales.Artifacts(cx)
 		}
+		if r.isAutomations() {
+			return locales.Automations(cx)
+		}
 		path, _, _ := strings.Cut(r.path(), "?")
 		if path == "/integrations" {
 			return locales.TabIntegrations(cx)
@@ -229,7 +232,7 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 				parents = []breadcrumbCrumb{{label: locales.TabSettings(cx), route: workspaceWebRoute("/b/" + botID + "/bot")}}
 			case "automations":
 				if detail != "" {
-					parents = []breadcrumbCrumb{{label: locales.Automations(cx), route: workspaceWebRoute("/b/" + botID + "/automations")}}
+					parents = []breadcrumbCrumb{{label: locales.Automations(cx), route: workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(botID))}}
 				}
 			}
 			return s.botBreadcrumb(cx, botID, parents, title)
@@ -241,56 +244,15 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 	}}
 }
 
-func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutTier, showWidth bool) []core.Node {
-	if r.botID == "" {
+func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutTier, _ bool) []core.Node {
+	if r.botID == "" || r.kind != routeChat {
 		return nil
 	}
-	colors := ui.ColorsOf(cx)
 	size := core.Points(32)
 	if tier == tierMobile {
 		size = 44
 	}
-	failed := func() bool {
-		for _, bot := range s.store.bots.Get() {
-			if bot.ID == r.botID {
-				return bot.Activity != nil && bot.Activity.AutomationFailed
-			}
-		}
-		return false
-	}
-	link := func(segment string) func() {
-		return func() { s.open(workspaceWebRoute("/b/" + r.botID + "/" + segment)) }
-	}
-	label := func() string {
-		if failed() {
-			return locales.Automations(cx) + " · Latest run failed"
-		}
-		return locales.Automations(cx)
-	}
-	items := []core.Node{
-		ui.MenuItem{TestID: "open-automations", TextFunc: label, Icon: lucide.CalendarClock, OnSelect: link("automations")},
-		ui.MenuItem{TestID: "open-bot-settings", Text: locales.BotSettings(cx), Icon: lucide.Settings, OnSelect: link("bot")},
-	}
-	if showWidth && s.chatWidth != nil && s.setChatWidth != nil {
-		items = append(items, ui.MenuItem{TestID: "toggle-chat-width", Text: "Wide reading width", Checked: func() bool { return s.chatWidth.Get() == chatWidthWide }, OnSelect: func() {
-			if s.chatWidth.GetUntracked() == chatWidthWide {
-				s.setChatWidth(chatWidthCentered)
-			} else {
-				s.setChatWidth(chatWidthWide)
-			}
-		}})
-	}
-	dims := core.Style{Width: core.Pt(size), Height: core.Pt(size)}
-	actions := []core.Node{
-		ui.IconButton{TestID: "new-isolated-session", Label: locales.NewIsolatedSession(cx), Icon: lucide.MessageCircleDashed, Size: size, IconSize: 16, OnPress: func() { s.newIsolatedSession(cx, r) }},
-	}
-	if r.kind == routeChat {
-		actions = append(actions, s.artifactsPopover(cx, r, size))
-	}
-	return append(actions, ui.Menu{TestID: "bot-menu", Label: "Bot menu", Align: core.AlignEnd, Trigger: ui.Button{Variant: ui.ButtonGhost, Style: dims}, Face: core.View{
-		Style:    dims.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
-		Children: []core.Node{ui.Icon(lucide.Ellipsis, 16, colors.Text), core.Show{When: failed, Then: func(*core.Scope) core.Node { return activityDot(colors.Danger) }}},
-	}, Children: items})
+	return []core.Node{s.artifactsPopover(cx, r, size)}
 }
 
 type sessionArtifactsSnapshot struct {
@@ -313,148 +275,184 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 	botID := r.botID
 	open := core.NewSignal(cx, false)
 	colors := ui.ColorsOf(cx)
-	return base.Popover{
-		TestID:       "open-artifacts",
-		Open:         open.Get,
-		OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-		Placement:    core.PlaceBottom,
-		Align:        core.AlignEnd,
-		Offset:       4,
-		Margin:       8,
-		Label:        locales.Artifacts(cx),
-		Style:        core.Style{CornerRadius: 8, Cursor: core.CursorDefault},
-		StyleFunc: func() core.Style {
-			return core.Style{FocusVisible: ui.FocusRing(cx, -2)}
+	list := watchView(cx, s, "artifacts", func(ctx context.Context) (sessionArtifactsSnapshot, error) {
+		sid := r.sessionID
+		if sid == 0 {
+			mainSess, err := s.client.GetMainSession(ctx, botID)
+			if err != nil {
+				return sessionArtifactsSnapshot{}, err
+			}
+			sid = mainSess.Id
+		}
+		path := "/api/artifacts?botId=" + url.QueryEscape(botID) + "&sessionId=" + strconv.FormatInt(sid, 10) + "&includeDescendants=true"
+		resp, err := loadJSON[api.ListArtifacts200JSONResponse](ctx, s.client, path)
+		if err != nil {
+			return sessionArtifactsSnapshot{}, err
+		}
+		return sessionArtifactsSnapshot{sessionID: sid, artifacts: resp.Artifacts}, nil
+	})
+	currentSessionID := func() int64 {
+		if snap := list.value.GetUntracked(); snap != nil && snap.sessionID > 0 {
+			return snap.sessionID
+		}
+		return r.sessionID
+	}
+	return core.Show{
+		When: func() bool {
+			snap := list.value.Get()
+			return snap != nil && len(snap.artifacts) > 0
 		},
-		Trigger: core.View{
-			Style: core.Style{
-				Width:          core.Pt(size),
-				Height:         core.Pt(size),
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-				CornerRadius:   8,
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}}
-			},
-			Children: []core.Node{ui.Icon(lucide.FolderOpen, 16, colors.Text)},
-		},
-		PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(290), MaxWidth: core.Pt(320)},
-		PopupStyleFunc: func() core.Style {
-			return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: colors.Text()})
-		},
-		Children: []core.Node{
-			core.Dynamic(func(popCx *core.Scope) core.Node {
-				list := watchView(popCx, s, "artifacts", func(ctx context.Context) (sessionArtifactsSnapshot, error) {
-					sid := r.sessionID
-					if sid == 0 {
-						mainSess, err := s.client.GetMainSession(ctx, botID)
-						if err != nil {
-							return sessionArtifactsSnapshot{}, err
-						}
-						sid = mainSess.Id
-					}
-					path := "/api/artifacts?botId=" + url.QueryEscape(botID) + "&sessionId=" + strconv.FormatInt(sid, 10)
-					resp, err := loadJSON[api.ListArtifacts200JSONResponse](ctx, s.client, path)
-					if err != nil {
-						return sessionArtifactsSnapshot{}, err
-					}
-					return sessionArtifactsSnapshot{sessionID: sid, artifacts: resp.Artifacts}, nil
-				})
-				currentSessionID := func() int64 {
-					if snap := list.value.GetUntracked(); snap != nil && snap.sessionID > 0 {
-						return snap.sessionID
-					}
-					return r.sessionID
-				}
-				return core.View{
-					TestID: "artifacts-popover",
-					Style:  core.Style{Direction: core.Column},
+		Then: func(btnCx *core.Scope) core.Node {
+			return base.Popover{
+				TestID:       "open-artifacts",
+				Open:         open.Get,
+				OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+				Placement:    core.PlaceBottom,
+				Align:        core.AlignEnd,
+				Offset:       4,
+				Margin:       8,
+				Label:        locales.Artifacts(btnCx),
+				Style:        core.Style{CornerRadius: 8, Cursor: core.CursorDefault},
+				StyleFunc: func() core.Style {
+					return core.Style{FocusVisible: ui.FocusRing(btnCx, -2)}
+				},
+				Trigger: core.View{
+					Style: core.Style{
+						Direction:      core.Row,
+						MinWidth:       core.Pt(size),
+						Height:         core.Pt(size),
+						Padding:        core.Symmetric(0, 8),
+						Gap:            5,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+						CornerRadius:   8,
+					},
+					StyleFunc: func() core.Style {
+						return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}}
+					},
 					Children: []core.Node{
-						core.Dynamic(func(inner *core.Scope) core.Node {
-							snap := list.value.Get()
-							var items []api.Artifact
-							sid := r.sessionID
-							if snap != nil {
-								items = snap.artifacts
-								if snap.sessionID > 0 {
-									sid = snap.sessionID
+						ui.Icon(lucide.FolderOpen, 15, colors.Muted),
+						core.Text{
+							ContentFunc: func() string {
+								if snap := list.value.Get(); snap != nil {
+									return strconv.Itoa(len(snap.artifacts))
 								}
-							}
-							var rows []core.Node
-							for _, item := range items {
-								artifactID := item.Id
-								versionLabel := "v" + strconv.Itoa(item.Version)
-								rows = append(rows, base.Button{
-									Label: item.Name,
-									OnPress: func(core.PressEvent) {
-										open.Set(false)
-										s.openChatArtifacts(artifactID, sid)
+								return ""
+							},
+							MaxLines:  1,
+							Style:     ui.TypeCaption,
+							StyleFunc: ui.Colored(colors.Muted),
+						},
+					},
+				},
+				PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(290), MaxWidth: core.Pt(320)},
+				PopupStyleFunc: func() core.Style {
+					return ui.FinOf(btnCx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: colors.Text()})
+				},
+				Children: []core.Node{
+					core.View{
+						TestID: "artifacts-popover",
+						Style:  core.Style{Direction: core.Column},
+						Children: []core.Node{
+							core.Dynamic(func(inner *core.Scope) core.Node {
+								snap := list.value.Get()
+								var items []api.Artifact
+								sid := r.sessionID
+								if snap != nil {
+									items = snap.artifacts
+									if snap.sessionID > 0 {
+										sid = snap.sessionID
+									}
+								}
+								var rows []core.Node
+								for _, item := range items {
+									artifactID := item.Id
+									itemSessionID := item.SessionId
+									if itemSessionID == 0 {
+										itemSessionID = sid
+									}
+									versionLabel := "v" + strconv.Itoa(item.Version)
+									titleNodes := []core.Node{
+										core.Text{Content: item.Name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
+									}
+									if item.SessionId != 0 && item.SessionId != sid {
+										source := "Session #" + strconv.FormatInt(item.SessionId, 10)
+										if item.SessionTitle != nil && strings.TrimSpace(*item.SessionTitle) != "" {
+											source = strings.TrimSpace(*item.SessionTitle)
+										}
+										titleNodes = append(titleNodes, core.Text{Content: "from " + source, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)})
+									}
+									rows = append(rows, base.Button{
+										Label: item.Name,
+										OnPress: func(core.PressEvent) {
+											open.Set(false)
+											s.openChatArtifacts(artifactID, itemSessionID)
+										},
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
+										StyleFunc: func() core.Style {
+											return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(inner, -2)}
+										},
+										Children: []core.Node{
+											ui.Icon(lucide.FileText, 14, colors.Muted),
+											core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: titleNodes},
+											core.Text{Content: versionLabel, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)},
+											ui.Icon(lucide.ChevronRight, 13, colors.Muted),
+										},
+									})
+								}
+								var body core.Node
+								if snap != nil && len(rows) == 0 {
+									body = core.View{Style: core.Style{Padding: core.Symmetric(16, 12), AlignItems: core.AlignCenter}, Children: []core.Node{
+										core.Text{Content: locales.NoSessionArtifacts(inner), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+									}}
+								} else if len(rows) > 0 {
+									body = core.Scroll{Style: core.Style{MaxHeight: core.Pt(260)}, Children: []core.Node{
+										core.View{Style: core.Style{Padding: core.All(6), Gap: 2}, Children: rows},
+									}}
+								}
+								countText := ""
+								if snap != nil {
+									countText = strconv.Itoa(len(items))
+								}
+								return core.View{Children: []core.Node{
+									core.View{
+										Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), Borders: core.Edges{Bottom: 1}},
+										StyleFunc: func() core.Style { return core.Style{BorderColor: inner.Palette().Border} },
+										Children: []core.Node{
+											core.Text{Content: locales.SessionArtifacts(inner), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Text)},
+											core.Text{Content: countText, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+										},
 									},
-									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
-									StyleFunc: func() core.Style {
-										return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(inner, -2)}
-									},
-									Children: []core.Node{
-										ui.Icon(lucide.FileText, 14, colors.Muted),
-										core.Text{Content: item.Name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
-										core.Text{Content: versionLabel, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)},
-										ui.Icon(lucide.ChevronRight, 13, colors.Muted),
-									},
-								})
-							}
-							var body core.Node
-							if snap != nil && len(rows) == 0 {
-								body = core.View{Style: core.Style{Padding: core.Symmetric(16, 12), AlignItems: core.AlignCenter}, Children: []core.Node{
-									core.Text{Content: locales.NoSessionArtifacts(inner), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
+									list.feedback(inner),
+									body,
 								}}
-							} else if len(rows) > 0 {
-								body = core.Scroll{Style: core.Style{MaxHeight: core.Pt(260)}, Children: []core.Node{
-									core.View{Style: core.Style{Padding: core.All(6), Gap: 2}, Children: rows},
-								}}
-							}
-							countText := ""
-							if snap != nil {
-								countText = strconv.Itoa(len(items))
-							}
-							return core.View{Children: []core.Node{
-								core.View{
-									Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), Borders: core.Edges{Bottom: 1}},
-									StyleFunc: func() core.Style { return core.Style{BorderColor: inner.Palette().Border} },
-									Children: []core.Node{
-										core.Text{Content: locales.SessionArtifacts(inner), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Text)},
-										core.Text{Content: countText, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-									},
-								},
-								list.feedback(inner),
-								body,
-							}}
-						}),
-						core.View{
-							Style:     core.Style{Borders: core.Edges{Top: 1}, Padding: core.Symmetric(4, 6)},
-							StyleFunc: func() core.Style { return core.Style{BorderColor: popCx.Palette().Border} },
-							Children: []core.Node{
-								base.Button{
-									TestID: "all-artifacts",
-									Label:  locales.AllArtifacts(popCx),
-									OnPress: func(core.PressEvent) {
-										open.Set(false)
-										s.openChatArtifacts("", currentSessionID())
-									},
-									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
-									StyleFunc: func() core.Style {
-										return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(popCx, -2)}
-									},
-									Children: []core.Node{
-										core.Text{Content: locales.AllArtifacts(popCx), Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}), StyleFunc: ui.Colored(colors.Accent)},
-										ui.Icon(lucide.ChevronRight, 13, colors.Accent),
+							}),
+							core.View{
+								Style:     core.Style{Borders: core.Edges{Top: 1}, Padding: core.Symmetric(4, 6)},
+								StyleFunc: func() core.Style { return core.Style{BorderColor: btnCx.Palette().Border} },
+								Children: []core.Node{
+									base.Button{
+										TestID: "all-artifacts",
+										Label:  locales.AllArtifacts(btnCx),
+										OnPress: func(core.PressEvent) {
+											open.Set(false)
+											s.openChatArtifacts("", currentSessionID())
+										},
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
+										StyleFunc: func() core.Style {
+											return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(btnCx, -2)}
+										},
+										Children: []core.Node{
+											core.Text{Content: locales.AllArtifacts(btnCx), Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}), StyleFunc: ui.Colored(colors.Accent)},
+											ui.Icon(lucide.ChevronRight, 13, colors.Accent),
+										},
 									},
 								},
 							},
 						},
 					},
-				}
-			}),
+				},
+			}
 		},
 	}
 }
