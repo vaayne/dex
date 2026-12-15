@@ -101,9 +101,15 @@ func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, 
 	if !actor.scoped {
 		if action == ActionResume {
 			if !actor.isAssignee(task) || task.Status != StatusInProgress || task.Stopped != 0 ||
-				!needsAttention(task) || task.AutoResumes >= 1 ||
+				!needsAttention(task) ||
 				source != db.SourceWake || !strings.HasPrefix(actor.sourceID, AttentionWakePrefix(task.ID, task.Generation)) {
 				return false, nil
+			}
+			resumes, err := q.CountRecentAttentionResumes(ctx, sqlc.CountRecentAttentionResumesParams{
+				TaskID: task.ID, LastMilestoneAt: task.LastMilestoneAt,
+			})
+			if err != nil || resumes >= 1 {
+				return false, err
 			}
 			return actor.liveWake(ctx, q)
 		}

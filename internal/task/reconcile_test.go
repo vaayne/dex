@@ -27,7 +27,6 @@ func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 			INSERT INTO submissions (id,session_id,content,origin,source,status,created_at,channel_context)
 			VALUES ('owner-route',1,'verify fixture','telegram:42','user','done',1,'{"accountId":"123"}')`)
 			row := createBoardTestTask(t, svc, "Verify stale attention", tasksvc.StatusInProgress, "")
-			boardExec(t, conn, `UPDATE tasks SET auto_resumes = 1 WHERE id = ?`, row.ID)
 			boardExec(t, conn, `INSERT INTO operations (key,bot_id,session_id,source_request_id,action,result)
 			VALUES ('assignee/new','assignee',1,'owner-route','new',json_object('id',?))`, row.ID)
 			const peer = "telegram:42"
@@ -61,6 +60,16 @@ func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 				}); err != nil {
 					t.Fatal(err)
 				}
+			}
+			var wakeID string
+			if err := conn.QueryRowContext(ctx, `SELECT id FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE ?`,
+				tasksvc.AttentionWakePrefix(row.ID, row.Generation)+"%").Scan(&wakeID); err != nil {
+				t.Fatalf("missing Main attention wake: %v", err)
+			}
+			if err := commitLedger(ctx, t, conn, svc, func(_ *sqlc.Queries, l *tasksvc.Ledger) error {
+				return l.FallbackAttentionNotice(ctx, wakeID, "done", "Needs owner review", at.UnixMilli())
+			}); err != nil {
+				t.Fatal(err)
 			}
 			var status string
 			var deliverAfter int64

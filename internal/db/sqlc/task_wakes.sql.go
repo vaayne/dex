@@ -122,6 +122,35 @@ func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (S
 	return i, err
 }
 
+const listPendingAttentionWakes = `-- name: ListPendingAttentionWakes :many
+SELECT id FROM submissions
+WHERE session_id = ?1 AND source = 'wake' AND status = 'pending' AND id LIKE 'task-attention:%'
+ORDER BY rowid
+`
+
+func (q *Queries) ListPendingAttentionWakes(ctx context.Context, sessionID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingAttentionWakes, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateUnadmittedTaskWake = `-- name: UpdateUnadmittedTaskWake :exec
 UPDATE submissions SET content = ? WHERE id = ? AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
 `

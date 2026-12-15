@@ -106,13 +106,14 @@ milestone. A check with no next step escalates. Live work without an active
 Process or Monitor escalates as `queued_stalled` if the oldest queued input has
 waited at least 20 minutes, or `execution_stalled` if the oldest admitted input
 has run for at least 2 hours without a verified milestone; otherwise the check
-defers quietly without posting a delay notice. When a Task needs attention and
-its `auto_resumes` budget is 0, Dex wakes the Assignee Bot's Main Session first.
-If Main settles without resuming the Task, Dex sends the Owner notice with
-Main's diagnosis. If `auto_resumes` is already exhausted, Dex notifies the Owner
-directly. Verified progress or fencing resets `auto_resumes`. Restart does not
-replay an uncertain command. A legacy active Task with ambiguous scope needs
-Owner attention.
+defers quietly without posting a delay notice. When a Task needs attention and Main has not already resumed it since the last
+verified milestone or Owner action, Dex wakes the Assignee Bot's Main Session
+first. If Main settles or is stopped without resuming the Task, Dex sends the
+Owner notice with Main's diagnosis when available. If Main already used its
+single attention resume without subsequent verified progress or Owner action
+(tracked from the Timeline status entry), Dex notifies the Owner directly.
+Restart does not replay an uncertain command. A legacy active Task with
+ambiguous scope needs Owner attention.
 
 Decision and notification intent commit together. Notices use the original
 Owner route when there is a saved submission. Otherwise the fact stays on

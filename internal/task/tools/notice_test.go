@@ -113,19 +113,37 @@ func TestUserQueuedWorkDoesNotSpamDelayAndEscalatesToMainWhenStalled(t *testing.
 
 func TestUserDueTaskFailureDoesNotRollBackOtherNotices(t *testing.T) {
 	t.Parallel()
-	// Given two stalled deliveries with exhausted auto_resumes at the same deadline.
+	// Given two stalled deliveries whose single Main attention resume has already been used.
 	s, conn := openTools(t)
 	ctx := t.Context()
+	q := sqlc.New(conn)
+	firstStall := time.Now().Add(time.Hour)
+	created := make([]TaskInfo, 0, 2)
 	for _, name := range []string{"broken", "ready"} {
 		info, err := s.New(ctx, toolCall("assignee", 1, "user", name), TaskNewArgs{Title: name, Status: tasksvc.StatusInProgress})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := conn.ExecContext(ctx, `UPDATE tasks SET auto_resumes = 1 WHERE id = ?`, info.ID); err != nil {
+		created = append(created, info)
+	}
+	if err := s.tasks.ReconcileDue(ctx, firstStall); err != nil {
+		t.Fatal(err)
+	}
+	for _, info := range created {
+		row, err := q.GetTask(ctx, info.ID)
+		if err != nil {
 			t.Fatal(err)
 		}
+		var wakeID string
+		if err := conn.QueryRowContext(ctx, `SELECT id FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE ?`,
+			tasksvc.AttentionWakePrefix(row.ID, row.Generation)+"%").Scan(&wakeID); err != nil {
+			t.Fatalf("missing Main attention wake for %s: %v", info.Title, err)
+		}
+		if _, err := s.Update(ctx, toolCall("assignee", 1, wakeID, "resume-"+info.Title), TaskUpdateArgs{ID: info.Key, Action: "resume"}); err != nil {
+			t.Fatalf("resume %s: %v", info.Title, err)
+		}
 	}
-	now := time.Now().Add(time.Hour)
+	now := time.Now().Add(2 * time.Hour)
 	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_one BEFORE INSERT ON task_entries WHEN (SELECT title FROM tasks WHERE id=NEW.task_id)='broken' BEGIN SELECT RAISE(ABORT,'fixture failure'); END`); err != nil {
 		t.Fatal(err)
 	}

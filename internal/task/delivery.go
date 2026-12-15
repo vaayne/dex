@@ -17,6 +17,7 @@ import (
 const (
 	checkDelay          = 20 * time.Minute
 	executionStallDelay = 2 * time.Hour
+	attentionResumeMeta = `{"status":"in_progress","resume":"attention"}`
 )
 
 // DeliveryTask returns the Task whose responsible Session is the Session or
@@ -209,19 +210,12 @@ func (l *Ledger) ResumeFromAttention(ctx context.Context, actor Actor, source st
 			return t, ErrInvalid
 		}
 	}
-	prev := t.AutoResumes
 	updated, err := l.fenceDelivery(ctx, t, false, now)
 	if err != nil {
 		return updated, err
 	}
-	updated, err = l.q.SetTaskAutoResumes(ctx, sqlc.SetTaskAutoResumesParams{
-		ID: updated.ID, Generation: updated.Generation, AutoResumes: prev + 1,
-	})
-	if err != nil {
-		return updated, err
-	}
 	updated, _, err = l.append(ctx, actor, updated, StatusInProgress, updated.Title, 0,
-		sqlc.InsertTaskEntryParams{Kind: KindStatus, Content: content, CreatedAt: now})
+		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: attentionResumeMeta, Content: content, CreatedAt: now})
 	if err != nil {
 		return updated, err
 	}

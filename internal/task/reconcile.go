@@ -176,7 +176,13 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 		if err != nil {
 			return err
 		}
-		if t.AutoResumes >= 1 {
+		resumes, err := q.CountRecentAttentionResumes(ctx, sqlc.CountRecentAttentionResumesParams{
+			TaskID: t.ID, LastMilestoneAt: t.LastMilestoneAt,
+		})
+		if err != nil {
+			return err
+		}
+		if resumes >= 1 {
 			return l.enqueueTaskNotice(ctx, t, entry.ID, "attention", message, now)
 		}
 		mainConv, err := q.EnsureSession(ctx, sqlc.EnsureSessionParams{
@@ -230,8 +236,11 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 			if work.Decisions+work.Workers == 0 && work.Queued > 0 && work.OldestQueuedAt > 0 && now-work.OldestQueuedAt >= checkDelay.Milliseconds() {
 				return attention("queued_stalled", "Task delivery has been queued for at least 20 minutes without starting.")
 			}
-			if work.Decisions+work.Workers > 0 && work.OldestAdmittedAt > 0 && now-work.OldestAdmittedAt >= executionStallDelay.Milliseconds() {
-				return attention("execution_stalled", "Task execution has been running for at least 2 hours without a verified milestone.")
+			if work.Decisions+work.Workers > 0 && work.OldestAdmittedAt > 0 {
+				since := max(work.OldestAdmittedAt, t.LastMilestoneAt)
+				if now-since >= executionStallDelay.Milliseconds() {
+					return attention("execution_stalled", "Task execution has been running for at least 2 hours without a verified milestone.")
+				}
 			}
 		}
 		return setCheck(next, "")

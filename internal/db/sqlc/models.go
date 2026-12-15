@@ -491,7 +491,6 @@ type Task struct {
 	NextCheckAt          sql.NullInt64  `json:"next_check_at"`
 	AttentionReason      string         `json:"attention_reason"`
 	AcceptanceResult     string         `json:"acceptance_result"`
-	AutoResumes          int64          `json:"auto_resumes"`
 }
 
 type TaskDependency struct {

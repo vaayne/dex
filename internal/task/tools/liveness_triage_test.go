@@ -81,7 +81,20 @@ func TestUserMainAttentionResumeRequiresBoundWakeAndConsumesBudget(t *testing.T)
 		t.Fatal(err)
 	}
 
-	// When Main calls action=resume during the bound live wake, Then delivery restarts and auto_resumes becomes 1.
+	// And when the attention wake has already settled, resume is refused.
+	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'done' WHERE id = ?`, wakeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, toolCall("assignee", 1, wakeID, "resume-settled"), TaskUpdateArgs{
+		ID: info.Key, Action: "resume",
+	}); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("settled wake resume: got %v, want ErrForbidden", err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET status = 'pending' WHERE id = ?`, wakeID); err != nil {
+		t.Fatal(err)
+	}
+
+	// When Main calls action=resume during the bound live wake, Then delivery restarts and records 1 recent attention resume.
 	oldSession := row.ResponsibleSessionID.Int64
 	resumed, err := s.Update(ctx, toolCall("assignee", 1, wakeID, "resume-ok"), TaskUpdateArgs{
 		ID: info.Key, Action: "resume", Note: "Restarting stalled delivery",
@@ -93,15 +106,54 @@ func TestUserMainAttentionResumeRequiresBoundWakeAndConsumesBudget(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Generation != row.Generation+1 || after.AutoResumes != 1 || after.AttentionReason != "" ||
+	recentResumes, err := q.CountRecentAttentionResumes(ctx, sqlc.CountRecentAttentionResumesParams{
+		TaskID: after.ID, LastMilestoneAt: after.LastMilestoneAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Generation != row.Generation+1 || recentResumes != 1 || after.AttentionReason != "" ||
 		!after.ResponsibleSessionID.Valid || after.ResponsibleSessionID.Int64 == oldSession || resumed.Status != tasksvc.StatusInProgress {
-		t.Fatalf("unexpected resumed state: after=%+v resumed=%+v", after, resumed)
+		t.Fatalf("unexpected resumed state: after=%+v recentResumes=%d resumed=%+v", after, recentResumes, resumed)
+	}
+
+	// If the restarted delivery stalls again with no verified milestone, resume is refused even with a matching live wake.
+	if err := s.tasks.ReconcileDue(ctx, time.UnixMilli(after.NextCheckAt.Int64).Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	stalledAgain, err := q.GetTask(ctx, info.ID)
+	if err != nil || stalledAgain.AttentionReason != "queued_stalled" {
+		t.Fatalf("want second queued_stalled, got %+v, %v", stalledAgain, err)
+	}
+	secondWake := tasksvc.AttentionWakePrefix(stalledAgain.ID, stalledAgain.Generation) + "queued_stalled:999"
+	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin) VALUES (?, 1, 'second', 'pending', 1, 'wake', '')`, secondWake); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, toolCall("assignee", 1, secondWake, "resume-exhausted"), TaskUpdateArgs{
+		ID: info.Key, Action: "resume",
+	}); !errors.Is(err, tasksvc.ErrForbidden) {
+		t.Fatalf("exhausted budget resume: got %v, want ErrForbidden", err)
+	}
+
+	// After a verified milestone (TouchTaskMilestone), the attention resume budget resets to 0.
+	touched, err := q.TouchTaskMilestone(ctx, sqlc.TouchTaskMilestoneParams{
+		ID: stalledAgain.ID, Generation: stalledAgain.Generation,
+		At: stalledAgain.LastMilestoneAt + 1000, NextCheckAt: stalledAgain.LastMilestoneAt + 20*60_000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resetResumes, err := q.CountRecentAttentionResumes(ctx, sqlc.CountRecentAttentionResumesParams{
+		TaskID: touched.ID, LastMilestoneAt: touched.LastMilestoneAt,
+	})
+	if err != nil || resetResumes != 0 {
+		t.Fatalf("expected budget reset after milestone, got %d, %v", resetResumes, err)
 	}
 }
 
 func TestUserExhaustedAutoResumeNotifiesOwnerDirectly(t *testing.T) {
 	t.Parallel()
-	// Given a Task whose auto_resumes budget is already exhausted (1).
+	// Given a Task whose single Main attention resume has already been used without a new milestone.
 	s, conn := openTools(t)
 	ctx := t.Context()
 	q := sqlc.New(conn)
@@ -112,24 +164,39 @@ func TestUserExhaustedAutoResumeNotifiesOwnerDirectly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET auto_resumes = 1 WHERE id = ?`, info.ID); err != nil {
-		t.Fatal(err)
-	}
 	row, err := q.GetTask(ctx, info.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// When the Task hits attention again, Then dex notifies the Owner directly and does not wake Main.
 	if err := s.tasks.ReconcileDue(ctx, time.UnixMilli(row.NextCheckAt.Int64).Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	var mainWakes, notices int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE 'task-attention:%'`).Scan(&mainWakes); err != nil || mainWakes != 0 {
-		t.Fatalf("expected 0 Main wakes when auto_resumes>=1, got %d, %v", mainWakes, err)
+	var firstWake string
+	if err := conn.QueryRowContext(ctx, `SELECT id FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE ?`,
+		tasksvc.AttentionWakePrefix(row.ID, row.Generation)+"%").Scan(&firstWake); err != nil {
+		t.Fatalf("missing first Main attention wake: %v", err)
+	}
+	if _, err := s.Update(ctx, toolCall("assignee", 1, firstWake, "first-resume"), TaskUpdateArgs{
+		ID: info.Key, Action: "resume",
+	}); err != nil {
+		t.Fatalf("first resume failed: %v", err)
+	}
+	resumed, err := q.GetTask(ctx, info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// When the Task hits attention again, Then dex notifies the Owner directly and does not create another Main wake.
+	if err := s.tasks.ReconcileDue(ctx, time.UnixMilli(resumed.NextCheckAt.Int64).Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var secondGenWakes, notices int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE ?`,
+		tasksvc.AttentionWakePrefix(resumed.ID, resumed.Generation)+"%").Scan(&secondGenWakes); err != nil || secondGenWakes != 0 {
+		t.Fatalf("expected 0 second-gen Main wakes after budget exhausted, got %d, %v", secondGenWakes, err)
 	}
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND source_submission_id = 'user'`).Scan(&notices); err != nil || notices != 1 {
-		t.Fatalf("expected 1 direct Owner notice when auto_resumes>=1, got %d, %v", notices, err)
+		t.Fatalf("expected 1 direct Owner notice after budget exhausted, got %d, %v", notices, err)
 	}
 }
 
@@ -146,7 +213,8 @@ func TestUserOwnerOriginControlsHeldCancelAndClose(t *testing.T) {
 	ctx := t.Context()
 	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin) VALUES
 		('guest-turn', 1, 'guest', 'pending', 1, 'user', 'telegram:guest'),
-		('owner-tg-turn', 1, 'owner', 'pending', 1, 'user', 'telegram:owner')`); err != nil {
+		('owner-tg-turn', 1, 'owner', 'pending', 1, 'user', 'telegram:owner'),
+		('monitor:close-check', 1, 'wake', 'pending', 1, 'wake', '')`); err != nil {
 		t.Fatal(err)
 	}
 	t1, err := s.New(ctx, toolCall("assignee", 1, "user", "held-cancel"), TaskNewArgs{Title: "Held cancel", Status: tasksvc.StatusInProgress})
@@ -165,7 +233,7 @@ func TestUserOwnerOriginControlsHeldCancelAndClose(t *testing.T) {
 	if _, err := s.Update(ctx, toolCall("assignee", 1, "guest-turn", "guest-done"), TaskUpdateArgs{ID: t2.Key, Status: tasksvc.StatusDone, Result: "done"}); !errors.Is(err, tasksvc.ErrForbidden) {
 		t.Fatalf("guest close task: got %v, want ErrForbidden", err)
 	}
-	if _, err := s.Update(ctx, toolCall("assignee", 1, "wake", "wake-done"), TaskUpdateArgs{ID: t2.Key, Status: tasksvc.StatusDone, Result: "done"}); !errors.Is(err, tasksvc.ErrForbidden) {
+	if _, err := s.Update(ctx, toolCall("assignee", 1, "monitor:close-check", "wake-done"), TaskUpdateArgs{ID: t2.Key, Status: tasksvc.StatusDone, Result: "done"}); !errors.Is(err, tasksvc.ErrForbidden) {
 		t.Fatalf("wake close task: got %v, want ErrForbidden", err)
 	}
 
@@ -184,7 +252,7 @@ func TestUserCloseForOwnerFencesActiveWorkAndExecutionStallEscalates(t *testing.
 	ctx := t.Context()
 	q := sqlc.New(conn)
 
-	// Part 1: CloseForOwner with active work fences old delivery, clears auto_resumes, and sends no extra decision notice.
+	// Part 1: CloseForOwner with active work fences old delivery and sends no extra decision notice.
 	active, err := s.New(ctx, toolCall("assignee", 1, "user", "active-close"), TaskNewArgs{
 		Title: "Active delivery", Status: tasksvc.StatusInProgress,
 	})
@@ -196,9 +264,6 @@ func TestUserCloseForOwnerFencesActiveWorkAndExecutionStallEscalates(t *testing.
 		t.Fatal(err)
 	}
 	oldSession := before.ResponsibleSessionID.Int64
-	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET auto_resumes = 1 WHERE id = ?`, before.ID); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := s.Update(ctx, toolCall("assignee", 1, "user", "owner-close-active"), TaskUpdateArgs{
 		ID: active.Key, Status: tasksvc.StatusDone, Result: "Owner confirmed completion",
 	}); err != nil {
@@ -208,7 +273,7 @@ func TestUserCloseForOwnerFencesActiveWorkAndExecutionStallEscalates(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Status != tasksvc.StatusDone || after.Generation != before.Generation+1 || after.ResponsibleSessionID.Valid || after.AutoResumes != 0 || after.AcceptanceResult != "Owner confirmed completion" {
+	if after.Status != tasksvc.StatusDone || after.Generation != before.Generation+1 || after.ResponsibleSessionID.Valid || after.AcceptanceResult != "Owner confirmed completion" {
 		t.Fatalf("unexpected closed active Task: %+v", after)
 	}
 	var abortPending int64
@@ -242,7 +307,7 @@ func TestUserCloseForOwnerFencesActiveWorkAndExecutionStallEscalates(t *testing.
 		t.Fatalf("CloseForOwner on in_review did not reuse acceptance result: %+v, %v", closed, err)
 	}
 
-	// Part 3: execution_stalled triggers when oldest admitted input >= 2h with no active process/monitor.
+	// Part 3: execution_stalled triggers when max(oldest_admitted_at, last_milestone_at) >= 2h with no active process/monitor.
 	stalled, err := s.New(ctx, toolCall("assignee", 1, "user", "exec-stall"), TaskNewArgs{
 		Title: "Long execution", Status: tasksvc.StatusInProgress,
 	})
@@ -254,11 +319,12 @@ func TestUserCloseForOwnerFencesActiveWorkAndExecutionStallEscalates(t *testing.
 		t.Fatal(err)
 	}
 	now := time.Now().Add(3 * time.Hour)
-	admittedUnder2h := now.Add(-1 * time.Hour).UnixMilli()
-	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET admitted_at = ? WHERE session_id = ?`, admittedUnder2h, stallRow.ResponsibleSessionID.Int64); err != nil {
+	admittedOver2h := now.Add(-2 * time.Hour).UnixMilli()
+	recentMilestone := now.Add(-1 * time.Hour).UnixMilli()
+	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET admitted_at = ? WHERE session_id = ?`, admittedOver2h, stallRow.ResponsibleSessionID.Int64); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET next_check_at = ? WHERE id = ?`, now.UnixMilli(), stallRow.ID); err != nil {
+	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET last_milestone_at = ?, next_check_at = ? WHERE id = ?`, recentMilestone, now.UnixMilli(), stallRow.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.tasks.ReconcileDue(ctx, now); err != nil {
@@ -266,14 +332,10 @@ func TestUserCloseForOwnerFencesActiveWorkAndExecutionStallEscalates(t *testing.
 	}
 	check1, err := q.GetTask(ctx, stallRow.ID)
 	if err != nil || check1.AttentionReason != "" {
-		t.Fatalf("admitted <2h should defer quietly, got %+v, %v", check1, err)
+		t.Fatalf("recent milestone (<2h) should defer quietly even if admitted >=2h, got %+v, %v", check1, err)
 	}
 
-	admittedOver2h := now.Add(-2 * time.Hour).UnixMilli()
-	if _, err := conn.ExecContext(ctx, `UPDATE submissions SET admitted_at = ? WHERE session_id = ?`, admittedOver2h, stallRow.ResponsibleSessionID.Int64); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET next_check_at = ? WHERE id = ?`, now.UnixMilli(), stallRow.ID); err != nil {
+	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET last_milestone_at = ?, next_check_at = ? WHERE id = ?`, admittedOver2h, now.UnixMilli(), stallRow.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.tasks.ReconcileDue(ctx, now); err != nil {
@@ -281,6 +343,6 @@ func TestUserCloseForOwnerFencesActiveWorkAndExecutionStallEscalates(t *testing.
 	}
 	check2, err := q.GetTask(ctx, stallRow.ID)
 	if err != nil || check2.AttentionReason != "execution_stalled" {
-		t.Fatalf("admitted >=2h should trigger execution_stalled, got %+v, %v", check2, err)
+		t.Fatalf("admitted and milestone both >=2h should trigger execution_stalled, got %+v, %v", check2, err)
 	}
 }

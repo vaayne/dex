@@ -88,7 +88,7 @@ SELECT CAST(id AS INTEGER) AS id FROM tree;
 
 -- name: FenceTaskScope :one
 UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL, stopped = @stopped,
-    next_check_at = NULL, attention_reason = '', acceptance_result = '', auto_resumes = 0
+    next_check_at = NULL, attention_reason = '', acceptance_result = ''
 WHERE id = @id RETURNING *;
 
 -- name: CloseScopedTaskWaits :exec
@@ -100,15 +100,20 @@ SELECT count(*) FROM task_waits WHERE task_id = @id AND generation = @generation
 
 -- name: SetTaskAcceptance :one
 UPDATE tasks SET acceptance_result = @result,
-    last_milestone_at = @at, next_check_at = NULL, attention_reason = '', auto_resumes = 0
+    last_milestone_at = @at, next_check_at = NULL, attention_reason = ''
 WHERE id = @id AND generation = @generation RETURNING *;
 
--- name: SetTaskAutoResumes :one
-UPDATE tasks SET auto_resumes = @auto_resumes
-WHERE id = @id AND generation = @generation RETURNING *;
+-- name: CountRecentAttentionResumes :one
+SELECT CAST(count(*) AS INTEGER) FROM task_entries e
+WHERE e.task_id = @task_id
+  AND e.kind = 'status'
+  AND e.meta_json = '{"status":"in_progress","resume":"attention"}'
+  AND e.created_at >= @last_milestone_at
+  AND e.seq > coalesce((SELECT max(r.seq) FROM task_entries r
+      WHERE r.task_id = @task_id AND (r.actor_kind = 'owner' OR (r.kind = 'status' AND r.meta_json <> '{"status":"in_progress","resume":"attention"}'))), 0);
 
 -- name: TouchTaskMilestone :one
-UPDATE tasks SET last_milestone_at = max(last_milestone_at + 1, CAST(@at AS INTEGER)), attention_reason = '', auto_resumes = 0,
+UPDATE tasks SET last_milestone_at = max(last_milestone_at + 1, CAST(@at AS INTEGER)), attention_reason = '',
     next_check_at = min(CAST(@next_check_at AS INTEGER), coalesce((SELECT min(w.deadline_at) FROM task_waits w
       WHERE w.task_id = tasks.id AND w.generation = tasks.generation AND w.closed_at IS NULL AND w.resolved_by IS NULL),
       CAST(@next_check_at AS INTEGER)))
