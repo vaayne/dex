@@ -147,8 +147,9 @@ sets the order of the shell and workspace changes.
   Use the same three-layer composer for all Sessions, including Main, Automations, and child Sessions.
   Layer 1 sits above the card and stays empty when idle; it holds alerts,
   notices, the collapsible single-row Monitors strip (aggregating this
-  Session's monitors and direct active sub-sessions, hidden when there are no
-  monitors, active sub-sessions, or errors), and exclusive focus cards for bot
+  Session's active or unconfirmed monitors and direct active sub-sessions,
+  hidden when there are no active or unconfirmed monitors, active sub-sessions,
+  or errors), and exclusive focus cards for bot
   questions and CLI permissions with a toggle to reveal the composer and a Stop
   action when stoppable. Layer 2 is a single-bordered card with only `+`
   (attachments) and a borderless model and thinking button on the left, and a
@@ -157,13 +158,13 @@ sets the order of the shell and workspace changes.
   `Queue` and `Stop` when running with a draft). Layer 3 is a 24px borderless
   footer below the card with one Location trigger on the left (opening an
   `AdaptiveOverlay` for Runner and inline project browsing) and ACP mode plus a
-  16px Context ring on the right. Show active sub-sessions and active
-  reminders, checks, and processes before at most three recent completions in
-  Monitors, and keep Outbox out of this strip. Use tiered collapsed cues
+  16px Context ring on the right. Show active sub-sessions and active or
+  unconfirmed reminders, checks, and processes in Monitors, omit ended
+  monitors, and keep Outbox out of this strip. Use tiered collapsed cues
   (red error, warm orange for needs-attention sub-sessions or unknown state,
   terracotta pulse with live `tabular-nums` elapsed time for running processes
-  and sub-sessions, quiet clock with countdown for scheduled waits, and muted
-  collapse once all work ends) while showing explicit process labels and
+  and sub-sessions, and quiet clock with countdown for scheduled waits; hide
+  the strip once all work ends) while showing explicit process labels and
   on-demand live masked output tails in expanded command details. Keep approvals,
   blocking errors, and their corrective actions visible. Make each primary
   touch target at least 44px wide and 44px high. Center Jump to latest on the

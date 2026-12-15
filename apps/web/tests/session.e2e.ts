@@ -190,12 +190,7 @@ describe("Sessions", () => {
     await monitor.waitFor();
     await expect(monitor).toContainText("0/3 checks");
     await monitor.getByRole("button", "Stop", { exact: true }).tap();
-    await screen
-      .getByRole("list", "Recently ended")
-      .getByRole("listitem")
-      .filter({ hasText: prompt })
-      .getByText("Cancelled", { exact: true })
-      .waitFor();
+    await expect(screen.getByRole("region", "Monitors")).toHaveCount(0);
   });
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {

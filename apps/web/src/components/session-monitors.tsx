@@ -23,7 +23,7 @@ export interface SessionScope {
   sessionId: number;
 }
 
-export type ActivityTier = "error" | "attention" | "live" | "scheduled" | "quiet" | "hidden";
+export type ActivityTier = "error" | "attention" | "live" | "scheduled" | "hidden";
 
 export interface ActiveChildEntry {
   session: BoardAttentionSession;
@@ -44,7 +44,6 @@ export interface MonitorStripView {
   preview: ActivityPreview | null;
   active: Monitor[];
   unconfirmed: Monitor[];
-  ended: Monitor[];
   activeChildren: ActiveChildEntry[];
   needsLiveTick: boolean;
 }
@@ -152,22 +151,19 @@ export function deriveMonitorStripView(
 ): MonitorStripView {
   const active: Monitor[] = [];
   const unconfirmed: Monitor[] = [];
-  const ended: Monitor[] = [];
 
   for (const m of monitors) {
     if (isActive(m)) {
       active.push(m);
     } else if (m.state === "unknown") {
       unconfirmed.push(m);
-    } else if (ended.length < 3) {
-      ended.push(m);
     }
   }
 
   const activeChildren = directActiveChildren(board, sessionId, now);
   const totalActive = active.length + activeChildren.length;
 
-  if (!hasError && totalActive === 0 && unconfirmed.length === 0 && ended.length === 0) {
+  if (!hasError && totalActive === 0 && unconfirmed.length === 0) {
     return {
       tier: "hidden",
       totalActive: 0,
@@ -175,7 +171,6 @@ export function deriveMonitorStripView(
       preview: null,
       active,
       unconfirmed,
-      ended,
       activeChildren,
       needsLiveTick: false,
     };
@@ -199,10 +194,8 @@ export function deriveMonitorStripView(
     tier = "attention";
   } else if (runningProcess || runningChild) {
     tier = "live";
-  } else if (scheduledMonitor || queuedChild) {
-    tier = "scheduled";
   } else {
-    tier = "quiet";
+    tier = "scheduled";
   }
 
   const count = (n: number, kind: string) => `${n} ${kind} monitor${n === 1 ? "" : "s"}`;
@@ -219,10 +212,8 @@ export function deriveMonitorStripView(
     } else {
       summary = `${activeChildren.length} active sub-session${activeChildren.length === 1 ? "" : "s"}`;
     }
-  } else if (unconfirmed.length > 0) {
-    summary = count(unconfirmed.length, "unconfirmed");
   } else {
-    summary = count(ended.length, "recently ended");
+    summary = count(unconfirmed.length, "unconfirmed");
   }
 
   let preview: ActivityPreview | null = null;
@@ -273,14 +264,6 @@ export function deriveMonitorStripView(
         mono: false,
         meta: sessionStateName.queued,
       };
-    } else if (ended[0]) {
-      const m = ended[0];
-
-      preview = {
-        title: m.type === "process" ? processDisplayName(m) : m.prompt || "Monitor",
-        mono: m.type === "process",
-        meta: "",
-      };
     }
   }
 
@@ -295,7 +278,6 @@ export function deriveMonitorStripView(
     preview,
     active,
     unconfirmed,
-    ended,
     activeChildren,
     needsLiveTick,
   };
@@ -398,19 +380,14 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
 
   if (view.tier === "hidden") return null;
 
-  const quiet = view.tier === "quiet";
   const label = `Monitors: ${view.totalActive} active`;
 
   return (
     <section
       aria-label="Monitors"
       className={cn(
-        "overflow-hidden rounded-xl border text-xs",
-        quiet
-          ? "border-border/70 bg-transparent text-muted-foreground"
-          : view.tier === "attention"
-            ? "border-orange/40 bg-card"
-            : "border-border bg-card",
+        "overflow-hidden rounded-xl border bg-card text-xs",
+        view.tier === "attention" ? "border-orange/40" : "border-border",
       )}
     >
       <button
@@ -426,14 +403,7 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
         className="flex min-h-8 w-full items-center gap-2 px-3 text-left transition-colors hover:bg-accent/50 max-sm:min-h-11 pointer-coarse:min-h-11"
       >
         <TierIndicator tier={view.tier} />
-        <span
-          className={cn(
-            "shrink-0 tabular-nums",
-            quiet ? "text-muted-foreground" : "font-medium text-foreground",
-          )}
-        >
-          {view.summary}
-        </span>
+        <span className="shrink-0 font-medium text-foreground tabular-nums">{view.summary}</span>
         <span
           className={cn("min-w-0 flex-1 truncate text-muted-foreground", view.preview?.mono && "font-mono")}
         >
@@ -475,7 +445,6 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
             [
               ["Active", view.active],
               ["Unconfirmed", view.unconfirmed],
-              ["Recently ended", view.ended],
             ] as const
           ).map(
             ([title, items]) =>
@@ -510,9 +479,7 @@ function TierIndicator({ tier }: { tier: ActivityTier }) {
           ? "bg-red"
           : tier === "attention"
             ? "bg-orange"
-            : tier === "live"
-              ? "bg-primary motion-safe:animate-pulse"
-              : "bg-muted-foreground/60",
+            : "bg-primary motion-safe:animate-pulse",
       )}
     />
   );
@@ -592,10 +559,8 @@ function MonitorItem({ item, scope, now }: { item: Monitor; scope: SessionScope;
         {item.exitStatus != null && item.state !== "unknown" && (
           <span className="text-muted-foreground tabular-nums">Exit {item.exitStatus}</span>
         )}
-        {process && item.state !== "unknown" && (active || item.endedAt != null) && (
-          <span className="text-muted-foreground tabular-nums">
-            {formatElapsed((item.endedAt ?? now) - item.createdAt)}
-          </span>
+        {process && active && (
+          <span className="text-muted-foreground tabular-nums">{formatElapsed(now - item.createdAt)}</span>
         )}
         {active && item.dueAt != null && (
           <span className="text-muted-foreground tabular-nums">{formatCountdown(item.dueAt, now)}</span>
