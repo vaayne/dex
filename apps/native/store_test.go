@@ -236,3 +236,27 @@ func TestUserSeesBotAttentionInTheLocalWorkspace(t *testing.T) {
 		t.Fatalf("session details did not contain the open question: %+v, %v", updated.Question, err)
 	}
 }
+
+func TestUserRecoversWhenInitialBotListFails(t *testing.T) {
+	t.Parallel()
+	// Given a workspace server whose first Bot list request fails transiently.
+	dex := startNativeDex(t, "")
+	var botCalls atomic.Int32
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/bots" && botCalls.Add(1) == 1 {
+			http.Error(w, "temporary overload", http.StatusServiceUnavailable)
+			return
+		}
+		dex.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
+	client := &workspaceClient{origin: remote.URL}
+
+	// When the desktop workspace opens, then the store retries and mounts the canvas.
+	app := desktopTestWorkspace(t, client)
+	app.WaitFor(workspaceView, 10*time.Second)
+	app.WaitFor("id:desktop-sidebar >> text:Dex", 10*time.Second)
+	if botCalls.Load() < 2 {
+		t.Fatalf("bot list calls = %d, want at least 2 after the initial failure", botCalls.Load())
+	}
+}

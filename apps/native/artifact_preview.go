@@ -17,6 +17,7 @@ import (
 // A request's context invalidates both a pending transfer and any late view event.
 type artifactViewer struct {
 	cx      *core.Scope
+	ctx     context.Context
 	content *core.Signal[*artifactViewerContent]
 	cancel  context.CancelFunc
 }
@@ -27,7 +28,7 @@ type artifactViewerContent struct {
 }
 
 func newArtifactViewer(cx *core.Scope) *artifactViewer {
-	viewer := &artifactViewer{cx: cx, content: core.NewSignal[*artifactViewerContent](cx, nil)}
+	viewer := &artifactViewer{cx: cx, ctx: cx.Context(), content: core.NewSignal[*artifactViewerContent](cx, nil)}
 	cx.Cleanup(viewer.cancelRequest)
 	return viewer
 }
@@ -67,7 +68,7 @@ func (s *workspaceShell) previewArtifact(artifactID string, version int) {
 		return
 	}
 	v.cancelRequest()
-	ctx, cancel := context.WithCancel(v.cx.Context())
+	ctx, cancel := context.WithCancel(v.ctx)
 	v.cancel = cancel
 	v.content.Set(&artifactViewerContent{})
 	go func() {
