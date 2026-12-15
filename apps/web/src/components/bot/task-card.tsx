@@ -105,7 +105,7 @@ function PrChip({ pr }: { pr: PrLink }) {
         href={pr.url}
         target="_blank"
         rel="noreferrer"
-        className={cn(base, "transition-colors hover:bg-accent")}
+        className={cn(base, "transition-colors hover:bg-accent max-sm:min-h-11 pointer-coarse:min-h-11")}
       >
         <GitPullRequest aria-hidden className="size-3 text-muted-foreground" />
         <span>{pr.label}</span>
@@ -243,7 +243,8 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   });
 
   const listTask = listQuery.data?.tasks.find((item) => item.key === taskRef.key);
-  const detailTask = detailQuery.data?.task;
+  const detail = expanded ? detailQuery.data : undefined;
+  const detailTask = detail?.task;
 
   const liveTask: TaskSummary | undefined =
     detailTask && (!listTask || detailTask.revision >= listTask.revision) ? detailTask : listTask;
@@ -253,6 +254,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const status: TaskStatus = liveTask?.status ?? taskRef.status ?? "ready";
   const workState = liveTask?.workState ?? taskRef.workState;
   const stopped = liveTask?.stopped ?? false;
+  const held = stopped || Boolean(liveTask?.attentionReason && liveTask.attentionReason !== "delayed");
   const blocked = liveTask?.blocked ?? taskRef.blocked ?? false;
   const assigneeBotId = liveTask?.assigneeBotId ?? taskRef.assigneeBotId ?? currentBotId;
   const responsibleSessionId = liveTask?.responsibleSessionId ?? taskRef.responsibleSessionId;
@@ -261,7 +263,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const botById = new Map<string | undefined, Bot>(bots.map((bot) => [bot.id, bot]));
   const assigneeBot = botById.get(assigneeBotId) ?? { id: assigneeBotId, name: assigneeBotId || "Bot" };
 
-  const entries = detailQuery.data?.entries ?? [];
+  const entries = detail?.entries ?? [];
   const latestEntries = [...entries].sort((a, b) => b.seq - a.seq).slice(0, 5);
   const latestEntry = latestEntries[0];
 
@@ -383,7 +385,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
     status === "ready" ||
     status === "backlog" ||
     status === "in_review" ||
-    (status === "in_progress" && (stopped || Boolean(responsibleSessionId)));
+    (status === "in_progress" && (held || Boolean(responsibleSessionId)));
 
   return (
     <section
@@ -470,7 +472,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
             </Button>
           ) : null}
 
-          {status === "in_progress" && stopped ? (
+          {status === "in_progress" && held ? (
             <Button
               type="button"
               size="xs"
@@ -482,7 +484,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
             </Button>
           ) : null}
 
-          {status === "in_progress" && !stopped && responsibleSessionId ? (
+          {status === "in_progress" && !held && responsibleSessionId ? (
             <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} />
           ) : null}
 
@@ -589,7 +591,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                               key={`${art.id}:${art.version}`}
                               to="/artifacts"
                               search={{ artifact: art.id, version: art.version }}
-                              className="inline-flex items-center gap-1 rounded-sm bg-primary/10 px-1.5 py-0.5 font-mono text-xs text-primary hover:underline"
+                              className="inline-flex items-center gap-1 rounded-sm bg-primary/10 px-1.5 py-0.5 font-mono text-xs text-primary hover:underline max-sm:min-h-11 pointer-coarse:min-h-11"
                             >
                               <FileText aria-hidden className="size-3" />
                               <span>v{art.version}</span>
@@ -698,9 +700,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                       size="xs"
                       disabled={!canMutate || busy}
                       className={cn("h-7 px-2.5", touchTarget)}
-                      onClick={() => patchTask.mutate({ deliveryAction: stopped ? "resume" : "stop" })}
+                      onClick={() => patchTask.mutate({ deliveryAction: held ? "resume" : "stop" })}
                     >
-                      {stopped ? "Resume" : "Stop"}
+                      {held ? "Resume" : "Stop"}
                     </Button>
                     {responsibleSessionId ? (
                       <SessionAction

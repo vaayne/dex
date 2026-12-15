@@ -158,7 +158,11 @@ test("renders live interactive TaskCard in chat with zero N+1, inline actions, t
     )
     .toBe(true);
 
-  // 4. Move task to in_review with a PR mention -> card updates live, Approve -> Done -> Reopen -> Cancel.
+  // 4. Collapse card, then move task to in_review with a PR mention.
+  // Collapsed card must reflect live listTasks updates immediately without stale detailQuery data or new detail fetches.
+  await renamedCard.getByRole("button", `Collapse ${taskKey} details`, { exact: true }).click();
+  const detailCountBeforeReview = detailRequests.length;
+
   await updateTask({
     client,
     path: { taskKey },
@@ -179,11 +183,14 @@ test("renders live interactive TaskCard in chat with zero N+1, inline actions, t
   });
 
   await expect(renamedCard.getByText("In Review", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(renamedCard.getByText("Ready in PR #284", { exact: true })).toBeVisible();
   await expect(renamedCard.getByText("PR #284", { exact: true }).first()).toBeVisible();
+  expect(detailRequests.length).toBe(detailCountBeforeReview);
 
   await renamedCard.getByRole("button", "Approve", { exact: true }).first().click();
   await expect(renamedCard.getByText("Done", { exact: true })).toBeVisible({ timeout: 15_000 });
 
+  await renamedCard.getByRole("button", `Expand ${taskKey} details`, { exact: true }).click();
   await renamedCard.getByRole("button", "Reopen", { exact: true }).click();
   await expect(renamedCard.getByText("Ready", { exact: true })).toBeVisible({ timeout: 15_000 });
 
