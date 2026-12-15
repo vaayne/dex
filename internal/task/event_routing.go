@@ -62,7 +62,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 	}
 	result := EventRouteResult{TaskID: target.ID}
 	var alerts int64
-	if IsOpenStatus(target.Status) && target.Stopped == 0 && event.ResolveWait {
+	if IsOpenStatus(target.Status) && event.ResolveWait {
 		for _, object := range event.Objects {
 			waits, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
 				EventID: sql.NullString{String: event.ID, Valid: true}, TaskID: target.ID, Namespace: event.Namespace,

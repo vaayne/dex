@@ -1,14 +1,16 @@
 package session
 
 import (
-	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // ErrNothingToCompact means that the session has never run, so it has no context to compact.
@@ -58,8 +60,9 @@ func (s *Service) compactAs(ctx context.Context, botID string, sessionID int64, 
 	return s.runAction(ctx, botID, sessionID, requestID, &instructions)
 }
 
-// Only Continue starts new work. Compact can summarize an existing delivery,
-// including when the Owner supplied no instructions.
+// runAction executes Continue or Compact on a writable native session.
+// Continue binds a submission receipt (and Task delivery scope when active) so
+// tools and stop fencing see the same authority as normal user inputs.
 func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, requestID string, compact *string) error {
 	unlock, err := s.lockSession(ctx, sessionID)
 	if err != nil {
@@ -77,11 +80,6 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	conv, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
-	}
-	if compact == nil {
-		if scoped, err := inDelivery(ctx, s.q, conv); err != nil || scoped {
-			return cmp.Or(err, ErrTaskConflict)
-		}
 	}
 	if conv.AbortPending != 0 {
 		return ErrSessionBusy
@@ -102,33 +100,135 @@ func (s *Service) runAction(ctx context.Context, botID string, sessionID int64, 
 	}
 	ref := engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}
 	if compact == nil {
-		input.Changed = s.activityChanged
-		err = s.engine.Continue(ctx, ref, requestID, input)
-	} else {
-		instructions := *compact
-		if requestID != "" {
-			result, err := json.Marshal(compactResult{Instructions: instructions})
+		if requestID == "" {
+			return fmt.Errorf("%w: request ID is required", engine.ErrInvalidInput)
+		}
+		prior, err := s.q.GetSubmission(ctx, requestID)
+		if err == nil {
+			if prior.SessionID != sessionID || prior.Source != db.SourceUser || prior.Origin != "web" || prior.Content != "" || prior.Attachments != "null" {
+				return ErrOperationID
+			}
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err := s.engine.CheckIdle(ctx, ref); err != nil {
+			return err
+		}
+		err = func() error {
+			s.admissionMu.RLock()
+			defer s.admissionMu.RUnlock()
+			s.writeMu.Lock()
+			defer s.writeMu.Unlock()
+			if s.leaseUntil.Load() != 0 {
+				return engine.ErrMaintenance
+			}
+			tx, q, err := s.writeTransaction(ctx)
 			if err != nil {
 				return err
 			}
-			created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
+			defer func() { _ = tx.Rollback() }()
+			c, err := botSession(ctx, q, botID, sessionID)
+			if err != nil {
+				return err
+			}
+			if c.AbortPending != 0 {
+				return ErrSessionBusy
+			}
+			pending, err := q.CountPendingSession(ctx, sessionID)
+			if err != nil {
+				return err
+			}
+			if pending != 0 {
+				return engine.ErrBusy
+			}
+			now := s.now().UnixMilli()
+			created, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+				ID:          requestID,
+				SessionID:   sessionID,
+				Source:      db.SourceUser,
+				Origin:      "web",
+				Content:     "",
+				Attachments: "null",
+				WhenBusy:    "reject",
+				CreatedAt:   now,
+			})
 			if err != nil {
 				return err
 			}
 			if created == 0 {
-				receipt, err := s.q.GetOperation(ctx, requestID)
-				if err != nil {
+				return ErrOperationID
+			}
+			if err := q.AdmitSubmission(ctx, sqlc.AdmitSubmissionParams{
+				ID:         requestID,
+				AdmittedAt: sql.NullInt64{Int64: now, Valid: true},
+			}); err != nil {
+				return err
+			}
+			if _, scoped, err := tasksvc.ActiveDeliveryTask(ctx, q, sessionID); err != nil {
+				return err
+			} else if scoped {
+				if err := tasksvc.BindInput(ctx, q, requestID); err != nil {
 					return err
 				}
-				var prior compactResult
-				if receipt.Action != "compact" || receipt.SessionID != sessionID ||
-					json.Unmarshal([]byte(receipt.Result), &prior) != nil || prior.Instructions != instructions {
-					return ErrOperationID
+			}
+			return tx.Commit()
+		}()
+		if err != nil {
+			return err
+		}
+		input.Changed = s.activityChanged
+		sub, err := s.engine.Continue(ctx, ref, requestID, input)
+		if err != nil {
+			reason := err.Error()
+			if errors.Is(err, engine.ErrBusy) {
+				reason = rejectedBusy
+			}
+			_ = s.settle(context.WithoutCancel(ctx), requestID, engine.Outcome{Status: "unanswered", Reason: reason})
+			return err
+		}
+		s.activityChanged()
+		if _, loaded := s.waiting.LoadOrStore(requestID, struct{}{}); !loaded {
+			started := s.startWorker(func() {
+				err := s.settleNative(sessionID, requestID, sub)
+				s.waiting.Delete(requestID)
+				if err != nil && s.ctx.Err() == nil {
+					receiptTrace(sessionID, requestID).Warn("reconcile execution receipt", "reason", admissionRetryReason(err))
+					s.retrySession(s.ctx, sessionID)
 				}
+			})
+			if !started {
+				receiptTrace(sessionID, requestID).Warn("input worker did not start")
+				s.waiting.Delete(requestID)
 			}
 		}
-		err = s.engine.Compact(ctx, ref, instructions, requestID, input)
+		s.signal(sessionID)
+		return nil
 	}
+
+	instructions := *compact
+	if requestID != "" {
+		result, err := json.Marshal(compactResult{Instructions: instructions})
+		if err != nil {
+			return err
+		}
+		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
+		if err != nil {
+			return err
+		}
+		if created == 0 {
+			receipt, err := s.q.GetOperation(ctx, requestID)
+			if err != nil {
+				return err
+			}
+			var prior compactResult
+			if receipt.Action != "compact" || receipt.SessionID != sessionID ||
+				json.Unmarshal([]byte(receipt.Result), &prior) != nil || prior.Instructions != instructions {
+				return ErrOperationID
+			}
+		}
+	}
+	err = s.engine.Compact(ctx, ref, instructions, requestID, input)
 	if err == nil {
 		s.signal(sessionID)
 	}

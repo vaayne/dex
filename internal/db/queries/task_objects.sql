@@ -19,7 +19,7 @@ WHERE o.namespace = ? AND o.object_type = ? AND o.object_key = ?;
 INSERT INTO task_waits (task_id, namespace, object_type, object_key, event_type, revision, after_at, alert, generation, deadline_at)
 SELECT t.id, o.namespace, o.object_type, o.object_key, @event_type, @revision, @after_at, @alert, t.generation, sqlc.narg(deadline_at)
 FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.id = @task_id AND t.assignee_bot_id = @bot_id AND t.status NOT IN ('done', 'cancelled') AND t.stopped = 0
+WHERE t.id = @task_id AND t.assignee_bot_id = @bot_id AND t.status NOT IN ('done', 'cancelled')
 AND o.namespace = @namespace AND o.object_type = @object_type AND o.object_key = @object_key
 ON CONFLICT (task_id, namespace, object_type, object_key, event_type, revision, after_at) DO UPDATE SET alert = excluded.alert, deadline_at = excluded.deadline_at WHERE task_waits.generation = excluded.generation AND task_waits.closed_at IS NULL;
 
@@ -27,7 +27,7 @@ ON CONFLICT (task_id, namespace, object_type, object_key, event_type, revision, 
 UPDATE task_waits SET resolved_by = @event_id
 WHERE task_id = @task_id AND resolved_by IS NULL AND closed_at IS NULL AND namespace = @namespace
 AND object_type = @object_type AND object_key = @object_key AND event_type = @event_type
-AND generation = (SELECT generation FROM tasks WHERE tasks.id = task_waits.task_id AND stopped = 0)
+AND generation = (SELECT generation FROM tasks WHERE tasks.id = task_waits.task_id)
 AND (deadline_at IS NULL OR max(CAST(@occurred_at AS INTEGER), CAST(@received_at AS INTEGER)) <= deadline_at)
 AND after_at < @occurred_at AND (task_waits.revision = '' OR task_waits.revision = sqlc.arg(event_revision))
 RETURNING alert;
@@ -73,5 +73,5 @@ WHERE t.responsible_session_id = @session_id AND w.after_at = -w.generation ORDE
 UPDATE task_waits SET closed_at = coalesce(closed_at, CAST(@at AS INTEGER))
 WHERE task_waits.id = @id AND task_waits.after_at = -task_waits.generation AND resolved_by IS NULL AND EXISTS (
   SELECT 1 FROM tasks t WHERE t.id = task_waits.task_id AND t.generation = task_waits.generation
-    AND t.responsible_session_id = @session_id AND t.stopped = 0 AND t.status = 'in_progress'
+    AND t.responsible_session_id = @session_id AND t.status = 'in_progress'
 ) RETURNING *;

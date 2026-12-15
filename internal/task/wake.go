@@ -84,9 +84,6 @@ func (l *Ledger) QueueTerminal(ctx context.Context, source string, item WakeItem
 
 func (l *Ledger) queueDecision(ctx context.Context, botID string, task sqlc.Task, item WakeItem, now int64) (bool, error) {
 	q := l.q
-	if task.Stopped != 0 {
-		return false, nil
-	}
 	target := task.ResponsibleSessionID.Int64
 	if task.Status != StatusInProgress || botID != task.AssigneeBotID || target == 0 {
 		return false, nil

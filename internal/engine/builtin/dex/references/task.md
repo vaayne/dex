@@ -11,8 +11,8 @@ only report findings and never quietly mark a Task `done`. During a Task attenti
 wake, Main can inspect the Task and call `task_update` with `action: "resume"` once
 per milestone if recovery is safe within existing authorization; otherwise reply with
 a concise diagnosis so Dex forwards it to the Owner. `task_new` with `in_progress` starts
-a dedicated Session; do not also start a Worker from Main. Ready and Backlog
-are not running work. Return the Task key and responsible Session ID.
+a dedicated Session; do not also start a Worker from Main. Ready
+is not running work. Return the Task key and responsible Session ID.
 
 - In a delivery Session, read the current Task with `task_read`. Check the
   goal, criteria, blockers, and revision before acting. Keep child work in
@@ -36,4 +36,4 @@ are not running work. Return the Task key and responsible Session ID.
   say which one and do not accept the work.
 - For an extra review, start a Session with `session_new` and check its
   report yourself. The Owner approves a Task that has an Owner Reviewer.
-  A stopped Task needs explicit Owner resume. A late result cannot restart it.
+  Stopping delivery fences the old generation and returns the Task to `ready`. A late result cannot restart it.

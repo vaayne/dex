@@ -209,7 +209,7 @@ func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	out.NextCheckAt = nonzero(t.NextCheckAt.Int64)
 	out.LastMilestoneAt = nonzero(t.LastMilestoneAt)
 	out.Goal, out.AcceptanceCriteria = new(row.Goal), new(t.AcceptanceCriteria)
-	out.Stopped, out.AttentionReason = new(t.Stopped != 0), new(t.AttentionReason)
+	out.AttentionReason = new(t.AttentionReason)
 	out.AcceptanceResult = new(t.AcceptanceResult)
 
 	if state := row.State(t); state != "" {

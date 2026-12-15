@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
@@ -220,12 +221,20 @@ func runInputRequestIDs(ctx context.Context, api callAPI) ([]string, error) {
 // Never promote a later input when the initiating request is missing.
 func inputRequestIDs(tx durable.Tx, convID durable.ConversationId, inputs []durable.SubmissionId) ([]string, error) {
 	need := make(map[durable.SubmissionId]struct{}, len(inputs))
+	found := make(map[durable.SubmissionId]string, len(inputs))
 	for _, subID := range inputs {
+		sub, err := tx.Submission(subID)
+		if err != nil {
+			return nil, err
+		}
+		if sub != nil && sub.Type == durable.SubmissionTypeContinue && sub.RequestId != nil && *sub.RequestId != "" && !strings.HasPrefix(*sub.RequestId, stopResumePrefix) {
+			found[subID] = *sub.RequestId
+			continue
+		}
 		need[subID] = struct{}{}
 	}
-	found := make(map[durable.SubmissionId]string, len(need))
 	var cursor durable.Cursor
-	for len(found) < len(need) {
+	for len(need) > 0 {
 		page, err := tx.ScanEntries(durable.EntryQuery{
 			ConversationId: convID,
 			Order:          new(durable.ScanDescending),
@@ -253,7 +262,8 @@ func inputRequestIDs(tx durable.Tx, convID durable.ConversationId, inputs []dura
 			if sub != nil {
 				if _, ok := need[sub.Id]; ok {
 					found[sub.Id] = data.RequestID
-					if len(found) == len(need) {
+					delete(need, sub.Id)
+					if len(need) == 0 {
 						break
 					}
 				}

@@ -322,8 +322,8 @@ function TaskPropertyStrip({
   const [statusOpen, setStatusOpen] = useState(false);
   useNativeBackOverlay(statusOpen, () => setStatusOpen(false));
   useNativeBackOverlay(assigneeOpen, () => setAssigneeOpen(false));
-  // Mirrors the server: only Stop or an Owner hold accepts Resume; "delayed" is a notice.
-  const held = task.stopped || (task.attentionReason && task.attentionReason !== "delayed");
+  // Mirrors the server: an Owner attention hold accepts Resume; "delayed" is a notice.
+  const held = Boolean(task.attentionReason && task.attentionReason !== "delayed");
   const validNext = nextStatuses(task.status, task.reviewerKind !== "");
   const statusOptions: TaskStatus[] = [task.status, ...validNext];
 
@@ -421,8 +421,7 @@ function TaskPropertyStrip({
             Delivery session
           </Link>
         ) : null}
-        {!isClosed(task.status) &&
-        (task.workState === "needs_attention" || task.stopped || task.responsibleSessionId) ? (
+        {!isClosed(task.status) && (task.workState === "needs_attention" || task.responsibleSessionId) ? (
           <Button
             variant="outline"
             size="xs"
@@ -1162,7 +1161,7 @@ function ThreadComposer({
   const [sentNotice, setSentNotice] = useState<{ botId: string; sessionId: number } | null>(null);
   const pending = useRef<{ id: string; text: string; sessionId: number } | null>(null);
   const client = useQueryClient();
-  const open = task.status === "in_progress" && !task.stopped && Boolean(task.responsibleSessionId);
+  const open = task.status === "in_progress" && Boolean(task.responsibleSessionId);
   const submitVariant = demotePrimary ? "secondary" : "default";
 
   const appendNote = useMutation({

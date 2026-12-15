@@ -249,7 +249,7 @@ func TestUserUpdatesAssignedTaskFromMainWithoutTakingDelivery(t *testing.T) {
 	var main sessionListItem
 	d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
 	var task tasktools.TaskInfo
-	taskToolJSON(t, d, main.ID, "task_new", map[string]string{"title": "Ship", "status": "backlog"}, &task)
+	taskToolJSON(t, d, main.ID, "task_new", map[string]string{"title": "Ship", "status": "ready"}, &task)
 	var note tasktools.TaskEntryInfo
 	taskToolJSON(t, d, main.ID, "task_post", map[string]string{"id": task.ID, "content": "Owner clarification"}, &note)
 	taskToolJSON(t, d, main.ID, "task_update", map[string]string{"id": task.ID, "title": "Ship login", "status": "in_progress"}, &task)

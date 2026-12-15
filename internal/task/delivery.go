@@ -31,11 +31,10 @@ func DeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.T
 }
 
 // ActiveDeliveryTask returns the Task whose responsible Session is the Session
-// or one of its ancestors, only while that Task is actively in progress and
-// not stopped.
+// or one of its ancestors, only while that Task is actively in progress.
 func ActiveDeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.Task, bool, error) {
 	t, ok, err := DeliveryTask(ctx, q, sessionID)
-	if err != nil || !ok || t.Status != StatusInProgress || t.Stopped != 0 {
+	if err != nil || !ok || t.Status != StatusInProgress {
 		return sqlc.Task{}, false, err
 	}
 	return t, true, nil
@@ -64,7 +63,7 @@ func (l *Ledger) startDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 }
 
 func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID string, now int64) (sqlc.Task, error) {
-	if t.Status != StatusInProgress || t.Stopped != 0 || t.ResponsibleSessionID.Valid {
+	if t.Status != StatusInProgress || t.ResponsibleSessionID.Valid {
 		return t, nil
 	}
 	// The responsible Session is the only relation to the Task. Its key is a plain chat key.
@@ -141,17 +140,13 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (string,
 
 // fenceDelivery invalidates the old generation before cancellation can reach
 // a Runner. The dispatcher reconciles only these recorded Session IDs.
-func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, stopped bool, now int64) (sqlc.Task, error) {
+func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, now int64) (sqlc.Task, error) {
 	q := l.q
-	stop := int64(0)
-	if stopped {
-		stop = 1
-	}
 	ids, err := q.ListTaskScopeSessions(ctx, t.ID)
 	if err != nil {
 		return t, err
 	}
-	updated, err := q.FenceTaskScope(ctx, sqlc.FenceTaskScopeParams{ID: t.ID, Stopped: stop})
+	updated, err := q.FenceTaskScope(ctx, t.ID)
 	if err != nil {
 		return updated, err
 	}
@@ -178,29 +173,29 @@ func (l *Ledger) retireSessions(ctx context.Context, ids []int64, now int64) err
 
 func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string, now int64) (sqlc.Task, error) {
 	stop := action == "stop"
-	if stop && t.Stopped != 0 {
+	if stop && t.Status == StatusReady && !t.ResponsibleSessionID.Valid {
 		return t, nil
 	}
 	if !IsOpenStatus(t.Status) {
 		return t, ErrConflict
 	}
-	status, note := t.Status, "Task stopped"
+	status, note := StatusReady, "Task stopped"
 	switch action {
 	case "stop":
 	case "resume":
-		if t.Stopped == 0 && !needsAttention(t) {
+		if t.Status != StatusReady && (t.Status != StatusInProgress || !needsAttention(t)) {
 			return t, ErrConflict
 		}
 		status, note = StatusInProgress, "Task resumed"
 	default:
 		return t, ErrInvalid
 	}
-	updated, err := l.fenceDelivery(ctx, t, stop, now)
+	updated, err := l.fenceDelivery(ctx, t, now)
 	if err != nil {
 		return updated, err
 	}
 	updated, _, err = l.append(ctx, Owner, updated, status, updated.Title, 0,
-		sqlc.InsertTaskEntryParams{Kind: KindStatus, Content: note, CreatedAt: now})
+		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), Content: note, CreatedAt: now})
 	if err != nil || stop {
 		return updated, err
 	}
@@ -221,7 +216,7 @@ func (l *Ledger) ResumeFromAttention(ctx context.Context, actor Actor, source st
 			return t, ErrInvalid
 		}
 	}
-	updated, err := l.fenceDelivery(ctx, t, false, now)
+	updated, err := l.fenceDelivery(ctx, t, now)
 	if err != nil {
 		return updated, err
 	}
@@ -235,18 +230,24 @@ func (l *Ledger) ResumeFromAttention(ctx context.Context, actor Actor, source st
 
 // StopDeliverySession converts foreground Stop only when this Session is the
 // exact current responsible Session. A retired Session cannot stop a replacement.
+func (l *Ledger) StopDeliverySession(ctx context.Context, botID string, id, now int64) (bool, error) {
+	c, err := l.q.GetSession(ctx, id)
+	if err != nil || c.BotID != botID {
+		return false, err
+	}
+	t, ok, err := ActiveDeliveryTask(ctx, l.q, id)
+	if err != nil || !ok || t.ResponsibleSessionID.Int64 != id {
+		return false, err
+	}
+	_, err = l.deliveryAction(ctx, t, "stop", now)
+	return err == nil, err
+}
+
+// StopDeliverySession converts foreground Stop only when this Session is the
+// exact current responsible Session. A retired Session cannot stop a replacement.
 func (s *Service) StopDeliverySession(ctx context.Context, botID string, id int64) (handled bool, err error) {
 	err = s.write(ctx, func(l *Ledger, now int64) error {
-		c, err := l.q.GetSession(ctx, id)
-		if err != nil || c.BotID != botID {
-			return err
-		}
-		t, ok, err := ActiveDeliveryTask(ctx, l.q, id)
-		if err != nil || !ok || t.ResponsibleSessionID.Int64 != id {
-			return err
-		}
-		handled = true
-		_, err = l.deliveryAction(ctx, t, "stop", now)
+		handled, err = l.StopDeliverySession(ctx, botID, id, now)
 		return err
 	})
 	return handled, err

@@ -14,7 +14,7 @@ const addTaskWait = `-- name: AddTaskWait :execrows
 INSERT INTO task_waits (task_id, namespace, object_type, object_key, event_type, revision, after_at, alert, generation, deadline_at)
 SELECT t.id, o.namespace, o.object_type, o.object_key, ?1, ?2, ?3, ?4, t.generation, ?5
 FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
-WHERE t.id = ?6 AND t.assignee_bot_id = ?7 AND t.status NOT IN ('done', 'cancelled') AND t.stopped = 0
+WHERE t.id = ?6 AND t.assignee_bot_id = ?7 AND t.status NOT IN ('done', 'cancelled')
 AND o.namespace = ?8 AND o.object_type = ?9 AND o.object_key = ?10
 ON CONFLICT (task_id, namespace, object_type, object_key, event_type, revision, after_at) DO UPDATE SET alert = excluded.alert, deadline_at = excluded.deadline_at WHERE task_waits.generation = excluded.generation AND task_waits.closed_at IS NULL
 `
@@ -95,7 +95,7 @@ func (q *Queries) FindEventMonitor(ctx context.Context, arg FindEventMonitorPara
 }
 
 const findTaskByObject = `-- name: FindTaskByObject :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.stopped, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.review_seq, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM task_objects o JOIN tasks t ON t.id = o.task_id JOIN bots a ON a.id = t.assignee_bot_id
 WHERE o.namespace = ? AND o.object_type = ? AND o.object_key = ?
 `
 
@@ -126,7 +126,6 @@ func (q *Queries) FindTaskByObject(ctx context.Context, arg FindTaskByObjectPara
 		&i.Revision,
 		&i.ResponsibleSessionID,
 		&i.Generation,
-		&i.Stopped,
 		&i.AcceptanceCriteria,
 		&i.LastMilestoneAt,
 		&i.NextCheckAt,
@@ -436,7 +435,7 @@ const resolveTaskWaits = `-- name: ResolveTaskWaits :many
 UPDATE task_waits SET resolved_by = ?1
 WHERE task_id = ?2 AND resolved_by IS NULL AND closed_at IS NULL AND namespace = ?3
 AND object_type = ?4 AND object_key = ?5 AND event_type = ?6
-AND generation = (SELECT generation FROM tasks WHERE tasks.id = task_waits.task_id AND stopped = 0)
+AND generation = (SELECT generation FROM tasks WHERE tasks.id = task_waits.task_id)
 AND (deadline_at IS NULL OR max(CAST(?7 AS INTEGER), CAST(?8 AS INTEGER)) <= deadline_at)
 AND after_at < ?7 AND (task_waits.revision = '' OR task_waits.revision = ?9)
 RETURNING alert
@@ -491,7 +490,7 @@ const stopEventMonitor = `-- name: StopEventMonitor :one
 UPDATE task_waits SET closed_at = coalesce(closed_at, CAST(?1 AS INTEGER))
 WHERE task_waits.id = ?2 AND task_waits.after_at = -task_waits.generation AND resolved_by IS NULL AND EXISTS (
   SELECT 1 FROM tasks t WHERE t.id = task_waits.task_id AND t.generation = task_waits.generation
-    AND t.responsible_session_id = ?3 AND t.stopped = 0 AND t.status = 'in_progress'
+    AND t.responsible_session_id = ?3 AND t.status = 'in_progress'
 ) RETURNING id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, alert, closed_at, generation, deadline_at
 `
 

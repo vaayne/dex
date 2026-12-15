@@ -228,7 +228,7 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			closing := a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) && a.Status == tasksvc.StatusReady
 			task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now)
 			if closing && errors.Is(err, tasksvc.ErrForbidden) {
-				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot can cancel or reopen its Task, in a direct user turn of Main or a top-level Session; cancelling a held Task requires an Owner-origin direct user turn or the delivery Session; the Owner must resume a stopped Task", err)
+				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot can cancel or reopen its Task, in a direct user turn of Main or a top-level Session; cancelling a held Task requires an Owner-origin direct user turn or the delivery Session", err)
 			}
 			if err != nil {
 				return TaskInfo{}, err

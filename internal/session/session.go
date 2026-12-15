@@ -484,7 +484,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			if err != nil {
 				return 0, err
 			}
-			if conv.ChannelKey != MainKey || channelInput || t.Stopped != 0 || t.Status != tasksvc.StatusInProgress || !t.ResponsibleSessionID.Valid {
+			if conv.ChannelKey != MainKey || channelInput || t.Status != tasksvc.StatusInProgress || !t.ResponsibleSessionID.Valid {
 				return 0, ErrTaskConflict
 			}
 			conv, err = q.GetSession(ctx, t.ResponsibleSessionID.Int64)
@@ -879,6 +879,15 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return err
 		}
 		return s.settle(ctx, p.ID, engine.Outcome{Status: "done"})
+	}
+	if current.Source == db.SourceUser && current.Content == "" && current.Attachments == "null" && current.AdmittedAt.Valid {
+		recovered, err := s.engine.RecoveryOutcome(ctx, ref, p.ID)
+		if err != nil {
+			return err
+		}
+		if recovered.State == engine.RecoveryAbsent {
+			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: "interrupted"})
+		}
 	}
 	var attachments []engine.Attachment
 	if err = json.Unmarshal([]byte(current.Attachments), &attachments); err != nil {

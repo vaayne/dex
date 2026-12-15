@@ -893,49 +893,35 @@ func (a *Bots) Reset(ctx context.Context, ref Ref, requestID, handoff string) er
 // Continue starts a run on the current context without new input, for example after a failed or
 // stopped run. A request ID that exists already starts nothing. It returns ErrBusy while a run is
 // active. A context that ends in an answer gives a run that fails with nothing_to_answer.
-func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input Input) error {
+func (a *Bots) Continue(ctx context.Context, ref Ref, requestID string, input Input) (*Submission, error) {
 	if requestID == "" {
-		return fmt.Errorf("%w: request ID is required", ErrInvalidInput)
+		return nil, fmt.Errorf("%w: request ID is required", ErrInvalidInput)
 	}
 	if input.Model.ModelID == "" {
-		return ErrNoModel
+		return nil, ErrNoModel
 	}
 	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer release()
 	// The user can choose another model after a model error; the continued run uses it.
 	if err := a.configureAPI(ctx, ref, conversation, input, false); err != nil {
-		return err
+		return nil, err
 	}
 	native, err := conversation.Submit(ctx, durable.SubmissionDraft{Type: durable.SubmissionTypeContinue, RequestId: &requestID})
 	if _, ok := errors.AsType[*durable.ConversationBusy](err); ok {
-		return errors.Join(ErrBusy, err)
+		return nil, errors.Join(ErrBusy, err)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	input.RequestID = requestID
-	stopActivity, err := a.startActivityWatch(ctx, ref, conversation, input)
-	if err != nil {
-		slog.Error("track Continue activity", "agent", ref.BotID, "conversation", ref.ID, "error", err)
-		return nil
-	}
-	// A shared watch may keep the callback of an earlier submission.
 	if input.Changed != nil {
 		input.Changed()
 	}
-	settlementCtx := context.WithoutCancel(ctx)
-	a.settle(ref.BotID, func() {
-		_, _ = native.Wait(settlementCtx)
-		stopActivity()
-		if input.Changed != nil {
-			input.Changed()
-		}
-	})
-	return nil
+	return a.settleSubmission(ctx, ref, conversation, input, native), nil
 }
 
 // Compact starts a manual compaction and returns its native task ID. It runs beside an active run;

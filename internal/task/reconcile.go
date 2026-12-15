@@ -67,8 +67,6 @@ func needsAttention(t sqlc.Task) bool {
 
 func (w Work) State(t sqlc.Task) string {
 	switch {
-	case t.Stopped != 0:
-		return "stopped"
 	case t.Status != StatusInProgress && t.Status != StatusInReview:
 		return ""
 	case needsAttention(t):
@@ -102,7 +100,7 @@ func InspectWork(ctx context.Context, q *sqlc.Queries, t sqlc.Task, exclude stri
 		return w, err
 	}
 	w.Blockers = blocks
-	if t.Stopped != 0 || !t.ResponsibleSessionID.Valid || t.Status != StatusInProgress {
+	if !t.ResponsibleSessionID.Valid || t.Status != StatusInProgress {
 		return w, nil
 	}
 	w.CountTaskWorkRow, err = q.CountTaskWork(ctx, sqlc.CountTaskWorkParams{TaskID: t.ID, Generation: t.Generation, ExcludeID: exclude})
@@ -158,7 +156,7 @@ func (s *Service) ReconcileDue(ctx context.Context, now time.Time) error {
 }
 
 func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool) error {
-	if t.Status != StatusInProgress || t.Stopped != 0 || !t.ResponsibleSessionID.Valid ||
+	if t.Status != StatusInProgress || !t.ResponsibleSessionID.Valid ||
 		needsAttention(t) {
 		return nil
 	}
@@ -287,7 +285,7 @@ func (l *Ledger) FallbackAttentionNotice(ctx context.Context, wakeID, status, an
 	if err != nil {
 		return err
 	}
-	if t.Status != StatusInProgress || t.Stopped != 0 || t.Generation != gen || !needsAttention(t) {
+	if t.Status != StatusInProgress || t.Generation != gen || !needsAttention(t) {
 		return nil
 	}
 	body := fmt.Sprintf("Task requires attention (%s).", reason)

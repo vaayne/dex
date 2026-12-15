@@ -122,7 +122,6 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		}},
 		{"start", tasksvc.ErrForbidden, func() error { return update(native("start"), TaskUpdateArgs{ID: ready, Status: "in_progress"}) }},
 		{"move to ready", tasksvc.ErrForbidden, func() error { return update(native("ready"), TaskUpdateArgs{ID: solo, Status: "ready"}) }},
-		{"move to backlog", tasksvc.ErrForbidden, func() error { return update(native("backlog"), TaskUpdateArgs{ID: solo, Status: "backlog"}) }},
 		{"cancel", tasksvc.ErrForbidden, func() error { return update(native("cancel"), TaskUpdateArgs{ID: solo, Status: "cancelled"}) }},
 		{"rename", tasksvc.ErrForbidden, func() error { return update(native("rename"), TaskUpdateArgs{ID: solo, Title: "Renamed"}) }},
 		{"link session", tasksvc.ErrForbidden, func() error { return update(native("link"), TaskUpdateArgs{ID: solo, Session: "7"}) }},

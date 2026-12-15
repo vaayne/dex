@@ -158,7 +158,7 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 			return sqlc.Task{}, err
 		}
 	}
-	if assigned && task.Status == StatusInProgress && task.Stopped == 0 {
+	if assigned && task.Status == StatusInProgress {
 		task, err = l.startDelivery(ctx, task, now)
 	}
 	return task, err
@@ -193,7 +193,7 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 			}
 		}
 		if assigned {
-			task, err = l.fenceDelivery(ctx, task, task.Stopped != 0, now)
+			task, err = l.fenceDelivery(ctx, task, now)
 			if err != nil {
 				return sqlc.Task{}, false, err
 			}
@@ -230,7 +230,7 @@ func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, r
 		}
 	}
 
-	if (assigned || changedReviewer) && task.Status == StatusInReview && task.Stopped == 0 {
+	if (assigned || changedReviewer) && task.Status == StatusInReview {
 		// The new reviewer must get a different review sequence. An explicit
 		// Owner handoff keeps its provenance when the reviewer changes.
 		reviewActor, meta := actor, "{}"

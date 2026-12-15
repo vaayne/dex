@@ -3243,7 +3243,7 @@ components:
           description: The responsible Session receives a decision when the wait resolves.
     TaskStatus: {
       type: string,
-      enum: [backlog, ready, in_progress, in_review, done, cancelled],
+      enum: [ready, in_progress, in_review, done, cancelled],
     }
     TaskReviewerKind: { type: string, enum: ["", owner] }
     TaskList:
@@ -3257,7 +3257,6 @@ components:
     TaskWorkState:
       type: string
       enum: [
-        stopped,
         needs_attention,
         review,
         needs_input,
@@ -3309,7 +3308,6 @@ components:
         responsibleSessionId: { type: integer, format: int64 }
         goal: { type: string }
         acceptanceCriteria: { type: string }
-        stopped: { type: boolean }
         lastMilestoneAt: { type: integer, format: int64 }
         nextCheckAt: { type: integer, format: int64 }
         attentionReason: { type: string }
@@ -3348,7 +3346,7 @@ components:
       required: [assigneeBotId, title]
       properties:
         title: { type: string, minLength: 1, maxLength: 160 }
-        status: { type: string, enum: [backlog, ready, in_progress] }
+        status: { type: string, enum: [ready, in_progress] }
         assigneeBotId: { type: string }
         reviewerKind: { $ref: "#/components/schemas/TaskReviewerKind" }
         acceptanceCriteria: { type: string, maxLength: 32000 }
@@ -3382,7 +3380,7 @@ components:
         title: { type: string, minLength: 1, maxLength: 160 }
         assigneeBotId: { type: string }
         note: { type: string, maxLength: 32000 }
-        status: { type: string, enum: [backlog, ready, in_progress] }
+        status: { type: string, enum: [ready, in_progress] }
         reviewer: { type: string, enum: [none, owner] }
         dependsOn: { type: array, items: { type: string } }
     TaskDependencyCreate:

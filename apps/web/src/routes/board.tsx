@@ -90,7 +90,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
   );
 
   const upNextPrimary = [...groups.upNextPinned, ...groups.upNextReady];
-  const upNextCount = upNextPrimary.length + groups.upNextBacklog.length;
+  const upNextCount = upNextPrimary.length;
   const openColumnCount = (groups.inProgress.length > 0 ? 1 : 0) + (upNextCount > 0 ? 1 : 0);
 
   const hasAnyContent =
@@ -262,21 +262,6 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                       <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
                     ))}
                   </ul>
-                ) : null}
-                {groups.upNextBacklog.length > 0 ? (
-                  <>
-                    {upNextPrimary.length > 0 ? (
-                      <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
-                        <span>Backlog</span>
-                        <span aria-hidden className="h-px flex-1 bg-border" />
-                      </div>
-                    ) : null}
-                    <ul className={upNextPrimary.length > 0 ? "mt-2 space-y-2.5" : "mt-2.5 space-y-2.5"}>
-                      {groups.upNextBacklog.map((task) => (
-                        <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-                      ))}
-                    </ul>
-                  </>
                 ) : null}
               </BoardSection>
             ) : null}
@@ -740,22 +725,12 @@ function taskStatusHint(task: TaskSummary): TaskHint {
     return { label: statusLabel[task.status] };
   }
 
-  const stopped = Boolean(task.stopped || task.workState === "stopped");
-
-  if (task.blocked && stopped) {
-    return { label: "Blocked · Stopped", urgent: true };
-  }
-
   if (task.blocked) {
     if (task.workState) {
       return { label: `Blocked · ${workLabel[task.workState]}`, urgent: true };
     }
 
-    return { label: task.status === "backlog" ? "Blocked · Backlog" : "Blocked", urgent: true };
-  }
-
-  if (stopped) {
-    return { label: "Stopped", urgent: true };
+    return { label: "Blocked", urgent: true };
   }
 
   if (task.workState === "needs_attention" || task.workState === "needs_input") {
@@ -778,8 +753,6 @@ function taskStatusDotClass(task: TaskSummary) {
 
   if (
     task.blocked ||
-    task.stopped ||
-    task.workState === "stopped" ||
     task.workState === "needs_attention" ||
     task.workState === "needs_input" ||
     task.status === "in_review"

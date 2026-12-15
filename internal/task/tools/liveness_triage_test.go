@@ -68,8 +68,8 @@ func TestUserMainAttentionResumeRequiresBoundWakeAndConsumesBudget(t *testing.T)
 		}
 	}
 
-	// And when the Task is stopped, even the matching attention wake cannot resume it.
-	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET stopped = 1 WHERE id = ?`, row.ID); err != nil {
+	// And when the Task has been stopped back to ready, even the matching attention wake cannot resume it.
+	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET status = 'ready' WHERE id = ?`, row.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Update(ctx, toolCall("assignee", 1, wakeID, "resume-stopped"), TaskUpdateArgs{
@@ -77,7 +77,7 @@ func TestUserMainAttentionResumeRequiresBoundWakeAndConsumesBudget(t *testing.T)
 	}); !errors.Is(err, tasksvc.ErrForbidden) {
 		t.Fatalf("stopped task resume: got %v, want ErrForbidden", err)
 	}
-	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET stopped = 0 WHERE id = ?`, row.ID); err != nil {
+	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET status = 'in_progress' WHERE id = ?`, row.ID); err != nil {
 		t.Fatal(err)
 	}
 

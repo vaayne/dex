@@ -102,7 +102,7 @@ func (c Session) EffectiveRunnerID() string {
 
 // lastEnd names how the input that ended last ended. A rejected input never ran, so it is no result.
 func lastEnd(status, reason sql.NullString, at sql.NullInt64) (string, int64) {
-	if !status.Valid || reason.String == rejectedBusy {
+	if !status.Valid || reason.String == rejectedBusy || reason.String == "nothing_to_answer" {
 		return "", 0
 	}
 	return turnOutcome(status.String, reason.String), at.Int64

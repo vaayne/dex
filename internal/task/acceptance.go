@@ -17,9 +17,6 @@ func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, source strin
 	if err := authorize(ctx, l.q, actor, source, t, action); err != nil {
 		return t, err
 	}
-	if t.Stopped != 0 {
-		return t, ErrConflict
-	}
 	body, err := Content(result)
 	if err != nil {
 		return t, ErrInvalid
@@ -72,7 +69,7 @@ func (l *Ledger) CloseForOwner(ctx context.Context, actor Actor, source string, 
 	}
 	if t.ResponsibleSessionID.Valid {
 		var err error
-		t, err = l.fenceDelivery(ctx, t, false, now)
+		t, err = l.fenceDelivery(ctx, t, now)
 		if err != nil {
 			return t, err
 		}

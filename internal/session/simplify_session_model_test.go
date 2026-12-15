@@ -15,12 +15,11 @@ import (
 func TestUserTaskNonActiveStatesNeverBlockMessagesOrAnswers(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		status  string
-		stopped int64
+		name   string
+		status string
 	}{
 		{name: "in_review", status: tasksvc.StatusInReview},
-		{name: "stopped", status: tasksvc.StatusInProgress, stopped: 1},
+		{name: "ready", status: tasksvc.StatusReady},
 		{name: "done", status: tasksvc.StatusDone},
 		{name: "cancelled", status: tasksvc.StatusCancelled},
 	} {
@@ -63,7 +62,7 @@ func TestUserTaskNonActiveStatesNeverBlockMessagesOrAnswers(t *testing.T) {
 			if _, err := r.conn.ExecContext(ctx, `UPDATE submissions SET status = 'done', settled_at = 1 WHERE id = ?`, wake.ID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := r.conn.ExecContext(ctx, `UPDATE tasks SET status = ?, stopped = ? WHERE id = ?`, tc.status, tc.stopped, task.ID); err != nil {
+			if _, err := r.conn.ExecContext(ctx, `UPDATE tasks SET status = ? WHERE id = ?`, tc.status, task.ID); err != nil {
 				t.Fatal(err)
 			}
 
@@ -119,9 +118,56 @@ func TestUserStopInReviewDoesNotFenceTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Status != tasksvc.StatusInReview || after.Stopped != 0 || after.Generation != task.Generation {
-		t.Fatalf("task mutated by in_review Stop: status=%q stopped=%d gen=%d (want in_review/0/%d)",
-			after.Status, after.Stopped, after.Generation, task.Generation)
+	if after.Status != tasksvc.StatusInReview || after.Generation != task.Generation {
+		t.Fatalf("task mutated by in_review Stop: status=%q gen=%d (want in_review/%d)",
+			after.Status, after.Generation, task.Generation)
+	}
+}
+
+func TestChannelStopCommandFencesActiveDeliveryTask(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r := startNative(t, "echo")
+	tasks := tasksvc.New(r.conn, nil)
+	r.service.ConfigureTasks(tasks)
+	bindTestChannelPolicy(r.service)
+
+	// Given an active in_progress Task with a responsible delivery Session and a pending /stop command row.
+	task, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+		AssigneeBotID: "bot", Title: "Channel stop delivery", Status: tasksvc.StatusInProgress,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := task.ResponsibleSessionID.Int64
+	conv, err := r.q.GetSession(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const sourceKey = "telegram:chat:1:stop-delivery"
+	if err := r.q.CreateChannelCommand(ctx, sqlc.CreateChannelCommandParams{
+		BotID: "bot", SourceKey: sourceKey, Peer: "telegram:1", ChannelKey: conv.ChannelKey, Command: "/stop",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// When a channel /stop command targets that delivery Session.
+	if err := r.service.StopChannelCommand(ctx, "bot", sessionID, sourceKey, "Stopped"); err != nil {
+		t.Fatalf("StopChannelCommand on delivery session: %v", err)
+	}
+
+	// Then the Task is atomically fenced and returned to ready, and the command receipt is saved.
+	after, err := r.q.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != tasksvc.StatusReady || after.ResponsibleSessionID.Valid || after.Generation != task.Generation+1 {
+		t.Fatalf("task after channel /stop = status=%q responsible=%v gen=%d, want ready/null/%d",
+			after.Status, after.ResponsibleSessionID, after.Generation, task.Generation+1)
+	}
+	cmd, err := r.q.GetChannelCommand(ctx, sourceKey)
+	if err != nil || cmd.Answer != "Stopped" {
+		t.Fatalf("channel command receipt = %q, %v; want %q", cmd.Answer, err, "Stopped")
 	}
 }
 
