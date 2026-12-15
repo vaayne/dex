@@ -61,6 +61,16 @@ func TestUserDoesNotReceiveStaleAttentionAfterQuietHours(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			var wakeID string
+			if err := conn.QueryRowContext(ctx, `SELECT id FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE ?`,
+				tasksvc.AttentionWakePrefix(row.ID, row.Generation)+"%").Scan(&wakeID); err != nil {
+				t.Fatalf("missing Main attention wake: %v", err)
+			}
+			if err := commitLedger(ctx, t, conn, svc, func(_ *sqlc.Queries, l *tasksvc.Ledger) error {
+				return l.FallbackAttentionNotice(ctx, wakeID, "done", "Needs owner review", at.UnixMilli())
+			}); err != nil {
+				t.Fatal(err)
+			}
 			var status string
 			var deliverAfter int64
 			if err := conn.QueryRowContext(ctx, `SELECT status, deliver_after FROM outbox_messages WHERE topic_key=? AND id NOT IN ('frozen','final')`, "task-progress:"+row.ID).Scan(&status, &deliverAfter); err != nil || status != "pending" || deliverAfter != end {

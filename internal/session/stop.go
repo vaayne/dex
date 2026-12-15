@@ -11,6 +11,7 @@ import (
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // StopChannelCommand saves the answer in the withdrawal transaction.
@@ -71,6 +72,7 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 		return "", err
 	}
 	now := sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
+	ledger := tasksvc.NewLedger(q)
 	if c.ChannelKey == MainKey {
 		// Session cancellation withdraws the Inbox, so no task Stop needs to resume it.
 		if err := q.SupersedeMainTurnStops(ctx, c.ID); err != nil {
@@ -78,6 +80,15 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 		}
 		if s.discardStagedIn != nil {
 			if err := s.discardStagedIn(ctx, q, botID); err != nil {
+				return "", err
+			}
+		}
+		attentionWakes, err := q.ListPendingAttentionWakes(ctx, c.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, wakeID := range attentionWakes {
+			if err := ledger.FallbackAttentionNotice(ctx, wakeID, "unanswered", "", now.Int64); err != nil {
 				return "", err
 			}
 		}
@@ -104,6 +115,7 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	s.tasks.Notify(ledger)
 	s.activityChanged()
 	s.Changes.Publish(change.TopicAutomations)
 	return c.ChannelKey, nil

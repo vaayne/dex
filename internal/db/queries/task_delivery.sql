@@ -50,6 +50,8 @@ SELECT
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NULL) AS INTEGER) AS decisions,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NOT NULL) AS INTEGER) AS workers,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
+  CAST(coalesce(min(s.created_at) FILTER (WHERE s.admitted_at IS NULL), 0) AS INTEGER) AS oldest_queued_at,
+  CAST(coalesce(min(s.admitted_at) FILTER (WHERE s.admitted_at IS NOT NULL), 0) AS INTEGER) AS oldest_admitted_at,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors p ON p.source_submission_id = source.submission_id
     WHERE source.task_id = @task_id AND source.generation = @generation AND p.kind = 'command'
     AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
@@ -100,6 +102,15 @@ SELECT count(*) FROM task_waits WHERE task_id = @id AND generation = @generation
 UPDATE tasks SET acceptance_result = @result,
     last_milestone_at = @at, next_check_at = NULL, attention_reason = ''
 WHERE id = @id AND generation = @generation RETURNING *;
+
+-- name: CountRecentAttentionResumes :one
+SELECT CAST(count(*) AS INTEGER) FROM task_entries e
+WHERE e.task_id = @task_id
+  AND e.kind = 'status'
+  AND e.meta_json = '{"status":"in_progress","resume":"attention"}'
+  AND e.created_at >= @last_milestone_at
+  AND e.seq > coalesce((SELECT max(r.seq) FROM task_entries r
+      WHERE r.task_id = @task_id AND (r.actor_kind = 'owner' OR (r.kind = 'status' AND r.meta_json <> '{"status":"in_progress","resume":"attention"}'))), 0);
 
 -- name: TouchTaskMilestone :one
 UPDATE tasks SET last_milestone_at = max(last_milestone_at + 1, CAST(@at AS INTEGER)), attention_reason = '',

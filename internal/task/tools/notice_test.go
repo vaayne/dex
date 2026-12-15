@@ -58,7 +58,7 @@ func TestUserTaskAcceptanceAndNoticeRollBackAndReplayTogether(t *testing.T) {
 	}
 }
 
-func TestUserGetsOneDelayNoticeWhileDeliveryIsQueued(t *testing.T) {
+func TestUserQueuedWorkDoesNotSpamDelayAndEscalatesToMainWhenStalled(t *testing.T) {
 	t.Parallel()
 	s, conn := openTools(t)
 	ctx := t.Context()
@@ -71,16 +71,41 @@ func TestUserGetsOneDelayNoticeWhileDeliveryIsQueued(t *testing.T) {
 	if err != nil || !row.NextCheckAt.Valid {
 		t.Fatalf("Task missing its deadline: %+v, %v", row, err)
 	}
-	first := time.UnixMilli(row.NextCheckAt.Int64)
-	for _, elapsed := range []time.Duration{0, 20 * time.Minute, time.Hour} {
-		if err := s.tasks.ReconcileDue(ctx, first.Add(elapsed)); err != nil {
-			t.Fatal(err)
-		}
+	// Before 20 minutes of queue wait (by forcing an early due check), live work defers quietly with no delay notice.
+	early := time.UnixMilli(row.NextCheckAt.Int64).Add(-5 * time.Minute)
+	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET next_check_at = ? WHERE id = ?`, early.UnixMilli(), task.ID); err != nil {
+		t.Fatal(err)
 	}
-	var notices, input int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND source_submission_id = 'user' AND body LIKE '%No verified change in 20 minutes%'`).Scan(&notices); err != nil || notices != 1 {
-		t.Fatalf("expected one factual delay notification: %d, %v", notices, err)
+	if err := s.tasks.ReconcileDue(ctx, early); err != nil {
+		t.Fatal(err)
 	}
+	var notices, mainWakes int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND source_submission_id = 'user'`).Scan(&notices); err != nil || notices != 0 {
+		t.Fatalf("expected no delay notification while queued under 20m: %d, %v", notices, err)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE 'task-attention:%'`).Scan(&mainWakes); err != nil || mainWakes != 0 {
+		t.Fatalf("expected no Main wake before 20m stall: %d, %v", mainWakes, err)
+	}
+
+	// At >= 20 minutes queued without admission, reconcile escalates as queued_stalled and wakes Main (not user directly).
+	stalledAt := time.UnixMilli(row.NextCheckAt.Int64).Add(time.Minute)
+	if _, err := conn.ExecContext(ctx, `UPDATE tasks SET next_check_at = ? WHERE id = ?`, stalledAt.UnixMilli(), task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.tasks.ReconcileDue(ctx, stalledAt); err != nil {
+		t.Fatal(err)
+	}
+	after, err := q.GetTask(ctx, task.ID)
+	if err != nil || after.AttentionReason != "queued_stalled" {
+		t.Fatalf("expected queued_stalled attention, got %+v, %v", after, err)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE ?`, tasksvc.AttentionWakePrefix(task.ID, after.Generation)+"%").Scan(&mainWakes); err != nil || mainWakes != 1 {
+		t.Fatalf("expected one Main attention wake: %d, %v", mainWakes, err)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND source_submission_id = 'user'`).Scan(&notices); err != nil || notices != 0 {
+		t.Fatalf("first attention should route to Main before notifying user: %d, %v", notices, err)
+	}
+	var input int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = ?`, row.ResponsibleSessionID.Int64).Scan(&input); err != nil || input != 1 {
 		t.Fatalf("queued delivery polled the model or duplicated an input: %d, %v", input, err)
 	}
@@ -88,24 +113,46 @@ func TestUserGetsOneDelayNoticeWhileDeliveryIsQueued(t *testing.T) {
 
 func TestUserDueTaskFailureDoesNotRollBackOtherNotices(t *testing.T) {
 	t.Parallel()
-	// Given two queued deliveries at the same deadline.
+	// Given two stalled deliveries whose single Main attention resume has already been used.
 	s, conn := openTools(t)
 	ctx := t.Context()
+	q := sqlc.New(conn)
+	firstStall := time.Now().Add(time.Hour)
+	created := make([]TaskInfo, 0, 2)
 	for _, name := range []string{"broken", "ready"} {
-		if _, err := s.New(ctx, toolCall("assignee", 1, "user", name), TaskNewArgs{Title: name, Status: tasksvc.StatusInProgress}); err != nil {
+		info, err := s.New(ctx, toolCall("assignee", 1, "user", name), TaskNewArgs{Title: name, Status: tasksvc.StatusInProgress})
+		if err != nil {
 			t.Fatal(err)
 		}
+		created = append(created, info)
 	}
-	now := time.Now().Add(time.Hour)
+	if err := s.tasks.ReconcileDue(ctx, firstStall); err != nil {
+		t.Fatal(err)
+	}
+	for _, info := range created {
+		row, err := q.GetTask(ctx, info.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wakeID string
+		if err := conn.QueryRowContext(ctx, `SELECT id FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE ?`,
+			tasksvc.AttentionWakePrefix(row.ID, row.Generation)+"%").Scan(&wakeID); err != nil {
+			t.Fatalf("missing Main attention wake for %s: %v", info.Title, err)
+		}
+		if _, err := s.Update(ctx, toolCall("assignee", 1, wakeID, "resume-"+info.Title), TaskUpdateArgs{ID: info.Key, Action: "resume"}); err != nil {
+			t.Fatalf("resume %s: %v", info.Title, err)
+		}
+	}
+	now := time.Now().Add(2 * time.Hour)
 	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER fail_one BEFORE INSERT ON task_entries WHEN (SELECT title FROM tasks WHERE id=NEW.task_id)='broken' BEGIN SELECT RAISE(ABORT,'fixture failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	// When one Task cannot commit its fact, the other still notifies the Owner.
+	// When one Task cannot commit its attention fact, the other still notifies the Owner.
 	if err := s.tasks.ReconcileDue(ctx, now); err == nil {
 		t.Fatal("missing Task failure")
 	}
 	var notices int
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 1 {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body LIKE '%queued for at least 20 minutes%'`).Scan(&notices); err != nil || notices != 1 {
 		t.Fatalf("notices=%d, err=%v", notices, err)
 	}
 	// The failed Task retries alone.
@@ -115,7 +162,7 @@ func TestUserDueTaskFailureDoesNotRollBackOtherNotices(t *testing.T) {
 	if err := s.tasks.ReconcileDue(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body LIKE '%No verified change%'`).Scan(&notices); err != nil || notices != 2 {
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel = 'web' AND body LIKE '%queued for at least 20 minutes%'`).Scan(&notices); err != nil || notices != 2 {
 		t.Fatalf("notices=%d, err=%v", notices, err)
 	}
 }

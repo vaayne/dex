@@ -258,6 +258,36 @@ func (q *Queries) GetTaskEntry(ctx context.Context, arg GetTaskEntryParams) (Tas
 	return i, err
 }
 
+const getTaskEntryByID = `-- name: GetTaskEntryByID :one
+SELECT id, task_id, seq, kind, tag, actor_kind, actor_bot_id, actor_execution_id, trust, event_id, meta_json, content, created_at FROM task_entries WHERE id = ? AND task_id = ?
+`
+
+type GetTaskEntryByIDParams struct {
+	ID     int64  `json:"id"`
+	TaskID string `json:"task_id"`
+}
+
+func (q *Queries) GetTaskEntryByID(ctx context.Context, arg GetTaskEntryByIDParams) (TaskEntry, error) {
+	row := q.db.QueryRowContext(ctx, getTaskEntryByID, arg.ID, arg.TaskID)
+	var i TaskEntry
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.Seq,
+		&i.Kind,
+		&i.Tag,
+		&i.ActorKind,
+		&i.ActorBotID,
+		&i.ActorExecutionID,
+		&i.Trust,
+		&i.EventID,
+		&i.MetaJson,
+		&i.Content,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getTaskGoal = `-- name: GetTaskGoal :one
 SELECT CAST(coalesce((SELECT e.content FROM task_entries e
   WHERE e.task_id = ?1 AND e.seq = 1 AND e.kind = 'note' AND e.meta_json = '{"brief":true}'

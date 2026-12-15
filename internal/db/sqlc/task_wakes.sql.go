@@ -19,6 +19,33 @@ func (q *Queries) ClearTaskWakeAssociation(ctx context.Context, submissionID str
 	return err
 }
 
+const createMainAttentionWake = `-- name: CreateMainAttentionWake :execrows
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context)
+VALUES (?1, ?2, ?3, 'null', NULL, '', 'wake', 'followUp', 'pending', ?4, '{}')
+ON CONFLICT DO NOTHING
+`
+
+type CreateMainAttentionWakeParams struct {
+	ID        string `json:"id"`
+	SessionID int64  `json:"session_id"`
+	Content   string `json:"content"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// Route Task attention to the Assignee Bot's Main session before notifying the Owner.
+func (q *Queries) CreateMainAttentionWake(ctx context.Context, arg CreateMainAttentionWakeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createMainAttentionWake,
+		arg.ID,
+		arg.SessionID,
+		arg.Content,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createTaskWake = `-- name: CreateTaskWake :exec
 INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context)
 VALUES (?1, ?2, ?3, 'null', ?1, '', 'task', 'pending', ?4, '{}')
@@ -93,6 +120,35 @@ func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (S
 		&i.ReportedFinal,
 	)
 	return i, err
+}
+
+const listPendingAttentionWakes = `-- name: ListPendingAttentionWakes :many
+SELECT id FROM submissions
+WHERE session_id = ?1 AND source = 'wake' AND status = 'pending' AND id LIKE 'task-attention:%'
+ORDER BY rowid
+`
+
+func (q *Queries) ListPendingAttentionWakes(ctx context.Context, sessionID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingAttentionWakes, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateUnadmittedTaskWake = `-- name: UpdateUnadmittedTaskWake :exec

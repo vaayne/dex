@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
@@ -23,11 +24,12 @@ var ErrInvalid = errors.New("invalid task tool call")
 
 // Service checks the caller and applies each change with its replay record in one transaction.
 type Service struct {
-	db                *sql.DB
-	q                 *sqlc.Queries
-	now               func() time.Time
-	tasks             *tasksvc.Service
-	channelUserOrigin func(string) bool
+	db                 *sql.DB
+	q                  *sqlc.Queries
+	now                func() time.Time
+	tasks              *tasksvc.Service
+	channelUserOrigin  func(string) bool
+	channelOwnerOrigin func(string) bool
 }
 
 func New(conn *sql.DB) *Service {
@@ -40,8 +42,9 @@ func (s *Service) ConfigureTasks(tasks *tasksvc.Service) {
 }
 
 // ConfigureChannelOrigins binds the owner of channel origin rules before the tools start.
-func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
+func (s *Service) ConfigureChannelOrigins(userOrigin, ownerOrigin func(string) bool) {
 	s.channelUserOrigin = userOrigin
+	s.channelOwnerOrigin = ownerOrigin
 }
 
 // Handlers binds the engine tools to this service.
@@ -116,7 +119,8 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
 		return zero, errors.Join(tasksvc.ErrForbidden, err)
 	}
-	actor, err := tasksvc.BotForInput(ctx, q, conv, source)
+	owner := session.ToolInput(source, s.channelOwnerOrigin) == db.SourceUser
+	actor, err := tasksvc.BotForInput(ctx, q, conv, source, owner)
 	if err != nil {
 		return zero, err
 	}
@@ -172,13 +176,42 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			return TaskInfo{}, invalid("the title has 1 to 160 characters")
 		}
 	}
-	if title == "" && a.Status == "" && a.Session == "" {
+	if a.Action != "" {
+		if a.Action != "resume" {
+			return TaskInfo{}, invalid("action must be resume")
+		}
+		if title != "" || a.Status != "" || a.Session != "" {
+			return TaskInfo{}, invalid("resume cannot be combined with title, status, or session")
+		}
+	}
+	if title == "" && a.Status == "" && a.Session == "" && a.Action == "" {
 		return TaskInfo{}, invalid("give at least one field to change")
 	}
 	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
 		task, err := readableTask(ctx, q, actor, a.ID)
 		if err != nil {
 			return TaskInfo{}, err
+		}
+		if a.Action == "resume" {
+			note := a.Note
+			if strings.TrimSpace(note) == "" {
+				note = a.Result
+			}
+			task, err = l.ResumeFromAttention(ctx, actor, source, task, note, now)
+			if err != nil {
+				return TaskInfo{}, err
+			}
+			return taskInfo(ctx, q, task)
+		}
+		if a.Status == tasksvc.StatusDone && !actor.Scoped() {
+			if title != "" || a.Session != "" {
+				return TaskInfo{}, invalid("acceptance is a separate decision")
+			}
+			task, err = l.CloseForOwner(ctx, actor, source, task, a.Result, now)
+			if err != nil {
+				return TaskInfo{}, err
+			}
+			return taskInfo(ctx, q, task)
 		}
 		if a.Status == tasksvc.StatusDone || a.Status == tasksvc.StatusInReview {
 			if title != "" || a.Session != "" {
@@ -195,7 +228,7 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			closing := a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) && a.Status == tasksvc.StatusReady
 			task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now)
 			if closing && errors.Is(err, tasksvc.ErrForbidden) {
-				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot can cancel or reopen its Task, in a direct user turn of Main or a top-level Session; cancel requires that no delivery Session holds the Task; a delivery Session can cancel its own Task; the Owner must resume a stopped Task", err)
+				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot can cancel or reopen its Task, in a direct user turn of Main or a top-level Session; cancelling a held Task requires an Owner-origin direct user turn or the delivery Session; the Owner must resume a stopped Task", err)
 			}
 			if err != nil {
 				return TaskInfo{}, err

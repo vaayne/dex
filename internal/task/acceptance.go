@@ -2,6 +2,7 @@ package task
 
 import (
 	"context"
+	"strings"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
@@ -48,6 +49,47 @@ func (l *Ledger) VerifyAcceptance(ctx context.Context, actor Actor, source strin
 		return t, err
 	}
 	if err := l.enqueueTaskNotice(ctx, t, entry.ID, "decision", body, now); err != nil {
+		return t, err
+	}
+	return l.q.GetTask(ctx, t.ID)
+}
+
+// CloseForOwner closes an in_progress or in_review Task on a direct Owner-origin
+// user turn from a non-delivery top-level Session, fencing any active delivery.
+func (l *Ledger) CloseForOwner(ctx context.Context, actor Actor, source string, t sqlc.Task, result string, now int64) (sqlc.Task, error) {
+	if err := authorize(ctx, l.q, actor, source, t, ActionClose); err != nil {
+		return t, err
+	}
+	var body string
+	if strings.TrimSpace(result) == "" && t.Status == StatusInReview && t.AcceptanceResult != "" {
+		body = t.AcceptanceResult
+	} else {
+		var err error
+		body, err = Content(result)
+		if err != nil {
+			return t, ErrInvalid
+		}
+	}
+	if t.ResponsibleSessionID.Valid {
+		var err error
+		t, err = l.fenceDelivery(ctx, t, false, now)
+		if err != nil {
+			return t, err
+		}
+	}
+	var err error
+	t, err = l.q.SetTaskAcceptance(ctx, sqlc.SetTaskAcceptanceParams{ID: t.ID, Generation: t.Generation, At: now, Result: body})
+	if err != nil {
+		return t, err
+	}
+	t, _, err = l.append(ctx, actor, t, t.Status, t.Title, t.ReviewSeq, sqlc.InsertTaskEntryParams{
+		Kind: KindNote, Tag: TagDecision, Content: body, CreatedAt: now,
+	})
+	if err != nil {
+		return t, err
+	}
+	t, err = l.changeStatus(ctx, actor, t, StatusDone, now)
+	if err != nil {
 		return t, err
 	}
 	return l.q.GetTask(ctx, t.ID)

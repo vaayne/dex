@@ -256,8 +256,11 @@ func TestUserUpdatesAssignedTaskFromMainWithoutTakingDelivery(t *testing.T) {
 	if task.Title != "Ship login" || task.ResponsibleSessionID == 0 || task.ResponsibleSessionID == main.ID {
 		t.Fatalf("expected independent delivery: %+v", task)
 	}
-	if got := taskTool(t, d, main.ID, "task_update", map[string]string{"id": task.ID, "status": "done", "result": "not verified"}); strings.HasPrefix(got, "tool: {") {
-		t.Fatalf("Main closed an active delivery: %s", got)
+	// On a direct Owner-origin Web user turn, Main can close the active Task and fence its delivery.
+	var closed tasktools.TaskInfo
+	taskToolJSON(t, d, main.ID, "task_update", map[string]string{"id": task.ID, "status": "done", "result": "Verified by Owner"}, &closed)
+	if closed.Status != "done" || closed.ResponsibleSessionID != 0 {
+		t.Fatalf("Main failed to close active delivery on Owner turn: %+v", closed)
 	}
 }
 
@@ -280,12 +283,17 @@ func TestUserAssigneeCancelsAndReopensItsTask(t *testing.T) {
 		t.Fatalf("reopen = %+v", got)
 	}
 
-	// Then Main cannot cancel a Task that its delivery Session holds, but that Session can.
+	// On a direct Owner-origin Web turn, Main can cancel a held Task and fence its delivery;
+	// a delivery Session can also cancel its own Task.
+	var heldByMain tasktools.TaskInfo
+	taskToolJSON(t, d, main, "task_new", map[string]string{"title": "Held work cancelled by Main", "status": "in_progress"}, &heldByMain)
+	taskToolJSON(t, d, main, "task_update", map[string]string{"id": heldByMain.Key, "status": "cancelled"}, &got)
+	if got.Status != "cancelled" || got.ResponsibleSessionID != 0 {
+		t.Fatalf("Main cancel held Task = %+v", got)
+	}
+
 	var held tasktools.TaskInfo
 	taskToolJSON(t, d, main, "task_new", map[string]string{"title": "Held work", "status": "in_progress"}, &held)
-	if out := taskTool(t, d, main, "task_update", map[string]string{"id": held.Key, "status": "cancelled"}); !strings.Contains(out, "only the Assignee Bot can cancel or reopen") {
-		t.Fatalf("Main cancelled a held Task: %s", out)
-	}
 	// The cancel retires the delivery Session, so its turn stops without an answer.
 	d.setModel(t, "tool")
 	d.send(t, held.ResponsibleSessionID, "task_update "+taskJSON(t, map[string]string{"id": held.Key, "status": "cancelled"}))
@@ -295,14 +303,9 @@ func TestUserAssigneeCancelsAndReopensItsTask(t *testing.T) {
 		return detail.Task.Status == "cancelled", detail.Task.Status
 	})
 
-	// And acceptance stays an Owner decision.
+	// On a direct Owner-origin Web turn, Main can close an in_progress Task and later reopen it.
 	var accepted tasktools.TaskInfo
 	taskToolJSON(t, d, main, "task_new", map[string]string{"title": "Accepted work", "status": "in_progress"}, &accepted)
-	if out := taskTool(t, d, main, "task_update", map[string]string{"id": accepted.Key, "status": "done", "result": "Shipped"}); !strings.HasPrefix(out, "tool error:") {
-		t.Fatalf("Main accepted its own Task: %s", out)
-	}
-
-	// When the Owner accepts it and Main reopens it, a new delivery generation starts.
 	conn := sessionDB(t, d)
 	generation := func() int64 {
 		var n int64
@@ -311,8 +314,10 @@ func TestUserAssigneeCancelsAndReopensItsTask(t *testing.T) {
 		}
 		return n
 	}
-	var detail api.TaskDetail
-	d.must(t, http.MethodPatch, "/api/tasks/"+accepted.ID, map[string]string{"status": "done"}, &detail.Task)
+	taskToolJSON(t, d, main, "task_update", map[string]string{"id": accepted.Key, "status": "done", "result": "Shipped"}, &got)
+	if got.Status != "done" || got.ResponsibleSessionID != 0 {
+		t.Fatalf("Main close = %+v", got)
+	}
 	before := generation()
 	taskToolJSON(t, d, main, "task_update", map[string]string{"id": accepted.Key, "status": "ready"}, &got)
 	if got.Status != "ready" || got.ResponsibleSessionID != 0 || generation() != before+1 {

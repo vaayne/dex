@@ -30,15 +30,28 @@ func taskTurn(t *testing.T, d *dex, sessionID int64, text string) string {
 	t.Helper()
 	id := d.send(t, sessionID, text)
 	w := d.watch(t, sessionID)
+	var answer string
 	w.until(t, "answer to "+id, func(tr *transcript) bool {
+		if tr.running {
+			return false
+		}
 		for i, entry := range tr.items {
 			if entry.ID == id && entry.Kind == "user" {
-				return !tr.running && len(tr.items) > i+1 && tr.items[len(tr.items)-1].Kind == "assistant"
+				for j := i + 1; j < len(tr.items); j++ {
+					if tr.items[j].Kind == "user" || tr.items[j].Kind == "wake" {
+						break
+					}
+					if tr.items[j].Kind == "assistant" {
+						answer = tr.items[j].Text
+						return true
+					}
+				}
+				return false
 			}
 		}
 		return false
 	})
-	return w.tr.items[len(w.tr.items)-1].Text
+	return answer
 }
 
 func taskTool(t *testing.T, d *dex, sessionID int64, name string, args any) string {

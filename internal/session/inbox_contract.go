@@ -16,7 +16,7 @@ func ToolInput(r sqlc.Submission, userOrigin func(string) bool) string {
 }
 
 func (s *Service) ownerInput(r sqlc.Submission) bool {
-	return ToolInput(r, s.ownerOrigin) == db.SourceUser
+	return ToolInput(r, s.OwnerOrigin) == db.SourceUser
 }
 
 // nativeKind maps a source to the input kind of the native execution store.

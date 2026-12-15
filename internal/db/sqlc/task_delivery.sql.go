@@ -89,11 +89,35 @@ func (q *Queries) CloseScopedTaskWaits(ctx context.Context, arg CloseScopedTaskW
 	return err
 }
 
+const countRecentAttentionResumes = `-- name: CountRecentAttentionResumes :one
+SELECT CAST(count(*) AS INTEGER) FROM task_entries e
+WHERE e.task_id = ?1
+  AND e.kind = 'status'
+  AND e.meta_json = '{"status":"in_progress","resume":"attention"}'
+  AND e.created_at >= ?2
+  AND e.seq > coalesce((SELECT max(r.seq) FROM task_entries r
+      WHERE r.task_id = ?1 AND (r.actor_kind = 'owner' OR (r.kind = 'status' AND r.meta_json <> '{"status":"in_progress","resume":"attention"}'))), 0)
+`
+
+type CountRecentAttentionResumesParams struct {
+	TaskID          string `json:"task_id"`
+	LastMilestoneAt int64  `json:"last_milestone_at"`
+}
+
+func (q *Queries) CountRecentAttentionResumes(ctx context.Context, arg CountRecentAttentionResumesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRecentAttentionResumes, arg.TaskID, arg.LastMilestoneAt)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countTaskWork = `-- name: CountTaskWork :one
 SELECT
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NULL) AS INTEGER) AS decisions,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NOT NULL) AS INTEGER) AS workers,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
+  CAST(coalesce(min(s.created_at) FILTER (WHERE s.admitted_at IS NULL), 0) AS INTEGER) AS oldest_queued_at,
+  CAST(coalesce(min(s.admitted_at) FILTER (WHERE s.admitted_at IS NOT NULL), 0) AS INTEGER) AS oldest_admitted_at,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors p ON p.source_submission_id = source.submission_id
     WHERE source.task_id = ?1 AND source.generation = ?2 AND p.kind = 'command'
     AND p.state IN ('starting', 'running')) AS INTEGER) AS processes,
@@ -112,11 +136,13 @@ type CountTaskWorkParams struct {
 }
 
 type CountTaskWorkRow struct {
-	Decisions int64 `json:"decisions"`
-	Workers   int64 `json:"workers"`
-	Queued    int64 `json:"queued"`
-	Processes int64 `json:"processes"`
-	Monitors  int64 `json:"monitors"`
+	Decisions        int64 `json:"decisions"`
+	Workers          int64 `json:"workers"`
+	Queued           int64 `json:"queued"`
+	OldestQueuedAt   int64 `json:"oldest_queued_at"`
+	OldestAdmittedAt int64 `json:"oldest_admitted_at"`
+	Processes        int64 `json:"processes"`
+	Monitors         int64 `json:"monitors"`
 }
 
 // Independent scalar counts keep one snapshot without multiplying live work rows.
@@ -127,6 +153,8 @@ func (q *Queries) CountTaskWork(ctx context.Context, arg CountTaskWorkParams) (C
 		&i.Decisions,
 		&i.Workers,
 		&i.Queued,
+		&i.OldestQueuedAt,
+		&i.OldestAdmittedAt,
 		&i.Processes,
 		&i.Monitors,
 	)
