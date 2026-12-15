@@ -129,14 +129,12 @@ describe("Monitors", () => {
     await expect(panel.getByText("Running", { exact: true })).toBeVisible();
     await panel.getByRole("button", "Stop", { exact: true }).click();
     await panel.getByRole("button", "Confirm stop", { exact: true }).click();
-    await expect(
-      panel.getByRole("list", "Recently ended").getByText("Stopped", { exact: true }),
-    ).toBeVisible();
-    await expect(screen.getByRole("button", /^Monitors: 0 active/)).toBeVisible();
+    await expect(screen.getByRole("region", "Monitors")).toHaveCount(0);
+    await expect.poll(async () => (await work.monitors())[0]?.state, { timeout: 10000 }).toBe("stopped");
     expect(outboxRequests).toBe(0);
   });
 
-  test("shows the three latest completions across both types after all active work", async ({
+  test("shows only active monitors and omits completed or cancelled ones", async ({
     app,
     browser,
     screen,
@@ -161,6 +159,9 @@ describe("Monitors", () => {
     const monitor = (await work.monitors())[0]!;
     await work.cancel(monitor.id);
     await finished(2);
+    await app.open(work.path);
+    await expect(screen.getByRole("region", "Monitors")).toHaveCount(0);
+
     await work.create({ delaySeconds: 300, prompt: "Active check" });
     await expect
       .poll(
@@ -176,15 +177,15 @@ describe("Monitors", () => {
     expect(await work.monitors()).toHaveLength(5);
     await app.open(work.path);
     await screen.getByRole("button", /^Monitors: 2 active/).click();
-    const active = screen.getByRole("list", "Active");
-    const ended = screen.getByRole("list", "Recently ended");
+    const panel = screen.getByRole("region", "Monitors");
+    const active = panel.getByRole("list", "Active");
     await expect(active.getByRole("listitem")).toHaveCount(2);
     await expect(active.getByText("Active check")).toBeVisible();
-    await expect(ended.getByRole("listitem")).toHaveCount(3);
-    await expect(ended.getByRole("listitem").nth(0)).toContainText("Exit 2");
-    await expect(ended.getByRole("listitem").nth(1)).toContainText("Recent monitored result");
-    await expect(ended.getByRole("listitem").nth(2)).toContainText("Exit 1");
-    await expect(ended.getByText("Exit 0", { exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("list", "Recently ended")).toHaveCount(0);
+    await expect(panel.getByText("Exit 2")).toHaveCount(0);
+    await expect(panel.getByText("Recent monitored result")).toHaveCount(0);
+    await expect(panel.getByText("Exit 1")).toHaveCount(0);
+    await expect(panel.getByText("Exit 0", { exact: true })).toHaveCount(0);
   });
 
   test("reports failed control requests and lets the owner retry", async ({ app, browser, screen }) => {
@@ -232,13 +233,22 @@ describe("Monitors", () => {
     await cancel.click();
     await expect(panel.getByRole("alert")).toContainText("Could not stop monitor: Retry fixture");
     await cancel.click();
-    await expect(panel.getByText("Cancelled", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("listitem").filter({ hasText: "Watch this directory" })).toHaveCount(0);
+    await expect(screen.getByRole("button", /^Monitors: 1 active/)).toBeVisible();
+    await expect
+      .poll(async () => (await work.monitors()).find((m) => m.prompt === "Watch this directory")?.state, {
+        timeout: 10000,
+      })
+      .toBe("cancelled");
     await panel.getByRole("button", "Stop", { exact: true }).click();
     const confirm = panel.getByRole("button", "Confirm stop", { exact: true });
     await confirm.click();
     await expect(panel.getByRole("alert")).toContainText("Could not stop monitor: Retry fixture");
     await confirm.click();
-    await expect(panel.getByText("Stopped", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("region", "Monitors")).toHaveCount(0);
+    await expect
+      .poll(async () => (await work.monitors()).find((m) => m.type === "process")?.state, { timeout: 10000 })
+      .toBe("stopped");
   });
 
   test("shows explicit label in collapsed bar and live output tail in expanded detail", async ({
@@ -266,6 +276,7 @@ describe("Monitors", () => {
 
     await panel.getByRole("button", "Stop", { exact: true }).click();
     await panel.getByRole("button", "Confirm stop", { exact: true }).click();
-    await expect(screen.getByRole("button", /^Monitors: 0 active/)).toBeVisible();
+    await expect(screen.getByRole("region", "Monitors")).toHaveCount(0);
+    await expect.poll(async () => (await work.monitors())[0]?.state, { timeout: 10000 }).toBe("stopped");
   });
 });

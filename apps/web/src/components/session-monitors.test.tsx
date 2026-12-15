@@ -159,29 +159,56 @@ test("visual tiers: scheduled monitor uses quiet Clock icon with countdown and n
   expect(html).toContain("in 4m");
 });
 
-test("visual tiers: all ended collapses quietly, and empty state renders nothing", () => {
-  const ended = makeMonitor({
-    state: "exited",
-    label: "Migrate DB",
-    endedAt: NOW - 5_000,
-    exitStatus: 0,
-  });
+test("visual tiers: ended monitors and empty state render nothing, while unconfirmed and error stay visible", () => {
+  const endedMonitors: Monitor[] = [
+    makeMonitor({
+      id: "proc-exited",
+      state: "exited",
+      label: "Migrate DB",
+      endedAt: NOW - 5_000,
+      exitStatus: 0,
+    }),
+    makeMonitor({ id: "proc-stopped", state: "stopped", label: "Watch logs", endedAt: NOW - 4_000 }),
+    makeMonitor({
+      id: "sched-cancelled",
+      type: "reminder",
+      state: "cancelled",
+      prompt: "Cancelled reminder",
+    }),
+  ];
 
-  const quietView = deriveMonitorStripView([ended], undefined, 10, NOW, false);
+  const endedView = deriveMonitorStripView(endedMonitors, undefined, 10, NOW, false);
 
-  expect(quietView.tier).toBe("quiet");
-  expect(quietView.totalActive).toBe(0);
-  expect(quietView.summary).toBe("1 recently ended monitor");
-
-  const quietHtml = renderStrip([ended], undefined);
-
-  expect(quietHtml).toContain("border-border/70 bg-transparent text-muted-foreground");
-  expect(quietHtml).toContain('aria-label="Monitors: 0 active"');
+  expect(endedView.tier).toBe("hidden");
+  expect(endedView.totalActive).toBe(0);
+  expect(endedView.active).toHaveLength(0);
+  expect(endedView.unconfirmed).toHaveLength(0);
+  expect(renderStrip(endedMonitors, undefined)).toBe("");
 
   const hiddenView = deriveMonitorStripView([], undefined, 10, NOW, false);
 
   expect(hiddenView.tier).toBe("hidden");
   expect(renderStrip([], undefined)).toBe("");
+
+  const unknownProc = makeMonitor({ id: "proc-unknown", state: "unknown", label: "Detached server" });
+  const unconfirmedView = deriveMonitorStripView([unknownProc, ...endedMonitors], undefined, 10, NOW, false);
+
+  expect(unconfirmedView.tier).toBe("attention");
+  expect(unconfirmedView.totalActive).toBe(0);
+  expect(unconfirmedView.summary).toBe("1 unconfirmed monitor");
+  expect(unconfirmedView.unconfirmed).toEqual([unknownProc]);
+
+  const unconfirmedHtml = renderStrip([unknownProc, ...endedMonitors], undefined);
+
+  expect(unconfirmedHtml).toContain("bg-orange");
+  expect(unconfirmedHtml).toContain("border-orange/40");
+  expect(unconfirmedHtml).toContain("1 unconfirmed monitor");
+  expect(unconfirmedHtml).not.toContain("Migrate DB");
+
+  const errorView = deriveMonitorStripView([], undefined, 10, NOW, true);
+
+  expect(errorView.tier).toBe("error");
+  expect(errorView.summary).toBe("Monitors unavailable");
 });
 
 test("direct active child sessions preserve cross-bot botId and format monitor-only children without since", () => {
