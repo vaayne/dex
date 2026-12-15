@@ -69,7 +69,9 @@ import {
 import { Spinner } from "../feedback";
 import { ChildCard, ResultLine } from "./thread";
 import { FailureDetails } from "./failure-details";
+import { TaskCard } from "./task-card";
 import { VersionCard } from "./version-card";
+import { dedupeTaskCards, extractTaskCards, taskCardRef, type TaskCardRef } from "../../lib/task-card";
 import {
   childThreads,
   isCompletedResult,
@@ -398,6 +400,7 @@ export function Steps({
   active = false,
   silent,
   threads = childThreads(steps),
+  taskCards,
   folded = false,
 }: {
   steps: Step[];
@@ -408,6 +411,8 @@ export function Steps({
   /** The label of the folded trace in a silent System Turn. */
   silent?: string;
   threads?: Map<number, ChildThread>;
+  /** Per-turn deduplicated TaskCards anchored to this Steps block. Defaults to extracting from steps. */
+  taskCards?: TaskCardRef[];
 }) {
   const sessionId = useContext(TranscriptSession);
   const rows: ReactElement[] = [];
@@ -493,7 +498,13 @@ export function Steps({
 
   flushRun();
 
-  // The cards are outside SilentTrace and the folded summaries, so a deliverable always shows.
+  // The cards are outside SilentTrace and the folded summaries, so deliverables and tasks always show.
+  const cards = taskCards ?? extractTaskCards(steps);
+
+  for (const card of cards) {
+    rows.push(<TaskCard key={`task-${card.key}`} taskRef={card} />);
+  }
+
   for (const step of steps) {
     const ref = step.kind === "tool" ? versionRef(step) : undefined;
 
@@ -1055,6 +1066,33 @@ function canRetryItem(items: Item[], index: number) {
   return retryMessage(items, index) !== undefined;
 }
 
+function assignTurnTaskCards(turnBlocks: ContentBlock[], out: Map<string, TaskCardRef[]>) {
+  const firstAnchor = new Map<string, string>();
+  const allRefs: TaskCardRef[] = [];
+
+  for (const block of turnBlocks) {
+    if (block.kind !== "steps") continue;
+    out.set(block.key, []);
+
+    for (const step of block.steps) {
+      if (step.kind !== "tool") continue;
+
+      const ref = taskCardRef(step);
+
+      if (!ref) continue;
+
+      if (!firstAnchor.has(ref.key)) firstAnchor.set(ref.key, block.key);
+      allRefs.push(ref);
+    }
+  }
+
+  for (const merged of dedupeTaskCards(allRefs)) {
+    const anchor = firstAnchor.get(merged.key);
+
+    if (anchor) out.get(anchor)?.push(merged);
+  }
+}
+
 export function Transcript({
   sessionId,
   items,
@@ -1093,6 +1131,43 @@ export function Transcript({
 
   while (lastActive >= 0 && isQueued(items[lastActive])) lastActive--;
 
+  // A turn that ran in this view does not fold when it ends, so the rows do not move under the reader.
+  const liveTurn = running
+    ? items.slice(0, lastActive + 1).findLast((item) => item.kind === "user")?.id
+    : undefined;
+
+  const [seenLive, setSeenLive] = useState<ReadonlySet<string>>(new Set());
+
+  if (liveTurn && !seenLive.has(liveTurn)) setSeenLive(new Set(seenLive).add(liveTurn));
+
+  const grouped = foldTurns(blocks(items), liveTurn ? new Set(seenLive).add(liveTurn) : seenLive);
+
+  // Deduplicate TaskCards per turn (including multi-Steps unfolded turns and TurnFold blocks).
+  const turnTaskCards = new Map<string, TaskCardRef[]>();
+  let currentTurn: ContentBlock[] = [];
+
+  const flushTurn = () => {
+    if (currentTurn.length) {
+      assignTurnTaskCards(currentTurn, turnTaskCards);
+      currentTurn = [];
+    }
+  };
+
+  for (const block of grouped) {
+    if (block.kind === "fold") {
+      flushTurn();
+      assignTurnTaskCards(block.blocks, turnTaskCards);
+    } else if (block.kind === "system") {
+      flushTurn();
+      assignTurnTaskCards(block.blocks, turnTaskCards);
+    } else {
+      if (block.kind === "item" && isTurnStart(block.item)) flushTurn();
+      currentTurn.push(block);
+    }
+  }
+
+  flushTurn();
+
   function content(block: ContentBlock, silent?: string) {
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
 
@@ -1102,6 +1177,7 @@ export function Transcript({
           key={block.key}
           steps={block.steps}
           threads={threads}
+          taskCards={turnTaskCards.get(block.key)}
           memory={memory}
           silent={silent}
           active={running && block.last === lastActive}
@@ -1131,17 +1207,6 @@ export function Transcript({
     );
   }
 
-  // A turn that ran in this view does not fold when it ends, so the rows do not move under the reader.
-  const liveTurn = running
-    ? items.slice(0, lastActive + 1).findLast((item) => item.kind === "user")?.id
-    : undefined;
-
-  const [seenLive, setSeenLive] = useState<ReadonlySet<string>>(new Set());
-
-  if (liveTurn && !seenLive.has(liveTurn)) setSeenLive(new Set(seenLive).add(liveTurn));
-
-  const grouped = foldTurns(blocks(items), liveTurn ? new Set(seenLive).add(liveTurn) : seenLive);
-
   // Place notices between turns so they cannot split a tool group or enter a system trace.
   const rows: ReactNode[] = [];
   let next = 0;
@@ -1155,7 +1220,14 @@ export function Transcript({
               ? block.blocks.map((inner) => content(inner))
               : block.blocks.map((inner) =>
                   inner.kind === "steps" ? (
-                    <Steps key={inner.key} steps={inner.steps} threads={threads} memory={memory} folded />
+                    <Steps
+                      key={inner.key}
+                      steps={inner.steps}
+                      threads={threads}
+                      taskCards={turnTaskCards.get(inner.key)}
+                      memory={memory}
+                      folded
+                    />
                   ) : null,
                 )
           }
