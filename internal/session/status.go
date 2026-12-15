@@ -65,6 +65,36 @@ func (s *Service) MarkSeen(ctx context.Context, botID string, id int64) error {
 	return nil
 }
 
+// ListDescendantSessions returns the root session and all non-automation, non-task-delivery
+// descendant sessions along parent_id, mapped by session ID to title.
+func (s *Service) ListDescendantSessions(ctx context.Context, botID string, sessionID int64) (map[int64]string, error) {
+	rows, err := s.q.ListDescendantSessions(ctx, sqlc.ListDescendantSessionsParams{
+		SessionID: sessionID,
+		BotID:     botID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]string, len(rows))
+	for _, row := range rows {
+		out[row.ID] = row.Title
+	}
+	return out, nil
+}
+
+// ListActiveMonitorCounts returns the number of active monitors per session ID.
+func (s *Service) ListActiveMonitorCounts(ctx context.Context) (map[int64]int, error) {
+	rows, err := s.q.ListActiveMonitorSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]int, len(rows))
+	for _, row := range rows {
+		out[row.SessionID] = int(row.ActiveCount)
+	}
+	return out, nil
+}
+
 // EffectiveRunnerID is the Runner that runs the input of c: its own, else its bot's.
 func (c Session) EffectiveRunnerID() string {
 	return c.effectiveRunnerID

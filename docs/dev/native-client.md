@@ -109,10 +109,9 @@ not UI state. Quick Ask and the native store use the same workspace client.
   [Teapot theme](../../apps/web/theme/dex-teapot.json).
 - **Reading width:** Desktop layout tier (`width >= 1024` and `height >= 500`)
   stores the chat reading width (`centered` or `wide`, up to `1280px`) under
-  `dex.chat.width`, exposes a checkbox in the Chat header Bot menu, and
-  synchronizes it bidirectionally with the ready embedded pane via
-  `dex-native-chat-width` and `chatWidth`. Mobile and Pad tiers omit the
-  toggle.
+  `dex.chat.width`, exposes the **Wide reading width** switch in **Settings →
+  General** under Appearance, and synchronizes it bidirectionally with the
+  ready embedded pane via `dex-native-chat-width` and `chatWidth`.
 - **Pane readiness:** Web sends `{op: "ready", embedded: true}` after it attaches
   its listeners. Android sends a readiness event after it adds the page token.
   The host sends `dex-native-navigate` when it selects a different Web route.
@@ -194,10 +193,14 @@ for the server contract.
 
 ## Native workspace views
 
-- **Bots and Sessions:** Create a Bot from the sidebar, rail, or drawer. They
-  show Bots and workspace navigation, not Session rows. The header on every
-  signed-in page has an icon-only Activity button. It opens a popover on Pad
-  and Desktop, or a bottom sheet on Mobile. The list uses the cross-Bot
+- **Bots and Sessions:** Create a Bot from the sidebar, rail, or drawer. The
+  global section lists Board, Automations (`/automations`, with `?bot=$botId`
+  filter; `/b/$botId/automations` canonicalizes here), Artifacts, and
+  Integrations. Each Bot row provides inline `+` (new isolated session) and
+  `⚙` (Bot settings) controls (44pt touch targets in mobile drawers) plus a
+  context menu. Native shells keep the header Activity control (popover on Pad
+  and Desktop, bottom sheet on Mobile) until the native sidebar adds the
+  collapsible Sessions section. The list uses the cross-Bot
   [Activity rules](sessions.md#activity-entry). Only a title report for the
   current, loaded non-Main Session records a native visit.
 - **All sessions:** Open `/sessions` from Activity. The Bot context menu or a
@@ -206,9 +209,11 @@ for the server contract.
   title or Bot name. Its row menu forks or compacts a Session or clears Main
   for its executing Bot. If the open Bot is deleted, the native view opens
   the default Bot.
-- **Bot header:** Main, Sessions, and Bot sub-pages keep New isolated session,
-  Artifacts, and the Bot menu before Activity. Automations and Bot settings
-  are in the menu. Click the Bot breadcrumb to open Main.
+- **Bot header:** Chat headers omit New isolated session and the Bot menu.
+  They show the Session files popover (`FolderOpen` + count, querying
+  `includeDescendants=true`) on demand only when the Session or its descendant
+  child Sessions have published at least one Artifact (hidden at 0 files).
+  Click the Bot breadcrumb to open Main.
 - **Board and Task Detail:** Board loads task lists on demand and keeps attention
   data in the native store. A question opens its Chat. An owner review opens Task
   Detail. An approval uses the review sequence shown on that screen. If the

@@ -14,7 +14,7 @@ export function boardAttentionOptions() {
   return {
     ...options,
     refetchInterval: (query: { state: { data: BoardAttention | undefined } }) =>
-      query.state.data?.sessions.some((session) => session.state === "running") ? 30_000 : (false as const),
+      query.state.data?.sessions.some((session) => session.busy) ? 30_000 : (false as const),
   };
 }
 
@@ -63,10 +63,16 @@ export function sidebarStatus(session: BoardAttentionSession, now: number) {
   const since = session.since === undefined ? "now" : ago(session.since, now);
   // A stalled Session is silent since its oldest tool started, or since its last activity.
   const silent = session.toolStartedAt ?? session.lastActivityAt;
+  const monitors = session.activeMonitors ?? 0;
 
   const text = {
     attention: "Needs you",
-    running: since === "now" ? "Running" : since,
+    running:
+      !session.busy && monitors > 0
+        ? `${monitors} ${monitors === 1 ? "monitor" : "monitors"}`
+        : since === "now"
+          ? "Running"
+          : since,
     stalled: silent === undefined ? "Stalled" : `Stalled ${ago(silent, now)}`,
     queued: "Queued",
     offline: "Offline",

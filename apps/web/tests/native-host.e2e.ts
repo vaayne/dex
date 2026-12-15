@@ -61,9 +61,9 @@ test("a background native pane opened on Automations delivers live Main notices"
       },
     });
   }, eventsPath);
-  const path = `/b/${bot.id}/automations`;
+  const path = `/b/${bot.id}/bot`;
   await app.open(path);
-  await expect(screen.getByRole("heading", "Automations", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("textbox", "Name", { exact: true })).toBeVisible();
   await expect.poll(() => browser.evaluate(() => sessionStorage.getItem("main-stream-ready"))).toBe("yes");
 
   // When the pane backgrounds and the faux model calls the real notify_user tool in Main.
@@ -463,14 +463,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await screen.getByRole("link", /^Dex(?: |$)/).click();
   await expect(browser).toHaveURL("/b/default");
 
-  await screen.getByRole("button", "Bot menu", { exact: true }).click();
-  const botSettings = screen.getByRole("menuitem", "Bot settings", { exact: true });
-  await expect(botSettings).toBeVisible();
-  await back();
-  await expect(botSettings).toBeHidden();
-  await expect(browser).toHaveURL("/b/default");
-
-  const sessionsButton = screen.getByRole("button", /^Activity/);
+  const sessionsButton = screen.getByRole("button", /^Sessions/);
   const allSessionsLink = screen.getByRole("link", "View all sessions", { exact: true });
 
   await sessionsButton.click();
@@ -484,8 +477,18 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await expect(screen.getByRole("link", "Back to Chat")).toBeVisible();
   await back();
   await expect(browser).toHaveURL("/b/default");
-  await screen.getByRole("button", "New isolated session", { exact: true }).click();
-  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+
+  const createdSessionId = await browser.evaluate(async () => {
+    const res = await fetch("/api/bots/default/sessions", { method: "POST" });
+    const data: { id: number } = await res.json();
+
+    return data.id;
+  });
+
+  await browser.evaluate((target) => {
+    window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: target }));
+  }, `/b/default/s/${createdSessionId}`);
+  await expect(browser).toHaveURL(new RegExp(`/b/default/s/${createdSessionId}$`));
   await expectNav("none", true, true);
   await screen.getByRole("button", "Session settings", { exact: true }).click();
   const settings = screen.getByRole("dialog", "Session settings", { exact: true });
@@ -558,8 +561,8 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       throwOnError: true,
     });
     artifactId = (await publishArtifact(client, path, fileName)).id;
-    await screen.getByRole("button", "Artifacts", { exact: true }).click();
-    await expect(screen.getByText("Session artifacts")).toBeVisible();
+    await screen.getByRole("button", /^Session files, 1$/).click();
+    await expect(screen.getByText("Session files")).toBeVisible();
     await browser
       .locator('[data-slot="popover-content"]')
       .getByRole("link", new RegExp(`^${fileName}`))
@@ -867,7 +870,7 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   await browser.setViewport({ width: 1024, height: 760 });
   await app.open("/b/default");
   await expect.poll(operations).toContain('"chrome":true');
-  await expect(screen.getByRole("button", "Bot menu", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("textbox", "Message Dex", { exact: true })).toBeVisible();
   expect(await chrome()).toBe(false);
   expect(await press(".dex-pane-titlebar", 1)).toBe(true);
 
@@ -923,12 +926,14 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   const dragOps = async () => (await operations()).split("\n").filter((line) => line.includes('"window'));
 
   expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
-  await screen.getByRole("button", "Artifacts", { exact: true }).click();
-  await expect(screen.getByText("No artifacts in this session yet.")).toBeVisible();
-  expect(await press('[data-slot="popover-content"] p', 1)).toBe(true);
-  expect(await press('[data-slot="popover-content"] p', 2)).toBe(true);
+  await screen.getByRole("button", "Hide sidebar", { exact: true }).click();
+  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
+  await expect(screen.getByRole("link", "View all sessions", { exact: true })).toBeVisible();
+  expect(await press('[data-slot="popover-content"] a', 1)).toBe(true);
+  expect(await press('[data-slot="popover-content"] a', 2)).toBe(true);
   expect(await dragOps()).toHaveLength(2);
-  await screen.getByRole("button", "Artifacts", { exact: true }).click();
+  await browser.keyboard.press("Escape");
+  await screen.getByRole("button", /^Show sidebar/).click();
 
   const separator = screen.getByRole("separator", "Resize sidebar");
 
@@ -1148,7 +1153,7 @@ for (const [agent, host] of [
       Object.defineProperty(navigator, "userAgent", { value });
     }, agent);
     await app.open("/b/default");
-    await expect(screen.getByRole("button", "Bot menu", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("textbox", "Message Dex", { exact: true })).toBeVisible();
 
     const context = () =>
       browser.evaluate(() => {

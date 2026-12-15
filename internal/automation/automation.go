@@ -58,6 +58,7 @@ type Input struct {
 type Automation struct {
 	Input
 	ID        string  `json:"id"`
+	BotID     string  `json:"botId"`
 	NextRuns  []int64 `json:"nextRuns"` // at most 3, Unix milliseconds
 	LastRun   *Run    `json:"lastRun,omitempty"`
 	CreatedAt int64   `json:"createdAt"`
@@ -431,11 +432,29 @@ func (s *Service) List(ctx context.Context, botID string) ([]Automation, error) 
 	return out, nil
 }
 
+// ListAll returns automations across all active bots, or for botID when non-empty, oldest first.
+func (s *Service) ListAll(ctx context.Context, botID string) ([]Automation, error) {
+	if botID != "" {
+		return s.List(ctx, botID)
+	}
+	rows, err := s.q.ListAllAutomations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Automation, len(rows))
+	for i, row := range rows {
+		if out[i], err = s.view(ctx, row); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) view(ctx context.Context, row sqlc.Automation) (Automation, error) {
 	a := Automation{
 		Notification: &Notification{Mode: row.NotificationRoute, TargetID: row.NotificationTarget.String},
 		Cwd:          row.Cwd, Name: row.Name, Prompt: row.Prompt, TimeZone: row.TimeZone, Session: row.Session, Enabled: row.Enabled == 1, RunnerID: row.RunnerID, TargetSessionID: row.TargetSessionID.Int64,
-		ID: row.ID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ID: row.ID, BotID: row.BotID, NextRuns: []int64{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 	if err := json.Unmarshal([]byte(row.Schedule), &a.Schedule); err != nil {
 		return a, fmt.Errorf("automation %s: %w", row.ID, err)

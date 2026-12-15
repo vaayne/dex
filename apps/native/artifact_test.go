@@ -43,7 +43,7 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	app := desktopTestWorkspace(t, client)
 	dest := filepath.Join(t.TempDir(), name)
 	app.SaveFile = func(nsgotest.FileSave) string { return dest }
-	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.WaitFor(workspaceView, 10*time.Second)
 	embeddedReady(app)
 	app.Emit(workspaceView, "hostMessage", `{"op":"saveArtifact","botId":"default","artifactId":"`+id+`","version":1}`)
 	if !waitQuickAsk(t, checked) {
@@ -127,10 +127,10 @@ func TestUserOpensANewIsolatedSessionWithoutTheCurrentProjectDirectory(t *testin
 	}
 
 	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:new-isolated-session", 10*time.Second)
+	app.WaitFor("id:new-isolated-session-default", 10*time.Second)
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
-	app.AccessibilityAction("id:new-isolated-session", core.ActionActivate)
+	app.AccessibilityAction("id:new-isolated-session-default", core.ActionActivate)
 
 	var createdID int64
 	app.WaitUntil(10*time.Second, func() bool {

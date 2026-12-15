@@ -61,8 +61,10 @@ function subscribe(listener: () => void) {
   };
 }
 
+const emptyRecents: RecentSession[] = [];
+
 export function useRecentSessions() {
-  return useSyncExternalStore(subscribe, readRecents);
+  return useSyncExternalStore(subscribe, readRecents, () => emptyRecents);
 }
 
 export function updateRecents(edit: Edit) {

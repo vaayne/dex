@@ -312,6 +312,56 @@ func (q *Queries) ListChildPending(ctx context.Context, sessionID int64) ([]List
 	return items, nil
 }
 
+const listDescendantSessions = `-- name: ListDescendantSessions :many
+WITH RECURSIVE tree(id, title, depth) AS (
+    SELECT root.id, root.title, 0
+    FROM sessions root
+    WHERE root.id = ?1 AND (CAST(?2 AS TEXT) = '' OR root.bot_id = ?2)
+    UNION ALL
+    SELECT s.id, s.title, t.depth + 1
+    FROM sessions s
+    JOIN tree t ON s.parent_id = t.id
+    WHERE t.depth < 32
+        AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.session_id = s.id)
+        AND NOT EXISTS (SELECT 1 FROM tasks tk WHERE tk.responsible_session_id = s.id)
+)
+SELECT tree.id, tree.title FROM tree
+`
+
+type ListDescendantSessionsParams struct {
+	SessionID int64  `json:"session_id"`
+	BotID     string `json:"bot_id"`
+}
+
+type ListDescendantSessionsRow struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+}
+
+// Returns the root session and all non-automation, non-task-delivery descendant sessions along parent_id.
+func (q *Queries) ListDescendantSessions(ctx context.Context, arg ListDescendantSessionsParams) ([]ListDescendantSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDescendantSessions, arg.SessionID, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDescendantSessionsRow{}
+	for rows.Next() {
+		var i ListDescendantSessionsRow
+		if err := rows.Scan(&i.ID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listParentInputStops = `-- name: ListParentInputStops :many
 SELECT id FROM submissions WHERE session_id = ? AND stop_requested = 1 AND status = 'pending' ORDER BY rowid
 `
