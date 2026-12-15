@@ -182,7 +182,11 @@ func TestUserKeepsMainOnTheBotRowWhenOpeningItByID(t *testing.T) {
 		t.Fatal("Session should select only its Bot")
 	}
 	embeddedRoute(app, "/board")
-	app.Press("id:open-activity")
+	// With the desktop sidebar expanded, Recent lives in sidebar-sessions (collapsed by default).
+	if app.Exists("id:open-activity") {
+		t.Fatal("desktop header should hide the status pill while the sidebar is expanded")
+	}
+	app.Press("id:sidebar-sessions-recent")
 	app.WaitFor("text:Old session", 10*time.Second)
 }
 
@@ -504,6 +508,14 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		app.WaitFor(workspaceView, 30*time.Second)
 		embeddedReady(app)
 		embeddedRoute(app, "/b/default")
+		// On Desktop width, the expanded sidebar owns Live Sessions; collapse it to use the header status pill.
+		if width == 1120 {
+			if app.Exists("id:open-activity") {
+				t.Fatal("desktop header should hide open-activity while sidebar is expanded")
+			}
+			app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+			app.WaitFor("id:open-activity", 10*time.Second)
+		}
 		// When Activity opens on Chat, and later Board.
 		app.AccessibilityAction("id:open-activity", core.ActionActivate)
 		app.WaitFor("id:all-sessions", 10*time.Second)

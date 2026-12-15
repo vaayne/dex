@@ -21,8 +21,8 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   icon rail beside the drawer, and Desktop (`width >= 1024` and
   `height >= 500`) docks the collapsible wide sidebar. NSGo owns the macOS
   title bar, material, and menus. Native owns the sidebar/rail/drawer,
-  All sessions, Search, and the header (Activity, Bot actions, and Session
-  artifacts).
+  Live Sessions, All sessions, Search, and the header (the compact live status
+  pill when the sidebar is hidden, and Session artifacts).
 - **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route
   (starting at the default Bot Main Chat). It stays mounted across layout tier
   changes and shows Chat, Board, Task Detail, Artifacts, Integrations, and
@@ -212,11 +212,14 @@ for the server contract.
 - **Bots and Sessions:** Create a Bot from the sidebar, rail, or drawer. The
   global section lists Board, Automations (`/automations`, with `?bot=$botId`
   filter; `/b/$botId/automations` canonicalizes here), Artifacts, and
-  Integrations. Each Bot row provides inline `+` (new isolated session) and
-  `⚙` (Bot settings) controls (44pt touch targets in mobile drawers) plus a
-  context menu. Native shells keep the header Activity control (popover on Pad
-  and Desktop, bottom sheet on Mobile) until the native sidebar adds the
-  collapsible Sessions section. The list uses the cross-Bot
+  Integrations. The selected Bot row shows inline `+` (new isolated session)
+  and `⚙` (Bot settings) controls (44pt touch targets in mobile drawers), and
+  every Bot row keeps a context menu. Below Bots, the sidebar and drawer show
+  the collapsible **Sessions** section (`Needs you`, `Running`, and `Recent`,
+  with `All →` to `/sessions`). The header hides the compact live status pill
+  when the desktop sidebar is expanded, and shows it when the sidebar is
+  collapsed or on Pad and Mobile (popover on Desktop and Pad, bottom sheet on
+  Mobile). The list uses the cross-Bot
   [Activity rules](sessions.md#activity-entry). Only a title report for the
   current, loaded non-Main Session records a native visit.
 - **All sessions:** Open `/sessions` from Activity. The Bot context menu or a
