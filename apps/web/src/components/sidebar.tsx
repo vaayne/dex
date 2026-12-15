@@ -304,7 +304,7 @@ export function Sidebar({
                 All →
               </Link>
             </div>
-            <LiveSessionsList variant="sidebar" onNavigate={onNavigate} />
+            <LiveSessionsList variant="sidebar" mobileDrawer={mobileDrawer} onNavigate={onNavigate} />
           </nav>
         )}
       </div>

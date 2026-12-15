@@ -8,7 +8,10 @@ export type LiveSessionRow = Omit<BoardAttentionSession, "state"> & {
   state: SessionState;
   text: string;
   unread: boolean;
+  disambiguator?: string;
 };
+
+export type RecentRow = RecentSession & { disambiguator?: string };
 
 export type ActivityPill =
   | { tone: "needs"; count: number; text: string }
@@ -49,20 +52,53 @@ export function activity(
   );
 
   // Unread completions live at the top of Recent with a green dot and one-click mark-read.
+  // A done Session that still holds active Monitors stays only in Running.
+  const runningKeys = new Set(running.map(sessionKey));
+
   const unreadDone = projected.filter(
-    (row) => !row.main && row.state === "done" && eligible.has(sessionKey(row)),
+    (row) =>
+      !row.main && row.state === "done" && eligible.has(sessionKey(row)) && !runningKeys.has(sessionKey(row)),
   );
 
   const status = [...needs, ...running, ...unreadDone];
   const occupied = new Set(status.map(sessionKey));
 
-  const recent = visits
+  // Keep Recent compact: unread completions and visits share five rows.
+  const recentLimit = Math.max(0, 5 - unreadDone.length);
+
+  const recent: RecentRow[] = visits
     .filter((row) => !occupied.has(sessionKey(row)) && sessionKey(row) !== current)
-    .slice(0, 5)
+    .slice(0, recentLimit)
     .map((row) => ({
       ...row,
       title: titles.get(sessionKey(row))?.trim() || row.title.trim() || "New session",
     }));
+
+  // Same-title Sessions on one Bot show #id in the subtitle so each row is distinct.
+  const displayTitle = (row: Pick<LiveSessionRow, "id" | "main" | "title">) =>
+    row.main ? "Main" : row.title.trim() || `Session #${row.id}`;
+
+  const titleCounts = new Map<string, Map<string, number>>();
+
+  for (const row of unreadDone
+    .map((item) => ({ botId: item.botId, title: displayTitle(item) }))
+    .concat(recent)) {
+    const counts = titleCounts.get(row.botId) ?? new Map<string, number>();
+    counts.set(row.title, (counts.get(row.title) ?? 0) + 1);
+    titleCounts.set(row.botId, counts);
+  }
+
+  const duplicated = (botId: string, title: string) => (titleCounts.get(botId)?.get(title) ?? 0) > 1;
+
+  const unreadRows = unreadDone.map((row) => {
+    const title = displayTitle(row);
+
+    return duplicated(row.botId, title) ? { ...row, disambiguator: `#${row.id}` } : row;
+  });
+
+  const recentRows = recent.map((row) =>
+    duplicated(row.botId, row.title) ? { ...row, disambiguator: `#${row.id}` } : row,
+  );
 
   const need = needs.length;
 
@@ -84,9 +120,9 @@ export function activity(
   return {
     needs,
     running,
-    unreadDone,
+    unreadDone: unreadRows,
     status,
-    recent,
+    recent: recentRows,
     need,
     pill,
     label: counts.length ? `Sessions: ${counts.join(", ")}` : "Sessions",

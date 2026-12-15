@@ -1,5 +1,4 @@
 import { getBoardAttentionOptions, listHeldEventsOptions } from "../api/generated/@tanstack/react-query.gen";
-import { ago } from "./automations";
 import { sessionState } from "./sessions";
 import type {
   BotActivity,
@@ -55,28 +54,36 @@ export function attentionItems(
   };
 }
 
+/** A compact elapsed time for Activity rows: now, 3m, 2h, 1d. */
+export function compactAgo(at: number, now: number) {
+  const minutes = Math.round((now - at) / 60_000);
+
+  if (minutes < 1) return "now";
+
+  if (minutes < 60) return `${minutes}m`;
+
+  const hours = Math.round(minutes / 60);
+
+  return hours < 24 ? `${hours}h` : `${Math.round(hours / 24)}d`;
+}
+
 /** The state and short text of a Session in Activity. */
 export function sidebarStatus(session: BoardAttentionSession, now: number) {
   const state = sessionState(session, now);
-
+  const monitors = session.activeMonitors ?? 0;
+  const monitorText = `${monitors} ${monitors === 1 ? "monitor" : "monitors"}`;
   const unread = state === "done" || state === "failed";
-  const since = session.since === undefined ? "now" : ago(session.since, now);
+  const since = session.since === undefined ? "now" : compactAgo(session.since, now);
   // A stalled Session is silent since its oldest tool started, or since its last activity.
   const silent = session.toolStartedAt ?? session.lastActivityAt;
-  const monitors = session.activeMonitors ?? 0;
 
   const text = {
     attention: "Needs you",
-    running:
-      !session.busy && monitors > 0
-        ? `${monitors} ${monitors === 1 ? "monitor" : "monitors"}`
-        : since === "now"
-          ? "Running"
-          : since,
-    stalled: silent === undefined ? "Stalled" : `Stalled ${ago(silent, now)}`,
+    running: !session.busy && monitors > 0 ? monitorText : since === "now" ? "" : since,
+    stalled: silent === undefined ? "Stalled" : `Stalled ${compactAgo(silent, now)}`,
     queued: "Queued",
     offline: "Offline",
-    done: since === "now" ? "Just now" : `${since} ago`,
+    done: !session.busy && monitors > 0 ? monitorText : since,
     failed: "Failed",
     idle: "Idle",
   }[state];

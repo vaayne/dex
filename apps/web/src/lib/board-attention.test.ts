@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import type { BoardAttention, HeldEvent } from "../api/generated/types.gen";
-import { attentionItems, botStatus, sidebarStatus } from "./board-attention";
+import { attentionItems, botStatus, compactAgo, sidebarStatus } from "./board-attention";
 
 const empty: BoardAttention = { sessions: [], recent: [], automations: [], results: [], taskReviews: [] };
 const main = { botId: "a", id: 1, title: "Main", main: true, busy: true, state: "running" } as const;
@@ -77,20 +77,40 @@ test("An Activity row names its state with text, and a silent running Session is
 
   expect(status({ since: now - 3 * minute, lastActivityAt: now - minute })).toEqual({
     state: "running",
-    text: "3 min",
+    text: "3m",
     unread: false,
   });
-  expect(status({ since: now - 9 * minute, lastActivityAt: now - 8 * minute }).text).toBe("Stalled 8 min");
+  expect(status({ since: now }).text).toBe("");
+  expect(status({ state: "running", busy: false, activeMonitors: 2, since: now - 2 * minute }).text).toBe(
+    "2 monitors",
+  );
+  expect(status({ since: now - 9 * minute, lastActivityAt: now - 8 * minute }).text).toBe("Stalled 8m");
   expect(status({ state: "offline" }).text).toBe("Offline");
   expect(status({ state: "done", busy: false, since: now - 2 * minute })).toEqual({
     state: "done",
-    text: "2 min ago",
+    text: "2m",
     unread: true,
   });
+  expect(status({ state: "done", busy: false, activeMonitors: 1, since: now - 2 * minute }).text).toBe(
+    "1 monitor",
+  );
   expect(status({ state: "failed", busy: false, since: now })).toMatchObject({
     text: "Failed",
     unread: true,
   });
+});
+
+test("Activity elapsed text stays compact across minutes, hours, and days", () => {
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const now = 10 * day;
+
+  expect(compactAgo(now, now)).toBe("now");
+  expect(compactAgo(now - 20_000, now)).toBe("now");
+  expect(compactAgo(now - 3 * minute, now)).toBe("3m");
+  expect(compactAgo(now - 3 * hour, now)).toBe("3h");
+  expect(compactAgo(now - 2 * day, now)).toBe("2d");
 });
 
 test("Owner actions take priority over work on the Bot that owns them", () => {

@@ -72,3 +72,112 @@ test("the Owner can reopen, rename, remove, and clear local visits without chang
   expect(editRecents(renamed, "clear")).toEqual([]);
   expect(parseRecents("broken")).toEqual([]);
 });
+
+test("a done Session holding active Monitors stays only in Running, not in unread Recent", () => {
+  const done = session(4, "done", { activeMonitors: 1, since: 100 });
+
+  const board = {
+    sessions: [done],
+    recent: [{ ...done, updatedAt: 1 }],
+    automations: [],
+    results: [],
+    taskReviews: [],
+  } satisfies BoardAttention;
+
+  const view = activity(board, 200_000, [], undefined);
+
+  expect(view.running.map(({ id }) => id)).toEqual([4]);
+  expect(view.running[0]?.text).toBe("1 monitor");
+  expect(view.unreadDone).toEqual([]);
+});
+
+test("unread completions and local visits share five Recent rows", () => {
+  const unread = Array.from({ length: 3 }, (_, index) => session(index + 1, "done"));
+
+  const visits = Array.from({ length: 8 }, (_, index) => ({
+    id: 20 + index,
+    botId: "ops",
+    title: `Visit ${index}`,
+    at: index,
+  })).reduce<RecentSession[]>((rows, visit) => editRecents(rows, { visit }), []);
+
+  const board = {
+    sessions: unread,
+    recent: unread.map((row) => ({ ...row, updatedAt: 1 })),
+    automations: [],
+    results: [],
+    taskReviews: [],
+  } satisfies BoardAttention;
+
+  const view = activity(board, 10, visits, undefined);
+
+  expect(view.unreadDone).toHaveLength(3);
+  expect(view.recent.map(({ id }) => id)).toEqual([27, 26]);
+
+  const moreUnread = Array.from({ length: 6 }, (_, index) => session(index + 1, "done"));
+
+  const fullBoard = {
+    ...board,
+    sessions: moreUnread,
+    recent: moreUnread.map((row) => ({ ...row, updatedAt: 1 })),
+  } satisfies BoardAttention;
+
+  expect(activity(fullBoard, 10, visits, undefined).recent).toEqual([]);
+});
+
+test("same-title Sessions on one Bot get #id only where Recent shows duplicates", () => {
+  const same = (id: number, extra: Partial<BoardAttentionSession> = {}) =>
+    session(id, "done", { title: "Same", ...extra });
+
+  const sessions = [same(4), same(5), same(6, { title: "" }), same(7, { botId: "writer" })];
+
+  const board = {
+    sessions,
+    recent: sessions.map((row) => ({ ...row, updatedAt: 1 })),
+    automations: [],
+    results: [],
+    taskReviews: [],
+  } satisfies BoardAttention;
+
+  const view = activity(board, 10, [], undefined);
+
+  expect(new Map(view.unreadDone.map((row) => [row.id, row.disambiguator]))).toEqual(
+    new Map<number, string | undefined>([
+      [4, "#4"],
+      [5, "#5"],
+      [6, undefined],
+      [7, undefined],
+    ]),
+  );
+
+  const visits: RecentSession[] = [
+    { id: 30, botId: "ops", title: "Same", at: 5 },
+    { id: 31, botId: "ops", title: "Same", at: 4 },
+    { id: 32, botId: "writer", title: "Same", at: 3 },
+    { id: 33, botId: "ops", title: "", at: 2 },
+  ];
+
+  const recent = activity(undefined, 10, visits, undefined).recent;
+
+  expect(new Map(recent.map((row) => [row.id, row.disambiguator]))).toEqual(
+    new Map<number, string | undefined>([
+      [30, "#30"],
+      [31, "#31"],
+      [32, undefined],
+      [33, undefined],
+    ]),
+  );
+
+  const mixedBoard = {
+    sessions: [same(4)],
+    recent: [{ ...same(4), updatedAt: 1 }],
+    automations: [],
+    results: [],
+    taskReviews: [],
+  } satisfies BoardAttention;
+
+  const mixed = activity(mixedBoard, 10, [{ id: 30, botId: "ops", title: "Same", at: 1 }], undefined);
+
+  expect(mixed.unreadDone[0]?.disambiguator).toBe("#4");
+  expect(mixed.recent[0]?.disambiguator).toBe("#30");
+});
