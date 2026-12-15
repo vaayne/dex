@@ -295,7 +295,7 @@ test("unblocks a subtask by approving its dependency from Board", async ({ app, 
     body: { status: "in_review" },
     throwOnError: true,
   });
-  const needsYou = screen.getByRole("region", "Needs you", { exact: true });
+  const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
   // The stream refreshes Board after another client requests review.
   await expect(needsYou.getByRole("link", /Verify the build/)).toBeVisible({ timeout: 4000 });
   await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
@@ -663,7 +663,7 @@ test("shows when recovery needs the Owner and resumes in a fresh delivery Sessio
 
   try {
     await app.open("/board");
-    const needsYou = screen.getByRole("region", "Needs you", { exact: true });
+    const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
     const row = needsYou.getByRole("link", new RegExp(`${task.title}.*Needs attention`));
     await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(
@@ -774,7 +774,7 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
   try {
     await app.open(`/board?bot=${bot.id}`);
 
-    const needsYou = screen.getByRole("region", "Needs you", { exact: true });
+    const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
     await expect(needsYou.getByRole("link", new RegExp(ownerReview.title))).toBeVisible();
     await expect(needsYou.getByRole("button", "Approve", { exact: true })).toBeVisible();
     await expect(needsYou.getByRole("link", new RegExp(`${otherReview.title}.*In Review`))).toBeVisible();
