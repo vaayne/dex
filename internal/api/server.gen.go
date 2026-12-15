@@ -1535,8 +1535,10 @@ type BoardAttentionSession struct {
 	StalledAt *int64 `json:"stalledAt,omitempty"`
 
 	// State The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
-	State BoardAttentionSessionState `json:"state"`
-	Title string                     `json:"title"`
+	State     BoardAttentionSessionState `json:"state"`
+	TaskKey   *string                    `json:"taskKey,omitempty"`
+	TaskTitle *string                    `json:"taskTitle,omitempty"`
+	Title     string                     `json:"title"`
 
 	// ToolStartedAt When the oldest running tool of a running session started.
 	ToolStartedAt *int64 `json:"toolStartedAt,omitempty"`
@@ -3182,8 +3184,10 @@ type ToolItemStatus string
 
 // Usage defines model for Usage.
 type Usage struct {
-	Input  int `json:"input"`
-	Output int `json:"output"`
+	// ContextTokens Total context tokens reported by the provider, including cached tokens.
+	ContextTokens *int `json:"contextTokens,omitempty"`
+	Input         int  `json:"input"`
+	Output        int  `json:"output"`
 }
 
 // UserItem defines model for UserItem.

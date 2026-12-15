@@ -121,7 +121,8 @@ func readAntigravityQuota(ctx context.Context, launcher acpLauncher, binding Acp
 	if err != nil {
 		return ACPQuota{}, acpQuotaStartError(ctx, err, remote)
 	}
-	_ = proc.stdin.Close()
+	// Keep stdin open until stdout reaches EOF. Closing stdin before reading
+	// makes remote serve_spawn stop the process group after a 250 ms grace period.
 	raw, readErr := io.ReadAll(io.LimitReader(proc.stdout, 1<<20))
 	proc.stop(false)
 	if ctx.Err() != nil {

@@ -45,6 +45,28 @@ func (q *Queries) AdvanceOutboxMessage(ctx context.Context, arg AdvanceOutboxMes
 	return result.RowsAffected()
 }
 
+const cancelPendingQuestionOutboxBySession = `-- name: CancelPendingQuestionOutboxBySession :exec
+UPDATE outbox_messages
+SET status = 'superseded'
+WHERE kind = 'question' AND status = 'pending' AND session_id = ?1
+`
+
+func (q *Queries) CancelPendingQuestionOutboxBySession(ctx context.Context, sessionID int64) error {
+	_, err := q.db.ExecContext(ctx, cancelPendingQuestionOutboxBySession, sessionID)
+	return err
+}
+
+const cancelPendingQuestionOutboxBySource = `-- name: CancelPendingQuestionOutboxBySource :exec
+UPDATE outbox_messages
+SET status = 'superseded'
+WHERE kind = 'question' AND status = 'pending' AND source_submission_id = ?1
+`
+
+func (q *Queries) CancelPendingQuestionOutboxBySource(ctx context.Context, sourceSubmissionID sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, cancelPendingQuestionOutboxBySource, sourceSubmissionID)
+	return err
+}
+
 const countOutboxFileSnapshots = `-- name: CountOutboxFileSnapshots :one
 SELECT count(*) FROM outbox_files WHERE submission_id = ?
 `
@@ -640,6 +662,17 @@ type SetSubmissionExitActionParams struct {
 
 func (q *Queries) SetSubmissionExitAction(ctx context.Context, arg SetSubmissionExitActionParams) error {
 	_, err := q.db.ExecContext(ctx, setSubmissionExitAction, arg.ExitAction, arg.ID)
+	return err
+}
+
+const supersedeOutboxByID = `-- name: SupersedeOutboxByID :exec
+UPDATE outbox_messages
+SET status = 'superseded'
+WHERE id = ?1 AND status = 'pending'
+`
+
+func (q *Queries) SupersedeOutboxByID(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, supersedeOutboxByID, id)
 	return err
 }
 

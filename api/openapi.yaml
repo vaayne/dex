@@ -4226,6 +4226,8 @@ components:
           type: string
           description: Title of the parent Session when this Session is a child Session.
         question: { $ref: "#/components/schemas/BoardAttentionQuestion" }
+        taskKey: { type: string }
+        taskTitle: { type: string }
     BoardAttentionQuestion:
       type: object
       description: An open question that waits for the Owner.
@@ -4611,6 +4613,9 @@ components:
       properties:
         input: { type: integer }
         output: { type: integer }
+        contextTokens:
+          type: integer
+          description: Total context tokens reported by the provider, including cached tokens.
 
     Retry:
       type: object

@@ -16,7 +16,7 @@ import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/au
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
-import { workLabel, isClosed, statusLabel } from "../lib/tasks";
+import { briefPreview, isClosed, partitionBoardTasks, statusLabel, workLabel } from "../lib/tasks";
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
@@ -76,41 +76,28 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     taskReviews,
     held: heldEvents,
     needsYouCount,
-    count,
   } = attentionItems(summary.data, held.data, bot);
 
-  const allTasks = tasks.data?.tasks ?? [];
-  const blockedTasks: TaskSummary[] = [];
-  const activeTasks: TaskSummary[] = [];
-  const laterTasks: TaskSummary[] = [];
-  const completedTasks: TaskSummary[] = [];
+  const ownerReviewKeys = new Set(taskReviews.map((item) => item.key));
+  const groups = partitionBoardTasks(tasks.data?.tasks ?? [], ownerReviewKeys);
+  const boardNeedsYouCount = needsYouCount + groups.unassignedReviews.length + groups.needsAttention.length;
 
-  for (const task of allTasks) {
-    if (isClosed(task.status)) {
-      completedTasks.push(task);
-    } else if (task.status === "in_review" && task.reviewerKind === "owner") {
-      // The attention query owns the Owner review rows.
-      continue;
-    } else if (task.blocked) {
-      blockedTasks.push(task);
-    } else if (task.status === "backlog") {
-      laterTasks.push(task);
-    } else {
-      activeTasks.push(task);
-    }
-  }
+  const upNextPrimary = [...groups.upNextPinned, ...groups.upNextReady];
+  const upNextCount = upNextPrimary.length + groups.upNextBacklog.length;
+  const openColumnCount = (groups.inProgress.length > 0 ? 1 : 0) + (upNextCount > 0 ? 1 : 0);
 
   const hasAnyContent =
-    count > 0 ||
-    blockedTasks.length > 0 ||
-    activeTasks.length > 0 ||
-    laterTasks.length > 0 ||
-    completedTasks.length > 0;
+    boardNeedsYouCount > 0 ||
+    results.length > 0 ||
+    groups.inProgress.length > 0 ||
+    upNextCount > 0 ||
+    groups.completed.length > 0;
 
   const loadingAttention = summary.isPending || held.isPending;
 
   return (
     <FramedPage
+      wide
       headerTitle="Board"
       title="Board"
       actions={
@@ -149,8 +136,8 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
             <Spinner /> Loading attention items…
           </p>
         ) : null}
-        {needsYouCount > 0 ? (
-          <BoardSection title="Needs you" count={needsYouCount} emphasis="needs">
+        {boardNeedsYouCount > 0 ? (
+          <BoardSection title="Needs you" count={boardNeedsYouCount} emphasis="needs">
             <ul className="divide-y divide-border">
               {questions.map(({ session, question }) => (
                 <QuestionRow
@@ -189,6 +176,12 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
               ))}
               {taskReviews.map((task) => (
                 <TaskReviewRow key={task.key} task={task} bot={botOf(task.assigneeBotId)} />
+              ))}
+              {groups.unassignedReviews.map((task) => (
+                <NeedsYouTaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} kind="review" />
+              ))}
+              {groups.needsAttention.map((task) => (
+                <NeedsYouTaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} kind="attention" />
               ))}
               {setup.map(({ botId, id, name, targetSessionId }) => {
                 const setupBot = botOf(botId);
@@ -234,43 +227,62 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
           </p>
         ) : null}
 
-        {blockedTasks.length > 0 ? (
-          <BoardSection title="Blocked" count={blockedTasks.length}>
-            <ul className="divide-y divide-border">
-              {blockedTasks.map((task) => (
-                <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-              ))}
-            </ul>
-          </BoardSection>
-        ) : null}
+        {openColumnCount > 0 ? (
+          <div className={openColumnCount === 1 ? openLaneGridClass[1] : openLaneGridClass[2]}>
+            {groups.inProgress.length > 0 ? (
+              <BoardSection
+                title="In Progress"
+                count={groups.inProgress.length}
+                dotClass="size-2 shrink-0 rounded-full bg-green"
+              >
+                <ul className="mt-2.5 space-y-2.5">
+                  {groups.inProgress.map((task) => (
+                    <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+                  ))}
+                </ul>
+              </BoardSection>
+            ) : null}
 
-        {activeTasks.length > 0 ? (
-          <BoardSection title="Active" count={activeTasks.length}>
-            <ul className="divide-y divide-border">
-              {activeTasks.map((task) => (
-                <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-              ))}
-            </ul>
-          </BoardSection>
+            {upNextCount > 0 ? (
+              <BoardSection
+                title="Up Next"
+                count={upNextCount}
+                dotClass="size-2 shrink-0 rounded-full border-[1.5px] border-foreground/60"
+              >
+                {upNextPrimary.length > 0 ? (
+                  <ul className="mt-2.5 space-y-2.5">
+                    {upNextPrimary.map((task) => (
+                      <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+                    ))}
+                  </ul>
+                ) : null}
+                {groups.upNextBacklog.length > 0 ? (
+                  <>
+                    {upNextPrimary.length > 0 ? (
+                      <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+                        <span>Backlog</span>
+                        <span aria-hidden className="h-px flex-1 bg-border" />
+                      </div>
+                    ) : null}
+                    <ul className={upNextPrimary.length > 0 ? "mt-2 space-y-2.5" : "mt-2.5 space-y-2.5"}>
+                      {groups.upNextBacklog.map((task) => (
+                        <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+              </BoardSection>
+            ) : null}
+          </div>
         ) : null}
 
         <BoardUpdates key={bot ?? "all"} results={results} botOf={botOf} />
-
-        {laterTasks.length > 0 ? (
-          <BoardSection title="Later" count={laterTasks.length}>
-            <ul className="divide-y divide-border">
-              {laterTasks.map((task) => (
-                <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-              ))}
-            </ul>
-          </BoardSection>
-        ) : null}
 
         {tasks.isSuccess && summary.isSuccess && held.isSuccess && !hasAnyContent ? (
           <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
         ) : null}
 
-        {completedTasks.length > 0 ? (
+        {groups.completed.length > 0 ? (
           <section aria-label="Completed">
             <button
               type="button"
@@ -284,11 +296,11 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                 <ChevronRight className="size-4" aria-hidden />
               )}
               <span>Completed</span>
-              <span className="font-mono text-xs">{completedTasks.length}</span>
+              <span className="font-mono text-xs">{groups.completed.length}</span>
             </button>
             {showCompleted ? (
               <ul className="mt-1 divide-y divide-border">
-                {completedTasks.map((task) => (
+                {groups.completed.map((task) => (
                   <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} muted />
                 ))}
               </ul>
@@ -424,23 +436,30 @@ function BoardUpdates({
   );
 }
 
+const openLaneGridClass = {
+  1: "grid grid-cols-1 gap-6",
+  2: "grid grid-cols-1 gap-6 md:grid-cols-2",
+} as const;
+
 function BoardSection({
   title,
   count,
   emphasis,
+  dotClass,
   action,
   children,
 }: {
   title: string;
   count: number;
   emphasis?: "needs";
+  dotClass?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const isNeeds = emphasis === "needs";
 
   return (
-    <section aria-label={title}>
+    <section aria-label={title} className="min-w-0">
       <div
         className={
           isNeeds
@@ -449,6 +468,7 @@ function BoardSection({
         }
       >
         <div className="flex items-center gap-2">
+          {dotClass ? <span aria-hidden className={dotClass} /> : null}
           <h2
             className={
               isNeeds ? "text-xs font-semibold text-primary" : "text-xs font-medium text-muted-foreground"
@@ -544,6 +564,114 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
   );
 }
 
+function NeedsYouTaskRow({
+  task,
+  bot,
+  kind,
+}: {
+  task: TaskSummary;
+  bot: Pick<Bot, "id" | "name">;
+  kind: "review" | "attention";
+}) {
+  const reason =
+    kind === "attention" && task.attentionReason && task.attentionReason !== "delayed"
+      ? task.attentionReason.replaceAll("_", " ")
+      : "";
+
+  const subtitle =
+    kind === "review"
+      ? `${bot.name} · Ready for review`
+      : reason
+        ? `${bot.name} · ${reason}`
+        : `${bot.name} · Delivery needs attention`;
+
+  const badgeLabel = kind === "review" ? "In Review" : "Needs attention";
+
+  return (
+    <li>
+      <Link
+        to="/board/$taskKey"
+        params={{ taskKey: task.key }}
+        data-board-row
+        className="-mx-2 flex min-h-11 flex-wrap items-center justify-between gap-3 rounded-md px-2 py-3.5 transition-colors outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
+          <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+              <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{task.key}</span>
+              {task.title}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2 pl-9 sm:pl-0">
+          <span className="rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange">
+            {badgeLabel}
+          </span>
+          <span className={buttonVariants({ variant: "secondary", size: "sm" })}>Open task</span>
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+function TaskCard({ task, bot }: { task: TaskSummary; bot: Pick<Bot, "id" | "name"> }) {
+  const hint = taskStatusHint(task);
+  const preview = briefPreview(task.goal);
+
+  return (
+    <li>
+      <Link
+        to="/board/$taskKey"
+        params={{ taskKey: task.key }}
+        data-board-row
+        className={
+          hint.urgent
+            ? "flex min-h-11 flex-col gap-2 rounded-lg border border-orange/40 bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
+            : "flex min-h-11 flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
+        }
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <span aria-hidden className={taskStatusDotClass(task)} />
+            <span className="font-mono text-xs text-muted-foreground">{task.key}</span>
+          </div>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
+          </span>
+        </div>
+
+        <div className="space-y-1">
+          <p className="line-clamp-2 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+            {task.title}
+          </p>
+          {preview ? (
+            <p className="line-clamp-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{preview}</p>
+          ) : null}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <BotAvatar bot={bot} className="size-4 text-xs" />
+            <span className="truncate text-xs text-muted-foreground">{bot.name}</span>
+          </div>
+          <span
+            className={
+              hint.urgent
+                ? "shrink-0 rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
+                : "shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+            }
+          >
+            {hint.label}
+          </span>
+        </div>
+      </Link>
+    </li>
+  );
+}
+
 function TaskRow({
   task,
   bot,
@@ -601,35 +729,58 @@ function TaskRow({
 type TaskHint = { label: string; urgent?: boolean };
 
 function taskStatusHint(task: TaskSummary): TaskHint {
-  if (task.status === "in_review" && task.reviewerKind === "owner") {
-    return { label: "Review", urgent: true };
+  if (isClosed(task.status)) {
+    return { label: statusLabel[task.status] };
   }
 
-  if (
-    task.workState === "stopped" ||
-    task.workState === "needs_attention" ||
-    task.workState === "needs_input"
-  ) {
-    return { label: workLabel[task.workState], urgent: true };
+  const stopped = Boolean(task.stopped || task.workState === "stopped");
+
+  if (task.blocked && stopped) {
+    return { label: "Blocked · Stopped", urgent: true };
   }
 
   if (task.blocked) {
-    return { label: task.workState ? `Blocked · ${workLabel[task.workState]}` : "Blocked", urgent: true };
+    if (task.workState) {
+      return { label: `Blocked · ${workLabel[task.workState]}`, urgent: true };
+    }
+
+    return { label: task.status === "backlog" ? "Blocked · Backlog" : "Blocked", urgent: true };
+  }
+
+  if (stopped) {
+    return { label: "Stopped", urgent: true };
+  }
+
+  if (task.workState === "needs_attention" || task.workState === "needs_input") {
+    return { label: workLabel[task.workState], urgent: true };
   }
 
   if (task.status === "in_review") {
-    return { label: "Bot review" };
+    return { label: "In Review", urgent: true };
   }
 
   return { label: task.workState ? workLabel[task.workState] : statusLabel[task.status] };
 }
 
 function taskStatusDotClass(task: TaskSummary) {
-  if (task.blocked || (task.status === "in_review" && task.reviewerKind === "owner")) {
+  if (isClosed(task.status)) {
+    return task.status === "done"
+      ? "size-2 shrink-0 rounded-full bg-green"
+      : "size-2 shrink-0 rounded-full bg-muted-foreground/35";
+  }
+
+  if (
+    task.blocked ||
+    task.stopped ||
+    task.workState === "stopped" ||
+    task.workState === "needs_attention" ||
+    task.workState === "needs_input" ||
+    task.status === "in_review"
+  ) {
     return "size-2 shrink-0 rounded-full bg-orange";
   }
 
-  if (task.workState === "deciding" || task.workState === "working" || task.status === "done") {
+  if (task.workState === "deciding" || task.workState === "working") {
     return "size-2 shrink-0 rounded-full bg-green";
   }
 

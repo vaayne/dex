@@ -129,7 +129,7 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			}
 		}
 	}
-	if result.outboxPeer, err = writeOutboxOnSettle(ctx, q, sub, conv, event, now); err != nil {
+	if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now); err != nil {
 		return settlement{}, err
 	}
 	if conv.ParentID.Valid {

@@ -13,7 +13,7 @@ import (
 )
 
 func transcriptAssistant(text string) ai.AssistantMessage {
-	return ai.AssistantMessage{Content: []ai.AssistantContentBlock{ai.TextContent{Text: text}}, Provider: "faux", Model: "echo", Timestamp: 2, Usage: ai.Usage{Input: 10, Output: 5}, StopReason: "stop"}
+	return ai.AssistantMessage{Content: []ai.AssistantContentBlock{ai.TextContent{Text: text}}, Provider: "faux", Model: "echo", Timestamp: 2, Usage: ai.Usage{Input: 10, Output: 5, CacheRead: 100, CacheWrite: 20}, StopReason: "stop"}
 }
 
 func transcriptEntry(id int64, kind string, msg ai.Message, data any) durable.EntryRecord {
@@ -44,7 +44,7 @@ func TestUserTranscriptStreamsTextAndCommitsStableItems(t *testing.T) {
 	if _, ok := diff(next.Items, committed.Items); ok {
 		t.Fatal("commit must replace temporary IDs with a snapshot")
 	}
-	if got := committed.Items[0]; got.ID != "e20:0" || got.EntryID != 20 || got.Model != "faux/echo" || got.Usage.Input != 10 {
+	if got := committed.Items[0]; got.ID != "e20:0" || got.EntryID != 20 || got.Model != "faux/echo" || got.Usage.Input != 10 || got.Usage.ContextTokens != 135 {
 		t.Fatalf("committed = %#v", got)
 	}
 	// A replacement block does not append to the previous text.

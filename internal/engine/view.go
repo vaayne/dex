@@ -50,8 +50,9 @@ type Item struct {
 }
 
 type Usage struct {
-	Input  int `json:"input"`
-	Output int `json:"output"`
+	Input         int `json:"input"`
+	Output        int `json:"output"`
+	ContextTokens int `json:"contextTokens,omitzero"`
 }
 
 type Retry struct {
@@ -529,7 +530,11 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 	if lastText >= 0 && committed {
 		out[lastText].Model = m.Provider + "/" + m.Model
 		if m.API != "acp" {
-			out[lastText].Usage = &Usage{Input: m.Usage.Input, Output: m.Usage.Output}
+			out[lastText].Usage = &Usage{
+				Input:         m.Usage.Input,
+				Output:        m.Usage.Output,
+				ContextTokens: ai.CalculateContextTokens(m.Usage),
+			}
 		}
 	}
 	switch m.StopReason {

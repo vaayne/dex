@@ -88,7 +88,7 @@ describe("Monitors", () => {
     await app.open(work.path);
     const trigger = screen.getByRole("button", /^Monitors: 1 active/);
     await trigger.click();
-    const panel = screen.getByRole("dialog", "Monitors");
+    const panel = screen.getByRole("region", "Monitors");
     const show = panel.getByRole("button", "Show command", { exact: true });
     await expect(show).toBeVisible();
     expect(await requests()).toBeUndefined();
@@ -100,7 +100,7 @@ describe("Monitors", () => {
         .toBe("yes");
       await expect(panel.getByText("Loading command…")).toBeVisible();
       await trigger.click();
-      await expect(panel).toBeHidden();
+      await expect(show).toBeHidden();
     } finally {
       await browser.evaluate(() => window.dispatchEvent(new Event("release-command")));
     }
@@ -219,7 +219,7 @@ describe("Monitors", () => {
     });
     await app.open(work.path);
     await screen.getByRole("button", /^Monitors: 2 active/).click();
-    const panel = screen.getByRole("dialog", "Monitors");
+    const panel = screen.getByRole("region", "Monitors");
     const monitor = panel.getByRole("listitem").filter({ hasText: "Watch this directory" });
     await expect(monitor).toContainText("Next check");
     await expect(monitor).toContainText("0/3 checks · every 2m");

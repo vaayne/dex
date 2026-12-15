@@ -16,6 +16,9 @@ func RequestSessionStop(ctx context.Context, q *sqlc.Queries, id, now int64) err
 	if err := q.DismissQuestions(ctx, sqlc.DismissQuestionsParams{SessionID: id, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
 		return err
 	}
+	if err := q.CancelPendingQuestionOutboxBySession(ctx, id); err != nil {
+		return err
+	}
 	_, err := q.CancelMonitorsBySession(ctx, sqlc.CancelMonitorsBySessionParams{SessionID: id, UpdatedAt: now})
 	return err
 }

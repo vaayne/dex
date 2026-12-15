@@ -92,6 +92,21 @@ ORDER BY (o.kind IN ('control', 'feedback')) DESC, coalesce(src.rowid, o.rowid),
 UPDATE outbox_messages SET rendered_message = @rendered_message
 WHERE id = @id AND status = 'pending' AND rendered_message = '';
 
+-- name: CancelPendingQuestionOutboxBySource :exec
+UPDATE outbox_messages
+SET status = 'superseded'
+WHERE kind = 'question' AND status = 'pending' AND source_submission_id = @source_submission_id;
+
+-- name: CancelPendingQuestionOutboxBySession :exec
+UPDATE outbox_messages
+SET status = 'superseded'
+WHERE kind = 'question' AND status = 'pending' AND session_id = @session_id;
+
+-- name: SupersedeOutboxByID :exec
+UPDATE outbox_messages
+SET status = 'superseded'
+WHERE id = @id AND status = 'pending';
+
 -- name: SetOutboxError :exec
 UPDATE outbox_messages SET retry_at = @retry_at, error = @reason, attempts = attempts + 1
 WHERE id = @id AND status = 'pending';
