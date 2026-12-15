@@ -107,7 +107,7 @@ func TestUserQuitsDexFromMacTray(t *testing.T) {
 
 func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 	t.Parallel()
-	for _, managed := range []core.UpdaterManaged{core.UpdaterSelf, core.UpdaterDevelopment, core.UpdaterStore} {
+	for _, managed := range []core.UpdaterManaged{core.UpdaterSelf, core.UpdaterPage, core.UpdaterDevelopment, core.UpdaterStore} {
 		app := startMacDesktop(t, func(cx *core.Scope) core.Node {
 			setupMacDesktop(cx, func() bool { return false }, func(string) {}, func() {}, func() {})
 			return core.View{}
@@ -117,7 +117,7 @@ func TestUserChecksForUpdatesOnlyInSelfManagedBuilds(t *testing.T) {
 		isUpdate := func(item nsgotest.MenuItem) bool { return item.Label == label }
 		present := slices.ContainsFunc(app.PopupMenu, isUpdate)
 		inAppMenu := slices.ContainsFunc(app.Menu[0].Items, isUpdate)
-		if want := managed == core.UpdaterSelf; present != want || inAppMenu != want {
+		if want := managed == core.UpdaterSelf || managed == core.UpdaterPage; present != want || inAppMenu != want {
 			t.Fatalf("updater %v: update item in tray=%t, in application menu=%t, want %t", managed, present, inAppMenu, want)
 		}
 		if present {

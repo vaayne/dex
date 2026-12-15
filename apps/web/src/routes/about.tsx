@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   backupSystemDatabaseMutation,
@@ -21,7 +21,14 @@ import { Facts, Mono, Note, Panel, Section } from "../components/page";
 import { SettingsPage } from "../components/settings-switcher";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { getWorkspaceInfo } from "../components/workspace-settings";
 import { useApp } from "../lib/app-state";
+import {
+  checkNativeAppUpdates,
+  hostPlatform,
+  type NativeAppInfo,
+  useNativeAppInfo,
+} from "../lib/native-host";
 import { queryClient } from "../lib/queries";
 
 const channelOptions: readonly { value: SystemUpdateChannel; label: string }[] = [
@@ -53,6 +60,59 @@ function capabilityReasonText(reason?: string): string {
       return "The executable directory is not writable by this process. Replace the binary manually or move it to a user-writable path.";
     default:
       return "In-place self-upgrade is not available on this host.";
+  }
+}
+
+function formatAppVersion(info: NativeAppInfo): string {
+  if (info.version) {
+    return info.build && info.build !== info.version ? `${info.version} (${info.build})` : info.version;
+  }
+
+  return info.managed === "development" ? "Development" : "—";
+}
+
+function platformLabel(platform: ReturnType<typeof hostPlatform>): string | null {
+  switch (platform) {
+    case "macos":
+      return "macOS";
+    case "ios":
+      return "iOS";
+    case "android":
+      return "Android";
+    default:
+      return null;
+  }
+}
+
+function appUpdateChannelLabel(info: NativeAppInfo, platform: ReturnType<typeof hostPlatform>): string {
+  switch (info.managed) {
+    case "self":
+      return "Direct release";
+    case "page":
+      return platform === "ios" ? "App Store" : "Release page";
+    case "store":
+      return info.store || "App Store";
+    case "development":
+      return "Development build";
+    case "channel":
+      return "Distribution channel";
+    default:
+      return "Unavailable";
+  }
+}
+
+function appUpdateNoteText(info: NativeAppInfo): string {
+  switch (info.managed) {
+    case "development":
+      return "This is a development build. Self-update is available only on release builds.";
+    case "store":
+      return info.store
+        ? `${info.store} manages updates for this app.`
+        : "Your app store manages updates for this app.";
+    case "channel":
+      return "This build is updated through its distribution channel.";
+    default:
+      return "In-app updates are not available for this build.";
   }
 }
 
@@ -113,6 +173,9 @@ function isActiveOperation(state: SystemStatus["state"] | undefined) {
 
 export function AboutPage() {
   const { notify } = useApp();
+  const appInfo = useNativeAppInfo();
+  const platform = hostPlatform();
+  const isLocal = getWorkspaceInfo()?.isLocal === true;
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [confirmUpgrade, setConfirmUpgrade] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
@@ -222,12 +285,122 @@ export function AboutPage() {
   const busyOp =
     reconnecting || checkUpdate.isPending || sys?.state === "checking" || isActiveOperation(sys?.state);
 
+  const canCheckAppUpdates = appInfo?.managed === "self" || appInfo?.managed === "page";
+  const appUpdateBusy = Boolean(appInfo?.phase && appInfo.phase !== "idle");
+  const nativePlatform = platformLabel(platform);
+
+  const appFacts: [string, ReactNode][] = appInfo
+    ? [
+        [
+          "Version",
+          <span key="app-version" className="inline-flex flex-wrap items-center gap-2">
+            <Mono>{formatAppVersion(appInfo)}</Mono>
+            {appInfo.available ? (
+              <Badge variant="secondary" className="h-5 bg-green-tint px-2 text-xs text-green">
+                Update available: {appInfo.available}
+              </Badge>
+            ) : null}
+          </span>,
+        ],
+      ]
+    : [];
+
+  if (appInfo && nativePlatform) {
+    appFacts.push([
+      "Platform",
+      <span key="app-platform" className="text-xs text-muted-foreground">
+        {nativePlatform}
+      </span>,
+    ]);
+  }
+
+  if (appInfo) {
+    appFacts.push([
+      "Updates",
+      <span key="app-updates" className="text-xs text-muted-foreground">
+        {appUpdateChannelLabel(appInfo, platform)}
+      </span>,
+    ]);
+  }
+
+  const serverFacts: [string, ReactNode][] = [
+    ["Server", stateBadge(sys?.state ?? "idle", reconnecting, status.isError)],
+    ["Version", <Mono key="version">{sys?.version ?? health.data?.version ?? "—"}</Mono>],
+    [
+      "Started",
+      <span key="started" className="text-xs text-muted-foreground">
+        {formatTime(sys?.startedAt ?? health.data?.startedAt ?? 0)}
+      </span>,
+    ],
+  ];
+
+  if (!isLocal) {
+    serverFacts.push([
+      "Update channel",
+      <RadioSegments
+        key="channel"
+        label="Update channel"
+        className="w-56"
+        options={channelOptions}
+        value={sys?.updateChannel ?? "stable"}
+        onChange={(value) => {
+          if (!busyOp && value !== sys?.updateChannel) {
+            setChannel.mutate({ body: { updateChannel: value } });
+          }
+        }}
+      />,
+    ]);
+  }
+
   return (
     <SettingsPage
       page="/settings/about"
       title="About"
-      description="Server status, upgrades, backups, and recent logs."
+      description={
+        appInfo
+          ? "App version, server status, upgrades, backups, and recent logs."
+          : "Server status, upgrades, backups, and recent logs."
+      }
     >
+      {appInfo ? (
+        <Section title="This app" caption="Dex native client running on this device.">
+          <div className="flex flex-col gap-3">
+            <Panel>
+              <Facts rows={appFacts} />
+              {canCheckAppUpdates ? (
+                <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={appUpdateBusy}
+                    onClick={() => checkNativeAppUpdates()}
+                  >
+                    {appUpdateBusy ? (
+                      <span className="inline-flex items-center gap-2">
+                        <Spinner />
+                        {appInfo.phase === "installing"
+                          ? "Installing…"
+                          : appInfo.progress !== undefined
+                            ? `Downloading update (${appInfo.progress}%)…`
+                            : "Downloading update…"}
+                      </span>
+                    ) : (
+                      "Check for app updates"
+                    )}
+                  </Button>
+                  {appInfo.lastCheck && appInfo.lastCheck > 0 ? (
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      Checked {formatTime(appInfo.lastCheck)}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </Panel>
+            {!canCheckAppUpdates ? <Note>{appUpdateNoteText(appInfo)}</Note> : null}
+          </div>
+        </Section>
+      ) : null}
+
       <Section
         title="This server"
         caption="Check for releases, switch between stable and release candidates, or restart the server in place."
@@ -326,74 +499,56 @@ export function AboutPage() {
             {cancelOp.isError ? <Failure title="Could not cancel operation" error={cancelOp.error} /> : null}
 
             <Panel>
-              <Facts
-                rows={[
-                  ["Server", stateBadge(sys?.state ?? "idle", reconnecting, status.isError)],
-                  ["Version", <Mono key="version">{sys?.version ?? health.data?.version ?? "—"}</Mono>],
-                  [
-                    "Started",
-                    <span key="started" className="text-xs text-muted-foreground">
-                      {formatTime(sys?.startedAt ?? health.data?.startedAt ?? 0)}
-                    </span>,
-                  ],
-                  [
-                    "Update channel",
-                    <RadioSegments
-                      key="channel"
-                      label="Update channel"
-                      className="w-56"
-                      options={channelOptions}
-                      value={sys?.updateChannel ?? "stable"}
-                      onChange={(value) => {
-                        if (!busyOp && value !== sys?.updateChannel) {
-                          setChannel.mutate({ body: { updateChannel: value } });
-                        }
-                      }}
-                    />,
-                  ],
-                ]}
-              />
-              <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={busyOp}
-                  onClick={() => checkUpdate.mutate({})}
-                >
-                  {checkUpdate.isPending ? "Checking…" : "Check for updates"}
-                </Button>
-                {sys?.updateAvailable && sys.latest && sys.capability.supported ? (
-                  <Button
-                    size="sm"
-                    disabled={busyOp || upgrade.isPending}
-                    onClick={() => setConfirmUpgrade(true)}
-                  >
-                    Upgrade to {sys.latest.tag}
-                  </Button>
-                ) : null}
-                {sys?.capability.canRestart ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={busyOp || restart.isPending}
-                    onClick={() => setConfirmRestart(true)}
-                  >
-                    Restart server
-                  </Button>
-                ) : null}
-                {sys?.lastCheckedAt ? (
-                  <span className="ml-auto text-xs text-muted-foreground">
-                    Checked {formatTime(sys.lastCheckedAt)}
-                  </span>
-                ) : null}
-              </div>
+              <Facts rows={serverFacts} />
+              {!isLocal || sys?.capability.canRestart ? (
+                <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
+                  {!isLocal ? (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busyOp}
+                        onClick={() => checkUpdate.mutate({})}
+                      >
+                        {checkUpdate.isPending ? "Checking…" : "Check for server updates"}
+                      </Button>
+                      {sys?.updateAvailable && sys.latest && sys.capability.supported ? (
+                        <Button
+                          size="sm"
+                          disabled={busyOp || upgrade.isPending}
+                          onClick={() => setConfirmUpgrade(true)}
+                        >
+                          Upgrade to {sys.latest.tag}
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {sys?.capability.canRestart ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busyOp || restart.isPending}
+                      onClick={() => setConfirmRestart(true)}
+                    >
+                      Restart server
+                    </Button>
+                  ) : null}
+                  {!isLocal && sys?.lastCheckedAt ? (
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      Checked {formatTime(sys.lastCheckedAt)}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
             </Panel>
 
-            {sys && !sys.capability.supported ? (
+            {isLocal ? (
+              <Note>This workspace runs inside the app and updates with it.</Note>
+            ) : sys && !sys.capability.supported ? (
               <Note>{capabilityReasonText(sys.capability.reason)}</Note>
             ) : null}
 
-            {sys?.latest ? (
+            {!isLocal && sys?.latest ? (
               <Panel className="px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm">

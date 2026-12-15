@@ -73,6 +73,7 @@ const (
 	textTrayShow
 	textTraySwitchWorkspace
 	textTrayCheckUpdates
+	textCheckAppUpdates
 	textTrayQuit
 	textMenuFile
 	textMenuEdit
@@ -229,6 +230,7 @@ var keyOfText = [numTexts]string{
 	"trayShow",
 	"traySwitchWorkspace",
 	"trayCheckUpdates",
+	"checkAppUpdates",
 	"trayQuit",
 	"menuFile",
 	"menuEdit",
@@ -383,6 +385,7 @@ var textsEn = i18n.NewTexts(""+
 	"Show Dex"+
 	"Switch Workspace"+
 	"Check for Updates…"+
+	"Check for App Updates…"+
 	"Quit Dex"+
 	"File"+
 	"Edit"+
@@ -534,6 +537,7 @@ var textsEn = i18n.NewTexts(""+
 		8,
 		16,
 		20,
+		24,
 		8,
 		4,
 		4,
@@ -819,6 +823,13 @@ func TrayCheckUpdates(cx *core.Scope) string { return For(cx).TrayCheckUpdates()
 
 // TrayCheckUpdates is the package's TrayCheckUpdates in the language of msgs.
 func (msgs Messages) TrayCheckUpdates() string { return msgs.text(textTrayCheckUpdates) }
+
+// CheckAppUpdates says "Check for App Updates…"
+// in the language the app shows under cx.
+func CheckAppUpdates(cx *core.Scope) string { return For(cx).CheckAppUpdates() }
+
+// CheckAppUpdates is the package's CheckAppUpdates in the language of msgs.
+func (msgs Messages) CheckAppUpdates() string { return msgs.text(textCheckAppUpdates) }
 
 // TrayQuit says "Quit Dex"
 // in the language the app shows under cx.

@@ -2,13 +2,88 @@ package main
 
 import (
 	"encoding/json/v2"
+	"math"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/recally-io/dex/apps/native/internal/webview"
 	"github.com/recally-io/dex/apps/native/locales"
 )
+
+type nativeAppInfo struct {
+	Version   string `json:"version"`
+	Build     string `json:"build,omitempty"`
+	Managed   string `json:"managed"`
+	Store     string `json:"store,omitempty"`
+	Available string `json:"available,omitempty"`
+	LastCheck int64  `json:"lastCheck,omitempty"`
+	Phase     string `json:"phase,omitempty"`
+	Progress  *int   `json:"progress,omitempty"`
+}
+
+func buildNativeAppInfo(app core.AppInfo, state updater.State) nativeAppInfo {
+	info := nativeAppInfo{
+		Version:   app.Version,
+		Build:     app.Build,
+		Managed:   updaterManagedName(state.Capability.Managed),
+		Store:     state.Capability.Store,
+		Available: state.Available,
+		Phase:     updaterPhaseName(state.Phase),
+	}
+	if !state.LastCheck.IsZero() {
+		info.LastCheck = state.LastCheck.UnixMilli()
+	}
+	if state.Phase == updater.PhaseDownloading && state.Total > 0 {
+		p := min(max(int(math.Round(state.Fraction()*100)), 0), 100)
+		info.Progress = &p
+	}
+	return info
+}
+
+func updaterManagedName(m updater.Managed) string {
+	switch m {
+	case updater.ManagedSelf:
+		return "self"
+	case updater.ManagedPage:
+		return "page"
+	case updater.ManagedStore:
+		return "store"
+	case updater.ManagedDevelopment:
+		return "development"
+	case updater.ManagedChannel:
+		return "channel"
+	case updater.ManagedUnavailable:
+		return "unavailable"
+	default:
+		return "unavailable"
+	}
+}
+
+func updaterPhaseName(p updater.Phase) string {
+	switch p {
+	case updater.PhaseIdle:
+		return "idle"
+	case updater.PhaseDownloading:
+		return "downloading"
+	case updater.PhaseInstalling:
+		return "installing"
+	default:
+		return "idle"
+	}
+}
+
+func nativeAppInfoEqual(a, b nativeAppInfo) bool {
+	if a.Version != b.Version || a.Build != b.Build || a.Managed != b.Managed ||
+		a.Store != b.Store || a.Available != b.Available || a.LastCheck != b.LastCheck || a.Phase != b.Phase {
+		return false
+	}
+	if (a.Progress == nil) != (b.Progress == nil) {
+		return false
+	}
+	return a.Progress == nil || *a.Progress == *b.Progress
+}
 
 func (s *workspaceShell) routePane(active func() nativeRoute) core.Node {
 	var initial string
@@ -42,7 +117,11 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 	h := s.host
 	h.reset()
 	h.pane = controller
-	var stopNotice func() bool
+	var (
+		stopNotice  func() bool
+		sentAppInfo bool
+		lastAppInfo nativeAppInfo
+	)
 	clearSessionTitle := func() {
 		s.chatSessionName.Set("")
 		s.chatSessionMain.Set(nil)
@@ -63,6 +142,8 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		}
 		warning.Set(false)
 		ready.Set(false)
+		sentAppInfo = false
+		lastAppInfo = nativeAppInfo{}
 		confirmedPath, pendingPath = "", ""
 		clearSessionTitle()
 		s.webOverlayOpen.Set(false)
@@ -167,6 +248,10 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			if ready.GetUntracked() && s.setChatWidth != nil && (msg.Value == chatWidthCentered || msg.Value == chatWidthWide) {
 				s.setChatWidth(msg.Value)
 			}
+		case "checkAppUpdates":
+			if ready.GetUntracked() && canCheckAppUpdates(cx) {
+				updater.Check(cx)
+			}
 		case "authRequired":
 			s.authExpired()
 		case "unready":
@@ -223,6 +308,19 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		if ready.Get() {
 			controller.Send("dex-native-chat-width", width)
 		}
+	})
+	cx.Effect(func() {
+		state := updater.Status(cx)
+		if !ready.Get() {
+			return
+		}
+		info := buildNativeAppInfo(core.App(), state)
+		if sentAppInfo && nativeAppInfoEqual(lastAppInfo, info) {
+			return
+		}
+		sentAppInfo = true
+		lastAppInfo = info
+		controller.Send("dex-native-app-info", info)
 	})
 	return core.View{Style: ui.FillRest, Children: []core.Node{
 		core.Show{When: warning.Get, Then: func(cx *core.Scope) core.Node {

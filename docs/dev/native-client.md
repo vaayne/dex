@@ -100,8 +100,10 @@ not UI state. Quick Ask and the native store use the same workspace client.
   Settings are top-level routes. Back from All sessions returns to the page that opened it, even after a
   filter change. Without a source, it opens default Bot Main. Board shows up to `99+` attention items.
 - **Search:** `Cmd+K` or the native Search button opens `CommandDialog`. It
-  includes Bots, open questions, owner reviews, workspace pages, and macOS
-  Quick Ask. It routes directly inside the native window.
+  includes Bots, open questions, owner reviews, workspace pages, macOS
+  Quick Ask, and **Check for App Updates…** when the build supports in-app
+  checks (`ManagedSelf` or `ManagedPage`). It routes directly inside the
+  native window.
 - **Appearance:** Settings → General stores and updates the choice of System,
   Light, or Dark through the `appearance` host message. Dex restores it at
   launch and sends `dex-native-appearance` to the ready pane. The widget
@@ -167,8 +169,22 @@ not UI state. Quick Ask and the native store use the same workspace client.
 - **Network limit:** These platform controls do not promise offline HTML.
   In a browser the original response sandbox and CSP are unchanged; see
   [Artifacts](files.md#artifacts-and-file-delivery).
+- **App info and updates bridge:** Once the embedded pane reports readiness,
+  the host pushes `dex-native-app-info` with the app version, build, update
+  management mode (`self`, `page`, `store`, `development`, `channel`, or
+  `unavailable`), store name, available version, last check time, and in-app
+  download/install phase and progress. Duplicate snapshots are skipped, and a
+  pane reset clears the cache so reloads receive the initial snapshot. Web
+  requests an interactive check with `checkAppUpdates`, which the host runs
+  only when ready and `ManagedSelf` or `ManagedPage`.
 - **Updates:** Stable Mac and Android releases update from their appcasts.
-  Development builds use `-channel none` and do not check. See
+  Across macOS, iOS, and Android, **Settings → About** renders **This app**
+  from `dex-native-app-info`, shows **Check for app updates** (and Search
+  offers **Check for App Updates…**) for `self` and `page` builds, and shows
+  a channel explanation for development or store-managed builds. Local
+  workspaces hide server self-upgrade controls and explain that the workspace
+  updates with the app. Development builds use `-channel none` and do not
+  check. See
   [app update setup](../../apps/native/README.md#configure-app-updates).
 
 The desktop local workspace uses the same tool environment as the server host.

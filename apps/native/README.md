@@ -11,12 +11,12 @@ The app has an ad hoc signature. Apple has not notarized it. macOS can block it 
 ## Use Dex on macOS
 
 - Click **Dex** in the menu bar to restore and focus the main window. Control-click it for **Show Dex**, **Quick Ask…**, **Switch Workspace**, and **Quit Dex**.
-- Press `Cmd+K` to search Bots, open questions, and workspace pages.
+- Press `Cmd+K` to search Bots, open questions, workspace pages, and actions (including **Check for App Updates…** on release builds).
 - Press `Control+Option+Cmd+Space` to open or hide **Quick Ask**. Use it in a local workspace, an open Dex service at `127.0.0.1`, or a remote workspace after you sign in. To sign in again, open the main window.
 - Use the window close button to hide Dex. The local workspace keeps running. To restore the window, click the Dock icon or the menu bar item. You can also press `Control+Option+Cmd+D` (`ctrl+alt+meta+d`) from any app.
 - Press `Cmd+Q` or choose **Quit Dex** to exit and stop the local runtime.
 - In a local workspace, open **Artifacts** to use **Quick Look** or **Reveal in Finder**. Remote workspaces do not show these options.
-- The menu shows **Check for Updates…**. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
+- On release builds, open **Settings → About** or choose **Check for Updates…** from the menu bar or Search to check for app updates. Development builds and store-managed builds display the app version and update channel note without a check button. A stable release updates itself from the next stable release. A release candidate updates itself only to the next stable release, because a prerelease is never the latest release on GitHub. Download the next candidate yourself.
 
 The native shell keeps one warm `DexEmbedded/1` canvas for Chat, Board, Task Detail, Integrations, and configuration. It hides the canvas on Bots, Sessions, and the Settings index.
 
@@ -24,7 +24,7 @@ See the [Native Client](../../docs/dev/native-client.md) for the client boundari
 
 ## Download the Android app
 
-On a 64-bit ARM phone with Android 9 or later, download `dex-<version>-android-arm64.apk` and its `.sha256` file from the same GitHub Release. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. A stable release checks for the next stable release when you open it, at most once a day. Confirm the prompt to install it. You can also install later releases over the existing app yourself; the app keeps your workspace data and selection. Debug builds use another key and cannot update a release install.
+On a 64-bit ARM phone with Android 9 or later, download `dex-<version>-android-arm64.apk` and its `.sha256` file from the same GitHub Release. Check the SHA-256 digest before installation. If Android asks, allow the browser or file manager to install this APK. You can turn off that permission after installation. A stable release checks for the next stable release when you open it, at most once a day, and you can also check manually from **Settings → About** or **Search** (**Check for App Updates…**). Confirm the prompt to install it. You can also install later releases over the existing app yourself; the app keeps your workspace data and selection. Debug builds use another key and cannot update a release install.
 
 The app uses Android System WebView. Keep it up to date; older versions can lack the browser features your server uses. There is no Play Store release.
 
@@ -142,7 +142,7 @@ The command does not need a connected phone. It does not use `-run`. A future de
 
 `updates.key` in `nsgo.yaml` is the public key from `mise exec -- go tool nsgo keygen`. The secret key is in the password manager and in the repository secret `NSGO_UPDATES_KEY`. The release builds the Mac and Android apps with `-channel direct`. NSGo signs the disk image and the APK with the secret key and writes `appcast-macos_arm64.xml` and `appcast-android_arm64.xml` with the release notes. The release uploads them with the apps.
 
-The apps read the appcasts from the latest GitHub release. On macOS, Sparkle checks once a day and installs the disk image. Sparkle accepts the ad hoc signature because the EdDSA key stays the same. On Android, the app checks when it opens, at most once a day, and hands the APK to the package installer after the user confirms. Android also requires the same distribution key.
+The apps read the appcasts from the latest GitHub release. On macOS, Sparkle checks once a day and installs the disk image. Sparkle accepts the ad hoc signature because the EdDSA key stays the same. On Android, the app checks when it opens, at most once a day, and hands the APK to the package installer after the user confirms. Android also requires the same distribution key. Across macOS, iOS, and Android, **Settings → About** shows the native app version and update channel, and offers **Check for app updates** (as well as **Check for App Updates…** in native Search) on self-updating and store/release-page builds; development and store-managed builds show their version and channel note instead.
 
 Do not change the update key. Apps with the old key reject updates signed with a new one, so their users must install the next release by hand. Do not rename the app files on a release: the appcasts name them.
 

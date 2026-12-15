@@ -160,7 +160,8 @@ This contract applies when the host adds `DexEmbedded/1` alongside
 `DexWorkspace/1` and `DexPlatform/<os>`. Keep the standalone Shell unchanged.
 
 - `EmbeddedShell` keeps the change stream, Bot context, appearance sync,
-  chat reading width sync (`dex-native-chat-width` / `chatWidth`),
+  chat reading width sync (`dex-native-chat-width` / `chatWidth`), native app
+  info and update checks (`dex-native-app-info` / `checkAppUpdates`),
   `dexHost` handshake, MCP OAuth, and the file picker. It does not mount the
   sidebar, drawer, mobile tabs, title bar, or search dialog. Embedded Settings
   pages show the Settings navigation bar, Appearance, and Workspace row across

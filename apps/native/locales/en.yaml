@@ -8,6 +8,7 @@ switchWorkspace: Switch Workspace
 trayShow: "Show Dex"
 traySwitchWorkspace: "Switch Workspace"
 trayCheckUpdates: Check for Updates…
+checkAppUpdates: Check for App Updates…
 trayQuit: "Quit Dex"
 menuFile: File
 menuEdit: Edit
