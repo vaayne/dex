@@ -25,6 +25,14 @@ const (
 	tierDesktop
 )
 
+type activityDisplayMode uint8
+
+const (
+	activityHidden activityDisplayMode = iota
+	activityPopover
+	activitySheet
+)
+
 const (
 	padMinWidth     core.Points = 640
 	desktopMinWidth core.Points = 1024
@@ -182,6 +190,20 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			openActivity.Set(false)
 		}
 	})
+	activityMode := core.NewMemo(cx, func() activityDisplayMode {
+		switch tier() {
+		case tierDesktop:
+			if dockedOpen.Get() {
+				return activityHidden
+			}
+			return activityPopover
+		case tierPad:
+			return activityPopover
+		case tierMobile:
+			return activitySheet
+		}
+		return activityHidden
+	}).Get
 	artifactsParent := core.NewSignal(cx, nativeRoute{})
 	s.artifactsParent = artifactsParent.Get
 	s.activeRoute = active
@@ -291,7 +313,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		return r.path()
 	}
 
-	activeBotID := func() string {
+	activeBotID := core.NewMemo(cx, func() string {
 		r := active()
 		if r.kind == routeChat || r.kind == routeSessions {
 			return r.botID
@@ -302,7 +324,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			}
 		}
 		return ""
-	}
+	}).Get
 	anyAutomationFailed := func() bool {
 		for _, bot := range s.store.bots.Get() {
 			if bot.Activity != nil && bot.Activity.AutomationFailed {
@@ -759,12 +781,17 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 						}
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: controls}
 					}),
-					core.Show{
-						When: func() bool { return tier() != tierDesktop || !dockedOpen.Get() },
-						Then: func(cx *core.Scope) core.Node {
-							return s.activityControl(cx, openActivity, tier() == tierMobile, active, liveSessions)
-						},
-					},
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						switch activityMode() {
+						case activityHidden:
+							return nil
+						case activityPopover:
+							return s.activityControl(cx, openActivity, false, active, liveSessions)
+						case activitySheet:
+							return s.activityControl(cx, openActivity, true, active, liveSessions)
+						}
+						return nil
+					}),
 				},
 			},
 		},

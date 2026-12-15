@@ -361,4 +361,23 @@ func TestMobileDrawerTouchTargetsAndSelectedBotActions(t *testing.T) {
 	if markBtn.Frame.Size.Width < 44 || markBtn.Frame.Size.Height < 44 {
 		t.Fatalf("mobile sheet mark-read size = %v, want >= 44x44", markBtn.Frame.Size)
 	}
+	app.Back()
+	app.WaitForGone("id:activity-sheet", 10*time.Second)
+
+	// Resizing from Mobile to Pad switches activityControl to a Popover (no activity-sheet).
+	app.Resize(800, 852)
+	app.WaitFor("id:pad-rail", 10*time.Second)
+	app.Press("id:open-activity")
+	app.WaitFor("id:all-sessions", 10*time.Second)
+	if app.Exists("id:activity-sheet") {
+		t.Fatal("Pad tier should open a popover instead of activity-sheet")
+	}
+	app.Back()
+	app.WaitForGone("id:all-sessions", 10*time.Second)
+
+	// Resizing back from Pad to Mobile switches activityControl back to the Bottom Sheet.
+	app.Resize(393, 852)
+	app.WaitForGone("id:pad-rail", 10*time.Second)
+	app.Press("id:open-activity")
+	app.WaitFor("id:activity-sheet", 10*time.Second)
 }
