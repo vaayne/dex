@@ -122,45 +122,63 @@ func ManageExtension(botID string, acp engine.AcpTools, h Handlers) *engine.Exte
 				}
 				return h.Update(ctx, c, a)
 			}),
-		{
-			Name:        "bot_delete",
-			Description: "Ask the Owner to permanently delete a Bot and its private data, then end this turn. Shared Artifacts stay. The default Bot, this Bot, and a Bot with active work cannot be deleted.",
-			Parameters: map[string]any{"type": "object", "properties": map[string]any{
-				"bot": map[string]any{"type": "string", "description": "Bot ID or name."}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
-			}, "required": []string{"bot", "reason"}, "additionalProperties": false},
-			// The question row has the tool operation key, so a replay returns the same question.
-			Replay: durable.ReplaySafe,
-			Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
-				if h.Delete == nil {
-					return durable.ToolExecutionResult{}, errBotsUnavailable
-				}
-				args, err := durable.FromJsonValue[DeleteArgs](raw)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				call, err := invocation.TurnEnding(ctx, "bot_delete")
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				question, err := h.Delete(ctx, call, args)
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				data, err := json.Marshal(struct {
-					Status   string               `json:"status"`
-					Question session.QuestionInfo `json:"question"`
-				}{"pending_approval", question})
-				if err != nil {
-					return durable.ToolExecutionResult{}, err
-				}
-				return durable.ToolExecutionResult{
-					Output:  []ai.ToolResultMessageContent{ai.TextContent{Text: "The owner must approve. Your turn ends now. " + string(data)}},
-					Control: &durable.ToolControl{Terminate: true},
-				}, nil
-			}),
-		},
+		botDeleteTool(botID, acp, h),
 	}
 	return &engine.Extension{Name: "bot-manage", Tools: tools, Sections: []*durable.PromptSection{acp.ExposeSection(harness.Section("bot-manage-rules", func(context.Context, durable.PromptInput) (*string, error) { return new(botManageRules), nil }, harness.SectionOptions{Tag: new(false)}))}}
+}
+
+// botDeleteTool asks the Owner to approve a deletion. Native Terminate ends the turn; an ACP
+// call only tells the CLI to stop, and the open question blocks a second request.
+func botDeleteTool(botID string, acp engine.AcpTools, h Handlers) *durable.ToolRegistration {
+	const description = "Ask the Owner to permanently delete a Bot and its private data, then end this turn. Shared Artifacts stay. The default Bot, this Bot, and a Bot with active work cannot be deleted."
+	schema := map[string]any{"type": "object", "properties": map[string]any{
+		"bot": map[string]any{"type": "string", "description": "Bot ID or name."}, "reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
+	}, "required": []string{"bot", "reason"}, "additionalProperties": false}
+	requestJSON := func(ctx context.Context, call engine.TaskContext, args DeleteArgs) (string, error) {
+		question, err := h.Delete(ctx, call, args)
+		if err != nil {
+			return "", err
+		}
+		data, err := json.Marshal(struct {
+			Status   string               `json:"status"`
+			Question session.QuestionInfo `json:"question"`
+		}{"pending_approval", question})
+		return string(data), err
+	}
+	native := &durable.ToolRegistration{
+		Name: "bot_delete", Description: description, Parameters: schema,
+		// The question row has the tool operation key, so a replay returns the same question.
+		Replay: durable.ReplaySafe,
+		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
+			if h.Delete == nil {
+				return durable.ToolExecutionResult{}, errBotsUnavailable
+			}
+			args, err := durable.FromJsonValue[DeleteArgs](raw)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			call, err := invocation.TurnEnding(ctx, "bot_delete")
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			data, err := requestJSON(ctx, call, args)
+			if err != nil {
+				return durable.ToolExecutionResult{}, err
+			}
+			return durable.ToolExecutionResult{
+				Output:  []ai.ToolResultMessageContent{ai.TextContent{Text: "The owner must approve. Your turn ends now. " + data}},
+				Control: &durable.ToolControl{Terminate: true},
+			}, nil
+		}),
+	}
+	acpTool := engine.NewContextTextTool("bot_delete", description, schema, h.Delete != nil, func(ctx context.Context, call engine.TaskContext, args DeleteArgs) (string, error) {
+		data, err := requestJSON(ctx, call, args)
+		if err != nil {
+			return "", err
+		}
+		return "The owner must approve. " + data + session.AcpTurnEnds, nil
+	})
+	return acp.Expose(native, acpTool, false)
 }
 
 func botIDSchema(field string) map[string]any {

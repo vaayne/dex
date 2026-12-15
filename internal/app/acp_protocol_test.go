@@ -91,7 +91,7 @@ func TestUserSendsAcpInstructionsByNegotiatedCapability(t *testing.T) {
 			}
 			first := awaitAcpInputs(t, project, 1)[0].text
 			if !tc.native {
-				assertDexSkillIntroductions(t, first, tc.tools, tc.tools, false, tc.tools, false)
+				assertDexSkillIntroductions(t, first, tc.tools, tc.tools, tc.tools, tc.tools, false)
 			}
 			if tc.native && first != "hello" || !tc.native && (!strings.HasPrefix(first, "[Bot Instructions]\n") || !strings.Contains(first, "Keep each reply short.")) ||
 				strings.Contains(first, "Dex MCP server") != tc.tools || strings.Contains(first, "You are the main bot loop") != tc.tools ||

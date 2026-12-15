@@ -33,13 +33,13 @@ func TestBuiltInToolSchemasEncodeValidJSONSchema(t *testing.T) {
 	runtime := engine.ExtensionRuntime{BotID: id}
 	var acp engine.AcpTools
 	extensions := append(engine.BuiltInSchemaExtensions(),
-		session.CheckExtension(id, nil), automation.ToolExtension(id, acp, automation.ToolHandlers{}),
+		session.CheckExtension(id, acp, nil), automation.ToolExtension(id, acp, automation.ToolHandlers{}),
 		session.Extension(id, acp, session.Handlers{}), session.ReadExtension(id, acp, session.Handlers{}),
 		session.WorkLoopExtension(acp), session.FrontDeskExtension(acp),
-		session.OutboxExtension(id, session.OutboxTools{}), session.ChildOutboxExtension(id, session.OutboxTools{}), session.MonitorExtension(runtime, session.MonitorTools{}),
-		session.AskUserExtension(id, nil), bot.ReadExtension(id, acp, bot.Handlers{}), bot.ManageExtension(id, acp, bot.Handlers{}),
+		session.OutboxExtension(id, acp, session.OutboxTools{}), session.ChildOutboxExtension(id, acp, session.OutboxTools{}), session.MonitorExtension(runtime, session.MonitorTools{}),
+		session.AskUserExtension(id, acp, nil), bot.ReadExtension(id, acp, bot.Handlers{}), bot.ManageExtension(id, acp, bot.Handlers{}),
 		tasktools.TaskExtension(id, acp, tasktools.TaskTools{}),
-		session.ChildExtension(acp), session.DreamMessageExtension(id, nil), session.RoutineCheckInstructions(),
+		session.ChildExtension(acp), session.DreamMessageExtension(id, acp, nil), session.RoutineCheckInstructions(),
 	)
 	extensions = append(extensions, pairing.ChannelExtensions(id, pairing.ChannelTools{})...)
 	count := 0
