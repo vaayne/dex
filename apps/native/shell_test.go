@@ -433,7 +433,7 @@ func TestUserSeesMobileSearchSheetAboveKeyboard(t *testing.T) {
 
 func TestUserRoutesOnlyToKnownWorkspacePages(t *testing.T) {
 	t.Parallel()
-	for _, raw := range []string{"/bots", "/sessions", "/sessions?bot=default", "/b/default", "/b/default/s/9223372036854775807", "/board?bot=default", "/settings", "/settings/secrets?bot=default", "/integrations?section=mcp&target=default", "/integrations?section=plugins", "/board/results/run-123", "/artifacts", "/artifacts?artifact=id&bot=default&session=42&version=2"} {
+	for _, raw := range []string{"/bots", "/sessions", "/sessions?bot=default", "/b/default", "/b/default/s/9223372036854775807", "/board?bot=default", "/settings", "/settings/secrets?bot=default", "/integrations?section=mcp&target=default", "/integrations?section=plugins", "/artifacts", "/artifacts?artifact=id&bot=default&session=42&version=2"} {
 		r, ok := parseNativeRoute(raw)
 		if !ok || r.path() != raw {
 			t.Errorf("parse %q = %q, %t", raw, r.path(), ok)
@@ -446,7 +446,7 @@ func TestUserRoutesOnlyToKnownWorkspacePages(t *testing.T) {
 			t.Errorf("parse %q = %q, %t; want %s", raw, r.path(), ok, want)
 		}
 	}
-	for _, raw := range []string{"//outside.test/settings", "https://outside.test/bots", "/b/default/s/-1", "/b/default/s/9223372036854775808", "/settings/%67eneral", "/board/results", "/b/../bot", "/settings/unknown"} {
+	for _, raw := range []string{"//outside.test/settings", "https://outside.test/bots", "/b/default/s/-1", "/b/default/s/9223372036854775808", "/settings/%67eneral", "/b/../bot", "/settings/unknown"} {
 		if _, ok := parseNativeRoute(raw); ok {
 			t.Errorf("accepted %q", raw)
 		}

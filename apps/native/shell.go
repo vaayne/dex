@@ -88,9 +88,6 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		if path == "/integrations" {
 			return locales.TabIntegrations(cx)
 		}
-		if strings.HasPrefix(path, "/board/results/") {
-			return "Update"
-		}
 		if strings.HasPrefix(path, "/settings/") {
 			return locales.TabSettings(cx)
 		}
@@ -222,9 +219,6 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 	}
 	if r.kind == routeWeb {
 		path, _, _ := strings.Cut(r.path(), "?")
-		if strings.HasPrefix(path, "/board/results/") {
-			return s.breadcrumbHeader(cx, []breadcrumbCrumb{{label: locales.TabBoard(cx), route: nativeRoute{kind: routeBoard}}}, title)
-		}
 		if botID, section, detail, ok := botSubpage(path); ok {
 			var parents []breadcrumbCrumb
 			switch section {

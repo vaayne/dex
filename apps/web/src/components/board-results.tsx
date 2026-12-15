@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { formatDistanceToNow } from "date-fns";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import type {
   Bot,
-  AutomationResult,
   AutomationResultSummary,
   BoardAttentionSession,
   TaskSummary,
@@ -13,20 +12,12 @@ import type {
 import { getTask, reviewTask, sendMessage } from "../api/generated/sdk.gen";
 import { playHaptic } from "../lib/native-host";
 import { errorText, refreshBoardAttention, refreshSessions } from "../lib/queries";
-import {
-  automationResultsOptions,
-  useContinueResult,
-  useDismissResults,
-  useReadResults,
-  useReadResultsOnOpen,
-} from "../lib/automation-results";
+import { useContinueResult, useDismissResults, useReadResults } from "../lib/automation-results";
 import { invalidateTasks } from "../lib/change-stream";
 import { newId } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { MarkdownBody } from "./markdown-body";
-import { Empty, FramedPage, HeaderBreadcrumb } from "./page";
-import { Failure, Loading } from "./feedback";
-import { Badge } from "./ui/badge";
+import { Failure } from "./feedback";
 import { Button, buttonVariants } from "./ui/button";
 
 export type ResultGroup = {
@@ -309,12 +300,14 @@ export function ResultGroupRow({
   const next = useContinueResult();
   const dismissGroup = () => dismiss.mutate(group.runs.map((run) => run.runId));
 
+  const unreadRunIds = group.runs.filter((run) => !run.read).map((run) => run.runId);
+
   const toggle = () => {
     const opening = !expanded;
     setExpanded(opening);
 
-    if (opening && latest && !latest.read && !read.isPending && !pending && !selected.size) {
-      read.mutate(latest.runId);
+    if (opening && group.hasUnread && !read.isPending && !pending && !selected.size) {
+      read.mutate(unreadRunIds);
     }
   };
 
@@ -433,7 +426,7 @@ export function ResultGroupRow({
             <Failure
               title="Could not mark result read"
               error={read.error}
-              retry={() => read.mutate(latest.runId)}
+              retry={unreadRunIds.length ? () => read.mutate(unreadRunIds) : undefined}
             />
           ) : null}
           {next.error ? <Failure title="Could not continue in session" error={next.error} /> : null}
@@ -451,20 +444,35 @@ export function ResultGroupRow({
                       disabled={busy}
                       onSelect={onSelect}
                     />
-                    <Link
-                      to="/board/results/$runId"
-                      params={{ runId: run.runId }}
-                      className={`flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md px-1 py-2 text-sm hover:bg-accent ${controlSize}`}
-                    >
-                      <span className="min-w-0 [overflow-wrap:anywhere]">
-                        {firstLine(run.summary) || "View result"}
-                      </span>
-                      {!run.read ? <span className="text-xs font-medium text-orange">Unread</span> : null}
-                      {run.outcome === "failed" ? (
-                        <span className="text-xs font-medium text-red">Failed</span>
-                      ) : null}
-                      <ResultTime at={run.createdAt} />
-                    </Link>
+                    {run.sessionId ? (
+                      <Link
+                        to="/b/$botId/s/$sessionId"
+                        params={{ botId: run.botId, sessionId: String(run.sessionId) }}
+                        className={`flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md px-1 py-2 text-sm hover:bg-accent ${controlSize}`}
+                      >
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          {firstLine(run.summary) || "Open session"}
+                        </span>
+                        {!run.read ? <span className="text-xs font-medium text-orange">Unread</span> : null}
+                        {run.outcome === "failed" ? (
+                          <span className="text-xs font-medium text-red">Failed</span>
+                        ) : null}
+                        <ResultTime at={run.createdAt} />
+                      </Link>
+                    ) : (
+                      <div
+                        className={`flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 px-1 py-2 text-sm ${controlSize}`}
+                      >
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          {firstLine(run.summary) || "No summary"}
+                        </span>
+                        {!run.read ? <span className="text-xs font-medium text-orange">Unread</span> : null}
+                        {run.outcome === "failed" ? (
+                          <span className="text-xs font-medium text-red">Failed</span>
+                        ) : null}
+                        <ResultTime at={run.createdAt} />
+                      </div>
+                    )}
                     <Button
                       type="button"
                       variant="ghost"
@@ -485,110 +493,5 @@ export function ResultGroupRow({
       ) : null}
       {dismiss.error ? <Failure title="Could not mark done" error={dismiss.error} /> : null}
     </li>
-  );
-}
-
-export function BoardResultPage({ runId }: { runId: string }) {
-  const results = useQuery(automationResultsOptions());
-
-  return (
-    <BoardResultDetail
-      key={runId}
-      item={results.data?.results.find((item) => item.runId === runId)}
-      pending={results.isPending}
-      error={results.error}
-    />
-  );
-}
-
-function BoardResultDetail({
-  item,
-  pending,
-  error,
-}: {
-  item?: AutomationResult;
-  pending: boolean;
-  error: unknown;
-}) {
-  const navigate = useNavigate();
-  const read = useReadResultsOnOpen(item ? [item] : []);
-  const done = useDismissResults();
-  const next = useContinueResult();
-
-  return (
-    <FramedPage
-      headerTitle={
-        <HeaderBreadcrumb
-          items={[{ label: "Board", to: "/board" }]}
-          current={item?.automationName ?? "Update"}
-        />
-      }
-      title={item?.automationName ?? "Update"}
-      description={item ? `${item.botName} · ${new Date(item.createdAt).toLocaleString()}` : undefined}
-    >
-      {pending ? (
-        <Loading />
-      ) : error ? (
-        <Failure title="Could not load result" error={error} />
-      ) : !item ? (
-        <Empty title="Result not found">This run is no longer listed.</Empty>
-      ) : (
-        <div className="space-y-5">
-          {item.outcome === "failed" || item.dismissed ? (
-            <div className="flex items-center gap-2">
-              {item.outcome === "failed" ? (
-                <span className="rounded-sm bg-red-tint px-2 py-0.5 text-xs font-medium text-red">
-                  Failed
-                </span>
-              ) : null}
-              {item.dismissed ? <Badge variant="outline">Done</Badge> : null}
-            </div>
-          ) : null}
-          <MarkdownBody content={item.summary} />
-          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-            <Button
-              onClick={() => done.mutate(item.runId, { onSuccess: () => void navigate({ to: "/board" }) })}
-              disabled={item.dismissed || done.isPending || next.isPending}
-            >
-              Done
-            </Button>
-            {item.sessionId ? (
-              <Button
-                variant="secondary"
-                onClick={() => next.mutate({ result: item })}
-                disabled={next.isPending || done.isPending}
-              >
-                Continue in session
-              </Button>
-            ) : null}
-            {item.sessionId ? (
-              <Link
-                to="/b/$botId/s/$sessionId"
-                params={{ botId: item.botId, sessionId: String(item.sessionId) }}
-                className={buttonVariants({ variant: "ghost" })}
-              >
-                Run transcript
-              </Link>
-            ) : null}
-            <Link
-              to="/b/$botId/automations/$automationId"
-              params={{ botId: item.botId, automationId: item.automationId }}
-              className={buttonVariants({ variant: "ghost" })}
-            >
-              Open automation
-            </Link>
-          </div>
-          {read.isError ? (
-            <Failure
-              title="Could not mark result read"
-              error={read.error}
-              retry={() => read.mutate(item.runId)}
-            />
-          ) : null}
-          {done.isError ? <Failure title="Could not dismiss result" error={done.error} /> : null}
-          {next.isError ? <Failure title="Could not continue in session" error={next.error} /> : null}
-        </div>
-      )}
-    </FramedPage>
   );
 }

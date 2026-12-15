@@ -14,7 +14,6 @@ import {
   Link,
 } from "@tanstack/react-router";
 import { errorText, queryClient } from "./lib/queries";
-import { BoardResultPage } from "./components/board-results";
 import { BoardPage } from "./routes/board";
 import { BotsPage } from "./routes/bots";
 import type { DirectorySection, IntegrationsSearch } from "./routes/integrations";
@@ -234,12 +233,6 @@ function TaskDetailRoute() {
   return <TaskDetailPage key={taskKey} taskKey={taskKey} />;
 }
 
-const boardResult = page("/board/results/$runId", () => {
-  const { runId } = boardResult.useParams();
-
-  return <BoardResultPage runId={runId} />;
-});
-
 const generalSettings = page("/settings/general", GeneralSettingsPage);
 const providers = page("/settings/providers", ProvidersPage);
 
@@ -456,7 +449,6 @@ const router = createRouter({
     artifacts,
     integrations,
     taskDetail,
-    boardResult,
     generalSettings,
     providers,
     runners,

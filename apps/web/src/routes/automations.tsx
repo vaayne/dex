@@ -14,12 +14,7 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import { BotAvatar } from "../components/bot-avatar";
 import { cn } from "../lib/utils";
-import {
-  automationResultsOptions,
-  useContinueResult,
-  useDismissResults,
-  useReadResultsOnOpen,
-} from "../lib/automation-results";
+import { automationResultsOptions, useDismissResults, useReadResultsOnOpen } from "../lib/automation-results";
 import { boardAttentionOptions } from "../lib/board-attention";
 import { refreshAutomations } from "../lib/queries";
 import { useBotModel } from "../lib/bot";
@@ -32,7 +27,6 @@ import { Empty, FramedPage, Note, Panel, Section } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Switch } from "../components/ui/switch";
-import { Textarea } from "../components/ui/textarea";
 
 const runLabel = { done: "Done", failed: "Failed", skipped: "Skipped", running: "Running" } as const;
 
@@ -292,87 +286,14 @@ function AutomationsSection({
   );
 }
 
-function ReplyComposer({
-  run,
-  automation,
-  botName,
-  onCancel,
-}: {
-  run: AutomationRun;
-  automation: Automation;
-  botName: string;
-  onCancel: () => void;
-}) {
-  const botId = useBotId();
-  const [text, setText] = useState("");
-  const outcome = run.outcome || (run.status === "failed" ? "failed" : "unknown");
-  const summary = run.summary || run.reason || "";
-  const start = useContinueResult();
-
-  const reply = () => {
-    if (!run.sessionId) return;
-
-    start.mutate({
-      result: {
-        botId,
-        automationName: automation.name,
-        runId: run.id,
-        sessionId: run.sessionId,
-        summary,
-        outcome,
-        runnerId: run.runnerId,
-        cwd: run.cwd,
-      },
-      message: text,
-    });
-  };
-
-  return (
-    <section aria-label="New session" className="flex flex-col gap-2.5 border-2 border-foreground p-3.5">
-      <div className="flex items-center gap-2">
-        <span className="flex-1 text-xs font-bold tracking-wide uppercase">
-          New session with {botName}
-          {run.cwd ? ` · ${run.cwd}` : ""}
-        </span>
-        <Button size="xs" variant="outline" onClick={onCancel} disabled={start.isPending}>
-          Cancel
-        </Button>
-      </div>
-      <blockquote className="border-l-2 border-border py-1 pl-2.5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-        Follow up on the {automation.name} result ({outcome}) ·{" "}
-        {runTime(run.dueAt ?? run.createdAt, automation.timeZone)}
-        {summary ? <span className="block">{summary}</span> : null}
-      </blockquote>
-      <Textarea
-        aria-label="Your message"
-        rows={2}
-        placeholder={`What should ${botName} do about it?`}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="flex-1 text-xs text-muted-foreground">
-          Opens a normal session. The automation and its instructions do not change.
-        </span>
-        <Button size="sm" disabled={start.isPending} onClick={reply}>
-          {start.isPending ? "Starting…" : "Start session"}
-        </Button>
-      </div>
-      {start.isError ? <Failure title="Could not start session" error={start.error} /> : null}
-    </section>
-  );
-}
-
 function RunBlock({
   run,
   automation,
-  botName,
   now,
   item,
 }: {
   run: AutomationRun;
   automation: Automation;
-  botName: string;
   now: number;
   item?: AutomationResult;
 }) {
@@ -380,7 +301,6 @@ function RunBlock({
 
   const handle = useDismissResults();
 
-  const [replying, setReplying] = useState(false);
   const timeZone = automation.timeZone;
   const failed = run.status === "failed" || run.outcome === "failed";
   const canHandle = failed && item !== undefined && !item.dismissed;
@@ -388,7 +308,10 @@ function RunBlock({
 
   return (
     <article
-      className={`flex flex-col gap-2.5 p-3.5 ${replying ? "border-2 border-foreground" : run.status === "skipped" ? "border border-dashed border-border" : "border border-border"}`}
+      className={cn(
+        "flex flex-col gap-2.5 rounded-lg border bg-card p-3.5",
+        run.status === "skipped" ? "border-dashed border-border" : "border-border",
+      )}
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-semibold">{runTime(run.dueAt ?? run.createdAt, timeZone)}</span>
@@ -417,13 +340,8 @@ function RunBlock({
         </p>
       ) : null}
       {run.notificationNote ? <p className="text-xs text-muted-foreground">{run.notificationNote}</p> : null}
-      {run.status !== "running" ? (
+      {canHandle || run.sessionId ? (
         <div className="flex flex-wrap items-center gap-2">
-          {run.sessionId ? (
-            <Button size="sm" variant="outline" disabled={replying} onClick={() => setReplying(true)}>
-              Reply in a new session
-            </Button>
-          ) : null}
           {canHandle ? (
             <Button
               size="sm"
@@ -440,21 +358,12 @@ function RunBlock({
               params={{ botId, sessionId: String(run.sessionId) }}
               className="ml-auto text-xs font-medium text-primary hover:underline"
             >
-              Run transcript
+              Open session
             </Link>
           ) : null}
         </div>
       ) : null}
       {handle.isError ? <Failure title="Could not mark handled" error={handle.error} /> : null}
-      {replying ? (
-        <ReplyComposer
-          key={run.id}
-          run={run}
-          automation={automation}
-          botName={botName}
-          onCancel={() => setReplying(false)}
-        />
-      ) : null}
     </article>
   );
 }
@@ -674,7 +583,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
                   params={{ botId, sessionId: String(latestRun.sessionId) }}
                   className="font-medium text-primary hover:underline"
                 >
-                  Run transcript
+                  Open session
                 </Link>
               ) : null}
               {latestRun.reason ? (
@@ -711,7 +620,6 @@ export function AutomationPage({ automationId }: { automationId: string }) {
                   key={h.id}
                   run={h}
                   automation={data}
-                  botName={botName}
                   now={runs.dataUpdatedAt}
                   item={byRun.get(h.id)}
                 />

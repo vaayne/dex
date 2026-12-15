@@ -889,8 +889,8 @@ Monitor and Process wakes use `dex.wake`. Task wakes use `dex.task_wake`.
 The web places one card for each child Session ID at its first reference in
 loaded history. A completed session tool or a saved result can identify the
 child. The progress count opens a collapsed list of reports by child turn. The
-separate **View session** action opens the child's read-only transcript in the
-side panel or full-width view on narrow screens.
+separate **View session** link navigates directly to the full writable child
+Session page (`/b/$botId/s/$sessionId`).
 
 Final reports and turn outcomes stay at their positions in the conversation.
 A successful outcome without a report has no marker when the child has a card.

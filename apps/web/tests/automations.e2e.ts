@@ -22,8 +22,9 @@ describe("Automation run history", () => {
     await app.open(`/b/${bot.id}/automations`);
     await screen.getByRole("button", "New automation", { exact: true }).tap();
     const dialog = screen.getByRole("dialog", "New automation");
-    const name = `Check the release queue ${crypto.randomUUID().slice(0, 8)}`;
-    const summary = "One release needs a follow-up";
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const name = `Check the release queue ${suffix}`;
+    const summary = `One release needs a follow-up (${suffix})`;
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog
       .getByLabel("Prompt", { exact: true })
@@ -47,25 +48,85 @@ describe("Automation run history", () => {
     await group.tap();
     await expect(updates.getByText(summary, { exact: true })).toBeVisible();
 
-    const resultPath = `/board/results/${result.runId}`;
-    await app.open(resultPath);
-    await expect(screen.getByRole("heading", name, { exact: true })).toBeVisible();
-    await screen.getByRole("button", "Continue in session", { exact: true }).tap();
+    await updates.getByRole("link", /Run transcript/).tap();
+    await expect(browser).toHaveURL(`/b/${bot.id}/s/${result.sessionId}`);
+
+    const followUpText = "Please triage the queued release.";
+    await screen.getByRole("textbox", `Follow up in a new session with ${bot.name}`).fill(followUpText);
+    await screen.getByRole("button", "Send message").tap();
+
+    await expect
+      .poll(async () => new URL(await browser.url()).pathname)
+      .not.toBe(`/b/${bot.id}/s/${result.sessionId}`);
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
-    expect(new URL(await browser.url()).pathname).not.toBe(`/b/${bot.id}/s/${result.sessionId}`);
     await expect(screen.getByRole("textbox", `Message ${bot.name}`)).toBeVisible();
 
     const message = browser
       .locator(".dex-pane-body [data-user-message]:not([inert] *)")
       .filter({ hasText: `Follow up on the ${name} result (changed).` })
-      .filter({ hasText: `Run transcript: /b/${bot.id}/s/${result.sessionId} (run ${result.runId})` });
+      .filter({ hasText: `Run transcript: /b/${bot.id}/s/${result.sessionId} (run ${result.runId})` })
+      .filter({ hasText: followUpText });
 
     await expect(message).toBeVisible();
 
-    await app.open(resultPath);
-    await screen.getByRole("button", "Done", { exact: true }).tap();
-    await expect(browser).toHaveURL("/board");
+    await app.open("/board");
+    await group.tap();
+    await updates.getByRole("button", "Done", { exact: true }).tap();
     await expect(group).toHaveCount(0);
+  });
+
+  test("marks a failed Automation run handled from its Session page", async ({ app, browser, screen }) => {
+    await app.open("/");
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+    const { data: bot } = await createBot({
+      client,
+      body: { name: "Failed run Bot", provider: "faux", modelId: "tool", runnerId: "local" },
+      throwOnError: true,
+    });
+
+    const name = `Nightly check ${crypto.randomUUID().slice(0, 8)}`;
+
+    const { data: routine } = await createAutomation({
+      client,
+      path: { botId: bot.id },
+      body: {
+        name,
+        prompt: `automation_report ${JSON.stringify({ outcome: "failed", summary: "Check failed" })}`,
+        schedule: { kind: "daily", time: "09:00" },
+        timeZone: "UTC",
+        session: "new",
+        enabled: false,
+        notification: { mode: "none" },
+      },
+      throwOnError: true,
+    });
+
+    await runAutomation({
+      client,
+      path: { botId: bot.id, automationId: routine.id },
+      throwOnError: true,
+    });
+
+    await expect
+      .poll(async () => {
+        const { data } = await listAutomationResults({ client, throwOnError: true });
+
+        return data.results.find((item) => item.botId === bot.id && item.automationName === name)?.sessionId;
+      })
+      .toBeDefined();
+
+    const { data } = await listAutomationResults({ client, throwOnError: true });
+    const failed = data.results.find((item) => item.botId === bot.id && item.automationName === name);
+
+    if (!failed?.sessionId) throw new Error("The failed Automation has no session");
+
+    await app.open(`/b/${bot.id}/s/${failed.sessionId}`);
+    const markHandled = screen.getByRole("button", "Mark handled", { exact: true });
+    await expect(markHandled).toBeVisible();
+    await markHandled.tap();
+    await expect(screen.getByText("Handled", { exact: true })).toBeVisible();
+    await expect(markHandled).toHaveCount(0);
   });
   test("offers Monitors on a read-only Automation transcript", async ({ app, browser, screen }) => {
     await app.open("/");
@@ -107,7 +168,8 @@ describe("Automation run history", () => {
     await expect(screen.getByText("You can read this run here.")).toBeVisible();
     await expect(screen.getByRole("button", /^Monitors:/)).toHaveCount(0);
     await expect(screen.getByRole("button", /Show command|^Stop$/)).toHaveCount(0);
-    await expect(screen.getByRole("textbox", "Message Dex")).toHaveCount(0);
+    await expect(screen.getByRole("textbox", `Follow up in a new session with ${bot.name}`)).toBeVisible();
+    await expect(screen.getByRole("textbox", `Message ${bot.name}`)).toHaveCount(0);
   });
 
   test("shows when a skipped run has no notification target", async ({ app, browser, screen }) => {

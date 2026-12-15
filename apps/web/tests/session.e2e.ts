@@ -78,7 +78,7 @@ describe("Sessions", () => {
     await expect(notice.getByText("Reviewed child conclusion", { exact: true })).toBeVisible();
     await expect(notice.getByText("Raw child data")).toHaveCount(0);
     await expect(screen.getByText("Web notification fixture completed")).toHaveCount(0);
-    await expect(screen.getByRole("button", "View session", { exact: true })).toHaveCount(1);
+    await expect(screen.getByRole("link", "View session", { exact: true })).toHaveCount(1);
 
     await app.open("/b/default");
     await expect(notice).toHaveCount(0);

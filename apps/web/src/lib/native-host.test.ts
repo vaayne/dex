@@ -71,7 +71,6 @@ test.each([
   ["/b/default/channels", false],
   ["/board", false],
   ["/board/T-27", false],
-  ["/board/results/27", false],
   ["/settings", true],
   ["/settings/providers", false],
 ])("matches native ownership for %s", (path, owned) => {
@@ -105,7 +104,6 @@ test("an embedded pane keeps its query and hands native destinations to the host
     page.dispatchEvent(new CustomEvent("dex-native-back"));
     expect(shares).toEqual(["researcher"]);
     expect(backs).toBe(1);
-    expect(handoffNativeRoute("/board/results/27", "/board/results/27")).toBe(false);
     expect(messages).toEqual([
       ["embedded-page", { op: "ready", embedded: true }],
       ["embedded-page", { op: "openNativeRoute", route: "/b/default/sessions" }],
@@ -264,7 +262,6 @@ test.each([
   ["/b/default/channels/telegram", { to: "/b/default/bot", label: "Bot settings" }],
   ["/b/default/automations/daily", { to: "/b/default/automations", label: "Automations" }],
   ["/board/DEX-17", { to: "/board", label: "Board" }],
-  ["/board/results/17", { to: "/board", label: "Board" }],
   ["/settings/providers", { to: "/settings", label: "Settings" }],
 ])("uses the same mobile Back destination from %s", (path, parent) => {
   expect(mobileParentRoute(path)).toEqual(parent);
