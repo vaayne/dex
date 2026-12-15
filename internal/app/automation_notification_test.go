@@ -3,8 +3,10 @@ package app_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -207,5 +209,220 @@ func TestUserReceivesTheWholeAutomationAnswerInParts(t *testing.T) {
 	got := strings.Join(strings.Fields(first.Text+second.Text), "")
 	if want := strings.Join(strings.Fields("Long: changed\n"+answer), ""); got != want {
 		t.Fatalf("received %d and %d bytes, want the whole answer of %d bytes", len(first.Text), len(second.Text), len(answer))
+	}
+}
+
+func TestUserAutomationNotifyUserExposesToolAndAttachesHTML(t *testing.T) {
+	t.Parallel()
+	// Given a Telegram owner and a dedicated Automation with an authorized target and a workspace HTML file.
+	var sawNotifyTool atomic.Bool
+	var sawUnauthorizedDenial atomic.Bool
+	var requests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var req struct {
+			Tools []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
+		}
+		if err := json.Unmarshal(raw, &req); err == nil {
+			for _, tool := range req.Tools {
+				if tool.Function.Name == "notify_user" {
+					sawNotifyTool.Store(true)
+					break
+				}
+			}
+		}
+		if strings.Contains(string(raw), "notification channel is not paired") {
+			sawUnauthorizedDenial.Store(true)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		call := func(name, arguments string) {
+			args, _ := json.Marshal(arguments)
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"`+name+`_1","type":"function","function":{"name":"`+name+`","arguments":`+string(args)+`}}]},"finish_reason":null}]}`+"\n\n"+
+				`data: {"id":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+		}
+		switch requests.Add(1) {
+		case 1:
+			call("artifact_publish", `{"path":"report.html"}`)
+		case 2:
+			match := regexp.MustCompile(`\\"id\\":\\"([^\\"]+)\\"`).FindSubmatch(raw)
+			if match == nil {
+				http.Error(w, "missing artifact id", http.StatusBadRequest)
+				return
+			}
+			call("notify_user", `{"content":"Daily report attached","artifactId":"`+string(match[1])+`","version":1,"final":false}`)
+		case 3:
+			call("notify_user", `{"content":"Blocked","channel":"telegram:99999","final":false}`)
+		case 4:
+			call("automation_report", `{"outcome":"unchanged","summary":"report delivered"}`)
+		default:
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+		}
+	}))
+	t.Cleanup(provider.Close)
+
+	data := t.TempDir()
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, data, 42)
+	telegramSource(t, data, "report.html", []byte("<html><body>ok</body></html>"))
+	d.must(t, http.MethodPut, "/api/settings/providers/routine", map[string]any{"api": "openai-completions", "baseUrl": provider.URL + "/v1", "models": []string{"routine"}}, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "routine", "modelId": "routine", "thinkingLevel": "off"}, nil)
+	var targets struct {
+		Targets []struct {
+			ID string `json:"id"`
+		} `json:"targets"`
+	}
+	d.must(t, http.MethodGet, "/api/bots/default/notification-targets", nil, &targets)
+	body := map[string]any{
+		"name": "HTML report", "prompt": "Publish and send report",
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
+		"session": "new", "enabled": true,
+		"notification": map[string]any{"mode": "target", "targetId": targets.Targets[0].ID},
+	}
+	var routine map[string]any
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
+
+	// When the Automation runs.
+	run := d.runNow(t, routine["id"].(string))
+	gotRun := settledRoutine(t, d, routine["id"].(string), run.ID)
+	if gotRun.Outcome != "unchanged" {
+		t.Fatalf("run = %+v, want unchanged", gotRun)
+	}
+
+	// Then notify_user is present in the run tool snapshot, the HTML artifact is delivered to Telegram,
+	// and the unauthorized channel target is rejected.
+	if !sawNotifyTool.Load() {
+		t.Fatal("automation run tool snapshot did not include notify_user")
+	}
+	if !sawUnauthorizedDenial.Load() {
+		t.Fatal("unauthorized channel target was not rejected")
+	}
+	text := f.next(t)
+	if text.ChatID != 42 || !strings.Contains(text.Text, "Daily report attached") {
+		t.Fatalf("telegram text = %+v, want Daily report attached for chat 42", text)
+	}
+	media := nextTelegramMedia(t, f.mediaSent)
+	if media.Chat != "42" || media.Name != "report.html" || media.Body != "<html><body>ok</body></html>" {
+		t.Fatalf("telegram attachment = %+v", media)
+	}
+	if n := count(t, sessionDB(t, d), `SELECT count(*) FROM outbox_messages WHERE peer = 'telegram:99999'`); n != 0 {
+		t.Fatalf("unauthorized peer received %d outbox messages", n)
+	}
+}
+
+func TestUserAutomationNotifyUserFallsBackToTextWithoutArtifact(t *testing.T) {
+	t.Parallel()
+	// Given a Telegram owner and a dedicated Automation that sends a plain-text notification without an artifact.
+	var requests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		call := func(name, arguments string) {
+			args, _ := json.Marshal(arguments)
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"`+name+`_1","type":"function","function":{"name":"`+name+`","arguments":`+string(args)+`}}]},"finish_reason":null}]}`+"\n\n"+
+				`data: {"id":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+		}
+		switch requests.Add(1) {
+		case 1:
+			call("notify_user", `{"content":"Plain text alert","final":false}`)
+		case 2:
+			call("automation_report", `{"outcome":"unchanged","summary":"alert sent"}`)
+		default:
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+		}
+	}))
+	t.Cleanup(provider.Close)
+
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	d.must(t, http.MethodPut, "/api/settings/providers/routine", map[string]any{"api": "openai-completions", "baseUrl": provider.URL + "/v1", "models": []string{"routine"}}, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "routine", "modelId": "routine", "thinkingLevel": "off"}, nil)
+	var targets struct {
+		Targets []struct {
+			ID string `json:"id"`
+		} `json:"targets"`
+	}
+	d.must(t, http.MethodGet, "/api/bots/default/notification-targets", nil, &targets)
+	body := map[string]any{
+		"name": "Text alert", "prompt": "Send plain text alert",
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
+		"session": "new", "enabled": true,
+		"notification": map[string]any{"mode": "target", "targetId": targets.Targets[0].ID},
+	}
+	var routine map[string]any
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
+
+	// When the Automation runs.
+	run := d.runNow(t, routine["id"].(string))
+	gotRun := settledRoutine(t, d, routine["id"].(string), run.ID)
+	if gotRun.Outcome != "unchanged" {
+		t.Fatalf("run = %+v, want unchanged", gotRun)
+	}
+
+	// Then Telegram receives the text message with no attachment.
+	text := f.next(t)
+	if text.ChatID != 42 || !strings.Contains(text.Text, "Plain text alert") {
+		t.Fatalf("telegram text = %+v, want Plain text alert for chat 42", text)
+	}
+	if n := count(t, sessionDB(t, d), `SELECT count(*) FROM outbox_files`); n != 0 {
+		t.Fatalf("plain-text notification queued %d file attachments", n)
+	}
+}
+
+func TestUserAutomationNotifyUserDeniedWhenNotificationsOff(t *testing.T) {
+	t.Parallel()
+	// Given a Telegram owner and a dedicated Automation with notifications disabled.
+	var sawDenial atomic.Bool
+	var requests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(raw), "this session cannot notify the user") {
+			sawDenial.Store(true)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		call := func(name, arguments string) {
+			args, _ := json.Marshal(arguments)
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"`+name+`_1","type":"function","function":{"name":"`+name+`","arguments":`+string(args)+`}}]},"finish_reason":null}]}`+"\n\n"+
+				`data: {"id":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+		}
+		switch requests.Add(1) {
+		case 1:
+			call("notify_user", `{"content":"Should not send","channel":"telegram","final":false}`)
+		case 2:
+			call("automation_report", `{"outcome":"unchanged","summary":"checked"}`)
+		default:
+			_, _ = fmt.Fprint(w, `data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+		}
+	}))
+	t.Cleanup(provider.Close)
+
+	f := newFakeTelegram(t)
+	d := startTelegram(t, f, t.TempDir(), 42)
+	d.must(t, http.MethodPut, "/api/settings/providers/routine", map[string]any{"api": "openai-completions", "baseUrl": provider.URL + "/v1", "models": []string{"routine"}}, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "routine", "modelId": "routine", "thinkingLevel": "off"}, nil)
+	body := map[string]any{
+		"name": "Silent check", "prompt": "Try to notify",
+		"schedule": map[string]any{"kind": "daily", "time": "09:00"}, "timeZone": "UTC",
+		"session": "new", "enabled": true,
+		"notification": map[string]any{"mode": "none"},
+	}
+	var routine map[string]any
+	d.must(t, http.MethodPost, "/api/bots/default/automations", body, &routine, http.StatusCreated)
+
+	// When the Automation runs.
+	run := d.runNow(t, routine["id"].(string))
+	gotRun := settledRoutine(t, d, routine["id"].(string), run.ID)
+	if gotRun.Outcome != "unchanged" {
+		t.Fatalf("run = %+v, want unchanged", gotRun)
+	}
+
+	// Then notify_user is denied and no outbound message is queued.
+	if !sawDenial.Load() {
+		t.Fatal("notify_user was not denied when automation notifications are off")
+	}
+	if n := count(t, sessionDB(t, d), `SELECT count(*) FROM outbox_messages WHERE kind IN ('proactive', 'file', 'automation')`); n != 0 {
+		t.Fatalf("notifications-off automation queued %d outbound messages", n)
 	}
 }

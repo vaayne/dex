@@ -33,8 +33,8 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		edit.Add = []string{"dream-message"}
 		return edit
 	case input.Automation:
-		edit.Remove = []string{"automations", "outbox"}
-		edit.Add = []string{"automation-check", "bots", "artifact-tools"}
+		edit.Remove = []string{"automations"}
+		edit.Add = []string{"automation-check", "bots", "artifact-tools", "outbox"}
 	default:
 		// A bound Automation uses this same selection. Handlers authorize each
 		// call against its own receipt, not the current extension list.

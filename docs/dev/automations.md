@@ -72,12 +72,11 @@ recipient of that bot. If an update omits the notification field, Dex keeps the 
 Web dialog and creation tool default to the primary target. With no primary target, the run
 has no channel delivery.
 
-An Automation run can call `artifact_publish`, `artifact_list`, and `artifact_get`,
-but it cannot send with `notify_user`. This also applies when it runs in Main or a
-Web Session. Use the Artifact Version link in the run result. Use the Automation notification setting to send the result.
-A bound run sees the target Session's tool schema. Main and Web sessions keep
-the full `notify_user` schema so queued runs do not change active user turns.
-Dex uses the stored input source to deny sends from the Automation.
+An Automation run can call `artifact_publish`, `artifact_list`, and `artifact_get`.
+It can also call `notify_user` (including with a published `artifactId` and `version`) when the Automation has notifications enabled with a resolved authorized target.
+When `channel` is omitted, `notify_user` routes to the Automation's configured notification target.
+An explicit `channel` must still be a paired target of the same Bot.
+When the Automation has notifications off or no resolved authorized target, Dex denies `notify_user` at the tool boundary using the stored input source.
 
 A settled automation with a resolved authorized target saves one delivery with the
 result in the same transaction as settlement. It freezes the target and message at that

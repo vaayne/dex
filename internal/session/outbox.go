@@ -34,6 +34,20 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 }
 
 func (s *Service) notifyDestination(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, source sqlc.Submission, channel string) (string, ChannelContext, bool, error) {
+	if source.Source == db.SourceAutomation {
+		if channel == "" {
+			info, err := q.GetAutomationOutboxInfo(ctx, source.ID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", ChannelContext{}, false, errors.New("no default notification channel is configured")
+			}
+			if err != nil {
+				return "", ChannelContext{}, false, err
+			}
+			return info.Peer, ChannelContext{AccountID: info.AccountID}, false, nil
+		}
+		peer, route, err := s.notificationRoute(ctx, q, conv, channel)
+		return peer, route, false, err
+	}
 	writeWeb := channel == "" && (source.Origin == "web" || source.Source != db.SourceUser)
 	peer, route, err := s.notificationRoute(ctx, q, conv, channel)
 	if errors.Is(err, errLatestChannelUnauthorized) && writeWeb {
@@ -60,11 +74,19 @@ func notifySendDenial(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, s
 	if err != nil {
 		return "", err
 	}
-	if source.Source == db.SourceAutomation || o.AutomationID != "" {
-		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result.", nil
-	}
 	if o.DreamID != "" {
 		return "dream sessions cannot notify the user", nil
+	}
+	if source.Source == db.SourceAutomation {
+		if _, err := q.GetAutomationOutboxInfo(ctx, source.ID); errors.Is(err, sql.ErrNoRows) {
+			return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result.", nil
+		} else if err != nil {
+			return "", err
+		}
+		return "", nil
+	}
+	if o.AutomationID != "" {
+		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result.", nil
 	}
 	return "", nil
 }
