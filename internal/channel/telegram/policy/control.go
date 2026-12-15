@@ -62,12 +62,9 @@ func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID
 	if err != nil {
 		return err
 	}
-	allowedSession := conv.BotID == row.BotID
-	if !allowedSession && strings.HasPrefix(row.Action, "/answer ") {
-		allowedSession, err = session.InBotTree(ctx, q, row.BotID, conv.ID)
-		if err != nil {
-			return err
-		}
+	allowedSession, err := callbackSessionAllowed(ctx, q, row.BotID, row.Action, conv)
+	if err != nil {
+		return err
 	}
 	if !telegramCallbackObject(row) || row.BotID != botID || row.SessionID != sessionID || !row.ConsumedAt.Valid || row.ExpiresAt <= time.Now().UnixMilli() || command.BotID != row.BotID || command.Peer != row.Peer || command.Command != row.Action || command.ChannelKey != conv.ChannelKey || !allowedSession || conv.ExecutionID.Int64 != row.ExecutionID || revision != row.ContextRevision {
 		return ErrTelegramUnauthorized
@@ -83,6 +80,16 @@ func validateTelegramControl(ctx context.Context, q *sqlc.Queries, source, botID
 		return ErrTelegramUnauthorized
 	}
 	return authorizeTelegramActor(ctx, q, botID, actor.AccountID, actor.SenderID)
+}
+
+func callbackSessionAllowed(ctx context.Context, q *sqlc.Queries, botID, action string, conv sqlc.Session) (bool, error) {
+	if conv.BotID == botID {
+		return true, nil
+	}
+	if strings.HasPrefix(action, "/answer ") {
+		return session.InBotTree(ctx, q, botID, conv.ID)
+	}
+	return false, nil
 }
 
 // PrivatePeer reports whether peer is a canonical private Telegram route.

@@ -99,21 +99,11 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 				if err != nil {
 					return 0, err
 				}
-				var rows int64
-				if r.Kind == "question" {
-					rows, err = m.q.FreezeQuestionOutboxMessage(ctx, sqlc.FreezeQuestionOutboxMessageParams{ID: r.ID, RenderedMessage: payload})
-				} else {
-					rows, err = m.q.FreezeOutboxMessage(ctx, sqlc.FreezeOutboxMessageParams{ID: r.ID, RenderedMessage: payload})
-				}
+				rows, err := m.q.FreezeOutboxMessage(ctx, sqlc.FreezeOutboxMessageParams{ID: r.ID, RenderedMessage: payload})
 				if err != nil {
 					return 0, err
 				}
 				if rows == 0 {
-					if r.Kind == "question" {
-						if err := m.q.SupersedeOutboxByID(ctx, r.ID); err != nil {
-							return 0, err
-						}
-					}
 					continue
 				}
 				r.RenderedMessage = payload

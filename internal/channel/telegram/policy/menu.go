@@ -292,12 +292,9 @@ func (p *Policy) ClaimTelegramCallback(ctx context.Context, id, peer, remote str
 	if err != nil {
 		return false, err
 	}
-	allowedSession := conv.BotID == p.botID
-	if !allowedSession && strings.HasPrefix(row.Action, "/answer ") {
-		allowedSession, err = session.InBotTree(ctx, q, p.botID, conv.ID)
-		if err != nil {
-			return false, err
-		}
+	allowedSession, err := callbackSessionAllowed(ctx, q, p.botID, row.Action, conv)
+	if err != nil {
+		return false, err
 	}
 	if !allowedSession || conv.ExecutionID.Int64 != row.ExecutionID || revision != row.ContextRevision {
 		return false, nil

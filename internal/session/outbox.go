@@ -316,16 +316,12 @@ type channelRouteTarget struct {
 // trace back through parent_request_id to an authorized, unrevoked channel user input.
 func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sub sqlc.Submission) (channelRouteTarget, error) {
 	if sub.Source == db.SourceUser && isChannelOrigin(sub.Origin) {
-		channelBotID := conv.BotID
-		if conv.ParentID.Valid {
-			root, err := rootSession(ctx, q, conv)
-			if err != nil {
-				return channelRouteTarget{}, err
-			}
-			channelBotID = root.BotID
+		root, err := rootSession(ctx, q, conv)
+		if err != nil {
+			return channelRouteTarget{}, err
 		}
 		return channelRouteTarget{
-			botID:          channelBotID,
+			botID:          root.BotID,
 			peer:           sub.Origin,
 			channelContext: sub.ChannelContext,
 			revoked:        sub.ChannelRevoked != 0,
@@ -371,11 +367,9 @@ func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv
 	if err != nil {
 		return channelRouteTarget{}, err
 	}
-	if rootConv.ParentID.Valid {
-		rootConv, err = rootSession(ctx, q, rootConv)
-		if err != nil {
-			return channelRouteTarget{}, err
-		}
+	rootConv, err = rootSession(ctx, q, rootConv)
+	if err != nil {
+		return channelRouteTarget{}, err
 	}
 	var rootChCtx ChannelContext
 	if err := json.Unmarshal([]byte(cur.ChannelContext), &rootChCtx); err != nil {

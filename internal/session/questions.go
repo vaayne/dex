@@ -224,14 +224,11 @@ func (s *Service) QuestionAnswerableFromChannel(ctx context.Context, q *sqlc.Que
 		return sqlc.Question{}, sqlc.Session{}, err
 	}
 	row, err := q.GetQuestion(ctx, questionID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && row.Status != "open") {
 		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 	}
 	if err != nil {
 		return sqlc.Question{}, sqlc.Session{}, err
-	}
-	if row.Status != "open" {
-		return sqlc.Question{}, sqlc.Session{}, ErrQuestionClosed
 	}
 	conv, err := q.GetSession(ctx, row.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {

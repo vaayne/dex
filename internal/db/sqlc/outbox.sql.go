@@ -143,29 +143,6 @@ func (q *Queries) FreezeOutboxMessage(ctx context.Context, arg FreezeOutboxMessa
 	return result.RowsAffected()
 }
 
-const freezeQuestionOutboxMessage = `-- name: FreezeQuestionOutboxMessage :execrows
-UPDATE outbox_messages SET rendered_message = ?1
-WHERE outbox_messages.id = ?2 AND outbox_messages.status = 'pending' AND outbox_messages.rendered_message = ''
-  AND EXISTS (
-      SELECT 1 FROM questions q
-      WHERE q.source_submission_id = outbox_messages.source_submission_id
-        AND q.status = 'open'
-  )
-`
-
-type FreezeQuestionOutboxMessageParams struct {
-	RenderedMessage string `json:"rendered_message"`
-	ID              string `json:"id"`
-}
-
-func (q *Queries) FreezeQuestionOutboxMessage(ctx context.Context, arg FreezeQuestionOutboxMessageParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, freezeQuestionOutboxMessage, arg.RenderedMessage, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const getChannelReactionReceipt = `-- name: GetChannelReactionReceipt :one
 SELECT s.status, s.stop_requested, s.reason, s.exit_action, s.required_reply_id,
        coalesce(o.status, '') AS reply_status
