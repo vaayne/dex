@@ -192,8 +192,8 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 	if err := acpproc.RunAcpMCPBridge(ctx, strings.NewReader(calls), &output, url, token); err != nil {
 		t.Fatal(err)
 	}
-	_, reply, _ := strings.Cut(output.String(), "\n")
 	var result struct {
+		ID     int `json:"id"`
 		Result struct {
 			IsError bool `json:"isError"`
 			Content []struct {
@@ -201,8 +201,28 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 			} `json:"content"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(reply), &result); err != nil || result.Result.IsError || len(result.Result.Content) != 1 || result.Result.Content[0].Text != "loopback tool result" {
-		t.Fatalf("ACP MCP read did not return the workspace note: %s (%v)", reply, err)
+	var found bool
+	for line := range strings.SplitSeq(strings.TrimSpace(output.String()), "\n") {
+		var msg struct {
+			ID     int `json:"id"`
+			Result struct {
+				IsError bool `json:"isError"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(line), &msg); err != nil {
+			t.Fatalf("invalid ACP MCP reply %q: %v", line, err)
+		}
+		if msg.ID == 2 {
+			result = msg
+			found = true
+			break
+		}
+	}
+	if !found || result.Result.IsError || len(result.Result.Content) != 1 || result.Result.Content[0].Text != "loopback tool result" {
+		t.Fatalf("ACP MCP read did not return the workspace note: %s", output.String())
 	}
 	// Close while the fixture CLI still holds the active turn.
 	started := time.Now()
