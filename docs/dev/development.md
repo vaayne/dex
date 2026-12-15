@@ -64,25 +64,26 @@ GitHub entry point for installing dex. Run repository tasks through mise.
 
 Run `mise tasks` for the full list. The main tasks:
 
-| Task                | What it does                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------ |
-| `build`             | Builds `bin/dex` for this platform                                                               |
-| `check`             | All checks; Full Check runs them in parallel jobs                                                |
-| `check:quick`       | Pre-push checks and changed Go package tests; see [Workflow](../../.agents/rules/workflow.md)    |
-| `check:go`          | golangci-lint, `go build`, `go test -race`; `internal/db` and `internal/app` run without `-race` |
-| `check:app`         | The `internal/app` tests without the race detector; Full Check uses `check:go-shard`             |
-| `check:native`      | Checks Go dependency boundaries and builds the server and native app with cgo off                |
-| `documd`            | Renders one figure: `mise run documd <source> <png>`                                             |
-| `generate:diagrams` | Renders all five tracked PlantUML figures                                                        |
-| `generate:db`       | Regenerates `internal/db/sqlc` and plugin stores                                                 |
-| `generate:api`      | Regenerates the Go server and the TS client from `api/openapi.yaml`                              |
-| `generate:theme`    | Regenerates Teapot Web CSS and native sRGB tokens from `apps/web/theme/dex-teapot.json`          |
-| `build:web`         | Builds the web UI into `apps/web/dist`                                                           |
-| `check:web`         | `tsc`, `vp lint`, `vp fmt --check`, `vp test` in `apps/web/`                                     |
-| `dev:screenshots`   | Seeded UI screenshots: `mise run dev:screenshots -- <out-dir> [<before-dir>]`                    |
-| `check:e2e`         | Browser end-to-end tests in `apps/web/tests/` using `e2e` and the faux provider                  |
-| `check:api-drift`   | Fails when the generated API code differs from the contract                                      |
-| `check:theme-drift` | Checks generated Teapot colors without rewriting artifacts                                       |
+| Task                | What it does                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `build`             | Builds `bin/dex` for this platform                                                                   |
+| `check`             | Fast local gate (< 60 s) and pre-push check; see [Verification](../../.agents/rules/verification.md) |
+| `check:quick`       | Alias for `check`                                                                                    |
+| `check:full`        | Full checks (tests and cross-builds); Full Check CI runs them in parallel jobs                       |
+| `check:go`          | golangci-lint, `go build`, `go test -race`; `internal/db` and `internal/app` run without `-race`     |
+| `check:app`         | The `internal/app` tests without the race detector; Full Check uses `check:go-shard`                 |
+| `check:native`      | Checks Go dependency boundaries and builds the server and native app with cgo off                    |
+| `documd`            | Renders one figure: `mise run documd <source> <png>`                                                 |
+| `generate:diagrams` | Renders all five tracked PlantUML figures                                                            |
+| `generate:db`       | Regenerates `internal/db/sqlc` and plugin stores                                                     |
+| `generate:api`      | Regenerates the Go server and the TS client from `api/openapi.yaml`                                  |
+| `generate:theme`    | Regenerates Teapot Web CSS and native sRGB tokens from `apps/web/theme/dex-teapot.json`              |
+| `build:web`         | Builds the web UI into `apps/web/dist`                                                               |
+| `check:web`         | `tsc`, `vp lint`, `vp fmt --check`, `vp test` in `apps/web/`                                         |
+| `dev:screenshots`   | Seeded UI screenshots: `mise run dev:screenshots -- <out-dir> [<before-dir>]`                        |
+| `check:e2e`         | Browser end-to-end tests in `apps/web/tests/` using `e2e` and the faux provider                      |
+| `check:api-drift`   | Fails when the generated API code differs from the contract                                          |
+| `check:theme-drift` | Checks generated Teapot colors without rewriting artifacts                                           |
 
 ## Tests
 

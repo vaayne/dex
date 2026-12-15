@@ -22,7 +22,7 @@ and Go static checks locally, use `mise run check:web static` and `mise run chec
 The Go task builds the embedded Web assets first. The Go job can restore the
 existing Full Check Go cache. It never saves that cache.
 
-[Full Check](../../.github/workflows/check.yml) covers `mise run check` in parallel
+[Full Check](../../.github/workflows/check.yml) covers `mise run check:full` in parallel
 jobs, including tests and cross-builds. Release calls it before publication.
 Run Full Check manually for test or cross-build results before the next Nightly.
 
@@ -45,7 +45,7 @@ does not grow on each run.
 The native job builds the server for darwin and linux on amd64 and arm64
 without cgo. It also checks that the native app compiles on Linux amd64 and
 that the server does not link NSGo.
-When you add a step to `check` in `mise.toml`, keep Full Check coverage in sync.
+When you add a step to `check:full` in `mise.toml`, keep Full Check coverage in sync.
 
 [Nightly](../../.github/workflows/nightly.yml) runs daily at 19:17 UTC on the
 latest commit of the default branch. It calls Full Check and both client

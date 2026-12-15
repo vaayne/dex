@@ -21,12 +21,13 @@ Read this for every task.
   body for the reason when the diff does not show it.
 - Make each commit one logical change. Commit formatter output separately from
   behavior changes.
-- The pre-push hook runs `mise run check:quick` and blocks a push on failure.
-  It runs static checks, Go lint and build, and checks selected by changed
-  paths. It tests changed Go packages without `-race` and skips `internal/app`.
-  On macOS it runs Apple client checks when client inputs change.
+- The pre-push hook runs `mise run check` (aliased as `mise run check:quick`)
+  and blocks a push on failure. It runs static checks, drift checks for changed
+  paths, `check:web static` for Web changes, and Go lint plus `go build ./...`
+  for Go or embedded asset changes (target: under 60 s). It does not run test
+  suites or cross-builds; run targeted tests during development.
 - Check runs static checks on PRs and pushes to `main`. Nightly and Release
-  run Full Check, which covers `mise run check`. Run Full Check manually
+  run Full Check, which covers `mise run check:full`. Run Full Check manually
   when a PR needs test or cross-build results before the next Nightly.
   Mark a PR ready or merge it only when CI passes.
 - Do not amend or force-push unless the user asks. Use

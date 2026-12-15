@@ -13,7 +13,7 @@ concurrency:
   group: full-check-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# The jobs run every step of `mise run check`. App tests run without the race detector,
+# The jobs run every step of `mise run check:full`. App tests run without the race detector,
 # engine and session race tests use separate jobs, and the Go job runs lint, builds, internal/db,
 # and all other packages, including the headless client tests. Keep coverage equal to mise.toml.
 jobs:
