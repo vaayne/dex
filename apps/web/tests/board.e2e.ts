@@ -194,13 +194,36 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
 
   await app.open(path);
   // A streamed reply can appear before recovery settles and records a new Task revision.
+  const timeline = screen.getByRole("region", "Timeline", { exact: true });
 
-  const recovery = screen
-    .getByRole("region", "Timeline", { exact: true })
-    .getByText("The recovery check did not establish a next step. Owner review is needed.", { exact: true });
+  const recovery = timeline.getByText(
+    "The recovery check did not establish a next step. Owner review is needed.",
+    { exact: true },
+  );
 
   await expect(recovery).toHaveCount(1);
   await expect(recovery).toBeVisible();
+  await expect(timeline.getByText(prompt)).toBeVisible();
+
+  const timelineOrder = await browser.evaluate((sentPrompt) => {
+    const section = document.querySelector('section[aria-label="Timeline"]');
+    const composer = section?.querySelector('textarea[aria-label="Task note"]');
+    const list = section?.querySelector("ol");
+
+    const composerBeforeList = Boolean(
+      composer && list && (composer.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    );
+
+    const items = [...(list?.querySelectorAll(":scope > li") ?? [])].map((item) => item.textContent ?? "");
+    const promptIndex = items.findIndex((text) => text.includes(sentPrompt));
+    const noteIndex = items.findIndex((text) => text.includes("review notes"));
+
+    return { composerBeforeList, promptIndex, noteIndex };
+  }, prompt);
+
+  expect(timelineOrder.composerBeforeList).toBe(true);
+  expect(timelineOrder.promptIndex).toBeGreaterThanOrEqual(0);
+  expect(timelineOrder.noteIndex).toBeGreaterThan(timelineOrder.promptIndex);
   await status.tap();
   await screen.getByRole("button", "In Review", { exact: true }).tap();
   await expect(screen.getByRole("region", "In Review", { exact: true })).toBeVisible();
@@ -261,8 +284,9 @@ test("unblocks a subtask by approving its dependency from Board", async ({ app, 
   await expect(screen.getByText("Blocked", { exact: true })).toBeVisible();
 
   await app.open("/board");
-  const blocked = screen.getByRole("region", "Blocked", { exact: true });
-  await expect(blocked.getByRole("link", /Publish the build/)).toBeVisible();
+  await expect(screen.getByRole("region", "Blocked", { exact: true })).toHaveCount(0);
+  const upNext = screen.getByRole("region", "Up Next", { exact: true });
+  await expect(upNext.getByRole("link", /Publish the build.*Blocked/)).toBeVisible();
   await expect(screen.getByRole("link", boardLabel(baseline), { exact: true })).toBeVisible();
 
   await updateTask({
@@ -271,7 +295,7 @@ test("unblocks a subtask by approving its dependency from Board", async ({ app, 
     body: { status: "in_review" },
     throwOnError: true,
   });
-  const needsYou = screen.getByRole("region", "Needs you", { exact: true });
+  const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
   // The stream refreshes Board after another client requests review.
   await expect(needsYou.getByRole("link", /Verify the build/)).toBeVisible({ timeout: 4000 });
   await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
@@ -340,7 +364,7 @@ test("opens a collaborator Session from a Board Task", async ({ app, browser, sc
   await startChild("Review the change", delivery, collaborator.id);
   const sessions = screen.getByRole("region", "Sessions", { exact: true });
   await expect(sessions.getByText(collaborator.name, { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(sessions.getByText("Primary", { exact: true })).toHaveCount(1);
+  await expect(sessions.getByRole("link", "Implement the change", { exact: true })).toBeVisible();
   const { data: detail } = await getTask({ client, path, throwOnError: true });
   const review = detail.sessions.find((session) => session.botId === collaborator.id);
 
@@ -639,8 +663,12 @@ test("shows when recovery needs the Owner and resumes in a fresh delivery Sessio
 
   try {
     await app.open("/board");
-    const row = screen.getByRole("link", new RegExp(`${task.title}.*Needs attention`));
+    const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
+    const row = needsYou.getByRole("link", new RegExp(`${task.title}.*Needs attention`));
     await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(
+      screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
+    ).toHaveCount(0);
     await row.click();
     await expect(browser).toHaveURL(`/board/${task.key}`);
     await expect(screen.getByText("Needs attention", { exact: true })).toBeVisible();
@@ -657,5 +685,198 @@ test("shows when recovery needs the Owner and resumes in a fresh delivery Sessio
     await expect(delivery).toHaveAttribute("href", `/b/${bot.id}/s/${replacement}`);
   } finally {
     await updateTask({ client, path, body: { status: "cancelled" }, throwOnError: true });
+  }
+});
+
+test("groups Board into Needs you, In Progress, and Up Next with pinned anomalies", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Lane fixture", provider: "faux", modelId: "echo", runnerId: "local" },
+    throwOnError: true,
+  });
+
+  const { data: parent } = await createTask({
+    client,
+    body: { title: `Parent ready ${randomUUID()}`, assigneeBotId: bot.id, status: "ready" },
+    throwOnError: true,
+  });
+
+  const { data: ownerReview } = await splitTask({
+    client,
+    path: { taskKey: parent.key },
+    body: {
+      title: `Owner review ${randomUUID()}`,
+      assigneeBotId: bot.id,
+      status: "in_progress",
+      reviewer: "owner",
+    },
+    throwOnError: true,
+  });
+
+  await updateTask({
+    client,
+    path: { taskKey: ownerReview.key },
+    body: { status: "in_review" },
+    throwOnError: true,
+  });
+
+  const { data: otherReview } = await createTask({
+    client,
+    body: { title: `Unassigned review ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
+    throwOnError: true,
+  });
+
+  await updateTask({
+    client,
+    path: { taskKey: otherReview.key },
+    body: { status: "in_review" },
+    throwOnError: true,
+  });
+
+  const { data: stoppedInProgress } = await createTask({
+    client,
+    body: { title: `Stopped active ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
+    throwOnError: true,
+  });
+
+  await updateTask({
+    client,
+    path: { taskKey: stoppedInProgress.key },
+    body: { deliveryAction: "stop" },
+    throwOnError: true,
+  });
+
+  const { data: blockedUpNext } = await splitTask({
+    client,
+    path: { taskKey: parent.key },
+    body: {
+      title: `Blocked ready ${randomUUID()}`,
+      assigneeBotId: bot.id,
+      status: "ready",
+      dependsOn: [ownerReview.key],
+    },
+    throwOnError: true,
+  });
+
+  const { data: backlog } = await createTask({
+    client,
+    body: { title: `Backlog item ${randomUUID()}`, assigneeBotId: bot.id, status: "backlog" },
+    throwOnError: true,
+  });
+
+  try {
+    await app.open(`/board?bot=${bot.id}`);
+
+    const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
+    await expect(needsYou.getByRole("link", new RegExp(ownerReview.title))).toBeVisible();
+    await expect(needsYou.getByRole("button", "Approve", { exact: true })).toBeVisible();
+    await expect(needsYou.getByRole("link", new RegExp(`${otherReview.title}.*In Review`))).toBeVisible();
+    await expect(needsYou.getByText("2", { exact: true })).toBeVisible();
+
+    const inProgress = screen.getByRole("region", "In Progress", { exact: true });
+    await expect(
+      inProgress.getByRole("link", new RegExp(`${stoppedInProgress.title}.*Stopped`)),
+    ).toBeVisible();
+    await expect(inProgress.getByRole("link", new RegExp(otherReview.title))).toHaveCount(0);
+
+    await expect(screen.getByRole("region", "Blocked", { exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("region", "Ready", { exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("region", "Later", { exact: true })).toHaveCount(0);
+
+    const upNext = screen.getByRole("region", "Up Next", { exact: true });
+    await expect(upNext.getByRole("link", new RegExp(`${blockedUpNext.title}.*Blocked`))).toBeVisible();
+    await expect(upNext.getByRole("link", new RegExp(parent.title))).toBeVisible();
+    await expect(upNext.getByRole("link", new RegExp(backlog.title))).toBeVisible();
+
+    // Verify blocked item is pinned above normal ready, and ready is above backlog.
+    const upNextOrder = await browser.evaluate(
+      ({ blockedTitle, readyTitle, backlogTitle }) => {
+        const section = document.querySelector('section[aria-label="Up Next"]');
+
+        const links = [...(section?.querySelectorAll("a[data-board-row]") ?? [])].map(
+          (el) => el.textContent ?? "",
+        );
+
+        return {
+          blockedIdx: links.findIndex((text) => text.includes(blockedTitle)),
+          readyIdx: links.findIndex((text) => text.includes(readyTitle)),
+          backlogIdx: links.findIndex((text) => text.includes(backlogTitle)),
+        };
+      },
+      { blockedTitle: blockedUpNext.title, readyTitle: parent.title, backlogTitle: backlog.title },
+    );
+
+    expect(upNextOrder.blockedIdx).toBe(0);
+    expect(upNextOrder.readyIdx).toBeGreaterThan(upNextOrder.blockedIdx);
+    expect(upNextOrder.backlogIdx).toBeGreaterThan(upNextOrder.readyIdx);
+
+    // One-click open from non-owner in_review row in Needs you.
+    await needsYou.getByRole("link", new RegExp(otherReview.title)).click();
+    await expect(browser).toHaveURL(`/board/${otherReview.key}`);
+    await expect(screen.getByRole("heading", otherReview.title, { exact: true })).toBeVisible();
+
+    // Hides In Progress column when its only task closes.
+    await app.open(`/board?bot=${bot.id}`);
+    await updateTask({
+      client,
+      path: { taskKey: stoppedInProgress.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+    await expect(screen.getByRole("region", "In Progress", { exact: true })).toHaveCount(0);
+  } finally {
+    await Promise.all([
+      updateTask({ client, path: { taskKey: ownerReview.key }, body: { status: "cancelled" } }),
+      updateTask({ client, path: { taskKey: otherReview.key }, body: { status: "cancelled" } }),
+      updateTask({ client, path: { taskKey: stoppedInProgress.key }, body: { status: "cancelled" } }),
+      updateTask({ client, path: { taskKey: blockedUpNext.key }, body: { status: "cancelled" } }),
+      updateTask({ client, path: { taskKey: backlog.key }, body: { status: "cancelled" } }),
+      updateTask({ client, path: { taskKey: parent.key }, body: { status: "cancelled" } }),
+    ]);
+  }
+});
+
+test("collapses a long Task brief by default and expands it on demand", async ({ app, browser, screen }) => {
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const longGoal = [
+    "Line 1: Audit every open lane on Board for density and keyboard navigation.",
+    "Line 2: Keep Needs You as the single primary focal anchor on the page.",
+    "Line 3: Verify Task Detail places the composer directly above a newest-first timeline.",
+    "Line 4: Confirm the right context rail only renders when context cards exist.",
+    "Line 5: Preserve mobile 44px touch targets and Teapot Precision tokens across viewports.",
+  ].join("\n");
+
+  const { data: task } = await createTask({
+    client,
+    body: {
+      title: `Long brief ${randomUUID()}`,
+      assigneeBotId: "default",
+      status: "ready",
+      note: longGoal,
+    },
+    throwOnError: true,
+  });
+
+  try {
+    await app.open(`/board/${task.key}`);
+    const expand = screen.getByRole("button", "Show full brief", { exact: true });
+    await expect(expand).toBeVisible();
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+
+    await expand.tap();
+    const collapse = screen.getByRole("button", "Collapse brief", { exact: true });
+    await expect(collapse).toBeVisible();
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  } finally {
+    await updateTask({ client, path: { taskKey: task.key }, body: { status: "cancelled" } });
   }
 });

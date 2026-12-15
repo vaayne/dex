@@ -185,9 +185,35 @@ sets the order of the shell and workspace changes.
   and show inherited shared entries alongside Bot overrides), and Archive.
   Show clickable `Bot / Settings / Page` breadcrumbs on both Web and native
   shells.
-- **Board.** Use one quick-add bar. Show Owner reviews only in Needs You.
-  Hide empty lanes and show counts on the remaining lanes. Use compact task
-  rows with a key, status, and assignee. Keep Completed collapsed by default.
+- **Board.** Use a wide page (`max-w-[1120px]`) with one quick-add bar and a
+  3-layer "ball in whose court" layout:
+  1. Full-width **Needs you** at the top (the single `primary` focal anchor,
+     hidden when empty): owns every `in_review` task (owner-reviewed tasks keep
+     inline `Approve` actions; non-owner `in_review` tasks show a one-click
+     inspection row), open `needs_attention` tasks, `ask_user` questions, CLI
+     permission prompts, unconfigured Automations, and held events, with an
+     accurate non-duplicated count.
+  2. Spacious 2-column open work below (**In Progress** on the left for active
+     `in_progress` tasks; **Up Next** on the right merging `ready` ahead of
+     `backlog` with a light `Backlog` divider). Hide empty columns so a single
+     active column fills the width and two columns share a 50/50 split. Do not
+     render a standalone `Blocked` strip; pin `blocked` and `stopped` tasks to
+     the top of their own column with an urgent status badge. Use scannable task
+     cards (key, relative update time, title, optional one-line goal preview,
+     assignee avatar and name, and status badge).
+  3. **Updates** (when present) and **Completed** (`done` and `cancelled`,
+     collapsed by default using compact single-line rows) at the bottom.
+- **Task Detail.** Place a compact Status & Action Bar at the top (Status,
+  Assignee Bot, Reviewer, work state, Blocked badge, Delivery session,
+  Stop/Resume delivery, Updated time, short attention/next-check facts, and
+  Subtask/Dependency triggers). Place Review and Blocker banners at the top of
+  the main column, followed by a standalone Brief card (Result, Goal,
+  Acceptance criteria) that collapses long briefs by default with an explicit
+  toggle, and a unified Activity Stream (pinned Composer above a newest-first
+  Timeline, demoting Composer submit when Review approval is primary). When
+  context exists (parent, subtasks, dependencies, sessions, links, or
+  deliverables), use a wide page with a `20rem` right context rail at `xl` and
+  above; otherwise keep the default single-column width.
 
 ## 6. Motion and verification
 

@@ -10,16 +10,24 @@ Source: [task-board.html](../assets/src/task-board.html).
 
 ## Board and lifecycle
 
-Board (`/board`) shows open Tasks across Bots. Use `/board?bot=<id>` to
-filter it. Quick add creates a Ready Task without starting a Session.
-Backlog and Ready stay idle. Creating a Task in progress or moving it to
-**In Progress** starts delivery. The Task stores the goal and acceptance
+Board (`/board`) groups work in three layers across Bots. Use `/board?bot=<id>`
+to filter it. **Needs you** sits full-width at the top when items wait on the
+Owner (all **In Review** Tasks, open `needs_attention` Tasks, pending questions,
+CLI prompts, unconfigured Automations, and held events). Below it, open work
+uses up to two columns: **In Progress** for active delivery and **Up Next** for
+**Ready** Tasks ahead of **Backlog** Tasks. Blocked and stopped Tasks stay at
+the top of their own column instead of a separate strip. **Completed** stays
+collapsed at the bottom. Quick add creates a Ready Task without starting a
+Session. Backlog and Ready stay idle. Creating a Task in progress or moving it
+to **In Progress** starts delivery. The Task stores the goal and acceptance
 criteria. The initial decision and binding commit together.
 
 Open a Task to see its Timeline, evidence, linked Sessions, execution and
-wait state, and delivery result. **Send** goes to the responsible Session;
-**Note only** does not schedule work. A blocker does not count as active work.
-The Outbox tracks notification delivery, not the Task.
+wait state, and delivery result. The Timeline shows entries newest-first with
+the Composer pinned directly above it. **Send** writes to the Timeline and
+delivers the message to the responsible Session; **Note only** records a
+Timeline note without waking the Bot or scheduling work. A blocker does not
+count as active work. The Outbox tracks notification delivery, not the Task.
 
 **Stop delivery** records an Owner command, not a lifecycle status. It
 fences old Session inputs, approvals, waits, and external claims before it

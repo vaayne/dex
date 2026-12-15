@@ -64,7 +64,14 @@ import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Textarea } from "../components/ui/textarea";
 import { invalidateTasks } from "../lib/change-stream";
-import { workLabel, isClosed, nextStatuses, statusLabel } from "../lib/tasks";
+import {
+  isClosed,
+  isLongBrief,
+  nextStatuses,
+  sortTimelineNewestFirst,
+  statusLabel,
+  workLabel,
+} from "../lib/tasks";
 import { errorText, refreshSessions } from "../lib/queries";
 import { newId } from "../lib/utils";
 
@@ -118,6 +125,15 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
   };
 
   const assignee = botOf(task.assigneeBotId);
+  const deliverables = taskDeliverables(detail.entries);
+
+  const hasContext =
+    Boolean(detail.parentTask) ||
+    detail.subtasks.length > 0 ||
+    detail.dependencies.length > 0 ||
+    detail.sessions.length > 0 ||
+    detail.links.length > 0 ||
+    deliverables.length > 0;
 
   const patchTask = useMutation({
     mutationFn: async (changes: TaskUpdate) => {
@@ -137,8 +153,23 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
     onSuccess: () => invalidateTasks(client),
   });
 
+  const mainColumn = (
+    <div className="min-w-0 space-y-6">
+      {task.status === "in_review" ? (
+        <ReviewActionCard task={task} entries={detail.entries} assigneeName={assignee.name} />
+      ) : null}
+
+      <BlockerActionCard detail={detail} />
+
+      <TaskBriefCard task={task} />
+
+      <TaskTimeline task={task} entries={detail.entries} assigneeName={assignee.name} botOf={botOf} />
+    </div>
+  );
+
   return (
     <FramedPage
+      wide={hasContext}
       headerTitle={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
       title={task.title}
       badge={
@@ -199,17 +230,22 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
 
         {patchTask.error ? <Failure title="Could not update task" error={patchTask.error} /> : null}
 
-        {task.status === "in_review" ? (
-          <ReviewActionCard task={task} entries={detail.entries} assigneeName={assignee.name} />
-        ) : null}
-
-        <BlockerActionCard detail={detail} />
-
-        <TaskContextCards detail={detail} open={open} canSplit={detail.canSplit} onOpenDialog={setDialog} />
-
-        <TaskTimeline entries={detail.entries} botOf={botOf} />
-
-        <ThreadComposer task={task} assigneeName={assignee.name} />
+        {hasContext ? (
+          <div className="space-y-6 xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0">
+            {mainColumn}
+            <aside aria-label="Task context" className="min-w-0 space-y-3">
+              <TaskContextCards
+                detail={detail}
+                deliverables={deliverables}
+                open={open}
+                canSplit={detail.canSplit}
+                onOpenDialog={setDialog}
+              />
+            </aside>
+          </div>
+        ) : (
+          mainColumn
+        )}
       </div>
 
       {dialog === "rename" ? (
@@ -294,7 +330,7 @@ function TaskPropertyStrip({
   const reviewerLabel = task.reviewerKind === "owner" ? "Owner" : "None";
 
   const pillClass =
-    "inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
+    "inline-flex h-8 max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
 
   return (
     <div className="space-y-2.5 rounded-lg border border-border bg-muted/25 p-3">
@@ -390,6 +426,7 @@ function TaskPropertyStrip({
           <Button
             variant="outline"
             size="xs"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
             onClick={() => onPatch({ deliveryAction: held ? "resume" : "stop" })}
           >
@@ -398,62 +435,44 @@ function TaskPropertyStrip({
         ) : null}
 
         <span
-          className="ml-auto text-xs text-muted-foreground"
+          className="ml-auto text-xs text-muted-foreground tabular-nums"
           title={`Created ${new Date(task.createdAt).toLocaleString()} · Updated ${new Date(task.updatedAt).toLocaleString()}`}
         >
           Updated {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
         </span>
       </div>
 
-      {task.goal ||
-      task.acceptanceCriteria ||
-      task.acceptanceResult ||
-      task.attentionReason ||
-      task.nextCheckAt ? (
-        <dl className="space-y-2 border-t border-border/70 pt-2 text-sm">
-          {task.goal ? (
-            <div>
-              <dt className="text-muted-foreground">Goal</dt>
-              <dd className="whitespace-pre-wrap break-words">{task.goal}</dd>
-            </div>
-          ) : null}
-          {task.acceptanceCriteria ? (
-            <div>
-              <dt className="text-muted-foreground">Acceptance criteria</dt>
-              <dd className="whitespace-pre-wrap break-words">{task.acceptanceCriteria}</dd>
-            </div>
-          ) : null}
-          {task.acceptanceResult ? (
-            <div>
-              <dt className="text-muted-foreground">Result</dt>
-              <dd className="whitespace-pre-wrap break-words">{task.acceptanceResult}</dd>
-            </div>
-          ) : null}
-          {task.attentionReason ? (
-            <div>
-              <dt className="text-muted-foreground">Attention</dt>
-              <dd>{task.attentionReason.replaceAll("_", " ")}</dd>
-            </div>
-          ) : null}
+      {task.attentionReason || task.nextCheckAt ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/70 pt-2 text-xs text-muted-foreground">
+          {task.attentionReason ? <span>Attention: {task.attentionReason.replaceAll("_", " ")}</span> : null}
           {task.nextCheckAt ? (
-            <div>
-              <dt className="text-muted-foreground">Next check</dt>
-              <dd>{new Date(task.nextCheckAt).toLocaleString()}</dd>
-            </div>
+            <span className="tabular-nums">Next check: {new Date(task.nextCheckAt).toLocaleString()}</span>
           ) : null}
-        </dl>
+        </div>
       ) : null}
 
       {canSplit || hasParent ? (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2">
           {canSplit ? (
-            <Button type="button" variant="ghost" size="xs" onClick={() => onOpenDialog("subtask")}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              onClick={() => onOpenDialog("subtask")}
+            >
               <Plus className="size-3.5" />
               Subtask
             </Button>
           ) : null}
           {hasParent ? (
-            <Button type="button" variant="ghost" size="xs" onClick={() => onOpenDialog("dependency")}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              onClick={() => onOpenDialog("dependency")}
+            >
               <Plus className="size-3.5" />
               Dependency
             </Button>
@@ -461,6 +480,57 @@ function TaskPropertyStrip({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function TaskBriefCard({ task }: { task: TaskSummary }) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (!task.acceptanceResult && !task.goal && !task.acceptanceCriteria) return null;
+
+  const collapsible = isLongBrief([task.acceptanceResult, task.goal, task.acceptanceCriteria]);
+
+  return (
+    <section aria-label="Brief" className="rounded-lg border border-border bg-card p-3.5">
+      <dl
+        className={
+          collapsible && !expanded ? "max-h-28 space-y-3 overflow-hidden text-sm" : "space-y-3 text-sm"
+        }
+      >
+        {task.acceptanceResult ? (
+          <div>
+            <dt className="mb-1 text-xs font-medium text-muted-foreground">Result</dt>
+            <dd className="whitespace-pre-wrap break-words text-foreground">{task.acceptanceResult}</dd>
+          </div>
+        ) : null}
+        {task.goal ? (
+          <div>
+            <dt className="mb-1 text-xs font-medium text-muted-foreground">Goal</dt>
+            <dd className="whitespace-pre-wrap break-words text-foreground">{task.goal}</dd>
+          </div>
+        ) : null}
+        {task.acceptanceCriteria ? (
+          <div>
+            <dt className="mb-1 text-xs font-medium text-muted-foreground">Acceptance criteria</dt>
+            <dd className="whitespace-pre-wrap break-words text-foreground">{task.acceptanceCriteria}</dd>
+          </div>
+        ) : null}
+      </dl>
+      {collapsible ? (
+        <div className="mt-2 border-t border-border/60 pt-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            aria-expanded={expanded}
+            className="-ml-2 max-sm:min-h-11 pointer-coarse:min-h-11"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? "Collapse brief" : "Show full brief"}
+          </Button>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -522,12 +592,18 @@ function ReviewActionCard({
         </p>
         {!requesting ? (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={review.isPending} onClick={() => review.mutate("approve")}>
+            <Button
+              size="sm"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              disabled={review.isPending}
+              onClick={() => review.mutate("approve")}
+            >
               Approve
             </Button>
             <Button
               size="sm"
               variant="secondary"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
               disabled={review.isPending}
               onClick={() => setRequesting(true)}
             >
@@ -612,6 +688,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
                 key={text}
                 variant="secondary"
                 size="sm"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
                 disabled={answer.isPending}
                 onClick={() => answer.mutate({ question, text })}
               >
@@ -636,11 +713,13 @@ function waitState(wait: TaskWait, open: boolean) {
 
 function TaskContextCards({
   detail,
+  deliverables,
   open,
   canSplit,
   onOpenDialog,
 }: {
   detail: TaskDetail;
+  deliverables: VersionRef[];
   open: boolean;
   canSplit: boolean;
   onOpenDialog: (dialog: ActiveDialog) => void;
@@ -658,7 +737,6 @@ function TaskContextCards({
 
   const hasRuns = detail.sessions.length > 0;
   const hasLinks = detail.links.length > 0;
-  const deliverables = taskDeliverables(detail.entries);
 
   if (!hasHierarchy && !hasRuns && !hasLinks && deliverables.length === 0) return null;
 
@@ -902,24 +980,33 @@ const entryKindLabel: Record<TaskEntry["kind"], string> = {
 };
 
 function TaskTimeline({
+  task,
   entries,
+  assigneeName,
   botOf,
 }: {
+  task: TaskSummary;
   entries: TaskEntry[];
+  assigneeName: string;
   botOf: (id: string) => Pick<Bot, "id" | "name">;
 }) {
+  const ordered = sortTimelineNewestFirst(entries);
+
   return (
-    <section aria-label="Timeline" className="space-y-3">
+    <section aria-label="Timeline" className="space-y-4">
       <div className="flex items-center gap-2 border-b border-border pb-2">
         <h2 className="text-xs font-medium text-muted-foreground">Timeline</h2>
-        <span className="font-mono text-xs text-muted-foreground">{entries.length}</span>
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">{entries.length}</span>
+        <span className="ml-auto text-xs text-muted-foreground">Newest first</span>
       </div>
 
-      {entries.length === 0 ? (
+      <ThreadComposer task={task} assigneeName={assigneeName} demotePrimary={task.status === "in_review"} />
+
+      {ordered.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">No activity yet.</p>
       ) : (
         <ol className="relative space-y-3 pl-6 before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-px before:bg-border">
-          {entries.map((entry) => {
+          {ordered.map((entry) => {
             const at = formatDistanceToNow(entry.createdAt, { addSuffix: true });
             const exactTime = new Date(entry.createdAt).toLocaleString();
             const compact = isCompactSystemEntry(entry);
@@ -940,7 +1027,7 @@ function TaskTimeline({
                   <time
                     dateTime={new Date(entry.createdAt).toISOString()}
                     title={exactTime}
-                    className="shrink-0 text-xs"
+                    className="shrink-0 text-xs tabular-nums"
                   >
                     {at}
                   </time>
@@ -1007,7 +1094,7 @@ function TaskTimeline({
                     <time
                       dateTime={new Date(entry.createdAt).toISOString()}
                       title={exactTime}
-                      className="shrink-0 text-xs text-muted-foreground"
+                      className="shrink-0 text-xs text-muted-foreground tabular-nums"
                     >
                       {at}
                     </time>
@@ -1062,12 +1149,21 @@ function compactEntrySummary(entry: TaskEntry, botOf: (id: string) => Pick<Bot, 
   return `${actor} updated task`;
 }
 
-function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeName: string }) {
+function ThreadComposer({
+  task,
+  assigneeName,
+  demotePrimary = false,
+}: {
+  task: TaskSummary;
+  assigneeName: string;
+  demotePrimary?: boolean;
+}) {
   const [text, setText] = useState("");
   const [sentNotice, setSentNotice] = useState<{ botId: string; sessionId: number } | null>(null);
   const pending = useRef<{ id: string; text: string; sessionId: number } | null>(null);
   const client = useQueryClient();
   const open = task.status === "in_progress" && !task.stopped && Boolean(task.responsibleSessionId);
+  const submitVariant = demotePrimary ? "secondary" : "default";
 
   const appendNote = useMutation({
     mutationFn: () =>
@@ -1120,7 +1216,7 @@ function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeNam
   };
 
   return (
-    <div className="space-y-2 border-t border-border pt-4">
+    <div className="space-y-2">
       <form
         className="space-y-2.5 rounded-lg border border-border bg-card p-3.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
         onSubmit={(event) => {
@@ -1152,17 +1248,30 @@ function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeNam
                   type="button"
                   variant="secondary"
                   size="sm"
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
                   disabled={!text.trim() || busy}
                   onClick={() => appendNote.mutate()}
                 >
                   Note only
                 </Button>
-                <Button type="submit" size="sm" disabled={!text.trim() || busy}>
+                <Button
+                  type="submit"
+                  variant={submitVariant}
+                  size="sm"
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  disabled={!text.trim() || busy}
+                >
                   Send to {assigneeName}
                 </Button>
               </>
             ) : (
-              <Button type="submit" size="sm" disabled={!text.trim() || busy}>
+              <Button
+                type="submit"
+                variant={submitVariant}
+                size="sm"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                disabled={!text.trim() || busy}
+              >
                 Add note
               </Button>
             )}
@@ -1171,7 +1280,7 @@ function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeNam
       </form>
       {sentNotice ? (
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>Sent to {assigneeName}.</span>
+          <span>Sent to {assigneeName} and recorded in timeline.</span>
           <Link
             to="/b/$botId/s/$sessionId"
             params={{ botId: sentNotice.botId, sessionId: String(sentNotice.sessionId) }}
