@@ -240,6 +240,7 @@ function BotPane({ settings }: { settings: Settings }) {
   }, [embedded, openSession, path, session.data, needsParent, parent.data]);
 
   const isChat = onMain || openSession > 0;
+  const isMain = onMain || Boolean(shown?.main);
 
   return (
     <InPaneContext.Provider value>
@@ -253,8 +254,8 @@ function BotPane({ settings }: { settings: Settings }) {
             <div data-no-drag className="flex min-w-0 flex-1 items-center gap-1.5">
               {isChat ? (
                 <>
-                  <BotHeaderMenu bot={settings.bot} onMain={onMain} path={path} />
-                  {!onMain && shown ? (
+                  <BotHeaderMenu bot={settings.bot} onMain={isMain} path={path} />
+                  {!isMain && shown ? (
                     <>
                       <span className="text-muted-foreground" aria-hidden>
                         /

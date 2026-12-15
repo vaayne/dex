@@ -270,6 +270,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 		LabelFunc: labelFunc,
 		Placement: core.PlaceBottom,
 		Align:     core.AlignStart,
+		Trigger:   ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face: core.View{
 			Style: faceStyle,
 			StyleFunc: func() core.Style {
@@ -493,7 +494,7 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 			}
 			return s.botBreadcrumb(cx, r.botID, nil, leafTitle, s.chatMetaBadge(r))
 		}
-		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0)}, Children: []core.Node{
+		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{
 			s.botHeaderMenu(cx, r.botID, true, title),
 		}}
 	}
