@@ -4172,6 +4172,10 @@ components:
         taskReviews:
           type: array
           items: { $ref: "#/components/schemas/BoardAttentionTaskReview" }
+        taskAttention:
+          type: array
+          description: In-progress Tasks whose work state is needs_attention.
+          items: { $ref: "#/components/schemas/BoardAttentionTaskReview" }
     BoardRecentSession:
       type: object
       required: [id, botId, title, updatedAt]

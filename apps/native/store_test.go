@@ -260,3 +260,51 @@ func TestUserRecoversWhenInitialBotListFails(t *testing.T) {
 		t.Fatalf("bot list calls = %d, want at least 2 after the initial failure", botCalls.Load())
 	}
 }
+
+func TestAttentionForBotCountsTaskAttention(t *testing.T) {
+	t.Parallel()
+	taskAttention := []api.BoardAttentionTaskReview{
+		{Key: "T-11", Title: "Stalled job", AssigneeBotId: "coder"},
+		{Key: "T-12", Title: "Other bot job", AssigneeBotId: "default"},
+	}
+	board := &api.BoardAttention{
+		TaskReviews:   []api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "coder"}},
+		TaskAttention: &taskAttention,
+	}
+	if count, _ := attentionForBot(board, ""); count != 3 {
+		t.Fatalf("total attention = %d, want 3", count)
+	}
+	if count, _ := attentionForBot(board, "coder"); count != 2 {
+		t.Fatalf("coder attention = %d, want 2", count)
+	}
+	if count, _ := attentionForBot(board, "default"); count != 1 {
+		t.Fatalf("default attention = %d, want 1", count)
+	}
+	if count, _ := attentionForBot(board, "other"); count != 0 {
+		t.Fatalf("other attention = %d, want 0", count)
+	}
+}
+
+func TestQuestionNotificationTitleIncludesTaskKeyAndBotName(t *testing.T) {
+	t.Parallel()
+	bots := []api.Bot{
+		{ID: "default", Name: "Dex"},
+		{ID: "coder", Name: "Coder Bot"},
+	}
+	taskKey := "T-42"
+	if got := questionNotificationTitle("Dex: Question for you", api.BoardAttentionSession{
+		Id: 9, BotId: "coder", Main: false, TaskKey: &taskKey,
+	}, bots); got != "Dex: Question for you · T-42 · Coder Bot" {
+		t.Fatalf("child task title = %q", got)
+	}
+	if got := questionNotificationTitle("Dex: Question for you", api.BoardAttentionSession{
+		Id: 9, BotId: "coder", Main: false,
+	}, bots); got != "Dex: Question for you · Coder Bot" {
+		t.Fatalf("child bot-only title = %q", got)
+	}
+	if got := questionNotificationTitle("Dex: Question for you", api.BoardAttentionSession{
+		Id: 1, BotId: "default", Main: true,
+	}, bots); got != "Dex: Question for you" {
+		t.Fatalf("main session title = %q", got)
+	}
+}

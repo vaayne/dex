@@ -129,5 +129,10 @@ peer prefixes.
 - A fix covers every entry point with the same failure mechanism. Search for
   the pattern, and re-check the callers, the stored data, and the tests that
   depend on the old meaning.
+- **Cross-platform UI parity**: When you change UI, navigation, interactions, or
+  status displays, check and update both Web (desktop and mobile) and the native
+  clients (desktop, tablet, and mobile shell views plus the `DexEmbedded/1`
+  bridge). Do not update only one platform. If a change applies to only one
+  platform, explain the reason in the PR description.
 
 For Web components, follow the [Web UI rules](../../apps/web/AGENTS.md#components-and-theme).

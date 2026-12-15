@@ -90,10 +90,13 @@ func routeTab(r nativeRoute) int {
 	return 0
 }
 
-func parentRoute(r, sessionParent, artifactsParent nativeRoute) *nativeRoute {
+func parentRoute(r, sessionParent, artifactsParent nativeRoute, meta chatHeaderMeta) *nativeRoute {
 	switch r.kind {
 	case routeChat:
 		if r.sessionID > 0 {
+			if meta.hasSwitchableParent() {
+				return new(meta.parentRoute(r.botID))
+			}
 			return new(nativeRoute{kind: routeChat, botID: r.botID})
 		}
 	case routeSessions:
@@ -221,8 +224,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		route.Set(next)
 	}
 	s.syncWebRoute = func(next nativeRoute) { setRoute(next, false) }
-	s.openChatArtifacts = func(artifactID string, sessionID int64) {
-		setRoute(workspaceWebRoute(artifactsRoutePath(artifactID, sessionID)), false)
+	s.openChatArtifacts = func(botID, artifactID string, sessionID int64) {
+		setRoute(workspaceWebRoute(artifactsRoutePath(botID, artifactID, sessionID)), false)
 	}
 	s.open = func(next nativeRoute) {
 		drawerOpen.Set(false)
@@ -276,7 +279,11 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		case activeOverlay():
 			s.host.send("dex-native-back", true)
 		default:
-			if r := parentRoute(active(), sessionParent, artifactsParent.GetUntracked()); r != nil {
+			var meta chatHeaderMeta
+			if s.chatSessionMeta != nil {
+				meta = s.chatSessionMeta.GetUntracked()
+			}
+			if r := parentRoute(active(), sessionParent, artifactsParent.GetUntracked(), meta); r != nil {
 				s.open(*r)
 			} else {
 				return false

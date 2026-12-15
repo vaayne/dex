@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -153,8 +154,14 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 			}
 			seenQuestions[question.Id] = true
 			if !seed {
-				notices.show(cx, host.target, hostMessage{Kind: "ask", BotID: session.BotId, SessionSeg: sessionSegment(session),
-					ItemID: question.Id, Title: locales.QuestionNotification(cx), Body: question.Text})
+				notices.show(cx, host.target, hostMessage{
+					Kind:       "ask",
+					BotID:      session.BotId,
+					SessionSeg: sessionSegment(session),
+					ItemID:     question.Id,
+					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, s.bots.GetUntracked()),
+					Body:       question.Text,
+				})
 			}
 		}
 	})
@@ -270,7 +277,41 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 			count++
 		}
 	}
+	if attention.TaskAttention != nil {
+		for _, item := range *attention.TaskAttention {
+			if match(item.AssigneeBotId) {
+				count++
+			}
+		}
+	}
 	return count, working
+}
+
+func questionNotificationTitle(base string, session api.BoardAttentionSession, bots []api.Bot) string {
+	var parts []string
+	if session.TaskKey != nil {
+		if key := strings.TrimSpace(*session.TaskKey); key != "" {
+			parts = append(parts, key)
+		}
+	}
+	if !session.Main || len(parts) > 0 {
+		botName := strings.TrimSpace(session.BotId)
+		for _, bot := range bots {
+			if bot.ID == session.BotId {
+				if name := strings.TrimSpace(bot.Name); name != "" {
+					botName = name
+				}
+				break
+			}
+		}
+		if botName != "" {
+			parts = append(parts, botName)
+		}
+	}
+	if len(parts) == 0 {
+		return base
+	}
+	return base + " · " + strings.Join(parts, " · ")
 }
 
 func (s *workspaceStore) attentionCount() int {

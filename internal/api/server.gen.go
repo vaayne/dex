@@ -1486,9 +1486,12 @@ type BoardAttention struct {
 	Recent []BoardRecentSession `json:"recent"`
 
 	// Results Unhandled failed and changed Automation results.
-	Results     []AutomationResultSummary  `json:"results"`
-	Sessions    []BoardAttentionSession    `json:"sessions"`
-	TaskReviews []BoardAttentionTaskReview `json:"taskReviews"`
+	Results  []AutomationResultSummary `json:"results"`
+	Sessions []BoardAttentionSession   `json:"sessions"`
+
+	// TaskAttention In-progress Tasks whose work state is needs_attention.
+	TaskAttention *[]BoardAttentionTaskReview `json:"taskAttention,omitempty"`
+	TaskReviews   []BoardAttentionTaskReview  `json:"taskReviews"`
 }
 
 // BoardAttentionAutomation defines model for BoardAttentionAutomation.

@@ -31,8 +31,9 @@ async function attentionBaseline(client: ReturnType<typeof createClient>) {
   ]);
 
   return (
-    board.sessions.filter((session) => session.question).length +
+    board.sessions.filter((session) => session.question || session.state === "attention").length +
     board.taskReviews.length +
+    (board.taskAttention?.length ?? 0) +
     board.results.length +
     board.automations.filter((automation) => automation.setup).length +
     held.total
@@ -234,6 +235,13 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board", { exact: true }).tap();
   await expect(screen.getByRole("link", /Fix the sign-in flow/)).toBeVisible();
+  // Close the reopened task so its background recovery does not mutate later shared-server tests.
+  await updateTask({
+    client,
+    path: { taskKey: task.key },
+    body: { status: "cancelled" },
+    throwOnError: true,
+  });
 });
 
 test("unblocks a subtask by approving its dependency from Board", async ({ app, browser, screen }) => {
@@ -287,7 +295,8 @@ test("unblocks a subtask by approving its dependency from Board", async ({ app, 
   await expect(screen.getByRole("region", "Blocked", { exact: true })).toHaveCount(0);
   const upNext = screen.getByRole("region", "Up Next", { exact: true });
   await expect(upNext.getByRole("link", /Publish the build.*Blocked/)).toBeVisible();
-  await expect(screen.getByRole("link", boardLabel(baseline), { exact: true })).toBeVisible();
+  // upstream settles in_progress with needs_attention, while blocked Publish stays out of attention.
+  await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
 
   await updateTask({
     client,
@@ -371,6 +380,7 @@ test("opens a collaborator Session from a Board Task", async ({ app, browser, sc
   if (!review) throw new Error("Missing the collaborator Session");
   await screen.getByRole("link", "Review the change", { exact: true }).tap();
   expect(new URL(await browser.url()).pathname).toBe(`/b/${collaborator.id}/s/${review.sessionId}`);
+  await updateTask({ client, path, body: { status: "done" }, throwOnError: true });
 });
 
 test("answers questions and resolves automation updates directly from Board", async ({
