@@ -1,13 +1,24 @@
 package engine
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/MichaelKinsy/PiG/durable/env/node"
+	"github.com/coder/websocket"
 	"github.com/recally-io/dex/internal/acpproc/acptest"
+	"github.com/recally-io/dex/internal/db"
+	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
 func TestUserReadsAcpProviderQuota(t *testing.T) {
@@ -106,4 +117,98 @@ reply '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"
 			t.Fatalf("quota of a missing provider: %v; want ErrNoAcpProvider", err)
 		}
 	})
+}
+
+func TestUserReadsRemoteAntigravityQuota(t *testing.T) {
+	t.Parallel()
+	// Given an online remote Runner with an Antigravity CLI that takes longer
+	// than the 250 ms remote graceful-stop window before printing usage JSON.
+	conn, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "control.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	q := sqlc.New(conn)
+	now := time.Now().UnixMilli()
+	if _, err := q.CreateRunner(t.Context(), sqlc.CreateRunnerParams{
+		ID: "remote", Name: "Remote", Kind: string(runner.KindRunner), Config: "{}", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mgr := runner.NewManager(runner.ManagerConfig{DataDir: t.TempDir(), Queries: q})
+	t.Cleanup(func() { _ = mgr.Close(context.Background()) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{outbound.Version}})
+		if err != nil {
+			return
+		}
+		_ = mgr.Runners().Accept(r.Context(), "remote", token, c)
+	}))
+	t.Cleanup(server.Close)
+	code, err := mgr.Runners().IssueCode(t.Context(), "remote")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := mgr.Runners().Enroll(t.Context(), "remote", code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+	header := http.Header{"Authorization": []string{"Bearer " + token}}
+	socket, _, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: header, Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		_ = outbound.ServeWithInfo(context.WithoutCancel(t.Context()), socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work}), outbound.Ready{AcpHostKey: "remote-host"}, "")
+	}()
+	t.Cleanup(func() {
+		_ = socket.CloseNow()
+		<-served
+	})
+	if _, err := mgr.Runners().WaitConnection(t.Context(), "remote"); err != nil {
+		t.Fatal(err)
+	}
+
+	program := filepath.Join(t.TempDir(), "agy")
+	script := acptest.Shell(`[ "$*" = "usage --json" ] || exit 1
+sleep 0.4
+reply '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0,"reset_time":"2026-12-14T06:26:06Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","disabled":true,"remaining_fraction":1}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.875}]}]}}}'
+`)
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	catalog := newCatalog(false, "")
+	catalog.acpRunners = mgr.Runners()
+	t.Cleanup(func() { _ = catalog.Close() })
+	op, err := catalog.ConfigureAsync(t.Context(), []ProviderSettings{{
+		ID: "cli", API: "acp", Command: program, Args: "acp", RunnerID: "remote",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := op.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// When the Owner reads the quota of the remote Antigravity provider.
+	got, err := catalog.ACPQuota(t.Context(), "cli")
+	if err != nil {
+		t.Fatalf("remote Antigravity quota: %v", err)
+	}
+
+	// Then Dex returns the reported pools and meters instead of killing the command early.
+	pct := func(v float64) *float64 { return &v }
+	want := ACPQuota{Supported: true, Pools: []ACPQuotaPool{
+		{PoolID: "Gemini Models", Label: "Gemini Models", State: "exhausted", Meters: []ACPQuotaMeter{{MeterID: "gemini-weekly", Label: "Weekly Limit", UsedPercent: pct(100), Window: "P7D", ResetsAt: "2026-12-14T06:26:06Z", Status: "exceeded"}}},
+		{PoolID: "Claude and GPT models", Label: "Claude and GPT models", State: "available", Meters: []ACPQuotaMeter{{MeterID: "3p-5h", Label: "Five Hour Limit", UsedPercent: pct(12.5), Window: "PT5H", Status: "ok"}}},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("quota = %+v\nwant  %+v", got, want)
+	}
 }
