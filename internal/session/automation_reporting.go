@@ -11,6 +11,7 @@ import (
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/notify"
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
@@ -75,6 +76,8 @@ type settlement struct {
 }
 
 func (s *Service) settleInput(ctx context.Context, id string, event engine.Outcome) (settlement, error) {
+	// Filesystem reads for an automation attachment must happen before SQLite's write lock.
+	attachment := s.automationAttachment(ctx, id, event)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return settlement{}, err
@@ -82,7 +85,7 @@ func (s *Service) settleInput(ctx context.Context, id string, event engine.Outco
 	defer func() { _ = tx.Rollback() }()
 	q := s.q.WithTx(tx)
 	ledger := tasksvc.NewLedger(q)
-	result, err := s.settleIn(ctx, q, ledger, id, event, 0)
+	result, err := s.settleIn(ctx, q, ledger, id, event, 0, attachment)
 	if err != nil || result.sessionID == 0 {
 		return settlement{}, err
 	}
@@ -95,7 +98,7 @@ func (s *Service) settleInput(ctx context.Context, id string, event engine.Outco
 }
 
 // settleIn writes the outcome of one input in the transaction of q.
-func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, id string, event engine.Outcome, withdrawn int) (settlement, error) {
+func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, id string, event engine.Outcome, withdrawn int, attachment *notify.Attachment) (settlement, error) {
 	now := s.now().UnixMilli()
 	sub, err := q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: id, Status: event.Status, Answer: sql.NullString{String: event.Answer, Valid: event.Status == "done"}, Reason: sql.NullString{String: event.Reason, Valid: event.Reason != ""}, SettledAt: sql.NullInt64{Int64: now, Valid: true}})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -124,7 +127,7 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			return settlement{}, err
 		}
 		if !routineCanceled(event.Status, event.Reason) {
-			if err = queueAutomationOutbox(ctx, q, id, conv.ID, now); err != nil {
+			if err = queueAutomationOutbox(ctx, q, id, conv.ID, now, attachment, s.channelPolicy.ShapeAttachment); err != nil {
 				return settlement{}, err
 			}
 		}

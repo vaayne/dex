@@ -187,7 +187,7 @@ func TestUserAutomationOutboxSkipsUnchanged(t *testing.T) {
 		`, tc.id, tc.outcome); err != nil {
 			t.Fatal(err)
 		}
-		if err := queueAutomationOutbox(t.Context(), r.q, tc.id, conv, r.service.now().UnixMilli()); err != nil {
+		if err := queueAutomationOutbox(t.Context(), r.q, tc.id, conv, r.service.now().UnixMilli(), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		var n int
@@ -243,7 +243,7 @@ func TestUserAutomationNoticeCarriesTheFinalAnswer(t *testing.T) {
 		}
 
 		// When the run queues its notice.
-		if err := queueAutomationOutbox(t.Context(), r.q, tc.id, conv, r.service.now().UnixMilli()); err != nil {
+		if err := queueAutomationOutbox(t.Context(), r.q, tc.id, conv, r.service.now().UnixMilli(), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 

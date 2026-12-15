@@ -254,7 +254,7 @@ func StoreAutomationInput(ctx context.Context, q *sqlc.Queries, in AutomationInp
 		return AutomationInputResult{}, err
 	}
 	if in.Skip != "" {
-		if err := queueAutomationOutbox(ctx, q, in.Run.ID, 0, in.Run.CreatedAt); err != nil {
+		if err := queueAutomationOutbox(ctx, q, in.Run.ID, 0, in.Run.CreatedAt, nil, nil); err != nil {
 			return AutomationInputResult{}, err
 		}
 		return AutomationInputResult{Skip: in.Skip, Created: true}, nil

@@ -12,10 +12,10 @@ import (
 )
 
 type telegramMedia struct {
-	ID                       int64
-	Topic                    string
-	Method, Chat, Name, Body string
-	At                       time.Time
+	ID                                int64
+	Topic                             string
+	Method, Chat, Name, Caption, Body string
+	At                                time.Time
 }
 
 func nextTelegramMedia(t *testing.T, messages <-chan telegramMedia) telegramMedia {

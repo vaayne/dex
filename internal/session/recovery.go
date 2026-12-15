@@ -121,7 +121,7 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 		if in.outcome.Reason == "interrupted" {
 			count = withdrawn
 		}
-		result, err := s.settleIn(ctx, q, ledger, in.id, in.outcome, count)
+		result, err := s.settleIn(ctx, q, ledger, in.id, in.outcome, count, nil)
 		if err != nil {
 			return err
 		}

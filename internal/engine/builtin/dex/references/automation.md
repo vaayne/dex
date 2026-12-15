@@ -19,3 +19,11 @@ must wait for user input before it can use automation tools.
   in the user's language. Check saved outcomes and reasons before you call a
   run successful. `chatId` refers to a run's transcript. Count runs from the
   saved runs list. `repeatedFinding` only marks a duplicate reported finding.
+- Automation runs cannot call `notify_user`. To deliver a report file (such as
+  an HTML brief), have the Automation run call `artifact_publish` directly and
+  report `outcome: "changed"` with `automation_report`. Dex automatically
+  attaches the last Artifact Version published by that run to its configured
+  notification target (only one file per run; files published only by child
+  sessions are not attached and degrade to plain text). If future workflows need
+  multiple attachments or explicit file choice, extend `automation_report` with
+  explicit artifact references.

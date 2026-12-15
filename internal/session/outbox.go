@@ -7,9 +7,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/recally-io/dex/internal/artifact"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -61,7 +63,7 @@ func notifySendDenial(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, s
 		return "", err
 	}
 	if source.Source == db.SourceAutomation {
-		return "this session cannot notify the user. Use artifact_publish to share a file, and put its URL in your result.", nil
+		return "this session cannot notify the user. Use artifact_publish to share a file; Dex attaches the last published file to the automation notification.", nil
 	}
 	if o.DreamID != "" {
 		return "dream sessions cannot notify the user", nil
@@ -537,7 +539,41 @@ func routineFailure(run sqlc.AutomationRun) bool {
 	return run.Outcome == "failed"
 }
 
-func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, convID int64, now int64) error {
+// automationAttachment reads the last Artifact Version published by runID outside any SQLite write
+// transaction. Any missing or unreadable artifact degrades to a plain-text notification so settlement
+// never fails or loops.
+func (s *Service) automationAttachment(ctx context.Context, runID string, event engine.Outcome) *notify.Attachment {
+	if s.artifacts == nil || s.channelPolicy.ShapeAttachment == nil || event.Status != "done" {
+		return nil
+	}
+	run, err := s.q.GetAutomationRun(ctx, runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "read automation run for attachment", "run_id", runID, "error", err)
+		return nil
+	}
+	if run.Outcome != "changed" || run.Duplicate != 0 {
+		return nil
+	}
+	artifactID, v, err := s.artifacts.LatestFromRequest(runID)
+	if errors.Is(err, artifact.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "scan automation artifacts", "run_id", runID, "error", err)
+		return nil
+	}
+	att, _, err := s.notifyArtifact(artifactID, v.Number, "automation:"+runID)
+	if err != nil {
+		slog.WarnContext(ctx, "read automation artifact for delivery", "run_id", runID, "artifact_id", artifactID, "version", v.Number, "error", err)
+		return nil
+	}
+	return att
+}
+
+func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, convID int64, now int64, attachment *notify.Attachment, shapeAttachment notify.ShapeAttachment) error {
 	run, err := q.GetAutomationRun(ctx, runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // Other inputs also use settlement.
@@ -547,6 +583,7 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 	}
 	failure := routineFailure(run)
 	if failure {
+		attachment = nil
 		// Only the immediately preceding finished run can suppress a failure alert. Do not
 		// use or update automation_report's business duplicate flag for this decision.
 		prior, err := q.GetPreviousFinishedAutomationRun(ctx, runID)
@@ -605,6 +642,8 @@ func queueAutomationOutbox(ctx context.Context, q *sqlc.Queries, runID string, c
 		ChannelContext:     string(chCtx),
 		TopicKey:           topicKey,
 		Body:               body,
+		Attachment:         attachment,
+		ShapeAttachment:    shapeAttachment,
 		Now:                time.UnixMilli(now),
 		AllowSupersede:     !failure,
 		Deferrable:         true,

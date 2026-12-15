@@ -316,6 +316,36 @@ func (s *Service) Open(id string, number int) (Version, *os.File, error) {
 	return openVersion(s.root, id, number)
 }
 
+// LatestFromRequest returns the most recently published Version whose RequestID matches requestID.
+// It returns ErrNotFound when no Version matches. Callers must invoke it outside any SQLite write transaction.
+func (s *Service) LatestFromRequest(requestID string) (string, Version, error) {
+	if requestID == "" {
+		return "", Version{}, ErrNotFound
+	}
+	groups, err := s.scan("*/*/meta.json", func(v Version) bool {
+		return v.RequestID == requestID
+	})
+	if err != nil {
+		return "", Version{}, err
+	}
+	var bestID string
+	var best Version
+	for id, versions := range groups {
+		for _, v := range versions {
+			if v.RequestID != requestID {
+				continue
+			}
+			if bestID == "" || cmp.Or(v.CreatedAt.Compare(best.CreatedAt), cmp.Compare(id, bestID), cmp.Compare(v.Number, best.Number)) > 0 {
+				bestID, best = id, v
+			}
+		}
+	}
+	if bestID == "" {
+		return "", Version{}, ErrNotFound
+	}
+	return bestID, best, nil
+}
+
 // OpenLegacy opens version 1 of the Artifact that came from the old flat file of the Bot with this
 // name. It never follows a later Version. The Bot only keys the lookup, so it still works after deletion.
 func (s *Service) OpenLegacy(botID, name string) (Version, *os.File, error) {
