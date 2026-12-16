@@ -511,6 +511,33 @@ func (e NotificationsEventType) Valid() bool {
 	}
 }
 
+// Defines values for OarEventKind.
+const (
+	OarEventKindAuthUrl    OarEventKind = "auth_url"
+	OarEventKindDeviceCode OarEventKind = "device_code"
+	OarEventKindDone       OarEventKind = "done"
+	OarEventKindError      OarEventKind = "error"
+	OarEventKindManual     OarEventKind = "manual"
+)
+
+// Valid indicates whether the value is a known member of the OarEventKind enum.
+func (e OarEventKind) Valid() bool {
+	switch e {
+	case OarEventKindAuthUrl:
+		return true
+	case OarEventKindDeviceCode:
+		return true
+	case OarEventKindDone:
+		return true
+	case OarEventKindError:
+		return true
+	case OarEventKindManual:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OkStatus.
 const (
 	OkStatusOk OkStatus = "ok"
@@ -1279,6 +1306,42 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
+// Defines values for SetupOarJSONBodyAction.
+const (
+	Install SetupOarJSONBodyAction = "install"
+	Login   SetupOarJSONBodyAction = "login"
+)
+
+// Valid indicates whether the value is a known member of the SetupOarJSONBodyAction enum.
+func (e SetupOarJSONBodyAction) Valid() bool {
+	switch e {
+	case Install:
+		return true
+	case Login:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SetupOarJSONBodyLine.
+const (
+	V1 SetupOarJSONBodyLine = "v1"
+	V2 SetupOarJSONBodyLine = "v2"
+)
+
+// Valid indicates whether the value is a known member of the SetupOarJSONBodyLine enum.
+func (e SetupOarJSONBodyLine) Valid() bool {
+	switch e {
+	case V1:
+		return true
+	case V2:
+		return true
+	default:
+		return false
+	}
+}
+
 // AppendEvent Appends text to the text of the item with this ID.
 type AppendEvent struct {
 	Id   string          `json:"id"`
@@ -2000,6 +2063,26 @@ type NotificationsEvent struct {
 
 // NotificationsEventType defines model for NotificationsEvent.Type.
 type NotificationsEventType string
+
+// OarEvent defines model for OarEvent.
+type OarEvent struct {
+	Code    *string      `json:"code,omitempty"`
+	Kind    OarEventKind `json:"kind"`
+	Message *string      `json:"message,omitempty"`
+	Url     *string      `json:"url,omitempty"`
+}
+
+// OarEventKind defines model for OarEvent.Kind.
+type OarEventKind string
+
+// OarRuntime defines model for OarRuntime.
+type OarRuntime struct {
+	Command      *string `json:"command,omitempty"`
+	Id           string  `json:"id"`
+	Installation string  `json:"installation"`
+	Status       *string `json:"status,omitempty"`
+	Version      *string `json:"version,omitempty"`
+}
 
 // Ok defines model for Ok.
 type Ok struct {
@@ -3311,6 +3394,28 @@ type SearchModelTemplatesParams struct {
 	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListOarRuntimesJSONBody defines body for ListOarRuntimes for application/json ContentType.
+type ListOarRuntimesJSONBody struct {
+	// RunnerId Use local for the built-in Local Runner.
+	RunnerId string `json:"runnerId"`
+}
+
+// SetupOarJSONBody defines body for SetupOar for application/json ContentType.
+type SetupOarJSONBody struct {
+	Action SetupOarJSONBodyAction `json:"action"`
+	Line   *SetupOarJSONBodyLine  `json:"line,omitempty"`
+
+	// RunnerId Use local for the built-in Local Runner.
+	RunnerId  string `json:"runnerId"`
+	RuntimeId string `json:"runtimeId"`
+}
+
+// SetupOarJSONBodyAction defines model for SetupOarJSONBody.Action.
+type SetupOarJSONBodyAction string
+
+// SetupOarJSONBodyLine defines model for SetupOarJSONBody.Line.
+type SetupOarJSONBodyLine string
+
 // InstallPluginJSONBody defines body for InstallPlugin for application/json ContentType.
 type InstallPluginJSONBody struct {
 	Builtin *string `json:"builtin,omitempty"`
@@ -3473,6 +3578,12 @@ type CreateSessionJSONRequestBody = NewSession
 
 // SetContextWindowJSONRequestBody defines body for SetContextWindow for application/json ContentType.
 type SetContextWindowJSONRequestBody = ContextWindowInput
+
+// ListOarRuntimesJSONRequestBody defines body for ListOarRuntimes for application/json ContentType.
+type ListOarRuntimesJSONRequestBody ListOarRuntimesJSONBody
+
+// SetupOarJSONRequestBody defines body for SetupOar for application/json ContentType.
+type SetupOarJSONRequestBody SetupOarJSONBody
 
 // SetOnePasswordJSONRequestBody defines body for SetOnePassword for application/json ContentType.
 type SetOnePasswordJSONRequestBody = OnePasswordInput
@@ -4422,6 +4533,12 @@ type ServerInterface interface {
 
 	// (GET /api/settings/model-templates)
 	SearchModelTemplates(w http.ResponseWriter, r *http.Request, params SearchModelTemplatesParams)
+
+	// (POST /api/settings/oar-runtimes)
+	ListOarRuntimes(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/settings/oar-setup)
+	SetupOar(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/settings/onepassword)
 	GetOnePassword(w http.ResponseWriter, r *http.Request)
@@ -7426,6 +7543,34 @@ func (siw *ServerInterfaceWrapper) SearchModelTemplates(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ListOarRuntimes operation middleware
+func (siw *ServerInterfaceWrapper) ListOarRuntimes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOarRuntimes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetupOar operation middleware
+func (siw *ServerInterfaceWrapper) SetupOar(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetupOar(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOnePassword operation middleware
 func (siw *ServerInterfaceWrapper) GetOnePassword(w http.ResponseWriter, r *http.Request) {
 
@@ -8638,6 +8783,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/quiet-hours", wrapper.SetQuietHours)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/onepassword", wrapper.GetOnePassword)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/onepassword", wrapper.SetOnePassword)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-runtimes", wrapper.ListOarRuntimes)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/oar-setup", wrapper.SetupOar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners", wrapper.ListRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners", wrapper.CreateRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/ssh-config", wrapper.DiscoverSshConfig)
@@ -14275,6 +14422,115 @@ func (response SearchModelTemplatesdefaultJSONResponse) VisitSearchModelTemplate
 	return err
 }
 
+type ListOarRuntimesRequestObject struct {
+	Body *ListOarRuntimesJSONRequestBody
+}
+
+type ListOarRuntimesResponseObject interface {
+	VisitListOarRuntimesResponse(w http.ResponseWriter) error
+}
+
+type ListOarRuntimes200JSONResponse struct {
+	Runtimes []OarRuntime `json:"runtimes"`
+}
+
+func (response ListOarRuntimes200JSONResponse) VisitListOarRuntimesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOarRuntimesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListOarRuntimesdefaultJSONResponse) VisitListOarRuntimesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetupOarRequestObject struct {
+	Body *SetupOarJSONRequestBody
+}
+
+type SetupOarResponseObject interface {
+	VisitSetupOarResponse(w http.ResponseWriter) error
+}
+
+type SetupOar200ApplicationxNdjsonResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response SetupOar200ApplicationxNdjsonResponse) VisitSetupOarResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type SetupOardefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetupOardefaultJSONResponse) VisitSetupOarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOnePasswordRequestObject struct {
 }
 
@@ -16554,6 +16810,12 @@ type StrictServerInterface interface {
 
 	// (GET /api/settings/model-templates)
 	SearchModelTemplates(ctx context.Context, request SearchModelTemplatesRequestObject) (SearchModelTemplatesResponseObject, error)
+
+	// (POST /api/settings/oar-runtimes)
+	ListOarRuntimes(ctx context.Context, request ListOarRuntimesRequestObject) (ListOarRuntimesResponseObject, error)
+
+	// (POST /api/settings/oar-setup)
+	SetupOar(ctx context.Context, request SetupOarRequestObject) (SetupOarResponseObject, error)
 
 	// (GET /api/settings/onepassword)
 	GetOnePassword(ctx context.Context, request GetOnePasswordRequestObject) (GetOnePasswordResponseObject, error)
@@ -19426,6 +19688,68 @@ func (sh *strictHandler) SearchModelTemplates(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SearchModelTemplatesResponseObject); ok {
 		if err := validResponse.VisitSearchModelTemplatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOarRuntimes operation middleware
+func (sh *strictHandler) ListOarRuntimes(w http.ResponseWriter, r *http.Request) {
+	var request ListOarRuntimesRequestObject
+
+	var body ListOarRuntimesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListOarRuntimes(ctx, request.(ListOarRuntimesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOarRuntimes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOarRuntimesResponseObject); ok {
+		if err := validResponse.VisitListOarRuntimesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetupOar operation middleware
+func (sh *strictHandler) SetupOar(w http.ResponseWriter, r *http.Request) {
+	var request SetupOarRequestObject
+
+	var body SetupOarJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetupOar(ctx, request.(SetupOarRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetupOar")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetupOarResponseObject); ok {
+		if err := validResponse.VisitSetupOarResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
