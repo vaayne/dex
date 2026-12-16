@@ -6,8 +6,9 @@ Follow [Development](../../docs/dev/development.md) to run the server and the
 Web UI. The server and the native app embed `dist/`; Git does not track it.
 `public/assets` points to `apps/assets/`. Keep only public files there.
 
-Read the [Web client contract](../../docs/dev/web.md) for routes, state, host
-handshakes, and previews. Follow the [implementation rules](../../.agents/rules/implementation.md)
+For changes to routes, state, host handshakes, or previews, read the
+[Web client contract](../../docs/dev/web.md). Follow the
+[implementation rules](../../.agents/rules/implementation.md)
 for API changes and the [verification rules](../../.agents/rules/verification.md)
 for `mise run check web`, browser tests, and screenshots.
 

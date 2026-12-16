@@ -30,13 +30,15 @@ Source paths in this document are relative to `apps/web/`.
   Version when no Version is explicit. `/b/$botId/artifacts` redirects here
   with its query string. Open in new tab links to the pinned Version URL.
 - `/integrations` opens the MCP servers directory by default. `section`
-  selects `skills` or `mcp`. `add=skill` selects Skills and focuses search.
+  selects `skills`, `mcp`, or `plugins`. `/settings/plugins` and
+  `/settings/integrations` redirect to `/integrations?section=plugins`.
+  `add=skill` selects Skills and focuses search.
   `add=mcp` selects MCP servers and opens the Add MCP server dialog. A change
   of directory clears `add` and keeps `target`. `target` preselects a Bot.
   An invalid target blocks submission.
 - On hosts with `DexMobileTabs/1`, `/settings` shows the Settings index.
   On other hosts, it opens `/settings/general`. Settings pages use
-  `/providers`, `/runners`, `/secrets`, `/plugins`, and `/about`
+  `/providers`, `/runners`, `/secrets`, and `/about`
   under `/settings`. Web shows Settings navigation beside the page at `md`
   and above, and above the page in narrower windows.
 
@@ -95,15 +97,13 @@ from the [Session activity contract](sessions.md#activity-entry).
 
 Shell opens one control stream with `src/lib/change-stream.ts`. Topics
 invalidate Bot, Session, Board, Automation, and Artifact queries. Each
-connection refreshes all covered queries. Task edits keep
-the revision from edit start; a conflict asks the Owner to load current
-values. Approval uses the current review sequence. Board sends Task messages
-to `responsibleSessionId`, never to Main. Stop and resume are explicit Task
-actions. Notes do not start work.
+connection refreshes all covered queries. Task edits keep the revision from
+edit start. A conflict asks the Owner to load current values. See the Task
+contracts for [Timeline messages and answers](tasks.md#timeline-messages-and-answers)
+and [delivery and review](tasks.md#delivery-and-review).
 
-Settings → Plugins manages JS packages and their Sources through
-`/api/settings/plugins`. The old `/settings/integrations` link opens it. Automation history and
-Board share result actions in
+The Plugins section of Integrations manages JS packages and their Sources
+through `/api/settings/plugins`. Automation history and Board share result actions in
 `src/lib/automation-results.ts`. See the [Automation result contract](automations.md#results).
 
 The About page calls `/api/system/*`. During a restart or upgrade, it polls
