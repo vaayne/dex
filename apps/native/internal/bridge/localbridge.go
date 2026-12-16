@@ -26,6 +26,7 @@ const (
 	// LocalHost is the synthetic HTTP host for local workspace requests.
 	LocalHost          = "local.dex.internal"
 	localAndroidOrigin = "https://" + LocalHost
+	oarSetupPath       = "/api/settings/oar-setup"
 )
 
 //go:embed localbridge.js
@@ -174,14 +175,21 @@ func (b *Bridge) serve(req *http.Request) Response {
 // openSSE delivers each flush before the handler returns.
 // onEnd runs when the handler has returned, including after closeSSE.
 func (b *Bridge) openSSE(ctx context.Context, id, rawURL, lastEventID string, onChunk func([]byte), onEnd func(error)) error {
-	ctx, cancel := context.WithCancel(ctx)
-	req, err := localHTTP(ctx, localRequest{Method: http.MethodGet, URL: rawURL, Header: http.Header{
+	return b.openStream(ctx, id, localRequest{Method: http.MethodGet, URL: rawURL, Header: http.Header{
 		"Accept": {"text/event-stream"}, "Last-Event-ID": {lastEventID},
-	}}, true)
+	}}, nil, onChunk, onEnd)
+}
+
+func (b *Bridge) openStream(ctx context.Context, id string, input localRequest, onStart func(Response), onChunk func([]byte), onEnd func(error)) error {
+	req, err := localHTTP(ctx, input, true)
 	if err != nil {
-		cancel()
 		return err
 	}
+	if onStart != nil && (req.Method != http.MethodPost || req.URL.EscapedPath() != oarSetupPath) {
+		return errors.New("unsupported local streaming request")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	req = req.WithContext(ctx)
 	stream := &localStream{cancel: cancel}
 	b.mu.Lock()
 	if b.streams[id] != nil {
@@ -196,7 +204,7 @@ func (b *Bridge) openSSE(ctx context.Context, id, rawURL, lastEventID string, on
 	b.mu.Unlock()
 	go func() {
 		defer cancel()
-		w := &localStreamWriter{header: make(http.Header), ctx: ctx, send: onChunk}
+		w := &localStreamWriter{header: make(http.Header), ctx: ctx, send: onChunk, start: onStart}
 		b.handler.ServeHTTP(w, req)
 		if ctx.Err() == nil {
 			w.Flush()
@@ -245,6 +253,7 @@ type localStreamWriter struct {
 	localWriter
 	ctx    context.Context
 	send   func([]byte)
+	start  func(Response)
 	opened bool
 	err    error
 }
@@ -264,10 +273,14 @@ func (w *localStreamWriter) FlushError() error {
 	}
 	if !w.opened {
 		w.WriteHeader(http.StatusOK)
-		kind, _, _ := mime.ParseMediaType(w.sent.Get("Content-Type"))
-		if w.status != http.StatusOK || kind != "text/event-stream" {
-			w.err = fmt.Errorf("local event stream: status %d, content type %q", w.status, kind)
-			return w.err
+		if w.start != nil {
+			w.start(Response{Status: w.status, Headers: w.sent})
+		} else {
+			kind, _, _ := mime.ParseMediaType(w.sent.Get("Content-Type"))
+			if w.status != http.StatusOK || kind != "text/event-stream" {
+				w.err = fmt.Errorf("local event stream: status %d, content type %q", w.status, kind)
+				return w.err
+			}
 		}
 	} else if w.body.Len() == 0 {
 		return nil
@@ -324,9 +337,18 @@ func (b *Bridge) HandleMessage(ctx context.Context, raw string, static bool, sen
 		end := func(err error) {
 			send("eval", localJSEvent("end", msg.ID, err != nil))
 		}
-		if err := b.openSSE(ctx, msg.ID, msg.URL, msg.LastEventID, func(chunk []byte) {
+		chunk := func(chunk []byte) {
 			send("eval", localJSEvent("chunk", msg.ID, chunk))
-		}, end); err != nil {
+		}
+		var err error
+		if msg.Method == "" {
+			err = b.openSSE(ctx, msg.ID, msg.URL, msg.LastEventID, chunk, end)
+		} else {
+			err = b.openStream(ctx, msg.ID, msg.localRequest, func(response Response) {
+				send("eval", localJSEvent("start", msg.ID, response))
+			}, chunk, end)
+		}
+		if err != nil {
 			end(err)
 		}
 	case "sseClose":

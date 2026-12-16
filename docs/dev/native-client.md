@@ -67,7 +67,7 @@ The pane uses these signals and transports:
 - Web opens `dex-workspace://settings`. The host opens the native workspace
   switcher. This does not select a workspace or clear sign-in data.
 - In local mode, the bridge sends HTTP requests to the in-process Dex server
-  and returns HTTP responses, including SSE. Apple uses `dex-local://workspace`.
+  and streams SSE and OAR setup events as the server sends them. Apple uses `dex-local://workspace`.
   Android uses `https://local.dex.internal`. The Web bridge does not open a
   TCP listener. Remote workspaces use the server origin and do not use the
   local bridge.

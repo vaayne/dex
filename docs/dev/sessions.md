@@ -160,6 +160,13 @@ starts the process. The Session Runner owns the workdir. If they differ, Dex
 starts the CLI in a separate directory and requires the Dex MCP bridge.
 An offline workdir Runner or a missing bridge blocks the turn.
 
+In **Settings > Providers**, select **Add provider > CLI**. Dex runs
+`oar installation` and `oar account status` on the selected Runner. Only
+the Install and Sign in actions start `oar install <runtime>` and
+`oar account login <runtime>`. If OAR needs terminal input, run the command
+on that Runner and refresh the list. Use **Manual setup** to specify an
+absolute path or customize the provider.
+
 The engine uses the PiG transcript for all providers. It keeps the stored
 extension name `dex-local-acp` and reads the old `acp` input and message tags.
 The tags also occur on early OAR turns. New input uses `cli` and new responses

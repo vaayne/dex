@@ -29,6 +29,64 @@
     }
     return btoa(parts.join(""));
   };
+  const localResponse = (req, result, body) => {
+    const headers = new Headers();
+    for (const [name, values] of Object.entries(result.headers ?? {})) {
+      for (const value of values) headers.append(name, value);
+    }
+    const noBody = req.method === "HEAD" || [204, 205, 304].includes(result.status);
+    const response = new Response(noBody ? null : body, { status: result.status, headers });
+    Object.defineProperty(response, "url", { value: req.url });
+    return response;
+  };
+
+  const fetchStream = (req, message) => new Promise((resolve, reject) => {
+    const { id } = message;
+    let controller;
+    const finish = () => {
+      req.signal.removeEventListener("abort", abort);
+      return streams.delete(id);
+    };
+    const close = () => {
+      if (finish()) send({ op: "sseClose", id });
+    };
+    const fail = (error) => {
+      controller.error(error);
+      reject(error);
+    };
+    const abort = () => {
+      fail(req.signal.reason);
+      close();
+    };
+    const body = new ReadableStream({
+      start(value) { controller = value; },
+      cancel: close,
+    });
+    streams.set(id, {
+      start(result) {
+        try {
+          resolve(localResponse(req, result, body));
+        } catch (error) {
+          fail(error);
+          close();
+        }
+      },
+      chunk(bytes) { if (bytes) controller.enqueue(decode(bytes)); },
+      end(failed) {
+        finish();
+        if (failed) fail(new TypeError("Local response stream failed"));
+        else controller.close();
+      },
+      close,
+    });
+    req.signal.addEventListener("abort", abort, { once: true });
+    try {
+      send(message);
+    } catch (error) {
+      finish();
+      fail(error);
+    }
+  });
 
   window.fetch = async (input, init) => {
     const url = apiURL(input instanceof Request ? input.url : input);
@@ -38,6 +96,11 @@
     const body = req.body ? encode(new Uint8Array(await req.arrayBuffer())) : "";
     if (req.signal.aborted) throw req.signal.reason;
     const id = nextID();
+    const message = { id, url: url.pathname + url.search, method: req.method,
+      headers: Object.fromEntries(Array.from(req.headers, ([key, value]) => [key, [value]])), body };
+    if (req.method === "POST" && url.pathname === "/api/settings/oar-setup") {
+      return fetchStream(req, { ...message, op: "sseOpen" });
+    }
     return new Promise((resolve, reject) => {
       const abort = () => {
         pending.delete(id);
@@ -48,21 +111,13 @@
         req.signal.removeEventListener("abort", abort);
         try {
           if (result.error) throw new TypeError(result.error);
-          const headers = new Headers();
-          for (const [name, values] of Object.entries(result.headers ?? {})) {
-            for (const value of values) headers.append(name, value);
-          }
-          const noBody = req.method === "HEAD" || [204, 205, 304].includes(result.status);
-          const response = new Response(noBody ? null : decode(result.body), { status: result.status, headers });
-          Object.defineProperty(response, "url", { value: req.url });
-          resolve(response);
+          resolve(localResponse(req, result, decode(result.body)));
         } catch (error) {
           reject(error);
         }
       });
       try {
-        send({ op: "fetch", id, url: url.pathname + url.search, method: req.method,
-          headers: Object.fromEntries(Array.from(req.headers, ([key, value]) => [key, [value]])), body });
+        send({ ...message, op: "fetch" });
       } catch (error) {
         pending.delete(id);
         req.signal.removeEventListener("abort", abort);
@@ -178,6 +233,8 @@
       const resolve = pending.get(id);
       pending.delete(id);
       resolve?.(data);
+    } else if (kind === "start") {
+      streams.get(id)?.start?.(data);
     } else if (kind === "chunk") {
       streams.get(id)?.chunk(data);
     } else if (kind === "end") {

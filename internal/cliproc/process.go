@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -50,7 +51,12 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 		return nil, err
 	}
 	p := &Process{Pgid: cmd.Process.Pid, Stdout: stdout, cmd: cmd, stderr: stderr}
-	p.watchTerm(ctx, stdout)
+	signal := syscall.SIGTERM
+	// OAR account login handles SIGINT and stops the detached login process.
+	if filepath.Base(spec.Program) == "oar" && len(spec.Args) == 4 && spec.Args[0] == "account" && spec.Args[1] == "login" && spec.Args[3] == "--json" {
+		signal = syscall.SIGINT
+	}
+	p.watchTerm(ctx, stdout, signal)
 	return p, nil
 }
 
@@ -88,7 +94,7 @@ func GroupExists(group int) bool {
 }
 
 // Give the CLI time to dispose of runtimes in their own process groups.
-func (p *Process) watchTerm(ctx context.Context, stdout *os.File) {
+func (p *Process) watchTerm(ctx context.Context, stdout *os.File, signal syscall.Signal) {
 	done := make(chan struct{})
 	go func() { _ = p.cmd.Wait(); close(done) }()
 	stop := sync.OnceValue(func() bool {
@@ -96,7 +102,7 @@ func (p *Process) watchTerm(ctx context.Context, stdout *os.File) {
 		select {
 		case <-done:
 		default:
-			_ = p.cmd.Process.Signal(syscall.SIGTERM)
+			_ = p.cmd.Process.Signal(signal)
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):

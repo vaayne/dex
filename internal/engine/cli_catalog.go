@@ -50,16 +50,20 @@ func streamCLI(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.
 // withCLIProbe runs probe with a short-lived CLI binding in a temporary directory
 // on the provider's Runner. task names the work in the timeout message.
 func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, task string, probe func(context.Context, CLIBinding) error) error {
-	const limit = 30 * time.Second
-	timeout := func(host string) error {
-		return fmt.Errorf("%s %s timed out after %d seconds; check the CLI and its login on %s", strings.ToUpper(settings.API), task, int(limit.Seconds()), host)
+	return c.withCLICommand(ctx, settings, task, 30*time.Second, probe)
+}
+
+func (c *Catalog) withCLICommand(ctx context.Context, settings ProviderSettings, task string, limit time.Duration, run func(context.Context, CLIBinding) error) error {
+	bounded := func(ctx context.Context, host string) (context.Context, context.CancelFunc) {
+		timeout := fmt.Errorf("%s %s timed out after %d seconds; check the CLI and its login on %s", strings.ToUpper(settings.API), task, int(limit.Seconds()), host)
+		return context.WithTimeoutCause(ctx, limit, timeout)
 	}
 	if settings.remoteCLI() {
 		client, err := c.remoteCLILauncher(ctx, settings.RunnerID)
 		if err != nil {
 			return err
 		}
-		ctx, cancel := context.WithTimeoutCause(ctx, limit, timeout("the Runner"))
+		ctx, cancel := bounded(ctx, "the Runner")
 		defer cancel()
 		cwd, cleanup, err := cliTempDir(ctx, client, "dex-cli-probe-")
 		if err != nil {
@@ -70,11 +74,16 @@ func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, t
 		if err != nil {
 			return remoteCLIPathError(err, "The CLI probe directory is unavailable on the Runner.")
 		}
-		return probe(ctx, CLIBinding{Command: settings.Command, Runtime: settings.Args, Cwd: cwd, remote: client})
+		return run(ctx, CLIBinding{Command: settings.Command, Runtime: settings.Args, Cwd: cwd, remote: client})
 	}
 
 	path := c.localCLIPath(ctx)
-	program, env, err := cliproc.ResolveProgram(settings.Command, path, os.LookupEnv)
+	program, env, err := cliproc.ResolveProgram(settings.Command, path, func(key string) (string, bool) {
+		if key == "HOME" && c.hostEnv != nil && c.hostEnv.home != "" {
+			return c.hostEnv.home, true
+		}
+		return os.LookupEnv(key)
+	})
 	if err != nil {
 		return &privateError{message: "CLI executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
 	}
@@ -84,7 +93,7 @@ func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, t
 	}
 	defer os.RemoveAll(cwd)
 
-	ctx, cancel := context.WithTimeoutCause(ctx, limit, timeout("the host"))
+	ctx, cancel := bounded(ctx, "the host")
 	defer cancel()
-	return probe(ctx, CLIBinding{local: localCLILauncher{program: program, env: env, probe: true}, Command: settings.Command, Runtime: settings.Args, Cwd: cwd})
+	return run(ctx, CLIBinding{local: localCLILauncher{program: program, env: env, probe: true}, Command: settings.Command, Runtime: settings.Args, Cwd: cwd})
 }

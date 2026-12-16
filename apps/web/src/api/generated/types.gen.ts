@@ -1558,6 +1558,21 @@ export type CliUsage = {
     size: number;
 };
 
+export type OarRuntime = {
+    id: string;
+    installation: string;
+    version?: string;
+    command?: string;
+    status?: string;
+};
+
+export type OarEvent = {
+    kind: 'auth_url' | 'device_code' | 'manual' | 'done' | 'error';
+    url?: string;
+    code?: string;
+    message?: string;
+};
+
 /**
  * OAR account usage. An unsupported runtime returns supported=false and no windows.
  */
@@ -3434,6 +3449,72 @@ export type SetOnePasswordResponses = {
 };
 
 export type SetOnePasswordResponse = SetOnePasswordResponses[keyof SetOnePasswordResponses];
+
+export type ListOarRuntimesData = {
+    body: {
+        /**
+         * Use local for the built-in Local Runner.
+         */
+        runnerId: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/oar-runtimes';
+};
+
+export type ListOarRuntimesErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type ListOarRuntimesError = ListOarRuntimesErrors[keyof ListOarRuntimesErrors];
+
+export type ListOarRuntimesResponses = {
+    /**
+     * The available runtime presets and their detected status.
+     */
+    200: {
+        runtimes: Array<OarRuntime>;
+    };
+};
+
+export type ListOarRuntimesResponse = ListOarRuntimesResponses[keyof ListOarRuntimesResponses];
+
+export type SetupOarData = {
+    body: {
+        /**
+         * Use local for the built-in Local Runner.
+         */
+        runnerId: string;
+        action: 'install' | 'login';
+        runtimeId: string;
+        line?: 'v1' | 'v2';
+    };
+    path?: never;
+    query?: never;
+    url: '/api/settings/oar-setup';
+};
+
+export type SetupOarErrors = {
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SetupOarError = SetupOarErrors[keyof SetupOarErrors];
+
+export type SetupOarResponses = {
+    /**
+     * One OarEvent JSON object per line. The final event is manual, done, or error.
+     *
+     */
+    200: OarEvent;
+};
+
+export type SetupOarResponse = SetupOarResponses[keyof SetupOarResponses];
 
 export type ListRunnersData = {
     body?: never;

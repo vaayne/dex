@@ -22,12 +22,13 @@ import (
 
 // machine is one remote machine environment and the dex-agent that serves it.
 type machine struct {
-	t     *testing.T
-	envID string
-	token string
-	state string
-	ws    *websocket.Conn
-	done  chan struct{}
+	t         *testing.T
+	envID     string
+	token     string
+	state     string
+	loginPath string
+	ws        *websocket.Conn
+	done      chan struct{}
 }
 
 // addMachine creates a machine environment in d. The machine is not enrolled yet.
@@ -105,7 +106,12 @@ func (m *machine) connect(d *dex) {
 	m.ws, m.done = ws, make(chan struct{})
 	go func(done chan struct{}) {
 		defer close(done)
-		_ = outbound.Serve(m.t.Context(), ws, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(m.state, "workspace")}))
+		env := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(m.state, "workspace")})
+		if m.loginPath != "" {
+			_ = outbound.ServeWithInfo(m.t.Context(), ws, env, outbound.Ready{CLIHostKey: "test-machine"}, m.loginPath)
+			return
+		}
+		_ = outbound.Serve(m.t.Context(), ws, env)
 	}(m.done)
 	m.waitOnline(d, true)
 }

@@ -13,6 +13,7 @@ import { refreshSettings } from "../lib/queries";
 import { saveBot } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { ProviderDialog } from "../components/provider-dialog";
+import { cliSetupHint } from "../components/provider-models";
 import { ProviderQuota } from "../components/provider-quota";
 import { Confirm } from "../components/confirm";
 import { Failure, Loading, Spinner } from "../components/feedback";
@@ -313,8 +314,7 @@ function ProviderCard({
                 {retry.isPending ? "Listing…" : "Retry listing"}
               </Button>
               <span className="text-xs text-muted-foreground">
-                {isCli ? "Check the CLI command and login" : "Check the base URL and the key"}, or enter model
-                IDs in Edit.
+                {isCli ? cliSetupHint : "Check the base URL and the key, or enter model IDs in Edit."}
               </span>
             </div>
           </Failure>

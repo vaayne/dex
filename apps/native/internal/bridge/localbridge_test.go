@@ -3,7 +3,10 @@ package bridge
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"regexp"
@@ -118,6 +121,106 @@ func TestUserEditsLocalWorkspaceAndReceivesEvents(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("stream did not stop on explicit close")
 	}
+}
+
+func TestUserReceivesOARDeviceCodeThroughLocalWorkspace(t *testing.T) {
+	t.Parallel()
+	// Given a local API that waits for consent after it sends the device code.
+	const path = "/api/settings/oar-setup"
+	const body = `{"runnerId":"local","action":"login","runtimeId":"codex"}`
+	const event = "{\"kind\":\"device_code\",\"code\":\"A1-B2\"}\n"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	stopped := make(chan error, 1)
+	b := New(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, err := io.ReadAll(r.Body)
+		if err != nil || r.Method != http.MethodPost || r.URL.Path != path || string(got) != body ||
+			r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "invalid setup request", http.StatusBadRequest)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer owner" {
+			http.Error(w, "owner access required", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = io.WriteString(w, event)
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+		stopped <- context.Cause(r.Context())
+	}))
+	const id = "setup"
+	input := localMessage{
+		Op: "sseOpen", ID: id, Method: http.MethodPost, URL: AppleOrigin + path, Body: []byte(body),
+		Header: http.Header{"Authorization": {"Bearer owner"}, "Content-Type": {"application/json"}},
+	}
+	send := make(chan string, 8)
+	post := func(msg localMessage) {
+		t.Helper()
+		data, err := json.Marshal(msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.HandleMessage(ctx, string(data), false, func(_ string, data any) {
+			script, ok := data.(string)
+			if !ok {
+				t.Errorf("local bridge sent a non-script event: %v", data)
+			}
+			send <- script
+		})
+	}
+	payload := func(script string) jsontext.Value {
+		t.Helper()
+		raw := jsontext.Value(strings.TrimSuffix(strings.TrimPrefix(script, "window.__dexLocalReceive?.(..."), ")"))
+		if err := raw.Canonicalize(); err != nil {
+			t.Fatalf("local bridge event %q: %v", script, err)
+		}
+		return raw
+	}
+	expect := func(want string) {
+		t.Helper()
+		select {
+		case got := <-send:
+			if !bytes.Equal(payload(got), payload(want)) {
+				t.Fatalf("local bridge event = %s, want %s", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatalf("local bridge did not send %s: %v", want, ctx.Err())
+		}
+	}
+
+	// When the user signs in from the WebView, then the bridge sends the device code immediately.
+	post(input)
+	expect(localJSEvent("start", id, Response{Status: http.StatusOK, Headers: http.Header{"Content-Type": {"application/x-ndjson"}}}))
+	expect(localJSEvent("chunk", id, []byte(event)))
+
+	// When the user cancels, then the same request stops.
+	post(localMessage{Op: "sseClose", ID: id})
+	select {
+	case err := <-stopped:
+		if ctx.Err() != nil || !errors.Is(err, context.Canceled) {
+			t.Fatalf("setup cancellation: request %v, parent %v", err, ctx.Err())
+		}
+	case <-ctx.Done():
+		t.Fatal("local bridge did not cancel setup")
+	}
+	expect(localJSEvent("end", id, false))
+
+	// An unauthorized user receives the API's error status and body.
+	input.ID = "denied"
+	input.Header.Del("Authorization")
+	post(input)
+	expect(localJSEvent("start", input.ID, Response{Status: http.StatusUnauthorized, Headers: http.Header{
+		"Content-Type": {"text/plain; charset=utf-8"}, "X-Content-Type-Options": {"nosniff"},
+	}}))
+	expect(localJSEvent("chunk", input.ID, []byte("owner access required\n")))
+	expect(localJSEvent("end", input.ID, false))
+
+	// The stream operation does not allow POST requests to other API paths.
+	input.ID = "blocked"
+	input.URL = "/api/settings"
+	post(input)
+	expect(localJSEvent("end", input.ID, true))
 }
 
 func TestUserLocalWorkspaceBlocksRawArtifactDocuments(t *testing.T) {

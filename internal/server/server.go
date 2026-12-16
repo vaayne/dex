@@ -233,10 +233,14 @@ func (w *responseWriter) Write(body []byte) (int, error) {
 }
 
 func (w *responseWriter) Flush() {
+	_ = w.FlushError()
+}
+
+func (w *responseWriter) FlushError() error {
 	if !w.started {
 		w.WriteHeader(http.StatusOK)
 	}
-	_ = http.NewResponseController(w.ResponseWriter).Flush()
+	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

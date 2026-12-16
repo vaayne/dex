@@ -702,6 +702,64 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/oar-runtimes:
+    post:
+      operationId: listOarRuntimes
+      description: Detects OAR runtimes and their account status on the selected Runner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [runnerId]
+              properties:
+                runnerId: {
+                  type: string,
+                  description: Use local for the built-in Local Runner.,
+                }
+      responses:
+        "200":
+          description: The available runtime presets and their detected status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runtimes]
+                properties:
+                  runtimes:
+                    type: array
+                    items: { $ref: "#/components/schemas/OarRuntime" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/settings/oar-setup:
+    post:
+      operationId: setupOar
+      description: Installs a runtime or signs in on the selected Runner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [runnerId, action, runtimeId]
+              properties:
+                runnerId: {
+                  type: string,
+                  description: Use local for the built-in Local Runner.,
+                }
+                action: { type: string, enum: [install, login] }
+                runtimeId: { type: string }
+                line: { type: string, enum: [v1, v2] }
+      responses:
+        "200":
+          description: >
+            One OarEvent JSON object per line. The final event is manual, done, or error.
+          content:
+            application/x-ndjson:
+              schema: { $ref: "#/components/schemas/OarEvent" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners:
     get:
       operationId: listRunners
@@ -4904,6 +4962,28 @@ components:
       properties:
         used: { type: integer, format: int64 }
         size: { type: integer, format: int64 }
+
+    OarRuntime:
+      type: object
+      required: [id, installation]
+      properties:
+        id: { type: string }
+        installation: { type: string }
+        version: { type: string }
+        command: { type: string }
+        status: { type: string }
+
+    OarEvent:
+      type: object
+      required: [kind]
+      properties:
+        kind: {
+          type: string,
+          enum: [auth_url, device_code, manual, done, error],
+        }
+        url: { type: string }
+        code: { type: string }
+        message: { type: string }
 
     ProviderQuota:
       x-go-type: engine.CLIQuota
