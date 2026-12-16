@@ -14,7 +14,9 @@ concurrency:
 jobs:
   apple:
     runs-on: macos-26
-    timeout-minutes: 15
+    # macOS arm64 hosted runners can queue for over 15 minutes under capacity
+    # pressure. The timeout covers queue wait, so keep enough room for it.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: jdx/mise-action@v5.5.0
