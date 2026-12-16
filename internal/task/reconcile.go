@@ -169,7 +169,7 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 			return err
 		}
 		entry, err := l.record(ctx, System, t, sqlc.InsertTaskEntryParams{
-			Kind: KindNote, Tag: TagUpdate, Content: message, CreatedAt: now,
+			Kind: KindUpdate, Content: message, CreatedAt: now,
 		})
 		if err != nil {
 			return err

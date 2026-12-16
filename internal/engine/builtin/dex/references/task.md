@@ -28,7 +28,9 @@ Ready is not running work. Return the Task key and responsible Session ID.
   unknown, inspect it or ask the Owner. Never replay an uncertain merge,
   deployment, or other external write. A PR-only request does not grant
   merge authority.
-- Record evidence with `task_post`. To close or submit review, use
+- Record evidence with `task_post`. Set `kind` to `note`, `decision`,
+  or `artifact`. Use `task_read` with `kinds` to filter Timeline entries.
+  To close or submit review, use
   `task_update` with the verified result. To give up the delivery, set
   `cancelled`; this also ends this Session. Check the actual result, not a
   Process exit status or a claim in a report. If a condition is unknown,

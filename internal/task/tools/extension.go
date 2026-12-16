@@ -26,7 +26,7 @@ type TaskReadArgs struct {
 	ID       string   `json:"id"`
 	AfterSeq *int64   `json:"afterSeq,omitzero"`
 	Limit    int64    `json:"limit,omitzero"`
-	Tags     []string `json:"tags,omitempty"`
+	Kinds    []string `json:"kinds,omitempty"`
 }
 
 type TaskNewArgs struct {
@@ -49,7 +49,6 @@ type TaskUpdateArgs struct {
 type TaskPostArgs struct {
 	ID      string `json:"id"`
 	Kind    string `json:"kind,omitempty"`
-	Tag     string `json:"tag,omitempty"`
 	Content string `json:"content"`
 }
 
@@ -84,7 +83,6 @@ type TaskEntryInfo struct {
 	ID          int64   `json:"id,omitzero"`
 	Seq         int64   `json:"seq"`
 	Kind        string  `json:"kind"`
-	Tag         string  `json:"tag,omitempty"`
 	Trust       string  `json:"trust"`
 	CreatedAt   int64   `json:"createdAt"`
 	Content     *string `json:"content,omitzero"`
@@ -139,7 +137,7 @@ func readTool(handlers TaskTools) engine.ContextJSONTool {
 		engine.ObjectSchema([]string{"id"}, map[string]any{
 			"id": taskIDSchema(), "afterSeq": map[string]any{"type": "integer", "minimum": 0},
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
-			"tags":  map[string]any{"type": "array", "items": taskEnum("brief", "decision", "handoff", "update")},
+			"kinds": map[string]any{"type": "array", "items": taskEnum("note", "brief", "decision", "handoff", "update", "artifact", "status", "assign", "execution", "external")},
 		}), handlers.Read != nil, handlers.Read)
 }
 
@@ -148,11 +146,10 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 	id := taskIDSchema()
 	enum := taskEnum
 	statuses := []string{"ready", "in_progress", "in_review", "done", "cancelled"}
-	tags := enum("brief", "decision", "handoff", "update")
 	tools := []*durable.ToolRegistration{
 		readTool(handlers).AcpNative(botID, acp, true),
-		engine.NewContextJSONTool("task_post", "Record a note or artifact on an assigned Task during a direct user turn or in its delivery Session.",
-			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "artifact"), "tag": tags}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
+		engine.NewContextJSONTool("task_post", "Record a note, decision, or artifact on an assigned Task during a direct user turn or in its delivery Session.",
+			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "artifact")}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
 	}
 	tools = append(tools,
 		engine.NewContextJSONTool("task_list", "List up to 50 Tasks visible to this Bot, newest update first. The default status filter is open.",

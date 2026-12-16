@@ -75,7 +75,7 @@ func (q *Queries) ListOwnerTaskReviews(ctx context.Context) ([]Task, error) {
 }
 
 const listTaskEntries = `-- name: ListTaskEntries :many
-SELECT e.id, e.task_id, e.seq, e.kind, e.tag, e.actor_kind, e.actor_bot_id, e.actor_execution_id, e.trust, e.event_id, e.meta_json, e.content, e.created_at FROM task_entries e
+SELECT e.id, e.task_id, e.seq, e.actor_kind, e.actor_bot_id, e.actor_execution_id, e.trust, e.event_id, e.meta_json, e.content, e.created_at, e.kind FROM task_entries e
 WHERE e.task_id = ?1 AND e.kind <> 'tombstone'
 AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
   AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = e.seq)
@@ -95,8 +95,6 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 			&i.ID,
 			&i.TaskID,
 			&i.Seq,
-			&i.Kind,
-			&i.Tag,
 			&i.ActorKind,
 			&i.ActorBotID,
 			&i.ActorExecutionID,
@@ -105,6 +103,7 @@ func (q *Queries) ListTaskEntries(ctx context.Context, taskID string) ([]TaskEnt
 			&i.MetaJson,
 			&i.Content,
 			&i.CreatedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}

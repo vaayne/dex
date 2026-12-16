@@ -140,9 +140,9 @@ function SessionAction({
 }
 
 function timelineDotClass(entry: TaskEntry, isNewest: boolean) {
-  if (entry.kind === "review" && entry.decision === "approve") return "bg-green";
+  if (entry.decision === "approve") return "bg-green";
 
-  if (entry.kind === "review" || entry.status === "in_review") return "bg-orange";
+  if (entry.decision || entry.status === "in_review") return "bg-orange";
 
   if (entry.status === "done") return "bg-green";
 
@@ -163,12 +163,12 @@ function entrySummaryText(entry: TaskEntry, botById: ReadonlyMap<string | undefi
         ? "System"
         : "You";
 
-  if (entry.kind === "status" && entry.status) {
-    return `${actor} moved to ${statusLabel[entry.status]}`;
+  if (entry.decision) {
+    return entry.decision === "approve" ? `${actor} approved` : `${actor} requested changes`;
   }
 
-  if (entry.kind === "review") {
-    return entry.decision === "approve" ? `${actor} approved` : `${actor} requested changes`;
+  if (entry.kind === "status" && entry.status) {
+    return `${actor} moved to ${statusLabel[entry.status]}`;
   }
 
   if (entry.kind === "assign") return `${actor} updated assignee`;

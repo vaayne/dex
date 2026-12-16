@@ -105,7 +105,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	}
 	entry := sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(task.Status), CreatedAt: now}
 	if p.Note != "" {
-		entry.Kind, entry.Content, entry.MetaJson = KindNote, p.Note, `{"brief":true}`
+		entry.Kind, entry.Content, entry.MetaJson = KindBrief, p.Note, ""
 	}
 	updated, _, err := l.append(ctx, actor, task, task.Status, task.Title, entry)
 	if err != nil {
@@ -153,7 +153,6 @@ func statusMeta(status string) string { return `{"status":"` + status + `"}` }
 
 type PostEntryParams struct {
 	Kind    string
-	Tag     string
 	Content string
 }
 
@@ -165,14 +164,10 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 	if !allowed {
 		return sqlc.TaskEntry{}, ErrForbidden
 	}
-	if p.Kind == "" {
+	switch p.Kind {
+	case "":
 		p.Kind = KindNote
-	}
-	if p.Kind != KindNote && p.Kind != KindArtifact {
-		return sqlc.TaskEntry{}, ErrInvalid
-	}
-	switch p.Tag {
-	case "", TagBrief, TagDecision, TagHandoff, TagUpdate:
+	case KindNote, KindDecision, KindArtifact:
 	default:
 		return sqlc.TaskEntry{}, ErrInvalid
 	}
@@ -180,7 +175,7 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 	if err != nil {
 		return sqlc.TaskEntry{}, err
 	}
-	return l.record(ctx, actor, task, sqlc.InsertTaskEntryParams{Kind: p.Kind, Tag: p.Tag, Content: content, CreatedAt: now})
+	return l.record(ctx, actor, task, sqlc.InsertTaskEntryParams{Kind: p.Kind, Content: content, CreatedAt: now})
 }
 
 func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, status string, now int64) (sqlc.Task, error) {

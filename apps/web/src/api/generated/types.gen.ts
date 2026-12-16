@@ -277,8 +277,7 @@ export type TaskUpdate = {
 };
 
 export type TaskEntryCreate = {
-    kind?: 'note' | 'artifact';
-    tag?: 'brief' | 'decision' | 'handoff' | 'update';
+    kind?: 'note' | 'decision' | 'artifact';
     content: string;
 };
 
@@ -299,8 +298,7 @@ export type TaskDetail = {
 export type TaskEntry = {
     id: number;
     seq: number;
-    kind: 'note' | 'artifact' | 'status' | 'assign' | 'review' | 'execution' | 'external';
-    tag: string;
+    kind: 'note' | 'brief' | 'decision' | 'handoff' | 'update' | 'artifact' | 'status' | 'assign' | 'execution' | 'external' | 'tombstone';
     actorKind: string;
     actorBotId: string;
     trust: 'owner' | 'agent' | 'external';

@@ -39,7 +39,7 @@ func (l *Ledger) Submit(ctx context.Context, actor Actor, source string, t sqlc.
 			return t, err
 		}
 		t, entry, err := l.append(ctx, actor, t, t.Status, t.Title, sqlc.InsertTaskEntryParams{
-			Kind: KindNote, Tag: TagDecision, Content: body, CreatedAt: now,
+			Kind: KindDecision, Content: body, CreatedAt: now,
 		})
 		if err != nil {
 			return t, err
@@ -66,7 +66,7 @@ func (l *Ledger) Submit(ctx context.Context, actor Actor, source string, t sqlc.
 		}
 		if body != "" {
 			t, _, err = l.append(ctx, actor, t, t.Status, t.Title, sqlc.InsertTaskEntryParams{
-				Kind: KindNote, Tag: TagDecision, Content: body, CreatedAt: now,
+				Kind: KindDecision, Content: body, CreatedAt: now,
 			})
 			if err != nil {
 				return t, err
@@ -142,7 +142,7 @@ func (l *Ledger) Decide(ctx context.Context, actor Actor, source string, t sqlc.
 			}
 			var entry sqlc.TaskEntry
 			t, entry, err = l.append(ctx, actor, t, StatusDone, t.Title, sqlc.InsertTaskEntryParams{
-				Kind: KindReview, Content: trimmed, MetaJson: string(meta), CreatedAt: now,
+				Kind: KindStatus, Content: trimmed, MetaJson: string(meta), CreatedAt: now,
 			})
 			if err != nil {
 				return t, err
@@ -157,7 +157,7 @@ func (l *Ledger) Decide(ctx context.Context, actor Actor, source string, t sqlc.
 		}
 		if body != "" {
 			t, _, err = l.append(ctx, actor, t, t.Status, t.Title, sqlc.InsertTaskEntryParams{
-				Kind: KindNote, Tag: TagDecision, Content: body, CreatedAt: now,
+				Kind: KindDecision, Content: body, CreatedAt: now,
 			})
 			if err != nil {
 				return t, err
@@ -188,7 +188,7 @@ func (l *Ledger) Decide(ctx context.Context, actor Actor, source string, t sqlc.
 			return t, err
 		}
 		t, _, err = l.append(ctx, actor, t, StatusInProgress, t.Title, sqlc.InsertTaskEntryParams{
-			Kind: KindReview, Content: feedback, MetaJson: string(meta), CreatedAt: now,
+			Kind: KindStatus, Content: feedback, MetaJson: string(meta), CreatedAt: now,
 		})
 		if err != nil {
 			return t, err

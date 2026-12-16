@@ -137,10 +137,14 @@ and channel revocation checks; transport retries do not retry work.
 `task_inputs` binds submissions to the Task generation. `task_sessions`
 records linked history, not authority. The append-only `task_entries` Timeline
 records provenance and evidence. It does not copy Session history: a plain
-Session link stays in `task_sessions`. The initial brief in the Timeline supplies
-the Task goal. Tasks have no subtasks or dependencies. Event Monitors use the
-existing `task_waits` and Source event tables; they do not add a polling loop.
-The native store owns admission and results. See [Architecture](architecture.md).
+Session link stays in `task_sessions`. Each entry has one `kind`. Bots and the
+Owner post `note`, `decision`, or `artifact`. Dex writes `brief`, `status`
+(including review decisions), `assign`, `execution`, `external`, `update`,
+and `tombstone`. Existing `handoff` and `update` entries stay in the Timeline.
+The initial `brief` entry supplies the Task goal.
+Tasks have no subtasks or dependencies. Event Monitors use the existing
+`task_waits` and Source event tables; they do not add a polling loop. The
+native store owns admission and results. See [Architecture](architecture.md).
 
 `/api/tasks` accepts Task keys or UUIDs. `If-Match` protects edits and review
 decisions. See the [HTTP contract](../../api/openapi.yaml).

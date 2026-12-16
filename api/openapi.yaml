@@ -3326,8 +3326,10 @@ components:
       type: object
       required: [content]
       properties:
-        kind: { type: string, enum: [note, artifact] }
-        tag: { type: string, enum: [brief, decision, handoff, update] }
+        kind: {
+          type: string,
+          enum: [note, decision, artifact],
+        }
         content: { type: string, maxLength: 32000 }
     TaskReview:
       type: object
@@ -3373,7 +3375,6 @@ components:
         id,
         seq,
         kind,
-        tag,
         actorKind,
         actorBotId,
         trust,
@@ -3385,9 +3386,20 @@ components:
         seq: { type: integer, format: int64 }
         kind: {
           type: string,
-          enum: [note, artifact, status, assign, review, execution, external],
+          enum: [
+            note,
+            brief,
+            decision,
+            handoff,
+            update,
+            artifact,
+            status,
+            assign,
+            execution,
+            external,
+            tombstone,
+          ],
         }
-        tag: { type: string }
         actorKind: { type: string }
         actorBotId: { type: string }
         trust: { type: string, enum: [owner, agent, external] }

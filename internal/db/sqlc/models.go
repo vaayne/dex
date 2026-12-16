@@ -494,8 +494,6 @@ type TaskEntry struct {
 	ID               int64          `json:"id"`
 	TaskID           string         `json:"task_id"`
 	Seq              int64          `json:"seq"`
-	Kind             string         `json:"kind"`
-	Tag              string         `json:"tag"`
 	ActorKind        string         `json:"actor_kind"`
 	ActorBotID       string         `json:"actor_bot_id"`
 	ActorExecutionID string         `json:"actor_execution_id"`
@@ -504,6 +502,7 @@ type TaskEntry struct {
 	MetaJson         string         `json:"meta_json"`
 	Content          string         `json:"content"`
 	CreatedAt        int64          `json:"created_at"`
+	Kind             string         `json:"kind"`
 }
 
 type TaskInput struct {

@@ -130,12 +130,12 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 
 func readTimeline(ctx context.Context, q *sqlc.Queries, taskID string, a TaskReadArgs, detail *TaskDetail, remaining *int) error {
 	limit := min(cmp.Or(a.Limit, 20), 100)
-	bootstrap := a.AfterSeq == nil && len(a.Tags) == 0
-	tags, err := json.Marshal(a.Tags)
+	bootstrap := a.AfterSeq == nil && len(a.Kinds) == 0
+	kinds, err := json.Marshal(a.Kinds)
 	if err != nil {
 		return err
 	}
-	params := sqlc.ListTaskTimelineParams{TaskID: taskID, AfterSeq: detail.NextCursor, Tags: string(tags), MaxRows: limit + 1}
+	params := sqlc.ListTaskTimelineParams{TaskID: taskID, AfterSeq: detail.NextCursor, Kinds: string(kinds), MaxRows: limit + 1}
 	if bootstrap {
 		params.Bootstrap = 1
 	}
@@ -173,7 +173,7 @@ func entryInfo(e sqlc.ListTaskTimelineRow) TaskEntryInfo {
 		info.EventType, info.SourceURL, info.AuthorClass = e.EventType, e.SourceUrl, e.AuthorAssociation
 		return info
 	}
-	info.ID, info.Kind, info.Tag = e.ID, e.Kind, e.Tag
+	info.ID, info.Kind = e.ID, e.Kind
 	if e.Trust == tasksvc.TrustOwner {
 		info.Content = new(e.Content)
 		return info

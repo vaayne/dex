@@ -113,7 +113,7 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 		return nil, errInvalid
 	}
 	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, tasksvc.PostEntryParams{
-		Kind: stringValue(b.Kind), Tag: stringValue(b.Tag), Content: b.Content,
+		Kind: stringValue(b.Kind), Content: b.Content,
 	}, rev)
 	if err != nil {
 		return nil, taskError(err)
@@ -166,13 +166,13 @@ func taskSession(s sqlc.ListTaskSessionsRow) api.TaskSession {
 
 func taskEntry(e sqlc.TaskEntry) (api.TaskEntry, error) {
 	out := api.TaskEntry{
-		Id: e.ID, Seq: e.Seq, Kind: api.TaskEntryKind(e.Kind), Tag: e.Tag, ActorKind: e.ActorKind,
+		Id: e.ID, Seq: e.Seq, Kind: api.TaskEntryKind(e.Kind), ActorKind: e.ActorKind,
 		ActorBotId: e.ActorBotID, Trust: api.TaskEntryTrust(e.Trust), Content: e.Content, CreatedAt: e.CreatedAt,
 	}
 	if e.EventID.Valid {
 		out.EventId = new(e.EventID.String)
 	}
-	if e.Kind == tasksvc.KindStatus || e.Kind == tasksvc.KindReview {
+	if e.Kind == tasksvc.KindStatus {
 		var meta struct {
 			Status   *api.TaskStatus        `json:"status"`
 			Decision *api.TaskEntryDecision `json:"decision"`

@@ -51,7 +51,6 @@ type hookTask struct {
 type hookEntry struct {
 	Seq        int64  `json:"seq"`
 	Kind       string `json:"kind"`
-	Tag        string `json:"tag"`
 	ActorKind  string `json:"actorKind"`
 	ActorBotID string `json:"actorBotId"`
 	Trust      string `json:"trust"`
@@ -171,7 +170,7 @@ func (s *Service) deliverHook(ctx context.Context, p sqlc.ListHookPluginsRow, ro
 		Type: string(api.TaskChanged), EntryID: e.ID, Config: config,
 		Task: hookTask{ID: e.TaskID, Key: task.FormatKey(row.TaskNumber), Title: row.TaskTitle, Status: row.TaskStatus, AssigneeBotID: row.TaskAssigneeBotID},
 		Entry: hookEntry{
-			Seq: e.Seq, Kind: e.Kind, Tag: e.Tag, ActorKind: e.ActorKind, ActorBotID: e.ActorBotID, Trust: e.Trust,
+			Seq: e.Seq, Kind: e.Kind, ActorKind: e.ActorKind, ActorBotID: e.ActorBotID, Trust: e.Trust,
 			Content: e.Content, CreatedAt: e.CreatedAt,
 		},
 	})
