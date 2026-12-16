@@ -72,7 +72,7 @@ question open. Selecting an account on the card answers that question.
 ## Session admission and access
 
 API models and ACP share the `work-task-rules` prompt section. It states the
-authorization rule. When the model has `skill_read`, Dex also includes the
+creation, review, and authorization rules. When the model has `skill_read`, Dex also includes the
 introduction and path to the [Task guide](../../internal/engine/builtin/dex/references/task.md).
 The [Task tools](../../internal/task/tools/extension.go) describe their inputs.
 The Ledger checks permissions on each write.
