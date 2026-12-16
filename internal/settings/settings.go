@@ -5,8 +5,10 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -16,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -60,17 +63,18 @@ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh"
 // Provider is a provider that the user added. API is empty for a pi-ai built-in provider. The API
 // key is write-only: requests send it, responses report only whether one is saved.
 type Provider struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	API         string   `json:"api"`
-	BaseURL     string   `json:"baseUrl"`
-	APIKey      string   `json:"apiKey,omitempty"`
-	Command     string   `json:"command,omitempty"`
-	Args        string   `json:"args,omitempty"`
-	AutoApprove bool     `json:"autoApprove,omitzero"`
-	RunnerID    string   `json:"runnerId,omitempty"`
-	KeySet      bool     `json:"keySet"`
-	Models      []string `json:"models"`
+	ID           string                        `json:"id"`
+	Name         string                        `json:"name"`
+	API          string                        `json:"api"`
+	BaseURL      string                        `json:"baseUrl"`
+	APIKey       string                        `json:"apiKey,omitempty"`
+	Command      string                        `json:"command,omitempty"`
+	Args         string                        `json:"args,omitempty"`
+	AutoApprove  bool                          `json:"autoApprove,omitzero"`
+	RunnerID     string                        `json:"runnerId,omitempty"`
+	KeySet       bool                          `json:"keySet"`
+	Models       []string                      `json:"models"`
+	ModelConfigs map[string]engine.ModelConfig `json:"modelConfigs,omitempty"`
 	// ModelCount is the number of models that the runtime has for the provider.
 	ModelCount int `json:"modelCount"`
 	// Error is why the runtime could not list the provider's models, or empty.
@@ -170,7 +174,8 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 	}
 	return Provider{
 		ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
-		Command: r.Command, Args: r.Args, AutoApprove: r.AutoApprove != 0, RunnerID: r.RunnerID,
+		ModelConfigs: parseModelConfigs(r.ModelConfigs),
+		Command:      r.Command, Args: r.Args, AutoApprove: r.AutoApprove != 0, RunnerID: r.RunnerID,
 		ModelCount: count, Error: msg,
 		ACPModes: s.catalog.ACPModes(r.ID), ACPCommands: s.catalog.ACPCommands(r.ID), ACPCanSteer: s.catalog.ACPCanSteer(r.ID),
 	}
@@ -179,6 +184,11 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 // Models returns the configured native model catalog.
 func (s *Service) Models(ctx context.Context) ([]engine.ModelInfo, error) {
 	return s.catalog.Available(ctx)
+}
+
+// SearchModelTemplates searches built-in and cached models.dev model capability presets.
+func (s *Service) SearchModelTemplates(query string, limit int) []engine.ModelTemplate {
+	return s.catalog.SearchModelTemplates(query, limit)
 }
 
 // CheckModel reports pending discovery separately from an invalid selection.
@@ -277,9 +287,19 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	if p.API == "" && p.APIKey == "" {
 		return Provider{}, fmt.Errorf("%w: enter an API key", ErrInvalid)
 	}
+	modelsList := cleanModels(p.Models)
+	cleanedConfigs, err := cleanModelConfigs(p.API, modelsList, p.ModelConfigs)
+	if err != nil {
+		return Provider{}, err
+	}
+	encodedConfigs, err := marshalModelConfigs(cleanedConfigs)
+	if err != nil {
+		return Provider{}, err
+	}
 	row := sqlc.UpsertProviderParams{
 		ID: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, ApiKey: p.APIKey,
-		Models: strings.Join(cleanModels(p.Models), ","), CreatedAt: saved.CreatedAt, Command: p.Command, RunnerID: p.RunnerID, Args: p.Args,
+		Models: strings.Join(modelsList, ","), CreatedAt: saved.CreatedAt, Command: p.Command, RunnerID: p.RunnerID, Args: p.Args,
+		ModelConfigs: encodedConfigs,
 	}
 	if p.AutoApprove {
 		row.AutoApprove = 1
@@ -405,7 +425,11 @@ func (s *Service) registerProviders(ctx context.Context, startup bool) (*engine.
 	}
 	providers := make([]engine.ProviderSettings, len(rows))
 	for i, r := range rows {
-		providers[i] = engine.ProviderSettings{ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey, Command: r.Command, Args: r.Args, RunnerID: r.RunnerID, Models: splitModels(r.Models)}
+		providers[i] = engine.ProviderSettings{
+			ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, APIKey: r.ApiKey,
+			Command: r.Command, Args: r.Args, RunnerID: r.RunnerID,
+			Models: splitModels(r.Models), ModelConfigs: parseModelConfigs(r.ModelConfigs),
+		}
 	}
 	configure := s.catalog.ConfigureAsync
 	if startup {
@@ -506,4 +530,59 @@ func splitModels(s string) []string {
 		return []string{}
 	}
 	return strings.Split(s, ",")
+}
+
+func parseModelConfigs(raw string) map[string]engine.ModelConfig {
+	if raw == "" {
+		return nil
+	}
+	var out map[string]engine.ModelConfig
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		slog.Warn("ignore invalid provider model_configs", "err", err)
+		return nil
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func marshalModelConfigs(configs map[string]engine.ModelConfig) (string, error) {
+	if len(configs) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(configs)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+func cleanModelConfigs(api string, enabled []string, configs map[string]engine.ModelConfig) (map[string]engine.ModelConfig, error) {
+	if api == "" || api == "acp" || len(configs) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]engine.ModelConfig, len(configs))
+	for rawID, cfg := range configs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			return nil, fmt.Errorf("%w: model config ID cannot be empty", ErrInvalid)
+		}
+		if len(enabled) > 0 && !slices.Contains(enabled, id) {
+			continue
+		}
+		if err := engine.ValidateModelConfig(cfg); err != nil {
+			return nil, fmt.Errorf("%w: model %q: %w", ErrInvalid, id, err)
+		}
+		input := []ai.ModelInputModality{ai.ModelInputText}
+		if slices.Contains(cfg.Input, ai.ModelInputImage) {
+			input = append(input, ai.ModelInputImage)
+		}
+		cfg.Input = input
+		out[id] = cfg
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }

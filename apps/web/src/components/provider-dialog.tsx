@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { LocalCli, Provider, Settings } from "../api/generated/types.gen";
+import type { LocalCli, ModelConfig, Provider, Settings } from "../api/generated/types.gen";
 import {
   getSettingsOptions,
   getSettingsQueryKey,
@@ -139,6 +139,7 @@ export function ProviderDialog({
   // An empty saved list enables every model that the endpoint lists.
   const [allModels, setAllModels] = useState(!initial?.models.length);
   const [models, setModels] = useState<string[]>(initial?.models ?? []);
+  const [modelConfigs, setModelConfigs] = useState<Record<string, ModelConfig>>(initial?.modelConfigs ?? {});
   const [tried, setTried] = useState(false);
   const [listingError, setListingError] = useState("");
   const targetId = kind === "builtin" ? builtin : id;
@@ -214,6 +215,29 @@ export function ProviderDialog({
     }
 
     if (!allModels && !models.length) errors.models = "Choose at least one model, or enable all models.";
+
+    if (!isAcp && !errors.models) {
+      for (const [modelId, cfg] of Object.entries(modelConfigs)) {
+        if (!allModels && !models.includes(modelId)) continue;
+
+        if (
+          !Number.isInteger(cfg.contextWindow) ||
+          cfg.contextWindow < 1 ||
+          cfg.contextWindow > 2147483647 ||
+          !Number.isInteger(cfg.maxOutputTokens) ||
+          cfg.maxOutputTokens < 1 ||
+          cfg.maxOutputTokens > 2147483647
+        ) {
+          errors.models = `Model ${modelId} needs positive whole token limits.`;
+          break;
+        }
+
+        if (cfg.maxOutputTokens > cfg.contextWindow) {
+          errors.models = `Model ${modelId} max output tokens cannot exceed its context window.`;
+          break;
+        }
+      }
+    }
   }
 
   const valid = Object.keys(errors).length === 0;
@@ -257,6 +281,7 @@ export function ProviderDialog({
       setIdEdited(true);
       setAllModels(true);
       setModels([]);
+      setModelConfigs({});
       setTried(false);
       setListingError("");
       save.mutate({
@@ -279,6 +304,22 @@ export function ProviderDialog({
     setListingError("");
 
     if (!showForm || !valid || save.isPending || addDetected.isPending) return;
+
+    const activeConfigs: Record<string, ModelConfig> = {};
+
+    if (!isAcp && kind === "custom") {
+      for (const [modelId, cfg] of Object.entries(modelConfigs)) {
+        if (allModels || models.includes(modelId)) activeConfigs[modelId] = cfg;
+      }
+    }
+
+    const customBody = {
+      api,
+      baseUrl: url.trim(),
+      apiKey: key.trim(),
+      modelConfigs: Object.keys(activeConfigs).length ? activeConfigs : undefined,
+    };
+
     save.mutate({
       path: { providerId: targetId },
       body:
@@ -288,7 +329,7 @@ export function ProviderDialog({
               name: name.trim(),
               ...(isAcp
                 ? { api: "acp", command: submittedCommand, args: args.trim(), autoApprove, runnerId }
-                : { api, baseUrl: url.trim(), apiKey: key.trim() }),
+                : customBody),
               models: allModels ? [] : models,
             },
     });
@@ -338,6 +379,7 @@ export function ProviderDialog({
                 setKey("");
                 setAllModels(true);
                 setModels([]);
+                setModelConfigs({});
                 setTried(false);
               }}
             />
@@ -638,6 +680,8 @@ export function ProviderDialog({
             onAllChange={setAllModels}
             selected={models}
             onSelectedChange={setModels}
+            configs={modelConfigs}
+            onConfigsChange={setModelConfigs}
             error={show("models")}
           />
         ) : null}

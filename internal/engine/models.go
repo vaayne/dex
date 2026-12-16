@@ -19,15 +19,16 @@ import (
 )
 
 type ProviderSettings struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	API      string   `json:"api"`
-	BaseURL  string   `json:"baseUrl"`
-	APIKey   string   `json:"apiKey"`
-	Command  string   `json:"command,omitempty"`
-	Args     string   `json:"args,omitempty"`
-	RunnerID string   `json:"runnerId,omitempty"`
-	Models   []string `json:"models"`
+	ID           string                 `json:"id"`
+	Name         string                 `json:"name"`
+	API          string                 `json:"api"`
+	BaseURL      string                 `json:"baseUrl"`
+	APIKey       string                 `json:"apiKey"`
+	Command      string                 `json:"command,omitempty"`
+	Args         string                 `json:"args,omitempty"`
+	RunnerID     string                 `json:"runnerId,omitempty"`
+	Models       []string               `json:"models"`
+	ModelConfigs map[string]ModelConfig `json:"modelConfigs,omitempty"`
 }
 type ProviderInfo struct {
 	ID     string `json:"id"`
@@ -36,18 +37,21 @@ type ProviderInfo struct {
 }
 
 type ModelInfo struct {
-	Provider       string                  `json:"provider"`
-	ID             string                  `json:"id"`
-	Name           string                  `json:"name"`
-	Reasoning      bool                    `json:"reasoning"`
-	Input          []ai.ModelInputModality `json:"input"`
-	ThinkingLevels []ai.ModelThinkingLevel `json:"thinkingLevels"`
+	Provider        string                  `json:"provider"`
+	ID              string                  `json:"id"`
+	Name            string                  `json:"name"`
+	Reasoning       bool                    `json:"reasoning"`
+	Input           []ai.ModelInputModality `json:"input"`
+	ThinkingLevels  []ai.ModelThinkingLevel `json:"thinkingLevels"`
+	ContextWindow   int                     `json:"contextWindow,omitzero"`
+	MaxOutputTokens int                     `json:"maxOutputTokens,omitzero"`
 }
 type Catalog struct {
 	Models          *ai.Models
 	credentials     *ai.InMemoryCredentialStore
 	hostEnv         *toolEnv
 	acpRunners      *runner.Runners
+	modelsDev       *modelsDevStore
 	onDiscoveryDone func()
 	custom          map[string]*providerRegistration
 	closed          bool
@@ -69,11 +73,17 @@ func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
 // ErrModelsPending tells callers to retry after model discovery finishes.
 var ErrModelsPending = errors.New("model discovery is pending")
 
+type listedHTTPEntry struct {
+	id   string
+	meta *upstreamModelMeta
+}
+
 type providerRegistration struct {
-	settings  ProviderSettings
-	discovery *Discovery
-	cancel    context.CancelFunc
-	acp       atomic.Pointer[acpDiscovery]
+	settings    ProviderSettings
+	discovery   *Discovery
+	cancel      context.CancelFunc
+	acp         atomic.Pointer[acpDiscovery]
+	httpEntries atomic.Pointer[[]listedHTTPEntry]
 	// stale marks a CLI that changed outside its settings, such as after an
 	// npm update. The next configuration lists its models again.
 	stale bool
@@ -173,8 +183,9 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 			// Join its registration loop before a replacement can start a newer generation.
 			<-current.discovery.done
 		}
-		// Keep our own copy because callers can reuse their settings slice.
+		// Keep our own copy because callers can reuse their settings slice or map.
 		p.Models = slices.Clone(p.Models)
+		p.ModelConfigs = cloneModelConfigs(p.ModelConfigs)
 		discovery := &Discovery{done: make(chan struct{}), failures: map[string]string{}}
 		refreshCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		registration := &providerRegistration{settings: p, discovery: discovery, cancel: cancel}
@@ -220,7 +231,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 }
 
 func sameProviderSettings(a, b ProviderSettings) bool {
-	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.Args == b.Args && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models)
+	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.Args == b.Args && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models) && sameModelConfigs(a.ModelConfigs, b.ModelConfigs)
 }
 
 // discoveryReady is a nonblocking gate for cold harness opens that can resume stored work.
@@ -326,12 +337,15 @@ func (c *Catalog) Available(ctx context.Context) ([]ModelInfo, error) {
 	}
 	out := []ModelInfo{}
 	for _, m := range models {
-		out = append(out, ModelInfo{Provider: m.ProviderMeta.ProviderID, ID: m.ID, Name: m.DisplayName, Reasoning: m.ProviderMeta.Reasoning, Input: m.Input, ThinkingLevels: ai.GetSupportedThinkingLevels(m)})
+		out = append(out, ModelInfo{
+			Provider: m.ProviderMeta.ProviderID, ID: m.ID, Name: m.DisplayName,
+			Reasoning: m.ProviderMeta.Reasoning, Input: m.Input, ThinkingLevels: ai.GetSupportedThinkingLevels(m),
+			ContextWindow: m.Capabilities.ContextWindow, MaxOutputTokens: m.Capabilities.MaxOutputTokens,
+		})
 	}
 	return out, nil
 }
-func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider {
-	p := r.settings
+func (c *Catalog) providerBaseOptions(p ProviderSettings) ai.CreateProviderOptions {
 	api := ai.OpenAICompletionsAPI()
 	if p.API == "openai-responses" {
 		api = ai.OpenAIResponsesAPI()
@@ -342,16 +356,26 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 	if p.API == "acp" {
 		api = &ai.ProviderStreams{Stream: streamACP, StreamSimple: streamACP}
 	}
-	opts := ai.CreateProviderOptions{ID: p.ID, Name: new(p.Name), BaseURL: p.BaseURL, API: api, Auth: ai.ProviderAuth{APIKey: &ai.APIKeyAuth{Name: p.Name + " API key", Resolve: func(context.Context, ai.APIKeyAuthInput) (*ai.AuthResult, error) {
+	return ai.CreateProviderOptions{ID: p.ID, Name: new(p.Name), BaseURL: p.BaseURL, API: api, Auth: ai.ProviderAuth{APIKey: &ai.APIKeyAuth{Name: p.Name + " API key", Resolve: func(context.Context, ai.APIKeyAuthInput) (*ai.AuthResult, error) {
 		key := p.APIKey
 		if key == "" {
 			key = "none"
 		}
 		return &ai.AuthResult{Auth: ai.ModelAuth{APIKey: key}, Source: "settings"}, nil
 	}}}}
+}
+
+func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider {
+	p := r.settings
+	opts := c.providerBaseOptions(p)
 	if p.staticModels() {
 		for _, id := range p.Models {
-			opts.Models = append(opts.Models, customModel(p, id))
+			if p.API == "acp" {
+				opts.Models = append(opts.Models, acpBaseModel(p, id))
+			} else {
+				m, _ := c.resolveCustomModel(p, id, nil)
+				opts.Models = append(opts.Models, m)
+			}
 		}
 	} else {
 		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
@@ -382,31 +406,58 @@ func (p ProviderSettings) staticModels() bool {
 	return len(p.Models) > 0 && !p.remoteACP()
 }
 
-// ListedModel is a model that a custom provider endpoint lists.
+// ListedModel is a model that a custom provider endpoint lists, with its auto-resolved capabilities.
 type ListedModel struct {
-	ID   string
-	Name string
+	ID              string
+	Name            string
+	ContextWindow   int
+	MaxOutputTokens int
+	Reasoning       bool
+	SupportsImages  bool
+	Matched         bool
 }
 
 // ListProviderModels asks the endpoint of custom provider p for its models. It changes no catalog.
 func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([]ListedModel, error) {
-	models, err := c.fetchModels(ctx, p, nil)
+	if p.API == "acp" {
+		models, err := c.fetchACPModels(ctx, p, nil)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]ListedModel, len(models))
+		for i, m := range models {
+			out[i] = ListedModel{ID: m.ID, Name: m.DisplayName}
+		}
+		return out, nil
+	}
+	entries, err := fetchHTTPModelEntries(ctx, p)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ListedModel, len(models))
-	for i, m := range models {
-		out[i] = ListedModel{ID: m.ID, Name: m.DisplayName}
+	out := make([]ListedModel, len(entries))
+	for i, entry := range entries {
+		m, matched := c.resolveCustomModel(p, entry.id, entry.meta)
+		out[i] = ListedModel{
+			ID:              m.ID,
+			Name:            m.DisplayName,
+			ContextWindow:   m.Capabilities.ContextWindow,
+			MaxOutputTokens: m.Capabilities.MaxOutputTokens,
+			Reasoning:       m.ProviderMeta.Reasoning,
+			SupportsImages:  m.Capabilities.SupportsImages,
+			Matched:         matched,
+		}
 	}
 	return out, nil
 }
 
-func customModel(p ProviderSettings, id string) *ai.Model {
-	m := &ai.Model{ID: id, DisplayName: id, Input: []ai.ModelInputModality{"text"}, Capabilities: ai.ModelCapabilities{ContextWindow: 128000, MaxOutputTokens: 16384, SupportsToolUse: true}, ProviderMeta: ai.ProviderMetadata{ProviderID: p.ID, API: ai.API(p.API), BaseURL: p.BaseURL}}
-	if p.API == "openai-responses" {
-		m.ProviderMeta.Compat = &ai.ModelCompat{SupportsStrictMode: new(true)}
+func acpBaseModel(p ProviderSettings, id string) *ai.Model {
+	return &ai.Model{
+		ID:           id,
+		DisplayName:  id,
+		Input:        []ai.ModelInputModality{ai.ModelInputText},
+		Capabilities: ai.ModelCapabilities{ContextWindow: 128000, MaxOutputTokens: 16384, SupportsToolUse: true},
+		ProviderMeta: ai.ProviderMetadata{ProviderID: p.ID, API: ai.API(p.API), BaseURL: p.BaseURL},
 	}
-	return m
 }
 
 // fetchModels reads the model list.
@@ -414,10 +465,23 @@ func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings, registrat
 	if p.API == "acp" {
 		return c.fetchACPModels(ctx, p, registration)
 	}
-	return fetchHTTPModels(ctx, p)
+	entries, err := fetchHTTPModelEntries(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if registration != nil {
+		copied := slices.Clone(entries)
+		registration.httpEntries.Store(&copied)
+	}
+	out := make([]*ai.Model, len(entries))
+	for i, entry := range entries {
+		m, _ := c.resolveCustomModel(p, entry.id, entry.meta)
+		out[i] = m
+	}
+	return out, nil
 }
 
-func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {
+func fetchHTTPModelEntries(ctx context.Context, p ProviderSettings) ([]listedHTTPEntry, error) {
 	// Bound each network request independently of the application lifetime.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -451,7 +515,7 @@ func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, erro
 			Name      string  `json:"display_name"`
 			Window    *int    `json:"context_window"`
 			Tokens    *int    `json:"max_output_tokens"`
-			Reasoning bool    `json:"reasoning"`
+			Reasoning *bool   `json:"reasoning"`
 		} `json:"data"`
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
@@ -464,26 +528,21 @@ func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, erro
 	if list.Data == nil {
 		return nil, fmt.Errorf("model discovery response has no model list")
 	}
-	out := []*ai.Model{}
+	out := make([]listedHTTPEntry, 0, len(*list.Data))
 	for _, entry := range *list.Data {
 		if entry.ID == nil {
 			return nil, fmt.Errorf("model discovery entry has no id")
 		}
-		m := customModel(p, *entry.ID)
-		if entry.Name != "" {
-			m.DisplayName = entry.Name
+		var meta *upstreamModelMeta
+		if entry.Name != "" || entry.Window != nil || entry.Tokens != nil || entry.Reasoning != nil {
+			meta = &upstreamModelMeta{
+				Name:            entry.Name,
+				ContextWindow:   entry.Window,
+				MaxOutputTokens: entry.Tokens,
+				Reasoning:       entry.Reasoning,
+			}
 		}
-		if entry.Window != nil {
-			m.Capabilities.ContextWindow = *entry.Window
-		}
-		if entry.Tokens != nil {
-			m.Capabilities.MaxOutputTokens = *entry.Tokens
-		}
-		m.ProviderMeta.Reasoning = entry.Reasoning
-		if entry.Reasoning {
-			m.Capabilities.MaxThinking = ai.ThinkingLevelHigh
-		}
-		out = append(out, m)
+		out = append(out, listedHTTPEntry{id: *entry.ID, meta: meta})
 	}
 	return out, nil
 }
