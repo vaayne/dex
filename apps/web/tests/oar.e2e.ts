@@ -18,10 +18,10 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   await screen.getByRole("navigation", "Settings pages").getByRole("link", "Providers").tap();
   await screen.getByRole("button", "Add provider", { exact: true }).tap();
   const dialog = screen.getByRole("dialog", "Add provider");
-  await dialog.getByRole("button", "OAR CLI", { exact: true }).tap();
+  await dialog.getByRole("button", "CLI", { exact: true }).tap();
   const cli = dialog.getByLabel("CLI command", { exact: true });
   await expect(cli).toHaveValue("oar");
-  await dialog.getByLabel("Runtime", { exact: true }).fill("demo");
+  await dialog.getByLabel("Runtime", { exact: true }).fill("claude");
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("Provider ID", { exact: true }).fill(providerId);
   await expect(dialog.getByLabel("Base URL", { exact: true })).toHaveCount(0);
@@ -36,6 +36,7 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   await save.tap();
   await expect(dialog).toHaveCount(0);
   await expect(screen.getByRole("heading", name, { exact: true })).toBeVisible();
+  await expect(screen.getByText("Claude", { exact: true })).toBeVisible();
   const models = screen.getByRole("list", `${name} models`);
   await expect(models.getByRole("listitem")).toHaveCount(2);
   await expect(models.getByText("Model A", { exact: true })).toBeVisible();

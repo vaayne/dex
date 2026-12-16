@@ -52,7 +52,7 @@ export function ProviderQuota({ providerId, name }: { providerId: string; name: 
       ) : !account ? (
         <p className="mt-1.5 text-xs text-muted-foreground">Starting the CLI to read the quota…</p>
       ) : !account.supported ? (
-        <p className="mt-1.5 text-xs text-muted-foreground">This OAR runtime does not report quota.</p>
+        <p className="mt-1.5 text-xs text-muted-foreground">This CLI does not report quota.</p>
       ) : (
         <div className="mt-2 flex flex-col gap-1.5">
           <div className="flex items-center gap-2">
