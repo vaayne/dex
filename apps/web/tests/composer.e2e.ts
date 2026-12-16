@@ -98,8 +98,19 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         await expect.poll(async () => (await textbox.boundingBox())!.height).toBeGreaterThan(idle.height);
         const action = (await send.boundingBox())!;
         expect(action.y + action.height).toBeLessThanOrEqual(height);
-        await toggle.click();
+        await toggle.press("Enter");
         expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+
+        // Tab reaches the expanded settings in order without changing the draft.
+        async function tabTo(control: typeof model) {
+          await page.keyboard.press("Tab");
+          expect(await control.evaluate((el) => el === document.activeElement)).toBe(true);
+        }
+
+        await tabTo(model);
+        await tabTo(location);
+        await tabTo(mode);
+        expect(await textbox.inputValue()).toBe("One\nTwo\nThree\nFour");
       } else {
         expect(await toggle.isVisible()).toBe(false);
       }

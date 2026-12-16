@@ -193,7 +193,7 @@ export function SessionLocationDialog({
       description="Choose the Runner and working directory for this session."
       pending={pending}
       onClose={onClose}
-      finalFocus={() => triggerRef.current}
+      finalFocus={() => (triggerRef.current?.offsetWidth ? triggerRef.current : null)}
       footer={
         <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={onClose}>
           Close

@@ -299,6 +299,7 @@ export function Composer({
         }}
         className={cn(
           "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
+          controls && "@max-lg/composer:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -434,6 +435,20 @@ export function Composer({
           </>
         ) : null}
         {controls ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Session settings"
+            aria-expanded={expanded}
+            title={controlsTitle}
+            onClick={() => setExpanded(!expanded)}
+            className="order-3 size-11 rounded-md text-muted-foreground aria-expanded:bg-accent @lg/composer:hidden"
+          >
+            {controlsIndicator ?? <SlidersHorizontal className="size-4" />}
+          </Button>
+        ) : null}
+        {controls ? (
           <div
             className={cn(
               "order-first col-span-full min-w-0 flex-wrap items-center gap-1 @lg/composer:order-2 @lg/composer:col-span-1 @lg/composer:col-start-2 @lg/composer:flex @lg/composer:flex-nowrap",
@@ -443,21 +458,7 @@ export function Composer({
             {controls}
           </div>
         ) : null}
-        <div className="order-3 col-start-3 flex items-end gap-1">
-          {controls ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Session settings"
-              aria-expanded={expanded}
-              title={controlsTitle}
-              onClick={() => setExpanded(!expanded)}
-              className="size-11 rounded-md text-muted-foreground aria-expanded:bg-accent @lg/composer:hidden"
-            >
-              {controlsIndicator ?? <SlidersHorizontal className="size-4" />}
-            </Button>
-          ) : null}
+        <div className="order-4 flex items-end gap-1 @lg/composer:col-start-3">
           {stoppable && !hasDraft ? (
             <Button
               type="button"
