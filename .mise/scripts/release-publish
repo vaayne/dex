@@ -12,15 +12,44 @@ version=${tag#v}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# Detect whether native app archives are included (or pending upload on a candidate).
+has_native=false
+native_ref_tag="${NATIVE_RELEASE_TAG:-}"
+for f in "$@"; do
+  case "$(basename "$f")" in
+    *.dmg|*.apk)
+      has_native=true
+      ;;
+    appcast-macos_arm64.xml)
+      if [[ -z "$native_ref_tag" ]]; then
+        native_ref_tag=$(sed -n 's|.*releases/tag/\(v[^<]*\)</link>.*|\1|p' "$f" | head -n 1 || true)
+      fi
+      ;;
+  esac
+done
+
 # Do not rename any asset. Self-update, install.sh and Machine installs fetch the dex_ and
 # dex-agent_ archives by name, and the appcasts name the app files.
-sed -e "s/@TAG@/$tag/g" -e "s/@VERSION@/$version/g" -e "s/@STABLE@/${version%%-*}/g" > "$work/notes.md" <<'EOF'
+stable_version="${version%%-*}"
+if [[ $has_native == true || ($version == *-* && ${RELEASE_NATIVE:-true} == true) ]]; then
+  mac_col="\`dex-${stable_version}-macos-arm64.dmg\`"
+  android_col="\`dex-${version}-android-arm64.apk\`"
+elif [[ -n "$native_ref_tag" ]]; then
+  mac_col="Unchanged since \`$native_ref_tag\` (download from \`$native_ref_tag\`)"
+  android_col="Unchanged since \`$native_ref_tag\` (download from \`$native_ref_tag\`)"
+else
+  mac_col="Unchanged in this release (no native UI changes)"
+  android_col="Unchanged in this release (no native UI changes)"
+fi
+
+sed -e "s/@TAG@/$tag/g" -e "s/@VERSION@/$version/g" -e "s/@STABLE@/$stable_version/g" \
+    -e "s|@MAC_COL@|$mac_col|g" -e "s|@ANDROID_COL@|$android_col|g" > "$work/notes.md" <<'EOF'
 ## Downloads
 
 | To install | Download |
 | --- | --- |
-| Mac app, Apple silicon, macOS 14 or later | `dex-@STABLE@-macos-arm64.dmg` |
-| Android app, 64-bit ARM, Android 9 or later | `dex-@VERSION@-android-arm64.apk` |
+| Mac app, Apple silicon, macOS 14 or later | @MAC_COL@ |
+| Android app, 64-bit ARM, Android 9 or later | @ANDROID_COL@ |
 | Dex server, Linux or macOS | Run `curl -fsSL https://raw.githubusercontent.com/recally-io/dex/main/install.sh \| sh`, or download `dex_@TAG@_<os>_<arch>.tar.gz` |
 | Machine | Nothing. The Dex server installs `dex-agent` for you. |
 
@@ -28,7 +57,9 @@ The apps connect to an existing Dex server. The Mac app has an ad hoc signature,
 
 EOF
 if [[ $version == *-* ]]; then
-  printf 'The apps of a release candidate can appear some minutes after the server.\n\n' >> "$work/notes.md"
+  if [[ ${RELEASE_NATIVE:-true} == true ]]; then
+    printf 'The apps of a release candidate can appear some minutes after the server.\n\n' >> "$work/notes.md"
+  fi
   flags=(--prerelease)
 else
   # The apps update from the latest release, so an older maintenance release must not become

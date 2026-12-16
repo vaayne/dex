@@ -11,6 +11,15 @@ on:
         description: "Optional tag to release (defaults to v<VERSION>)"
         required: false
         type: string
+      native:
+        description: "Build and publish Mac/Android apps (auto, always, never)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - always
+          - never
 
 permissions:
   contents: read
@@ -26,6 +35,7 @@ jobs:
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       should_release: ${{ steps.resolve.outputs.should_release }}
+      release_native: ${{ steps.resolve.outputs.release_native }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -33,6 +43,7 @@ jobs:
       - id: resolve
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_NATIVE: ${{ inputs.native }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" ]]; then
             tag="$INPUT_TAG"
@@ -53,8 +64,11 @@ jobs:
           if [[ "${{ github.ref_type }}" != "tag" ]] && git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
             echo "Tag $tag already exists; skipping release."
             echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "release_native=false" >> "$GITHUB_OUTPUT"
           else
             echo "should_release=true" >> "$GITHUB_OUTPUT"
+            release_native="$(bash .mise/scripts/release-native-needed "$tag" "${INPUT_NATIVE:-auto}")"
+            echo "release_native=$release_native" >> "$GITHUB_OUTPUT"
           fi
 
   check:
@@ -65,7 +79,7 @@ jobs:
   mac-app:
     name: Package Mac app
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
+    if: needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.release_native == 'true'
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -116,7 +130,7 @@ jobs:
   android-app:
     name: Package Android app
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
+    if: needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.release_native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -251,11 +265,25 @@ jobs:
     steps: *smoke
 
   # A stable release becomes the latest release, and the installed apps read their appcasts from
-  # it. Publish it only when every file is ready.
+  # it. Publish it only when every required file is ready. When native apps are unchanged and
+  # skipped, carry forward the appcasts from the current latest release so updaters keep working.
   publish-stable:
     name: Publish stable release
     needs: [prepare, check, smoke-linux, smoke-mac, mac-app, android-app]
-    if: "!contains(needs.prepare.outputs.tag, '-')"
+    if: >-
+      always() &&
+      !contains(needs.prepare.outputs.tag, '-') &&
+      needs.prepare.outputs.should_release == 'true' &&
+      needs.prepare.result == 'success' &&
+      needs.check.result == 'success' &&
+      needs.smoke-linux.result == 'success' &&
+      needs.smoke-mac.result == 'success' &&
+      ((needs.prepare.outputs.release_native == 'true' &&
+        needs.mac-app.result == 'success' &&
+        needs.android-app.result == 'success') ||
+       (needs.prepare.outputs.release_native == 'false' &&
+        needs.mac-app.result == 'skipped' &&
+        needs.android-app.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: &publish-permissions
@@ -264,6 +292,7 @@ jobs:
     env: &publish-env
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_NATIVE: ${{ needs.prepare.outputs.release_native }}
     steps: &publish
       - uses: actions/checkout@v7.0.1
         with:
@@ -273,9 +302,19 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           names=(--name server)
-          [[ $RELEASE_TAG == *-* ]] || names+=(--name mac-app --name android-app)
+          if [[ $RELEASE_TAG != *-* && $RELEASE_NATIVE == true ]]; then
+            names+=(--name mac-app --name android-app)
+          fi
           files="$RUNNER_TEMP/release"
           gh run download "$GITHUB_RUN_ID" "${names[@]}" --dir "$files"
+          if [[ $RELEASE_TAG != *-* && $RELEASE_NATIVE != true ]]; then
+            # Carry forward the existing appcasts so installed apps polling /releases/latest/download/
+            # continue to resolve the last published Mac/Android builds without 404.
+            gh release download --repo "$GITHUB_REPOSITORY" \
+              --pattern 'appcast-macos_arm64.xml' \
+              --pattern 'appcast-android_arm64.xml' \
+              --dir "$files"
+          fi
           find "$files" -type f -print0 | xargs -0 bash .mise/scripts/release-publish "$RELEASE_TAG"
 
   # A candidate is never the latest release. Publish its server first and add each app when ready.

@@ -95,8 +95,9 @@ Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks th
 
 [`.mise/scripts/release-publish`](../../.mise/scripts/release-publish) pushes the `v<VERSION>` tag on the tested commit and creates the GitHub release.
 
-- **Stable release**: the workflow publishes all files together after Full Check, all smoke tests, and both app jobs pass. If one fails, there is no tag and no release.
-- **Release candidate**: the workflow publishes the server after Full Check and the Linux smoke tests pass. It adds each app when that app is ready. It does not wait for the macOS smoke test. If an app job or the macOS smoke test fails, the candidate stays public without that app or with the untested macOS server. For a temporary failure, use **Re-run failed jobs**. For a code fix, publish the next candidate.
+- **Stable release**: the workflow publishes all files together after Full Check, all smoke tests, and (when native files changed) both app jobs pass. If one fails, there is no tag and no release.
+- **Native app skipping**: by default (`native=auto`), `.mise/scripts/release-native-needed` compares `HEAD` against the previous stable tag and builds the Mac and Android apps only when `apps/native/`, `apps/assets/dex.png`, or the native build scripts changed. When skipped on a stable release, `publish-stable` carries forward `appcast-macos_arm64.xml` and `appcast-android_arm64.xml` from the current latest release so installed apps polling `/releases/latest/download/` continue to resolve the last published builds. Pass `-f native=always` (or `-f native=never`) to `gh workflow run release.yml` to override automatic detection.
+- **Release candidate**: the workflow publishes the server after Full Check and the Linux smoke tests pass. When native apps are enabled, it adds each app when that app is ready. It does not wait for the macOS smoke test. If an app job or the macOS smoke test fails, the candidate stays public without that app or with the untested macOS server. For a temporary failure, use **Re-run failed jobs**. For a code fix, publish the next candidate.
 
 ### Release artifacts
 

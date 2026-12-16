@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Decide whether a release needs new Mac and Android app builds.
+# Prints "true" or "false" on stdout; writes human-readable reasons to stderr.
+set -euo pipefail
+
+target_tag="${1:?Usage: .mise/scripts/release-native-needed <vX.Y.Z[-rc.N]> [auto|always|never] [base-ref]}"
+mode="${2:-auto}"
+base="${3:-}"
+
+case "$mode" in
+  always)
+    echo "Native release forced by mode=always." >&2
+    echo "true"
+    exit 0
+    ;;
+  never)
+    echo "Native release skipped by mode=never." >&2
+    echo "false"
+    exit 0
+    ;;
+  auto|"")
+    ;;
+  *)
+    echo "Unsupported native release mode: $mode (expected auto, always, or never)." >&2
+    exit 2
+    ;;
+esac
+
+if [[ -z "$base" ]]; then
+  # Release tags live on release/* branches, so they are often not ancestors of main or the next
+  # release branch. Pick the newest stable tag strictly older than target_tag by semver instead of
+  # using git describe.
+  target_ver="${target_tag#v}"
+  target_stable="${target_ver%%-*}"
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" ]] || continue
+    [[ "$candidate" == "$target_tag" ]] && continue
+    cand_ver="${candidate#v}"
+    if [[ "$cand_ver" != "$target_stable" ]] && [[ "$(printf '%s\n%s\n' "$cand_ver" "$target_stable" | sort -V | tail -n 1)" == "$target_stable" ]]; then
+      base="$candidate"
+      break
+    fi
+  done < <(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -v '-' || true)
+fi
+
+if [[ -z "$base" ]]; then
+  echo "No previous stable release tag found before $target_tag; building native apps." >&2
+  echo "true"
+  exit 0
+fi
+
+paths=(
+  apps/native
+  apps/assets/dex.png
+  .mise/scripts/apple-build
+  .mise/scripts/apple-test
+  .mise/scripts/android-build
+  .mise/scripts/release-mac-app
+  .mise/tasks/build
+)
+
+changed=$(git diff --name-only "${base}..HEAD" -- "${paths[@]}")
+if [[ -n "$changed" ]]; then
+  echo "Native files changed since $base:" >&2
+  printf '%s\n' "$changed" >&2
+  echo "true"
+else
+  echo "No native UI or packaging changes since $base; skipping native app builds." >&2
+  echo "false"
+fi
