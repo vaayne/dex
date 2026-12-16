@@ -29,7 +29,7 @@ func (h *handler) sessionActivities(ctx context.Context, sources []sessionActivi
 	var refs []engine.Ref
 	for i, s := range sources {
 		view := &views[i]
-		status := h.Sessions.Status(s.owner, s.Session)
+		status := h.Sessions.Status(s.Session)
 		view.State = api.SessionActivityState(status.State)
 		if view.State == "" {
 			view.State = api.SessionActivityStateIdle

@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { chromium, type Page } from "playwright-core";
@@ -17,20 +16,18 @@ import {
   setSessionProject,
 } from "../src/api/generated/sdk.gen";
 
-const command = fileURLToPath(new URL("./fixtures/acp-cli", import.meta.url));
-
 test("the composer keeps every control reachable on a phone and on desktop", async ({ app, browser }) => {
   await app.open("/");
   const origin = new URL(await browser.url()).origin;
   const client = createClient({ baseUrl: origin });
-  const providerId = `composer-acp-${Date.now()}`;
+  const providerId = `composer-oar-${Date.now()}`;
   const botName = "Composer fixture";
   const cwd = await mkdtemp(join(tmpdir(), "dex-composer-project-"));
   let runnerId: string | undefined;
   let providerSaved = false;
 
   try {
-    // Given a new Session with a project, an ACP model, and a choice of Runners.
+    // Given a new Session with a project, an OAR model, and a choice of Runners.
     const { data: offlineRunner } = await createRunner({
       client,
       body: { name: "Offline test Runner", kind: "runner" },
@@ -41,7 +38,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
     await setProvider({
       client,
       path: { providerId },
-      body: { name: "Composer ACP", api: "acp", command },
+      body: { name: "Composer OAR", api: "oar", args: "demo", models: ["model-a"] },
       throwOnError: true,
     });
 
@@ -73,7 +70,6 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const model = button("Set model");
       const runner = page.getByRole("combobox", { name: "Runner", exact: true });
       const location = button("Session location");
-      const mode = button("Set ACP mode");
       const activity = button("Monitors: 0 active");
       const attach = button("Attach files");
       const send = button("Send message");
@@ -81,17 +77,13 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const dialog = page.getByRole("dialog", { name: "Session location", exact: true });
       const toggle = button("Session settings");
       const compact = width <= 520;
-      const settings = [model, location, mode];
+      const settings = [model, location];
       expect(await activity.count()).toBe(0);
 
       if (compact) {
         expect((await card.boundingBox())!.height).toBeLessThanOrEqual(64);
         expect(await toggle.getAttribute("aria-expanded")).toBe("false");
-        expect(await Promise.all(settings.map((control) => control.isVisible()))).toEqual([
-          false,
-          false,
-          false,
-        ]);
+        expect(await Promise.all(settings.map((control) => control.isVisible()))).toEqual([false, false]);
 
         const idle = (await textbox.boundingBox())!;
         await textbox.fill("One\nTwo\nThree\nFour");
@@ -109,7 +101,6 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
 
         await tabTo(model);
         await tabTo(location);
-        await tabTo(mode);
         expect(await textbox.inputValue()).toBe("One\nTwo\nThree\nFour");
       } else {
         expect(await toggle.isVisible()).toBe(false);
@@ -139,12 +130,10 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         );
 
         const targets = await Promise.all(
-          [model, attach, send, remove, location, mode, ...(compact ? [toggle] : [])].map(
-            async (control) => ({
-              box: (await control.boundingBox())!,
-              name: await control.getAttribute("aria-label"),
-            }),
-          ),
+          [model, attach, send, remove, location, ...(compact ? [toggle] : [])].map(async (control) => ({
+            box: (await control.boundingBox())!,
+            name: await control.getAttribute("aria-label"),
+          })),
         );
 
         for (const { box, name } of targets) {
@@ -162,13 +151,13 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
           visible: el.clientWidth,
         }));
 
-        expect(label.text).toMatch(/^Model A\b/);
+        expect(label.text).toMatch(/^model-a\b/);
         expect(label.scroll).toBeLessThanOrEqual(label.visible);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       }
 
       // Then the primary controls share a row in the card at either width.
-      const primary = compact ? [attach, textbox, toggle, send] : [attach, model, location, mode, send];
+      const primary = compact ? [attach, textbox, toggle, send] : [attach, model, location, send];
 
       const centers = await Promise.all(
         primary.map(async (control) => {
@@ -332,7 +321,6 @@ test("Main and a new Session use the same inline settings without sending a draf
     await textbox.fill("Keep this draft, do not send");
     await screen.getByRole("button", "Session settings", { exact: true }).click();
     const location = screen.getByRole("button", "Session location", { exact: true });
-    await expect(screen.getByRole("button", "Set ACP mode")).toHaveCount(0);
     await location.click();
     const panel = screen.getByRole("dialog", "Session location", { exact: true });
     await expect(panel.getByRole("combobox", "Runner", { exact: true })).toBeVisible();

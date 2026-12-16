@@ -28,17 +28,8 @@ func (s *Service) Continue(ctx context.Context, botID string, sessionID int64, r
 
 // Compact summarizes the older context of a writable session. It also works while the session runs; the
 // summary joins the context at the run's next boundary. The transcript shows the progress and the
-// outcome. Instructions say what the summary must keep. An ACP session uses the compact command of its
-// CLI, because the CLI owns its context.
+// outcome. Instructions say what the summary must keep.
 func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, instructions, requestID string) error {
-	return s.compactAs(ctx, botID, sessionID, instructions, requestID, true)
-}
-
-// compactAs compacts a session on behalf of a caller. An ACP compaction reaches the CLI as an input
-// of its session, so only an Owner input may ask for it: that input runs the next turn, and the next
-// turn must not hold more authority than the turn that asked. A delegated caller would otherwise turn
-// a child's next turn into an Owner turn, with the Owner tools that follow from it.
-func (s *Service) compactAs(ctx context.Context, botID string, sessionID int64, instructions, requestID string, owner bool) error {
 	conv, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
@@ -51,11 +42,8 @@ func (s *Service) compactAs(ctx context.Context, botID string, sessionID int64, 
 	if err != nil {
 		return err
 	}
-	if options.ACP {
-		if !owner {
-			return ErrAcpCompactOwner
-		}
-		return s.submitAcpCompact(ctx, conv, options, instructions, requestID)
+	if options.CLI {
+		return ErrCLICompact
 	}
 	return s.runAction(ctx, botID, sessionID, requestID, &instructions)
 }
@@ -243,8 +231,8 @@ func (s *Service) apiActionInput(ctx context.Context, bot sqlc.Bot, conv sqlc.Se
 	if err != nil {
 		return engine.Input{}, err
 	}
-	if options.ACP {
-		return engine.Input{}, ErrAcpAction
+	if options.CLI {
+		return engine.Input{}, ErrCLIAction
 	}
 	input, err := inputForSession(ctx, s.q, conv, options)
 	input.Kind, input.Origin = "message", "web"

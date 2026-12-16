@@ -9,12 +9,13 @@ import (
 	"github.com/MichaelKinsy/PiG/durable"
 )
 
-func (a *Bots) modelsFor(botID string) durable.Models {
+func (a *Bots) modelsFor(botID string, store durable.Storage) durable.Models {
 	return &botModels{
 		Models:  a.Catalog.Models,
+		store:   store,
 		catalog: a.Catalog,
-		acp: func(ctx context.Context, model *ai.Model, ticket *acpTicket) *ai.AssistantMessageEventStream {
-			return a.streamAcp(ctx, botID, model, ticket)
+		cli: func(ctx context.Context, model *ai.Model, ticket *cliTicket) *ai.AssistantMessageEventStream {
+			return a.streamCLI(ctx, botID, model, ticket)
 		},
 		contextWindow: func(ctx context.Context) int {
 			if a.config.ContextWindow == nil {
@@ -36,25 +37,61 @@ func (a *Bots) modelsFor(botID string) durable.Models {
 // preserves optional PiG interfaces (ModelsLister, ModelsCatalog).
 type botModels struct {
 	*ai.Models
+	store         durable.Storage
 	catalog       *Catalog
-	acp           func(context.Context, *ai.Model, *acpTicket) *ai.AssistantMessageEventStream
+	cli           func(context.Context, *ai.Model, *cliTicket) *ai.AssistantMessageEventStream
 	fallback      func(context.Context) ModelRef
 	contextWindow func(context.Context) int
 }
 
 func (m *botModels) GetModel(provider, id string) *ai.Model {
-	if resolved := m.Models.GetModel(provider, id); resolved != nil || m.catalog.IsACP(provider) {
+	if resolved := m.Models.GetModel(provider, id); resolved != nil {
 		return m.limitContextWindow(context.Background(), resolved)
 	}
 	fb := m.fallback(context.Background())
-	if fb.ModelID == "" || (fb.Provider == provider && fb.ModelID == id) {
+	if !m.catalog.IsCLI(provider) && fb.ModelID != "" && (fb.Provider != provider || fb.ModelID != id) {
+		if fallback := m.Models.GetModel(fb.Provider, fb.ModelID); fallback != nil {
+			return m.limitContextWindow(context.Background(), fallback)
+		}
+	}
+	if !m.placedCLI(provider) {
 		return nil
 	}
-	return m.limitContextWindow(context.Background(), m.Models.GetModel(fb.Provider, fb.ModelID))
+	// PiG resolves the model before running the persisted CLI extension.
+	// This placeholder permits receipt recovery and cannot dispatch a request.
+	return &ai.Model{ID: id, ProviderMeta: ai.ProviderMetadata{ProviderID: provider, API: "dex-unavailable"}}
+}
+
+// Inspect only placed inputs on a failed lookup. Missing API models retain
+// PiG's normal no_model outcome.
+func (m *botModels) placedCLI(provider string) bool {
+	ctx := context.Background()
+	var cursor durable.Cursor
+	for {
+		page, err := m.store.ScanSubmissions(ctx, durable.SubmissionQuery{Status: new(durable.SubmissionPlaced)}, 64, cursor)
+		if err != nil {
+			return false
+		}
+		for _, input := range page.Items {
+			if input.Entry == nil {
+				continue
+			}
+			at, err := m.store.Entry(ctx, *input.Entry)
+			if err == nil && at != nil {
+				if target := metadata(at.Entry.Data).CLI; target != nil && target.Model.Provider == provider {
+					return true
+				}
+			}
+		}
+		if page.Next == nil {
+			return false
+		}
+		cursor = *page.Next
+	}
 }
 
 func (m *botModels) limitContextWindow(ctx context.Context, model *ai.Model) *ai.Model {
-	if model == nil || isAcpModel(model) || model.Capabilities.ContextWindow <= 0 {
+	if model == nil || isCLIModel(model) || model.Capabilities.ContextWindow <= 0 {
 		return model
 	}
 	window := m.contextWindow(ctx)
@@ -72,13 +109,16 @@ func (m *botModels) CompleteSimple(ctx context.Context, model *ai.Model, request
 
 func (m *botModels) StreamSimple(ctx context.Context, model *ai.Model, request ai.Context, options ...ai.StreamOptions) *ai.AssistantMessageEventStream {
 	if len(request.Messages) == 1 {
-		if ticket, ok := request.Messages[0].(*acpTicket); ok {
-			// Even a model replaced mid-request must not see an ACP ticket.
-			return m.acp(ctx, model, ticket)
+		if ticket, ok := request.Messages[0].(*cliTicket); ok {
+			// Even a model replaced mid-request must not see a CLI ticket.
+			return m.cli(ctx, model, ticket)
 		}
 	}
-	if isAcpModel(model) {
-		return rejectAcpRequest(model)
+	if model != nil && model.ProviderMeta.API == "dex-unavailable" {
+		return rejectCLIRequest(model)
+	}
+	if isCLIModel(model) {
+		return rejectCLIRequest(model)
 	}
 	request.Messages = apiHistory(request.Messages)
 	fbRef := m.fallback(ctx)
@@ -112,16 +152,16 @@ func apiHistory(messages []ai.Message) []ai.Message {
 		changed := false
 		switch msg := message.(type) {
 		case ai.AssistantMessage:
-			if msg.API == "acp" {
+			if cliMessage(msg.API) {
 				for _, block := range msg.Content {
-					if call, ok := block.(ai.ToolCall); ok && call.Namespace == acpToolNamespace {
+					if call, ok := block.(ai.ToolCall); ok && cliToolNamespaceMatches(call.Namespace) {
 						if cliCalls == nil {
 							cliCalls = make(map[string]bool)
 						}
 						cliCalls[call.ID] = true
 					}
 				}
-				msg.Content = acpTextBlocks(msg.Content)
+				msg.Content = cliTextBlocks(msg.Content)
 				message, changed = msg, true
 				if len(msg.Content) == 0 {
 					message = nil
@@ -145,7 +185,7 @@ func apiHistory(messages []ai.Message) []ai.Message {
 	return result
 }
 
-func acpTextBlocks(content []ai.AssistantContentBlock) []ai.AssistantContentBlock {
+func cliTextBlocks(content []ai.AssistantContentBlock) []ai.AssistantContentBlock {
 	var text []ai.AssistantContentBlock
 	for _, block := range content {
 		switch block := block.(type) {
@@ -154,8 +194,8 @@ func acpTextBlocks(content []ai.AssistantContentBlock) []ai.AssistantContentBloc
 				text = append(text, ai.TextContent{Text: block.Text})
 			}
 		case ai.ToolCall:
-			if block.Namespace == acpToolNamespace {
-				text = append(text, ai.TextContent{Text: acpToolLine(block)})
+			if cliToolNamespaceMatches(block.Namespace) {
+				text = append(text, ai.TextContent{Text: cliToolLine(block)})
 			}
 		}
 	}

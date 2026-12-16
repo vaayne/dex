@@ -59,10 +59,10 @@ type Config struct {
 	// ToolEnv.
 	LoginEnv  func(ctx context.Context, base map[string]string) (map[string]string, error)
 	FakeModel bool
-	// AcpTimeout limits CLI idle time. Zero uses the engine default.
-	AcpTimeout time.Duration
-	// AcpMCPURL is the local server endpoint for ACP tools. Leave it empty to disable the bridge.
-	AcpMCPURL string
+	// CLITimeout limits CLI idle time. Zero uses the engine default.
+	CLITimeout time.Duration
+	// CLIMCPURL is the local server endpoint for CLI tools. Leave it empty to disable the bridge.
+	CLIMCPURL string
 	// TelegramAPIURL replaces https://api.telegram.org, for example for a local Bot API server.
 	TelegramAPIURL string
 	// SkillCatalogURL, McpRegistryURL, and ModelsDevURL set catalog origins for tests.
@@ -233,9 +233,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	// The plugin host starts after the engine. A Bot opens only after Start returns.
 	var pluginHost *pluginhost.Service
 	gate := toolGate(func() *pluginhost.Service { return pluginHost }, func() *session.Service { return sessions })
-	var acpMCP *engine.AcpMCP
-	if cfg.AcpMCPURL != "" {
-		acpMCP, err = engine.NewAcpMCP(runCtx, cfg.AcpMCPURL, gate)
+	var cliMCP *engine.CLIMCP
+	if cfg.CLIMCPURL != "" {
+		cliMCP, err = engine.NewCLIMCP(runCtx, cfg.CLIMCPURL, gate)
 		if err != nil {
 			cancel()
 			jobs.Close()
@@ -257,10 +257,10 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		OpenUpload: func(botID, uploadID string) (io.ReadCloser, engine.Attachment, error) {
 			return upload.New(bot.Home(cfg.DataDir, botID)).Open(uploadID)
 		},
-		AcpTimeout: cfg.AcpTimeout,
-		AcpRunners: envs.Runners(),
-		AcpTurn: func(ctx context.Context, request engine.AcpRequest, stream engine.AcpStream) (string, string) {
-			return sessions.RunAcpTurn(ctx, request, stream)
+		CLITimeout: cfg.CLITimeout,
+		CLIRunners: envs.Runners(),
+		CLITurn: func(ctx context.Context, request engine.CLIRequest, stream engine.CLIStream) (string, string) {
+			return sessions.RunCLITurn(ctx, request, stream)
 		},
 		OnModelsDiscovered: func() { changes.Publish(change.TopicBoard, change.TopicSettings) },
 		ModelsDevURL:       cfg.ModelsDevURL,
@@ -286,8 +286,8 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			artifactTools := sessions.ArtifactTools()
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
-				session.FrontDeskExtension(rt.AcpTools), session.OutboxExtension(id, rt.AcpTools, outbox), session.ChildOutboxExtension(id, rt.AcpTools, outbox),
-				session.AskUserExtension(id, rt.AcpTools, sessions.ToolAskUser), bot.ReadExtension(id, rt.AcpTools, botHandlers), bot.ManageExtension(id, rt.AcpTools, botHandlers),
+				session.FrontDeskExtension(rt.CLITools), session.OutboxExtension(id, rt.CLITools, outbox), session.ChildOutboxExtension(id, rt.CLITools, outbox),
+				session.AskUserExtension(id, rt.CLITools, sessions.ToolAskUser), bot.ReadExtension(id, rt.CLITools, botHandlers), bot.ManageExtension(id, rt.CLITools, botHandlers),
 			}
 			optional = append(optional, pairing.ChannelExtensions(id, pairing.ChannelTools{
 				Read: func(ctx context.Context, c engine.TaskContext, view, bot string) (any, error) {
@@ -297,23 +297,23 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 					return channelTools.Request(ctx, c, bot, op, target)
 				},
 			})...)
-			optional = append(optional, tasktools.TaskExtension(id, rt.AcpTools, taskTools), session.ChildExtension(rt.AcpTools),
-				session.DreamMessageExtension(id, rt.AcpTools, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
-				session.ArtifactExtension(id, rt.AcpTools, artifactTools), session.GenUIExtension(rt.AcpTools))
+			optional = append(optional, tasktools.TaskExtension(id, rt.CLITools, taskTools), session.ChildExtension(rt.CLITools),
+				session.DreamMessageExtension(id, rt.CLITools, sessions.ToolReadDreamMessage), session.RoutineCheckInstructions(),
+				session.ArtifactExtension(id, rt.CLITools, artifactTools), session.GenUIExtension(rt.CLITools))
 			return engine.ExtensionSet{
 				Before: map[string][]*engine.Extension{
-					"tool-search": {session.CheckExtension(id, rt.AcpTools, sessions.ToolReportCheck)},
+					"tool-search": {session.CheckExtension(id, rt.CLITools, sessions.ToolReportCheck)},
 					"vault": {
-						automation.ToolExtension(id, rt.AcpTools, automation.ToolHandlers{
+						automation.ToolExtension(id, rt.CLITools, automation.ToolHandlers{
 							List: routineTools.List, Get: routineTools.Get, Create: routineTools.Create, Update: routineTools.Update, Run: routineTools.Run,
 						}),
-						session.Extension(id, rt.AcpTools, sessionHandlers), session.ReadExtension(id, rt.AcpTools, sessionHandlers),
+						session.Extension(id, rt.CLITools, sessionHandlers), session.ReadExtension(id, rt.CLITools, sessionHandlers),
 						session.MonitorExtension(rt, session.MonitorTools{
 							StartProcess: sessions.ToolProcessStart,
 							Set:          sessions.ToolMonitorSet, List: sessions.ToolMonitorList, Stop: sessions.ToolMonitorStop,
 						}),
 					},
-					"memory": {session.WorkLoopExtension(rt.AcpTools)},
+					"memory": {session.WorkLoopExtension(rt.CLITools)},
 				},
 				Optional: optional,
 				Plugins:  botPluginTools(ctx, pluginHost, id),
@@ -561,9 +561,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	})
 	// Queued input of the machine now waits for it.
 	envs.Runners().OnOffline(func(string) { changes.Publish(change.TopicSessions, change.TopicBoard) })
-	sessions.ConfigureAcpMCP(acpMCP)
+	sessions.ConfigureCLIMCP(cliMCP)
 	a.handler = server.New(server.Config{
-		AcpMCP:                  acpMCP,
+		CLIMCP:                  cliMCP,
 		WebHandler:              cfg.WebHandler,
 		ChannelWebhooks:         http.HandlerFunc(bots.webhook),
 		Pairing:                 pairings,
@@ -691,7 +691,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 // Handler serves the API and the web UI.
 func (a *App) Handler() http.Handler { return a.handler }
 
-// Cancel stops background operations and ACP grants without closing their resources.
+// Cancel stops background operations and CLI grants without closing their resources.
 // Call Close after active requests return.
 func (a *App) Cancel() { a.cancel() }
 

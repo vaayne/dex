@@ -63,7 +63,7 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 		return WithdrawnMessage{}, err
 	}
 	// A steered input is queued in Dex, but the CLI can already have it.
-	if _, err := s.q.GetAcpAttempt(ctx, id); err == nil {
+	if _, err := s.q.GetCliAttempt(ctx, id); err == nil {
 		return WithdrawnMessage{}, ErrAlreadyStarted
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return WithdrawnMessage{}, err
@@ -101,7 +101,7 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 		return WithdrawnMessage{}, err
 	}
 	receiptTrace(sessionID, id).InfoContext(ctx, "session input", "phase", "settled", "reason", "withdrawn")
-	s.sessionGate(sessionID).acpBlocked.Store(false)
+	s.sessionGate(sessionID).cliBlocked.Store(false)
 	s.activityChanged()
 	if sub.Source == db.SourceAutomation {
 		s.Changes.Publish(change.TopicAutomations)

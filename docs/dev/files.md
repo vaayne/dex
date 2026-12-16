@@ -35,7 +35,7 @@ cannot rename or delete Artifacts.
 - `artifact_publish {path, artifactId?}` copies a regular file of at most
   20 MiB from the working directory of the Session and returns
   `{id, version, name, size, url}`. The working directory is the Bot Workspace,
-  or the project directory of the ACP grant. With `artifactId`, the file becomes
+  or the project directory of the OAR grant. With `artifactId`, the file becomes
   the next Version of that Artifact. Without it, Dex uses the Artifact that the
   same Session published from the same path before. Otherwise Dex creates a new
   Artifact named like the file. Dex does not compare bytes, so a second publish
@@ -45,7 +45,7 @@ cannot rename or delete Artifacts.
 - `artifact_get {id, version?}` copies a Version into the working directory of
   the Session under `uploads/` and returns the path relative to it. Dex stages the
   Upload to the Runner of the Session with the existing Runner file staging, and
-  to the ACP project directory when that is the working directory. Outbound
+  to the OAR project directory when that is the working directory. Outbound
   Machines have a 16 MiB staging limit. The Bot can open the path and pass it
   unchanged to `artifact_publish`.
 

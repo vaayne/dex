@@ -20,7 +20,7 @@ type ExtensionRuntime struct {
 	BotID, BotDir string
 	Environment   func(context.Context, int64) (ToolEnvironment, error)
 	Secrets       vault.Snapshot
-	AcpTools      AcpTools
+	CLITools      CLITools
 }
 
 type ToolEnvironment struct {
@@ -143,8 +143,8 @@ func (edit ExtensionEdit) native() *harness.ExtensionEdit {
 	return &harness.ExtensionEdit{Add: names(edit.Add), Remove: names(remove)}
 }
 
-// Both runtimes select the same Dex extensions. ACP passes no plugin source: only
-// native calls can pin a plugin, and ACP still requires an explicit descriptor.
+// Both runtimes select the same Dex extensions. CLI passes no plugin source: only
+// native calls can pin a plugin, and CLI still requires an explicit descriptor.
 func (a *Bots) inputExtensionEdit(input Input, pluginBot string) ExtensionEdit {
 	if a.config.InputExtensions == nil {
 		return ExtensionEdit{}

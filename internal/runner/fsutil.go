@@ -101,7 +101,7 @@ func ReadWorkspaceFile(ctx context.Context, h Handle, relPath string, maxBytes i
 }
 
 // ReadFileIn is ReadWorkspaceFile for another working directory in the environment of h, such as
-// the project directory of an ACP Session.
+// the project directory of a CLI Session.
 func ReadFileIn(ctx context.Context, h Handle, dir, relPath string, maxBytes int64) ([]byte, error) {
 	env, err := h.Env(ctx, h.Workspace(), nil)
 	if err != nil {

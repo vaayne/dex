@@ -21,7 +21,7 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 )
 
-func TestUserStartsACPOnAnOutboundMachine(t *testing.T) {
+func TestUserStartsCLIOnAnOutboundMachine(t *testing.T) {
 	t.Parallel()
 	client, _ := connect(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -56,12 +56,12 @@ func TestUserStartsACPOnAnOutboundMachine(t *testing.T) {
 	if !info.HasCapability(outbound.MethodSpawn) || !info.HasCapability(outbound.CapabilitySpawnArgs) {
 		t.Fatal("Ready does not advertise spawn")
 	}
-	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && info.AcpHostKey == "" {
-		t.Fatal("Ready does not report the ACP host key")
+	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && info.CLIHostKey == "" {
+		t.Fatal("Ready does not report the CLI host key")
 	}
 }
 
-func TestUserClosingACPOutputLetsTheCLISeeInputEOF(t *testing.T) {
+func TestUserClosingCLIOutputLetsTheCLISeeInputEOF(t *testing.T) {
 	t.Parallel()
 	client, _ := connect(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -75,7 +75,7 @@ func TestUserClosingACPOutputLetsTheCLISeeInputEOF(t *testing.T) {
 	}
 }
 
-func TestUserStreamsACPBytesAndClosesInput(t *testing.T) {
+func TestUserStreamsCLIBytesAndClosesInput(t *testing.T) {
 	t.Parallel()
 	client, _ := connect(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -111,7 +111,7 @@ func TestUserStreamsACPBytesAndClosesInput(t *testing.T) {
 	}
 }
 
-func TestUserStopsACPWhenCanceledOrDisconnected(t *testing.T) {
+func TestUserStopsCLIWhenCanceledOrDisconnected(t *testing.T) {
 	t.Parallel()
 	for _, event := range []string{"cancel", "kill", "disconnect"} {
 		t.Run(event, func(t *testing.T) {
@@ -154,7 +154,7 @@ func TestUserStopsACPWhenCanceledOrDisconnected(t *testing.T) {
 	}
 }
 
-func TestUserGetsAnErrorWhenACPInputQueueFills(t *testing.T) {
+func TestUserGetsAnErrorWhenCLIInputQueueFills(t *testing.T) {
 	t.Parallel()
 	client, _ := connect(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -168,7 +168,7 @@ func TestUserGetsAnErrorWhenACPInputQueueFills(t *testing.T) {
 	assertRunnerWorks(ctx, t, client)
 }
 
-func TestUserGetsAnErrorWhenACPOutputQueueFillsWithoutAReader(t *testing.T) {
+func TestUserGetsAnErrorWhenCLIOutputQueueFillsWithoutAReader(t *testing.T) {
 	t.Parallel()
 	client, _ := connect(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -184,7 +184,7 @@ func TestUserGetsAnErrorWhenACPOutputQueueFillsWithoutAReader(t *testing.T) {
 	assertRunnerWorks(ctx, t, client)
 }
 
-func TestUserCannotStartACPWithAPreviousGroupStillRunning(t *testing.T) {
+func TestUserCannotStartCLIWithAPreviousGroupStillRunning(t *testing.T) {
 	t.Parallel()
 	client, _ := connect(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -222,12 +222,12 @@ func TestUserSeesThatAnOldAgentDoesNotSupportSpawn(t *testing.T) {
 		}
 		<-conn.DisconnectNotify()
 	})
-	if info := client.Info(); info.OS != runtime.GOOS || info.HasCapability(outbound.MethodSpawn) || info.AcpHostKey != "" {
+	if info := client.Info(); info.OS != runtime.GOOS || info.HasCapability(outbound.MethodSpawn) || info.CLIHostKey != "" {
 		t.Fatalf("old Ready = %+v", info)
 	}
 }
 
-func TestUserStartsACPWithTheRunnerLoginPathAndFilteredEnvironment(t *testing.T) {
+func TestUserStartsCLIWithTheRunnerLoginPathAndFilteredEnvironment(t *testing.T) {
 	t.Setenv("DEX_TEST_PRIVATE", "private")
 	params := makeCLI(t, `printf '%s\n' "$0" "$HOME" "$PATH" "${DEX_TEST_PRIVATE-unset}"; /bin/pwd -P`)
 	cliDir := params.Cwd
@@ -235,7 +235,7 @@ func TestUserStartsACPWithTheRunnerLoginPathAndFilteredEnvironment(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(filepath.Join(cliDir, "acp"), filepath.Join(work, "acp")); err != nil {
+	if err := os.Rename(filepath.Join(cliDir, "cli"), filepath.Join(work, "cli")); err != nil {
 		t.Fatal(err)
 	}
 	alias := filepath.Join(t.TempDir(), "work-alias")
@@ -246,7 +246,7 @@ func TestUserStartsACPWithTheRunnerLoginPathAndFilteredEnvironment(t *testing.T)
 	client, _ := connectWith(t, func(ctx context.Context, socket *websocket.Conn, dir string) {
 		_ = outbound.ServeWithInfo(ctx, socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: dir}), outbound.Ready{}, loginPath)
 	})
-	if info := client.Info(); !info.HasCapability(outbound.MethodSpawn) || info.AcpHostKey != "" {
+	if info := client.Info(); !info.HasCapability(outbound.MethodSpawn) || info.CLIHostKey != "" {
 		t.Fatalf("Ready without a host key = %+v", info)
 	}
 	params.Command, params.Cwd = filepath.Base(params.Command), alias
@@ -257,7 +257,7 @@ func TestUserStartsACPWithTheRunnerLoginPathAndFilteredEnvironment(t *testing.T)
 		t.Fatal(err)
 	}
 	got, err := io.ReadAll(proc.Stdout)
-	want := strings.Join([]string{"acp", client.Info().Home, cliDir, "unset", work, ""}, "\n")
+	want := strings.Join([]string{"cli", client.Info().Home, cliDir, "unset", work, ""}, "\n")
 	if err != nil || string(got) != want {
 		t.Fatalf("CLI reported %q, %v; want %q", got, err, want)
 	}
@@ -274,12 +274,12 @@ func makeCLI(t *testing.T, shell string) outbound.SpawnParams {
 	if err := os.Symlink("/bin/sh", cli); err != nil {
 		t.Fatal(err)
 	}
-	// Pass the ACP argument as a script name. Parallel forks can hold
+	// Pass the CLI argument as a script name. Parallel forks can hold
 	// a new executable open for writing and cause ETXTBSY.
-	if err := os.WriteFile(filepath.Join(dir, "acp"), []byte(shell+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "cli"), []byte(shell+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return outbound.SpawnParams{Command: cli, Cwd: dir, Args: []string{"acp"}}
+	return outbound.SpawnParams{Command: cli, Cwd: dir, Args: []string{"cli"}}
 }
 
 func spawnCLI(ctx context.Context, t *testing.T, client *outbound.Client, shell string) *outbound.Process {

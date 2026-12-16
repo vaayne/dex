@@ -13,9 +13,9 @@ import (
 	"github.com/recally-io/dex/internal/event"
 )
 
-func TestUserUsesTheSameEventMonitorThroughAPIAndACP(t *testing.T) {
+func TestUserUsesTheSameEventMonitorThroughAPIAndCLI(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"API", "ACP"} {
+	for _, mode := range []string{"API", "CLI"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
@@ -48,17 +48,17 @@ func TestUserUsesTheSameEventMonitorThroughAPIAndACP(t *testing.T) {
 			call := func(name string, args map[string]any) string {
 				return strings.TrimPrefix(taskTool(t, d, id, name, args), "tool: ")
 			}
-			if mode == "ACP" {
-				registerAcpProvider(t, d)
+			if mode == "CLI" {
+				registerCLIProvider(t, d)
 				project := t.TempDir()
-				release := holdAcpMCP(t, project)
+				release := holdCLIMCP(t, project)
 				d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
-				d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+				d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
 				d.send(t, id, "Observe CI")
-				client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
+				client := connectCLIMCP(t, awaitCLIMCP(t, project))
 				t.Cleanup(func() { _, _ = release.WriteString("release\n") })
 				call = func(name string, args map[string]any) string {
-					return acpMCPText(t, callAcpTool(t, client, name, args))
+					return cliMCPText(t, callCLITool(t, client, name, args))
 				}
 			}
 			deadline := time.Now().Add(time.Hour).UnixMilli()

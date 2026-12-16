@@ -473,12 +473,11 @@ export type Session = {
      * True while a message of the session has no answer yet.
      */
     busy: boolean;
-    acpInteraction?: AcpInteraction;
     /**
-     * The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
+     * The next OAR message is expected to start a new CLI session with earlier context. Present on Session details when true.
      */
-    acpHandoff?: boolean;
-    acpUsage?: AcpUsage;
+    cliHandoff?: boolean;
+    cliUsage?: CliUsage;
     settings: SessionSettings;
     question?: SessionQuestion;
     forkedFrom?: SessionOrigin;
@@ -532,10 +531,6 @@ export type SessionSettings = {
     provider?: string;
     modelId?: string;
     thinkingLevel?: ThinkingLevel;
-    /**
-     * Empty selects the automatic CLI mode.
-     */
-    acpMode?: string;
 };
 
 /**
@@ -548,7 +543,6 @@ export type SessionSettingsInput = {
     provider?: string;
     modelId?: string;
     thinkingLevel?: ThinkingLevel | '';
-    acpMode?: string;
 };
 
 export type SessionList = {
@@ -812,7 +806,7 @@ export type BoardAttentionSession = {
     main: boolean;
     busy: boolean;
     /**
-     * The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+     * The Session state on Board. attention: an open Question waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
      */
     state: 'attention' | 'running' | 'queued' | 'offline' | 'done' | 'failed';
     /**
@@ -1137,7 +1131,7 @@ export type ToolItem = {
     entryId?: number;
     name: string;
     /**
-     * The ACP kind, such as read or execute, of a tool that a CLI runs itself. Then name is the CLI title. A Dex tool has no cliKind, also when a CLI calls it.
+     * The OAR kind, such as read or execute, of a tool that a CLI runs itself. Then name is the CLI title. A Dex tool has no cliKind, also when a CLI calls it.
      *
      */
     cliKind?: string;
@@ -1299,10 +1293,6 @@ export type Settings = {
     apis: {
         [key: string]: string;
     };
-    /**
-     * Known local ACP CLIs, with installed executables first.
-     */
-    localClis: Array<LocalCli>;
     quietHours: QuietHours;
     /**
      * Default API model context window cap in tokens. Absent to use the model window.
@@ -1333,21 +1323,6 @@ export type QuietHours = {
      * IANA time zone name. It can be empty when Quiet Hours are off.
      */
     timezone: string;
-};
-
-export type LocalCli = {
-    id: string;
-    name: string;
-    command: string;
-    /**
-     * Preset startup arguments. Empty means no arguments.
-     */
-    args?: string;
-    /**
-     * Absolute executable path on the Runner, if found.
-     */
-    path?: string;
-    detected: boolean;
 };
 
 export type OnePasswordMode = 'off' | 'connect' | 'service-account';
@@ -1397,10 +1372,6 @@ export type RunnerStatus = {
     version?: string;
     canSelfUpdate?: boolean;
     selfUpdateReason?: string;
-    /**
-     * Known ACP CLIs that the Outbound Machine detected when it connected.
-     */
-    acpClis?: Array<LocalCli>;
 };
 
 export type Runner = {
@@ -1582,66 +1553,13 @@ export type CreateBotInput = {
  */
 export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
-export type AcpInteraction = {
-    id: string;
-    cli: string;
-    title: string;
-    detail?: string;
-    options: Array<{
-        optionId: string;
-        name: string;
-        kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
-    }>;
-};
-
-export type AcpInteractionAnswer = {
-    interactionId: string;
-    action: 'select' | 'cancel';
-    optionId?: string;
-};
-
-export type AcpMode = {
-    id: string;
-    name: string;
-    description?: string;
-};
-
-export type AcpCommand = {
-    name: string;
-    description: string;
-};
-
-export type AcpUsage = {
+export type CliUsage = {
     used: number;
     size: number;
-    cost?: {
-        amount: number;
-        currency: string;
-    };
-};
-
-export type ProviderUpdate = {
-    supported: boolean;
-    /**
-     * The npm package name.
-     */
-    package?: string;
-    /**
-     * The installed version.
-     */
-    current?: string;
-    /**
-     * The latest version on npm.
-     */
-    latest?: string;
-    /**
-     * True when latest is newer than current.
-     */
-    available: boolean;
 };
 
 /**
- * The ACP quota/status snapshot of a CLI. supported is false when the CLI does not report quota.
+ * The OAR quota/status snapshot of a CLI. supported is false when the CLI does not report quota.
  *
  */
 export type ProviderQuota = {
@@ -1691,17 +1609,13 @@ export type Provider = {
     api: string;
     baseUrl: string;
     /**
-     * Executable for an ACP provider.
+     * Executable for an OAR provider.
      */
     command?: string;
     /**
-     * Space-separated ACP startup arguments. Empty means no arguments.
+     * OAR runtime ID.
      */
     args?: string;
-    /**
-     * Grant one-time CLI permission requests during turns.
-     */
-    autoApprove?: boolean;
     /**
      * Runner that lists models and runs this CLI. Empty selects Local.
      */
@@ -1721,15 +1635,6 @@ export type Provider = {
      * The number of models in the catalog for this provider.
      */
     modelCount?: number;
-    acpModes?: Array<AcpMode>;
-    /**
-     * The latest command list that the CLI reports. Dex keeps it in memory.
-     */
-    acpCommands?: Array<AcpCommand>;
-    /**
-     * The CLI most recently negotiated ACP v2. An active turn can still require queueing.
-     */
-    acpCanSteer?: boolean;
     /**
      * Why the engine could not list this provider's models.
      */
@@ -1741,19 +1646,15 @@ export type ProviderInput = {
     name?: string;
     baseUrl?: string;
     /**
-     * Executable for an ACP provider.
+     * Executable for an OAR provider.
      */
     command?: string;
     /**
-     * Space-separated ACP startup arguments. Empty means no arguments.
+     * OAR runtime ID.
      */
     args?: string;
     /**
-     * Grant one-time CLI permission requests during turns.
-     */
-    autoApprove?: boolean;
-    /**
-     * Runner that lists models and runs this CLI. Empty selects Local. A saved ACP provider cannot change its Runner.
+     * Runner that lists models and runs this CLI. Empty selects Local. A saved OAR provider cannot change its Runner.
      */
     runnerId?: string;
     /**
@@ -1784,15 +1685,15 @@ export type ProviderModelsInput = {
      */
     baseUrl?: string;
     /**
-     * Executable for an ACP provider.
+     * Executable for an OAR provider.
      */
     command?: string;
     /**
-     * Space-separated ACP startup arguments. Empty means no arguments.
+     * OAR runtime ID.
      */
     args?: string;
     /**
-     * Runner for an ACP probe. Empty selects Local.
+     * Runner for an OAR probe. Empty selects Local.
      */
     runnerId?: string;
     /**
@@ -4006,76 +3907,6 @@ export type SetProviderResponses = {
 
 export type SetProviderResponse = SetProviderResponses[keyof SetProviderResponses];
 
-export type GetProviderUpdateData = {
-    body?: never;
-    path: {
-        providerId: string;
-    };
-    query?: never;
-    url: '/api/settings/providers/{providerId}/update';
-};
-
-export type GetProviderUpdateErrors = {
-    /**
-     * The request failed.
-     */
-    400: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type GetProviderUpdateError = GetProviderUpdateErrors[keyof GetProviderUpdateErrors];
-
-export type GetProviderUpdateResponses = {
-    /**
-     * The installed and latest versions.
-     */
-    200: ProviderUpdate;
-};
-
-export type GetProviderUpdateResponse = GetProviderUpdateResponses[keyof GetProviderUpdateResponses];
-
-export type UpdateProviderData = {
-    body?: never;
-    path: {
-        providerId: string;
-    };
-    query?: never;
-    url: '/api/settings/providers/{providerId}/update';
-};
-
-export type UpdateProviderErrors = {
-    /**
-     * The request failed.
-     */
-    400: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type UpdateProviderError = UpdateProviderErrors[keyof UpdateProviderErrors];
-
-export type UpdateProviderResponses = {
-    /**
-     * The versions after the update.
-     */
-    200: ProviderUpdate;
-};
-
-export type UpdateProviderResponse = UpdateProviderResponses[keyof UpdateProviderResponses];
-
 export type GetProviderQuotaData = {
     body?: never;
     path: {
@@ -5669,50 +5500,6 @@ export type MarkSessionSeenResponses = {
 };
 
 export type MarkSessionSeenResponse = MarkSessionSeenResponses[keyof MarkSessionSeenResponses];
-
-export type ResolveAcpInteractionData = {
-    body: AcpInteractionAnswer;
-    path: {
-        botId: string;
-        sessionId: number;
-    };
-    query?: never;
-    url: '/api/bots/{botId}/sessions/{sessionId}/acp-interaction';
-};
-
-export type ResolveAcpInteractionErrors = {
-    /**
-     * The request failed.
-     */
-    400: Error;
-    /**
-     * The request failed.
-     */
-    403: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    409: Error;
-    /**
-     * The request failed.
-     */
-    default: Error;
-};
-
-export type ResolveAcpInteractionError = ResolveAcpInteractionErrors[keyof ResolveAcpInteractionErrors];
-
-export type ResolveAcpInteractionResponses = {
-    /**
-     * The response was accepted.
-     */
-    200: Ok;
-};
-
-export type ResolveAcpInteractionResponse = ResolveAcpInteractionResponses[keyof ResolveAcpInteractionResponses];
 
 export type ListSessionMonitorsData = {
     body?: never;

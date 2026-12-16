@@ -42,7 +42,7 @@ On Android 13 or later, Live Updates require notification permission. Dex asks f
 
 ## Open a local workspace
 
-On the connection screen, select **Open Local Workspace**. Dex starts in the app process and opens the native workspace. The embedded canvas sends requests through an in-process bridge and does not need a Dex access token. On macOS, a separate loopback listener accepts only `/api/acp/mcp` with a bearer token for the active CLI turn. Mobile opens no TCP listener at startup.
+On the connection screen, select **Open Local Workspace**. Dex starts in the app process and opens the native workspace. The embedded canvas sends requests through an in-process bridge and does not need a Dex access token. On macOS, a separate loopback listener accepts only `/api/cli/mcp` with a bearer token for the active CLI turn. Mobile opens no TCP listener at startup.
 
 - **Mac:** The default is `~/Library/Application Support/io.recally.dex/dex`. A non-empty `DEX_DATA_DIR` in the app's environment changes this path.
 - **iPhone and Android:** The app uses the `dex` subdirectory in its private data directory (the iOS app container or Android `filesDir`). The app ignores `DEX_DATA_DIR`. Mobile tools do not inherit a login shell environment. Shell tools and stdio MCP servers need executables and process support from the device OS.
@@ -63,7 +63,7 @@ If the app cannot reach a saved server at launch or the native workspace view fa
 
 Enter the access token in the **Remote Server** card when Dex asks for it. Run `dex token` on the server to get the token. If Dex cannot save the token in the platform secure store, it leaves the sign-in form open. The embedded canvas signs in automatically. If the remote server does not support embedded mode, Dex shows an upgrade notice. Selecting another workspace or selecting **Forget server** deletes the old server token and clears its WebView sign-in. **Forget Workspace** leaves local workspace files in place. The WebView blocks navigation outside the configured scheme, host, and port.
 
-MCP OAuth uses the system authentication session on macOS, iOS, and Android. It works in local and remote workspaces when both the app and server support it. A local workspace opens a temporary loopback relay only when MCP OAuth starts. No OAuth listener opens at startup. The macOS ACP listener is separate. If an older remote server does not support in-app OAuth, open the Dex origin in your browser and start OAuth there.
+MCP OAuth uses the system authentication session on macOS, iOS, and Android. It works in local and remote workspaces when both the app and server support it. A local workspace opens a temporary loopback relay only when MCP OAuth starts. No OAuth listener opens at startup. The macOS OAR listener is separate. If an older remote server does not support in-app OAuth, open the Dex origin in your browser and start OAuth there.
 
 ## Source layout
 
@@ -73,7 +73,7 @@ The root `go.mod` pins NSGo. Run `mise exec -- go tool nsgo` from
 - `apps/native/` owns app startup, workspace selection, theme, and platform build inputs.
 - `internal/webview/` hosts the platform views and handles navigation. The stub on other platforms exists for Go builds and headless tests.
 - `internal/bridge/` sends local workspace requests directly to the Dex handler.
-- `internal/inapp/` starts and stops the local runtime and supplies the embedded web handler. It also owns the desktop ACP listener and the temporary local OAuth relay.
+- `internal/inapp/` starts and stops the local runtime and supplies the embedded web handler. It also owns the desktop OAR listener and the temporary local OAuth relay.
 
 ## Build for local development
 

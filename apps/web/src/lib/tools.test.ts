@@ -116,7 +116,7 @@ test("reads and searches share a category, but shell commands and file mutations
   expect(toolCategory({ ...base, name: "skill_read" })).toBe("exploration");
   expect(toolCategory({ ...base, name: "Find notes", cliKind: "search" })).toBe("exploration");
   expect(toolCategory({ ...base, name: "memory_write" })).toBe("write");
-  const shell = { ...base, name: "bash", args: { command: "grep 'ACP: ' /data/memory | head" } };
+  const shell = { ...base, name: "bash", args: { command: "grep 'CLI: ' /data/memory | head" } };
 
   expect(toolCategory(shell)).toBe("execute");
   expect(describeTool(shell, "/data/memory")).toMatchObject({ verb: "Ran", target: shell.args.command });
@@ -286,7 +286,7 @@ test("versionRef reads a published Version from artifact_publish", () => {
     url: versionUrl,
     name: "Report",
   });
-  // ACP may wrap the JSON in a fence.
+  // CLI may wrap the JSON in a fence.
   expect(
     versionRef({ ...base, name: "artifact_publish", id: "acp:1", output: "```json\n" + output + "\n```" })
       ?.url,

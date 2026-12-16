@@ -51,10 +51,7 @@ export function ProviderQuota({ providerId, name }: { providerId: string; name: 
       ) : !quota.data ? (
         <p className="mt-1.5 text-xs text-muted-foreground">Starting the CLI to read the quota…</p>
       ) : !quota.data.supported ? (
-        <p className="mt-1.5 text-xs text-muted-foreground">
-          This CLI does not report quota. Update the CLI or its ACP adapter to a version with ACP quota
-          support.
-        </p>
+        <p className="mt-1.5 text-xs text-muted-foreground">This OAR runtime does not report quota.</p>
       ) : quota.data.pools.length === 0 ? (
         <p className="mt-1.5 text-xs text-muted-foreground">The CLI reported no quota for this account.</p>
       ) : (
@@ -154,7 +151,7 @@ function Meter({ meter, pool, now }: { meter: ProviderQuotaMeter; pool: string; 
   );
 }
 
-// ACP windows are ISO 8601 durations. Show the common ones as words.
+// Quota windows are ISO 8601 durations. Show the common ones as words.
 function windowLabel(window?: string) {
   if (!window) return "";
 

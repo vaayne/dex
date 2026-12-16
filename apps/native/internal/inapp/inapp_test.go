@@ -24,59 +24,10 @@ import (
 	"uuid"
 
 	"github.com/recally-io/dex/apps/native/internal/bridge"
-	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/mcptest"
 )
-
-func TestUserFindsLoginShellCLIsOnlyInDesktopLocalWorkspace(t *testing.T) {
-	// The fixture shell adds a CLI that is absent from the app process PATH.
-	dir := t.TempDir()
-	cli := filepath.Join(dir, "codex-acp")
-	shell := filepath.Join(dir, "shell")
-	if err := os.WriteFile(cli, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(shell, []byte("#!/bin/sh\nexport PATH=\"${SHELL%/*}\"\nexec /bin/sh -c \"$4\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("SHELL", shell)
-
-	for _, mobile := range []bool{false, true} {
-		instance, err := Start(t.Context(), Config{DataDir: t.TempDir(), Mobile: mobile})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := instance.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		w := httptest.NewRecorder()
-		instance.Handler().ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/settings", nil))
-		type localCLI struct {
-			ID   string `json:"id"`
-			Path string `json:"path"`
-		}
-		var settings struct {
-			LocalCLIs []localCLI `json:"localClis"`
-		}
-		if err := json.Unmarshal(w.Body.Bytes(), &settings); err != nil || w.Code != http.StatusOK {
-			t.Fatalf("mobile=%t: GET /api/settings: status %d, error %v", mobile, w.Code, err)
-		}
-		want := cli
-		if mobile {
-			want = ""
-		}
-		if !slices.ContainsFunc(settings.LocalCLIs, func(entry localCLI) bool {
-			return entry.ID == "codex" && entry.Path == want
-		}) {
-			t.Errorf("mobile=%t: want Codex path %q in %+v", mobile, want, settings.LocalCLIs)
-		}
-	}
-}
 
 func TestUserOpensLocalWorkspaceWithoutAServer(t *testing.T) {
 	t.Parallel()
@@ -129,7 +80,7 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 	if rt.mcpServer == nil || rt.mcpListener == nil {
 		t.Fatal("Desktop did not start the MCP listener")
 	}
-	endpoint := "http://" + rt.mcpServer.Addr + engine.AcpMCPPath
+	endpoint := "http://" + rt.mcpServer.Addr + engine.CLIMCPPath
 	client := &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	t.Cleanup(client.CloseIdleConnections)
 	post := func(target, token string, want int) {
@@ -159,27 +110,19 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 		t.Fatalf("unexpected MCP address: %q", rt.mcpServer.Addr)
 	}
 	post(endpoint, "", http.StatusUnauthorized)
-	post(endpoint, acpproc.AcpMCPTokenPrefix+"invalid", http.StatusUnauthorized)
-	servers, _ := holdWorkspaceAcpTurn(t, rt.Handler())
+	post(endpoint, cliproc.CLIMCPTokenPrefix+"invalid", http.StatusUnauthorized)
+	servers, _ := holdWorkspaceCLITurn(t, rt.Handler())
 	if err := os.WriteFile(filepath.Join(dataDir, "memory", "native-note.txt"), []byte("loopback tool result"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if len(servers) != 1 || servers[0].Type != "stdio" || !slices.Equal(servers[0].Args, []string{acpproc.AcpMCPBridge}) {
+	if len(servers) != 1 || !slices.Equal(servers[0].Args, []string{cliproc.CLIMCPBridge}) {
 		t.Fatal("the CLI did not receive the Dex stdio bridge")
 	}
-	var url, token string
-	for _, env := range servers[0].Env {
-		switch env.Name {
-		case "DEX_MCP_URL":
-			url = env.Value
-		case "DEX_MCP_TOKEN":
-			token = env.Value
-		}
-	}
-	if url != endpoint || !strings.HasPrefix(token, acpproc.AcpMCPTokenPrefix) {
+	url, token := servers[0].Env["DEX_MCP_URL"], servers[0].Env["DEX_MCP_TOKEN"]
+	if url != endpoint || !strings.HasPrefix(token, cliproc.CLIMCPTokenPrefix) {
 		t.Fatalf("unexpected CLI bridge endpoint %q or missing token", url)
 	}
-	for _, path := range []string{"/", "/api/settings", "/api/acp%2Fmcp", "/api%2Facp/mcp", engine.AcpMCPPath + "/", engine.AcpMCPPath + "/extra"} {
+	for _, path := range []string{"/", "/api/settings", "/api/cli%2Fmcp", "/api%2Fcli/mcp", engine.CLIMCPPath + "/", engine.CLIMCPPath + "/extra"} {
 		post("http://"+rt.mcpServer.Addr+path, token, http.StatusNotFound)
 	}
 	const calls = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"native-fixture","version":"1"}}}
@@ -189,7 +132,7 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var output strings.Builder
-	if err := acpproc.RunAcpMCPBridge(ctx, strings.NewReader(calls), &output, url, token); err != nil {
+	if err := cliproc.RunCLIMCPBridge(ctx, strings.NewReader(calls), &output, url, token); err != nil {
 		t.Fatal(err)
 	}
 	var result struct {
@@ -213,7 +156,7 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 			} `json:"result"`
 		}
 		if err := json.Unmarshal([]byte(line), &msg); err != nil {
-			t.Fatalf("invalid ACP MCP reply %q: %v", line, err)
+			t.Fatalf("invalid CLI MCP reply %q: %v", line, err)
 		}
 		if msg.ID == 2 {
 			result = msg
@@ -222,7 +165,7 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 		}
 	}
 	if !found || result.Result.IsError || len(result.Result.Content) != 1 || result.Result.Content[0].Text != "loopback tool result" {
-		t.Fatalf("ACP MCP read did not return the workspace note: %s", output.String())
+		t.Fatalf("CLI MCP read did not return the workspace note: %s", output.String())
 	}
 	// Close while the fixture CLI still holds the active turn.
 	started := time.Now()
@@ -245,9 +188,9 @@ func TestUserKeepsMobileWorkspaceOffTheNetwork(t *testing.T) {
 	if rt.mcpServer != nil || rt.mcpListener != nil || rt.OAuthOrigin() != "" {
 		t.Fatal("Mobile started a TCP listener")
 	}
-	servers, release := holdWorkspaceAcpTurn(t, rt.Handler())
+	servers, release := holdWorkspaceCLITurn(t, rt.Handler())
 	if len(servers) != 0 {
-		t.Fatal("Mobile advertised an ACP MCP server")
+		t.Fatal("Mobile advertised a CLI MCP server")
 	}
 	release()
 }
@@ -441,31 +384,31 @@ func startWorkspace(t *testing.T, cfg Config) *Runtime {
 }
 
 // The real CLI subprocess records its setup and holds the turn on a FIFO.
-const workspaceAcpCLI = `#!/bin/sh
+const workspaceOAR = `#!/bin/sh
 set -eu
 fixture=${0%/*}
-while IFS= read -r line; do
-  id=${line#*'"id":'}
-  id=${id%%,*}
-  case "$line" in
-    *'"method":"initialize"'*) result='{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}' ;;
-    *'"method":"session/new"'*) setup=$line; result='{"sessionId":"fixture"}' ;;
-    *'"method":"session/load"'*|*'"method":"session/resume"'*) setup=$line; result='{}' ;;
-    *'"method":"session/prompt"'*)
-      printf '%s\n' "$setup" > "$fixture/active"
-      read -r release < "$fixture/release"
-      result='{"stopReason":"end_turn"}' ;;
-    *) continue ;;
-  esac
-  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+if [ "$1" = installation ]; then echo '[{"runtimeId":"demo","installation":{"kind":"available"},"capabilities":{"mcpTransports":["stdio"]}}]'; exit; fi
+setup="[]"
+while [ "$1" != -- ]; do
+ if [ "$1" = --mcp-config ]; then setup=$(cat "$2"); fi
+ shift
 done
+printf "%s" "$setup" > "$fixture/active"
+read -r release < "$fixture/release"
+echo '{"kind":"request","sessionId":"fixture"}'
+echo '{"outcome":{"kind":"completed"}}'
 `
 
-func holdWorkspaceAcpTurn(t *testing.T, handler http.Handler) ([]engine.AcpMCPServer, func()) {
+type workspaceServer struct {
+	Args []string
+	Env  map[string]string
+}
+
+func holdWorkspaceCLITurn(t *testing.T, handler http.Handler) ([]workspaceServer, func()) {
 	t.Helper()
 	dir := t.TempDir()
 	program := filepath.Join(dir, "fixture-cli")
-	if err := os.WriteFile(program, []byte(workspaceAcpCLI), 0o700); err != nil {
+	if err := os.WriteFile(program, []byte(workspaceOAR), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	fifo := filepath.Join(dir, "release")
@@ -488,7 +431,7 @@ func holdWorkspaceAcpTurn(t *testing.T, handler http.Handler) ([]engine.AcpMCPSe
 		}
 		return res.Body.Bytes()
 	}
-	request(http.MethodPut, "/api/settings/providers/native-fixture", fmt.Sprintf(`{"api":"acp","command":%q}`, program), http.StatusOK)
+	request(http.MethodPut, "/api/settings/providers/native-fixture", fmt.Sprintf(`{"api":"oar","args":"demo","models":["default"],"command":%q}`, program), http.StatusOK)
 	var session struct {
 		ID int64 `json:"id"`
 	}
@@ -504,13 +447,9 @@ func holdWorkspaceAcpTurn(t *testing.T, handler http.Handler) ([]engine.AcpMCPSe
 	defer tick.Stop()
 	for {
 		data, err := os.ReadFile(filepath.Join(dir, "active"))
-		var setup struct {
-			Params struct {
-				Servers []engine.AcpMCPServer `json:"mcpServers"`
-			} `json:"params"`
-		}
-		if err == nil && json.Unmarshal(data, &setup) == nil {
-			return setup.Params.Servers, func() {
+		var servers []workspaceServer
+		if err == nil && json.Unmarshal(data, &servers, json.MatchCaseInsensitiveNames(true)) == nil {
+			return servers, func() {
 				if _, err := gate.WriteString("release\n"); err != nil {
 					t.Fatal(err)
 				}
@@ -518,7 +457,7 @@ func holdWorkspaceAcpTurn(t *testing.T, handler http.Handler) ([]engine.AcpMCPSe
 		}
 		select {
 		case <-wait.Done():
-			t.Fatalf("ACP CLI did not start the turn: %v", err)
+			t.Fatalf("OAR CLI did not start the turn: %v", err)
 		case <-tick.C:
 		}
 	}

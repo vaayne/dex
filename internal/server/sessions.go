@@ -97,12 +97,11 @@ func (h *handler) GetSession(ctx context.Context, req api.GetSessionRequestObjec
 		return nil, err
 	}
 	out := sessionView(c)
-	report, handoff := h.Sessions.AcpDetails(ctx, c, botID(ctx))
-	out.AcpInteraction = h.Sessions.AcpInteraction(botID(ctx), c)
+	report, handoff := h.Sessions.CLIDetails(ctx, c, botID(ctx))
 	if handoff {
-		out.AcpHandoff = new(true)
+		out.CliHandoff = new(true)
 	}
-	out.AcpUsage = report.Usage
+	out.CliUsage = report
 	return api.GetSession200JSONResponse(out), nil
 }
 
@@ -252,20 +251,6 @@ func (h *handler) MarkSessionSeen(ctx context.Context, req api.MarkSessionSeenRe
 		return nil, err
 	}
 	return api.MarkSessionSeen204Response{}, nil
-}
-
-func (h *handler) ResolveAcpInteraction(ctx context.Context, req api.ResolveAcpInteractionRequestObject) (api.ResolveAcpInteractionResponseObject, error) {
-	if req.Body == nil || req.Body.InteractionID == "" {
-		return nil, errInvalid
-	}
-	c, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId)
-	if err != nil {
-		return nil, err
-	}
-	if err := h.Sessions.ResolveAcpInteraction(botID(ctx), c, *req.Body); err != nil {
-		return nil, err
-	}
-	return api.ResolveAcpInteraction200JSONResponse{Status: api.OkStatusOk}, nil
 }
 
 func (h *handler) ListSessionMonitors(ctx context.Context, req api.ListSessionMonitorsRequestObject) (api.ListSessionMonitorsResponseObject, error) {

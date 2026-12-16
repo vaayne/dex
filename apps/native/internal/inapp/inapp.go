@@ -1,4 +1,4 @@
-// Package inapp embeds Dex. The desktop ACP bridge and local OAuth use separate loopback listeners.
+// Package inapp embeds Dex. The desktop CLI bridge and local OAuth use separate loopback listeners.
 package inapp
 
 import (
@@ -69,9 +69,9 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 		var err error
 		listener, err = new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0")
 		if err != nil {
-			return nil, fmt.Errorf("listen for local ACP MCP: %w", err)
+			return nil, fmt.Errorf("listen for local CLI MCP: %w", err)
 		}
-		config.AcpMCPURL = "http://" + listener.Addr().String() + engine.AcpMCPPath
+		config.CLIMCPURL = "http://" + listener.Addr().String() + engine.CLIMCPPath
 	}
 	a, err := app.Start(ctx, config)
 	if err != nil {
@@ -88,7 +88,7 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 			ReadHeaderTimeout: 5 * time.Second,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				// The rest of the unauthenticated workspace API stays in process.
-				if r.URL.EscapedPath() != engine.AcpMCPPath {
+				if r.URL.EscapedPath() != engine.CLIMCPPath {
 					http.NotFound(w, r)
 					return
 				}
@@ -97,7 +97,7 @@ func Start(ctx context.Context, cfg Config) (*Runtime, error) {
 		}
 		go func() {
 			if err := rt.mcpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				slog.Error("serve local ACP MCP", "err", err)
+				slog.Error("serve local CLI MCP", "err", err)
 			}
 		}()
 	}
@@ -240,7 +240,7 @@ func (rt *Runtime) shutdown() error {
 	rt.stop()
 	rt.gate.Unlock()
 	rt.stopOAuthRelay()
-	// ACP tools use the grant context instead of the HTTP request context.
+	// CLI tools use the grant context instead of the HTTP request context.
 	rt.app.Cancel()
 	var err error
 	if rt.mcpServer != nil {

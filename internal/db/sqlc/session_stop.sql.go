@@ -11,7 +11,7 @@ import (
 )
 
 const getBotSession = `-- name: GetBotSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions
 WHERE id = ?1 AND bot_id = ?2
 `
 
@@ -38,14 +38,13 @@ func (q *Queries) GetBotSession(ctx context.Context, arg GetBotSessionParams) (S
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
-		&i.AcpMode,
 		&i.SeenAt,
 	)
 	return i, err
 }
 
 const getSessionByExecution = `-- name: GetSessionByExecution :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions WHERE bot_id = ? AND execution_id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE bot_id = ? AND execution_id = ?
 `
 
 type GetSessionByExecutionParams struct {
@@ -71,7 +70,6 @@ func (q *Queries) GetSessionByExecution(ctx context.Context, arg GetSessionByExe
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
-		&i.AcpMode,
 		&i.SeenAt,
 	)
 	return i, err

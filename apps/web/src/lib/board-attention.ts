@@ -31,19 +31,16 @@ export function attentionItems(
     session.question ? [{ session, question: session.question }] : [],
   );
 
-  const interactions = sessions.filter((session) => session.state === "attention" && !session.question);
   const results = (attention?.results ?? []).filter(forBot);
   const setup = (attention?.automations ?? []).filter((item) => item.setup && forBot(item));
   const taskAttention = (attention?.taskAttention ?? []).filter((item) => !bot || item.assigneeBotId === bot);
   // A held event has no Bot until the Owner attaches it. Blocked Tasks have their own section.
   const held = bot ? undefined : heldEvents;
 
-  const needsYouCount =
-    questions.length + interactions.length + setup.length + taskAttention.length + (held?.total ?? 0);
+  const needsYouCount = questions.length + setup.length + taskAttention.length + (held?.total ?? 0);
 
   return {
     questions,
-    interactions,
     results,
     setup,
     taskAttention,

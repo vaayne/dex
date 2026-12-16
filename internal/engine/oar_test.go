@@ -44,50 +44,44 @@ esac
 	if err != nil || len(models) != 2 || models[0].ID != "m" || models[0].Name != "Model" || !models[0].SupportsImages || !models[0].Reasoning {
 		t.Fatal(models, err)
 	}
-	if modes := c.ACPModes(p.ID); len(modes) != 1 || modes[0].Name != "Full access" || c.ACPCanSteer(p.ID) {
-		t.Fatal(modes)
-	}
-	q, err := c.ACPQuota(t.Context(), p.ID)
+	q, err := c.CLIQuota(t.Context(), p.ID)
 	if err != nil || !q.Supported || len(q.Pools) != 1 || len(q.Pools[0].Meters) != 1 || q.Pools[0].Meters[0].UsedPercent == nil || *q.Pools[0].Meters[0].UsedPercent != 25 {
 		t.Fatal(q, err)
 	}
-	if u, err := c.ACPUpdateStatus(t.Context(), p.ID); err != nil || u.Supported {
-		t.Fatal(u, err)
-	}
 	t.Run("resume with off only when listed", func(t *testing.T) {
-		b, err := a.PinAcp(t.Context(), t.TempDir())
+		b, err := a.PinCLI(t.Context(), t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
-		b.Command, b.Args, b.API, b.ProviderID = command, p.Args, p.API, p.ID
+		b.Command, b.Args, b.ProviderID = command, p.Args, p.ID
 		b.ExternalID, b.ThinkingLevel = "session", "off"
 		for _, id := range []string{"m", "other"} {
 			b.ModelID = id
-			if _, failure := runACPFixture(t, a, &b, "next"); failure != "" {
+			if _, failure := runCLIFixture(t, a, &b, "next"); failure != "" {
 				t.Fatalf("resume %s: %s", id, failure)
 			}
 		}
 	})
 }
 
-func oarFixture(t *testing.T, remote bool, caps, script string) (*Bots, *AcpBinding) {
+func oarFixture(t *testing.T, remote bool, caps, script string) (*Bots, *CLIBinding) {
 	t.Helper()
 	dir := t.TempDir()
-	a := coreEngine(t, Config{AcpTimeout: 15 * time.Second, OpenUpload: func(_ string, id string) (io.ReadCloser, Attachment, error) {
+	a := coreEngine(t, Config{CLITimeout: 15 * time.Second, OpenUpload: func(_ string, id string) (io.ReadCloser, Attachment, error) {
 		return io.NopCloser(strings.NewReader(id)), Attachment{MimeType: "image/png"}, nil
 	}})
-	b, err := a.PinAcp(t.Context(), dir)
+	b, err := a.PinCLI(t.Context(), dir)
 	if remote {
-		a.Catalog.acpRunners = newCLIRunner(t).Runners()
-		b, err = a.PinAcpTurn(t.Context(), "remote", "bot", dir)
+		a.Catalog.cliRunners = newCLIRunner(t).Runners()
+		b, err = a.PinCLITurn(t.Context(), "remote", "bot", dir)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command, b.Args, b.API, b.ProviderID = "/bin/sh", "demo", "oar", "demo-cli"
+	b.Command, b.Args, b.ProviderID = "/bin/sh", "demo", "demo-cli"
 	b.Instructions = "bot instructions"
 	b.DexRouting = "bridge enabled"
-	b.MCPServers = []AcpMCPServer{{Name: "dex", Command: "dex", Args: []string{"acp-mcp-bridge"}, Env: []acpMCPEnvVar{{Name: "DEX_MCP_URL", Value: "http://example.invalid"}, {Name: "DEX_MCP_TOKEN", Value: "test-value"}}}}
+	b.MCPServers = []CLIMCPServer{{Name: "dex", Command: "dex", Args: []string{"cli-mcp-bridge"}, Env: map[string]string{"DEX_MCP_URL": "http://example.invalid", "DEX_MCP_TOKEN": "test-value"}}}
 	shell := `#!/bin/sh
 set -eu
 if [ "$0" = installation ]; then
@@ -104,7 +98,7 @@ shift
 			t.Fatal(err)
 		}
 	}
-	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{{ID: b.ProviderID, API: b.API, Command: b.Command, Args: b.Args, RunnerID: b.RunnerID, Models: []string{"m"}}})
+	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{{ID: b.ProviderID, API: "oar", Command: b.Command, Args: b.Args, RunnerID: b.RunnerID, Models: []string{"m"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,14 +146,14 @@ printf '%s\n' '[{"kind":"reasoning","content":{"kind":"text","text":"think"}},{"
 echo '{"outcome":{"kind":"completed"}}'
 `)
 	b.ModelID, b.ThinkingLevel = "m", "high"
-	prompt := AcpPrompt{Handoff: func() string { return "-hello world\nline two\n\nAttached files:\n- /a\n- /b" }, Attachments: []Attachment{{ID: "first", Name: "A", Path: "/a"}, {ID: "second", Name: "B", Path: "/b"}}}
+	prompt := CLIPrompt{Handoff: func() string { return "-hello world\nline two\n\nAttached files:\n- /a\n- /b" }, Attachments: []Attachment{{ID: "first", Name: "A", Path: "/a"}, {ID: "second", Name: "B", Path: "/b"}}}
 	var text, thinking string
-	var tools []AcpToolUpdate
+	var tools []CLIToolUpdate
 	var usage ai.Usage
-	var metadata AcpMetadata
-	hooks := fixtureAcpHooks(b)
-	hooks.OnMetadata = func(m AcpMetadata) { metadata = m }
-	answer, failure := a.PromptAcp(t.Context(), *b, prompt, AcpStream{
+	var metadata CLIUsage
+	hooks := fixtureCLIHooks(b)
+	hooks.OnContextUsage = func(m CLIUsage) { metadata = m }
+	answer, failure := a.PromptCLI(t.Context(), *b, prompt, CLIStream{
 		OnText: func(s string) {
 			if b.ExternalID != "session" {
 				t.Error("unconfirmed session")
@@ -167,10 +161,10 @@ echo '{"outcome":{"kind":"completed"}}'
 			text += s
 		},
 		OnThinking: func(s string) { thinking += s },
-		OnTool:     func(u AcpToolUpdate) { tools = append(tools, u) },
+		OnTool:     func(u CLIToolUpdate) { tools = append(tools, u) },
 		OnUsage:    func(u ai.Usage) { usage = u },
 	}, hooks)
-	if failure != "" || answer != "reply" || text != answer || thinking != "think" || usage.TotalTokens != 12 || usage.Input != 7 || metadata.Usage == nil || metadata.Usage.Used != 4 {
+	if failure != "" || answer != "reply" || text != answer || thinking != "think" || usage.TotalTokens != 12 || usage.Input != 7 || metadata.Used != 4 {
 		t.Fatalf("%q %q %q %q %+v %+v", answer, failure, text, thinking, usage, metadata)
 	}
 	if len(tools) != 4 || tools[0].Name != "mcp__dex__read" || tools[3].Status != "completed" || tools[3].Output == nil || *tools[3].Output != "ok" {
@@ -182,7 +176,7 @@ echo '{"outcome":{"kind":"completed"}}'
 			t.Fatal(tools)
 		}
 	}
-	if _, failure := runACPFixture(t, a, b, "next"); failure != "" {
+	if _, failure := runCLIFixture(t, a, b, "next"); failure != "" {
 		t.Fatal(failure)
 	}
 	if data, err := os.ReadFile(filepath.Join(b.Cwd, "probes")); err != nil || string(data) != "x" {
@@ -200,7 +194,7 @@ echo '{"kind":"frame","sessionId":"root","body":{"events":[{"kind":"text_delta",
 echo '{"outcome":{"kind":"completed"}}'
 `)
 	var text string
-	answer, failure := runACPFixtureStream(t.Context(), a, b, "hello", AcpStream{OnText: func(s string) { text += s }})
+	answer, failure := runCLIFixtureStream(t.Context(), a, b, "hello", CLIStream{OnText: func(s string) { text += s }})
 	if failure != "" || answer != "answer" || text != answer || b.ExternalID != "root" {
 		t.Fatalf("answer=%q stream=%q session=%q failure=%q", answer, text, b.ExternalID, failure)
 	}
@@ -219,17 +213,16 @@ fi
 echo '{"kind":"frame","sessionId":"retry","body":{"events":[]}}'
 echo '{"outcome":{"kind":"completed"}}'
 `)
-	hooks := fixtureAcpHooks(b)
-	var seen int64
-	hooks.SetInput = func(_ context.Context, id int64) error { seen = id; return nil }
-	hooks.ReleaseCreation = func(context.Context) error { b.CreationStarted = false; return nil }
-	p := AcpPrompt{Text: "hello", UserMessage: true, InputID: 9, SeenInput: 4}
-	_, failure := a.PromptAcp(t.Context(), *b, p, AcpStream{}, hooks)
-	if !strings.Contains(failure, "session did not open") || strings.ContainsAny(failure, "\r\n") || strings.Contains(failure, "test-value") || len(failure) > 360 || seen != 4 || b.CreationStarted || b.ProcessGroup != 0 {
-		t.Fatalf("failure=%q seen=%d", failure, seen)
+	hooks := fixtureCLIHooks(b)
+	released := false
+	hooks.ReleaseCreation = func(context.Context) error { released = true; return nil }
+	p := CLIPrompt{Text: "hello", UserMessage: true}
+	_, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, hooks)
+	if !strings.Contains(failure, "session did not open") || strings.ContainsAny(failure, "\r\n") || strings.Contains(failure, "test-value") || len(failure) > 360 || !released || b.ProcessGroup != 0 {
+		t.Fatalf("failure=%q", failure)
 	}
-	if _, failure := a.PromptAcp(t.Context(), *b, p, AcpStream{}, hooks); failure != "" || b.ExternalID != "retry" || seen != 9 {
-		t.Fatal(failure, seen)
+	if _, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, fixtureCLIHooks(b)); failure != "" || b.ExternalID != "retry" {
+		t.Fatal(failure)
 	}
 }
 
@@ -250,7 +243,7 @@ read -r line
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var dir string
-			_, failure := runACPFixtureStream(ctx, a, b, "hello", AcpStream{OnText: func(string) {
+			_, failure := runCLIFixtureStream(ctx, a, b, "hello", CLIStream{OnText: func(string) {
 				defer cancel()
 				data, err := os.ReadFile(filepath.Join(b.Cwd, "config-path"))
 				if err != nil {
@@ -296,7 +289,7 @@ esac
 	if _, err := c.ConfigureAsync(t.Context(), []ProviderSettings{p}); err != nil {
 		t.Fatal(err)
 	}
-	if q, err := c.ACPQuota(t.Context(), p.ID); err != nil || q.Supported || len(q.Pools) != 0 {
+	if q, err := c.CLIQuota(t.Context(), p.ID); err != nil || q.Supported || len(q.Pools) != 0 {
 		t.Fatal(q, err)
 	}
 	for runtime, want := range map[string]string{"missing": "not_found", "outdated": "upgrade required", "demo": "Log in", "invalid": "Invalid OAR"} {
@@ -307,7 +300,7 @@ esac
 	}
 }
 
-func TestUserKeepsConfirmedOARSessionOnTurnFailure(t *testing.T) {
+func TestUserDiscardsOARSessionOnTurnFailure(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, ending, want string }{
 		{"no outcome", "echo 'no result' >&2", "no result"},
@@ -318,10 +311,61 @@ func TestUserKeepsConfirmedOARSessionOnTurnFailure(t *testing.T) {
 			t.Parallel()
 			a, b := oarFixture(t, false, "{}", `echo '{"kind":"request","sessionId":"kept"}'
 `+tc.ending)
-			_, failure := runACPFixture(t, a, b, "prompt")
-			if !strings.Contains(failure, tc.want) || b.ExternalID != "kept" || b.ProcessGroup != 0 {
+			_, failure := runCLIFixture(t, a, b, "prompt")
+			if !strings.Contains(failure, tc.want) || b.ExternalID != "" || b.ProcessGroup != 0 {
 				t.Fatalf("failure=%q session=%q group=%d", failure, b.ExternalID, b.ProcessGroup)
 			}
 		})
+	}
+}
+
+func TestUserGetsConfirmedAnswerAfterCLIProviderRemoval(t *testing.T) {
+	t.Parallel()
+	// Given a queued input with a confirmed answer when the provider disappears.
+	ctx := t.Context()
+	started, release := make(chan struct{}), make(chan struct{})
+	a := coreEngine(t, Config{CLITurn: func(ctx context.Context, r CLIRequest, _ CLIStream) (string, string) {
+		if r.RequestID == "active" {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return "", "cancelled"
+			}
+		}
+		if r.RequestID == "queued" && r.Target != nil {
+			t.Error("removed provider still executable")
+		}
+		return "saved " + r.RequestID, ""
+	}})
+	if _, err := a.Catalog.ConfigureAsync(ctx, []ProviderSettings{{ID: "saved", API: "oar", Command: "unused", Args: "demo", Models: []string{"m"}}}); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{CLI: true, Model: ModelRef{Provider: "saved", ModelID: "m"}}
+	ref := coreCreate(t, a, "alpha", opts)
+	submit := func(id string) *Submission {
+		s, err := a.Submit(ctx, ref, Input{Options: opts, Kind: "message", RequestID: id, Content: "prompt", Origin: "web"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := submit("active")
+	select {
+	case <-started:
+	case <-time.After(15 * time.Second):
+		t.Fatal("turn never started")
+	}
+	second := submit("queued")
+	// When the next generation starts without its provider.
+	_, err := a.Catalog.ConfigureAsync(ctx, nil)
+	close(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coreWait(t, first)
+	// Then recovery can return the receipt without dispatching to a model.
+	if got := coreWait(t, second); got.Answer != "saved queued" {
+		t.Fatalf("missing confirmed answer: %+v", got)
 	}
 }

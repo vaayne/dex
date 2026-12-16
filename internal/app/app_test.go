@@ -19,9 +19,9 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
+	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/mcptest"
 	"github.com/recally-io/dex/internal/runner/runnertest"
@@ -41,8 +41,8 @@ type dex struct {
 
 func TestMain(m *testing.M) {
 	runnertest.DispatchHelperMain()
-	if len(os.Args) == 2 && os.Args[1] == acpproc.AcpMCPBridge {
-		if err := acpproc.RunAcpMCPBridge(context.Background(), os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN")); err != nil {
+	if len(os.Args) == 2 && os.Args[1] == cliproc.CLIMCPBridge {
+		if err := cliproc.RunCLIMCPBridge(context.Background(), os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN")); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -84,7 +84,7 @@ func startDexHome(t *testing.T, cfg app.Config, home string) *dex {
 		cfg.BuiltinPlugins = builtin.Packages()
 	}
 	srv := httptest.NewUnstartedServer(nil)
-	cfg.AcpMCPURL = "http://" + srv.Listener.Addr().String() + engine.AcpMCPPath
+	cfg.CLIMCPURL = "http://" + srv.Listener.Addr().String() + engine.CLIMCPPath
 	a, err := app.Start(t.Context(), cfg)
 	if err != nil {
 		srv.Close()

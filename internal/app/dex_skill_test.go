@@ -36,8 +36,8 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			writeFile(t, filepath.Join(project, "AGENTS.md"), "project-instruction-fixture")
 			writeFile(t, filepath.Join(project, ".agents", "skills", "shadow", "SKILL.md"), "---\nname: dex\ndescription: project-dex-shadow\n---\n")
 			// When a plain turn reaches the fixture provider, capture the actual request.
-			requests := registerAcpTestAPI(t, d, nil)
-			finish := acpToolListTurn(t, d, kind)("acp-test-api", "test-api", project)
+			requests := registerCLITestAPI(t, d, nil)
+			finish := cliToolListTurn(t, d, kind)("cli-test-api", "test-api", project)
 			text, names, _ := dexSkillRequest(t, requests)
 			finish()
 			// Then only applicable introductions, paths, and essential context are sent up front.
@@ -204,38 +204,38 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 	}
 	waitAnswer(t, d, turn)
 
-	// Then ACP discovers skill_read, reads the same bytes and cannot edit or delete them.
-	registerAcpProvider(t, d)
+	// Then CLI discovers skill_read, reads the same bytes and cannot edit or delete them.
+	registerCLIProvider(t, d)
 	cliProject := t.TempDir()
-	release := holdAcpMCP(t, cliProject)
-	finish := acpToolListTurn(t, d, "Web")(acpProviderID, "default", cliProject)
-	client := connectAcpMCP(t, awaitAcpMCP(t, cliProject, "resume"))
-	listed := requireAcpToolText(t, client, "skill_list", nil)
+	release := holdCLIMCP(t, cliProject)
+	finish := cliToolListTurn(t, d, "Web")(cliProviderID, "default", cliProject)
+	client := connectCLIMCP(t, awaitCLIMCP(t, cliProject))
+	listed := requireCLIToolText(t, client, "skill_list", nil)
 	if !strings.Contains(listed, `"path":"builtin/dex/SKILL.md"`) || !strings.Contains(listed, `"scope":"builtin"`) {
-		t.Fatalf("ACP skill_list did not discover the embedded skill: %q", listed)
+		t.Fatalf("CLI skill_list did not discover the embedded skill: %q", listed)
 	}
-	index := requireAcpToolText(t, client, "skill_read", map[string]any{"path": "builtin/dex/SKILL.md"})
+	index := requireCLIToolText(t, client, "skill_read", map[string]any{"path": "builtin/dex/SKILL.md"})
 	for _, topic := range []string{"memory", "extensions", "session", "task", "automation", "genui"} {
 		if !strings.Contains(index, "references/"+topic+".md") {
 			t.Errorf("skill index does not link %s", topic)
 		}
 	}
 	for _, path := range []string{"builtin/dex/../../go.mod", "builtin/dex/refs/memory.md"} {
-		if res := callAcpTool(t, client, "skill_read", map[string]any{"path": path}); !res.IsError {
+		if res := callCLITool(t, client, "skill_read", map[string]any{"path": path}); !res.IsError {
 			t.Errorf("skill_read accepted a traversal or the old reference path: %s", path)
 		}
 	}
-	read := requireAcpToolText(t, client, "skill_read", map[string]any{"path": memoryRef})
-	t.Logf("ACP reference response content: %d bytes (without JSON-RPC framing)", len(read))
+	read := requireCLIToolText(t, client, "skill_read", map[string]any{"path": memoryRef})
+	t.Logf("CLI reference response content: %d bytes (without JSON-RPC framing)", len(read))
 	if read != first[0] {
-		t.Errorf("native and ACP reference contents differ")
+		t.Errorf("native and CLI reference contents differ")
 	}
 	for name, args := range map[string]map[string]any{
 		"skill_edit":   {"path": memoryRef, "edits": []map[string]string{{"oldText": "Agent", "newText": "Shadow"}}},
 		"skill_delete": {"path": "builtin/dex"},
 	} {
-		res := callAcpTool(t, client, name, args)
-		if !res.IsError || !strings.Contains(acpMCPText(t, res), "read-only") {
+		res := callCLITool(t, client, name, args)
+		if !res.IsError || !strings.Contains(cliMCPText(t, res), "read-only") {
 			t.Errorf("%s did not reject the built-in path: %+v", name, res)
 		}
 	}

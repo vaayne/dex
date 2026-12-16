@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/acpproc"
 )
 
 const (
@@ -27,7 +26,7 @@ const (
 	// MethodCancel stops the call with the same tag.
 	MethodCancel = "cancel"
 
-	MethodAcpGroupExists = "acp-group-exists"
+	MethodCLIGroupExists = "cli-group-exists"
 
 	MethodSpawn   = "spawn"
 	MethodSpawned = "spawned"
@@ -53,18 +52,17 @@ const (
 
 // Ready describes the machine and its capabilities at connection time.
 type Ready struct {
-	OS               string        `json:"os"`
-	Arch             string        `json:"arch"`
-	Home             string        `json:"home,omitempty"`
-	Workspace        string        `json:"workspace,omitempty"`
-	Version          string        `json:"version,omitempty"`
-	CanSelfUpdate    bool          `json:"canSelfUpdate,omitzero"`
-	SelfUpdateReason string        `json:"selfUpdateReason,omitempty"`
-	Capabilities     []string      `json:"capabilities,omitempty"`
-	AcpHostKey       string        `json:"acpHostKey,omitempty"`
-	AcpClis          []acpproc.CLI `json:"acpClis,omitempty"`
-	AcpMCPCommand    string        `json:"acpMcpCommand,omitempty"`
-	AcpMCPURL        string        `json:"acpMcpUrl,omitempty"`
+	OS               string   `json:"os"`
+	Arch             string   `json:"arch"`
+	Home             string   `json:"home,omitempty"`
+	Workspace        string   `json:"workspace,omitempty"`
+	Version          string   `json:"version,omitempty"`
+	CanSelfUpdate    bool     `json:"canSelfUpdate,omitzero"`
+	SelfUpdateReason string   `json:"selfUpdateReason,omitempty"`
+	Capabilities     []string `json:"capabilities,omitempty"`
+	CLIHostKey       string   `json:"cliHostKey,omitempty"`
+	CLIMCPCommand    string   `json:"cliMcpCommand,omitempty"`
+	CLIMCPURL        string   `json:"cliMcpUrl,omitempty"`
 }
 
 func (r Ready) HasCapability(name string) bool { return slices.Contains(r.Capabilities, name) }
@@ -109,12 +107,12 @@ type SpawnParams struct {
 	Args []string `json:"args,omitzero"`
 }
 
-type AcpGroupParams struct {
+type CLIGroupParams struct {
 	Identity
 	Group int `json:"group"`
 }
 
-type AcpGroupResult struct {
+type CLIGroupResult struct {
 	Exists bool `json:"exists"`
 }
 

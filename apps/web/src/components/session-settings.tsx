@@ -1,14 +1,13 @@
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState, type RefObject } from "react";
-import { ChevronDown, Cpu, Folder, Shield } from "lucide-react";
+import { ChevronDown, Cpu, Folder } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
-import type { AcpMode, AcpUsage, Item, Session, SessionSettingsInput } from "../api/generated/types.gen";
+import type { CliUsage, Item, Session, SessionSettingsInput } from "../api/generated/types.gen";
 import { patchSessionSettings } from "../api/generated/sdk.gen";
 import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
-import { errorText, refreshSessions } from "../lib/queries";
-import { useApp } from "../lib/app-state";
+import { refreshSessions } from "../lib/queries";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { AdaptiveOverlay } from "./dialog";
@@ -16,33 +15,10 @@ import { SessionRunner } from "./session-runner";
 import { folderName, ProjectBrowser } from "./session-project";
 import { ModelPicker } from "./model-picker";
 import { Button } from "./ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "./ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 // The Composer waits for this save. The model of a CLI provider selects the machine of the next message.
 export const sessionSettingsSaveKey = (sessionId: number) => ["patchSessionSettings", sessionId];
-
-export function defaultAcpMode(modes: AcpMode[], command?: string): AcpMode | undefined {
-  const isAgy = command?.split(/[\\/]/).pop() === "agy";
-
-  return (
-    (isAgy
-      ? (modes.find(({ id }) => id === "full-access") ??
-        modes.find(({ name }) => name.trim().toLowerCase() === "full access"))
-      : undefined) ??
-    modes.find(({ id }) => id === "auto") ??
-    modes.find(({ id }) => id === "bypassPermissions") ??
-    modes.find(({ id }) => id === "bypass") ??
-    modes.find(({ id }) => id === "default") ??
-    modes[0]
-  );
-}
 
 // Task overrides apply from the next message. An unset field follows the bot.
 function useSettingsSave(session: Session) {
@@ -99,7 +75,6 @@ export function SessionModel({ session, settings }: { session: Session; settings
           change({
             provider: model?.provider ?? "",
             modelId: model?.id ?? "",
-            acpMode: (model?.provider ?? settings.bot.provider) === provider ? undefined : "",
           }),
       }}
       trigger={
@@ -216,88 +191,20 @@ export function SessionLocationDialog({
   );
 }
 
-export function SessionAcpMode({
-  session,
-  settings,
-  pending: settingsPending,
-}: {
-  session: Session;
-  settings: Settings;
-  pending: boolean;
-}) {
-  const { change, pending } = useSettingsSave(session);
-  const { notify } = useApp();
-  const [modeOpen, setModeOpen] = useState(false);
-  const own = session.settings;
-  const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
-
-  const acpProvider = settings.providers.find(
-    (p) => p.id === provider && (p.api === "acp" || p.api === "oar"),
-  );
-
-  const modes = acpProvider?.acpModes ?? [];
-  const selectedMode = own.acpMode || (defaultAcpMode(modes, acpProvider?.command)?.id ?? "");
-  const showMode = modes.length > 0;
-  const modeName = modes.find(({ id }) => id === selectedMode)?.name ?? selectedMode;
-
-  useNativeBackOverlay(showMode && modeOpen, () => setModeOpen(false));
-
-  const saveMode = useMutation({
-    mutationFn: (acpMode: string) => change({ acpMode }),
-    onError: (error) => notify(`The ACP mode did not change. ${errorText(error)}`),
-  });
-
-  if (!showMode) return null;
-
-  return (
-    <DropdownMenu open={modeOpen} onOpenChange={setModeOpen}>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-6 min-w-11 max-w-28 shrink-0 gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground sm:max-w-40 max-sm:min-h-11 pointer-coarse:min-h-11"
-          />
-        }
-        aria-label="Set ACP mode"
-        title={modeName}
-        disabled={pending || settingsPending}
-      >
-        <Shield className="size-3 shrink-0" aria-hidden />
-        <span className="truncate">{modeName}</span>
-        <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="end" sideOffset={6} className="max-w-64">
-        <DropdownMenuRadioGroup value={selectedMode} onValueChange={(value) => saveMode.mutate(value)}>
-          {modes.map(({ id, name, description }) => (
-            <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span>{name}</span>
-                {description ? <span className="text-xs text-muted-foreground">{description}</span> : null}
-              </span>
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const clampPct = (used: number, size: number) => Math.min(100, Math.max(0, Math.round((100 * used) / size)));
 
 export function resolveContextUsage(
-  isAcp: boolean,
+  isCli: boolean,
   items: Item[],
-  acpUsage?: AcpUsage,
+  cliUsage?: CliUsage,
   contextWindow?: number,
 ) {
-  if (isAcp) {
-    if (!acpUsage || acpUsage.size <= 0) return null;
-    const { used, size, cost } = acpUsage;
+  if (isCli) {
+    if (!cliUsage || cliUsage.size <= 0) return null;
+    const { used, size } = cliUsage;
 
-    return { used, size, pct: clampPct(used, size), cost, estimated: false };
+    return { used, size, pct: clampPct(used, size), estimated: false };
   }
 
   if (!contextWindow || contextWindow <= 0) return null;
@@ -366,14 +273,6 @@ export function ContextRing({
   const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
   const summary = `${count(usage.used)} / ${count(usage.size)} tokens`;
 
-  const price =
-    usage.cost && /^[A-Z]{3}$/i.test(usage.cost.currency)
-      ? new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: usage.cost.currency.toUpperCase(),
-        }).format(usage.cost.amount)
-      : null;
-
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -411,7 +310,6 @@ export function ContextRing({
           {summary}
           {usage.estimated ? " · Estimated" : null}
         </p>
-        {price ? <p className="text-xs text-muted-foreground tabular-nums">Cost {price}</p> : null}
         {onCompact ? (
           <div className="border-t border-border pt-2">
             <Button

@@ -17,7 +17,6 @@ import {
   compactSessionMutation,
   forkSessionMutation,
   withdrawMessageMutation,
-  resolveAcpInteractionMutation,
   listModelsOptions,
   listSessionMonitorsOptions,
   listSessionsOptions,
@@ -37,7 +36,6 @@ import {
   ContextRing,
   ContextRingIcon,
   resolveContextUsage,
-  SessionAcpMode,
   SessionLocationDialog,
   SessionLocationTrigger,
   SessionModel,
@@ -58,7 +56,6 @@ import { Composer } from "../components/composer";
 import { automationResultsOptions, useDismissResults, useReadResultsOnOpen } from "../lib/automation-results";
 import { hasContext, useClearContext, LoadEarlierButton } from "../components/timeline-actions";
 import { QuestionCard } from "../components/bot/question-card";
-import { AcpInteractionCard } from "../components/bot/acp-interaction-card";
 import { GenUIActionContext } from "../components/bot/genui-view";
 import { ThreadContext } from "../components/bot/thread";
 import {
@@ -385,22 +382,15 @@ function Session({
 
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
 
-  const acpProvider = settings.providers.find(
-    (p) => p.id === effectiveModelProvider && (p.api === "acp" || p.api === "oar"),
-  );
+  const cliProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "oar");
 
-  const isAcp = Boolean(acpProvider);
+  const isCli = Boolean(cliProvider);
 
   const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";
-  const modelReady = model.ok || (!isAcp && fallback.ok);
+  const modelReady = model.ok || (!isCli && fallback.ok);
 
   // Withdrawing an answer opens its question again.
   const withdraw = useMutation({ ...withdrawMessageMutation(), onSuccess: () => void refetchSession() });
-
-  const resolveInteraction = useMutation({
-    ...resolveAcpInteractionMutation(),
-    onSuccess: () => void refetchSession(),
-  });
 
   // The native queue is the source of the list: only messages that the stream shows as queued can be withdrawn.
   const queuedActions: QueuedActions = {
@@ -494,12 +484,12 @@ function Session({
     .slice(0, 3);
 
   const runnerBlock = useRunnerSendBlock(session.data);
-  const savingModelOrMode = useIsMutating({ mutationKey: sessionSettingsSaveKey(sessionId) }) > 0;
+  const savingModel = useIsMutating({ mutationKey: sessionSettingsSaveKey(sessionId) }) > 0;
   const savingProject = useIsMutating({ mutationKey: sessionProjectSaveKey(sessionId) }) > 0;
-  const savingSettings = savingModelOrMode || savingProject;
+  const savingSettings = savingModel || savingProject;
   const savingRunner = useIsMutating({ mutationKey: sessionRunnerSaveKey(sessionId) }) > 0;
   const locationPending = savingRunner || savingProject;
-  const settingsPending = locationPending || savingModelOrMode;
+  const settingsPending = locationPending || savingModel;
 
   const reason = !modelReady
     ? "Choose an available model before you send."
@@ -603,9 +593,6 @@ function Session({
     },
   };
 
-  const cliCommands = acpProvider?.acpCommands;
-  const cliCompact = cliCommands?.some(({ name }) => name.toLowerCase() === "compact");
-
   const commands: SlashCommand[] = [
     {
       name: "clear",
@@ -615,19 +602,13 @@ function Session({
       unavailable: empty ? "The context is already empty." : undefined,
       run: (handoff) => clear.submit(handoff),
     },
-    ...(cliCompact
-      ? []
-      : [
-          isAcp
-            ? { ...compactCommand, unavailable: "Use /clear or switch to an API model." }
-            : compactCommand,
-        ]),
+    isCli ? { ...compactCommand, unavailable: "Use /clear or switch to an API model." } : compactCommand,
   ];
 
   const contextUsage = resolveContextUsage(
-    isAcp,
+    isCli,
     items,
-    session.data?.acpUsage,
+    session.data?.cliUsage,
     settings.bot.contextWindow ?? settings.contextWindow,
   );
 
@@ -697,7 +678,7 @@ function Session({
   }
 
   function retryText(index: number) {
-    if (isAcp) return;
+    if (isCli) return;
 
     const item = items[index];
 
@@ -718,9 +699,8 @@ function Session({
   }
 
   const running = state.running;
-  const interaction = running ? session.data?.acpInteraction : undefined;
   const openQuestion = session.data?.question?.status === "open" ? session.data.question : undefined;
-  const pendingKey = interaction ? `acp:${interaction.id}` : openQuestion ? `q:${openQuestion.id}` : null;
+  const pendingKey = openQuestion ? `q:${openQuestion.id}` : null;
   const nextRevealedKey = revealedPendingKey === pendingKey ? revealedPendingKey : null;
 
   if (nextRevealedKey !== revealedPendingKey) setRevealedPendingKey(nextRevealedKey);
@@ -729,8 +709,6 @@ function Session({
   const hideComposer = Boolean(pendingKey) && !composerRevealed;
 
   if ((!visible || (hideComposer && !locationPending)) && locationOpen) setLocationOpen(false);
-
-  const resolving = resolveInteraction.variables?.body.interactionId === interaction?.id;
 
   const stoppable = isMain
     ? connection === "ready" && running && Boolean(state.runTarget)
@@ -800,34 +778,13 @@ function Session({
           </div>
         ) : null}
         {clear.error ? <Failure title="Could not clear context" error={clear.error} /> : null}
-        {isAcp && session.data?.acpHandoff ? (
+        {isCli && session.data?.cliHandoff ? (
           <p className="px-2 text-xs text-muted-foreground">
             The next message starts a new CLI session with this conversation as context.
           </p>
         ) : null}
         {session.data ? (
           <SessionMonitors sessionId={session.data.id} visible={visible} ready={connection === "ready"} />
-        ) : null}
-        {interaction ? (
-          <AcpInteractionCard
-            key={interaction.id}
-            interaction={interaction}
-            botName={settings.bot.name}
-            pending={resolving && resolveInteraction.isPending}
-            autoFocus={visible}
-            stoppable={stoppable}
-            stopPending={pending}
-            composerRevealed={composerRevealed}
-            error={resolving && resolveInteraction.error ? errorText(resolveInteraction.error) : undefined}
-            respond={(answer) =>
-              resolveInteraction.mutate({
-                path: { botId, sessionId },
-                body: { interactionId: interaction.id, ...answer },
-              })
-            }
-            onStop={handleStop}
-            onToggleComposer={toggleComposer}
-          />
         ) : null}
         {openQuestion ? (
           <QuestionCard
@@ -855,16 +812,15 @@ function Session({
                   triggerRef={locationTriggerRef}
                   session={session.data}
                   runnerName={runnerName(effectiveRunner)}
-                  quiet={effectiveRunner === "local" && !session.data.cwd && !isAcp}
+                  quiet={effectiveRunner === "local" && !session.data.cwd && !isCli}
                   open={locationOpen}
                   onOpen={() => setLocationOpen(true)}
                 />
-                <SessionAcpMode session={session.data} settings={settings} pending={settingsPending} />
                 {contextUsage ? (
                   <ContextRing
                     usage={contextUsage}
                     onCompact={
-                      !isAcp && !empty && !running && !pending
+                      !isCli && !empty && !running && !pending
                         ? () => void compactCommand.run("").catch(() => {})
                         : undefined
                     }
@@ -876,7 +832,6 @@ function Session({
           controlsIndicator={contextUsage ? <ContextRingIcon pct={contextUsage.pct} /> : null}
           controlsTitle={contextUsage ? `Session settings · Context ${contextUsage.pct}%` : undefined}
           commands={commands}
-          cliCommands={cliCommands}
           fix={
             modelReady ? (
               runnerBlock && !settingsPending ? (
@@ -910,7 +865,7 @@ function Session({
           }
           files={files}
           running={running}
-          queueOnly={isAcp && !acpProvider?.acpCanSteer}
+          queueOnly={isCli}
           stoppable={stoppable}
           pending={pending}
           disabledReason={reason}
@@ -1005,7 +960,7 @@ function Session({
               notifications={state.notifications?.entries}
               running={running}
               retry={retryText}
-              canRetry={!isAcp && hasSession && !reason && !pending}
+              canRetry={!isCli && hasSession && !reason && !pending}
               memory={memory}
               runners={runnerNames}
               queuedActions={hasSession ? queuedActions : undefined}
@@ -1013,7 +968,7 @@ function Session({
             />
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>
-        {state.retry && !isAcp ? <RetryNotice retry={state.retry} /> : null}
+        {state.retry && !isCli ? <RetryNotice retry={state.retry} /> : null}
         {running &&
         !state.retry &&
         !items.some((item) => item.kind === "tool" && item.status === "running") &&

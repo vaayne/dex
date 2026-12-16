@@ -120,7 +120,6 @@ export function Composer({
   onTextChange,
   placeholder,
   commands,
-  cliCommands,
   autoFocus = false,
 }: {
   /** Actions inside the composer card. */
@@ -144,7 +143,6 @@ export function Composer({
   placeholder: string;
   /** Slash commands that Dex runs locally. */
   commands?: SlashCommand[];
-  cliCommands?: { name: string; description: string }[];
   autoFocus?: boolean;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
@@ -168,18 +166,11 @@ export function Composer({
   const [hint, setHint] = useState<{ text: string; for: string }>();
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const hasCliCommands = !!cliCommands?.length;
-  const command = commands || hasCliCommands ? parseCommand(text) : undefined;
+  const command = commands ? parseCommand(text) : undefined;
 
-  const menuCommands: SlashChoice[] = [
-    ...(commands ?? []),
-    ...(cliCommands ?? []).flatMap(({ name, description }) =>
-      findCommand(commands ?? [], name.toLowerCase()) ? [] : [{ name, help: description, args: "" }],
-    ),
-  ];
+  const menuCommands: SlashChoice[] = commands ?? [];
 
   const exact = command && findCommand(menuCommands, command.name);
-  const handlesCommand = command && (!hasCliCommands || findCommand(commands ?? [], command.name));
   const options = command?.typingName && !dismissed ? matchCommands(menuCommands, command.name) : [];
   const highlighted = options[Math.min(active, options.length - 1)];
   const shownHint = hint?.for === text ? hint.text : undefined;
@@ -195,7 +186,7 @@ export function Composer({
   const canSend = (!!text.trim() || !!files?.ready.length) && !blocked && !disabledReason && !pending;
 
   const hasDraft = !!text.trim() || !!files?.files.length;
-  const hasRunMenu = stoppable && hasDraft && !handlesCommand;
+  const hasRunMenu = stoppable && hasDraft && !command;
   const [runMenuOpen, setRunMenuOpen] = useState(false);
 
   if (!hasRunMenu && runMenuOpen) setRunMenuOpen(false);
@@ -254,10 +245,10 @@ export function Composer({
     if (await found.run(arg)) onTextChange("");
   }
 
-  async function send(completes = !hasCliCommands, modeOverride?: SendMode) {
+  async function send(completes = true, modeOverride?: SendMode) {
     if (completes && !exact && highlighted) return complete(highlighted);
 
-    if (command && handlesCommand) {
+    if (command) {
       if (!pending) await runCommand(command.name, command.arg);
 
       return;
@@ -547,9 +538,9 @@ export function Composer({
               type="submit"
               variant="default"
               size="icon-sm"
-              aria-label={handlesCommand ? "Run command" : sendLabel}
-              title={handlesCommand ? "Run command (Enter)" : blocked || sendLabel}
-              disabled={handlesCommand ? pending : !canSend}
+              aria-label={command ? "Run command" : sendLabel}
+              title={command ? "Run command (Enter)" : blocked || sendLabel}
+              disabled={command ? pending : !canSend}
               className={cn(
                 "shrink-0 rounded-md transition-[background-color,border-color,color,box-shadow,translate] duration-200 max-sm:size-11 pointer-coarse:size-11",
                 // A disabled button is gray, so the accent color always means "you can send".

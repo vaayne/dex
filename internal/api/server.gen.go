@@ -1279,21 +1279,6 @@ func (e WakeItemKind) Valid() bool {
 	}
 }
 
-// ACPCommand defines model for ACPCommand.
-type ACPCommand = engine.ACPCommand
-
-// ACPMode defines model for ACPMode.
-type ACPMode = engine.ACPMode
-
-// ACPUsage defines model for ACPUsage.
-type ACPUsage = engine.ACPUsage
-
-// AcpInteraction defines model for AcpInteraction.
-type AcpInteraction = engine.AcpInteraction
-
-// AcpInteractionAnswer defines model for AcpInteractionAnswer.
-type AcpInteractionAnswer = engine.AcpInteractionAnswer
-
 // AppendEvent Appends text to the text of the item with this ID.
 type AppendEvent struct {
 	Id   string          `json:"id"`
@@ -1479,7 +1464,7 @@ type BoardAttentionSession struct {
 	// StalledAt When the running session becomes stalled if there is no new activity, in Unix milliseconds.
 	StalledAt *int64 `json:"stalledAt,omitempty"`
 
-	// State The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+	// State The Session state on Board. attention: an open Question waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
 	State     BoardAttentionSessionState `json:"state"`
 	TaskKey   *string                    `json:"taskKey,omitempty"`
 	TaskTitle *string                    `json:"taskTitle,omitempty"`
@@ -1489,7 +1474,7 @@ type BoardAttentionSession struct {
 	ToolStartedAt *int64 `json:"toolStartedAt,omitempty"`
 }
 
-// BoardAttentionSessionState The Session state on Board. attention: an open Question or ACP interaction waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
+// BoardAttentionSessionState The Session state on Board. attention: an open Question waits. running: admitted input runs. queued: input waits to run. offline: input waits for its disconnected Runner. done and failed: an unread result of a top-level session.
 type BoardAttentionSessionState string
 
 // BoardAttentionTaskReview defines model for BoardAttentionTaskReview.
@@ -1616,6 +1601,9 @@ type BoundaryItemKind string
 
 // BoundaryItemStatus Only on compaction. pending while the summary is made; queued when the summary waits for the run's next boundary (session cancellation drops it); nothing when there was nothing to compact; failed with a reason. Absent on a placed summary.
 type BoundaryItemStatus string
+
+// CLIUsage defines model for CLIUsage.
+type CLIUsage = engine.CLIUsage
 
 // ChannelStatus defines model for ChannelStatus.
 type ChannelStatus = channel.Status
@@ -1797,19 +1785,6 @@ type ItemEvent struct {
 
 // ItemEventType defines model for ItemEvent.Type.
 type ItemEventType string
-
-// LocalCLI defines model for LocalCLI.
-type LocalCLI struct {
-	// Args Preset startup arguments. Empty means no arguments.
-	Args     *string `json:"args,omitempty"`
-	Command  string  `json:"command"`
-	Detected bool    `json:"detected"`
-	Id       string  `json:"id"`
-	Name     string  `json:"name"`
-
-	// Path Absolute executable path on the Runner, if found.
-	Path *string `json:"path,omitempty"`
-}
 
 // McpCatalogEntry defines model for McpCatalogEntry.
 type McpCatalogEntry struct {
@@ -2189,24 +2164,14 @@ type PluginTool struct {
 
 // Provider defines model for Provider.
 type Provider struct {
-	// AcpCanSteer The CLI most recently negotiated ACP v2. An active turn can still require queueing.
-	AcpCanSteer *bool `json:"acpCanSteer,omitempty"`
-
-	// AcpCommands The latest command list that the CLI reports. Dex keeps it in memory.
-	AcpCommands *[]ACPCommand `json:"acpCommands,omitempty"`
-	AcpModes    *[]ACPMode    `json:"acpModes,omitempty"`
-
 	// Api Empty for a built-in provider.
 	Api string `json:"api"`
 
-	// Args Space-separated ACP startup arguments. Empty means no arguments.
-	Args *string `json:"args,omitempty"`
+	// Args OAR runtime ID.
+	Args    *string `json:"args,omitempty"`
+	BaseUrl string  `json:"baseUrl"`
 
-	// AutoApprove Grant one-time CLI permission requests during turns.
-	AutoApprove *bool  `json:"autoApprove,omitempty"`
-	BaseUrl     string `json:"baseUrl"`
-
-	// Command Executable for an ACP provider.
+	// Command Executable for an OAR provider.
 	Command *string `json:"command,omitempty"`
 
 	// Error Why the engine could not list this provider's models.
@@ -2242,14 +2207,11 @@ type ProviderInput struct {
 	// ApiKey Write-only. Empty keeps the saved key.
 	ApiKey *string `json:"apiKey,omitempty"`
 
-	// Args Space-separated ACP startup arguments. Empty means no arguments.
-	Args *string `json:"args,omitempty"`
+	// Args OAR runtime ID.
+	Args    *string `json:"args,omitempty"`
+	BaseUrl *string `json:"baseUrl,omitempty"`
 
-	// AutoApprove Grant one-time CLI permission requests during turns.
-	AutoApprove *bool   `json:"autoApprove,omitempty"`
-	BaseUrl     *string `json:"baseUrl,omitempty"`
-
-	// Command Executable for an ACP provider.
+	// Command Executable for an OAR provider.
 	Command *string `json:"command,omitempty"`
 
 	// ModelConfigs Per-model capability overrides for custom HTTP providers, keyed by model ID.
@@ -2259,7 +2221,7 @@ type ProviderInput struct {
 	Models *[]string `json:"models,omitempty"`
 	Name   *string   `json:"name,omitempty"`
 
-	// RunnerId Runner that lists models and runs this CLI. Empty selects Local. A saved ACP provider cannot change its Runner.
+	// RunnerId Runner that lists models and runs this CLI. Empty selects Local. A saved OAR provider cannot change its Runner.
 	RunnerId *string `json:"runnerId,omitempty"`
 }
 
@@ -2288,24 +2250,24 @@ type ProviderModelsInput struct {
 	// ApiKey Write-only.
 	ApiKey *string `json:"apiKey,omitempty"`
 
-	// Args Space-separated ACP startup arguments. Empty means no arguments.
+	// Args OAR runtime ID.
 	Args *string `json:"args,omitempty"`
 
 	// BaseUrl Required for HTTP providers.
 	BaseUrl *string `json:"baseUrl,omitempty"`
 
-	// Command Executable for an ACP provider.
+	// Command Executable for an OAR provider.
 	Command *string `json:"command,omitempty"`
 
 	// ProviderId A saved custom provider whose key to use when apiKey is empty.
 	ProviderId *string `json:"providerId,omitempty"`
 
-	// RunnerId Runner for an ACP probe. Empty selects Local.
+	// RunnerId Runner for an OAR probe. Empty selects Local.
 	RunnerId *string `json:"runnerId,omitempty"`
 }
 
-// ProviderQuota The ACP quota/status snapshot of a CLI. supported is false when the CLI does not report quota.
-type ProviderQuota = engine.ACPQuota
+// ProviderQuota The OAR quota/status snapshot of a CLI. supported is false when the CLI does not report quota.
+type ProviderQuota = engine.CLIQuota
 
 // ProviderQuotaMeter defines model for ProviderQuotaMeter.
 type ProviderQuotaMeter struct {
@@ -2337,9 +2299,6 @@ type ProviderQuotaPool struct {
 	// State available, exhausted, unavailable, or another CLI value.
 	State *string `json:"state,omitempty"`
 }
-
-// ProviderUpdate defines model for ProviderUpdate.
-type ProviderUpdate = engine.ACPUpdate
 
 // QuietHours A daily window in local time. Set both times to an empty string to turn it off.
 type QuietHours struct {
@@ -2448,14 +2407,12 @@ type RunnerProbeInput struct {
 
 // RunnerStatus defines model for RunnerStatus.
 type RunnerStatus struct {
-	// AcpClis Known ACP CLIs that the Outbound Machine detected when it connected.
-	AcpClis          *[]LocalCLI `json:"acpClis,omitempty"`
-	Arch             *string     `json:"arch,omitempty"`
-	CanSelfUpdate    *bool       `json:"canSelfUpdate,omitempty"`
-	Online           bool        `json:"online"`
-	Os               *string     `json:"os,omitempty"`
-	SelfUpdateReason *string     `json:"selfUpdateReason,omitempty"`
-	Version          *string     `json:"version,omitempty"`
+	Arch             *string `json:"arch,omitempty"`
+	CanSelfUpdate    *bool   `json:"canSelfUpdate,omitempty"`
+	Online           bool    `json:"online"`
+	Os               *string `json:"os,omitempty"`
+	SelfUpdateReason *string `json:"selfUpdateReason,omitempty"`
+	Version          *string `json:"version,omitempty"`
 }
 
 // RunnerTestResult defines model for RunnerTestResult.
@@ -2494,11 +2451,6 @@ type SentMessage struct {
 
 // Session defines model for Session.
 type Session struct {
-	// AcpHandoff The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
-	AcpHandoff     *bool           `json:"acpHandoff,omitempty"`
-	AcpInteraction *AcpInteraction `json:"acpInteraction,omitempty"`
-	AcpUsage       *ACPUsage       `json:"acpUsage,omitempty"`
-
 	// Activity Navigation state. Idle does not indicate a successful turn.
 	Activity *SessionActivity `json:"activity,omitempty"`
 
@@ -2515,8 +2467,12 @@ type Session struct {
 	Busy bool `json:"busy"`
 
 	// Channel The channel or origin of this session.
-	Channel   SessionChannel `json:"channel"`
-	CreatedAt int64          `json:"createdAt"`
+	Channel SessionChannel `json:"channel"`
+
+	// CliHandoff The next OAR message is expected to start a new CLI session with earlier context. Present on Session details when true.
+	CliHandoff *bool     `json:"cliHandoff,omitempty"`
+	CliUsage   *CLIUsage `json:"cliUsage,omitempty"`
+	CreatedAt  int64     `json:"createdAt"`
 
 	// Cwd The saved project directory. Empty means the workspace of the Runner.
 	Cwd string `json:"cwd"`
@@ -2671,9 +2627,6 @@ type Settings struct {
 
 	// ContextWindow Default API model context window cap in tokens. Absent to use the model window.
 	ContextWindow *int `json:"contextWindow,omitempty"`
-
-	// LocalClis Known local ACP CLIs, with installed executables first.
-	LocalClis []LocalCLI `json:"localClis"`
 
 	// Providers The providers that the user added, in the order of addition.
 	Providers []Provider `json:"providers"`
@@ -3080,7 +3033,7 @@ type TimelineNotification struct {
 type ToolItem struct {
 	Args map[string]interface{} `json:"args"`
 
-	// CliKind The ACP kind, such as read or execute, of a tool that a CLI runs itself. Then name is the CLI title. A Dex tool has no cliKind, also when a CLI calls it.
+	// CliKind The OAR kind, such as read or execute, of a tool that a CLI runs itself. Then name is the CLI title. A Dex tool has no cliKind, also when a CLI calls it.
 	CliKind    *string `json:"cliKind,omitempty"`
 	DurationMs *int64  `json:"durationMs,omitempty"`
 	EntryId    *int64  `json:"entryId,omitempty"`
@@ -3492,9 +3445,6 @@ type SetBotPluginsJSONRequestBody = BotPluginSelection
 
 // SetPrimaryNotificationTargetJSONRequestBody defines body for SetPrimaryNotificationTarget for application/json ContentType.
 type SetPrimaryNotificationTargetJSONRequestBody SetPrimaryNotificationTargetJSONBody
-
-// ResolveAcpInteractionJSONRequestBody defines body for ResolveAcpInteraction for application/json ContentType.
-type ResolveAcpInteractionJSONRequestBody = AcpInteractionAnswer
 
 // ClearContextJSONRequestBody defines body for ClearContext for application/json ContentType.
 type ClearContextJSONRequestBody ClearContextJSONBody
@@ -4373,9 +4323,6 @@ type ServerInterface interface {
 	// (POST /api/bots/{botId}/sessions/{sessionId}/abort)
 	AbortSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, params AbortSessionParams)
 
-	// (POST /api/bots/{botId}/sessions/{sessionId}/acp-interaction)
-	ResolveAcpInteraction(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
-
 	// (POST /api/bots/{botId}/sessions/{sessionId}/clear)
 	ClearContext(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
 
@@ -4549,12 +4496,6 @@ type ServerInterface interface {
 
 	// (GET /api/settings/providers/{providerId}/quota)
 	GetProviderQuota(w http.ResponseWriter, r *http.Request, providerId string)
-
-	// (GET /api/settings/providers/{providerId}/update)
-	GetProviderUpdate(w http.ResponseWriter, r *http.Request, providerId string)
-
-	// (POST /api/settings/providers/{providerId}/update)
-	UpdateProvider(w http.ResponseWriter, r *http.Request, providerId string)
 
 	// (PUT /api/settings/quiet-hours)
 	SetQuietHours(w http.ResponseWriter, r *http.Request)
@@ -6210,41 +6151,6 @@ func (siw *ServerInterfaceWrapper) AbortSession(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AbortSession(w, r, botId, sessionId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ResolveAcpInteraction operation middleware
-func (siw *ServerInterfaceWrapper) ResolveAcpInteraction(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "botId" -------------
-	var botId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "sessionId" -------------
-	var sessionId SessionId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ResolveAcpInteraction(w, r, botId, sessionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7981,58 +7887,6 @@ func (siw *ServerInterfaceWrapper) GetProviderQuota(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
-// GetProviderUpdate operation middleware
-func (siw *ServerInterfaceWrapper) GetProviderUpdate(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "providerId" -------------
-	var providerId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "providerId", r.PathValue("providerId"), &providerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "providerId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetProviderUpdate(w, r, providerId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UpdateProvider operation middleware
-func (siw *ServerInterfaceWrapper) UpdateProvider(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "providerId" -------------
-	var providerId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "providerId", r.PathValue("providerId"), &providerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "providerId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateProvider(w, r, providerId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // SetQuietHours operation middleware
 func (siw *ServerInterfaceWrapper) SetQuietHours(w http.ResponseWriter, r *http.Request) {
 
@@ -8819,8 +8673,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/provider-models", wrapper.ListProviderModels)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.DeleteProvider)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.SetProvider)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/providers/{providerId}/update", wrapper.GetProviderUpdate)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/providers/{providerId}/update", wrapper.UpdateProvider)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/providers/{providerId}/quota", wrapper.GetProviderQuota)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/channels", wrapper.GetChannels)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/notification-targets", wrapper.GetNotificationTargets)
@@ -8867,7 +8719,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/items/{itemId}", wrapper.GetSessionItem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/abort", wrapper.AbortSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/seen", wrapper.MarkSessionSeen)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/acp-interaction", wrapper.ResolveAcpInteraction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors", wrapper.ListSessionMonitors)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.StopSessionMonitor)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors/{monitorId}", wrapper.GetSessionMonitorCommand)
@@ -11773,103 +11624,6 @@ type AbortSessiondefaultJSONResponse struct {
 }
 
 func (response AbortSessiondefaultJSONResponse) VisitAbortSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResolveAcpInteractionRequestObject struct {
-	BotId     string    `json:"botId"`
-	SessionId SessionId `json:"sessionId"`
-	Body      *ResolveAcpInteractionJSONRequestBody
-}
-
-type ResolveAcpInteractionResponseObject interface {
-	VisitResolveAcpInteractionResponse(w http.ResponseWriter) error
-}
-
-type ResolveAcpInteraction200JSONResponse Ok
-
-func (response ResolveAcpInteraction200JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResolveAcpInteraction400JSONResponse struct{ ErrorJSONResponse }
-
-func (response ResolveAcpInteraction400JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResolveAcpInteraction403JSONResponse Error
-
-func (response ResolveAcpInteraction403JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResolveAcpInteraction404JSONResponse Error
-
-func (response ResolveAcpInteraction404JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResolveAcpInteraction409JSONResponse Error
-
-func (response ResolveAcpInteraction409JSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ResolveAcpInteractiondefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response ResolveAcpInteractiondefaultJSONResponse) VisitResolveAcpInteractionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -15220,140 +14974,6 @@ func (response GetProviderQuotadefaultJSONResponse) VisitGetProviderQuotaRespons
 	return err
 }
 
-type GetProviderUpdateRequestObject struct {
-	ProviderId string `json:"providerId"`
-}
-
-type GetProviderUpdateResponseObject interface {
-	VisitGetProviderUpdateResponse(w http.ResponseWriter) error
-}
-
-type GetProviderUpdate200JSONResponse ProviderUpdate
-
-func (response GetProviderUpdate200JSONResponse) VisitGetProviderUpdateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProviderUpdate400JSONResponse struct{ ErrorJSONResponse }
-
-func (response GetProviderUpdate400JSONResponse) VisitGetProviderUpdateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProviderUpdate404JSONResponse Error
-
-func (response GetProviderUpdate404JSONResponse) VisitGetProviderUpdateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProviderUpdatedefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetProviderUpdatedefaultJSONResponse) VisitGetProviderUpdateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateProviderRequestObject struct {
-	ProviderId string `json:"providerId"`
-}
-
-type UpdateProviderResponseObject interface {
-	VisitUpdateProviderResponse(w http.ResponseWriter) error
-}
-
-type UpdateProvider200JSONResponse ProviderUpdate
-
-func (response UpdateProvider200JSONResponse) VisitUpdateProviderResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateProvider400JSONResponse struct{ ErrorJSONResponse }
-
-func (response UpdateProvider400JSONResponse) VisitUpdateProviderResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateProvider404JSONResponse Error
-
-func (response UpdateProvider404JSONResponse) VisitUpdateProviderResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateProviderdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response UpdateProviderdefaultJSONResponse) VisitUpdateProviderResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type SetQuietHoursRequestObject struct {
 	Body *SetQuietHoursJSONRequestBody
 }
@@ -16763,9 +16383,6 @@ type StrictServerInterface interface {
 	// (POST /api/bots/{botId}/sessions/{sessionId}/abort)
 	AbortSession(ctx context.Context, request AbortSessionRequestObject) (AbortSessionResponseObject, error)
 
-	// (POST /api/bots/{botId}/sessions/{sessionId}/acp-interaction)
-	ResolveAcpInteraction(ctx context.Context, request ResolveAcpInteractionRequestObject) (ResolveAcpInteractionResponseObject, error)
-
 	// (POST /api/bots/{botId}/sessions/{sessionId}/clear)
 	ClearContext(ctx context.Context, request ClearContextRequestObject) (ClearContextResponseObject, error)
 
@@ -16939,12 +16556,6 @@ type StrictServerInterface interface {
 
 	// (GET /api/settings/providers/{providerId}/quota)
 	GetProviderQuota(ctx context.Context, request GetProviderQuotaRequestObject) (GetProviderQuotaResponseObject, error)
-
-	// (GET /api/settings/providers/{providerId}/update)
-	GetProviderUpdate(ctx context.Context, request GetProviderUpdateRequestObject) (GetProviderUpdateResponseObject, error)
-
-	// (POST /api/settings/providers/{providerId}/update)
-	UpdateProvider(ctx context.Context, request UpdateProviderRequestObject) (UpdateProviderResponseObject, error)
 
 	// (PUT /api/settings/quiet-hours)
 	SetQuietHours(ctx context.Context, request SetQuietHoursRequestObject) (SetQuietHoursResponseObject, error)
@@ -18599,40 +18210,6 @@ func (sh *strictHandler) AbortSession(w http.ResponseWriter, r *http.Request, bo
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AbortSessionResponseObject); ok {
 		if err := validResponse.VisitAbortSessionResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ResolveAcpInteraction operation middleware
-func (sh *strictHandler) ResolveAcpInteraction(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
-	var request ResolveAcpInteractionRequestObject
-
-	request.BotId = botId
-	request.SessionId = sessionId
-
-	var body ResolveAcpInteractionJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ResolveAcpInteraction(ctx, request.(ResolveAcpInteractionRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ResolveAcpInteraction")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ResolveAcpInteractionResponseObject); ok {
-		if err := validResponse.VisitResolveAcpInteractionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -20325,58 +19902,6 @@ func (sh *strictHandler) GetProviderQuota(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProviderQuotaResponseObject); ok {
 		if err := validResponse.VisitGetProviderQuotaResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetProviderUpdate operation middleware
-func (sh *strictHandler) GetProviderUpdate(w http.ResponseWriter, r *http.Request, providerId string) {
-	var request GetProviderUpdateRequestObject
-
-	request.ProviderId = providerId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetProviderUpdate(ctx, request.(GetProviderUpdateRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetProviderUpdate")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetProviderUpdateResponseObject); ok {
-		if err := validResponse.VisitGetProviderUpdateResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// UpdateProvider operation middleware
-func (sh *strictHandler) UpdateProvider(w http.ResponseWriter, r *http.Request, providerId string) {
-	var request UpdateProviderRequestObject
-
-	request.ProviderId = providerId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.UpdateProvider(ctx, request.(UpdateProviderRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UpdateProvider")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UpdateProviderResponseObject); ok {
-		if err := validResponse.VisitUpdateProviderResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

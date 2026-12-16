@@ -48,6 +48,7 @@ type Session struct {
 	SeenAt            int64 // when the Owner last saw the session
 	Settings          Settings
 	effectiveProvider string
+	effectiveModelID  string
 	effectiveRunnerID string
 	// AutomationID names the Automation that owns this Session, or empty for ordinary chats.
 	AutomationID string
@@ -77,7 +78,6 @@ type Settings struct {
 	Provider      string `json:"provider,omitempty"`
 	ModelID       string `json:"modelId,omitempty"`
 	ThinkingLevel string `json:"thinkingLevel,omitempty"`
-	AcpMode       string `json:"acpMode,omitempty"`
 }
 
 // ChannelContext records the platform identity that authorized channel input.
@@ -130,7 +130,7 @@ const titleLength = 60
 type Service struct {
 	q                    *sqlc.Queries
 	engine               *engine.Bots
-	acpMCP               *engine.AcpMCP
+	cliMCP               *engine.CLIMCP
 	now                  func() time.Time
 	notify               func(origin string)
 	artifacts            *artifact.Service
@@ -150,8 +150,7 @@ type Service struct {
 	// The database holds work. A wake can coalesce without losing a submission.
 	wake          chan struct{}
 	waiting       sync.Map // deduplicates Wait goroutines; PiG owns execution state
-	acpSteers     sync.Map // execution Ref -> acpSteer of the active CLI prompt
-	acpTurns      sync.Map // execution Ref -> turn cleanup channel
+	cliTurns      sync.Map // execution Ref -> turn cleanup channel
 	applying      sync.Map // session ID -> the worker that applies its queued actions
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -241,7 +240,7 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 		return err
 	}
 	gate := s.sessionGate(id)
-	if gate.acpBlocked.Load() {
+	if gate.cliBlocked.Load() {
 		return nil
 	}
 	pending, err := s.q.ListPendingSubmissions(ctx, id)
@@ -254,7 +253,7 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 				return err
 			}
 		}
-		if p.ID == until || gate.acpBlocked.Load() {
+		if p.ID == until || gate.cliBlocked.Load() {
 			break
 		}
 	}
@@ -727,9 +726,9 @@ func (s *Service) List(ctx context.Context, botID string) ([]Session, error) {
 		sessions[i] = Session{
 			Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 			HasOwnerMessage: r.HasOwnerMessage != 0,
-			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
+			Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 			AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, Question: bySession[r.ID],
-			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
+			ExecutionID: r.ExecutionID.Int64, RunningSince: r.RunningSince, SeenAt: r.SeenAt, effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		}
 		sessions[i].Ended, sessions[i].EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
 		if r.BotID != botID {
@@ -767,10 +766,10 @@ func (s *Service) Get(ctx context.Context, botID string, id int64) (Session, err
 	c := Session{
 		Cwd: r.Cwd, RunnerID: r.RunnerID, ID: r.ID, ChannelKey: r.ChannelKey, Title: r.Title, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		HasOwnerMessage: r.HasOwnerMessage != 0,
-		Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel, AcpMode: r.AcpMode},
+		Busy:            r.Pending > 0, Settings: Settings{Provider: r.ModelProvider, ModelID: r.ModelID, ThinkingLevel: r.ThinkingLevel},
 		AutomationID: r.AutomationID, RunnerEditable: r.RunnerEditable != 0, ParentID: r.ParentID.Int64, ExecutionID: r.ExecutionID.Int64, Question: question,
 		ForkedFrom:        forkOrigin(r),
-		effectiveProvider: r.EffectiveProvider, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
+		effectiveProvider: r.EffectiveProvider, effectiveModelID: r.EffectiveModelID, effectiveRunnerID: cmp.Or(r.RunnerID, r.BotRunnerID, runner.LocalID),
 		RunningSince: r.RunningSince, SeenAt: r.SeenAt,
 	}
 	c.Ended, c.EndedAt = lastEnd(r.LastStatus, r.LastReason, r.LastSettledAt)
@@ -887,29 +886,33 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return err
 	}
 	// A delivery waits in control storage, never in a native follow-up queue,
-	// except when steered directly by a timeline wake or Owner input. Only an
-	// explicit user reject is terminal. ACP can steer plain Web text after
-	// reserving its single native follow-up slot; ACP task wakes fall back to
-	// reject so they queue in control storage until the run ends.
-	steerAcp := false
+	// except when steered directly by a timeline wake or Owner input.
 	switch {
-	case taskWake && current.WhenBusy == "steer" && !input.ACP:
+	case taskWake && current.WhenBusy == "steer" && !input.CLI:
 		input.WhenBusy = "steer"
 	case taskWake || (scoped && (source != db.SourceUser || current.WhenBusy != "steer")):
 		input.WhenBusy = "reject"
-	case input.ACP && current.WhenBusy == "steer":
+	case input.CLI && current.WhenBusy == "steer":
 		input.WhenBusy = "followUp"
-		steerAcp = source == db.SourceUser && current.Origin == "web" && len(attachments) == 0 && !strings.HasPrefix(current.Content, "/")
 	}
-	input.BeforeAdmission = func(ctx context.Context) error { return checkAdmission(ctx, s.q, p.ID) }
+	input.BeforeAdmission = func(ctx context.Context) error {
+		// Submit skips this hook for a saved native input. Never admit a new
+		// generation for a request that already has a CLI receipt.
+		if attempt, err := s.q.GetCliAttempt(ctx, p.ID); err == nil {
+			return fmt.Errorf("%w: %s", engine.ErrInvalidInput, cmp.Or(attempt.Failure.String, engine.CLIUnknownOutcome))
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		return checkAdmission(ctx, s.q, p.ID)
+	}
 	if taskWake {
 		// The wake stays mutable in control storage while its Session is busy.
 		input.RefreshContent = func(ctx context.Context) (string, error) { return s.freezeTaskWake(ctx, p.ID) }
 	}
 	switch {
-	case taskWake && !input.ACP:
+	case taskWake && !input.CLI:
 		input.ModelSuffix = systemTurnSuffix + taskWakeSuffix
-	case !input.ACP && (source == db.SourceChild || source == db.SourceWake):
+	case !input.CLI && (source == db.SourceChild || source == db.SourceWake):
 		input.ModelSuffix = systemTurnSuffix
 	case source == db.SourceAutomation:
 		input.ModelSuffix = BoundRoutineCheckSuffix
@@ -941,9 +944,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		input.Changed = func() { s.signal(conv.ID) }
 	}
 	sub, err := s.engine.Submit(ctx, ref, input)
-	if errors.Is(err, engine.ErrAcpQueueFull) {
+	if errors.Is(err, engine.ErrCLIQueueFull) {
 		admissionErr = err
-		s.sessionGate(p.SessionID).acpBlocked.Store(true)
+		s.sessionGate(p.SessionID).cliBlocked.Store(true)
 		return nil
 	}
 	if err != nil {
@@ -968,9 +971,6 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	// RefreshContent already froze a Task wake and recorded its admission.
 	if err = s.markAdmitted(ctx, p.ID); err != nil {
 		return err
-	}
-	if steerAcp && sub.Text != "" {
-		s.steerAcp(ctx, ref, p.SessionID, p.ID, input, sub.Text)
 	}
 	if !p.AdmittedAt.Valid {
 		// Queued input runs now.
@@ -1014,7 +1014,7 @@ func pendingInput(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Submiss
 }
 
 // Stop can race preparation. Use the transaction of the caller at the
-// last boundary before native admission or an ACP claim.
+// last boundary before native admission or a CLI claim.
 func checkAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
 	source, err := pendingInput(ctx, q, id)
 	if err != nil {
@@ -1042,7 +1042,7 @@ func checkAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
 
 // sessionOptions are the run settings of a session: its own model and thinking level, else the bot's.
 func sessionOptions(bot sqlc.Bot, conv sqlc.Session) engine.Options {
-	options := engine.Options{Cwd: conv.Cwd, Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions, RunnerID: effectiveRunner(bot, conv.RunnerID), AcpMode: conv.AcpMode}
+	options := engine.Options{Cwd: conv.Cwd, Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions, RunnerID: effectiveRunner(bot, conv.RunnerID)}
 	if conv.ModelID != "" {
 		options.Model = engine.ModelRef{Provider: conv.ModelProvider, ModelID: conv.ModelID}
 	}
@@ -1081,29 +1081,29 @@ func inputForSession(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, op
 // settleNative records a native outcome. A native abort comes from Withdraw (Stop settles the receipt
 // first). Withdraw holds the Session delivery lock from the abort to the receipt write, so waiting for
 // the lock lets it finish first. The settlement then finds a withdrawn receipt and changes nothing,
-// so no "No answer" reply goes to the channel. ACP settlement also holds the gate so it cannot
+// so no "No answer" reply goes to the channel. CLI settlement also holds the gate so it cannot
 // release the queue slot before admission marks it full.
 func (s *Service) settleNative(sessionID int64, id string, sub *engine.Submission) error {
 	event, err := sub.Wait(s.ctx)
-	if sub.ACP || (event.Status == "unanswered" && event.Reason == "aborted") {
+	if sub.CLI || (event.Status == "unanswered" && event.Reason == "aborted") {
 		unlock, err := s.lockSession(s.ctx, sessionID)
 		if err != nil {
 			return err
 		}
 		defer unlock()
-		if sub.ACP {
-			s.sessionGate(sessionID).acpBlocked.Store(false)
+		if sub.CLI {
+			s.sessionGate(sessionID).cliBlocked.Store(false)
 		}
 	}
 	if err != nil {
 		return err
 	}
-	if sub.ACP && (event.Reason == "model_error" || event.Reason == "interrupted") {
-		reason, err := s.acpTurnFailure(s.ctx, id)
+	if sub.CLI && (event.Reason == "model_error" || event.Reason == "interrupted") {
+		reason, err := s.cliTurnFailure(s.ctx, id)
 		if err != nil {
 			return err
 		}
-		event.Reason = cmp.Or(reason, acpNotRun)
+		event.Reason = cmp.Or(reason, cliNotRun)
 	}
 	return s.settle(s.ctx, id, event)
 }

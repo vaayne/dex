@@ -31,15 +31,15 @@ func TestBuiltInToolSchemasEncodeValidJSONSchema(t *testing.T) {
 	t.Parallel()
 	const id = "bot"
 	runtime := engine.ExtensionRuntime{BotID: id}
-	var acp engine.AcpTools
+	var cli engine.CLITools
 	extensions := append(engine.BuiltInSchemaExtensions(),
-		session.CheckExtension(id, acp, nil), automation.ToolExtension(id, acp, automation.ToolHandlers{}),
-		session.Extension(id, acp, session.Handlers{}), session.ReadExtension(id, acp, session.Handlers{}),
-		session.WorkLoopExtension(acp), session.FrontDeskExtension(acp),
-		session.OutboxExtension(id, acp, session.OutboxTools{}), session.ChildOutboxExtension(id, acp, session.OutboxTools{}), session.MonitorExtension(runtime, session.MonitorTools{}),
-		session.AskUserExtension(id, acp, nil), bot.ReadExtension(id, acp, bot.Handlers{}), bot.ManageExtension(id, acp, bot.Handlers{}),
-		tasktools.TaskExtension(id, acp, tasktools.TaskTools{}),
-		session.ChildExtension(acp), session.DreamMessageExtension(id, acp, nil), session.RoutineCheckInstructions(),
+		session.CheckExtension(id, cli, nil), automation.ToolExtension(id, cli, automation.ToolHandlers{}),
+		session.Extension(id, cli, session.Handlers{}), session.ReadExtension(id, cli, session.Handlers{}),
+		session.WorkLoopExtension(cli), session.FrontDeskExtension(cli),
+		session.OutboxExtension(id, cli, session.OutboxTools{}), session.ChildOutboxExtension(id, cli, session.OutboxTools{}), session.MonitorExtension(runtime, session.MonitorTools{}),
+		session.AskUserExtension(id, cli, nil), bot.ReadExtension(id, cli, bot.Handlers{}), bot.ManageExtension(id, cli, bot.Handlers{}),
+		tasktools.TaskExtension(id, cli, tasktools.TaskTools{}),
+		session.ChildExtension(cli), session.DreamMessageExtension(id, cli, nil), session.RoutineCheckInstructions(),
 	)
 	extensions = append(extensions, pairing.ChannelExtensions(id, pairing.ChannelTools{})...)
 	count := 0

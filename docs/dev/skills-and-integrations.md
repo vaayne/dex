@@ -46,7 +46,7 @@ with `skill_read` at `builtin/dex/SKILL.md`. When the workflow and reader are
 available, the prompt shows the reference's introduction and its exact
 `builtin/dex/references/<topic>.md` path. These are tool paths, not disk paths. A project or managed skill named `dex`
 keeps its own path and cannot replace the embedded files. Dex does not install,
-sync, or commit built-in files. The same paths work through ACP `call_tool`
+sync, or commit built-in files. The same paths work through OAR `call_tool`
 when the Dex bridge exposes `skill_read`.
 
 When you edit a built-in reference, put a short prose paragraph after its H1,
@@ -172,7 +172,7 @@ user needs two calls: `artifact_publish`, then `notify_user`.
 A Session offers only the ones that its extensions install. All other built-in
 tools, such as `artifact_list` and the `task_` tools, are
 deferred. The list is explicit in `internal/engine/tool_extensions.go`, not
-derived from a name prefix. It does not change the ACP catalog.
+derived from a name prefix. It does not change the OAR catalog.
 
 ### Secret vault
 

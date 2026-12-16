@@ -163,13 +163,13 @@ transaction. See [channel intake and delivery](channels.md#shared-channels).
 
 The native app starts and stops the local runtime when the Owner opens or
 leaves a local workspace. It sends local Web requests directly to an
-`http.Handler`. The desktop ACP MCP bridge uses a loopback TCP listener.
+`http.Handler`. The desktop OAR MCP bridge uses a loopback TCP listener.
 Local MCP OAuth opens a separate loopback relay on demand. See the
 [Native Client](native-client.md) for the relay boundary and the Web contract.
 
 ## Service and updates
 
-`cmd/dex` manages per-user services and CLI updates. See
+`cmd/dex` manages per-user services and Dex updates. See
 [service commands and recovery](../../README.md#run-and-manage-dex).
 `internal/server` serves `/api/system/*` through `internal/host/sysops` for release
 settings, upgrade progress, restart, hot backups of `control.sqlite` in
@@ -190,22 +190,15 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 ## Startup and shutdown
 
 Startup registers saved provider credentials and static models before HTTP
-starts. Dynamic model discovery runs in the background. ACP discovery accepts
-ACP v2 with session support or ACP v1 with session resume or load support. It
-reads models from the Runner of each ACP provider. The Session Runner owns the
+starts. Dynamic model discovery runs in the background. Dex reads models
+from OAR on the provider Runner. The Session Runner owns the
 workdir. If the provider uses a different Runner, the CLI starts in a
 separate directory and uses the Dex MCP bridge to access the workdir through
 `runner_*` tools. Dex starts a new CLI process for each turn and adds its reply to the native transcript.
 On a Machine, Dex checks the host key, project path, and `spawn-args` capability
-before it uses `spawn`. The same outbound connection carries ACP stdin and stdout. Dex saves the
-process group before it sends the first ACP request. Dex saves the native input
-ID just before it sends the prompt. The next ACP turn waits for process cleanup
-before it reads that record. ACP turns can also receive wakes and child results.
-In Claude sessions, Dex sets the tool deny list based on which MCP servers Dex
-supplies for that turn.
-[OAR CLI providers](../oar.md) use the same Runner and Session checks.
-Dex passes the prompt at launch and saves the session ID from the first OAR event.
-See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
+before it uses `spawn`. Dex passes the prompt at launch. It records the process
+group and the native ID from the first OAR event. The next turn waits for
+cleanup. See [OAR CLI providers](sessions.md#oar-cli-providers).
 `GET /api/health` exposes
 readiness as `runtimeReady`. Health and Settings remain available during
 discovery. A cold Bot cannot open during discovery, so its receipts can stay
@@ -224,9 +217,7 @@ closes its SSE stream. The browser reconnects for a new snapshot.
 Shell opens `GET /api/events/stream` for Bot, Session, Board, Automation, and
 Artifact queries. Services publish topic hints after control database commits
 or after file and channel runtime changes. The in-memory broker combines hints
-for each client and does not wait for a client to read them. ACP mode lists,
-command lists, and the negotiated Steer capability stay in the model catalog.
-When they change, Dex publishes a Settings topic without a database write.
+for each client and does not wait for a client to read them.
 
 The stream has no event IDs or replay. On each `ready` event, Web refreshes all
 covered queries to recover changes made while disconnected. Native transcript
@@ -235,20 +226,16 @@ Artifact changes appear on the next query fetch.
 
 ## Security
 
-The Local Runner, control-host stdio MCP servers, and local ACP commands
+The Local Runner, control-host stdio MCP servers, and local OAR commands
 run as the Dex user. They can read files that user can read. On a Machine,
-`dex-agent` uses `spawn` to start the ACP CLI with the Machine account's
+`dex-agent` uses `spawn` to start the OAR CLI with the Machine account's
 permissions and login. Dex does not pass its own environment or user MCP
 servers to that CLI. A CLI on Local or on a Machine can call the
-[Dex MCP tools](sessions.md#local-acp-cli-providers) selected for its turn.
+[Dex MCP tools](sessions.md#oar-cli-providers) selected for its turn.
 The stdio bridge runs on the CLI host. Both HTTP routes check the same active
 turn grants. Neither an Owner cookie nor a Machine token authorizes a call.
 Dex checks MCP calls against native tool policies and Owner approvals. The
-CLI's own tools run outside this gate. On a Main or top-level Web user turn,
-Dex can ask the Owner to approve a CLI permission request. If the provider has
-auto-approval enabled, Dex selects `allow_once` when available. Otherwise a
-turn that cannot ask the Owner denies the request. Discovery always denies
-permission requests.
+CLI tools run with Full access outside this gate.
 See [Runner selection](sessions.md#session-runners) and
 [tool environment and vault](skills-and-integrations.md#tool-environment-and-mcp).
 

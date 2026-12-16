@@ -75,7 +75,7 @@ storage, and execution boundaries.
   endpoint. Each Runner has a **Bot workspace**, the default directory of the
   Bot on that Runner.
 - **Location model**: The Session Runner and Project set the workdir. The
-  model can change without a change to the workdir. An ACP provider selects
+  model can change without a change to the workdir. An OAR provider selects
   the Runner for the CLI. If the CLI runs on a different Runner, it uses the
   Dex MCP bridge to access the workdir. `runner_read`, `runner_write`,
   `runner_edit`, and `runner_bash` work in the workdir when `runnerId` is

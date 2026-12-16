@@ -36,10 +36,10 @@ const (
 	ReportIgnored = "Final report ignored; not sent."
 )
 
-// AcpTurnEnds follows the result of a turn-ending tool on ACP. The CLI owns its turn, so Dex cannot
+// CLITurnEnds follows the result of a turn-ending tool on CLI. The CLI owns its turn, so Dex cannot
 // end it as native Terminate does. The receipt guards (ExitAction, ReportedFinal, and the open
 // question) keep later CLI text from sending the same outcome again.
-const AcpTurnEnds = " Your turn ends now. Write no more text and call no more tools."
+const CLITurnEnds = " Your turn ends now. Write no more text and call no more tools."
 
 // OutboxSummary is one recent delivered Outbox entry rendered into the prompt.
 type OutboxSummary struct {
@@ -65,12 +65,12 @@ func boolDefaultTrue(v *bool) bool {
 	return *v
 }
 
-func OutboxExtension(botID string, acp engine.AcpTools, tools OutboxTools) *engine.Extension {
+func OutboxExtension(botID string, cli engine.CLITools, tools OutboxTools) *engine.Extension {
 	return &engine.Extension{
 		Name:  "outbox",
-		Tools: []*durable.ToolRegistration{notifyUserTool(botID, acp, tools)},
+		Tools: []*durable.ToolRegistration{notifyUserTool(botID, cli, tools)},
 		Sections: []*durable.PromptSection{
-			acp.ExposeSection(harness.Section("recent-outbox", func(ctx context.Context, input durable.PromptInput) (*string, error) {
+			cli.ExposeSection(harness.Section("recent-outbox", func(ctx context.Context, input durable.PromptInput) (*string, error) {
 				if tools.RecentOutbox == nil {
 					return nil, nil
 				}
@@ -105,7 +105,7 @@ func OutboxExtension(botID string, acp engine.AcpTools, tools OutboxTools) *engi
 	}
 }
 
-func notifyUserTool(botID string, acp engine.AcpTools, tools OutboxTools) *durable.ToolRegistration {
+func notifyUserTool(botID string, cli engine.CLITools, tools OutboxTools) *durable.ToolRegistration {
 	description := "Send a durable notification to the user. Provide content. To attach a file, publish it with artifact_publish first, then give its artifactId and version. For a final send (the default), call this tool alone in its round."
 	fields := map[string]any{
 		"content":    map[string]any{"type": "string", "minLength": 1, "description": "Message text."},
@@ -160,19 +160,19 @@ func notifyUserTool(botID string, acp engine.AcpTools, tools OutboxTools) *durab
 			return out, nil
 		}),
 	}
-	return acp.Expose(native, engine.NewContextTextTool("notify_user", description, schema, tools.NotifyUser != nil,
+	return cli.Expose(native, engine.NewContextTextTool("notify_user", description, schema, tools.NotifyUser != nil,
 		func(ctx context.Context, call engine.TaskContext, args NotifyUserArgs) (string, error) {
 			final := boolDefaultTrue(args.Final)
 			text, err := send(ctx, call, args, final)
 			if err != nil || !final {
 				return text, err
 			}
-			return text + AcpTurnEnds, nil
+			return text + CLITurnEnds, nil
 		}), false)
 }
 
 // ChildOutboxExtension lets a child report without access to the parent dispatch tools.
-func ChildOutboxExtension(botID string, acp engine.AcpTools, tools OutboxTools) *engine.Extension {
+func ChildOutboxExtension(botID string, cli engine.CLITools, tools OutboxTools) *engine.Extension {
 	reportText := func(resultID string) string {
 		if resultID != ReportStaged && resultID != ReportIgnored {
 			return "Reported to parent: " + resultID
@@ -222,7 +222,7 @@ func ChildOutboxExtension(botID string, acp engine.AcpTools, tools OutboxTools) 
 		Replay:  durable.ReplaySafe,
 		Execute: engine.BindTool(botID, execute),
 	}
-	acpReport := engine.NewContextTextTool("session_report", description, schema, tools.ReportParent != nil,
+	cliReport := engine.NewContextTextTool("session_report", description, schema, tools.ReportParent != nil,
 		func(ctx context.Context, call engine.TaskContext, args ReportParentArgs) (string, error) {
 			resultID, err := tools.ReportParent(ctx, call, args)
 			if err != nil {
@@ -231,11 +231,11 @@ func ChildOutboxExtension(botID string, acp engine.AcpTools, tools OutboxTools) 
 			if !boolDefaultTrue(args.Final) {
 				return reportText(resultID), nil
 			}
-			return reportText(resultID) + AcpTurnEnds, nil
+			return reportText(resultID) + CLITurnEnds, nil
 		})
 	return &engine.Extension{
 		Name:  "child-outbox",
-		Tools: []*durable.ToolRegistration{acp.Expose(report, acpReport, false)},
+		Tools: []*durable.ToolRegistration{cli.Expose(report, cliReport, false)},
 	}
 }
 

@@ -279,9 +279,9 @@ func (q *Queries) CreateDream(ctx context.Context, arg CreateDreamParams) error 
 }
 
 const createRelatedSession = `-- name: CreateRelatedSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at
 `
 
 type CreateRelatedSessionParams struct {
@@ -291,7 +291,6 @@ type CreateRelatedSessionParams struct {
 	ModelProvider string        `json:"model_provider"`
 	ModelID       string        `json:"model_id"`
 	ThinkingLevel string        `json:"thinking_level"`
-	AcpMode       string        `json:"acp_mode"`
 	Cwd           string        `json:"cwd"`
 	RunnerID      string        `json:"runner_id"`
 	ExecutionID   sql.NullInt64 `json:"execution_id"`
@@ -310,7 +309,6 @@ func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSes
 		arg.ModelProvider,
 		arg.ModelID,
 		arg.ThinkingLevel,
-		arg.AcpMode,
 		arg.Cwd,
 		arg.RunnerID,
 		arg.ExecutionID,
@@ -334,7 +332,6 @@ func (q *Queries) CreateRelatedSession(ctx context.Context, arg CreateRelatedSes
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
-		&i.AcpMode,
 		&i.SeenAt,
 	)
 	return i, err
@@ -477,7 +474,7 @@ VALUES (
     '', ?3
 )
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at
 `
 
 type EnsureEmptySessionParams struct {
@@ -505,17 +502,16 @@ func (q *Queries) EnsureEmptySession(ctx context.Context, arg EnsureEmptySession
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
-		&i.AcpMode,
 		&i.SeenAt,
 	)
 	return i, err
 }
 
 const ensureSession = `-- name: EnsureSession :one
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
-RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at
+RETURNING id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at
 `
 
 type EnsureSessionParams struct {
@@ -525,7 +521,6 @@ type EnsureSessionParams struct {
 	ModelProvider string `json:"model_provider"`
 	ModelID       string `json:"model_id"`
 	ThinkingLevel string `json:"thinking_level"`
-	AcpMode       string `json:"acp_mode"`
 	CreatedAt     int64  `json:"created_at"`
 }
 
@@ -538,7 +533,6 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		arg.ModelProvider,
 		arg.ModelID,
 		arg.ThinkingLevel,
-		arg.AcpMode,
 		arg.CreatedAt,
 	)
 	var i Session
@@ -557,7 +551,6 @@ func (q *Queries) EnsureSession(ctx context.Context, arg EnsureSessionParams) (S
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
-		&i.AcpMode,
 		&i.SeenAt,
 	)
 	return i, err
@@ -703,7 +696,7 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 }
 
 const getLatestAutomationSession = `-- name: GetLatestAutomationSession :one
-SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.acp_mode, c.seen_at FROM automation_runs r
+SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at FROM automation_runs r
 JOIN sessions c ON c.id = r.session_id
 WHERE r.automation_id = ? AND r.session_id IS NOT NULL
 ORDER BY r.created_at DESC, r.rowid DESC
@@ -729,7 +722,6 @@ func (q *Queries) GetLatestAutomationSession(ctx context.Context, automationID s
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
-		&i.AcpMode,
 		&i.SeenAt,
 	)
 	return i, err
@@ -804,7 +796,7 @@ func (q *Queries) GetPreviousFinishedAutomationRun(ctx context.Context, runID st
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve, model_configs FROM providers WHERE id = ?
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs FROM providers WHERE id = ?
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) {
@@ -821,14 +813,13 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 		&i.Command,
 		&i.RunnerID,
 		&i.Args,
-		&i.AutoApprove,
 		&i.ModelConfigs,
 	)
 	return i, err
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions WHERE id = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
@@ -849,14 +840,13 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
-		&i.AcpMode,
 		&i.SeenAt,
 	)
 	return i, err
 }
 
 const getSessionByKey = `-- name: GetSessionByKey :one
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions WHERE bot_id = ? AND channel_key = ?
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE bot_id = ? AND channel_key = ?
 `
 
 type GetSessionByKeyParams struct {
@@ -882,7 +872,6 @@ func (q *Queries) GetSessionByKey(ctx context.Context, arg GetSessionByKeyParams
 		&i.ForkedFrom,
 		&i.ParentID,
 		&i.RunnerID,
-		&i.AcpMode,
 		&i.SeenAt,
 	)
 	return i, err
@@ -898,8 +887,8 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
-    c.acp_mode,
     CAST(CASE WHEN c.model_id = '' THEN b.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
+    CAST(CASE WHEN c.model_id = '' THEN b.model_id ELSE c.model_id END AS TEXT) AS effective_model_id,
     b.runner_id AS bot_runner_id,
     c.cwd,
     c.runner_id,
@@ -966,8 +955,8 @@ type GetSessionDetailsRow struct {
 	ModelProvider     string         `json:"model_provider"`
 	ModelID           string         `json:"model_id"`
 	ThinkingLevel     string         `json:"thinking_level"`
-	AcpMode           string         `json:"acp_mode"`
 	EffectiveProvider string         `json:"effective_provider"`
+	EffectiveModelID  string         `json:"effective_model_id"`
 	BotRunnerID       string         `json:"bot_runner_id"`
 	Cwd               string         `json:"cwd"`
 	RunnerID          string         `json:"runner_id"`
@@ -1004,8 +993,8 @@ func (q *Queries) GetSessionDetails(ctx context.Context, arg GetSessionDetailsPa
 		&i.ModelProvider,
 		&i.ModelID,
 		&i.ThinkingLevel,
-		&i.AcpMode,
 		&i.EffectiveProvider,
+		&i.EffectiveModelID,
 		&i.BotRunnerID,
 		&i.Cwd,
 		&i.RunnerID,
@@ -1284,7 +1273,7 @@ func (q *Queries) ListAutomationRuns(ctx context.Context, arg ListAutomationRuns
 }
 
 const listAutomationTargetCandidates = `-- name: ListAutomationTargetCandidates :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions WHERE bot_id = ? ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID string) ([]Session, error) {
@@ -1311,7 +1300,6 @@ func (q *Queries) ListAutomationTargetCandidates(ctx context.Context, botID stri
 			&i.ForkedFrom,
 			&i.ParentID,
 			&i.RunnerID,
-			&i.AcpMode,
 			&i.SeenAt,
 		); err != nil {
 			return nil, err
@@ -1658,7 +1646,7 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 }
 
 const listProviders = `-- name: ListProviders :many
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve, model_configs FROM providers ORDER BY created_at
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs FROM providers ORDER BY created_at
 `
 
 func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
@@ -1681,7 +1669,6 @@ func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
 			&i.Command,
 			&i.RunnerID,
 			&i.Args,
-			&i.AutoApprove,
 			&i.ModelConfigs,
 		); err != nil {
 			return nil, err
@@ -1744,6 +1731,7 @@ SELECT
     a.name AS bot_name,
     a.runner_id AS bot_runner_id,
     CAST(CASE WHEN c.model_id = '' THEN a.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
+    CAST(CASE WHEN c.model_id = '' THEN a.model_id ELSE c.model_id END AS TEXT) AS effective_model_id,
     p.bot_id AS parent_bot_id,
     pa.name AS parent_bot_name,
     c.channel_key,
@@ -1751,7 +1739,6 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
-    c.acp_mode,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -1811,6 +1798,7 @@ type ListSessionSummariesRow struct {
 	BotName           string         `json:"bot_name"`
 	BotRunnerID       string         `json:"bot_runner_id"`
 	EffectiveProvider string         `json:"effective_provider"`
+	EffectiveModelID  string         `json:"effective_model_id"`
 	ParentBotID       sql.NullString `json:"parent_bot_id"`
 	ParentBotName     sql.NullString `json:"parent_bot_name"`
 	ChannelKey        string         `json:"channel_key"`
@@ -1818,7 +1806,6 @@ type ListSessionSummariesRow struct {
 	ModelProvider     string         `json:"model_provider"`
 	ModelID           string         `json:"model_id"`
 	ThinkingLevel     string         `json:"thinking_level"`
-	AcpMode           string         `json:"acp_mode"`
 	Cwd               string         `json:"cwd"`
 	RunnerID          string         `json:"runner_id"`
 	CreatedAt         int64          `json:"created_at"`
@@ -1855,6 +1842,7 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, botID string) ([]Lis
 			&i.BotName,
 			&i.BotRunnerID,
 			&i.EffectiveProvider,
+			&i.EffectiveModelID,
 			&i.ParentBotID,
 			&i.ParentBotName,
 			&i.ChannelKey,
@@ -1862,7 +1850,6 @@ func (q *Queries) ListSessionSummaries(ctx context.Context, botID string) ([]Lis
 			&i.ModelProvider,
 			&i.ModelID,
 			&i.ThinkingLevel,
-			&i.AcpMode,
 			&i.Cwd,
 			&i.RunnerID,
 			&i.CreatedAt,
@@ -2085,7 +2072,7 @@ func (q *Queries) SetSessionCwd(ctx context.Context, arg SetSessionCwdParams) er
 }
 
 const setSessionSettings = `-- name: SetSessionSettings :exec
-UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?, acp_mode = ?
+UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
 WHERE id = ? AND bot_id = ?
 `
 
@@ -2093,7 +2080,6 @@ type SetSessionSettingsParams struct {
 	ModelProvider string `json:"model_provider"`
 	ModelID       string `json:"model_id"`
 	ThinkingLevel string `json:"thinking_level"`
-	AcpMode       string `json:"acp_mode"`
 	ID            int64  `json:"id"`
 	BotID         string `json:"bot_id"`
 }
@@ -2103,7 +2089,6 @@ func (q *Queries) SetSessionSettings(ctx context.Context, arg SetSessionSettings
 		arg.ModelProvider,
 		arg.ModelID,
 		arg.ThinkingLevel,
-		arg.AcpMode,
 		arg.ID,
 		arg.BotID,
 	)
@@ -2303,8 +2288,8 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 }
 
 const upsertProvider = `-- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve, model_configs)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -2314,7 +2299,6 @@ ON CONFLICT (id) DO UPDATE SET
     command = excluded.command,
     runner_id = excluded.runner_id,
     args = excluded.args,
-    auto_approve = excluded.auto_approve,
     model_configs = excluded.model_configs
 `
 
@@ -2329,7 +2313,6 @@ type UpsertProviderParams struct {
 	Command      string `json:"command"`
 	RunnerID     string `json:"runner_id"`
 	Args         string `json:"args"`
-	AutoApprove  int64  `json:"auto_approve"`
 	ModelConfigs string `json:"model_configs"`
 }
 
@@ -2345,7 +2328,6 @@ func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) 
 		arg.Command,
 		arg.RunnerID,
 		arg.Args,
-		arg.AutoApprove,
 		arg.ModelConfigs,
 	)
 	return err

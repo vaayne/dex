@@ -9,7 +9,7 @@ to the runtime there. Cursor also needs `@cursor/sdk`.
 3. Use `oar` or the path to the executable for **CLI command**. Enter one
    runtime name, such as `codex` or `pi`, in **Runtime**. Do not enter flags,
    spaces, or control characters.
-4. Save the provider. Select its model in a Session on the same Runner.
+4. Save the provider. Select its model in a Session.
 
 The API uses `api: "oar"` and stores the runtime in `args`. An empty command
 selects `oar`. Add a new provider to change the API or Runner. Dex reads models
@@ -25,7 +25,7 @@ still applies its server permissions and approval rules to Dex MCP calls.
 Dex omits the MCP configuration if the runtime rejects servers or credentials.
 
 Dex starts one process per turn. It passes the prompt as one argument and
-uses `--resume` with the saved session ID on later turns. Other processes
+uses `--resume` only for a matching [Session target](dev/sessions.md#oar-cli-providers). Other processes
 with access to the command line can read the prompt. On Linux with 4 KiB
 pages, `MAX_ARG_STRLEN` limits this argument to 128 KiB, including the final
 null byte. Shorten long prompts or handoffs if the process cannot start.

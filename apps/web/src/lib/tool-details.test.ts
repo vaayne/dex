@@ -89,7 +89,7 @@ test.each([
   expect(toolDiff({ ...edit, output })).toBeNull();
 });
 
-test("ACP before/after snapshots identify changes around retained lines", () => {
+test("CLI before/after snapshots identify changes around retained lines", () => {
   const output =
     "--- /root/config (before)\nfirst\nold\n\nmaintained\ngone\nend\n\n+++ /root/config (after)\nfirst\nnew\n\nmaintained\nend\nadded\n";
 
@@ -138,7 +138,7 @@ test.each([
   expect(compactPath(full)).toBe(compact);
 });
 
-test("parses a complete plan checklist with ACP status and priority labels", () => {
+test("parses a complete plan checklist with CLI status and priority labels", () => {
   expect(
     planChecklist(
       "- [x] Read files\n\n- [ ] Compare (in progress) (high priority)\n- [ ] Export (cancelled)\n- [ ] Ship (low priority)",

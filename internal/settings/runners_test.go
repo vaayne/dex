@@ -64,8 +64,8 @@ func TestRunnerSlugIDsAndProviderResolution(t *testing.T) {
 		t.Fatalf("immutable ID err = %v", err)
 	}
 
-	// ACP provider resolves Runner by unique name and normalizes to canonical ID.
-	saved, err := svc.SetProvider(ctx, Provider{ID: "remote-cli", API: "acp", Command: "agy", RunnerID: " prod mac ", Models: []string{"m1"}})
+	// CLI provider resolves Runner by unique name and normalizes to canonical ID.
+	saved, err := svc.SetProvider(ctx, Provider{ID: "remote-cli", API: "oar", Command: "oar", Args: "demo", RunnerID: " prod mac ", Models: []string{"m1"}})
 	if err != nil || saved.RunnerID != custom.ID {
 		t.Fatalf("SetProvider by name = %+v, %v", saved, err)
 	}

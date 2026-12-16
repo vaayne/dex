@@ -26,11 +26,11 @@ WHERE runners.id = @id
       SELECT 1 FROM bot_deletions WHERE bot_deletions.runner_id = runners.id AND runner_sandbox_id <> ''
   )
   AND NOT EXISTS (
-      SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api IN ('acp', 'oar')
+      SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api = 'oar'
   );
 
--- name: RunnerHasAcpProviders :one
-SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api IN ('acp', 'oar'));
+-- name: RunnerHasCLIProviders :one
+SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api = 'oar');
 
 -- name: ListActiveBotsByRunner :many
 SELECT id, name FROM bots

@@ -15,7 +15,7 @@ Source: [task-board.html](../assets/src/task-board.html).
 Board (`/board`) groups work in three layers across Bots. Use `/board?bot=<id>`
 to filter it. **Needs you** sits full-width at the top when items wait on the
 Owner (all **In Review** Tasks, open `needs_attention` Tasks, pending questions,
-CLI prompts, unconfigured Automations, and held events). Below it, open work
+unconfigured Automations, and held events). Below it, open work
 uses up to two columns: **In Progress** for active delivery and **Up Next** for
 **Ready** Tasks. Blocked Tasks stay at the top of their own column instead of a
 separate strip. **Completed** stays collapsed at the bottom. Quick add creates
@@ -71,7 +71,7 @@ question open. Selecting an account on the card answers that question.
 
 ## Session admission and access
 
-API models and ACP share the `work-task-rules` prompt section. It states the
+API models and OAR share the `work-task-rules` prompt section. It states the
 creation, review, and authorization rules. When the model has `skill_read`, Dex also includes the
 introduction and path to the [Task guide](../../internal/engine/builtin/dex/references/task.md).
 The [Task tools](../../internal/task/tools/extension.go) describe their inputs.
@@ -101,7 +101,7 @@ each mutation transaction.
 
 Timeline entries sent to an `in_progress` Task Session queue a coalesced task
 wake with `when_busy = 'steer'`. Native execution steers the running turn
-directly after refreshing the wake body; ACP falls back to queueing in control
+directly after refreshing the wake body; OAR falls back to queueing in control
 storage until the turn ends.
 
 Dispatch with `session_new`, `session_fork`, or `session_send` keeps one
@@ -112,8 +112,8 @@ Questions are answered in their original Session for action approvals, or via
 Timeline for normal Task questions. Unscoped Fork and Automation targeting
 cannot reuse a reserved Task Session.
 
-Delivery uses the Bot's normal tool policy. ACP CLIs keep their own
-permissions for native operations. There is no separate Task command
+Delivery uses the Bot's normal tool policy. OAR runs native tools
+with Full access. There is no separate Task command
 approval or command deduplication across different call keys. Never put
 secrets in arguments. Inspect an unknown outcome before retrying a command.
 A successful Process exit alone does not prove delivery.

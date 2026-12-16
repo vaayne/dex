@@ -236,9 +236,6 @@ func (h *handler) runnerView(env settings.Runner) (api.Runner, error) {
 		if st.Online {
 			runnerStatus.CanSelfUpdate = new(st.CanSelfUpdate)
 		}
-		if len(st.AcpClis) > 0 {
-			runnerStatus.AcpClis = new(localCLIViews(st.AcpClis))
-		}
 		out.Runner = &runnerStatus
 	}
 	return out, nil

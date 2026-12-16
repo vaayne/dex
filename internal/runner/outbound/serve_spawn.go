@@ -8,7 +8,7 @@ import (
 	"os"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
-	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/sourcegraph/jsonrpc2"
 )
 
@@ -43,28 +43,28 @@ func (c *machineCall) receiveInput(req *jsonrpc2.Request) {
 
 func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnParams, call *machineCall) (SpawnResult, error) {
 	if params.Args == nil {
-		return SpawnResult{}, errors.New("ACP startup arguments are missing; update the Dex server")
+		return SpawnResult{}, errors.New("CLI startup arguments are missing; update the Dex server")
 	}
 	if params.BlockGroup < 0 {
-		return SpawnResult{}, errors.New("invalid previous ACP process group")
+		return SpawnResult{}, errors.New("invalid previous CLI process group")
 	}
-	if params.BlockGroup != 0 && acpproc.GroupExists(params.BlockGroup) {
-		return SpawnResult{}, env.NewFileError(env.FileErrorCode(CodeProcessRunning), "the previous ACP process has not exited", "", nil)
+	if params.BlockGroup != 0 && cliproc.GroupExists(params.BlockGroup) {
+		return SpawnResult{}, env.NewFileError(env.FileErrorCode(CodeProcessRunning), "the previous CLI process has not exited", "", nil)
 	}
 	cwd, err := m.local.CanonicalPath(ctx, params.Cwd)
 	if err != nil {
 		return SpawnResult{}, err
 	}
-	program, environment, err := acpproc.ResolveProgram(params.Command, acpproc.ExecutablePath(m.path, cwd), func(key string) (string, bool) {
+	program, environment, err := cliproc.ResolveProgram(params.Command, cliproc.ExecutablePath(m.path, cwd), func(key string) (string, bool) {
 		if key == "HOME" {
 			return m.home, true
 		}
 		return os.LookupEnv(key)
 	})
 	if err != nil {
-		return SpawnResult{}, fmt.Errorf("cannot find the ACP executable: %w", err)
+		return SpawnResult{}, fmt.Errorf("cannot find the CLI executable: %w", err)
 	}
-	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: params.Args, Cwd: cwd, Env: environment,
+	proc, err := cliproc.Start(ctx, cliproc.Spec{Program: program, Args: params.Args, Cwd: cwd, Env: environment,
 		GracefulTerm: params.GracefulTerm, CaptureStderr: params.CaptureStderr})
 	if err != nil {
 		return SpawnResult{}, err
@@ -82,7 +82,7 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	go func() {
 		defer close(inputDone)
 		if err := writeSpawnInput(ctx, proc.Stdin, input); err != nil && !errors.Is(err, os.ErrClosed) {
-			call.stop(fmt.Errorf("cannot write ACP input: %w", err))
+			call.stop(fmt.Errorf("cannot write CLI input: %w", err))
 		}
 	}()
 	go func() {
@@ -141,7 +141,7 @@ func sendSpawnOutput(ctx context.Context, conn *jsonrpc2.Conn, id Identity, stdo
 			if errors.Is(err, os.ErrClosed) {
 				return nil
 			}
-			return fmt.Errorf("cannot read ACP output: %w", err)
+			return fmt.Errorf("cannot read CLI output: %w", err)
 		}
 	}
 	return nil

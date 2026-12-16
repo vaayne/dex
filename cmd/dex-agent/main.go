@@ -25,7 +25,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/host/loginenv"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
@@ -63,8 +63,8 @@ func command(ctx context.Context, args []string, input io.Reader) error {
 		fmt.Printf("dex-agent %s\n", agentVersion())
 		return nil
 	}
-	if args[0] == acpproc.AcpMCPBridge {
-		return acpproc.RunAcpMCPBridge(ctx, input, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
+	if args[0] == cliproc.CLIMCPBridge {
+		return cliproc.RunCLIMCPBridge(ctx, input, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
 	}
 	private, err := defaultState()
 	if err != nil {
@@ -255,12 +255,12 @@ func run(ctx context.Context, state string, noAutoUpdate bool) error {
 	exePath, _ := os.Executable()
 	capInfo := probeSelfUpdate(selfVer, exePath, noAutoUpdate)
 	home, _ := os.UserHomeDir()
-	acpHostKey, _ := acpproc.HostKey(home)
+	cliHostKey, _ := cliproc.HostKey(home)
 	mcpURL, _ := endpoint(cfg.Origin, cfg.RunnerID, "mcp") // The connect endpoint validated the same origin and ID.
 	readyMeta := outbound.Ready{
-		AcpHostKey:       acpHostKey,
-		AcpMCPCommand:    exePath,
-		AcpMCPURL:        mcpURL,
+		CLIHostKey:       cliHostKey,
+		CLIMCPCommand:    exePath,
+		CLIMCPURL:        mcpURL,
 		Version:          selfVer,
 		CanSelfUpdate:    capInfo.Supported,
 		SelfUpdateReason: capInfo.Reason,

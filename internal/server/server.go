@@ -60,8 +60,8 @@ type Config struct {
 	McpRegistryURL  string
 	// Engine owns native execution and extensions.
 	Engine *engine.Bots
-	// AcpMCP serves CLI turn grants outside the generated owner API.
-	AcpMCP *engine.AcpMCP
+	// CLIMCP serves CLI turn grants outside the generated owner API.
+	CLIMCP *engine.CLIMCP
 	Envs   *runner.Manager
 	// RunnerChanged requests a reload after a saved environment change.
 	RunnerChanged func(context.Context, string)
@@ -128,7 +128,7 @@ func New(cfg Config) http.Handler {
 				status = http.StatusConflict
 			case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, vmbudget.ErrFull):
 				status = http.StatusServiceUnavailable
-			case errors.Is(err, session.ErrProcessStateUnknown), errors.Is(err, session.ErrAcpInteractionClosed), errors.Is(err, sysops.ErrBusy), errors.Is(err, sysops.ErrUnsupported), errors.Is(err, tasksvc.ErrConflict):
+			case errors.Is(err, session.ErrProcessStateUnknown), errors.Is(err, sysops.ErrBusy), errors.Is(err, sysops.ErrUnsupported), errors.Is(err, tasksvc.ErrConflict):
 				status = http.StatusConflict
 			case errors.Is(err, tasksvc.ErrRevision):
 				status = http.StatusPreconditionFailed
@@ -136,11 +136,11 @@ func New(cfg Config) http.Handler {
 				status = http.StatusRequestEntityTooLarge
 			case errors.Is(err, engine.ErrModelsPending):
 				status = http.StatusServiceUnavailable
-			case errors.Is(err, session.ErrAcpAction), errors.Is(err, tasksvc.ErrForbidden):
+			case errors.Is(err, session.ErrCLIAction), errors.Is(err, tasksvc.ErrForbidden):
 				status = http.StatusForbidden
-			case os.IsNotExist(err), errors.Is(err, sql.ErrNoRows), errors.Is(err, bot.ErrNotFound), errors.Is(err, settings.ErrNotFound), errors.Is(err, session.ErrNotFound), errors.Is(err, automation.ErrNotFound), errors.Is(err, upload.ErrNotFound), errors.Is(err, artifact.ErrNotFound), errors.Is(err, db.ErrBotMissing), errors.Is(err, engine.ErrItemNotFound), errors.Is(err, engine.ErrNoAcpProvider):
+			case os.IsNotExist(err), errors.Is(err, sql.ErrNoRows), errors.Is(err, bot.ErrNotFound), errors.Is(err, settings.ErrNotFound), errors.Is(err, session.ErrNotFound), errors.Is(err, automation.ErrNotFound), errors.Is(err, upload.ErrNotFound), errors.Is(err, artifact.ErrNotFound), errors.Is(err, db.ErrBotMissing), errors.Is(err, engine.ErrItemNotFound), errors.Is(err, engine.ErrNoCLIProvider):
 				status = http.StatusNotFound
-			case errors.Is(err, settings.ErrConflict), errors.Is(err, telegram.ErrCredentialInUse), errors.Is(err, feishu.ErrCredentialInUse), errors.Is(err, wechat.ErrCredentialInUse), errors.Is(err, session.ErrMessageID), errors.Is(err, session.ErrResetID), errors.Is(err, session.ErrOperationID), errors.Is(err, session.ErrNoModel), errors.Is(err, session.ErrMaintenanceBusy), errors.Is(err, session.ErrSessionBusy), errors.Is(err, session.ErrAlreadyStarted), errors.Is(err, session.ErrQuestionClosed), errors.Is(err, session.ErrTaskConflict), errors.Is(err, session.ErrRunnerLocked), errors.Is(err, bot.ErrRunnerBusy), errors.Is(err, session.ErrNothingToContinue), errors.Is(err, session.ErrNothingToCompact), errors.Is(err, session.ErrAcpCompact), errors.Is(err, engine.ErrBusy), errors.Is(err, engine.ErrRunnerResetting), errors.Is(err, engine.ErrMaintenance), errors.Is(err, engine.ErrStaleRunTarget), errors.Is(err, engine.ErrMCPServerExists):
+			case errors.Is(err, settings.ErrConflict), errors.Is(err, telegram.ErrCredentialInUse), errors.Is(err, feishu.ErrCredentialInUse), errors.Is(err, wechat.ErrCredentialInUse), errors.Is(err, session.ErrMessageID), errors.Is(err, session.ErrResetID), errors.Is(err, session.ErrOperationID), errors.Is(err, session.ErrNoModel), errors.Is(err, session.ErrMaintenanceBusy), errors.Is(err, session.ErrSessionBusy), errors.Is(err, session.ErrAlreadyStarted), errors.Is(err, session.ErrQuestionClosed), errors.Is(err, session.ErrTaskConflict), errors.Is(err, session.ErrRunnerLocked), errors.Is(err, bot.ErrRunnerBusy), errors.Is(err, session.ErrNothingToContinue), errors.Is(err, session.ErrNothingToCompact), errors.Is(err, session.ErrCLICompact), errors.Is(err, engine.ErrBusy), errors.Is(err, engine.ErrRunnerResetting), errors.Is(err, engine.ErrMaintenance), errors.Is(err, engine.ErrStaleRunTarget), errors.Is(err, engine.ErrMCPServerExists):
 				status = http.StatusConflict
 			default:
 				slog.Error("api", "err", err)
@@ -152,9 +152,9 @@ func New(cfg Config) http.Handler {
 		},
 	})
 	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseRouter: mux, Middlewares: []api.MiddlewareFunc{h.withBot}})
-	if cfg.AcpMCP != nil {
-		mux.Handle(engine.AcpMCPPath, cfg.AcpMCP)
-		mux.Handle("POST /machine/{id}/mcp", cfg.AcpMCP)
+	if cfg.CLIMCP != nil {
+		mux.Handle(engine.CLIMCPPath, cfg.CLIMCP)
+		mux.Handle("POST /machine/{id}/mcp", cfg.CLIMCP)
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
@@ -189,9 +189,9 @@ func New(cfg Config) http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/hooks/"):
 			// Each hook sets its own body limit.
 			mux.ServeHTTP(w, r)
-		case cfg.AcpMCP != nil && (r.URL.Path == engine.AcpMCPPath ||
+		case cfg.CLIMCP != nil && (r.URL.Path == engine.CLIMCPPath ||
 			r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "machine" && parts[3] == "mcp"):
-			// The ACP MCP handler uses the same body limit as the stdio bridge.
+			// The CLI MCP handler uses the same body limit as the stdio bridge.
 			mux.ServeHTTP(w, r)
 		case r.Method == http.MethodPost && (r.URL.Path == "/api/settings/plugins" || r.URL.Path == "/api/settings/plugins/inspect"):
 			packages.ServeHTTP(w, r)

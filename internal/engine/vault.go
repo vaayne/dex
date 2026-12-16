@@ -47,14 +47,14 @@ func (a *Bots) VaultEdit(ctx context.Context, botID, scope, name string, value *
 	return err
 }
 
-func vaultExtension(botID string, secrets vault.Snapshot, acpTools AcpTools) *durable.Extension {
+func vaultExtension(botID string, secrets vault.Snapshot, cliTools CLITools) *durable.Extension {
 	return &durable.Extension{
 		Name: "vault",
 		Tools: []*durable.ToolRegistration{
 			NewContextJSONTool("secret_list", "List the available vault secrets by name, level, and last change. Values are not returned. Use vault:NAME to refer to a secret.",
 				ObjectSchema([]string{}, map[string]any{}), true, func(context.Context, TaskContext, struct{}) ([]vault.Metadata, error) {
 					return secrets.List(), nil
-				}).AcpNative(botID, acpTools, true),
+				}).CLINative(botID, cliTools, true),
 		},
 		Hooks: []durable.HookRegistration{harness.Hook(harness.ToolTask, &harness.ToolHooks{
 			AfterTool: func(_ context.Context, call harness.ToolHookCall, result durable.ToolExecutionResult, _ harness.HookApi) (*durable.ToolExecutionResult, error) {

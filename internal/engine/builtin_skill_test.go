@@ -90,8 +90,8 @@ func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T
 	}
 	project := t.TempDir()
 	extensionFile(t, filepath.Join(project, ".agents", "skills", "quickstart", "SKILL.md"), "---\ndescription: Project fixture\n---\n")
-	acp := newAcpTools()
-	ext := a.skillExtension(acp, nil, store)
+	cli := newCLITools()
+	ext := a.skillExtension(cli, nil, store)
 	tool := func(name string) *durable.ToolRegistration {
 		t.Helper()
 		for _, tool := range ext.Tools {
@@ -152,12 +152,12 @@ func TestUserReadsAnotherBuiltinSkillWithoutChangingSkillPrecedence(t *testing.T
 	if err != nil || ai.ContentText(native.Output) != refText {
 		t.Fatalf("native skill_read = %q, %v", ai.ContentText(native.Output), err)
 	}
-	invoke, err := acp.tools[read].tool.decode(args)
+	invoke, err := cli.tools[read].tool.decode(args)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := invoke(ctx, TaskContext{}); err != nil || got != refText {
-		t.Fatalf("ACP skill_read = %q, %v", got, err)
+		t.Fatalf("CLI skill_read = %q, %v", got, err)
 	}
 	managed, err := read.Execute(ctx, map[string]any{"path": "agent/quickstart/SKILL.md"}, nil)
 	if err != nil || !strings.Contains(ai.ContentText(managed.Output), "agent fixture") {

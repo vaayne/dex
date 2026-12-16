@@ -149,7 +149,7 @@ WHERE runners.id = ?1
       SELECT 1 FROM bot_deletions WHERE bot_deletions.runner_id = runners.id AND runner_sandbox_id <> ''
   )
   AND NOT EXISTS (
-      SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api IN ('acp', 'oar')
+      SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api = 'oar'
   )
 `
 
@@ -400,12 +400,12 @@ func (q *Queries) ListRunners(ctx context.Context) ([]Runner, error) {
 	return items, nil
 }
 
-const runnerHasAcpProviders = `-- name: RunnerHasAcpProviders :one
-SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api IN ('acp', 'oar'))
+const runnerHasCLIProviders = `-- name: RunnerHasCLIProviders :one
+SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api = 'oar')
 `
 
-func (q *Queries) RunnerHasAcpProviders(ctx context.Context, runnerID string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, runnerHasAcpProviders, runnerID)
+func (q *Queries) RunnerHasCLIProviders(ctx context.Context, runnerID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, runnerHasCLIProviders, runnerID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

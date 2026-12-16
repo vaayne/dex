@@ -46,7 +46,7 @@ func toolGate(plugins func() *pluginhost.Service, sessions func() *session.Servi
 				return toolGateSecret, nil
 			}
 			if call.Nested {
-				if _, acp := engine.AcpProjectForTool(ctx); acp {
+				if _, cli := engine.CLIProjectForTool(ctx); cli {
 					return "A tool policy asks the Owner about this call, and a code mode script cannot ask. Use call_tool for " + call.Tool + ". Nothing ran.", nil
 				}
 				return "A tool policy asks the Owner about this call, and a code mode script cannot ask. Call " + call.Tool + " directly. Nothing ran.", nil

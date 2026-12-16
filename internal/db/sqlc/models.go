@@ -13,26 +13,6 @@ type AccessToken struct {
 	Token string `json:"token"`
 }
 
-type AcpAttempt struct {
-	SubmissionID string         `json:"submission_id"`
-	Answer       sql.NullString `json:"answer"`
-	Failure      sql.NullString `json:"failure"`
-}
-
-type AcpBinding struct {
-	SessionID        int64          `json:"session_id"`
-	ProviderID       string         `json:"provider_id"`
-	HostKey          string         `json:"host_key"`
-	CreationStarted  int64          `json:"creation_started"`
-	ExternalID       sql.NullString `json:"external_id"`
-	ProcessGroup     int64          `json:"process_group"`
-	RunnerID         string         `json:"runner_id"`
-	Cwd              string         `json:"cwd"`
-	SeenInput        int64          `json:"seen_input"`
-	UsageJson        string         `json:"usage_json"`
-	InstructionsHash string         `json:"instructions_hash"`
-}
-
 type Automation struct {
 	ID                 string         `json:"id"`
 	BotID              string         `json:"bot_id"`
@@ -127,6 +107,29 @@ type ChannelWebhookQueue struct {
 	BotID      string `json:"bot_id"`
 	ReceivedAt int64  `json:"received_at"`
 	Payload    []byte `json:"payload"`
+}
+
+type CliAttempt struct {
+	SubmissionID string         `json:"submission_id"`
+	Answer       sql.NullString `json:"answer"`
+	Failure      sql.NullString `json:"failure"`
+}
+
+type CliBinding struct {
+	SessionID        int64          `json:"session_id"`
+	ProviderID       string         `json:"provider_id"`
+	HostKey          string         `json:"host_key"`
+	CreationStarted  int64          `json:"creation_started"`
+	ExternalID       sql.NullString `json:"external_id"`
+	ProcessGroup     int64          `json:"process_group"`
+	RunnerID         string         `json:"runner_id"`
+	Cwd              string         `json:"cwd"`
+	SeenInput        int64          `json:"seen_input"`
+	UsageJson        string         `json:"usage_json"`
+	InstructionsHash string         `json:"instructions_hash"`
+	ModelID          string         `json:"model_id"`
+	Command          string         `json:"command"`
+	Runtime          string         `json:"runtime"`
 }
 
 type ConfiguredChannelAddress struct {
@@ -355,7 +358,6 @@ type Provider struct {
 	Command      string `json:"command"`
 	RunnerID     string `json:"runner_id"`
 	Args         string `json:"args"`
-	AutoApprove  int64  `json:"auto_approve"`
 	ModelConfigs string `json:"model_configs"`
 }
 
@@ -418,7 +420,6 @@ type Session struct {
 	ForkedFrom    sql.NullInt64 `json:"forked_from"`
 	ParentID      sql.NullInt64 `json:"parent_id"`
 	RunnerID      string        `json:"runner_id"`
-	AcpMode       string        `json:"acp_mode"`
 	SeenAt        int64         `json:"seen_at"`
 }
 

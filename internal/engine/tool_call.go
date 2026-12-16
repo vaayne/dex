@@ -94,7 +94,7 @@ func (t ContextJSONTool) WithRunInputs() ContextJSONTool {
 	return t
 }
 
-// NewContextJSONTool binds a typed handler for native and explicitly allowed ACP calls.
+// NewContextJSONTool binds a typed handler for native and explicitly allowed CLI calls.
 func NewContextJSONTool[A, R any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (R, error)) ContextJSONTool {
 	tool := NewContextTextTool(name, description, schema, present, func(ctx context.Context, source TaskContext, args A) (string, error) {
 		result, err := invoke(ctx, source, args)
@@ -108,7 +108,7 @@ func NewContextJSONTool[A, R any](name, description string, schema map[string]an
 	return tool
 }
 
-// NewContextTextTool binds a typed handler that returns plain text for native and explicitly allowed ACP calls.
+// NewContextTextTool binds a typed handler that returns plain text for native and explicitly allowed CLI calls.
 func NewContextTextTool[A any](name, description string, schema map[string]any, present bool, invoke func(context.Context, TaskContext, A) (string, error)) ContextJSONTool {
 	return ContextJSONTool{name: name, description: description, schema: schema, decode: func(raw any) (func(context.Context, TaskContext) (string, error), error) {
 		if !present {

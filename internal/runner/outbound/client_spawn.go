@@ -9,7 +9,7 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 )
 
-// Process is one ACP CLI on a live Runner connection.
+// Process is one OAR CLI on a live Runner connection.
 type Process struct {
 	Pgid   int
 	Stdin  io.WriteCloser
@@ -59,7 +59,7 @@ func (c *Client) Spawn(ctx context.Context, params SpawnParams) (*Process, error
 			if p.err != nil {
 				return nil, p.err
 			}
-			return nil, errors.New("runner did not confirm ACP process start")
+			return nil, errors.New("runner did not confirm CLI process start")
 		}
 	case <-c.done:
 		cancel(ErrUnknown)

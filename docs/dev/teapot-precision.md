@@ -16,7 +16,7 @@ and shows which checks each host can run.
   Dialog on desktop and Drawer on narrow screens. A form keeps its chosen
   presentation until it closes.
 - [Transcript](../../apps/web/src/components/bot/transcript.tsx) groups tools
-  under fixed labels. Commands, arguments, and ACP titles stay in the trace.
+  under fixed labels. Commands, arguments, and OAR titles stay in the trace.
   The transcript fetches full output when the Owner opens a step.
   [Session](../../apps/web/src/routes/session.tsx) owns the live announcement.
   [Board](../../apps/web/src/routes/board.tsx) separates Needs you, Updates,

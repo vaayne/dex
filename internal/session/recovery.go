@@ -63,9 +63,9 @@ func (s *Service) recoverChild(ctx context.Context, c sqlc.ListRecoveryChildrenR
 	var settled, running, waiting []recoveredInput
 	interrupted := false
 	for _, p := range pending {
-		// An ACP claim can recover its result without replaying the CLI prompt.
-		// A past ACP binding does not change recovery of a later API turn.
-		if _, err := s.q.GetAcpAttempt(ctx, p.ID); err == nil {
+		// A CLI claim can recover its result without replaying the CLI prompt.
+		// A past CLI binding does not change recovery of a later API turn.
+		if _, err := s.q.GetCliAttempt(ctx, p.ID); err == nil {
 			continue
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
