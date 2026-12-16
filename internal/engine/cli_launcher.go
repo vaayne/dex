@@ -30,13 +30,20 @@ type cliProcess struct {
 	stop   func(graceful bool) outbound.SpawnResult
 }
 
+type localCLILauncher struct {
+	program string
+	env     []string
+	probe   bool
+}
+
 func (binding CLIBinding) start(ctx context.Context, args []string) (cliProcess, error) {
 	if binding.remote != nil {
 		return binding.startRemote(ctx, args)
 	}
-	spec := binding.local
-	spec.Args, spec.Cwd = args, binding.Cwd
-	p, err := cliproc.Start(ctx, spec)
+	l := binding.local
+	p, err := cliproc.Start(ctx, cliproc.Spec{
+		Program: l.program, Args: args, Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
+	})
 	if err != nil {
 		return cliProcess{}, err
 	}
@@ -46,14 +53,18 @@ func (binding CLIBinding) start(ctx context.Context, args []string) (cliProcess,
 	}}, nil
 }
 
-func (a *Bots) localCLILauncher(ctx context.Context, binding CLIBinding) (cliproc.Spec, error) {
-	return cliproc.ResolveProgram(ctx, binding.Command, a.Catalog.cliPath(binding.Cwd), func(key string) (string, bool) {
+func (a *Bots) localCLILauncher(binding CLIBinding) (localCLILauncher, error) {
+	program, env, err := cliproc.ResolveProgram(binding.Command, a.Catalog.cliPath(binding.Cwd), func(key string) (string, bool) {
 		if key == "HOME" {
 			return a.config.Home, true
 		}
 		value := a.config.BaseEnv[key]
 		return value, value != ""
 	})
+	if err != nil {
+		return localCLILauncher{}, err
+	}
+	return localCLILauncher{program: program, env: env}, nil
 }
 
 func (a *Bots) pinLocalCLIDir(ctx context.Context, botID, dir string) (CLIBinding, error) {
@@ -271,13 +282,8 @@ func remoteCLIStartFailure(err error) string {
 	if failure, ok := errors.AsType[*privateError](err); ok {
 		return failure.Error()
 	}
-	if failure, ok := errors.AsType[*env.FileError](err); ok {
-		switch string(failure.Code) {
-		case outbound.CodeProcessRunning:
-			return CLIPreviousProcess
-		case outbound.CodeOARNode:
-			return cliproc.ErrOARNode.Error()
-		}
+	if failure, ok := errors.AsType[*env.FileError](err); ok && failure.Code == outbound.CodeProcessRunning {
+		return CLIPreviousProcess
 	}
 	return remoteCLIPathError(err, "Could not start the OAR CLI on the Runner. Check the command on the Runner.").Error()
 }

@@ -45,6 +45,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./apps/native/...
 # Check that the macOS client and its tests compile even when Full Check runs without an Apple runner.
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet ./apps/native/...
 mkdir -p .local/native-builds
+mise run build oar all
 for native_target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
   native_os="${native_target%/*}"
   native_arch="${native_target#*/}"

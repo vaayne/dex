@@ -157,9 +157,10 @@ Channel, Automation, and Dream inputs use `followUp`.
 
 [Set up OAR](../oar.md) on Local or an Outbound Machine. The provider Runner
 starts the process. When the default `oar` command is absent from PATH,
-`internal/cliproc` writes the bundled script to a private temporary file
-and runs it with Node.js on that Runner. It removes the file when the
-process exits or fails to start.
+`internal/cliproc` extracts the standalone executable to a private
+`dex-oar` directory in the Runner account's cache. Each build uses the
+hash of its compressed executable as the cache key. The Runner reuses
+the executable across turns. You can remove old copies when idle.
 
 The Session Runner owns the workdir. If the two Runners differ, Dex
 starts the CLI in a separate directory and requires the Dex MCP bridge.

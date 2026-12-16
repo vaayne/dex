@@ -92,7 +92,6 @@ type ExecResult struct {
 const maxSpawnChunk = 32 << 10
 
 const CodeProcessRunning = "process-running"
-const CodeOARNode = "oar-node"
 
 type SpawnParams struct {
 	Identity

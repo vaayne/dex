@@ -1,12 +1,14 @@
 # OAR CLI providers
 
 Dex and `dex-agent` include [OAR 0.155.1](https://github.com/vaayne/oar/commit/309b9e72)
-from `dex/run-flags`. Install Node.js 24 or later on the provider Runner.
+from `dex/run-flags`. The bundled executable runs without a separate
+installation of OAR, Bun or Node.js. On Linux, it requires glibc.
 Install the CLI for your runtime, such as Codex or Claude Code, and sign in
 with the account that runs Dex or `dex-agent`.
 
 With the default command `oar`, Dex uses the executable on the Runner's
-PATH first. If it cannot find one, it runs the bundled CLI with Node.js.
+PATH first. If it cannot find one, it runs the bundled CLI. The Runner
+account needs a writable user cache that permits execution.
 A custom command or absolute path always selects an external executable.
 For Cursor, use an external OAR installation with `@cursor/sdk`.
 

@@ -14,11 +14,19 @@ Run `mise run build` to create `bin/dex`.
 
 Run `mise run generate oar` to rebuild the [OAR CLI](../oar.md) after you
 change the commit in `.mise/scripts/bundle-oar`. The task downloads that
-revision and uses its pnpm lockfile. Bun bundles the CLI for Node.js.
-Commit `internal/cliproc/oar.mjs.gz` so Go builds can use it offline.
-Run `mise run generate --check oar` to compare a clean build with the
-committed file. Both tasks need network access, so the default generation
-tasks skip OAR.
+revision and uses its pnpm lockfile. Commit the compressed JavaScript
+input in `internal/cliproc/oar.mjs.gz`. Run `mise run generate --check oar`
+to compare a clean build with that file. These tasks need network access,
+so the default generation tasks skip OAR.
+
+`mise run build` compiles the CLI and the Bun runtime into one executable.
+Go embeds only the executable for the target OS and architecture. The first
+cross-build can download Bun for the target. Release builds run
+`mise run build oar all` for macOS and Linux on amd64 and arm64.
+
+For direct Go builds, run `mise run build oar` first. Use a target such as
+`mise run build oar linux/arm64` for a cross-build. Without generated files,
+a direct Go build can only use an external OAR executable.
 
 ## Run
 

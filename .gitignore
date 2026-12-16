@@ -20,3 +20,7 @@ designs/
 # e2e test outputs and isolated test data
 .e2e/
 /apps/web/.screenshots/
+
+# Platform-specific OAR executables and Go embed files.
+/internal/cliproc/oarbin/oar_gen_*.go
+/internal/cliproc/oarbin/oar_gen_*.gz

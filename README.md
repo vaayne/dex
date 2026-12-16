@@ -21,7 +21,7 @@ for a tag such as `v0.1.0`. Use a permanent directory: the service runs dex from
 The service starts now and at login. Open <http://127.0.0.1:8787>.
 In **Settings → Providers**, add a provider. In **Settings → General**, choose
 a model for the default Bot. You can also add an [OAR CLI provider](docs/oar.md).
-The bundled OAR CLI requires Node.js 24 or later on the selected Runner.
+Dex includes the OAR runtime. Install and sign in to the target CLI on its Runner.
 To build from source, see [Development](docs/dev/development.md).
 
 ## Run and manage dex

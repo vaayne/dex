@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/recally-io/dex/internal/cliproc/oarbin"
 )
 
 // HostKey keeps the same inputs and order as the saved CLI bindings.
@@ -52,11 +54,13 @@ var machineID = sync.OnceValue(func() string {
 
 // ResolveProgram finds the executable and builds the environment for its process.
 // dirs must come from ExecutablePath. lookup supplies the host-specific values.
-func ResolveProgram(ctx context.Context, command string, dirs []string, lookup func(string) (string, bool)) (Spec, error) {
+func ResolveProgram(command string, dirs []string, lookup func(string) (string, bool)) (string, []string, error) {
 	program, err := FindProgram(command, dirs)
-	bundled := command == "oar" && errors.Is(err, exec.ErrNotFound)
-	if err != nil && !bundled {
-		return Spec{}, err
+	if command == "oar" && errors.Is(err, exec.ErrNotFound) && len(oarbin.Bundle) > 0 {
+		program, err = bundledOAR()
+	}
+	if err != nil {
+		return "", nil, err
 	}
 	env := []string{"PATH=" + strings.Join(dirs, string(os.PathListSeparator))}
 	for _, key := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
@@ -64,13 +68,7 @@ func ResolveProgram(ctx context.Context, command string, dirs []string, lookup f
 			env = append(env, key+"="+value)
 		}
 	}
-	if bundled {
-		program, err = bundledOARNode(ctx, dirs, env)
-		if err != nil {
-			return Spec{}, err
-		}
-	}
-	return Spec{Program: program, Env: env, bundledOAR: bundled}, nil
+	return program, env, nil
 }
 
 func ExecutablePath(path, cwd string) []string {
