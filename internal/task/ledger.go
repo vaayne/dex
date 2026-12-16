@@ -167,7 +167,7 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 	switch p.Kind {
 	case "":
 		p.Kind = KindNote
-	case KindNote, KindDecision, KindHandoff, KindUpdate, KindArtifact:
+	case KindNote, KindDecision, KindArtifact:
 	default:
 		return sqlc.TaskEntry{}, ErrInvalid
 	}

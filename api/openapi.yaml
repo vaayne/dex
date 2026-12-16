@@ -3328,7 +3328,7 @@ components:
       properties:
         kind: {
           type: string,
-          enum: [note, decision, handoff, update, artifact],
+          enum: [note, decision, artifact],
         }
         content: { type: string, maxLength: 32000 }
     TaskReview:

@@ -974,9 +974,7 @@ func (e TaskEntryTrust) Valid() bool {
 const (
 	TaskEntryCreateKindArtifact TaskEntryCreateKind = "artifact"
 	TaskEntryCreateKindDecision TaskEntryCreateKind = "decision"
-	TaskEntryCreateKindHandoff  TaskEntryCreateKind = "handoff"
 	TaskEntryCreateKindNote     TaskEntryCreateKind = "note"
-	TaskEntryCreateKindUpdate   TaskEntryCreateKind = "update"
 )
 
 // Valid indicates whether the value is a known member of the TaskEntryCreateKind enum.
@@ -986,11 +984,7 @@ func (e TaskEntryCreateKind) Valid() bool {
 		return true
 	case TaskEntryCreateKindDecision:
 		return true
-	case TaskEntryCreateKindHandoff:
-		return true
 	case TaskEntryCreateKindNote:
-		return true
-	case TaskEntryCreateKindUpdate:
 		return true
 	default:
 		return false

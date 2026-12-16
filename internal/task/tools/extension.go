@@ -148,8 +148,8 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 	statuses := []string{"ready", "in_progress", "in_review", "done", "cancelled"}
 	tools := []*durable.ToolRegistration{
 		readTool(handlers).AcpNative(botID, acp, true),
-		engine.NewContextJSONTool("task_post", "Record a note, decision, handoff, update, or artifact on an assigned Task during a direct user turn or in its delivery Session.",
-			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "handoff", "update", "artifact")}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
+		engine.NewContextJSONTool("task_post", "Record a note, decision, or artifact on an assigned Task during a direct user turn or in its delivery Session.",
+			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "artifact")}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
 	}
 	tools = append(tools,
 		engine.NewContextJSONTool("task_list", "List up to 50 Tasks visible to this Bot, newest update first. The default status filter is open.",

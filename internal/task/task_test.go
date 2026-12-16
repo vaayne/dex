@@ -205,9 +205,9 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 	if _, err := svc.UpdateTask(ctx, first.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress), Revision: &first.Revision}); !errors.Is(err, tasksvc.ErrRevision) {
 		t.Fatalf("stale If-Match: got %v; want ErrRevision", err)
 	}
-	for _, kind := range []string{"brief", "status", "assign", "review", "execution", "external", "tombstone"} {
-		if _, err := svc.PostEntry(ctx, tasksvc.Owner, db.SourceUser, first.ID, tasksvc.PostEntryParams{Kind: kind, Content: "Forged event"}, nil); err == nil {
-			t.Errorf("generic post accepted privileged kind %q", kind)
+	for _, kind := range []string{"brief", "handoff", "update", "status", "assign", "review", "execution", "external", "tombstone"} {
+		if _, err := svc.PostEntry(ctx, tasksvc.Owner, db.SourceUser, first.ID, tasksvc.PostEntryParams{Kind: kind, Content: "Unsupported entry"}, nil); !errors.Is(err, tasksvc.ErrInvalid) {
+			t.Errorf("post %s: got %v, want ErrInvalid", kind, err)
 		}
 	}
 	assertBoardUnchanged(t, q, afterNote)

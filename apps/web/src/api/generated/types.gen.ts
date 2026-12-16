@@ -277,7 +277,7 @@ export type TaskUpdate = {
 };
 
 export type TaskEntryCreate = {
-    kind?: 'note' | 'decision' | 'handoff' | 'update' | 'artifact';
+    kind?: 'note' | 'decision' | 'artifact';
     content: string;
 };
 
