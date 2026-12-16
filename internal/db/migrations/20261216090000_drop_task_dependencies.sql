@@ -1,8 +1,10 @@
 -- +goose Up
 -- A Task that waited on a dependency loses that gate. Make it due so the next
--- reconcile acts on its actual work state.
+-- reconcile acts on its actual work state. A Task without a check time already
+-- needs attention; reconcile skips it without clearing the time, so leave it.
 UPDATE tasks SET next_check_at = 0
-WHERE status = 'in_progress' AND id IN (SELECT task_id FROM task_dependencies);
+WHERE status = 'in_progress' AND next_check_at IS NOT NULL
+  AND id IN (SELECT task_id FROM task_dependencies);
 
 DROP TABLE task_dependencies;
 DROP INDEX tasks_parent;
