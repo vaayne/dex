@@ -644,7 +644,7 @@ a question. Withdrawing the answer reopens the question. The answered input's
 settlement consumes it. Session cancellation and Clear dismiss open and answered
 questions in their writer transaction. A direct channel input can receive its
 question through the Outbox. Other questions stay in Web except when the
-[Task question route](tasks.md#session-admission-and-access) applies. When the
+[Task question route](tasks.md#timeline-messages-and-answers) applies. When the
 platform confirms the question message, the sender stores the
 remote ID in `question_messages`. Its key contains the
 bot ID, peer, and remote message ID, because different bots can return equal

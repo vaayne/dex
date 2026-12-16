@@ -10,7 +10,7 @@ Timeline, and accepts verified `in_review` work as `done`.
 
 Source: [task-board.html](../assets/src/task-board.html).
 
-## Board and lifecycle
+## Board
 
 Board (`/board`) groups work in three layers across Bots. Use `/board?bot=<id>`
 to filter it. **Needs you** sits full-width at the top when items wait on the
@@ -23,44 +23,59 @@ a Ready Task without starting a Session. Ready stays idle. Creating a Task in
 progress or moving it to **In Progress** starts delivery. The Task stores the
 goal and acceptance criteria. The initial decision and binding commit together.
 
-The Board displays four user-facing states mapped from the stored `workState`
+The Board displays four user-facing states mapped from the derived `workState`
 values: **In progress** (`working`, `deciding`, `queued`), **Blocked**
 (`needs_input` with question text, `waiting` with an active event Monitor), **In review**
 (`review`), and **Needs attention** (`needs_attention`).
 
-Open a Task to see its Timeline, evidence, linked Sessions, blockers, and
-delivery result. The Timeline shows entries newest-first with the Composer
-pinned directly above it. The Composer has a single **Send** button that posts
-a Timeline entry (`POST /api/tasks/{taskKey}/entries`). Every Owner or Main
-writable entry (`note`, `decision`, `artifact`) steers the
-active Task Session without restarting it and advances the progress clock.
-Only an explicit `answersQuestionId` resolves the specified ordinary question. If the Task is
-**In Review** with a responsible Session, posting a Manager entry returns it to
-**In Progress** on the same Session and generation (without fencing) and clears
-`acceptance_result`. System, External, and bookkeeping entries do not steer.
+## Delivery and review
 
-**Stop delivery** fences old Session inputs, approvals, Monitors, and external
-claims before it signals cancellation, and returns the Task to **Ready**.
-Starting delivery creates a new Session. Reassignment also fences the old
-generation. Neither transfers questions, credentials, or control of an old
-Session. Old Session IDs stay reserved. An unresolved external effect remains
-evidence to inspect, not permission to retry it.
+1. Start a Ready Task. Dex opens a dedicated Task Session and sets the Task
+   to `in_progress`. The Session can delegate work to children. Each child
+   reports to its parent.
+2. Only the current Task Session can submit the work for review. It calls
+   `task_update` with `status: "in_review"` and evidence in `result`. Dex
+   rejects the submission if blockers or other live work remain. The Board
+   status menu and HTTP PATCH cannot submit work for review.
+3. Dex wakes Main in the same transaction. Main checks the result against
+   the goal and acceptance criteria. Main or the Owner can accept the work
+   as `done` or post feedback on the Timeline.
 
-When delivery is verified, the Task Session submits its result with
-`task_update` and sets the status to **In Review**. Dex wakes Main in the same
-transaction. Main or the Owner accepts the delivery by setting `status` to
-**Done** (preserving the delivery's `acceptance_result` when no new `result` is
-passed), or sends it back to the same Task Session by posting feedback on the
-Timeline. For independent feedback during delivery, use `session_new`; a child
-can report findings but cannot update the Task.
+Feedback returns the Task to `in_progress` and clears the pending result.
+The same Session continues with its context and generation. Acceptance
+preserves the submitted result unless Main supplies a replacement. Main or
+the Owner can also close an open Task directly without a review.
 
-Direct Web messages sent to an active `in_progress` Task Session (such as
-approving a tool action question with `answersQuestionId`) remain bound to the
-Task generation and advance the progress clock. Normal `ask_user` questions in
-Task detail submit via the Timeline so the answer steers the Task Session and
-records in the Timeline.
+**Stop delivery** returns the Task to **Ready**. Starting it again creates
+a new Session. Reassigning an active Task also replaces the Session. Dex
+rejects late writes from the previous generation. Check the outcome of any
+external action before you repeat it.
+
+## Timeline messages and answers
+
+Use **Send** to post an instruction. Dex delivers Owner and Main posts to
+the active Task Session and advances the progress clock. If the Session is
+idle, the post starts a turn. A Task Session does not receive its own posts.
+System entries and external events do not steer it.
+
+Use the question card to answer a question. For example, if the Session asks
+which account to use, a Timeline note asking for more tests leaves the
+question open. Selecting an account on the card answers that question.
+
+- For an ordinary question, Main reads `blockers[].questionId` with
+  `task_read` and passes it as `answersQuestionId` to `task_post`. The Board
+  sends the same field to `POST /api/tasks/{taskKey}/entries`. Dex records
+  the answer and closes only that open question in the current generation.
+- For a tool approval, the Owner answers in the original Session. A Timeline
+  post cannot approve an action or expand authorization.
 
 ## Session admission and access
+
+API models and ACP share the `work-task-rules` prompt section. It states the
+authorization rule. When the model has `skill_read`, Dex also includes the
+introduction and path to the [Task guide](../../internal/engine/builtin/dex/references/task.md).
+The [Task tools](../../internal/task/tools/extension.go) describe their inputs.
+The Ledger checks permissions on each write.
 
 Each scoped input binds one Task generation and one Session before native
 admission. Access follows one rule:
@@ -150,6 +165,16 @@ automatic Task Outbox notices:
 Blocked Tasks never trigger `stopped` or `stalled`. Restart does not replay an
 uncertain command. A legacy active Task with ambiguous scope keeps
 `legacy_scope_unknown`.
+
+## Sources and held events
+
+An object link routes later Source events to the Task Timeline. An event
+Monitor waits for a matching event. A link alone does not block delivery.
+
+A Source can hold unmatched or conflicting events for the Owner. The Owner
+can dismiss a held event or attach it to an open Task. Attaching it records
+the event and links free objects for future routing. It does not resolve a
+wait or wake a Session.
 
 ## Storage and HTTP contract
 

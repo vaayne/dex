@@ -34,9 +34,9 @@
     .dex-board-zh-note { margin: 10px 0 0; font-size: 10.5px; color: #676f7e; text-align: center; }
   </style>
   <section class="dex-board-zh">
-    <h1 class="dex-board-zh-title">多 Bot 委派与 Board 全局协同架构</h1>
+    <h1 class="dex-board-zh-title">Task 如何交付和验收</h1>
     <p class="dex-board-zh-sub">
-      Board 是跨 Bot 共享的工作账本，Session 负责实际执行，两者通过防抖合并的 task_wake 连接
+      Task Session 提交结果和证据。Main 或 Owner 可以验收，也可以在 Timeline 上反馈，让原会话继续工作。
     </p>
     <div class="dex-board-zh-global">
       <div class="dex-board-zh-ghead">
@@ -47,7 +47,7 @@
           Task 任务账本 (T-N)<small>tasks + 追加式 task_entries</small>
         </div>
         <div class="dex-board-zh-card">
-          Needs you (待你处理)<small>活跃 Question、人工审阅、缺模型提醒</small>
+          Needs you (待你处理)<small>待答问题、待验收、需关注、缺少模型</small>
         </div>
         <div class="dex-board-zh-card">
           Held Events (挂起事件)<small>未匹配或跨任务的外部事件 (event_holds)</small>
@@ -64,16 +64,16 @@
         </div>
         <div class="dex-board-zh-zones c3">
           <div class="dex-board-zh-zone">
-            <div class="dex-board-zh-zhead">专属交付会话</div>
+            <div class="dex-board-zh-zhead">Main 与交付会话</div>
             <div class="dex-board-zh-stack">
               <div class="dex-board-zh-node pri">
-                Web + 渠道共享<small>短回复、分诊与派活</small>
+                Main<small>核对证据，验收交付结果</small>
               </div>
               <div class="dex-board-zh-node">
-                task_update / post<small>接收防抖合并的 task_wake</small>
+                Task Session<small>执行任务，提交结果供验收</small>
               </div>
               <div class="dex-board-zh-node">
-                ask_user 提问<small>每会话最多 1 个活跃问题</small>
+                Timeline<small>传递指令和回答</small>
               </div>
             </div>
           </div>
@@ -119,7 +119,7 @@
                 session_new<small>用普通子会话评审</small>
               </div>
               <div class="dex-board-zh-node">
-                返回审阅意见<small>由 Owner 在看板验收</small>
+                返回审阅意见<small>由 Main 或 Owner 验收</small>
               </div>
             </div>
           </div>
@@ -138,19 +138,19 @@
       </div>
     </div>
     <div class="dex-board-zh-rules">
-      <div class="dex-board-zh-rhead">协同与权限核心不变量</div>
+      <div class="dex-board-zh-rhead">交付规则</div>
       <div class="dex-board-zh-rgrid">
         <div class="dex-board-zh-chip">
-          <b>task_wake 防抖合并</b>每个任务代次与目标会话最多一条待准入决策
+          <b>反馈</b>验收期间发消息，原会话继续执行
         </div>
         <div class="dex-board-zh-chip">
-          <b>Task ≠ Session</b>负责会话使用 API 模型或 ACP CLI 执行
+          <b>问题</b>明确回答才能关闭对应问题，普通留言不会关闭问题
         </div>
         <div class="dex-board-zh-chip">
-          <b>子会话最小权限</b>子会话向父会话报告，由负责会话记录证据
+          <b>子会话</b>向父会话汇报，不能验收任务
         </div>
         <div class="dex-board-zh-chip">
-          <b>外部输入信任边界</b>外部事件正文仅保留在人工 Timeline，模型侧不凭外部文本提权
+          <b>等待</b>等待事件会阻塞任务，定时提醒不会
         </div>
       </div>
     </div>

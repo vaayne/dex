@@ -107,11 +107,12 @@ by request ID. It does not guarantee that external actions occur once.
 
 ## Multi-Bot and Board
 
-Beyond a single always-on agent, Dex coordinates multiple Bots through one
-global **Board** (`/board`) and parent-child Session delegation (including
-cross-Bot children). The Assignee Bot owns a Task. Its dedicated delivery Session owns execution.
-Dex binds the first and later turns to the same Task generation, and coalesces
-decisions only for that responsible Session. Main stays independent.
+The [Board](tasks.md#board) shows Tasks across Bots. Each Task has one
+Assignee Bot. Its Main Session manages the Task. A dedicated Task Session
+executes the work and can delegate to child Sessions across Bots. The Task
+Session submits evidence for review. Main or the Owner can accept the work
+or send feedback through the Timeline. Feedback resumes the same Session
+and keeps the current Task generation.
 
 ![Multi-Bot delegation and Board collaboration](../assets/task-board.png)
 

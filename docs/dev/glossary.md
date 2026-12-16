@@ -16,12 +16,13 @@ storage, and execution boundaries.
   starts a new writable Session.
 - **Event**: A fact from an external system. Dex deduplicates it at intake
   and stores it once. See [Sources and held events](tasks.md#sources-and-held-events).
-- **Task**: Work state with a stable key, links, waits, and a Timeline. The
-  append-only `task_entries` log records changes. A Task is not a queue. The
-  **Assignee** is the Bot responsible for it. The Task Session finishes with
-  `in_review`, and Main or the Owner accepts it as `done`. Tasks can have linked
-  Sessions across Bots. They have no subtasks or dependencies. See
-  [Tasks](tasks.md).
+- **Task**: An independent work item with a stable key and an append-only
+  Timeline. The **Assignee** is the Bot responsible for delivery. Its Main
+  Session manages the Task. Only the current **Task Session** can submit
+  evidence for review. Main or the Owner can set the Task to `done`. See
+  [Delivery and review](tasks.md#delivery-and-review).
+- **Blocked**: A Task has an open question or an active event Monitor. Dex
+  derives this label from the current delivery. A timer alone does not block it.
 - **Inbox**: Input that a Session must process. `control.sqlite` stores intent
   and receipts in `submissions`. PiG stores queued input in `pi.inbox` documents
   in the `documents` table of `agents/<id>/state.sqlite`. The two databases
@@ -41,7 +42,7 @@ storage, and execution boundaries.
   Bot **Settings**, with separate Integrations, Channels, and Secrets pages.
 - **Board** (`/board`): The single global workspace across Bots. It shows Tasks,
   **Needs you**, and grouped Automation **Updates**. **Board attention** covers
-  active questions, `needs_attention` Tasks, Automations that need a model, held
+  active questions, `in_review` and `needs_attention` Tasks, Automations that need a model, held
   events, and unhandled Automation results. Queued Task questions stay in Task
   detail until active. One-way notices stay in transcripts and Channels.
 - **Integrations** (`/integrations`): The hub for shared Skills and MCP

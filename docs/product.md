@@ -18,10 +18,11 @@ Bots can use external model providers and run commands on other machines.
   own context. A Bot can delegate work to a child Session, including one in
   another Bot. Execution records survive a restart. A restart does not undo
   external actions or prove that they occurred once.
-- Use [Board](dev/tasks.md#board) to track Tasks, answer questions, review
-  work, and read Automation results across Bots. Optional [Sources](dev/plugins.md)
-  add external events to Tasks. An external agent can report progress on a
-  Task without gaining full Owner access.
+- Use [Board](dev/tasks.md#board) to track Tasks and read Automation results
+  across Bots. Each Task has one responsible Bot. Its Task Session does the
+  work and submits evidence. Main or the Owner reviews the result. Use the
+  Timeline to send instructions and the question card to answer a question.
+  Optional [Sources](dev/plugins.md) add external events to Tasks.
 - Run recurring prompts with [Automations](dev/automations.md). Use
   [Monitors](dev/execution.md#session-monitors) and [Processes](dev/execution.md#session-processes)
   for follow-up work in one Session.

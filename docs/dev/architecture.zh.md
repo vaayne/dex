@@ -48,14 +48,17 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 
 ## 4. 多 Bot 委派与 Board 全局协同
 
-超出单 Agent 模型之上，Dex 通过全局 **Board（`/board`）** 与父子 Session 委派（支持跨 Bot 派生）实现多 Bot 协作：
+Board 汇总各个 Bot 的 Task。每个 Task 由一个 Bot 负责。该 Bot 的 Main 管理任务，Task Session 执行工作，也可以委派子会话。
 
 ![多 Bot 委派与 Board 全局协同](../assets/task-board.zh.png)
 
 源文件：[task-board.zh.html](../assets/src/task-board.zh.html)。
 
-- **Task ≠ Session**：Task 仅作为跨 Bot 共享账本关联会话，不接管执行；转派只改变后续唤醒目标。
-- **只在交付 Session 合并 `task_wake`**：Dex 只为 Task 当前负责的交付 Session 合并待准入的决策输入，Main 保持独立。
+只有当前 Task Session 能提交结果和证据，进入待验收状态。Main 或 Owner 核对结果后可以验收，也可以在 Timeline 上提出修改要求。收到反馈后，原会话继续执行。
+
+普通留言不会关闭问题。回答时要指定问题。等待事件会阻塞任务，定时提醒不会。
+
+如果 Owner 转派正在执行或待验收的任务，Dex 会停止旧会话，并由新 Bot 的交付会话接手。旧会话的迟到结果不能修改任务。详见[交付与验收](tasks.md#delivery-and-review)。
 
 Web Shell 通过 `GET /api/events/stream` 接收 Bot、Session、Board、Automation 和 Artifact 的缓存刷新提示。业务服务在控制库提交后发布；文件与渠道运行状态在变更完成后发布。内存 broker 为每个连接合并主题，不等待客户端读取。
 

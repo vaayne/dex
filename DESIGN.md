@@ -212,7 +212,7 @@ sets the order of the shell and workspace changes.
      empty columns so a single active column fills the width and two columns
      share a 50/50 split. Do not render a standalone `Blocked` strip; pin
      `blocked` tasks to the top of their own column with an urgent status
-     badge. Map the stored `workState` values into 4 Board labels (**In
+     badge. Map the derived `workState` values into 4 Board labels (**In
      progress**, **Blocked**, **In review**, **Needs attention**). Use scannable
      task cards (key, relative update time, title, optional one-line goal
      preview, assignee avatar and name, and status badge).
@@ -227,6 +227,9 @@ sets the order of the shell and workspace changes.
   newest-first Timeline). When context exists (sessions, links, or deliverables),
   use a wide page with a `20rem` right context rail at `xl` and above; otherwise
   keep the default single-column width.
+  Show **In Review** as the current status only after the Task Session submits
+  its result. Omit it from the list of transitions. Use the question card for
+  explicit answers. **Send** in the Timeline leaves open questions unchanged.
 
 ## 6. Motion and verification
 

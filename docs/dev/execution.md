@@ -140,7 +140,7 @@ input that started the command. A child command wakes only that child. Tools
 that need a person's input reject command wake-ups. An input that arrives
 while a turn runs queues like other input. A deleted Bot cannot receive a wake-up.
 In Task delivery, line batches keep the originating Session and generation.
-Exit results go to the responsible [Task decision](tasks.md#waits-recovery-and-notifications).
+Exit results go to the responsible [Task decision](tasks.md#waits-progress-clock-and-main-wakes).
 
 Stop, restart and limits:
 
@@ -167,9 +167,6 @@ Stop, restart and limits:
   limit as omitted. dex cuts a line longer than 64 KiB and continues with the
   next line.
 
-Managed [external Task runs](tasks.md#managed-push) use the same Process and
-Runner limits. They discard output and send no exit wake.
-
 ## Session Monitors
 
 All writable Sessions use `monitor_create`, `monitor_list`, and `monitor_stop`.
@@ -184,7 +181,7 @@ process supervisor; neither can act on another Session's Monitor.
   prompt on a trigger.
 - `command` alone runs immediately. See [Session Processes](#session-processes).
 - a trusted Source condition waits for an exact event. See
-  [Tasks](tasks.md#waits-recovery-and-notifications).
+  [Tasks](tasks.md#waits-progress-clock-and-main-wakes).
 
 For a reminder or check, set `prompt` and exactly one of `at` or `delaySeconds`.
 Repeated checks use

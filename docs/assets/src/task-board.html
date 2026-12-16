@@ -35,10 +35,10 @@
   </style>
   <section class="dex-board-en">
     <h1 class="dex-board-en-title">
-      Multi-Bot Delegation &amp; Board Collaboration
+      How Bots deliver and review Tasks
     </h1>
     <p class="dex-board-en-sub">
-      Board is the shared state ledger across Bots; Sessions own execution, and coalesced wakes bridge them
+      The Task Session submits evidence. Main or the Owner accepts the work or sends feedback to the same Session.
     </p>
     <div class="dex-board-en-global">
       <div class="dex-board-en-ghead">
@@ -69,13 +69,13 @@
             <div class="dex-board-en-zhead">Task &amp; Main Sessions</div>
             <div class="dex-board-en-stack">
               <div class="dex-board-en-node pri">
-                Main (Manager)<small>Accepts in_review, steers via Timeline</small>
+                Main<small>Reviews evidence and accepts work</small>
               </div>
               <div class="dex-board-en-node">
-                Task Session<small>task_post / in_review; steered by Timeline</small>
+                Task Session<small>Submits results for review</small>
               </div>
               <div class="dex-board-en-node">
-                ask_user<small>1 active question per Session</small>
+                Timeline<small>Delivers instructions and answers</small>
               </div>
             </div>
           </div>
@@ -141,20 +141,20 @@
     </div>
     <div class="dex-board-en-rules">
       <div class="dex-board-en-rhead">
-        Collaboration &amp; Authority Invariants
+        How delivery works
       </div>
       <div class="dex-board-en-rgrid">
         <div class="dex-board-en-chip">
-          <b>Coalesced task_wake</b>One pending decision per target Session and Task generation
+          <b>Feedback</b>A post during review resumes the same Task Session
         </div>
         <div class="dex-board-en-chip">
-          <b>Session ≠ Task</b>The responsible Session executes with an API model or ACP CLI
+          <b>Questions</b>Only an explicit answer closes the selected question
         </div>
         <div class="dex-board-en-chip">
-          <b>Child Sessions</b>The parent records evidence on the Board
+          <b>Child Sessions</b>Children report to their parent and cannot accept work
         </div>
         <div class="dex-board-en-chip">
-          <b>Trust Boundaries</b>External Source text stays metadata-only; model cannot escalate privileges
+          <b>Waiting</b>Event waits block delivery. Timers keep it active.
         </div>
       </div>
     </div>
