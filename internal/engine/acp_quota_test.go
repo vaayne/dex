@@ -119,10 +119,8 @@ reply '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"
 	})
 }
 
-func TestUserReadsRemoteAntigravityQuota(t *testing.T) {
-	t.Parallel()
-	// Given an online remote Runner with an Antigravity CLI that takes longer
-	// than the 250 ms remote graceful-stop window before printing usage JSON.
+func newCLIRunner(t *testing.T) *runner.Manager {
+	t.Helper()
 	conn, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "control.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -174,6 +172,13 @@ func TestUserReadsRemoteAntigravityQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	return mgr
+}
+
+func TestUserReadsRemoteAntigravityQuota(t *testing.T) {
+	t.Parallel()
+	// Given an online remote Runner with a CLI that takes longer than the 250 ms stop window.
+	mgr := newCLIRunner(t)
 	program := filepath.Join(t.TempDir(), "agy")
 	script := acptest.Shell(`[ "$*" = "usage --json" ] || exit 1
 sleep 0.4

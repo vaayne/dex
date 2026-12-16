@@ -56,15 +56,18 @@ func (c *Catalog) ACPQuota(ctx context.Context, providerID string) (ACPQuota, er
 	c.mu.Lock()
 	r := c.custom[providerID]
 	c.mu.Unlock()
-	if r == nil || r.settings.API != "acp" {
+	if r == nil || !IsCLIAPI(r.settings.API) {
 		return ACPQuota{}, ErrNoAcpProvider
 	}
 	var quota ACPQuota
 	err := c.withAcpProbe(ctx, r.settings, "quota check", func(ctx context.Context, launcher acpLauncher, binding AcpBinding, remote bool) (err error) {
-		// Antigravity has no ACP quota method. Its CLI prints the same data.
-		if isAntigravityCLI(binding.Command) {
+		switch {
+		case binding.API == "oar":
+			quota, err = readOARQuota(ctx, launcher, binding)
+		case isAntigravityCLI(binding.Command):
+			// Antigravity has no ACP quota method. Its CLI prints the same data.
 			quota, err = readAntigravityQuota(ctx, launcher, binding, remote)
-		} else {
+		default:
 			quota, err = readAcpQuota(ctx, launcher, binding, remote)
 		}
 		return err

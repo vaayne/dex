@@ -73,7 +73,7 @@ func (a *Bots) acpExtension(botID string) *Extension {
 					return nil, err
 				}
 				// A deleted or replaced provider must not send this session to an LLM.
-				if agent == nil || agent.Model == nil || !a.Catalog.IsACP(agent.Model.Provider) {
+				if agent == nil || agent.Model == nil || !a.Catalog.IsCLI(agent.Model.Provider) {
 					return nil, errors.New("the ACP provider is unavailable")
 				}
 				// PiG passes this request-only message to StreamSimple without serializing it.
@@ -148,7 +148,7 @@ type acpTicket struct {
 }
 
 func isAcpModel(model *ai.Model) bool {
-	return model != nil && model.ProviderMeta.API == "acp"
+	return model != nil && IsCLIAPI(string(model.ProviderMeta.API))
 }
 
 func rejectAcpRequest(model *ai.Model) *ai.AssistantMessageEventStream {
@@ -268,6 +268,7 @@ func (a *Bots) streamAcp(ctx context.Context, botID string, model *ai.Model, tic
 			OnText:     func(delta string) { run.response.chunk(delta, false) },
 			OnThinking: func(delta string) { run.response.chunk(delta, true) },
 			OnTool:     func(update AcpToolUpdate) { run.response.tool(run.taskID, update) },
+			OnUsage:    func(usage ai.Usage) { run.response.msg.Usage = usage },
 			Next: func(id string) (AcpRequest, bool) {
 				a.acpRuns.Store(id, run)
 				defer a.acpRuns.Delete(id)

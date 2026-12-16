@@ -33,6 +33,9 @@ func (c *Client) Spawn(ctx context.Context, params SpawnParams) (*Process, error
 		return nil, ErrOffline
 	default:
 	}
+	if !c.Info().HasCapability(CapabilitySpawnTerm) {
+		params.GracefulTerm, params.CaptureStderr = false, false
+	}
 	callCtx, cancel := context.WithCancelCause(ctx)
 	p := &Process{
 		client: c, ctx: callCtx, cancel: cancel, started: make(chan SpawnedParams, 1),

@@ -50,7 +50,7 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     []string{MethodSpawn, CapabilitySpawnArgs},
+		Capabilities:     []string{MethodSpawn, CapabilitySpawnArgs, CapabilitySpawnTerm},
 		AcpHostKey:       meta.AcpHostKey,
 		AcpMCPCommand:    meta.AcpMCPCommand,
 		AcpMCPURL:        meta.AcpMCPURL,
@@ -220,6 +220,9 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 			return nil, errFileLimit
 		}
 		if req.Method == MethodWrite {
+			if params.Private {
+				return nil, os.WriteFile(params.Path, params.Data, 0o600)
+			}
 			return nil, m.local.WriteFile(ctx, params.Path, params.Data)
 		}
 		return nil, m.local.AppendFile(ctx, params.Path, params.Data)

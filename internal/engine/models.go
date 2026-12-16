@@ -79,6 +79,7 @@ type providerRegistration struct {
 	discovery *Discovery
 	cancel    context.CancelFunc
 	acp       atomic.Pointer[acpDiscovery]
+	oar       atomic.Pointer[oarCapabilities]
 	// stale marks a CLI that changed outside its settings, such as after an
 	// npm update. The next configuration lists its models again.
 	stale bool
@@ -124,7 +125,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		return nil, err
 	}
 	for _, p := range providers {
-		if p.API != "" && p.API != "openai-completions" && p.API != "openai-responses" && p.API != "anthropic-messages" && p.API != "acp" {
+		if p.API != "" && p.API != "openai-completions" && p.API != "openai-responses" && p.API != "anthropic-messages" && !IsCLIAPI(p.API) {
 			return nil, fmt.Errorf("unsupported provider API")
 		}
 	}
@@ -349,7 +350,7 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 	if p.API == "anthropic-messages" {
 		api = ai.AnthropicMessagesAPI()
 	}
-	if p.API == "acp" {
+	if IsCLIAPI(p.API) {
 		api = &ai.ProviderStreams{Stream: streamACP, StreamSimple: streamACP}
 	}
 	opts := ai.CreateProviderOptions{ID: p.ID, Name: new(p.Name), BaseURL: p.BaseURL, API: api, Auth: ai.ProviderAuth{APIKey: &ai.APIKeyAuth{Name: p.Name + " API key", Resolve: func(context.Context, ai.APIKeyAuthInput) (*ai.AuthResult, error) {
@@ -361,7 +362,7 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 	}}}}
 	if p.staticModels() {
 		for _, id := range p.Models {
-			if p.API == "acp" {
+			if IsCLIAPI(p.API) {
 				opts.Models = append(opts.Models, acpBaseModel(p, id))
 			} else {
 				m, _ := c.resolveCustomModel(p, id, nil)
@@ -390,11 +391,11 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 }
 
 func (p ProviderSettings) remoteACP() bool {
-	return p.API == "acp" && p.RunnerID != "" && p.RunnerID != runner.LocalID
+	return IsCLIAPI(p.API) && p.RunnerID != "" && p.RunnerID != runner.LocalID
 }
 
 func (p ProviderSettings) staticModels() bool {
-	return len(p.Models) > 0 && !p.remoteACP()
+	return len(p.Models) > 0 && (p.API == "oar" || !p.remoteACP())
 }
 
 // ListedModel is a model that a custom provider endpoint lists, with its auto-resolved capabilities.
@@ -410,7 +411,7 @@ type ListedModel struct {
 
 // ListProviderModels asks the endpoint of custom provider p for its models. It changes no catalog.
 func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([]ListedModel, error) {
-	if p.API == "acp" {
+	if IsCLIAPI(p.API) {
 		models, err := c.fetchACPModels(ctx, p, nil)
 		if err != nil {
 			return nil, err
@@ -418,6 +419,10 @@ func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([
 		out := make([]ListedModel, len(models))
 		for i, m := range models {
 			out[i] = ListedModel{ID: m.ID, Name: m.DisplayName}
+			if p.API == "oar" {
+				out[i].Reasoning = m.ProviderMeta.Reasoning
+				out[i].SupportsImages = m.Capabilities.SupportsImages
+			}
 		}
 		return out, nil
 	}
@@ -452,7 +457,7 @@ func acpBaseModel(p ProviderSettings, id string) *ai.Model {
 
 // fetchModels reads the model list.
 func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings, registration *providerRegistration) ([]*ai.Model, error) {
-	if p.API == "acp" {
+	if IsCLIAPI(p.API) {
 		return c.fetchACPModels(ctx, p, registration)
 	}
 	models, _, err := c.fetchHTTPModels(ctx, p)

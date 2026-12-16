@@ -24,10 +24,19 @@ const (
 )
 
 type acpProcess struct {
-	stdin  io.WriteCloser
-	stdout io.Reader
-	pgid   int
-	stop   func(graceful bool) bool
+	stderr   func() string
+	exitCode func() int
+	stdin    io.WriteCloser
+	stdout   io.Reader
+	pgid     int
+	stop     func(graceful bool) bool
+}
+
+func (b AcpBinding) argv() []string {
+	if len(b.Argv) > 0 {
+		return b.Argv
+	}
+	return strings.Fields(b.Args)
 }
 
 type acpLauncher interface {
@@ -42,12 +51,13 @@ type localAcpLauncher struct {
 
 func (l localAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpProcess, error) {
 	p, err := acpproc.Start(ctx, acpproc.Spec{
-		Program: l.program, Args: strings.Fields(binding.Args), Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
+		Program: l.program, Args: binding.argv(), Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
+		GracefulTerm: binding.API == "oar", CaptureStderr: binding.API == "oar",
 	})
 	if err != nil {
 		return acpProcess{}, err
 	}
-	return acpProcess{stdin: p.Stdin, stdout: p.Stdout, pgid: p.Pgid, stop: p.Stop}, nil
+	return acpProcess{stdin: p.Stdin, stdout: p.Stdout, pgid: p.Pgid, stop: p.Stop, stderr: p.Stderr, exitCode: p.ExitCode}, nil
 }
 
 func (a *Bots) localAcpLauncher(binding AcpBinding) (localAcpLauncher, error) {
@@ -210,23 +220,34 @@ func remoteAcpPathError(err error, message string) error {
 }
 
 func (l *remoteAcpLauncher) start(ctx context.Context, binding AcpBinding) (acpProcess, error) {
-	args := strings.Fields(binding.Args)
+	args := binding.argv()
 	if args == nil {
 		args = []string{}
 	}
 	p, err := l.client.Spawn(ctx, outbound.SpawnParams{
 		Command: binding.Command, Args: args, Cwd: binding.Cwd, BlockGroup: binding.ProcessGroup,
+		GracefulTerm: binding.API == "oar", CaptureStderr: binding.API == "oar",
 	})
 	if err != nil {
 		return acpProcess{}, err
 	}
-	return acpProcess{stdin: p.Stdin, stdout: p.Stdout, pgid: p.Pgid, stop: func(graceful bool) bool {
+	var result outbound.SpawnResult
+	stop := func(graceful bool) bool {
 		if !graceful || ctx.Err() != nil || p.Stdin.Close() != nil {
 			p.Kill()
 		}
-		result, err := p.Wait()
+		result, err = p.Wait()
+		if binding.API == "oar" && errors.Is(err, context.Canceled) {
+			// Cancellation discards the spawn reply. Check the original connection before clearing its group.
+			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			var group outbound.AcpGroupResult
+			return l.client.Call(clean, outbound.MethodAcpGroupExists, &outbound.AcpGroupParams{Group: p.Pgid}, &group) == nil && !group.Exists
+		}
 		return err == nil && ctx.Err() == nil && result.GroupGone
-	}}, nil
+	}
+	return acpProcess{stdin: p.Stdin, stdout: p.Stdout, pgid: p.Pgid, stop: stop,
+		stderr: func() string { return result.Stderr }, exitCode: func() int { return result.ExitCode }}, nil
 }
 
 func remoteAcpStartFailure(err error) string {
@@ -246,14 +267,18 @@ func acpLoginMessage(remote bool) string {
 	return acpLoginRequired
 }
 
-func acpProbeTempDir(ctx context.Context, launcher *remoteAcpLauncher) (string, func(), error) {
+func cliTempDir(ctx context.Context, launcher *remoteAcpLauncher, prefix string) (string, func(), error) {
+	if launcher == nil {
+		dir, err := os.MkdirTemp("", prefix+"*")
+		return dir, func() { _ = os.RemoveAll(dir) }, err
+	}
 	client := launcher.client
 	var dir outbound.PathResult
-	if err := client.Call(ctx, outbound.MethodTempDir, &outbound.TempDirParams{Prefix: new("dex-acp-probe-")}, &dir); err != nil {
-		return "", nil, remoteAcpPathError(err, "Cannot create an ACP probe directory on the Runner.")
+	if err := client.Call(ctx, outbound.MethodTempDir, &outbound.TempDirParams{Prefix: &prefix}, &dir); err != nil {
+		return "", nil, remoteAcpPathError(err, "Cannot create a temporary CLI directory on the Runner.")
 	}
-	if !path.IsAbs(dir.Path) || !strings.HasPrefix(path.Base(dir.Path), "dex-acp-probe-") {
-		return "", nil, &privateError{message: "The Runner did not return an ACP probe directory."}
+	if !path.IsAbs(dir.Path) || path.Clean(dir.Path) != dir.Path || !strings.HasPrefix(path.Base(dir.Path), prefix) {
+		return "", nil, &privateError{message: "The Runner did not return a temporary CLI directory."}
 	}
 	return dir.Path, func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)

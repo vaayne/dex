@@ -307,3 +307,41 @@ func assertRunnerWorks(ctx context.Context, t *testing.T, client *outbound.Clien
 		t.Fatalf("next exec returned %d, %v", code, err)
 	}
 }
+
+func TestUserStopsGracefulRunnerCLI(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, script string
+		code         int
+	}{
+		{"trap", "trap 'exit 9' TERM; printf ready; read -r line", 9},
+		{"ignore", "trap '' TERM; printf ready; exec /bin/sleep 60", -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client, _ := connect(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			params := makeCLI(t, "printf '%09000dend' 1 >&2; "+tc.script)
+			params.GracefulTerm, params.CaptureStderr = true, true
+			p, err := client.Spawn(ctx, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.ReadFull(p.Stdout, make([]byte, 5)); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			if err := p.Stdin.Close(); err != nil {
+				t.Fatal(err)
+			}
+			r, err := p.Wait()
+			if err != nil || !r.GroupGone || r.ExitCode != tc.code || tc.code < 0 && time.Since(start) < 5*time.Second {
+				t.Fatalf("exit %d after %v: %v", r.ExitCode, time.Since(start), err)
+			}
+			if len(r.Stderr) != 8192 || !strings.HasSuffix(r.Stderr, "1end") {
+				t.Fatalf("unexpected stderr tail (%d bytes)", len(r.Stderr))
+			}
+		})
+	}
+}
