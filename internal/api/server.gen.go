@@ -412,6 +412,24 @@ func (e ModelInput) Valid() bool {
 	}
 }
 
+// Defines values for ModelTemplateSource.
+const (
+	Builtin   ModelTemplateSource = "builtin"
+	ModelsDev ModelTemplateSource = "models.dev"
+)
+
+// Valid indicates whether the value is a known member of the ModelTemplateSource enum.
+func (e ModelTemplateSource) Valid() bool {
+	switch e {
+	case Builtin:
+		return true
+	case ModelsDev:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MonitorState.
 const (
 	MonitorStateCancelled MonitorState = "cancelled"
@@ -1961,12 +1979,14 @@ type MessageInputMode string
 
 // Model defines model for Model.
 type Model struct {
-	Id string `json:"id"`
+	ContextWindow *int   `json:"contextWindow,omitempty"`
+	Id            string `json:"id"`
 
 	// Input pi-ai's Model.input.
-	Input    []ModelInput `json:"input"`
-	Name     string       `json:"name"`
-	Provider string       `json:"provider"`
+	Input           []ModelInput `json:"input"`
+	MaxOutputTokens *int         `json:"maxOutputTokens,omitempty"`
+	Name            string       `json:"name"`
+	Provider        string       `json:"provider"`
 
 	// Reasoning pi-ai's Model.reasoning. False means the model does not think.
 	Reasoning bool `json:"reasoning"`
@@ -1975,12 +1995,39 @@ type Model struct {
 	ThinkingLevels []ThinkingLevel `json:"thinkingLevels"`
 }
 
-// ModelInput defines model for Model.Input.
+// ModelConfig defines model for ModelConfig.
+type ModelConfig struct {
+	ContextWindow   int          `json:"contextWindow"`
+	Input           []ModelInput `json:"input"`
+	MaxOutputTokens int          `json:"maxOutputTokens"`
+	Reasoning       bool         `json:"reasoning"`
+}
+
+// ModelInput defines model for ModelInput.
 type ModelInput string
 
 // ModelList defines model for ModelList.
 type ModelList struct {
 	Models []Model `json:"models"`
+}
+
+// ModelTemplate defines model for ModelTemplate.
+type ModelTemplate struct {
+	ContextWindow   int                 `json:"contextWindow"`
+	Id              string              `json:"id"`
+	Input           []ModelInput        `json:"input"`
+	MaxOutputTokens int                 `json:"maxOutputTokens"`
+	Name            string              `json:"name"`
+	Reasoning       bool                `json:"reasoning"`
+	Source          ModelTemplateSource `json:"source"`
+}
+
+// ModelTemplateSource defines model for ModelTemplate.Source.
+type ModelTemplateSource string
+
+// ModelTemplateList defines model for ModelTemplateList.
+type ModelTemplateList struct {
+	Models []ModelTemplate `json:"models"`
 }
 
 // Monitor defines model for Monitor.
@@ -2234,6 +2281,9 @@ type Provider struct {
 	Id     string  `json:"id"`
 	KeySet bool    `json:"keySet"`
 
+	// ModelConfigs Per-model capability overrides for custom HTTP providers, keyed by model ID.
+	ModelConfigs *map[string]ModelConfig `json:"modelConfigs,omitempty"`
+
 	// ModelCount The number of models in the catalog for this provider.
 	ModelCount *int `json:"modelCount,omitempty"`
 
@@ -2269,6 +2319,9 @@ type ProviderInput struct {
 	// Command Executable for an ACP provider.
 	Command *string `json:"command,omitempty"`
 
+	// ModelConfigs Per-model capability overrides for custom HTTP providers, keyed by model ID.
+	ModelConfigs *map[string]ModelConfig `json:"modelConfigs,omitempty"`
+
 	// Models The enabled model IDs. Empty enables all models that the endpoint lists.
 	Models *[]string `json:"models,omitempty"`
 	Name   *string   `json:"name,omitempty"`
@@ -2279,8 +2332,15 @@ type ProviderInput struct {
 
 // ProviderModel defines model for ProviderModel.
 type ProviderModel struct {
-	Id   string `json:"id"`
-	Name string `json:"name"`
+	ContextWindow *int          `json:"contextWindow,omitempty"`
+	Id            string        `json:"id"`
+	Input         *[]ModelInput `json:"input,omitempty"`
+
+	// Matched True when auto-completed from upstream metadata, PiG built-in catalog, or models.dev cache.
+	Matched         *bool  `json:"matched,omitempty"`
+	MaxOutputTokens *int   `json:"maxOutputTokens,omitempty"`
+	Name            string `json:"name"`
+	Reasoning       *bool  `json:"reasoning,omitempty"`
 }
 
 // ProviderModelList defines model for ProviderModelList.
@@ -3446,6 +3506,12 @@ type StartSharedMcpOAuthJSONBody struct {
 	Native *bool `json:"native,omitempty"`
 }
 
+// SearchModelTemplatesParams defines parameters for SearchModelTemplates.
+type SearchModelTemplatesParams struct {
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // InstallPluginJSONBody defines parameters for InstallPlugin.
 type InstallPluginJSONBody struct {
 	Builtin *string `json:"builtin,omitempty"`
@@ -4593,6 +4659,9 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/context-window)
 	SetContextWindow(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/settings/model-templates)
+	SearchModelTemplates(w http.ResponseWriter, r *http.Request, params SearchModelTemplatesParams)
 
 	// (GET /api/settings/onepassword)
 	GetOnePassword(w http.ResponseWriter, r *http.Request)
@@ -7604,6 +7673,52 @@ func (siw *ServerInterfaceWrapper) SetContextWindow(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// SearchModelTemplates operation middleware
+func (siw *ServerInterfaceWrapper) SearchModelTemplates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchModelTemplatesParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchModelTemplates(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOnePassword operation middleware
 func (siw *ServerInterfaceWrapper) GetOnePassword(w http.ResponseWriter, r *http.Request) {
 
@@ -9092,6 +9207,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/runners/{runnerId}/pairing", wrapper.RevokeRunner)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/pairing", wrapper.IssueRunnerCode)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/models", wrapper.ListModels)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/model-templates", wrapper.SearchModelTemplates)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/provider-models", wrapper.ListProviderModels)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.DeleteProvider)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/providers/{providerId}", wrapper.SetProvider)
@@ -14692,6 +14808,59 @@ func (response SetContextWindowdefaultJSONResponse) VisitSetContextWindowRespons
 	return err
 }
 
+type SearchModelTemplatesRequestObject struct {
+	Params SearchModelTemplatesParams
+}
+
+type SearchModelTemplatesResponseObject interface {
+	VisitSearchModelTemplatesResponse(w http.ResponseWriter) error
+}
+
+type SearchModelTemplates200JSONResponse ModelTemplateList
+
+func (response SearchModelTemplates200JSONResponse) VisitSearchModelTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchModelTemplates400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SearchModelTemplates400JSONResponse) VisitSearchModelTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchModelTemplatesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SearchModelTemplatesdefaultJSONResponse) VisitSearchModelTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOnePasswordRequestObject struct {
 }
 
@@ -17385,6 +17554,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/context-window)
 	SetContextWindow(ctx context.Context, request SetContextWindowRequestObject) (SetContextWindowResponseObject, error)
+
+	// (GET /api/settings/model-templates)
+	SearchModelTemplates(ctx context.Context, request SearchModelTemplatesRequestObject) (SearchModelTemplatesResponseObject, error)
 
 	// (GET /api/settings/onepassword)
 	GetOnePassword(ctx context.Context, request GetOnePasswordRequestObject) (GetOnePasswordResponseObject, error)
@@ -20280,6 +20452,32 @@ func (sh *strictHandler) SetContextWindow(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetContextWindowResponseObject); ok {
 		if err := validResponse.VisitSetContextWindowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SearchModelTemplates operation middleware
+func (sh *strictHandler) SearchModelTemplates(w http.ResponseWriter, r *http.Request, params SearchModelTemplatesParams) {
+	var request SearchModelTemplatesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SearchModelTemplates(ctx, request.(SearchModelTemplatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SearchModelTemplates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SearchModelTemplatesResponseObject); ok {
+		if err := validResponse.VisitSearchModelTemplatesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

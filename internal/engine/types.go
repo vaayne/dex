@@ -141,7 +141,9 @@ type Config struct {
 	ContextWindow func(ctx context.Context, botID string) int
 	// OnModelsDiscovered runs when an asynchronous model catalog refresh ends.
 	OnModelsDiscovered func()
-	FakeModel          bool
+	// ModelsDevURL replaces https://models.dev/api.json for tests.
+	ModelsDevURL string
+	FakeModel    bool
 	// FakeInputSuffixes lists model guidance suffixes that faux command fixtures omit from arguments.
 	FakeInputSuffixes []string
 	BashTimeout       time.Duration

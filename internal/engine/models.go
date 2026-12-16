@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,15 +20,16 @@ import (
 )
 
 type ProviderSettings struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	API      string   `json:"api"`
-	BaseURL  string   `json:"baseUrl"`
-	APIKey   string   `json:"apiKey"`
-	Command  string   `json:"command,omitempty"`
-	Args     string   `json:"args,omitempty"`
-	RunnerID string   `json:"runnerId,omitempty"`
-	Models   []string `json:"models"`
+	ID           string                 `json:"id"`
+	Name         string                 `json:"name"`
+	API          string                 `json:"api"`
+	BaseURL      string                 `json:"baseUrl"`
+	APIKey       string                 `json:"apiKey"`
+	Command      string                 `json:"command,omitempty"`
+	Args         string                 `json:"args,omitempty"`
+	RunnerID     string                 `json:"runnerId,omitempty"`
+	Models       []string               `json:"models"`
+	ModelConfigs map[string]ModelConfig `json:"modelConfigs,omitempty"`
 }
 type ProviderInfo struct {
 	ID     string `json:"id"`
@@ -36,18 +38,21 @@ type ProviderInfo struct {
 }
 
 type ModelInfo struct {
-	Provider       string                  `json:"provider"`
-	ID             string                  `json:"id"`
-	Name           string                  `json:"name"`
-	Reasoning      bool                    `json:"reasoning"`
-	Input          []ai.ModelInputModality `json:"input"`
-	ThinkingLevels []ai.ModelThinkingLevel `json:"thinkingLevels"`
+	Provider        string                  `json:"provider"`
+	ID              string                  `json:"id"`
+	Name            string                  `json:"name"`
+	Reasoning       bool                    `json:"reasoning"`
+	Input           []ai.ModelInputModality `json:"input"`
+	ThinkingLevels  []ai.ModelThinkingLevel `json:"thinkingLevels"`
+	ContextWindow   int                     `json:"contextWindow,omitzero"`
+	MaxOutputTokens int                     `json:"maxOutputTokens,omitzero"`
 }
 type Catalog struct {
 	Models          *ai.Models
 	credentials     *ai.InMemoryCredentialStore
 	hostEnv         *toolEnv
 	acpRunners      *runner.Runners
+	modelsDev       *modelsDevStore
 	onDiscoveryDone func()
 	custom          map[string]*providerRegistration
 	closed          bool
@@ -173,8 +178,9 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 			// Join its registration loop before a replacement can start a newer generation.
 			<-current.discovery.done
 		}
-		// Keep our own copy because callers can reuse their settings slice.
+		// Keep our own copy because callers can reuse their settings slice or map.
 		p.Models = slices.Clone(p.Models)
+		p.ModelConfigs = cloneModelConfigs(p.ModelConfigs)
 		discovery := &Discovery{done: make(chan struct{}), failures: map[string]string{}}
 		refreshCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		registration := &providerRegistration{settings: p, discovery: discovery, cancel: cancel}
@@ -220,7 +226,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 }
 
 func sameProviderSettings(a, b ProviderSettings) bool {
-	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.Args == b.Args && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models)
+	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.Args == b.Args && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models) && maps.EqualFunc(a.ModelConfigs, b.ModelConfigs, ModelConfig.equal)
 }
 
 // discoveryReady is a nonblocking gate for cold harness opens that can resume stored work.
@@ -326,7 +332,11 @@ func (c *Catalog) Available(ctx context.Context) ([]ModelInfo, error) {
 	}
 	out := []ModelInfo{}
 	for _, m := range models {
-		out = append(out, ModelInfo{Provider: m.ProviderMeta.ProviderID, ID: m.ID, Name: m.DisplayName, Reasoning: m.ProviderMeta.Reasoning, Input: m.Input, ThinkingLevels: ai.GetSupportedThinkingLevels(m)})
+		out = append(out, ModelInfo{
+			Provider: m.ProviderMeta.ProviderID, ID: m.ID, Name: m.DisplayName,
+			Reasoning: m.ProviderMeta.Reasoning, Input: m.Input, ThinkingLevels: ai.GetSupportedThinkingLevels(m),
+			ContextWindow: m.Capabilities.ContextWindow, MaxOutputTokens: m.Capabilities.MaxOutputTokens,
+		})
 	}
 	return out, nil
 }
@@ -351,7 +361,12 @@ func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider
 	}}}}
 	if p.staticModels() {
 		for _, id := range p.Models {
-			opts.Models = append(opts.Models, customModel(p, id))
+			if p.API == "acp" {
+				opts.Models = append(opts.Models, acpBaseModel(p, id))
+			} else {
+				m, _ := c.resolveCustomModel(p, id, nil)
+				opts.Models = append(opts.Models, m)
+			}
 		}
 	} else {
 		opts.FetchModels = func(refresh ai.RefreshModelsContext) ([]ai.AnyModel, error) {
@@ -382,31 +397,57 @@ func (p ProviderSettings) staticModels() bool {
 	return len(p.Models) > 0 && !p.remoteACP()
 }
 
-// ListedModel is a model that a custom provider endpoint lists.
+// ListedModel is a model that a custom provider endpoint lists, with its auto-resolved capabilities.
 type ListedModel struct {
-	ID   string
-	Name string
+	ID              string
+	Name            string
+	ContextWindow   int
+	MaxOutputTokens int
+	Reasoning       bool
+	SupportsImages  bool
+	Matched         bool
 }
 
 // ListProviderModels asks the endpoint of custom provider p for its models. It changes no catalog.
 func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([]ListedModel, error) {
-	models, err := c.fetchModels(ctx, p, nil)
+	if p.API == "acp" {
+		models, err := c.fetchACPModels(ctx, p, nil)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]ListedModel, len(models))
+		for i, m := range models {
+			out[i] = ListedModel{ID: m.ID, Name: m.DisplayName}
+		}
+		return out, nil
+	}
+	models, matched, err := c.fetchHTTPModels(ctx, p)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]ListedModel, len(models))
 	for i, m := range models {
-		out[i] = ListedModel{ID: m.ID, Name: m.DisplayName}
+		out[i] = ListedModel{
+			ID:              m.ID,
+			Name:            m.DisplayName,
+			ContextWindow:   m.Capabilities.ContextWindow,
+			MaxOutputTokens: m.Capabilities.MaxOutputTokens,
+			Reasoning:       m.ProviderMeta.Reasoning,
+			SupportsImages:  m.Capabilities.SupportsImages,
+			Matched:         matched[i],
+		}
 	}
 	return out, nil
 }
 
-func customModel(p ProviderSettings, id string) *ai.Model {
-	m := &ai.Model{ID: id, DisplayName: id, Input: []ai.ModelInputModality{"text"}, Capabilities: ai.ModelCapabilities{ContextWindow: 128000, MaxOutputTokens: 16384, SupportsToolUse: true}, ProviderMeta: ai.ProviderMetadata{ProviderID: p.ID, API: ai.API(p.API), BaseURL: p.BaseURL}}
-	if p.API == "openai-responses" {
-		m.ProviderMeta.Compat = &ai.ModelCompat{SupportsStrictMode: new(true)}
+func acpBaseModel(p ProviderSettings, id string) *ai.Model {
+	return &ai.Model{
+		ID:           id,
+		DisplayName:  id,
+		Input:        []ai.ModelInputModality{ai.ModelInputText},
+		Capabilities: ai.ModelCapabilities{ContextWindow: 128000, MaxOutputTokens: 16384, SupportsToolUse: true},
+		ProviderMeta: ai.ProviderMetadata{ProviderID: p.ID, API: ai.API(p.API), BaseURL: p.BaseURL},
 	}
-	return m
 }
 
 // fetchModels reads the model list.
@@ -414,10 +455,11 @@ func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings, registrat
 	if p.API == "acp" {
 		return c.fetchACPModels(ctx, p, registration)
 	}
-	return fetchHTTPModels(ctx, p)
+	models, _, err := c.fetchHTTPModels(ctx, p)
+	return models, err
 }
 
-func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, error) {
+func (c *Catalog) fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []bool, error) {
 	// Bound each network request independently of the application lifetime.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -427,7 +469,7 @@ func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, erro
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(p.BaseURL, "/")+suffix, nil)
 	if err != nil {
-		return nil, &privateError{message: "invalid model discovery URL", cause: err}
+		return nil, nil, &privateError{message: "invalid model discovery URL", cause: err}
 	}
 	if p.APIKey != "" {
 		if p.API == "anthropic-messages" {
@@ -439,11 +481,11 @@ func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, erro
 	}
 	response, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, &privateError{message: "model discovery request failed", cause: err}
+		return nil, nil, &privateError{message: "model discovery request failed", cause: err}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("model discovery HTTP %d", response.StatusCode)
+		return nil, nil, fmt.Errorf("model discovery HTTP %d", response.StatusCode)
 	}
 	var list struct {
 		Data *[]struct {
@@ -451,41 +493,36 @@ func fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, erro
 			Name      string  `json:"display_name"`
 			Window    *int    `json:"context_window"`
 			Tokens    *int    `json:"max_output_tokens"`
-			Reasoning bool    `json:"reasoning"`
+			Reasoning *bool   `json:"reasoning"`
 		} `json:"data"`
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
 	if err != nil {
-		return nil, &privateError{message: "cannot read model discovery response", cause: err}
+		return nil, nil, &privateError{message: "cannot read model discovery response", cause: err}
 	}
 	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, &privateError{message: "invalid model discovery response", cause: err}
+		return nil, nil, &privateError{message: "invalid model discovery response", cause: err}
 	}
 	if list.Data == nil {
-		return nil, fmt.Errorf("model discovery response has no model list")
+		return nil, nil, fmt.Errorf("model discovery response has no model list")
 	}
-	out := []*ai.Model{}
+	out := make([]*ai.Model, 0, len(*list.Data))
+	matched := make([]bool, 0, len(*list.Data))
 	for _, entry := range *list.Data {
 		if entry.ID == nil {
-			return nil, fmt.Errorf("model discovery entry has no id")
+			return nil, nil, fmt.Errorf("model discovery entry has no id")
 		}
-		m := customModel(p, *entry.ID)
-		if entry.Name != "" {
-			m.DisplayName = entry.Name
+		var meta *upstreamModelMeta
+		if entry.Name != "" || entry.Window != nil || entry.Tokens != nil || entry.Reasoning != nil {
+			meta = &upstreamModelMeta{
+				Name: entry.Name, ContextWindow: entry.Window, MaxOutputTokens: entry.Tokens, Reasoning: entry.Reasoning,
+			}
 		}
-		if entry.Window != nil {
-			m.Capabilities.ContextWindow = *entry.Window
-		}
-		if entry.Tokens != nil {
-			m.Capabilities.MaxOutputTokens = *entry.Tokens
-		}
-		m.ProviderMeta.Reasoning = entry.Reasoning
-		if entry.Reasoning {
-			m.Capabilities.MaxThinking = ai.ThinkingLevelHigh
-		}
+		m, ok := c.resolveCustomModel(p, *entry.ID, meta)
 		out = append(out, m)
+		matched = append(matched, ok)
 	}
-	return out, nil
+	return out, matched, nil
 }
 
 // Keep sensitive runtime details available to error matching, not error text.

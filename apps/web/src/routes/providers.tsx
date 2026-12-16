@@ -294,7 +294,11 @@ function ProviderCard({
                             autoApprove: p.autoApprove,
                             runnerId: p.runnerId ?? "",
                           }
-                        : { baseUrl: p.baseUrl, apiKey: "" }),
+                        : {
+                            baseUrl: p.baseUrl,
+                            apiKey: "",
+                            modelConfigs: p.modelConfigs,
+                          }),
                     },
                   })
                 }

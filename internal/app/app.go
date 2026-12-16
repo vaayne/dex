@@ -65,9 +65,10 @@ type Config struct {
 	AcpMCPURL string
 	// TelegramAPIURL replaces https://api.telegram.org, for example for a local Bot API server.
 	TelegramAPIURL string
-	// SkillCatalogURL and McpRegistryURL set catalog origins for tests.
+	// SkillCatalogURL, McpRegistryURL, and ModelsDevURL set catalog origins for tests.
 	SkillCatalogURL string
 	McpRegistryURL  string
+	ModelsDevURL    string
 	// FeishuAPIURL and FeishuAccountsURL replace the platform boundaries in tests.
 	FeishuAPIURL      string
 	FeishuAccountsURL string
@@ -267,6 +268,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			return sessions.RunAcpTurn(ctx, request, stream)
 		},
 		OnModelsDiscovered: func() { changes.Publish(change.TopicBoard, change.TopicSettings) },
+		ModelsDevURL:       cfg.ModelsDevURL,
 		FakeModel:          cfg.FakeModel,
 		FakeInputSuffixes:  session.ModelSuffixes(),
 		Extensions: func(ctx context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
@@ -613,6 +615,12 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 
+	if err := jobs.Every("models-dev-sync", 24*time.Hour, func(ctx context.Context) {
+		native.Catalog.SyncModelsDev(ctx)
+	}); err != nil {
+		return nil, err
+	}
+	a.wg.Go(func() { native.Catalog.SyncModelsDev(runCtx) })
 	a.wg.Go(func() { sessions.Run(runCtx) })
 	a.wg.Go(func() { runReloads(runCtx, native, sessions) })
 	a.wg.Go(func() {
