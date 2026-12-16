@@ -337,3 +337,22 @@ func TestUserOpensAllSessionsFromTheOldBotLink(t *testing.T) {
 		}
 	}
 }
+
+func TestUserRefreshesBotsWhileOffline(t *testing.T) {
+	t.Parallel()
+	// Given a list loaded from a server that then goes offline.
+	server := httptest.NewServer(startNativeDex(t, "").Handler())
+	t.Cleanup(server.Close)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		shell := workspaceShell{client: &workspaceClient{origin: server.URL}}
+		shell.store = startWorkspaceStore(cx, shell.client, &workspaceHost{}, &nativeNotifications{}, func() { t.Error("unexpected sign-in") })
+		return shell.bots(cx)
+	}, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}))
+	app.WaitFor("id:bot-default", 15*time.Second)
+	server.CloseClientConnections()
+	server.Close()
+	// When a refresh fails, the spinner stops and the last list stays available.
+	app.PullToRefresh("id:bots-view")
+	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:bots-view").Scroll.Refreshing })
+	app.Find("id:bot-default")
+}

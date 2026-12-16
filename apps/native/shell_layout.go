@@ -89,7 +89,7 @@ func routeTab(r nativeRoute) int {
 	return 0
 }
 
-func parentRoute(r, sessionParent, artifactsParent nativeRoute, meta chatHeaderMeta) *nativeRoute {
+func parentRoute(r nativeRoute, sessionParent *nativeRoute, artifactsParent nativeRoute, meta chatHeaderMeta) *nativeRoute {
 	switch r.kind {
 	case routeChat:
 		if r.sessionID > 0 {
@@ -99,8 +99,8 @@ func parentRoute(r, sessionParent, artifactsParent nativeRoute, meta chatHeaderM
 			return new(nativeRoute{kind: routeChat, botID: r.botID})
 		}
 	case routeSessions:
-		if sessionParent != (nativeRoute{}) {
-			return &sessionParent
+		if sessionParent != nil {
+			return sessionParent
 		}
 		return new(nativeRoute{kind: routeChat})
 	case routeTask:
@@ -153,7 +153,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		value = 240
 	}
 	width := core.NewSignal(cx, core.Points(max(180, min(360, value))))
-	dockedOpen := core.NewSignal(cx, savedOpen != "false")
+	touch := cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
+	dockedOpen := core.NewSignal(cx, touch || savedOpen != "false")
 	setDockedOpen := func(next bool) { dockedOpen.Set(next); _ = storage.SetItem(sidebarOpenKey, strconv.FormatBool(next)) }
 	drawerOpen := core.NewSignal(cx, false)
 	tier := core.NewMemo(cx, func() layoutTier { return windowLayoutTier(cx.Env().Window()) }).Get
@@ -173,9 +174,31 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		drawerOpen.Set(next)
 	}
-	bindToggle(toggle)
+	var onOpenChange func(bool)
+	if !touch {
+		bindToggle(toggle)
+		onOpenChange = func(bool) { toggle() }
+	}
+	tabs := func() bool { return touch && tier() == tierMobile }
+	workspace := cmp.Or(s.client.origin, localWorkspaceTarget)
+	key := "dex-last-route:" + workspace
+	initial := nativeRoute{kind: routeChat}
+	if touch {
+		cx.Untrack(func() {
+			if tabs() {
+				initial = nativeRoute{kind: routeBots}
+			}
+			raw, _ := storage.GetItem(key)
+			if saved, ok := parseNativeRoute(raw); ok && (saved.kind != routeBots || tabs()) {
+				initial = saved
+				if saved.kind == routeSettingsIndex {
+					initial = workspaceWebRoute("/settings/general")
+				}
+			}
+		})
+	}
 
-	route := core.NewSignal(cx, nativeRoute{kind: routeChat})
+	route := core.NewSignal(cx, initial)
 	active := core.NewMemo(cx, func() nativeRoute {
 		r := route.Get()
 		if r.kind == routeChat && r.botID == "" {
@@ -183,9 +206,21 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		return r
 	}).Get
-	var sessionParent nativeRoute
+	if touch {
+		cx.Effect(func() {
+			r := active()
+			if r.kind == routeBots && !tabs() {
+				route.Set(nativeRoute{kind: routeChat})
+				return
+			}
+			if path := r.path(); path != "" {
+				_ = storage.SetItem(key, path)
+			}
+		})
+	}
+	var sessionParent *nativeRoute
 	openActivity := core.NewSignal(cx, false)
-	s.recents = newRecentVisits(cx, cmp.Or(s.client.origin, localWorkspaceTarget))
+	s.recents = newRecentVisits(cx, workspace)
 	liveSessions := newLiveSessionsState(cx, s, active)
 	activityMode := core.NewMemo(cx, func() activityDisplayMode {
 		if tier() == tierMobile {
@@ -205,7 +240,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		s.artifactViewer.close()
 		if next.kind == routeSessions && previous.kind != routeSessions {
-			sessionParent = previous
+			sessionParent = &previous
 		}
 		route.Set(next)
 	}
@@ -219,7 +254,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		case routeSettingsIndex:
 			next = workspaceWebRoute("/settings/general")
 		case routeBots:
-			next = nativeRoute{kind: routeChat, botID: s.defaultBot()}
+			if !tabs() {
+				next = nativeRoute{kind: routeChat, botID: s.defaultBot()}
+			}
 		case routeChat, routeSessions, routeBoard, routeTask, routeWeb:
 		}
 		setRoute(next, next.path() == artifactsPath)
@@ -249,6 +286,18 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	})
 
 	activeOverlay := func() bool { return active().isWeb() && s.webOverlayOpen.Get() }
+	parent := func() *nativeRoute {
+		r := active()
+		p := parentRoute(r, sessionParent, artifactsParent.Get(), s.chatSessionMeta.Get())
+		if p != nil || !tabs() {
+			return p
+		}
+		return tabParent(r)
+	}
+	s.showTabBar = func() bool {
+		return tabs() && parent() == nil && !activeOverlay() && !s.search.Get() && !s.createBot.Get() && !openActivity.Get() && !s.switcherOpen.Get() && cx.Env().KeyboardHeight() == 0
+	}
+	s.showBack = func() bool { return tabs() && (activeOverlay() || parent() != nil) }
 	// NSGo dismisses the native preview dialog before dispatching to the shell Back handler.
 	back := func() bool {
 		switch {
@@ -265,11 +314,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		case activeOverlay():
 			s.host.send("dex-native-back", true)
 		default:
-			var meta chatHeaderMeta
-			if s.chatSessionMeta != nil {
-				meta = s.chatSessionMeta.GetUntracked()
-			}
-			if r := parentRoute(active(), sessionParent, artifactsParent.GetUntracked(), meta); r != nil {
+			if r := parent(); r != nil {
 				s.open(*r)
 			} else {
 				return false
@@ -711,7 +756,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		TestID:       "workspace-shell",
 		ToggleLabel:  locales.MenuToggleSidebar(cx),
 		Open:         func() bool { return tier() == tierDesktop && dockedOpen.Get() },
-		OnOpenChange: func(bool) { toggle() },
+		OnOpenChange: onOpenChange,
 		Width:        width.Get,
 		OnWidthChange: func(next core.Points) {
 			width.Set(next)
@@ -722,9 +767,15 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		MaxWidth:      360,
 		Sidebar:       []core.Node{searchRow, dockedSide},
 		SidebarFooter: sidebarFooter("sidebar", false),
-		Header: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+		Header: []core.Node{core.Show{When: s.showBack, Then: func(cx *core.Scope) core.Node {
+			icon := lucide.ChevronLeft
+			if cx.Env().RTL() {
+				icon = lucide.ChevronRight
+			}
+			return ui.IconButton{TestID: "mobile-back", Icon: icon, Label: locales.Back(cx), Size: 44, OnPress: func() { back() }}
+		}}, core.Dynamic(func(cx *core.Scope) core.Node {
 			r := active()
-			return s.chatHeading(cx, r, func() string { return s.title(cx, r) })
+			return s.chatHeading(cx, r, tabs(), func() string { return s.title(cx, r) })
 		})},
 		Actions: []core.Node{
 			core.View{
@@ -732,6 +783,12 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						r := active()
+						if tabs() && r.kind == routeBots {
+							return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+								ui.IconButton{TestID: "mobile-search", Icon: lucide.Search, Label: locales.Search(cx), Size: 44, OnPress: func() { s.search.Set(true) }},
+								ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Label: locales.CreateBot(cx), Size: 44, OnPress: func() { s.createBot.Set(true) }},
+							}}
+						}
 						if r.kind != routeChat {
 							return nil
 						}
@@ -762,6 +819,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				Style:    ui.FillRest.Merge(core.Style{Direction: core.Row}),
 				Children: []core.Node{padRail, s.routePane(active)},
 			},
+			core.Show{When: s.showTabBar, Then: s.tabBar},
 			drawer,
 			s.commandDialog(cx),
 			s.createBotDialog(cx),

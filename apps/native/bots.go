@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -19,6 +21,68 @@ import (
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/engine"
 )
+
+func (s *workspaceShell) bots(cx *core.Scope) core.Node {
+	rows := core.Each(s.store.bots.Get, func(b api.Bot) string { return b.ID }, func(row *core.Scope, bot func() api.Bot, _ func() int) core.Node {
+		name := func() string { b := bot(); return cmp.Or(b.Name, b.ID) }
+		id := bot().ID
+		main := nativeRoute{kind: routeChat, botID: id}
+		menuOpen := core.NewSignal(row, false)
+		trigger := ui.FormRow{
+			TestID: "bot-" + id, TitleFunc: name,
+			LeadingWidth: 32, Leading: botAvatar(id, name(), 32),
+			OnPress: func() {
+				if !menuOpen.GetUntracked() {
+					s.open(main)
+				}
+			},
+			Control: core.Dynamic(func(*core.Scope) core.Node {
+				var badges core.Group
+				switch s.store.botStatus(bot()) {
+				case "needs":
+					badges = append(badges, ui.Badge{Text: locales.NeedsAttention(row), Variant: ui.BadgeAccent})
+				case "working":
+					badges = append(badges, ui.Badge{Text: locales.QuickAskWorking(row), Variant: ui.BadgeWarn})
+				}
+				if a := s.store.attention.Get(); a != nil {
+					unread := 0
+					for _, session := range a.Sessions {
+						if session.BotId == id && activityUnread(api.SessionActivityState(session.State)) {
+							unread++
+						}
+					}
+					if unread > 0 {
+						badges = append(badges, ui.Badge{Text: attentionBadge(unread)})
+					}
+				}
+				return badges
+			}),
+		}
+		items := []core.Node{}
+		for _, item := range []routeLabel{
+			{locales.MainChat, main},
+			{locales.AllSessions, nativeRoute{kind: routeSessions, botID: id}},
+			{locales.Automations, workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(id))},
+			{locales.Artifacts, workspaceWebRoute(artifactsPath + "?bot=" + url.QueryEscape(id))},
+			{locales.BotSettings, workspaceWebRoute("/b/" + id + "/bot")},
+		} {
+			items = append(items, ui.MenuItem{Text: item.label(row), OnSelect: func() { s.open(item.route) }})
+		}
+		// A long press also releases the row button. Keep the menu open on release.
+		return ui.ContextMenu{Open: menuOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { menuOpen.Set(open) }, Trigger: trigger, Children: items}
+	})
+	list := viewScroll("bots-view", ui.FormSection{Children: []core.Node{rows}})
+	refreshing := core.NewSignal(cx, false)
+	list.Ref = &s.botsScroll
+	list.Refreshing = refreshing.Get
+	list.OnRefresh = func() {
+		if !refreshing.GetUntracked() {
+			refreshing.Set(true)
+			s.store.refreshBots(func() { refreshing.Set(false) })
+		}
+	}
+	return list
+}
 
 func (s *workspaceShell) createBotDialog(cx *core.Scope) core.Node {
 	name, instructions := core.NewSignal(cx, ""), core.NewSignal(cx, "")

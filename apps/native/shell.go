@@ -67,6 +67,8 @@ func (m chatHeaderMeta) parentRoute(currentBotID string) nativeRoute {
 }
 
 type workspaceShell struct {
+	showTabBar, showBack                               func() bool
+	botsScroll                                         core.Ref
 	ctx                                                context.Context
 	openChatArtifacts                                  func(botID, artifactID string, sessionID int64)
 	artifactsParent                                    func() nativeRoute
@@ -305,6 +307,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 				Text:     locales.Automations(cx),
 				OnSelect: func() { s.open(workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(botID))) },
 			},
+			ui.MenuItem{TestID: "bot-menu-artifacts", Text: locales.Artifacts(cx), OnSelect: func() { s.open(workspaceWebRoute(artifactsPath + "?bot=" + url.QueryEscape(botID))) }},
 			ui.MenuSeparator{},
 			ui.MenuItem{
 				TestID:   "bot-menu-all-sessions",
@@ -554,7 +557,7 @@ func (s *workspaceShell) chatTaskBadge() core.Node {
 	})
 }
 
-func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func() string) core.Node {
+func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	if r.kind == routeChat && r.botID != "" {
 		if r.sessionID > 0 {
@@ -570,7 +573,7 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 	if r.kind == routeTask {
 		return s.breadcrumbHeader(cx, []breadcrumbCrumb{{label: locales.TabBoard(cx), route: nativeRoute{kind: routeBoard}}}, title)
 	}
-	if r.isArtifacts() && s.artifactsParent != nil {
+	if !tabs && r.isArtifacts() && s.artifactsParent != nil {
 		if parent := s.artifactsParent(); parent.kind == routeChat {
 			return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
 				ui.IconButton{TestID: "artifacts-back-to-chat", Icon: lucide.ArrowLeft, Label: locales.Back(cx), Size: 44, IconSize: 16, OnPress: func() { s.open(parent) }},
