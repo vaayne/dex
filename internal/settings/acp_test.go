@@ -165,6 +165,11 @@ func TestUserConfiguresOARRuntime(t *testing.T) {
 		}
 	}
 
+	p.Args = "pi"
+	if _, err := service.SetProvider(ctx, p); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "new") {
+		t.Fatalf("change saved OAR runtime: %v", err)
+	}
+
 	// Then the saved CLI cannot switch protocols.
 	p.API, p.Command, p.Args = "acp", "other", ""
 	if _, err := service.SetProvider(ctx, p); !errors.Is(err, ErrConflict) {

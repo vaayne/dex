@@ -63,14 +63,21 @@ func (a *Bots) oarArgs(ctx context.Context, b AcpBinding, p AcpPrompt, c oarCapa
 		if b.remote == nil {
 			return os.WriteFile(name, data, 0600)
 		}
-		return b.remote.client.Call(ctx, outbound.MethodWrite, &outbound.WriteParams{Path: name, Data: data}, nil)
+		return b.remote.client.Call(ctx, outbound.MethodWrite, &outbound.WriteParams{Path: name, Data: data, Private: true}, nil)
 	}
 	args = []string{"run", "--json"}
 	if b.ModelID != "" {
 		args = append(args, "--model", b.ModelID)
 	}
-	if b.ThinkingLevel != "" && b.ThinkingLevel != "off" {
-		args = append(args, "--effort", b.ThinkingLevel)
+	effort := b.ThinkingLevel
+	if effort == "off" {
+		model := a.Catalog.Models.GetModel(b.ProviderID, b.ModelID)
+		if model == nil || model.ThinkingLevelMap[ai.ThinkingOff] == nil {
+			effort = ""
+		}
+	}
+	if effort != "" {
+		args = append(args, "--effort", effort)
 	}
 	if b.ExternalID != "" {
 		args = append(args, "--resume", b.ExternalID)
@@ -151,7 +158,7 @@ func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p Acp
 	// not prove that the process exited or that the prompt was rejected.
 	rollback := true
 	defer func() {
-		if !rollback || run.seen {
+		if !rollback || run.rootSession != "" {
 			return
 		}
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -226,7 +233,7 @@ func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p Acp
 	if !gone {
 		return "", AcpPreviousProcess
 	}
-	if proc.exitCode() != 0 || !run.seen || !run.finished || run.failed != "" {
+	if proc.exitCode() != 0 || run.rootSession == "" || !run.finished || run.failed != "" {
 		return "", oarError("OAR run failed", cmp.Or(run.failed, proc.stderr(), "Missing or invalid OAR outcome."), b)
 	}
 	return run.answer.String(), ""
@@ -238,12 +245,13 @@ type oarOutcome struct {
 }
 
 type oarRun struct {
-	stream         AcpStream
-	hooks          AcpTurnHooks
-	seen, finished bool
-	failed         string
-	answer         strings.Builder
-	inputs         map[string]string
+	stream      AcpStream
+	hooks       AcpTurnHooks
+	rootSession string
+	finished    bool
+	failed      string
+	answer      strings.Builder
+	inputs      map[string]string
 }
 
 func (r *oarRun) record(ctx context.Context, line []byte, fresh bool, hash string) error {
@@ -267,8 +275,11 @@ func (r *oarRun) record(ctx context.Context, line []byte, fresh bool, hash strin
 		}
 		return nil
 	}
-	if !r.seen && row.Session != "" {
-		r.seen = true
+	if len(row.Path) > 0 || row.Session == "" {
+		return nil
+	}
+	if r.rootSession == "" {
+		r.rootSession = row.Session
 		if fresh {
 			if err := r.hooks.ConfirmCreation(ctx, row.Session); err != nil {
 				return errors.New("could not save the OAR session. Check the project before retrying")
@@ -278,7 +289,7 @@ func (r *oarRun) record(ctx context.Context, line []byte, fresh bool, hash strin
 			r.hooks.OnInstructions(hash)
 		}
 	}
-	if row.Kind != "frame" || len(row.Path) > 0 {
+	if row.Kind != "frame" || row.Session != r.rootSession {
 		return nil
 	}
 	for _, raw := range row.Body.Events {

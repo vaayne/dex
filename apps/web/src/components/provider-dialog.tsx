@@ -607,6 +607,7 @@ export function ProviderDialog({
                       className="font-mono"
                       spellCheck={false}
                       value={args}
+                      disabled={kind === "oar" && !!existing}
                       onChange={(e) => setArgs(e.target.value)}
                     />
                   )}

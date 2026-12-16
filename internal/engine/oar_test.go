@@ -20,15 +20,18 @@ func TestUserDiscoversOARModelsAndQuota(t *testing.T) {
 set -eu
 case "$*" in
 "installation demo --json") echo '[{"runtimeId":"demo","installation":{"kind":"available"},"capabilities":{"images":true}}]';;
-"models demo --cwd $PWD --timeout 30000 --json") echo '[{"runtimeId":"demo","models":{"kind":"ok","models":[{"id":"other"},{"id":"m","default":true,"displayName":"Model","effortLevels":["high"]},{"id":"old","disabled":{"reason":"gone"}}]}}]';;
+"models demo --cwd $PWD --timeout 30000 --json") echo '[{"runtimeId":"demo","models":{"kind":"ok","models":[{"id":"other"},{"id":"m","default":true,"displayName":"Model","effortLevels":["off","high"]},{"id":"old","disabled":{"reason":"gone"}}]}}]';;
+"run --json --model m --effort off --resume session "*|"run --json --model other --resume session "*)
+ echo '{"kind":"request","sessionId":"session"}'
+ echo '{"outcome":{"kind":"completed"}}';;
 "account usage demo --json") echo '[{"runtimeId":"demo","accountUsage":{"kind":"available","plan":"Pro","windows":[{"label":"Daily","usedRatio":0.25,"resetsAt":"2026-01-01T00:00:00Z"}]}}]';;
-*) exit 7;;
+*) echo "unexpected arguments: $*" >&2; exit 7;;
 esac
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
-	c := newCatalog(false)
-	defer c.Close()
+	a := coreEngine(t, Config{})
+	c := a.Catalog
 	p := ProviderSettings{ID: "test-oar", API: "oar", Command: command, Args: "demo"}
 	op, err := c.ConfigureAsync(t.Context(), []ProviderSettings{p})
 	if err != nil {
@@ -51,6 +54,20 @@ esac
 	if u, err := c.ACPUpdateStatus(t.Context(), p.ID); err != nil || u.Supported {
 		t.Fatal(u, err)
 	}
+	t.Run("resume with off only when listed", func(t *testing.T) {
+		b, err := a.PinAcp(t.Context(), t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Command, b.Args, b.API, b.ProviderID = command, p.Args, p.API, p.ID
+		b.ExternalID, b.ThinkingLevel = "session", "off"
+		for _, id := range []string{"m", "other"} {
+			b.ModelID = id
+			if _, failure := runACPFixture(t, a, &b, "next"); failure != "" {
+				t.Fatalf("resume %s: %s", id, failure)
+			}
+		}
+	})
 }
 
 func oarFixture(t *testing.T, remote bool, caps, script string) (*Bots, *AcpBinding) {
@@ -173,6 +190,22 @@ echo '{"outcome":{"kind":"completed"}}'
 	}
 }
 
+func TestUserGetsOARRootAnswerAfterChildFailure(t *testing.T) {
+	t.Parallel()
+	a, b := oarFixture(t, false, "{}", `
+echo '{"kind":"request","sessionId":"root"}'
+echo '{"kind":"frame","sessionId":"child","agentPath":[],"body":{"events":[{"kind":"text_delta","text":"child"},{"kind":"turn_ended","outcome":{"kind":"failed","reason":"child failed"}}]}}'
+echo '{"kind":"frame","sessionId":"root","agentPath":["child"],"body":{"events":[{"kind":"text_delta","text":"nested"}]}}'
+echo '{"kind":"frame","sessionId":"root","body":{"events":[{"kind":"text_delta","text":"answer"},{"kind":"turn_ended","outcome":{"kind":"completed"}}]}}'
+echo '{"outcome":{"kind":"completed"}}'
+`)
+	var text string
+	answer, failure := runACPFixtureStream(t.Context(), a, b, "hello", AcpStream{OnText: func(s string) { text += s }})
+	if failure != "" || answer != "answer" || text != answer || b.ExternalID != "root" {
+		t.Fatalf("answer=%q stream=%q session=%q failure=%q", answer, text, b.ExternalID, failure)
+	}
+}
+
 func TestUserRetriesOARAfterOpenFailure(t *testing.T) {
 	t.Parallel()
 	a, b := oarFixture(t, false, `{"mcpTransports":["stdio"],"refusedSessionOptions":{"mcpServerCredentials":"unsupported","appendSystemPrompt":"unsupported"}}`, `
@@ -228,7 +261,7 @@ read -r line
 				if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0700 {
 					t.Errorf("directory %v %v", info, err)
 				}
-				if info, err := os.Stat(string(data)); err != nil || host == "local" && info.Mode().Perm() != 0600 {
+				if info, err := os.Stat(string(data)); err != nil || info.Mode().Perm() != 0600 {
 					t.Errorf("config %v %v", info, err)
 				}
 			}})

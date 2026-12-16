@@ -282,6 +282,9 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	if engine.IsCLIAPI(saved.Api) && (saved.Api != p.API || cmp.Or(saved.RunnerID, runner.LocalID) != cmp.Or(p.RunnerID, runner.LocalID)) {
 		return Provider{}, fmt.Errorf("%w: add a new CLI provider to use a different API or Runner", ErrConflict)
 	}
+	if saved.Api == "oar" && saved.Args != p.Args {
+		return Provider{}, fmt.Errorf("%w: add a new OAR provider to use a different runtime", ErrConflict)
+	}
 	if !engine.IsCLIAPI(p.API) {
 		p.APIKey = cmp.Or(p.APIKey, saved.ApiKey)
 	}

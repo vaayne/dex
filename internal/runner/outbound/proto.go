@@ -167,8 +167,9 @@ type DataResult struct {
 // WriteParams carries file bytes to write or to append.
 type WriteParams struct {
 	Identity
-	Path string `json:"path"`
-	Data []byte `json:"data"`
+	Path    string `json:"path"`
+	Data    []byte `json:"data"`
+	Private bool   `json:"private,omitzero"`
 }
 
 // TextResult carries decoded file text.

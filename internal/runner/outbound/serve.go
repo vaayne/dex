@@ -220,6 +220,9 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 			return nil, errFileLimit
 		}
 		if req.Method == MethodWrite {
+			if params.Private {
+				return nil, os.WriteFile(params.Path, params.Data, 0o600)
+			}
 			return nil, m.local.WriteFile(ctx, params.Path, params.Data)
 		}
 		return nil, m.local.AppendFile(ctx, params.Path, params.Data)
