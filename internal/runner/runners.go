@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/acpproc"
+
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
@@ -211,7 +211,6 @@ type OutboundStatus struct {
 	Version          string
 	CanSelfUpdate    bool
 	SelfUpdateReason string
-	AcpClis          []acpproc.CLI
 }
 
 // Status reports whether id is currently online and the metadata reported by its live session.
@@ -230,7 +229,6 @@ func (rt *Runners) Status(id string) OutboundStatus {
 		Version:          info.Version,
 		CanSelfUpdate:    info.CanSelfUpdate,
 		SelfUpdateReason: info.SelfUpdateReason,
-		AcpClis:          info.AcpClis,
 	}
 }
 

@@ -18,7 +18,7 @@ var genUICatalogPrompt string
 const ChannelReplySuffix = "\n\n[Channel message: external IM clients cannot render spec interactive UI blocks. Reply in plain Markdown or use ask_user.]"
 
 // GenUIExtension exposes the interactive UI catalog tool and brief routing guidance to interactive sessions.
-func GenUIExtension(acp engine.AcpTools) *engine.Extension {
+func GenUIExtension(cli engine.CLITools) *engine.Extension {
 	prompt := strings.TrimSpace(genUICatalogPrompt)
 	const description = "Return the Dex GenUI component catalog, actions, and ```spec JSONL syntax."
 	schema := engine.ObjectSchema(nil, map[string]any{})
@@ -33,13 +33,13 @@ func GenUIExtension(acp engine.AcpTools) *engine.Extension {
 			}, nil
 		},
 	}
-	acpTool := engine.NewContextTextTool("genui_catalog", description, schema, true,
+	cliTool := engine.NewContextTextTool("genui_catalog", description, schema, true,
 		func(context.Context, engine.TaskContext, struct{}) (string, error) { return prompt, nil })
 	return &engine.Extension{
 		Name:  "genui",
-		Tools: []*durable.ToolRegistration{acp.Expose(tool, acpTool, true)},
+		Tools: []*durable.ToolRegistration{cli.Expose(tool, cliTool, true)},
 		Sections: []*durable.PromptSection{
-			acp.ExposeSection(engine.DexSkillSection("genui", "genui", "")),
+			cli.ExposeSection(engine.DexSkillSection("genui", "genui", "")),
 		},
 	}
 }

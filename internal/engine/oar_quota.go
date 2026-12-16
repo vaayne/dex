@@ -21,28 +21,28 @@ type oarAccount struct {
 	} `json:"windows"`
 }
 
-func readOARQuota(ctx context.Context, l acpLauncher, b AcpBinding) (ACPQuota, error) {
+func readOARQuota(ctx context.Context, l cliLauncher, b CLIBinding) (CLIQuota, error) {
 	row, err := oarProbe(ctx, l, b, "account", "usage", b.Args)
 	if err != nil {
-		return ACPQuota{}, err
+		return CLIQuota{}, err
 	}
 	u := row.Usage
 	switch u.Kind {
 	case "unsupported":
-		return ACPQuota{}, nil
+		return CLIQuota{}, nil
 	case "reauth_required":
-		return ACPQuota{}, errors.New(acpLoginMessage(b.remote != nil))
+		return CLIQuota{}, errors.New(cliLoginMessage(b.remote != nil))
 	case "available":
 	default:
-		return ACPQuota{}, errors.New("OAR account usage is unavailable")
+		return CLIQuota{}, errors.New("OAR account usage is unavailable")
 	}
-	pool := ACPQuotaPool{PoolID: row.Runtime, Label: cmp.Or(u.Plan, row.Runtime), State: "available"}
+	pool := CLIQuotaPool{PoolID: row.Runtime, Label: cmp.Or(u.Plan, row.Runtime), State: "available"}
 	if u.Limited {
 		pool.State = "exhausted"
 	}
 	for _, w := range u.Windows {
 		used := math.Round(w.Ratio*10000) / 100
-		meter := ACPQuotaMeter{MeterID: cmp.Or(w.ID, w.Label), Label: w.Label, UsedPercent: &used, ResetsAt: w.Reset, Status: "ok"}
+		meter := CLIQuotaMeter{MeterID: cmp.Or(w.ID, w.Label), Label: w.Label, UsedPercent: &used, ResetsAt: w.Reset, Status: "ok"}
 		if used >= 100 {
 			meter.Status = "exceeded"
 		}
@@ -51,5 +51,5 @@ func readOARQuota(ctx context.Context, l acpLauncher, b AcpBinding) (ACPQuota, e
 		}
 		pool.Meters = append(pool.Meters, meter)
 	}
-	return ACPQuota{Supported: true, Pools: []ACPQuotaPool{pool}}, nil
+	return CLIQuota{Supported: true, Pools: []CLIQuotaPool{pool}}, nil
 }

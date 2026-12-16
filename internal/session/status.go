@@ -26,9 +26,9 @@ type Status struct {
 
 // Status reports the state of c. Only a top-level Web Session keeps an unread result: the result
 // of a child goes to its parent, and Main has its own row.
-func (s *Service) Status(botID string, c Session) Status {
+func (s *Service) Status(c Session) Status {
 	switch {
-	case s.WaitsForOwner(botID, c):
+	case c.WaitsForOwner():
 		return Status{State: StatusAttention}
 	case c.RunningSince > 0:
 		return Status{State: StatusRunning, Since: c.RunningSince}
@@ -47,9 +47,9 @@ func (s *Service) Status(botID string, c Session) Status {
 	return Status{}
 }
 
-// WaitsForOwner reports whether c has an open Question or an ACP interaction that waits for the Owner.
-func (s *Service) WaitsForOwner(botID string, c Session) bool {
-	return c.Question != nil && c.Question.Status == "open" || s.AcpInteraction(botID, c) != nil
+// WaitsForOwner reports whether c has an open Question.
+func (c Session) WaitsForOwner() bool {
+	return c.Question != nil && c.Question.Status == "open"
 }
 
 // MarkSeen records that the Owner saw session id of botID. It publishes a change only when an

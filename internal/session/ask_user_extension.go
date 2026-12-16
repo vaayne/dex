@@ -29,7 +29,7 @@ const askUserRules = `Use ask_user when you need the user to decide between 2 to
 
 // AskUserExtension adds the question tool. Only Main and top-level Web sessions have it. The question is
 // saved in control; the engine only ends the turn.
-func AskUserExtension(botID string, acp engine.AcpTools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
+func AskUserExtension(botID string, cli engine.CLITools, ask func(context.Context, engine.TaskContext, AskUserArgs) (QuestionInfo, error)) *engine.Extension {
 	const description = "Ask the user one question with 2 to 4 options and end this turn. The user can pick an option or write another answer."
 	schema := map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{"question", "options"},
@@ -71,14 +71,14 @@ func AskUserExtension(botID string, acp engine.AcpTools, ask func(context.Contex
 			}, nil
 		}),
 	}
-	acpTool := engine.NewContextTextTool("ask_user", description, schema, ask != nil, func(ctx context.Context, call engine.TaskContext, args AskUserArgs) (string, error) {
+	cliTool := engine.NewContextTextTool("ask_user", description, schema, ask != nil, func(ctx context.Context, call engine.TaskContext, args AskUserArgs) (string, error) {
 		data, err := questionJSON(ctx, call, args)
 		if err != nil {
 			return "", err
 		}
-		return "The question is sent to the user. " + data + AcpTurnEnds, nil
+		return "The question is sent to the user. " + data + CLITurnEnds, nil
 	})
 	return &engine.Extension{Name: "ask-user", Sections: []*durable.PromptSection{
-		acp.ExposeSection(harness.Section("ask-user", func(context.Context, durable.PromptInput) (*string, error) { return new(askUserRules), nil }, harness.SectionOptions{Tag: new(false)})),
-	}, Tools: []*durable.ToolRegistration{acp.Expose(native, acpTool, false)}}
+		cli.ExposeSection(harness.Section("ask-user", func(context.Context, durable.PromptInput) (*string, error) { return new(askUserRules), nil }, harness.SectionOptions{Tag: new(false)})),
+	}, Tools: []*durable.ToolRegistration{cli.Expose(native, cliTool, false)}}
 }

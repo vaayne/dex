@@ -18,36 +18,34 @@ import (
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
-func oarError(message, detail string, b AcpBinding) string {
+func oarError(message, detail string, b CLIBinding) string {
 	for _, server := range b.MCPServers {
 		for _, v := range server.Env {
-			if v.Value != "" {
-				detail = strings.ReplaceAll(detail, v.Value, "[redacted]")
+			if v != "" {
+				detail = strings.ReplaceAll(detail, v, "[redacted]")
 			}
 		}
 	}
-	if len(detail) > acpErrorDetailLimit {
-		detail = detail[len(detail)-acpErrorDetailLimit:]
+	if len(detail) > cliErrorDetailLimit {
+		detail = detail[len(detail)-cliErrorDetailLimit:]
 	}
-	if s := acpSanitizeError(detail); s != "" {
+	if s := cliSanitizeError(detail); s != "" {
 		return message + ": " + s
 	}
 	return message
 }
 
-func (c oarCapabilities) servers(servers []AcpMCPServer) []map[string]any {
+func (c oarCapabilities) servers(servers []CLIMCPServer) []map[string]any {
 	if c.refuses("mcpServers") || c.refuses("mcpServerCredentials") {
 		return nil
 	}
 	var out []map[string]any
 	for _, s := range servers {
-		env := map[string]string{}
-		for _, v := range s.Env {
-			env[v.Name] = v.Value
-		}
+		env := s.Env
 		switch {
 		case slices.Contains(c.Transports, "stdio"):
 			out = append(out, map[string]any{"name": s.Name, "command": s.Command, "args": s.Args, "env": env})
@@ -58,7 +56,7 @@ func (c oarCapabilities) servers(servers []AcpMCPServer) []map[string]any {
 	return out
 }
 
-func (a *Bots) oarArgs(ctx context.Context, b AcpBinding, p AcpPrompt, c oarCapabilities, dir string) (args []string, hash string, err error) {
+func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapabilities, dir string) (args []string, hash string, err error) {
 	write := func(name string, data []byte) error {
 		if b.remote == nil {
 			return os.WriteFile(name, data, 0600)
@@ -99,7 +97,7 @@ func (a *Bots) oarArgs(ctx context.Context, b AcpBinding, p AcpPrompt, c oarCapa
 	instructions := b.cliInstructions(len(servers) > 0)
 	if c.refuses("appendSystemPrompt") {
 		if p.UserMessage && !strings.HasPrefix(strings.TrimSpace(p.InputText), "/") {
-			prefix, h := acpInstructionPrefix(instructions, b.InstructionsHash)
+			prefix, h := cliInstructionPrefix(instructions, b.InstructionsHash)
 			p.Text, hash = prefix+p.Text, h
 		}
 	} else if instructions != "" {
@@ -108,14 +106,14 @@ func (a *Bots) oarArgs(ctx context.Context, b AcpBinding, p AcpPrompt, c oarCapa
 			return nil, "", err
 		}
 		args = append(args, "--append-system-prompt-file", file)
-		hash = acpInstructionsHash(instructions)
+		hash = cliInstructionsHash(instructions)
 	}
-	blocks := a.acpPromptContent(p, c.Images)
+	blocks := a.cliPromptContent(p, c.Images)
 	for i, block := range blocks {
 		switch v := block.(type) {
-		case acpTextContent:
+		case cliTextContent:
 			p.Text = v.Text
-		case acpImageContent:
+		case cliImageContent:
 			file := path.Join(dir, fmt.Sprintf("image-%d.%s", i, strings.TrimPrefix(v.MimeType, "image/")))
 			if err := write(file, v.Data); err != nil {
 				return nil, "", err
@@ -129,10 +127,7 @@ func (a *Bots) oarArgs(ctx context.Context, b AcpBinding, p AcpPrompt, c oarCapa
 	return append(args, "--", b.Args, p.Text), hash, nil
 }
 
-func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p AcpPrompt, stream AcpStream, h AcpTurnHooks) (answer, failure string) {
-	if b.Mode != "" && b.Mode != "full-access" {
-		return "", "OAR requires Full access mode."
-	}
+func (a *Bots) promptOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
 	caps, err := a.Catalog.oarCapabilities(ctx, l, b)
 	if err != nil {
 		return "", err.Error()
@@ -140,6 +135,29 @@ func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p Acp
 	if b.Workdir.RunnerID != "" && len(caps.servers(b.MCPServers)) == 0 {
 		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.Workdir.RunnerID)
 	}
+	if b.ExternalID != "" {
+		if caps.canResume(b.ExternalID) {
+			answer, failure = a.runOAR(ctx, l, b, p, stream, h, caps)
+			if failure != oarResumeRefused {
+				return answer, failure
+			}
+		}
+		if err := h.ReplaceSession(ctx, b.ExternalID); err != nil {
+			return "", "Could not reset the OAR session."
+		}
+		b.ExternalID, b.InstructionsHash, b.ProcessGroup = "", "", 0
+	}
+	return a.runOAR(ctx, l, b, p, stream, h, caps)
+}
+
+// OAR rejects blank, flag-like and NUL-containing session IDs.
+func (c oarCapabilities) canResume(id string) bool {
+	return !c.refuses("resume") && strings.TrimSpace(id) != "" && !strings.HasPrefix(id, "-") && !strings.ContainsRune(id, 0)
+}
+
+const oarResumeRefused = "OAR refused to open the saved session."
+
+func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks, caps oarCapabilities) (answer, failure string) {
 	dir, cleanup, err := cliTempDir(ctx, b.remote, "dex-oar-")
 	if err != nil {
 		return "", "Could not create the OAR temporary directory."
@@ -161,25 +179,33 @@ func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p Acp
 	// not prove that the process exited or that the prompt was rejected.
 	rollback := true
 	defer func() {
-		if !rollback || run.rootSession != "" {
+		if failure == "" || failure == oarResumeRefused {
 			return
 		}
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
-		if err := h.SetInput(clean, p.SeenInput); err != nil {
-			failure += " Could not restore the OAR input record."
+		// Invalidate a possibly modified remote session, even on cancellation.
+		id := b.ExternalID
+		if fresh {
+			id = run.rootSession
+		}
+		if id != "" {
+			if err := h.ReplaceSession(clean, id); err != nil {
+				failure += " Could not reset the OAR session."
+			}
+			return
+		}
+		if !rollback {
+			return
 		}
 		if fresh && (h.ReleaseCreation == nil || h.ReleaseCreation(clean) != nil) {
 			failure += " Could not release the OAR session."
 		}
 	}()
-	if err := h.SetInput(ctx, p.InputID); err != nil {
-		return "", "Could not save the OAR input record."
-	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	limit := cmp.Or(a.config.AcpTimeout, acpDefaultTimeout)
-	idle := time.AfterFunc(limit, func() { cancel(errAcpIdleLimit) })
+	limit := cmp.Or(a.config.CLITimeout, cliDefaultTimeout)
+	idle := time.AfterFunc(limit, func() { cancel(errCLIIdleLimit) })
 	defer idle.Stop()
 	proc, err := l.start(ctx, b)
 	if err != nil {
@@ -188,7 +214,7 @@ func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p Acp
 		}
 		if b.remote != nil {
 			rollback = !errors.Is(err, outbound.ErrUnknown)
-			return "", remoteAcpStartFailure(err)
+			return "", remoteCLIStartFailure(err)
 		}
 		return "", "Could not start OAR."
 	}
@@ -197,13 +223,13 @@ func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p Acp
 		rollback = proc.stop(false)
 		return "", "Could not save the OAR process record. Check the project before retrying."
 	}
-	if h.Revoke != nil {
-		defer h.Revoke()
-	}
+
+	output := false
 	reader := bufio.NewReader(proc.stdout)
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
+			output = true
 			idle.Reset(limit)
 			if err := run.record(ctx, line, fresh, hash); err != nil {
 				failure = err.Error()
@@ -212,7 +238,7 @@ func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p Acp
 		}
 		if readErr != nil {
 			if !errors.Is(readErr, io.EOF) {
-				failure = AcpUnknownOutcome
+				failure = CLIUnknownOutcome
 			}
 			break
 		}
@@ -224,22 +250,36 @@ func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p Acp
 		defer stop()
 		rollback = h.SetGroup(clean, proc.pgid, 0) == nil
 	}
-	if errors.Is(context.Cause(ctx), errAcpIdleLimit) {
-		return "", acpIdleLimitMessage
+	if errors.Is(context.Cause(ctx), errCLIIdleLimit) {
+		return "", cliIdleLimitMessage
 	}
 	if ctx.Err() != nil {
-		return "", AcpUnknownOutcome
+		return "", CLIUnknownOutcome
 	}
 	if failure != "" {
 		return "", failure
 	}
 	if !gone {
-		return "", AcpPreviousProcess
+		return "", CLIPreviousProcess
+	}
+	// OAR emits this diagnostic before runOpenedSession submits the prompt.
+	// Never replay on a generic exit, a dropped stream or any protocol output.
+	if !fresh && !output && rollback && proc.exitCode() == 1 && refusedOAROpen(b.Args, proc.stderr()) {
+		return "", oarResumeRefused
 	}
 	if proc.exitCode() != 0 || run.rootSession == "" || !run.finished || run.failed != "" {
 		return "", oarError("OAR run failed", cmp.Or(run.failed, proc.stderr(), "Missing or invalid OAR outcome."), b)
 	}
 	return run.answer.String(), ""
+}
+
+func refusedOAROpen(runtime, stderr string) bool {
+	// A full stderr buffer can be a truncated tail of an unrelated failure.
+	if len(stderr) >= cliproc.StderrLimit {
+		return false
+	}
+	detail, ok := strings.CutPrefix(strings.TrimSuffix(stderr, "\n"), runtime+" session did not open: ")
+	return ok && detail != "" && !strings.ContainsAny(detail, "\r\n")
 }
 
 type oarOutcome struct {
@@ -248,8 +288,8 @@ type oarOutcome struct {
 }
 
 type oarRun struct {
-	stream      AcpStream
-	hooks       AcpTurnHooks
+	stream      CLIStream
+	hooks       CLITurnHooks
 	rootSession string
 	finished    bool
 	failed      string
@@ -318,7 +358,7 @@ func (r *oarRun) event(kind string, raw jsontext.Value) error {
 		if err := json.Unmarshal(raw, &e); err != nil {
 			return err
 		}
-		delta := acpPrefix(e.Text, acpTextLimit-r.answer.Len())
+		delta := cliPrefix(e.Text, cliTextLimit-r.answer.Len())
 		r.answer.WriteString(delta)
 		if r.stream.OnText != nil && delta != "" {
 			r.stream.OnText(delta)
@@ -367,8 +407,8 @@ func (r *oarRun) event(kind string, raw jsontext.Value) error {
 			u.Input = max(0, u.Input-u.CacheRead-u.CacheWrite)
 			r.stream.OnUsage(*u)
 		}
-		if c := e.Usage.Context; c.Window > 0 && c.Tokens != nil && r.hooks.OnMetadata != nil {
-			r.hooks.OnMetadata(AcpMetadata{Usage: &ACPUsage{Used: *c.Tokens, Size: c.Window}})
+		if c := e.Usage.Context; c.Window > 0 && c.Tokens != nil && r.hooks.OnContextUsage != nil {
+			r.hooks.OnContextUsage(CLIUsage{Used: *c.Tokens, Size: c.Window})
 		}
 	}
 	return nil
@@ -386,20 +426,20 @@ func (r *oarRun) tool(kind string, raw jsontext.Value) error {
 		Input   string           `json:"input"`
 		Delta   string           `json:"delta"`
 		Result  string           `json:"result"`
-		Content []acpTextContent `json:"content"`
+		Content []cliTextContent `json:"content"`
 	}
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return err
 	}
-	update := AcpToolUpdate{ID: e.ID}
+	update := CLIToolUpdate{ID: e.ID}
 	switch kind {
 	case "tool_call_started":
 		update.Status, update.Name = "in_progress", e.Tool
 		if e.Server == "dex" && e.Name != "" {
-			update.Name = acpDexToolPrefix + e.Name
+			update.Name = cliDexToolPrefix + e.Name
 		}
 	case "tool_call_input_delta":
-		e.Input = acpPrefix(r.inputs[e.ID]+e.Delta, acpToolFieldLimit)
+		e.Input = cliPrefix(r.inputs[e.ID]+e.Delta, cliToolFieldLimit)
 		r.inputs[e.ID] = e.Input
 	case "tool_call_input":
 		delete(r.inputs, e.ID)
@@ -409,23 +449,23 @@ func (r *oarRun) tool(kind string, raw jsontext.Value) error {
 		if e.Result == "failed" {
 			update.Status = "failed"
 		}
-		var output acpToolOutput
+		var output strings.Builder
 		for _, part := range e.Content {
 			if part.Type == "text" {
-				output.append(part.Text, true)
+				output.WriteString(cliPrefix(part.Text, cliToolFieldLimit-output.Len()))
 			}
 		}
 		if len(e.Content) > 0 {
-			update.Output = new(output.display())
+			update.Output = new(output.String())
 		}
 	}
 	if e.Input != "" {
 		var args map[string]any
 		switch {
-		case len(e.Input) <= acpToolFieldLimit && json.Unmarshal([]byte(e.Input), &args) == nil:
+		case len(e.Input) <= cliToolFieldLimit && json.Unmarshal([]byte(e.Input), &args) == nil:
 			update.Input = args
 		case kind != "tool_call_input_delta":
-			update.Input = acpPrefix(e.Input, acpToolFieldLimit)
+			update.Input = cliPrefix(e.Input, cliToolFieldLimit)
 		default:
 			return nil
 		}

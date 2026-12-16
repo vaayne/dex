@@ -225,7 +225,7 @@ func (q *Queries) LatestTurn(ctx context.Context, sessionID int64) (LatestTurnRo
 }
 
 const listChannelChildren = `-- name: ListChannelChildren :many
-SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, acp_mode, seen_at FROM sessions
+SELECT id, bot_id, channel_key, execution_id, created_at, title, model_provider, model_id, thinking_level, abort_pending, cwd, forked_from, parent_id, runner_id, seen_at FROM sessions
 WHERE parent_id = ?1 AND bot_id = ?2
 ORDER BY id DESC
 LIMIT 50
@@ -260,7 +260,6 @@ func (q *Queries) ListChannelChildren(ctx context.Context, arg ListChannelChildr
 			&i.ForkedFrom,
 			&i.ParentID,
 			&i.RunnerID,
-			&i.AcpMode,
 			&i.SeenAt,
 		); err != nil {
 			return nil, err

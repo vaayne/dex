@@ -17,11 +17,11 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/recally-io/dex/apps/native/internal/inapp"
 	"github.com/recally-io/dex/apps/native/internal/webview"
-	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/cliproc"
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == acpproc.AcpMCPBridge {
+	if len(os.Args) > 1 && os.Args[1] == cliproc.CLIMCPBridge {
 		main()
 		return
 	}

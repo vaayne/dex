@@ -20,8 +20,7 @@ import (
 // Cancelling Wait does not cancel the admitted execution.
 type Submission struct {
 	ID      int64
-	ACP     bool
-	Text    string // the model input, if this call admitted it
+	CLI     bool
 	native  durable.Submission
 	done    chan struct{}
 	outcome Outcome
@@ -81,14 +80,14 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			return nil, err
 		}
 		if existing != nil {
-			input.ACP = hasAcpExtension(agent)
+			input.CLI = hasCLIExtension(agent)
 			if existing.Entry != nil {
 				entry, err := tx.Entry(*existing.Entry)
 				if err != nil {
 					return nil, err
 				}
 				if entry != nil {
-					input.ACP = metadata(entry.Data).ACP != nil
+					input.CLI = metadata(entry.Data).CLI != nil
 				}
 			}
 		}
@@ -98,7 +97,6 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 		return nil, err
 	}
 	var native durable.Submission
-	var text string
 	if record := existing; record != nil {
 		h, err := a.harness(ctx, ref.BotID)
 		if err != nil {
@@ -115,19 +113,19 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			}
 		}
 
-		keepAcpConfig := false
-		if input.ACP || hasAcpExtension(agent) {
+		keepCLIConfig := false
+		if input.CLI || hasCLIExtension(agent) {
 			err := a.checkIdle(ctx, conversation)
 			if errors.Is(err, ErrBusy) {
-				if !input.ACP || !hasAcpExtension(agent) || agent.Model == nil || agent.Model.Provider != input.Model.Provider {
-					return nil, ErrAcpTargetBusy
+				if !input.CLI || !hasCLIExtension(agent) || agent.Model == nil || agent.Model.Provider != input.Model.Provider {
+					return nil, ErrCLITargetBusy
 				}
-				keepAcpConfig = true
+				keepCLIConfig = true
 			} else if err != nil {
 				return nil, err
 			}
 		}
-		inputDirectory, err := a.prepareInput(ctx, ref, conversation, input, keepAcpConfig)
+		inputDirectory, err := a.prepareInput(ctx, ref, conversation, input, keepCLIConfig)
 		if err != nil {
 			return nil, err
 		}
@@ -153,8 +151,8 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 					if item.Mode != harness.InboxFollowUp {
 						continue
 					}
-					if input.ACP {
-						return nil, ErrAcpQueueFull
+					if input.CLI {
+						return nil, ErrCLIQueueFull
 					}
 					if item.Entry == nil {
 						continue
@@ -198,17 +196,17 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 				input.Content = content
 			}
 			metadata := inputMetadata{RequestID: input.RequestID, Content: input.Content, HasTask: input.TaskContext != "", HasSuffix: input.ModelSuffix != "", Kind: input.Kind, Origin: input.Origin, Source: input.Source, Attachments: input.Attachments, Title: input.Title}
-			if input.ACP {
-				metadata.ACP = &AcpTarget{
-					Model: input.Model, CliRunnerID: input.AcpRunnerID, RunnerID: input.RunnerID, Cwd: input.Cwd,
-					ThinkingLevel: input.ThinkingLevel, Mode: input.AcpMode, Instructions: input.Instructions,
+			if input.CLI {
+				metadata.CLI = &CLITarget{
+					Model: input.Model, CliRunnerID: input.CLIRunnerID, RunnerID: input.RunnerID, Cwd: input.Cwd,
+					ThinkingLevel: input.ThinkingLevel, Instructions: input.Instructions,
 				}
 			}
 			data, err := durable.ToJsonValue(metadata)
 			if err != nil {
 				return nil, err
 			}
-			text = inputText(input, inputDirectory)
+			text := inputText(input, inputDirectory)
 			draft := durable.SubmissionDraft{Type: durable.SubmissionTypeInput, RequestId: &input.RequestID, Content: ai.UserText(text), WhenBusy: whenBusy, InputEntry: &durable.InputEntry{Kind: kind, Data: data}}
 			id, err = conversation.Admit(tx, draft)
 			return nil, err
@@ -227,22 +225,20 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			return nil, err
 		}
 	}
-	sub := a.settleSubmission(ctx, ref, conversation, input, native)
-	sub.Text = text
-	return sub, nil
+	return a.settleSubmission(ctx, ref, conversation, input, native), nil
 }
 
-func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, keepAcpConfig bool) (string, error) {
-	if input.ACP {
+func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, keepCLIConfig bool) (string, error) {
+	if input.CLI {
 		switch input.Kind {
 		case "message", "wake", "task_wake", "session_result":
 		default:
-			return "", fmt.Errorf("%w: this input kind is not supported by ACP", ErrInvalidInput)
+			return "", fmt.Errorf("%w: this input kind is not supported by CLI", ErrInvalidInput)
 		}
 		if input.WhenBusy == "steer" {
-			return "", fmt.Errorf("%w: ACP does not support steering", ErrInvalidInput)
+			return "", fmt.Errorf("%w: CLI does not support steering", ErrInvalidInput)
 		}
-		if input.Model.ModelID == "" || !a.Catalog.IsACP(input.Model.Provider) {
+		if input.Model.ModelID == "" || !a.Catalog.IsCLI(input.Model.Provider) {
 			return "", ErrNoModel
 		}
 		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
@@ -267,10 +263,10 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 				return "", err
 			}
 		}
-		if keepAcpConfig {
+		if keepCLIConfig {
 			return inputDirectory, nil
 		}
-		return inputDirectory, conversation.Configure(ctx, acpChange(input.Model))
+		return inputDirectory, conversation.Configure(ctx, cliChange(input.Model))
 	}
 	envs := a.environments(ref.BotID)
 	if envs == nil {
@@ -334,7 +330,7 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 }
 
 // configureAPI applies the API configuration. An action keeps the saved tool
-// selection unless it switches from ACP, which has no API tool selection.
+// selection unless it switches from CLI, which has no API tool selection.
 func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, admitting bool) error {
 	var change harness.AgentChange
 	var edit ExtensionEdit
@@ -354,7 +350,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 		if err != nil {
 			return nil, err
 		}
-		if hasAcpExtension(state) {
+		if hasCLIExtension(state) {
 			if err := checkIdleIn(tx, id); err != nil {
 				return nil, err
 			}
@@ -372,7 +368,7 @@ func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.C
 }
 
 func (a *Bots) settleSubmission(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, native durable.Submission) *Submission {
-	result := &Submission{ID: int64(native.Id()), ACP: input.ACP, native: native, done: make(chan struct{})}
+	result := &Submission{ID: int64(native.Id()), CLI: input.CLI, native: native, done: make(chan struct{})}
 	stopActivity, watchErr := a.startActivityWatch(ctx, ref, conversation, input)
 	if watchErr != nil {
 		slog.Error("track session activity", "agent", ref.BotID, "conversation", ref.ID, "error", watchErr)

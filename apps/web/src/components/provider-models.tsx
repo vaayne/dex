@@ -60,7 +60,7 @@ export function capabilitySummary(cfg: ModelConfig): string {
  */
 export function ProviderModels({
   input,
-  isAcp,
+  isCli,
   all,
   onAllChange,
   selected,
@@ -70,7 +70,7 @@ export function ProviderModels({
   error,
 }: {
   input: ProviderModelsInput | null;
-  isAcp: boolean;
+  isCli: boolean;
   all: boolean;
   onAllChange: (all: boolean) => void;
   selected: string[];
@@ -79,14 +79,14 @@ export function ProviderModels({
   onConfigsChange?: (configs: Record<string, ModelConfig>) => void;
   error?: string;
 }) {
-  const [settled, setSettled] = useState(isAcp ? null : input);
+  const [settled, setSettled] = useState(isCli ? null : input);
   useEffect(() => {
-    if (isAcp) return;
+    if (isCli) return;
 
     const timer = setTimeout(() => setSettled(input), 500);
 
     return () => clearTimeout(timer);
-  }, [isAcp, input]);
+  }, [isCli, input]);
 
   const requested = !!input && settled === input;
 
@@ -99,8 +99,8 @@ export function ProviderModels({
       return data.models;
     },
     enabled: requested,
-    refetchOnWindowFocus: !isAcp,
-    refetchOnReconnect: !isAcp,
+    refetchOnWindowFocus: !isCli,
+    refetchOnReconnect: !isCli,
     retry: false,
     staleTime: 0,
     // The key holds the API key, so the cache must not keep it.
@@ -126,9 +126,9 @@ export function ProviderModels({
 
   const rows: ProviderModel[] = [...listed, ...extraIds.map((id) => ({ id, name: id }))];
 
-  const pending = !!input && (requested ? listing.isFetching : !isAcp);
+  const pending = !!input && (requested ? listing.isFetching : !isCli);
   // Keep manual entry available if the CLI does not report a model ID.
-  const showField = isAcp || rows.length > 8 || (!!input && !pending && !listed.length);
+  const showField = isCli || rows.length > 8 || (!!input && !pending && !listed.length);
   const needle = text.trim();
 
   const shown = needle
@@ -140,8 +140,8 @@ export function ProviderModels({
     : rows;
 
   const canAdd = !!needle && !rows.some((m) => m.id === needle);
-  const unmatchedCount = !isAcp ? listed.filter((m) => !m.matched && !configs[m.id]).length : 0;
-  const editingRow = !isAcp && expandedId ? (rows.find((m) => m.id === expandedId) ?? null) : null;
+  const unmatchedCount = !isCli ? listed.filter((m) => !m.matched && !configs[m.id]).length : 0;
+  const editingRow = !isCli && expandedId ? (rows.find((m) => m.id === expandedId) ?? null) : null;
 
   function toggle(id: string) {
     if (all) {
@@ -183,7 +183,7 @@ export function ProviderModels({
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
           <span aria-live="polite">
             {!input
-              ? isAcp
+              ? isCli
                 ? "Enter the CLI command first"
                 : "Enter the base URL first"
               : pending
@@ -192,7 +192,7 @@ export function ProviderModels({
                   ? `${listed.length} listed${unmatchedCount ? ` · ${unmatchedCount} default` : ""}`
                   : ""}
           </span>
-          {isAcp ? (
+          {isCli ? (
             <Button
               type="button"
               variant="secondary"
@@ -221,7 +221,7 @@ export function ProviderModels({
       {failed && !pending ? (
         <p className="text-xs text-red">
           {errorText(listing.error)}.{" "}
-          {isAcp ? "Check the CLI command and login" : "Check the URL and the key"}, or add a model ID.
+          {isCli ? "Check the CLI command and login" : "Check the URL and the key"}, or add a model ID.
         </p>
       ) : null}
 
@@ -250,7 +250,7 @@ export function ProviderModels({
           </li>
           {shown.map((m) => {
             const custom = configs[m.id];
-            const expanded = !isAcp && expandedId === m.id;
+            const expanded = !isCli && expandedId === m.id;
 
             return (
               <li key={m.id}>
@@ -272,11 +272,11 @@ export function ProviderModels({
                       onChange={() => toggle(m.id)}
                     />
                     <span className="min-w-0 truncate font-mono text-xs">{m.id}</span>
-                    {isAcp && m.name !== m.id ? (
+                    {isCli && m.name !== m.id ? (
                       <span className="min-w-0 truncate text-xs text-muted-foreground">{m.name}</span>
                     ) : null}
                   </label>
-                  {!isAcp && onConfigsChange ? (
+                  {!isCli && onConfigsChange ? (
                     <div className="flex shrink-0 items-center gap-1.5">
                       {custom ? (
                         <Badge variant="secondary" className="h-5 bg-primary/10 px-1.5 text-xs text-primary">

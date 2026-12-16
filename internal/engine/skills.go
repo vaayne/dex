@@ -258,11 +258,11 @@ func skillText(text string) durable.ToolExecutionResult {
 	return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: text}}}
 }
 
-func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments, builtins builtinSkillStore) *durable.Extension {
+func (a *botExtensions) skillExtension(cliTools CLITools, envs *environments, builtins builtinSkillStore) *durable.Extension {
 	pinnedEnv := func(ctx context.Context) (durableenv.ExecutionEnv, error) {
-		project, ok := AcpProjectForTool(ctx)
+		project, ok := CLIProjectForTool(ctx)
 		if !ok {
-			return nil, errors.New("the ACP tool has no pinned Runner")
+			return nil, errors.New("the CLI tool has no pinned Runner")
 		}
 		// An empty pin means the CLI is local, not that it follows the Bot default.
 		target, err := envs.byID(ctx, cmp.Or(project.RunnerID, runner.LocalID))
@@ -284,7 +284,7 @@ func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments, bu
 			target := a
 			if bound, ok := api.Env().(*sessionPromptEnv); ok {
 				target = bound.files
-				if _, acp := AcpProjectForTool(ctx); acp {
+				if _, cli := CLIProjectForTool(ctx); cli {
 					if err := target.syncRemoteSkills(ctx, bound); err != nil {
 						return durable.ToolExecutionResult{}, fmt.Errorf("sync skills before listing on the Session Runner: %w", err)
 					}
@@ -305,14 +305,14 @@ func (a *botExtensions) skillExtension(acpTools AcpTools, envs *environments, bu
 	write = a.wrapSkillFileTool(builtins, write, "skill_write", "Write a control-host skill file and sync it to this environment. Use <dex|agent>/<name>/<file>.")
 	edit := a.wrapSkillFileTool(builtins, tools.CreateEditTool(), "skill_edit", "Edit a control-host skill file with exact oldText replacements and sync it to this environment.")
 	remove := a.wrapSkillFileTool(builtins, nil, "skill_delete", "Delete <dex|agent>/<name>/<file> or a whole skill at <dex|agent>/<name>.")
-	acpList := acpFileTool(list, pinnedEnv)
-	acpList.jsonResult = true
+	cliList := cliFileTool(list, pinnedEnv)
+	cliList.jsonResult = true
 	return &durable.Extension{Name: "skills", Tools: []*durable.ToolRegistration{
-		acpTools.Expose(list, acpList, true),
-		acpTools.Expose(read, acpFileTool(read, nil), true),
-		acpTools.Expose(write, acpFileTool(write, pinnedEnv), false),
-		acpTools.Expose(edit, acpFileTool(edit, pinnedEnv), false),
-		acpTools.Expose(remove, acpFileTool(remove, pinnedEnv), false),
+		cliTools.Expose(list, cliList, true),
+		cliTools.Expose(read, cliFileTool(read, nil), true),
+		cliTools.Expose(write, cliFileTool(write, pinnedEnv), false),
+		cliTools.Expose(edit, cliFileTool(edit, pinnedEnv), false),
+		cliTools.Expose(remove, cliFileTool(remove, pinnedEnv), false),
 		a.skillImportTool(),
 	}}
 }

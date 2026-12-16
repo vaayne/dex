@@ -57,16 +57,6 @@ test("Board and the sidebar count each Owner action, with held events only acros
   expect(attentionItems(board, heldPage, "c").count).toBe(0);
 });
 
-test("An ACP wait counts as an Owner action without adding a Question", () => {
-  const waiting = { ...main, botId: "a", id: 12, state: "attention" } as const;
-  const board = { ...empty, sessions: [waiting] };
-  const items = attentionItems(board, undefined, "a");
-  expect(items.needsYouCount).toBe(1);
-  expect(items.questions).toEqual([]);
-  expect(items.interactions).toEqual([waiting]);
-  expect(botStatus("a", board, undefined)).toBe("needs");
-});
-
 test("An Activity row names its state with text, and a silent running Session is stalled", () => {
   const minute = 60_000;
   const now = 60 * minute;

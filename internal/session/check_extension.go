@@ -30,7 +30,7 @@ func RoutineCheckInstructions() *engine.Extension {
 	}}
 }
 
-func CheckExtension(botID string, acp engine.AcpTools, report func(context.Context, engine.TaskContext, CheckReport) error) *engine.Extension {
+func CheckExtension(botID string, cli engine.CLITools, report func(context.Context, engine.TaskContext, CheckReport) error) *engine.Extension {
 	const description = "Report the outcome of the current Automation run. This tool only works during an Automation run. Use a stable change key to identify the same change across runs."
 	schema := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"outcome", "summary"}, "properties": map[string]any{
 		"outcome":   map[string]any{"type": "string", "enum": []string{"changed", "unchanged", "failed"}},
@@ -56,8 +56,8 @@ func CheckExtension(botID string, acp engine.AcpTools, report func(context.Conte
 			}
 			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: saved}}}, nil
 		})}
-	acpTool := engine.NewContextTextTool("automation_report", description, schema, report != nil, func(ctx context.Context, source engine.TaskContext, args CheckReport) (string, error) {
+	cliTool := engine.NewContextTextTool("automation_report", description, schema, report != nil, func(ctx context.Context, source engine.TaskContext, args CheckReport) (string, error) {
 		return saved, report(ctx, source, args)
 	})
-	return &engine.Extension{Name: "automation-reporting", Tools: []*durable.ToolRegistration{acp.Expose(native, acpTool, false)}}
+	return &engine.Extension{Name: "automation-reporting", Tools: []*durable.ToolRegistration{cli.Expose(native, cliTool, false)}}
 }

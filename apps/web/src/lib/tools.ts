@@ -235,7 +235,7 @@ const toolVerbs = new Map<string, Action>([
   ["plan", ["Updating plan", "Updated plan", "update plan"]],
 ]);
 
-const acpKinds = new Set([
+const cliKinds = new Set([
   "read",
   "edit",
   "write",
@@ -261,7 +261,7 @@ export function toolKind(tool: ToolItem) {
 
   if (lower === "web_search" || lower === "search_web") return "web_search";
 
-  if (tool.cliKind && acpKinds.has(tool.cliKind)) return tool.cliKind;
+  if (tool.cliKind && cliKinds.has(tool.cliKind)) return tool.cliKind;
 
   return kindAliases.get(lower) ?? (toolVerbs.has(lower) ? lower : name);
 }

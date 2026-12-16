@@ -70,7 +70,6 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
 
   const {
     questions,
-    interactions,
     results,
     setup,
     taskAttention,
@@ -153,31 +152,6 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                   text={question.text}
                   options={question.options}
                 />
-              ))}
-              {interactions.map(({ botId, id, main, title }) => (
-                <li
-                  key={`${botId}:${id}`}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3.5"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <BotAvatar bot={botOf(botId)} className="size-5 text-xs" />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
-                        {main ? "Main Chat" : title || `Session #${id}`}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {botOf(botId).name} · CLI needs your input
-                      </p>
-                    </div>
-                  </div>
-                  <Link
-                    className={buttonVariants({ variant: "secondary", size: "sm" })}
-                    to={main ? "/b/$botId" : "/b/$botId/s/$sessionId"}
-                    params={{ botId, sessionId: String(id) }}
-                  >
-                    Open session
-                  </Link>
-                </li>
               ))}
               {groups.inReview.map((task) => (
                 <NeedsYouTaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} kind="review" />

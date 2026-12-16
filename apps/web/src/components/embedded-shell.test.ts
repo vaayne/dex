@@ -83,7 +83,6 @@ test.each(["/b/default", "/b/default/bot"])(
       providers: [],
       builtins: [],
       apis: {},
-      localClis: [],
       quietHours: { start: "", end: "", timezone: "UTC" },
     });
     client.setQueryData(getMainSessionOptions({ path: { botId } }).queryKey, session);
@@ -164,7 +163,6 @@ test.each(["Android", "iOS"])(
       providers: [],
       builtins: [],
       apis: {},
-      localClis: [],
       quietHours: { start: "", end: "", timezone: "UTC" },
     });
     client.setQueryData(listModelsOptions().queryKey, { models: [] });

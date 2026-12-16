@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/recally-io/dex/internal/acpproc"
+
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/notify"
@@ -24,7 +24,6 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		Providers:     make([]api.Provider, len(s.Providers)),
 		Builtins:      make([]api.ProviderInfo, len(s.Builtins)),
 		Apis:          s.APIs,
-		LocalClis:     localCLIViews(s.LocalCLIs),
 		ContextWindow: s.ContextWindow,
 		QuietHours:    api.QuietHours{Start: s.QuietHours.Start, End: s.QuietHours.End, Timezone: s.QuietHours.Timezone},
 	}
@@ -35,14 +34,6 @@ func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObjec
 		out.Builtins[i] = api.ProviderInfo{Id: b.ID, Name: b.Name, Source: optional(b.Source)}
 	}
 	return out, nil
-}
-
-func localCLIViews(clis []acpproc.CLI) []api.LocalCLI {
-	out := make([]api.LocalCLI, len(clis))
-	for i, cli := range clis {
-		out[i] = api.LocalCLI{Id: cli.ID, Name: cli.Name, Command: cli.Command, Args: optional(cli.Args), Path: optional(cli.Path), Detected: cli.Detected}
-	}
-	return out
 }
 
 func (h *handler) SetContextWindow(ctx context.Context, req api.SetContextWindowRequestObject) (api.SetContextWindowResponseObject, error) {
@@ -121,16 +112,6 @@ func providerView(p settings.Provider) api.Provider {
 		}
 		out.ModelConfigs = &cfgs
 	}
-	if engine.IsCLIAPI(p.API) {
-		out.AutoApprove = new(p.AutoApprove)
-		out.AcpCanSteer = new(p.ACPCanSteer)
-		if len(p.ACPModes) != 0 {
-			out.AcpModes = &p.ACPModes
-		}
-		if len(p.ACPCommands) != 0 {
-			out.AcpCommands = &p.ACPCommands
-		}
-	}
 	return out
 }
 
@@ -154,8 +135,8 @@ func (h *handler) SetProvider(ctx context.Context, req api.SetProviderRequestObj
 	p, err := h.Settings.SetProvider(ctx, settings.Provider{
 		ID: req.ProviderId, API: b.Api, Name: deref(b.Name), BaseURL: strings.TrimSpace(deref(b.BaseUrl)),
 		APIKey: strings.TrimSpace(deref(b.ApiKey)), Command: deref(b.Command), Args: deref(b.Args),
-		AutoApprove: b.AutoApprove != nil && *b.AutoApprove, RunnerID: deref(b.RunnerId),
-		Models: derefSlice(b.Models), ModelConfigs: modelConfigs,
+		RunnerID: deref(b.RunnerId),
+		Models:   derefSlice(b.Models), ModelConfigs: modelConfigs,
 	})
 	if err != nil {
 		return nil, err
@@ -176,22 +157,6 @@ func (h *handler) GetProviderQuota(ctx context.Context, req api.GetProviderQuota
 		return nil, err
 	}
 	return api.GetProviderQuota200JSONResponse(quota), nil
-}
-
-func (h *handler) GetProviderUpdate(ctx context.Context, req api.GetProviderUpdateRequestObject) (api.GetProviderUpdateResponseObject, error) {
-	update, err := h.Settings.ProviderUpdate(ctx, req.ProviderId)
-	if err != nil {
-		return nil, err
-	}
-	return api.GetProviderUpdate200JSONResponse(update), nil
-}
-
-func (h *handler) UpdateProvider(ctx context.Context, req api.UpdateProviderRequestObject) (api.UpdateProviderResponseObject, error) {
-	update, err := h.Settings.UpdateProvider(ctx, req.ProviderId)
-	if err != nil {
-		return nil, err
-	}
-	return api.UpdateProvider200JSONResponse(update), nil
 }
 
 func (h *handler) DeleteProvider(ctx context.Context, req api.DeleteProviderRequestObject) (api.DeleteProviderResponseObject, error) {

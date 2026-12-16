@@ -1181,10 +1181,12 @@ export function Transcript({
   const parentRunners = useContext(TranscriptRunners);
   const effectiveRunners = runners ?? parentRunners;
 
-  // CLI tool records use Dex's acp: ID prefix. Only native tool calls require a later result.
+  // CLI tool records use Dex's cli: ID prefix. Only native tool calls require a later result.
   const withNativeCalls = new Set(
     items.flatMap((item) =>
-      item.kind === "tool" && item.entryId && !item.id.startsWith("acp:") ? [item.entryId] : [],
+      item.kind === "tool" && item.entryId && !item.id.startsWith("cli:") && !item.id.startsWith("acp:")
+        ? [item.entryId]
+        : [],
     ),
   );
 

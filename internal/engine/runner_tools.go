@@ -32,7 +32,7 @@ func formatRunnerPrompt(name, id string) string {
 }
 
 // runnerCodingTools exposes the existing coding tools with an explicit Runner target.
-func runnerCodingTools(acp AcpTools, envs *environments, base *durable.Extension) *Extension {
+func runnerCodingTools(cli CLITools, envs *environments, base *durable.Extension) *Extension {
 	byName := make(map[string]*durable.ToolRegistration, len(base.Tools))
 	for _, tool := range base.Tools {
 		byName[tool.Name] = tool
@@ -40,12 +40,12 @@ func runnerCodingTools(acp AcpTools, envs *environments, base *durable.Extension
 	extension := &Extension{
 		Name: "runner-coding-tools",
 		Sections: []*durable.PromptSection{
-			acp.ExposeSection(&durable.PromptSection{
+			cli.ExposeSection(&durable.PromptSection{
 				Key: "runner-tools",
 				Tag: new(false),
 				Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
 					name, id := envs.currentRunner(ctx, int64(input.ConversationId))
-					if project, _ := AcpProjectForTool(ctx); project.Remote {
+					if project, _ := CLIProjectForTool(ctx); project.Remote {
 						location := id
 						if name != "" && name != id {
 							location = name + " (" + id + ")"
@@ -62,13 +62,13 @@ func runnerCodingTools(acp AcpTools, envs *environments, base *durable.Extension
 	}
 	for _, name := range []string{"read", "write", "edit", "bash"} {
 		if tool := byName[name]; tool != nil {
-			extension.Tools = append(extension.Tools, runnerTool(acp, envs, tool))
+			extension.Tools = append(extension.Tools, runnerTool(cli, envs, tool))
 		}
 	}
 	return extension
 }
 
-func runnerTool(acp AcpTools, envs *environments, base *durable.ToolRegistration) *durable.ToolRegistration {
+func runnerTool(cli CLITools, envs *environments, base *durable.ToolRegistration) *durable.ToolRegistration {
 	name := "runner_" + base.Name
 	description := "Run " + base.Name + " in the current workdir, or on the Runner named by runnerId. " + base.Description
 	schema := runnerToolSchema(base.Parameters)
@@ -116,10 +116,10 @@ func runnerTool(acp AcpTools, envs *environments, base *durable.ToolRegistration
 		},
 	}
 	reg.Name, reg.Description, reg.Parameters = name, description, schema
-	// ACP calls need the same behavior without a Harness call, so they use a buffer API.
-	acp.exposeRich(reg, ContextJSONTool{name: name, description: description, schema: schema}, base.Name == "read",
+	// CLI calls need the same behavior without a Harness call, so they use a buffer API.
+	cli.exposeRich(reg, ContextJSONTool{name: name, description: description, schema: schema}, base.Name == "read",
 		func(ctx context.Context, args map[string]any) (durable.ToolExecutionResult, error) {
-			return executeRunnerToolForAcp(ctx, args, envs, base)
+			return executeRunnerToolForCLI(ctx, args, envs, base)
 		})
 	return reg
 }
@@ -153,9 +153,9 @@ func prepareRunnerArgs(base *durable.ToolRegistration, args map[string]any) (map
 	return durable.FromJsonValue[map[string]any](prepared)
 }
 
-// executeRunnerToolForAcp runs the base tool outside a Harness call. The result keeps images and
+// executeRunnerToolForCLI runs the base tool outside a Harness call. The result keeps images and
 // structured output. A bash call returns its output when the command ends.
-func executeRunnerToolForAcp(ctx context.Context, args map[string]any, envs *environments, base *durable.ToolRegistration) (durable.ToolExecutionResult, error) {
+func executeRunnerToolForCLI(ctx context.Context, args map[string]any, envs *environments, base *durable.ToolRegistration) (durable.ToolExecutionResult, error) {
 	runnerID, args := splitRunnerArgs(args)
 	args, err := prepareRunnerArgs(base, args)
 	if err != nil {
@@ -164,7 +164,7 @@ func executeRunnerToolForAcp(ctx context.Context, args map[string]any, envs *env
 	// Without runnerId, use the workdir that the grant pinned. Relative paths then start there.
 	var cwd string
 	if runnerID == "" {
-		project, ok := AcpProjectForTool(ctx)
+		project, ok := CLIProjectForTool(ctx)
 		if !ok || project.RunnerID == "" {
 			return durable.ToolExecutionResult{}, errors.New("runnerId is required")
 		}
@@ -194,7 +194,7 @@ func executeRunnerToolForAcp(ctx context.Context, args map[string]any, envs *env
 }
 
 func (e *environments) currentRunner(ctx context.Context, conversationID int64) (name, id string) {
-	if project, ok := AcpProjectForTool(ctx); ok && project.RunnerID != "" {
+	if project, ok := CLIProjectForTool(ctx); ok && project.RunnerID != "" {
 		return e.describeRunner(ctx, project.RunnerID)
 	}
 	if e == nil {

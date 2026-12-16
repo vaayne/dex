@@ -44,12 +44,12 @@ type oarReport struct {
 	Usage oarAccount `json:"accountUsage"`
 }
 
-func oarProbe(ctx context.Context, l acpLauncher, b AcpBinding, args ...string) (oarReport, error) {
+func oarProbe(ctx context.Context, l cliLauncher, b CLIBinding, args ...string) (oarReport, error) {
 	args = append(args, "--json")
 	b.Argv = args
 	proc, err := l.start(ctx, b)
 	if err != nil {
-		return oarReport{}, acpQuotaStartError(ctx, err, b.remote != nil)
+		return oarReport{}, cliQuotaStartError(ctx, err, b.remote != nil)
 	}
 	raw, err := io.ReadAll(io.LimitReader(proc.stdout, 4<<20))
 	gone := proc.stop(true)
@@ -76,7 +76,7 @@ func oarProbe(ctx context.Context, l acpLauncher, b AcpBinding, args ...string) 
 	return row, nil
 }
 
-func oarInstallation(ctx context.Context, l acpLauncher, b AcpBinding, r *providerRegistration) (oarCapabilities, error) {
+func oarInstallation(ctx context.Context, l cliLauncher, b CLIBinding, r *providerRegistration) (oarCapabilities, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	row, err := oarProbe(ctx, l, b, "installation", b.Args)
@@ -92,7 +92,7 @@ func oarInstallation(ctx context.Context, l acpLauncher, b AcpBinding, r *provid
 	return row.Capabilities, nil
 }
 
-func (c *Catalog) oarCapabilities(ctx context.Context, l acpLauncher, b AcpBinding) (oarCapabilities, error) {
+func (c *Catalog) oarCapabilities(ctx context.Context, l cliLauncher, b CLIBinding) (oarCapabilities, error) {
 	c.mu.Lock()
 	r := c.custom[b.ProviderID]
 	c.mu.Unlock()
@@ -110,7 +110,7 @@ func (c *Catalog) oarCapabilities(ctx context.Context, l acpLauncher, b AcpBindi
 
 func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *providerRegistration) ([]*ai.Model, error) {
 	var models []*ai.Model
-	err := c.withAcpProbe(ctx, p, "model discovery", func(ctx context.Context, l acpLauncher, b AcpBinding, remote bool) error {
+	err := c.withCLIProbe(ctx, p, "model discovery", func(ctx context.Context, l cliLauncher, b CLIBinding, remote bool) error {
 		caps, err := oarInstallation(ctx, l, b, r)
 		if err != nil {
 			return err
@@ -122,7 +122,7 @@ func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *pro
 		switch row.Models.Kind {
 		case "ok":
 		case "unauthenticated":
-			return errors.New(acpLoginMessage(remote))
+			return errors.New(cliLoginMessage(remote))
 		default:
 			return errors.New(oarError("OAR cannot list models", row.Models.Reason, b))
 		}
@@ -130,7 +130,7 @@ func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *pro
 			if item.Disabled != nil || item.ID == "" {
 				continue
 			}
-			m := acpBaseModel(p, item.ID)
+			m := cliBaseModel(p, item.ID)
 			m.DisplayName = cmp.Or(item.Name, item.ID)
 			if caps.Images {
 				m.Input = append(m.Input, ai.ModelInputImage)

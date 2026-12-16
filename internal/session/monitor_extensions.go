@@ -183,7 +183,7 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 						args.OutputDir = runner.JoinTargetPath(args.Workspace, ".dex", "background")
 					}
 					return tools.StartProcess(ctx, source, args)
-				}).AcpNative(runtime.BotID, runtime.AcpTools, false),
+				}).CLINative(runtime.BotID, runtime.CLITools, false),
 			engine.NewContextJSONTool("monitor_list", "List the active Monitors and up to three recent completions of this Session: reminders, checks, processes and trusted Source conditions. Read process output with file tools.",
 				engine.ObjectSchema([]string{}, map[string]any{}), tools.List != nil, func(ctx context.Context, source engine.TaskContext, _ struct{}) (struct {
 					Monitors []MonitorInfo `json:"monitors"`
@@ -192,7 +192,7 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 					return struct {
 						Monitors []MonitorInfo `json:"monitors"`
 					}{Monitors: list}, err
-				}).AcpNative(runtime.BotID, runtime.AcpTools, true),
+				}).CLINative(runtime.BotID, runtime.CLITools, true),
 			engine.NewContextJSONTool("monitor_stop", "Stop a Monitor in this Session: cancel a schedule, stop waiting for a trusted Source condition, or end the process group without a wake-up.",
 				engine.ObjectSchema([]string{"id"}, map[string]any{
 					"id": map[string]any{"type": "string", "minLength": 1, "description": "Full ID from monitor_create or monitor_list."},
@@ -200,7 +200,7 @@ func MonitorExtension(runtime engine.ExtensionRuntime, tools MonitorTools) *engi
 					ID string `json:"id"`
 				}) (MonitorInfo, error) {
 					return tools.Stop(ctx, source, args.ID)
-				}).AcpNative(runtime.BotID, runtime.AcpTools, false),
+				}).CLINative(runtime.BotID, runtime.CLITools, false),
 		},
 	}
 }

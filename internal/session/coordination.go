@@ -29,10 +29,9 @@ func (s *Service) WakeSession(sessionID int64) {
 
 // The gate orders native operations for one Session. SQLite orders receipt insertion.
 type deliveryGate struct {
-	token       chan struct{}
-	acpBlocked  atomic.Bool // the native ACP follow-up slot is full
-	interaction atomic.Pointer[acpInteraction]
-	retry       retryBackoff
+	token      chan struct{}
+	cliBlocked atomic.Bool // the native CLI follow-up slot is full
+	retry      retryBackoff
 }
 
 func (s *Service) sessionGate(id int64) *deliveryGate {
@@ -182,7 +181,7 @@ func (s *Service) dispatch(ctx context.Context) error {
 		sessions[id] = struct{}{}
 	}
 	for _, p := range pending {
-		if _, waiting := s.waiting.Load(p.ID); !waiting && !s.sessionGate(p.SessionID).acpBlocked.Load() {
+		if _, waiting := s.waiting.Load(p.ID); !waiting && !s.sessionGate(p.SessionID).cliBlocked.Load() {
 			sessions[p.SessionID] = struct{}{}
 		}
 	}
@@ -266,7 +265,7 @@ func admissionRetryReason(err error) string {
 		return "canceled"
 	case errors.Is(err, outbound.ErrOffline):
 		return "environment_offline"
-	case errors.Is(err, engine.ErrBusy), errors.Is(err, engine.ErrOriginBusy), errors.Is(err, engine.ErrAcpQueueFull), errors.Is(err, engine.ErrAcpTargetBusy):
+	case errors.Is(err, engine.ErrBusy), errors.Is(err, engine.ErrOriginBusy), errors.Is(err, engine.ErrCLIQueueFull), errors.Is(err, engine.ErrCLITargetBusy):
 		return "session_busy"
 	case errors.Is(err, engine.ErrStaleRunTarget):
 		return "stale_target"

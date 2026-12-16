@@ -307,7 +307,7 @@ budget to fit the estimated input and a safety margin in the effective window.
 PiG reserves room for the answer and can start background compaction before it
 needs to block a request. Both thresholds require older
 history that PiG can compact. The window is not a hard limit on a single input.
-An ACP CLI manages its own context; neither Dex setting controls it.
+An OAR CLI manages its own context; neither Dex setting controls it.
 
 Manual and automatic compaction keep recent context and use a local summary.
 The summary contains selected older user and assistant text and native entry

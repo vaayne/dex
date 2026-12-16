@@ -170,7 +170,7 @@ function lineDiff(before: string[], after: string[]): DiffLine[] {
   return rows;
 }
 
-function acpDiff(input: string[]): DiffLine[] | null {
+function legacyCliDiff(input: string[]): DiffLine[] | null {
   const rows: DiffLine[] = [];
   let start = 0;
 
@@ -188,7 +188,7 @@ function acpDiff(input: string[]): DiffLine[] | null {
     const before = input.slice(start + 1, split);
     const after = input.slice(split + 1, end);
 
-    // The ACP wire display puts a separator newline between the before/after sections.
+    // The legacy CLI display puts a separator newline between the before/after sections.
     if (before.at(-1) === "") before.pop();
 
     if (next >= 0 && after.at(-1) === "") after.pop();
@@ -234,7 +234,7 @@ export function toolDiff(tool: ToolItem): DiffLine[] | null {
 
   const input = lines(tool.output);
 
-  return acpDiff(input) ?? unifiedDiff(input) ?? nativeDiff(tool.args);
+  return legacyCliDiff(input) ?? unifiedDiff(input) ?? nativeDiff(tool.args);
 }
 
 export type PlanEntry = {

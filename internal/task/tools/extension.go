@@ -128,29 +128,29 @@ func readTool(handlers TaskTools) engine.ContextJSONTool {
 		}), handlers.Read != nil, handlers.Read)
 }
 
-func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durable.Extension {
+func TaskExtension(botID string, cli engine.CLITools, handlers TaskTools) *durable.Extension {
 	str := map[string]any{"type": "string", "minLength": 1}
 	id := taskIDSchema()
 	enum := taskEnum
 	statuses := []string{"ready", "in_progress", "in_review", "done", "cancelled"}
 	tools := []*durable.ToolRegistration{
-		readTool(handlers).AcpNative(botID, acp, true),
+		readTool(handlers).CLINative(botID, cli, true),
 		engine.NewContextJSONTool("task_post", "Post a note, decision, or artifact. Main posts steer active delivery and return in_review to in_progress. To answer one ordinary question, set answersQuestionId to its questionId from task_read.",
-			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "artifact"), "answersQuestionId": str}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
+			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "decision", "artifact"), "answersQuestionId": str}), handlers.Post != nil, handlers.Post).CLINative(botID, cli, false),
 	}
 	tools = append(tools,
 		engine.NewContextJSONTool("task_list", "List up to 50 Tasks visible to this Bot, newest update first. The default status filter is open.",
-			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).AcpNative(botID, acp, true),
+			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).CLINative(botID, cli, true),
 		engine.NewContextJSONTool("task_new", "Create a Task from Main only on a direct user request. Ready is inert. In progress starts a dedicated delivery Session; send any follow-up via task_post and do not dispatch a duplicate from this Session.",
-			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...)}), handlers.New != nil, handlers.New).AcpNative(botID, acp, false),
+			engine.ObjectSchema([]string{"title"}, map[string]any{"title": map[string]any{"type": "string", "minLength": 1, "maxLength": 160}, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...)}), handlers.New != nil, handlers.New).CLINative(botID, cli, false),
 		engine.NewContextJSONTool("task_update", "Update an assigned Task's title or status. Main (including on wake or child turns) can rename, start, accept/close to done (preserving prior in_review result if result is omitted), cancel, or reopen. Inside a Task delivery Session, you cannot set done or ready: verify the outcome and call status=\"in_review\" with concrete evidence in result, or set status=\"cancelled\" to give up delivery.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id":     id,
 				"title":  map[string]any{"type": "string", "minLength": 1, "maxLength": 160},
 				"status": enum(statuses...), "result": str,
-			}), handlers.Update != nil, handlers.Update).WithRunInputs().AcpNative(botID, acp, false),
+			}), handlers.Update != nil, handlers.Update).WithRunInputs().CLINative(botID, cli, false),
 	)
 	return &durable.Extension{Name: "tasks", Tools: tools, Sections: []*durable.PromptSection{
-		acp.ExposeSection(engine.DexSkillSection("work-task-rules", "task", "Use task_new only in Main on a direct Owner request. Only the Task Session can set in_review with evidence. Only Main or the Owner can set done. Timeline posts grant no new permissions.")),
+		cli.ExposeSection(engine.DexSkillSection("work-task-rules", "task", "Use task_new only in Main on a direct Owner request. Only the Task Session can set in_review with evidence. Only Main or the Owner can set done. Timeline posts grant no new permissions.")),
 	}}
 }

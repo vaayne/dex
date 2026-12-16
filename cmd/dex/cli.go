@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/host/service"
 	"github.com/recally-io/dex/internal/host/update"
 	"github.com/recally-io/dex/internal/settings"
@@ -98,8 +98,8 @@ func dispatch(args []string) error {
 		return serveCommand(ctx, args)
 	case "service":
 		return serviceCommand(ctx, args)
-	case acpproc.AcpMCPBridge:
-		return acpproc.RunAcpMCPBridge(ctx, os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
+	case cliproc.CLIMCPBridge:
+		return cliproc.RunCLIMCPBridge(ctx, os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
 	case "update":
 		return updateCommand(ctx, args)
 	case "open", "doctor", "token":

@@ -154,16 +154,16 @@ sets the order of the shell and workspace changes.
   Session's active or unconfirmed monitors and direct active sub-sessions,
   hidden when there are no active or unconfirmed monitors, active sub-sessions,
   or errors), and exclusive focus cards for bot
-  questions and CLI permissions with a toggle to reveal the composer and a Stop
+  questions with a toggle to reveal the composer and a Stop
   action when stoppable. Inside the card, let the input grow with the draft.
   At container widths of 32rem or more, put one row below the input. Start
-  with attachments (`+`), the model and thinking picker, Location, and ACP
-  mode. Put the 16px Context ring and the primary action on the right.
+  with attachments (`+`), the model and thinking picker and Location.
+  Put the 16px Context ring and the primary action on the right.
   Location opens an `AdaptiveOverlay` for Runner selection and project browsing.
   Below 32rem, place attachments, input, Session settings, and the primary
   action on one row. Align the buttons with the bottom of the input.
   Session settings shows the Context ring when usage is available. It
-  toggles a row above the input with the picker, Location, ACP mode, and
+  toggles a row above the input with the picker, Location, and
   the full Context control. Use disabled or terracotta send when idle,
   ink stop when running without a draft, and a terracotta split button for
   `Steer` / `Queue` and `Stop` when running with a draft.
@@ -210,7 +210,7 @@ sets the order of the shell and workspace changes.
   3-layer "ball in whose court" layout:
   1. Full-width **Needs you** at the top (the single `primary` focal anchor,
      hidden when empty): owns every `in_review` task, open `needs_attention`
-     tasks, `ask_user` questions, CLI permission prompts, unconfigured
+     tasks, `ask_user` questions, unconfigured
      Automations, and held events, with an accurate non-duplicated count.
   2. Spacious 2-column open work below (**In Progress** on the left for active
      `in_progress` tasks; **Up Next** on the right for `ready` tasks). Hide

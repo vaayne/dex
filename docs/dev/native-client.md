@@ -189,15 +189,15 @@ not UI state. Quick Ask and the native store use the same workspace client.
   [app update setup](../../apps/native/README.md#configure-app-updates).
 
 The desktop local workspace uses the same tool environment as the server host.
-Settings checks the login shell PATH for local CLI detection and local ACP
+Settings uses the login shell PATH for local OAR
 probes, even before a Bot opens. On macOS, a desktop local workspace opens a
-random port on `127.0.0.1` for ACP MCP. The listener accepts only
-`/api/acp/mcp`, with a bearer token for the active CLI turn. The rest of the
-workspace API stays in process. The native binary's `acp-mcp-bridge` command
+random port on `127.0.0.1` for OAR MCP. The listener accepts only
+`/api/cli/mcp`, with a bearer token for the active CLI turn. The rest of the
+workspace API stays in process. The native binary's `cli-mcp-bridge` command
 runs without opening the UI. Dex closes the listener when the workspace closes.
 The mobile local workspace opens no TCP listener at startup. It does not
-provide an ACP MCP bridge or start a login shell. See
-[the ACP MCP tool catalog](sessions.md#dex-tools-from-an-acp-cli) for supported
+provide an OAR MCP bridge or start a login shell. See
+[the OAR MCP tool catalog](sessions.md#dex-tools-from-an-oar-cli) for supported
 tools and exclusions.
 
 On all three platforms, a local MCP OAuth start opens a separate relay on a

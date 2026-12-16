@@ -10,7 +10,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/sourcegraph/jsonrpc2"
 )
 
@@ -20,8 +20,8 @@ var errProtocol = errors.New("unexpected machine call")
 // socket and the execution environment of the session.
 func Serve(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv) error {
 	home, _ := os.UserHomeDir()
-	key, _ := acpproc.HostKey(home)
-	return ServeWithInfo(ctx, socket, local, Ready{AcpHostKey: key}, "")
+	key, _ := cliproc.HostKey(home)
+	return ServeWithInfo(ctx, socket, local, Ready{CLIHostKey: key}, "")
 }
 
 // ServeWithInfo serves a connection with the host key and login PATH from before dial.
@@ -51,14 +51,9 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
 		Capabilities:     []string{MethodSpawn, CapabilitySpawnArgs, CapabilitySpawnTerm},
-		AcpHostKey:       meta.AcpHostKey,
-		AcpMCPCommand:    meta.AcpMCPCommand,
-		AcpMCPURL:        meta.AcpMCPURL,
-	}
-	for _, cli := range acpproc.DetectCLIs(acpproc.ExecutablePath(m.path, "")) {
-		if cli.Detected {
-			info.AcpClis = append(info.AcpClis, cli)
-		}
+		CLIHostKey:       meta.CLIHostKey,
+		CLIMCPCommand:    meta.CLIMCPCommand,
+		CLIMCPURL:        meta.CLIMCPURL,
 	}
 	if err := conn.Notify(ready, MethodReady, info); err != nil {
 		return err
@@ -148,15 +143,15 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		return nil, err
 	}
 	switch req.Method {
-	case MethodAcpGroupExists:
-		var params AcpGroupParams
+	case MethodCLIGroupExists:
+		var params CLIGroupParams
 		if err := decode(req.Params, &params); err != nil {
 			return nil, err
 		}
 		if params.Group <= 0 {
-			return nil, errors.New("expected a positive ACP process group")
+			return nil, errors.New("expected a positive CLI process group")
 		}
-		return AcpGroupResult{Exists: acpproc.GroupExists(params.Group)}, nil
+		return CLIGroupResult{Exists: cliproc.GroupExists(params.Group)}, nil
 	case MethodSpawn:
 		var params SpawnParams
 		if err := decode(req.Params, &params); err != nil {

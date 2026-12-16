@@ -19,7 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/internal/webview"
 	"github.com/recally-io/dex/apps/native/locales"
-	"github.com/recally-io/dex/internal/acpproc"
+	"github.com/recally-io/dex/internal/cliproc"
 )
 
 const savedOriginKey = "dex.origin"
@@ -37,8 +37,8 @@ const (
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == acpproc.AcpMCPBridge {
-		if err := runAcpMCPBridge(); err != nil {
+	if len(os.Args) > 1 && os.Args[1] == cliproc.CLIMCPBridge {
+		if err := runCLIMCPBridge(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -50,10 +50,10 @@ func main() {
 	}, webview.Options()...)...)
 }
 
-func runAcpMCPBridge() error {
+func runCLIMCPBridge() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return acpproc.RunAcpMCPBridge(ctx, os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
+	return cliproc.RunCLIMCPBridge(ctx, os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
 }
 
 func root(cx *core.Scope) core.Node {

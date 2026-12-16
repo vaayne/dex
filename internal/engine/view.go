@@ -31,7 +31,7 @@ type Item struct {
 	ReportKind     string       `json:"reportKind,omitempty"`
 	Title          string       `json:"title,omitempty"`
 	Name           string       `json:"name,omitempty"`
-	// CLIKind is the ACP kind of a tool that a CLI runs itself. A Dex tool has none, also when a
+	// CLIKind is the CLI kind of a tool that a CLI runs itself. A Dex tool has none, also when a
 	// CLI calls it, so clients can treat Name as a Dex tool name only when CLIKind is empty.
 	CLIKind    string         `json:"cliKind,omitempty"`
 	Args       map[string]any `json:"args,omitempty"`
@@ -158,12 +158,17 @@ func metadata(value any) inputMetadata {
 	m.HasTask, _ = flag.(bool)
 	suffixFlag, _ := obj.Get("hasSuffix")
 	m.HasSuffix, _ = suffixFlag.(bool)
-	if raw, ok := obj.Get("acp"); ok {
-		if target, err := durable.FromJsonValue[AcpTarget](raw); err == nil {
-			m.ACP = &target
+	raw, ok := obj.Get("cli")
+	if !ok {
+		raw, ok = obj.Get("acp")
+		m.LegacyCLI = ok
+	}
+	if ok {
+		if target, err := durable.FromJsonValue[CLITarget](raw); err == nil {
+			m.CLI = &target
 		}
 	}
-	raw, _ := obj.Get("attachments")
+	raw, _ = obj.Get("attachments")
 	if list, ok := raw.([]any); ok {
 		for _, v := range list {
 			a, ok := v.(durable.JsonObject)
@@ -496,8 +501,8 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 			item.Kind = "tool"
 			item.ID = b.ID
 			item.Name = b.Name
-			if m.API == "acp" && b.Namespace == acpToolNamespace {
-				p.acpToolItem(&item, b.Arguments, committed)
+			if cliMessage(m.API) && cliToolNamespaceMatches(b.Namespace) {
+				p.cliToolItem(&item, b.Arguments, committed)
 				break
 			}
 			// The review page has validated data. Model-supplied settings arguments can contain secrets.
@@ -534,7 +539,7 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 	}
 	if lastText >= 0 && committed {
 		out[lastText].Model = m.Provider + "/" + m.Model
-		if m.API != "acp" {
+		if !cliMessage(m.API) {
 			out[lastText].Usage = &Usage{
 				Input:         m.Usage.Input,
 				Output:        m.Usage.Output,
@@ -620,9 +625,9 @@ func diff(old, next []Item) ([]Event, bool) {
 	return out, true
 }
 
-// acpToolItem shows a CLI tool call. A call to a Dex tool looks the same as a native call: it
+// cliToolItem shows a CLI tool call. A call to a Dex tool looks the same as a native call: it
 // has the Dex name and arguments. Other calls keep the CLI title and get the CLI kind.
-func (p projection) acpToolItem(item *Item, call ai.JsonObject, committed bool) {
+func (p projection) cliToolItem(item *Item, call ai.JsonObject, committed bool) {
 	kind, _ := call["kind"].(string)
 	item.Status = "error"
 	switch call["status"] {
@@ -638,7 +643,7 @@ func (p projection) acpToolItem(item *Item, call ai.JsonObject, committed bool) 
 	}
 	item.Output, _ = call["output"].(string)
 	name, _ := call["name"].(string)
-	if tool, args, ok := acpDexTool(name, call["input"]); ok {
+	if tool, args, ok := cliDexTool(name, call["input"]); ok {
 		item.Name = tool
 		if p.hideToolArguments == nil || !p.hideToolArguments(tool) {
 			item.Args = maps.Clone(args)

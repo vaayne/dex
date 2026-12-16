@@ -245,7 +245,7 @@ func (s *Service) UpdateRunner(ctx context.Context, id string, in RunnerInput) (
 	return view, runtimeChanged, err
 }
 
-// DeleteRunner removes a Runner unless an active Bot or an ACP provider uses it.
+// DeleteRunner removes a Runner unless an active Bot or a CLI provider uses it.
 func (s *Service) DeleteRunner(ctx context.Context, id string) error {
 	if strings.TrimSpace(id) == "" {
 		return ErrNotFound
@@ -267,7 +267,7 @@ func (s *Service) DeleteRunner(ctx context.Context, id string) error {
 		if _, getErr := s.q.GetRunner(ctx, id); errors.Is(getErr, sql.ErrNoRows) {
 			return ErrNotFound
 		}
-		hasCLIs, err := s.q.RunnerHasAcpProviders(ctx, id)
+		hasCLIs, err := s.q.RunnerHasCLIProviders(ctx, id)
 		if err != nil {
 			return err
 		}

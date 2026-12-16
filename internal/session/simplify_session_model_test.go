@@ -331,11 +331,11 @@ func TestUserAutomationSessionStatusFollowsOwnerMessage(t *testing.T) {
 		EndedAt:      100,
 		SeenAt:       50,
 	}
-	if got := r.service.Status("bot", c); got.State != "" {
+	if got := r.service.Status(c); got.State != "" {
 		t.Fatalf("automation session without owner message status = %+v, want idle", got)
 	}
 	c.HasOwnerMessage = true
-	if got := r.service.Status("bot", c); got.State != StatusDone {
+	if got := r.service.Status(c); got.State != StatusDone {
 		t.Fatalf("automation session with owner message status = %+v, want done", got)
 	}
 }

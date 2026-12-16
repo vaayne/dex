@@ -14,7 +14,6 @@ import { saveBot } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { ProviderDialog } from "../components/provider-dialog";
 import { ProviderQuota } from "../components/provider-quota";
-import { ProviderUpdate } from "../components/provider-update";
 import { Confirm } from "../components/confirm";
 import { Failure, Loading, Spinner } from "../components/feedback";
 import { Field, Select } from "../components/form";
@@ -156,7 +155,7 @@ function Connections({
         </div>
       ) : (
         <Empty title="No providers yet">
-          Add a built-in service, a custom HTTP endpoint, or a local CLI that supports ACP.
+          Add a built-in service, a custom HTTP endpoint, or an OAR runtime.
         </Empty>
       )}
     </Section>
@@ -204,14 +203,14 @@ function ProviderCard({
     },
   });
 
-  const isCli = p.api === "acp" || p.api === "oar";
+  const isCli = p.api === "oar";
   const rows: [string, ReactNode][] = [];
 
   if (isCli) {
     rows.push(["Runner", p.runnerId && p.runnerId !== "local" ? (machine?.name ?? p.runnerId) : "Local"]);
     rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
 
-    if (p.args) rows.push([p.api === "oar" ? "Runtime" : "Arguments", <Mono key="a">{p.args}</Mono>]);
+    if (p.args) rows.push(["Runtime", <Mono key="a">{p.args}</Mono>]);
   } else {
     rows.push(["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"]);
 
@@ -249,14 +248,13 @@ function ProviderCard({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <h3 className="text-sm font-medium text-foreground">{p.name}</h3>
           <Mono className="text-xs text-muted-foreground">{p.id}</Mono>
-          {isCli ? <Badge variant="secondary">{p.api === "oar" ? "OAR CLI" : "Local CLI"}</Badge> : null}
+          {isCli ? <Badge variant="secondary">OAR CLI</Badge> : null}
           {users.length ? (
             <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-xs text-primary">
               <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>
             </Badge>
           ) : null}
         </div>
-        {p.api === "acp" ? <ProviderUpdate providerId={p.id} name={p.name} /> : null}
         <Button size="xs" variant="ghost" onClick={onEdit} aria-label={`Edit ${p.name}`}>
           Edit
         </Button>
@@ -291,7 +289,6 @@ function ProviderCard({
                         ? {
                             command: p.command,
                             args: p.args,
-                            autoApprove: p.autoApprove,
                             runnerId: p.runnerId ?? "",
                           }
                         : {

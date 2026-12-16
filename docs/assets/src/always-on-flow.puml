@@ -26,7 +26,7 @@ rectangle "Scheduler\nCheck target and claim due work" as sched
 
 database "Inbox intake (submissions)\nDurable receipts and deduplication" as queue
 
-package "API or ACP Session run (one receipt for scoped Task turns)" as run {
+package "API or OAR Session run (one receipt for scoped Task turns)" as run {
   rectangle "User Turn\nAt least one user input in the answer\nLast user input selects the route" as user_turn
   rectangle "System Turn\nNo user input in the batch\nNo automatic channel reply" as sys_turn
 }

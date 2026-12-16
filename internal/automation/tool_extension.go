@@ -82,7 +82,7 @@ type ToolHandlers struct {
 	Run    func(context.Context, engine.TaskContext, string) (ToolRun, error)
 }
 
-func ToolExtension(botID string, acp engine.AcpTools, handlers ToolHandlers) *engine.Extension {
+func ToolExtension(botID string, cli engine.CLITools, handlers ToolHandlers) *engine.Extension {
 	str := func() map[string]any { return map[string]any{"type": "string"} }
 	variant := func(kind string, props map[string]any, required ...string) map[string]any {
 		props["kind"] = map[string]any{"type": "string", "enum": []string{kind}}
@@ -104,7 +104,7 @@ func ToolExtension(botID string, acp engine.AcpTools, handlers ToolHandlers) *en
 	idSchema := map[string]any{"type": "object", "properties": map[string]any{"id": str()}, "required": []string{"id"}, "additionalProperties": false}
 	var tools []*durable.ToolRegistration
 	add := func(readOnly bool, name, desc string, schema map[string]any, invoke func(context.Context, engine.TaskContext, ToolPatch) (any, error)) {
-		tools = append(tools, engine.NewContextJSONTool(name, desc, schema, true, invoke).AcpNative(botID, acp, readOnly))
+		tools = append(tools, engine.NewContextJSONTool(name, desc, schema, true, invoke).CLINative(botID, cli, readOnly))
 	}
 	unavailable := errors.New("automation service is unavailable")
 	add(true, "automation_list", "List this bot's automations and latest results. Resolve an existing automation before changing it.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}, func(ctx context.Context, c engine.TaskContext, _ ToolPatch) (any, error) {
@@ -141,6 +141,6 @@ func ToolExtension(botID string, acp engine.AcpTools, handlers ToolHandlers) *en
 		return handlers.Run(ctx, c, a.ID)
 	})
 	return &engine.Extension{Name: "automations", Tools: tools, Sections: []*durable.PromptSection{
-		acp.ExposeSection(engine.DexSkillSection("automation-rules", "automation", "Only manage automations on authorized user input in Main or a writable session.")),
+		cli.ExposeSection(engine.DexSkillSection("automation-rules", "automation", "Only manage automations on authorized user input in Main or a writable session.")),
 	}}
 }

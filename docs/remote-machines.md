@@ -33,13 +33,13 @@ location /machine/ {
 A machine session carries a token in a header. Do not publish Dex over plain HTTP: anyone who
 can read the traffic can read that token.
 
-An ACP CLI needs a `dex-agent` with the `spawn` and `spawn-args` capabilities.
-A CLI on a Machine can call [Dex tools](dev/sessions.md#local-acp-cli-providers)
+An OAR CLI needs a `dex-agent` with the `spawn` and `spawn-args` capabilities.
+A CLI on a Machine can call [Dex tools](dev/sessions.md#oar-cli-providers)
 during its turn. The `dex-agent` bridge sends POST requests to `/machine/{id}/mcp`
 on the install origin. Keep the `Authorization` header for this route, and do
 not log it. The bridge needs direct access to the origin. It does not use HTTP
 proxies or follow redirects. An older `dex-agent` that does not report the
-bridge can still run ACP turns without Dex tools.
+bridge can still run OAR turns without Dex tools.
 
 ## Install a machine
 

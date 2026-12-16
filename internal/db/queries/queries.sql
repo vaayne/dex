@@ -38,8 +38,8 @@ RETURNING *;
 
 -- name: EnsureSession :one
 -- The title and the settings are set only when the session is created.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (bot_id, channel_key) DO UPDATE SET bot_id = excluded.bot_id
 RETURNING *;
 
@@ -65,8 +65,8 @@ RETURNING *;
 -- name: CreateRelatedSession :one
 -- A child has a parent; a fork has forked_from and keeps the parent of its source.
 -- Only a fork with copied history starts with a native execution.
-INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, acp_mode, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
-VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, bot_id, channel_key, title, model_provider, model_id, thinking_level, cwd, runner_id, execution_id, forked_from, parent_id, created_at)
+VALUES ((SELECT last_id + 1 FROM session_id_watermark WHERE id = 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: SetFirstSessionTitle :exec
@@ -79,7 +79,7 @@ SELECT * FROM sessions WHERE id = ?;
 SELECT * FROM sessions WHERE bot_id = ? AND channel_key = ?;
 
 -- name: SetSessionSettings :exec
-UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?, acp_mode = ?
+UPDATE sessions SET model_provider = ?, model_id = ?, thinking_level = ?
 WHERE id = ? AND bot_id = ?;
 
 -- name: SetExecution :exec
@@ -154,6 +154,7 @@ SELECT
     a.name AS bot_name,
     a.runner_id AS bot_runner_id,
     CAST(CASE WHEN c.model_id = '' THEN a.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
+    CAST(CASE WHEN c.model_id = '' THEN a.model_id ELSE c.model_id END AS TEXT) AS effective_model_id,
     p.bot_id AS parent_bot_id,
     pa.name AS parent_bot_name,
     c.channel_key,
@@ -161,7 +162,6 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
-    c.acp_mode,
     c.cwd,
     c.runner_id,
     c.created_at,
@@ -225,8 +225,8 @@ SELECT
     c.model_provider,
     c.model_id,
     c.thinking_level,
-    c.acp_mode,
     CAST(CASE WHEN c.model_id = '' THEN b.model_provider ELSE c.model_provider END AS TEXT) AS effective_provider,
+    CAST(CASE WHEN c.model_id = '' THEN b.model_id ELSE c.model_id END AS TEXT) AS effective_model_id,
     b.runner_id AS bot_runner_id,
     c.cwd,
     c.runner_id,
@@ -286,8 +286,8 @@ SELECT * FROM providers ORDER BY created_at;
 SELECT * FROM providers WHERE id = ?;
 
 -- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve, model_configs)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, model_configs)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -297,7 +297,6 @@ ON CONFLICT (id) DO UPDATE SET
     command = excluded.command,
     runner_id = excluded.runner_id,
     args = excluded.args,
-    auto_approve = excluded.auto_approve,
     model_configs = excluded.model_configs;
 
 -- name: DeleteProvider :exec

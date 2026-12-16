@@ -174,23 +174,23 @@ func (s *Service) notifyArtifact(id string, version int, operationKey string) (*
 }
 
 // ArtifactExtension exposes the Artifact tools to a Session that can hand over files.
-func ArtifactExtension(botID string, acp engine.AcpTools, tools ArtifactTools) *engine.Extension {
+func ArtifactExtension(botID string, cli engine.CLITools, tools ArtifactTools) *engine.Extension {
 	return &engine.Extension{Name: "artifact-tools", Tools: []*durable.ToolRegistration{
 		engine.NewContextJSONTool("artifact_publish", "Copy a file of your working directory into the Artifacts of all Bots as a new Version. artifactId adds it to an Artifact. Share the url. HTML runs sandboxed (connect-src 'none'): inline CSS/JS, no fetches.",
 			engine.ObjectSchema([]string{"path"}, map[string]any{
 				"path":       map[string]any{"type": "string", "minLength": 1},
 				"artifactId": map[string]any{"type": "string"},
-			}), tools.Publish != nil, tools.Publish).AcpNative(botID, acp, false),
+			}), tools.Publish != nil, tools.Publish).CLINative(botID, cli, false),
 		engine.NewContextJSONTool("artifact_list", "List the latest Artifacts of all Bots. Each row names its Bot and Session.",
 			engine.ObjectSchema(nil, map[string]any{
 				"botId":     map[string]any{"type": "string"},
 				"sessionId": map[string]any{"type": "integer", "minimum": 1},
 				"limit":     map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
-			}), tools.List != nil, tools.List).AcpNative(botID, acp, true),
+			}), tools.List != nil, tools.List).CLINative(botID, cli, true),
 		engine.NewContextJSONTool("artifact_get", "Copy an Artifact Version into your working directory. Returns a path to edit and publish again.",
 			engine.ObjectSchema([]string{"id"}, map[string]any{
 				"id":      map[string]any{"type": "string", "minLength": 1},
 				"version": map[string]any{"type": "integer", "minimum": 1},
-			}), tools.Get != nil, tools.Get).AcpNative(botID, acp, false),
+			}), tools.Get != nil, tools.Get).CLINative(botID, cli, false),
 	}}
 }

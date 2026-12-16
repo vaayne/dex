@@ -945,44 +945,6 @@ paths:
               schema: { $ref: "#/components/schemas/Ok" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/settings/providers/{providerId}/update:
-    parameters:
-      - name: providerId
-        in: path
-        required: true
-        schema: { type: string }
-    get:
-      operationId: getProviderUpdate
-      description: >
-        Checks npm for a newer version of the CLI package of a saved ACP
-        provider, on the Runner of the provider. supported is false when the
-        CLI is not an npm package. 404 when the provider is not a saved ACP
-        provider.
-      responses:
-        "200":
-          description: The installed and latest versions.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ProviderUpdate" }
-        "400": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-    post:
-      operationId: updateProvider
-      description: >
-        Installs the latest npm version of the CLI package in its current
-        location, then lists the models of the providers again. An ACP adapter
-        package also contains its coding agent.
-      responses:
-        "200":
-          description: The versions after the update.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ProviderUpdate" }
-        "400": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        default: { $ref: "#/components/responses/Error" }
-
   /api/settings/providers/{providerId}/quota:
     parameters:
       - name: providerId
@@ -992,9 +954,9 @@ paths:
     get:
       operationId: getProviderQuota
       description: >
-        Starts the CLI of a saved ACP provider on its Runner and reads the
+        Starts the CLI of a saved OAR provider on its Runner and reads the
         account quota. Each call starts a new CLI process. 404 when the
-        provider is not a saved ACP provider. 400 when the CLI cannot report
+        provider is not a saved OAR provider. 400 when the CLI cannot report
         the quota, for example when it needs a login.
       responses:
         "200":
@@ -2055,33 +2017,6 @@ paths:
         A session without an unread result stays as it is.
       responses:
         "204": { description: The session is seen. }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/bots/{botId}/sessions/{sessionId}/acp-interaction:
-    parameters:
-      - in: path
-        name: botId
-        required: true
-        schema: { type: string }
-      - $ref: "#/components/parameters/SessionId"
-    post:
-      operationId: resolveAcpInteraction
-      description: Respond to the active CLI permission request in a writable top-level Web session.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/AcpInteractionAnswer" }
-      responses:
-        "200":
-          description: The response was accepted.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Ok" }
-        "400": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/sessions/{sessionId}/monitors:
@@ -3631,12 +3566,10 @@ components:
         busy:
           type: boolean
           description: True while a message of the session has no answer yet.
-        acpInteraction:
-          $ref: "#/components/schemas/AcpInteraction"
-        acpHandoff:
+        cliHandoff:
           type: boolean
-          description: The next ACP message is expected to start a new CLI session with earlier context. Present on Session details when true.
-        acpUsage: { $ref: "#/components/schemas/ACPUsage" }
+          description: The next OAR message is expected to start a new CLI session with earlier context. Present on Session details when true.
+        cliUsage: { $ref: "#/components/schemas/CLIUsage" }
         settings: { $ref: "#/components/schemas/SessionSettings" }
         question: { $ref: "#/components/schemas/SessionQuestion" }
         forkedFrom: { $ref: "#/components/schemas/SessionOrigin" }
@@ -3695,10 +3628,6 @@ components:
         provider: { type: string }
         modelId: { type: string }
         thinkingLevel: { $ref: "#/components/schemas/ThinkingLevel" }
-        acpMode: {
-          type: string,
-          description: Empty selects the automatic CLI mode.,
-        }
 
     SessionSettingsInput:
       x-go-type: session.SettingsInput
@@ -3716,8 +3645,6 @@ components:
           anyOf:
             - $ref: "#/components/schemas/ThinkingLevel"
             - { type: string, enum: [""] }
-
-        acpMode: { type: string }
 
     SessionList:
       type: object
@@ -4078,8 +4005,8 @@ components:
           type: string
           enum: [attention, running, queued, offline, done, failed]
           description: >-
-            The Session state on Board. attention: an open Question or
-            ACP interaction waits. running: admitted input runs. queued: input
+            The Session state on Board. attention: an open Question
+            waits. running: admitted input runs. queued: input
             waits to run. offline: input waits for its disconnected Runner.
             done and failed: an unread result of a top-level session.
         since:
@@ -4442,7 +4369,7 @@ components:
         cliKind:
           type: string
           description: >
-            The ACP kind, such as read or execute, of a tool that a CLI runs
+            The OAR kind, such as read or execute, of a tool that a CLI runs
             itself. Then name is the CLI title. A Dex tool has no cliKind, also
             when a CLI calls it.
         args:
@@ -4612,7 +4539,7 @@ components:
 
     Settings:
       type: object
-      required: [providers, builtins, apis, localClis, quietHours]
+      required: [providers, builtins, apis, quietHours]
       properties:
         providers:
           type: array
@@ -4626,10 +4553,6 @@ components:
           type: object
           description: The APIs of custom providers, ID → name.
           additionalProperties: { type: string }
-        localClis:
-          type: array
-          description: Known local ACP CLIs, with installed executables first.
-          items: { $ref: "#/components/schemas/LocalCLI" }
         quietHours: { $ref: "#/components/schemas/QuietHours" }
         contextWindow:
           type: integer
@@ -4666,22 +4589,6 @@ components:
         timezone:
           type: string
           description: IANA time zone name. It can be empty when Quiet Hours are off.
-
-    LocalCLI:
-      type: object
-      required: [id, name, command, detected]
-      properties:
-        id: { type: string }
-        name: { type: string }
-        command: { type: string }
-        args: {
-          type: string,
-          description: Preset startup arguments. Empty means no arguments.,
-        }
-        path:
-          type: string
-          description: Absolute executable path on the Runner, if found.
-        detected: { type: boolean }
 
     OnePasswordMode:
       type: string
@@ -4746,10 +4653,6 @@ components:
         version: { type: string }
         canSelfUpdate: { type: boolean }
         selfUpdateReason: { type: string }
-        acpClis:
-          type: array
-          description: Known ACP CLIs that the Outbound Machine detected when it connected.
-          items: { $ref: "#/components/schemas/LocalCLI" }
 
     Runner:
       type: object
@@ -4992,61 +4895,8 @@ components:
         model supports.
       enum: [off, minimal, low, medium, high, xhigh, max]
 
-    AcpInteraction:
-      type: object
-      x-go-type: engine.AcpInteraction
-      required: [id, cli, title, options]
-      properties:
-        id: { type: string }
-        cli: { type: string }
-        title: { type: string }
-        detail: { type: string }
-        options:
-          type: array
-          items:
-            type: object
-            required: [optionId, name, kind]
-            properties:
-              optionId: { type: string }
-              name: { type: string }
-              kind: {
-                type: string,
-                enum: [allow_once, allow_always, reject_once, reject_always],
-              }
-
-    AcpInteractionAnswer:
-      type: object
-      x-go-type: engine.AcpInteractionAnswer
-      additionalProperties: false
-      required: [interactionId, action]
-      properties:
-        interactionId: { type: string }
-        action: { type: string, enum: [select, cancel] }
-        optionId: { type: string }
-
-    ACPMode:
-      x-go-type: engine.ACPMode
-      x-go-type-import:
-        path: github.com/recally-io/dex/internal/engine
-      type: object
-      required: [id, name]
-      properties:
-        id: { type: string }
-        name: { type: string }
-        description: { type: string }
-
-    ACPCommand:
-      x-go-type: engine.ACPCommand
-      x-go-type-import:
-        path: github.com/recally-io/dex/internal/engine
-      type: object
-      required: [name, description]
-      properties:
-        name: { type: string }
-        description: { type: string }
-
-    ACPUsage:
-      x-go-type: engine.ACPUsage
+    CLIUsage:
+      x-go-type: engine.CLIUsage
       x-go-type-import:
         path: github.com/recally-io/dex/internal/engine
       type: object
@@ -5054,35 +4904,13 @@ components:
       properties:
         used: { type: integer, format: int64 }
         size: { type: integer, format: int64 }
-        cost:
-          type: object
-          required: [amount, currency]
-          properties:
-            amount: { type: number, format: double }
-            currency: { type: string }
-
-    ProviderUpdate:
-      x-go-type: engine.ACPUpdate
-      x-go-type-import:
-        path: github.com/recally-io/dex/internal/engine
-      type: object
-      required: [supported, available]
-      properties:
-        supported: { type: boolean }
-        package: { type: string, description: The npm package name. }
-        current: { type: string, description: The installed version. }
-        latest: { type: string, description: The latest version on npm. }
-        available: {
-          type: boolean,
-          description: True when latest is newer than current.,
-        }
 
     ProviderQuota:
-      x-go-type: engine.ACPQuota
+      x-go-type: engine.CLIQuota
       x-go-type-import:
         path: github.com/recally-io/dex/internal/engine
       description: >
-        The ACP quota/status snapshot of a CLI. supported is false when the CLI
+        The OAR quota/status snapshot of a CLI. supported is false when the CLI
         does not report quota.
       type: object
       required: [supported, pools]
@@ -5138,15 +4966,11 @@ components:
         baseUrl: { type: string }
         command: {
           type: string,
-          description: Executable for an ACP provider.,
+          description: Executable for an OAR provider.,
         }
         args: {
           type: string,
-          description: Space-separated ACP startup arguments. Empty means no arguments.,
-        }
-        autoApprove: {
-          type: boolean,
-          description: Grant one-time CLI permission requests during turns.,
+          description: OAR runtime ID.,
         }
         runnerId: {
           type: string,
@@ -5164,16 +4988,6 @@ components:
         modelCount:
           type: integer
           description: The number of models in the catalog for this provider.
-        acpModes:
-          type: array
-          items: { $ref: "#/components/schemas/ACPMode" }
-        acpCommands:
-          type: array
-          description: The latest command list that the CLI reports. Dex keeps it in memory.
-          items: { $ref: "#/components/schemas/ACPCommand" }
-        acpCanSteer:
-          type: boolean
-          description: The CLI most recently negotiated ACP v2. An active turn can still require queueing.
         error:
           type: string
           description: Why the engine could not list this provider's models.
@@ -5187,19 +5001,15 @@ components:
         baseUrl: { type: string }
         command: {
           type: string,
-          description: Executable for an ACP provider.,
+          description: Executable for an OAR provider.,
         }
         args: {
           type: string,
-          description: Space-separated ACP startup arguments. Empty means no arguments.,
-        }
-        autoApprove: {
-          type: boolean,
-          description: Grant one-time CLI permission requests during turns.,
+          description: OAR runtime ID.,
         }
         runnerId: {
           type: string,
-          description: Runner that lists models and runs this CLI. Empty selects Local. A saved ACP provider cannot change its Runner.,
+          description: Runner that lists models and runs this CLI. Empty selects Local. A saved OAR provider cannot change its Runner.,
         }
         apiKey:
           type: string
@@ -5226,15 +5036,15 @@ components:
         baseUrl: { type: string, description: Required for HTTP providers. }
         command: {
           type: string,
-          description: Executable for an ACP provider.,
+          description: Executable for an OAR provider.,
         }
         args: {
           type: string,
-          description: Space-separated ACP startup arguments. Empty means no arguments.,
+          description: OAR runtime ID.,
         }
         runnerId: {
           type: string,
-          description: Runner for an ACP probe. Empty selects Local.,
+          description: Runner for an OAR probe. Empty selects Local.,
         }
         apiKey:
           type: string

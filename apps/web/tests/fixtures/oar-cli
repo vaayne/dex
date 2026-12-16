@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+case "$1" in
+ installation) echo '[{"runtimeId":"demo","installation":{"kind":"available"}}]';;
+ models) echo '[{"runtimeId":"demo","models":{"kind":"ok","models":[{"id":"model-a","displayName":"Model A"},{"id":"model-b","displayName":"Model B"}]}}]';;
+ run)
+ echo '{"kind":"frame","sessionId":"fixture","body":{"events":[{"kind":"text_delta","text":"OAR reply"}]}}'
+ echo '{"outcome":{"kind":"completed"}}';;
+ *) exit 1;;
+esac

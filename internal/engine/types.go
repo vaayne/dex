@@ -42,12 +42,11 @@ type ModelRef struct {
 	ModelID  string `json:"modelId"`
 }
 type Options struct {
-	AcpRunnerID   string
-	ACP           bool
+	CLIRunnerID   string
+	CLI           bool
 	Cwd           string
 	Model         ModelRef
 	ThinkingLevel string
-	AcpMode       string
 	Instructions  string
 	RunnerID      string
 }
@@ -100,9 +99,10 @@ type inputMetadata struct {
 	Source      string       `json:"source"`
 	Attachments []Attachment `json:"attachments"`
 	// Keep the saved metadata key for the labels of old inputs.
-	Title  string     `json:"taskTitle,omitempty"`
-	Reason string     `json:"reason,omitempty"`
-	ACP    *AcpTarget `json:"acp,omitempty"`
+	Title     string     `json:"taskTitle,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+	LegacyCLI bool       `json:"-"`
+	CLI       *CLITarget `json:"cli,omitempty"`
 }
 type Outcome struct {
 	Status, Answer, Reason string
@@ -148,12 +148,12 @@ type Config struct {
 	// FakeInputSuffixes lists model guidance suffixes that faux command fixtures omit from arguments.
 	FakeInputSuffixes []string
 	BashTimeout       time.Duration
-	AcpTimeout        time.Duration
-	AcpRunners        *runner.Runners
+	CLITimeout        time.Duration
+	CLIRunners        *runner.Runners
 	// OpenUpload opens a Bot upload by ID and reports the type detected from its content.
 	OpenUpload func(botID, uploadID string) (io.ReadCloser, Attachment, error)
-	// AcpTurn runs or recovers the claimed ACP turn for one admitted request.
-	AcpTurn func(ctx context.Context, request AcpRequest, stream AcpStream) (answer, failure string)
+	// CLITurn runs or recovers the claimed CLI turn for one admitted request.
+	CLITurn func(ctx context.Context, request CLIRequest, stream CLIStream) (answer, failure string)
 	// Extensions supplies application extensions at bot open and reload. ctx ends with the open.
 	Extensions func(ctx context.Context, rt ExtensionRuntime) ExtensionSet
 	// InputExtensions selects application extensions before each fresh admission.

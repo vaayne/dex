@@ -1,0 +1,191 @@
+package app_test
+
+import (
+	_ "embed"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/app"
+	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
+)
+
+const cliProviderID = "fixture-cli"
+
+//go:embed testdata/oar.sh
+var oarFixtureScript string
+
+func TestUserRetriesOARAfterSessionCreationFails(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that fails before it reports a session ID.
+	d := startDex(t, t.TempDir(), "")
+	project := t.TempDir()
+	for name, script := range map[string]string{
+		"installation": `echo '[{"runtimeId":"demo","installation":{"kind":"available"}}]'`,
+		"run": `if [ ! -f ready ]; then echo offline >&2; exit 1; fi
+echo '{"kind":"frame","sessionId":"new","body":{"events":[{"kind":"text_delta","text":"connected"}]}}'
+echo '{"outcome":{"kind":"completed"}}'`,
+	} {
+		if err := os.WriteFile(filepath.Join(project, name), []byte(script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{
+		Api: "oar", Command: new("/bin/sh"), Args: new("demo"), Models: &[]string{"default"},
+	}, nil)
+	id := newMachineCLISession(t, d, "", project)
+	// When the first turn fails, the user can fix the CLI and try again.
+	waitCLIFailure(t, d, d.send(t, id, "first"), "OAR run failed: offline")
+	if err := os.WriteFile(filepath.Join(project, "ready"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Then the same Dex Session accepts a new turn.
+	d.send(t, id, "retry")
+	d.watch(t, id).until(t, "retry reply", answered("connected"))
+}
+
+func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that records every invocation, including refused opens.
+	for _, scenario := range []string{"resume", "model", "refused", "unknown", "unsupported", "invalid-id", "ambiguous"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			d := startDex(t, t.TempDir(), "")
+			project := t.TempDir()
+			saved := "saved"
+			if scenario == "invalid-id" {
+				saved = "-bad"
+			}
+			caps := "{}"
+			if scenario == "unsupported" {
+				caps = `{"refusedSessionOptions":{"resume":"unsupported"}}`
+			}
+			for name, script := range map[string]string{
+				"installation": `echo '[{"runtimeId":"demo","installation":{"kind":"available"},"capabilities":` + caps + `}]'`,
+				"run": `set -eu
+resume=new
+while [ "$1" != -- ]; do
+ if [ "$1" = --resume ]; then resume=$2; fi
+ shift
+done
+printf '%s\n' "$resume" >> calls
+printf '%s' "$3" > prompt
+if [ "$resume" = saved ]; then
+ case ` + scenario + ` in
+ refused) echo 'demo session did not open: missing session' >&2; exit 1;;
+ ambiguous) echo "demo session did not open: broken" >&2; echo "additional output" >&2; exit 1;;
+ unknown) echo '{"kind":"request","sessionId":"saved"}'; echo disconnected >&2; exit 1;;
+ esac
+fi
+echo '{"kind":"frame","sessionId":"` + saved + `","body":{"events":[{"kind":"text_delta","text":"old-answer"}]}}'
+echo '{"outcome":{"kind":"completed"}}'`,
+			} {
+				if err := os.WriteFile(filepath.Join(project, name), []byte(script), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{Api: "oar", Command: new("/bin/sh"), Args: new("demo"), Models: &[]string{"default", "other"}}, nil)
+			id := newMachineCLISession(t, d, "", project)
+			d.send(t, id, "old-input")
+			d.waitSettled(t, id)
+			// When the user sends another message, reuse only a valid session.
+			want := "new\n"
+			switch scenario {
+			case "model":
+				d.must(t, http.MethodPatch, fmt.Sprintf("/api/bots/default/sessions/%d/settings", id), map[string]string{"modelId": "other"}, nil)
+			case "ambiguous":
+				waitCLIFailure(t, d, d.send(t, id, "uncertain"), "OAR run failed: demo session did not open: broken additional output")
+				want += "saved\n"
+			case "unknown":
+				waitCLIFailure(t, d, d.send(t, id, "uncertain"), "OAR run failed: disconnected")
+				want += "saved\n"
+			case "refused":
+				want += "saved\n"
+			}
+			d.send(t, id, "current-input")
+			d.waitSettled(t, id)
+			// Then a handoff carries the history and each prompt has one current input.
+			if scenario == "resume" {
+				want += "saved\n"
+			} else {
+				want += "new\n"
+			}
+			calls, _ := os.ReadFile(filepath.Join(project, "calls"))
+			prompt, _ := os.ReadFile(filepath.Join(project, "prompt"))
+			if string(calls) != want || strings.Count(string(prompt), "current-input") != 1 || strings.Contains(string(prompt), "old-answer") != (scenario != "resume") {
+				t.Fatalf("calls=%q want %q, prompt=%q", calls, want, prompt)
+			}
+		})
+	}
+}
+
+func TestUserRestartsWithoutReplayingOARPrompt(t *testing.T) {
+	t.Parallel()
+	// Given a prompt that reached the CLI but has no final result.
+	dir, home, project := t.TempDir(), t.TempDir(), t.TempDir()
+	d := startDexHome(t, app.Config{DataDir: dir}, home)
+	registerCLIProvider(t, d)
+	id := newMachineCLISession(t, d, "", project)
+	d.send(t, id, "known answer")
+	d.watch(t, id).until(t, "first answer", answered("new: known answer"))
+	d.waitSettled(t, id)
+	binding := readCLIBinding(t, d, id)
+	holdCLIMCP(t, project)
+	request := d.send(t, id, "interrupted")
+	awaitCLIMCP(t, project)
+	// When Dex stops and opens the same workspace again.
+	d.stop()
+	if err := os.Remove(filepath.Join(project, "cli-capture-mcp")); err != nil {
+		t.Fatal(err)
+	}
+	d = startDexHome(t, app.Config{DataDir: dir}, home)
+	q := sqlc.New(sessionDB(t, d))
+	waitCLIFailure(t, d, request, engine.CLIUnknownOutcome)
+	if attempt, err := q.GetCliAttempt(t.Context(), request); err != nil || attempt.Answer.Valid || attempt.Failure.Valid {
+		t.Fatalf("unresolved claim: %+v %v", attempt, err)
+	}
+	// Then an identical request cannot replay the prompt. A new one uses Dex history.
+	d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]string{"id": request, "text": "interrupted"}, nil, http.StatusAccepted)
+	d.waitSettled(t, id)
+	if log := waitTaskFile(t, filepath.Join(project, "cli-prompts")); strings.Count(log, "interrupted") != 1 {
+		t.Fatalf("replayed input: %q", log)
+	}
+	next := d.send(t, id, "after restart")
+	d.waitSettled(t, id)
+	r, err := q.GetSubmission(t.Context(), next)
+	current := readCLIBinding(t, d, id)
+	if err != nil || r.Status != "done" || !strings.HasPrefix(r.Answer.String, "new: ") || current.ExternalID == binding.ExternalID || current.ProcessGroup != 0 {
+		t.Fatalf("restart: %+v, %+v, %v", r, current, err)
+	}
+	if log := waitTaskFile(t, filepath.Join(project, "cli-prompts")); strings.Count(log, "known answer") < 2 || strings.Count(log, "after restart") != 1 {
+		t.Fatalf("handoff: %q", log)
+	}
+}
+
+func TestUserStopsOARAndRevokesTheGrant(t *testing.T) {
+	t.Parallel()
+	// Given a running process with a live Dex tool grant.
+	d := startDex(t, t.TempDir(), "")
+	registerCLIProvider(t, d)
+	project := t.TempDir()
+	holdCLIMCP(t, project)
+	id := newMachineCLISession(t, d, "", project)
+	d.send(t, id, "in progress")
+	grant := awaitCLIMCP(t, project)
+	if b := readCLIBinding(t, d, id); b.ProcessGroup == 0 {
+		t.Fatal("missing process group")
+	}
+	// When the Owner stops the turn, the group and grant must expire.
+	d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
+	q := sqlc.New(sessionDB(t, d))
+	eventually(t, "OAR cleanup", func() (bool, any) {
+		b, err := q.GetCliBinding(t.Context(), id)
+		return err == nil && b.ProcessGroup == 0 && !b.ExternalID.Valid && b.SeenInput == 0, b
+	})
+	grant.requireUnauthorized(t, grant.URL, http.MethodPost)
+}

@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/engine"
 )
 
@@ -20,12 +20,12 @@ const signIn = "sign in with the access token; run `dex token` on the dex host t
 func requireToken(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if r.URL.Path == engine.AcpMCPPath {
+		if r.URL.Path == engine.CLIMCPPath {
 			// The MCP handler authenticates every request with its turn grant.
 			next.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") && strings.HasPrefix(bearer, acpproc.AcpMCPTokenPrefix) && !authorized(r, token) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && strings.HasPrefix(bearer, cliproc.CLIMCPTokenPrefix) && !authorized(r, token) {
 			writeError(w, http.StatusUnauthorized, signIn)
 			return
 		}

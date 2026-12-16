@@ -1,0 +1,399 @@
+package engine
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/MichaelKinsy/PiG/durable"
+	durableenv "github.com/MichaelKinsy/PiG/durable/env"
+	"github.com/MichaelKinsy/PiG/durable/harness"
+	"github.com/MichaelKinsy/PiG/schema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/recally-io/dex/internal/vault"
+)
+
+const CLIMCPPath = "/api/cli/mcp"
+
+// CLIMCPServer is a CLI stdio MCP server declaration.
+type CLIMCPServer struct {
+	Name    string            `json:"name"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	Env     map[string]string `json:"env"`
+}
+
+// CLITools collects the tools and prompt sections that a Bot shares with CLI.
+// A registration identifies the implementation. The zero value collects nothing.
+type CLITools struct {
+	tools    map[*durable.ToolRegistration]cliMCPTool
+	sections map[*durable.PromptSection]struct{}
+}
+
+func newCLITools() CLITools {
+	return CLITools{
+		tools:    make(map[*durable.ToolRegistration]cliMCPTool),
+		sections: make(map[*durable.PromptSection]struct{}),
+	}
+}
+
+// Expose adds a CLI implementation for a native tool registration.
+func (a CLITools) Expose(native *durable.ToolRegistration, tool ContextJSONTool, readOnly bool) *durable.ToolRegistration {
+	if a.tools != nil {
+		a.tools[native] = cliMCPTool{tool: tool, readOnly: readOnly}
+	}
+	return native
+}
+
+// exposeRich adds a direct CLI tool whose executor returns the native result, with images.
+func (a CLITools) exposeRich(native *durable.ToolRegistration, tool ContextJSONTool, readOnly bool, rich func(context.Context, map[string]any) (durable.ToolExecutionResult, error)) {
+	if a.tools != nil {
+		a.tools[native] = cliMCPTool{tool: tool, readOnly: readOnly, rich: rich}
+	}
+}
+
+// ExposeSection shares this prompt section with CLI. It does not share other
+// sections with the same key.
+func (a CLITools) ExposeSection(section *durable.PromptSection) *durable.PromptSection {
+	if a.sections != nil {
+		a.sections[section] = struct{}{}
+	}
+	return section
+}
+
+func (a CLITools) hasSection(section *durable.PromptSection) bool {
+	_, ok := a.sections[section]
+	return ok
+}
+
+// CLINative registers a shared implementation and opts it in to CLI.
+func (t ContextJSONTool) CLINative(botID string, tools CLITools, readOnly bool) *durable.ToolRegistration {
+	return tools.Expose(t.Native(botID), t, readOnly)
+}
+
+// The shared file tools use Env for file operations. PiG asks for Agent only
+// when it detects an image. CLI file reads cannot send images.
+type cliFileToolAPI struct{ memoryToolAPI }
+
+func (cliFileToolAPI) Agent(context.Context) (durable.Agent, error) {
+	return durable.Agent{}, errors.New("CLI file tools cannot read images; use a UTF-8 text file")
+}
+
+// Check the opened file before PiG decodes it with replacement characters.
+// Use the same reader so this check and the read see the same file.
+func (e confinedFileEnv) OpenBinaryReader(ctx context.Context, path string, opts *durableenv.OpenBinaryReaderOptions) (durableenv.BinaryReader, error) {
+	reader, err := e.ExecutionEnv.OpenBinaryReader(ctx, path, opts)
+	if _, cli := CLIProjectForTool(ctx); err != nil || !cli {
+		return reader, err
+	}
+	if err := checkCLITextPrefix(ctx, reader); err != nil {
+		_ = reader.Close(context.WithoutCancel(ctx))
+		return nil, err
+	}
+	return reader, nil
+}
+
+func checkCLITextPrefix(ctx context.Context, reader durableenv.BinaryReader) error {
+	const limit = 4 << 10
+	prefix, err := reader.Read(ctx, 0, limit+1)
+	if err != nil {
+		return err
+	}
+	clipped := len(prefix) > limit
+	prefix = prefix[:min(len(prefix), limit)]
+	for len(prefix) > 0 {
+		if clipped && !utf8.FullRune(prefix) {
+			break // The prefix can end in the middle of a valid character.
+		}
+		r, size := utf8.DecodeRune(prefix)
+		if r == 0 || r == utf8.RuneError && size == 1 {
+			return errors.New("CLI file tools cannot read images or binary files; use a UTF-8 text file")
+		}
+		prefix = prefix[size:]
+	}
+	return nil
+}
+
+// cliFileTool runs the same confined operation that native tools use.
+func cliFileTool(native *durable.ToolRegistration, envFor func(context.Context) (durableenv.ExecutionEnv, error)) ContextJSONTool {
+	return NewContextTextTool(native.Name, native.Description, native.Parameters, true, func(ctx context.Context, _ TaskContext, args map[string]any) (string, error) {
+		var env durableenv.ExecutionEnv
+		if envFor != nil {
+			var err error
+			env, err = envFor(ctx)
+			if err != nil {
+				return "", err
+			}
+		}
+		result, err := native.Execute(ctx, args, cliFileToolAPI{memoryToolAPI{env: env}})
+		if err != nil {
+			return "", err
+		}
+		parts := make([]string, 0, len(result.Output)+len(result.Diagnostics))
+		for _, content := range result.Output {
+			text, ok := content.(ai.TextContent)
+			if !ok {
+				return "", errors.New("CLI file tools require a text result")
+			}
+			parts = append(parts, text.Text)
+		}
+		for _, note := range result.Diagnostics {
+			parts = append(parts, note.Message)
+		}
+		text := strings.Join(parts, "\n")
+		if isToolError(result) {
+			return "", errors.New(text)
+		}
+		return text, nil
+	})
+}
+
+type cliMCPTool struct {
+	native    *durable.ToolRegistration // Set only for Dex-loaded MCP tools.
+	tool      ContextJSONTool
+	readOnly  bool
+	validator *schema.Validator
+	// rich runs a validated call and returns the native result. A tool with rich is also
+	// a direct tool on the Dex MCP server.
+	rich func(context.Context, map[string]any) (durable.ToolExecutionResult, error)
+}
+
+type cliCatalog struct {
+	tools    CLITools
+	defaults []*Extension
+	registry durable.RegistrySnapshot
+}
+
+func (a CLITools) compile() error {
+	for registration, tool := range a.tools {
+		if tool.native != nil {
+			continue // The upstream server validates third-party schemas.
+		}
+		validator, err := schema.Compile(tool.tool.schema, schema.CompileOptions{UnresolvedRefs: schema.UnresolvedRefsReject})
+		if err != nil {
+			return fmt.Errorf("compile CLI tool %s schema: %w", registration.Name, err)
+		}
+		tool.validator = validator
+		a.tools[registration] = tool
+	}
+	return nil
+}
+
+func (c cliCatalog) selectExtensions(edit ExtensionEdit) []*Extension {
+	names := make([]string, 0, len(c.defaults)+len(edit.Add))
+	for _, extension := range c.defaults {
+		names = append(names, extension.Name)
+	}
+	names = append(names, edit.Add...)
+	seen := make(map[string]bool, len(names))
+	var selected []*Extension
+	for _, name := range names {
+		if seen[name] || slices.Contains(edit.Remove, name) {
+			continue
+		}
+		seen[name] = true
+		if extension := c.registry.Extension(name); extension != nil {
+			selected = append(selected, extension)
+		}
+	}
+	return selected
+}
+
+func (c cliCatalog) selectTools(extensions []*Extension) map[string]cliMCPTool {
+	selected := make(map[string]cliMCPTool)
+	for _, extension := range extensions {
+		for _, native := range extension.Tools {
+			if tool, ok := c.tools.tools[native]; ok {
+				selected[native.Name] = tool
+			} else {
+				// A later extension replaces the native tool, even without a CLI descriptor.
+				delete(selected, native.Name)
+			}
+		}
+	}
+	return selected
+}
+
+func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, tools map[string]cliMCPTool, convID int64) (string, error) {
+	// As in PiG, a later registration replaces the earlier one. Resolve keys
+	// before checking which registrations are shared.
+	resolved := harness.NewOrderedMap[*durable.PromptSection]()
+	var agent durable.Agent
+	for _, extension := range extensions {
+		for _, registration := range extension.Tools {
+			if _, ok := tools[registration.Name]; ok {
+				agent.Tools = append(agent.Tools, registration)
+			}
+		}
+		for _, section := range extension.Sections {
+			resolved.Set(section.Key, section)
+		}
+	}
+	var sections []*durable.PromptSection
+	for _, section := range resolved.Values() {
+		if c.tools.hasSection(section) {
+			sections = append(sections, section)
+		}
+	}
+	rendered, err := harness.RenderSections(ctx, sections, durable.PromptInput{ConversationId: durable.ConversationId(convID), Agent: agent}, harness.NewOrderedMap[string](), func(_ error, section *durable.PromptSection) {
+		slog.WarnContext(ctx, "skip CLI prompt section", "section", section.Key)
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(rendered.Values(), "\n\n"), ctx.Err()
+}
+
+type cliMCPGrant struct {
+	ctx    context.Context
+	server *mcp.Server
+}
+
+// CLIMCP serves only active CLI turns. It stores no bearer tokens or grants on disk.
+type CLIMCP struct {
+	lifetime        context.Context
+	url, executable string
+	gate            ToolGate
+	handler         *mcp.StreamableHTTPHandler
+	grants          sync.Map // SHA-256 of the bearer -> cliMCPGrant
+}
+
+type cliMCPGrantKey struct{}
+type cliToolProjectKey struct{}
+
+// CLIToolProject is the verified Runner location bound to a CLI tool grant.
+type CLIToolProject struct {
+	RunnerID, Cwd    string
+	DefaultWorkspace bool
+	Remote           bool
+}
+
+// CLIProjectForTool returns the location pinned by the grant, if this is a CLI call.
+func CLIProjectForTool(ctx context.Context) (CLIToolProject, bool) {
+	project, ok := ctx.Value(cliToolProjectKey{}).(CLIToolProject)
+	return project, ok
+}
+
+// NewCLIMCP creates the shared CLI grant handler. The App lifetime bounds every grant.
+func NewCLIMCP(lifetime context.Context, endpoint string, gate ToolGate) (*CLIMCP, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("resolve Dex MCP bridge: %w", err)
+	}
+	a := &CLIMCP{lifetime: lifetime, url: endpoint, executable: executable, gate: gate}
+	a.handler = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		return r.Context().Value(cliMCPGrantKey{}).(*mcp.Server) //nolint:forcetypeassert // ServeHTTP sets the authorized server.
+	}, &mcp.StreamableHTTPOptions{
+		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: cliproc.CLIMCPMessageLimit,
+		// A reverse proxy can keep the public Host on a loopback listener. ServeHTTP checks the grant first.
+		DisableLocalhostProtection: true,
+	})
+	return a, nil
+}
+
+// GrantCLIMCP binds the current Bot's tool catalog and Vault snapshot to a claimed turn.
+// When the CLI inserts a steered input, subsequent calls use its source.
+func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, botID string, source func() TaskContext, pin *CLIBinding) (func(), error) {
+	command, endpoint := a.executable, a.url
+	if pin.remote != nil {
+		info := pin.remote.client.Info()
+		command, endpoint = info.CLIMCPCommand, info.CLIMCPURL
+		if command == "" || endpoint == "" {
+			return func() {}, nil
+		}
+	}
+	b.mu.Lock()
+	resource := b.resources[botID]
+	b.mu.Unlock()
+	if resource == nil {
+		return func() {}, nil
+	}
+	extensions := resource.cli.selectExtensions(b.inputExtensionEdit(input, ""))
+	tools := resource.cli.selectTools(extensions)
+	secrets := resource.loaded.Vault
+	maps.DeleteFunc(tools, func(name string, tool cliMCPTool) bool {
+		return tool.native != nil && secrets.Mask(name) != name
+	})
+	if len(tools) == 0 {
+		return func() {}, nil
+	}
+	project := CLIToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""}
+	if wd := pin.Workdir; wd.RunnerID != "" {
+		project.RunnerID, project.Cwd, project.Remote = wd.RunnerID, wd.Path, true
+	}
+	ctx = context.WithValue(ctx, cliToolProjectKey{}, project)
+	prompt, err := resource.cli.renderPrompt(ctx, extensions, tools, source().ConversationID)
+	if err != nil {
+		return func() {}, err
+	}
+	servers, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir)
+	if len(servers) != 0 {
+		pin.MCPServers, pin.DexPrompt, pin.DexRouting = servers, prompt, cliToolRouting(tools)
+		var index []string
+		for _, server := range resource.loaded.serverInfo() {
+			if server.State == "connected" {
+				index = append(index, fmt.Sprintf("%s (%d tools)", secrets.Mask(server.Name), len(server.Tools)))
+			}
+		}
+		if len(index) > 0 {
+			pin.DexRouting += " Connected user MCP servers: " + strings.Join(index, ", ") + ". Search by server name with tool_search."
+		}
+	}
+	return revoke, nil
+}
+
+func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source func() TaskContext, secrets vault.Snapshot, command, endpoint, dataDir string) ([]CLIMCPServer, func()) {
+	if len(tools) == 0 || a.lifetime.Err() != nil {
+		return nil, func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(a.lifetime, cancel) //nolint:contextcheck // The App can stop independently of the turn.
+	server := mcp.NewServer(&mcp.Implementation{Name: "dex", Version: "1"}, &mcp.ServerOptions{
+		// MCP 2026-07-28 clients send their version on each request. Older clients use initialize.
+		// 2026-07-28 needs a bridge that sends Mcp-Name (dex-agent aligns with the server version).
+		SupportedProtocolVersions: []string{"2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"},
+		// A grant never changes its tools. Advertising listChanged makes 2026 clients such as
+		// Claude open a long-lived subscriptions/listen stream, which blocks the stdio bridge
+		// because it relays one request at a time.
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
+	cliMetaTools{tools: tools, source: source, secrets: secrets, gate: a.gate, dataDir: dataDir}.register(ctx, server)
+	random := make([]byte, 32)
+	_, _ = rand.Read(random)
+	token := cliproc.CLIMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
+	hash := sha256.Sum256([]byte(token))
+	a.grants.Store(hash, cliMCPGrant{ctx: ctx, server: server})
+	return []CLIMCPServer{{Name: "dex", Command: command, Args: []string{cliproc.CLIMCPBridge}, Env: map[string]string{
+		"DEX_MCP_URL": endpoint, "DEX_MCP_TOKEN": token,
+	}}}, func() {
+		stop()
+		cancel()
+		a.grants.Delete(hash)
+	}
+}
+
+func (a *CLIMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	value, found := a.grants.Load(sha256.Sum256([]byte(token)))
+	grant, _ := value.(cliMCPGrant)
+	if !bearer || !found || grant.ctx.Err() != nil || a.lifetime.Err() != nil {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		http.Error(w, "An active CLI turn token is required.", http.StatusUnauthorized)
+		return
+	}
+	a.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), cliMCPGrantKey{}, grant.server)))
+}

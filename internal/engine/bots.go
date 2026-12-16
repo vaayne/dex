@@ -45,7 +45,7 @@ type botResources struct {
 	loaded    *loadedExtensions
 	execStamp string
 	envs      *environments
-	acp       acpCatalog
+	cli       cliCatalog
 	// plugins names the installed plugin extensions of the Bot.
 	plugins []string
 }
@@ -87,7 +87,6 @@ type Bots struct {
 	codeSandbox         *codemode.Sandbox
 	env                 *toolEnv
 	vault               *vault.Store
-	acpRuns             sync.Map // steered request ID -> *acpRun that waits for its response
 	mu                  sync.Mutex
 	resources           map[string]*botResources
 	deleted             map[string]struct{}
@@ -139,7 +138,7 @@ func New(config Config) (*Bots, error) {
 	}
 	bots := &Bots{vault: config.Vault, Catalog: newCatalog(config.FakeModel, config.FakeInputSuffixes...), config: config, codeSandbox: codeSandbox, skillStores: map[string]*skillStore{}, memory: newMemoryRepo(filepath.Join(config.DataDir, "memory"), config.BaseEnv), env: newToolEnv(config.Home, config.BaseEnv, config.LoginEnv), resources: map[string]*botResources{}, deleted: map[string]struct{}{}, activity: map[Ref]*activityRecord{}, activityWatches: map[Ref]*childActivityWatch{}, recovering: map[string]map[durable.ConversationId]bool{}, opening: map[string]*botOpening{}, busy: map[string]int{}, dirty: map[string]string{}, refused: map[string]string{}, reloadWake: make(chan struct{}, 1), serial: map[Ref]chan struct{}{}, closeDone: make(chan struct{})}
 	bots.Catalog.hostEnv = bots.env
-	bots.Catalog.acpRunners = config.AcpRunners
+	bots.Catalog.cliRunners = config.CLIRunners
 	bots.Catalog.modelsDev = newModelsDevStore(config.DataDir, config.ModelsDevURL, config.FakeModel)
 	bots.Catalog.onDiscoveryDone = func() {
 		bots.wakeReloads()
@@ -481,20 +480,20 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		return nil, err
 	}
 	registry := harness.CreateRegistry()
-	acpTools := newAcpTools()
+	cliTools := newCLITools()
 	for _, tool := range loaded.Extension.Tools {
-		acpTools.tools[tool] = acpMCPTool{native: tool}
+		cliTools.tools[tool] = cliMCPTool{native: tool}
 	}
 	code := durablecode.CreateExtension(durablecode.ToolOptions{Sandbox: a.codeSandbox, Models: new(false), InlineBudget: new(0)})
 	code.Tools[0].Description += "\n\nUse tool_search and call tools directly for Owner approval or to end a turn."
 	coding := codingTools(session, a.config.BashTimeout, loaded.Vault)
-	runnerCoding := runnerCodingTools(acpTools, envs, coding)
-	skills := files.skillExtension(acpTools, envs, builtinSkills)
-	skills.Sections = append(skills.Sections, acpTools.ExposeSection(DexSkillSection("dex-skill", "extensions", "")))
+	runnerCoding := runnerCodingTools(cliTools, envs, coding)
+	skills := files.skillExtension(cliTools, envs, builtinSkills)
+	skills.Sections = append(skills.Sections, cliTools.ExposeSection(DexSkillSection("dex-skill", "extensions", "")))
 	builtins := []*Extension{
 		sessionTraceExtension(botID), compactionExtension(), toolSearchExtension(),
-		coding, runnerCoding, vaultExtension(botID, loaded.Vault, acpTools),
-		a.memory.Extension(botID, acpTools, func(ctx context.Context, id durable.ConversationId) (string, error) {
+		coding, runnerCoding, vaultExtension(botID, loaded.Vault, cliTools),
+		a.memory.Extension(botID, cliTools, func(ctx context.Context, id durable.ConversationId) (string, error) {
 			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
 		}), skills, code,
 		loaded.Extension, {Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
@@ -505,11 +504,11 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	var app ExtensionSet
 	if a.config.Extensions != nil {
 		app = a.config.Extensions(ctx, ExtensionRuntime{
-			BotID: botID, BotDir: dir, Secrets: loaded.Vault, AcpTools: acpTools,
+			BotID: botID, BotDir: dir, Secrets: loaded.Vault, CLITools: cliTools,
 			Environment: func(ctx context.Context, id int64) (ToolEnvironment, error) {
 				var s sessionEnv
 				var err error
-				if project, ok := AcpProjectForTool(ctx); ok {
+				if project, ok := CLIProjectForTool(ctx); ok {
 					s, err = envs.byID(ctx, project.RunnerID)
 					s.ID = project.RunnerID
 				} else {
@@ -519,15 +518,6 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			},
 		})
 	}
-	app.Optional = append(slices.Clone(app.Optional), a.acpExtension(botID))
-	extensions, plugins, err := app.install(registry, builtins)
-	if err != nil {
-		return nil, err
-	}
-	if err := acpTools.compile(); err != nil {
-		return nil, err
-	}
-	acp := acpCatalog{tools: acpTools, defaults: extensions, registry: registry.Snapshot()}
 	store, err := storage.OpenNodeSqliteStorage(filepath.Join(dir, "state.sqlite"), storage.NodeSqliteStorageOptions{})
 	if err != nil {
 		return nil, err
@@ -537,14 +527,23 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			resultErr = errors.Join(resultErr, store.Close(context.WithoutCancel(ctx)))
 		}
 	}()
+	app.Optional = append(slices.Clone(app.Optional), a.cliExtension(botID, store))
+	extensions, plugins, err := app.install(registry, builtins)
+	if err != nil {
+		return nil, err
+	}
+	if err := cliTools.compile(); err != nil {
+		return nil, err
+	}
+	cli := cliCatalog{tools: cliTools, defaults: extensions, registry: registry.Snapshot()}
 	h, err := harness.OpenHarness(ctx, store, harness.HarnessOptions{
-		Models: a.modelsFor(botID), Registry: registry,
+		Models: a.modelsFor(botID, store), Registry: registry,
 		Settings: func() *harness.HarnessSettings {
 			return &harness.HarnessSettings{Extensions: extensions, AfterFailedRun: durable.AfterFailedRunContinue, SteeringMode: durable.QueueAll, FollowUpMode: durable.QueueAll}
 		},
 		Env: func(envCtx context.Context, target harness.EnvTarget) (durableenv.ExecutionEnv, error) {
 			agent, err := durable.Snapshot(envCtx, target.Read, harness.AgentDoc, target.ConversationId)
-			if err != nil || (agent != nil && agent.Model != nil && a.Catalog.IsACP(agent.Model.Provider)) {
+			if err != nil || (hasCLIExtension(agent)) {
 				return nil, err
 			}
 			s, err := envs.session(envCtx, int64(target.ConversationId))
@@ -568,7 +567,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	if err != nil {
 		return nil, err
 	}
-	return &botResources{harness: h, store: store, loaded: loaded, execStamp: execStamp, envs: envs, acp: acp, plugins: plugins}, nil
+	return &botResources{harness: h, store: store, loaded: loaded, execStamp: execStamp, envs: envs, cli: cli, plugins: plugins}, nil
 }
 
 // Withdrawal and abort marks commit before the paused Harness can run saved work.
@@ -615,8 +614,8 @@ func (a *Bots) conversation(ctx context.Context, ref Ref) (harness.Conversation,
 }
 
 func botChange(options Options) harness.AgentChange {
-	if options.ACP {
-		return acpChange(options.Model)
+	if options.CLI {
+		return cliChange(options.Model)
 	}
 	change := harness.AgentChange{Model: harness.SetTo(durable.ModelRef{Provider: options.Model.Provider, ModelId: options.Model.ModelID}), ThinkingLevel: harness.SetTo(ai.ModelThinkingLevel(options.ThinkingLevel)), Instructions: harness.Cleared[string](), Cwd: harness.Cleared[string](), Compaction: harness.Cleared[durable.CompactionSettings]()}
 	if options.Cwd != "" {
@@ -631,7 +630,7 @@ func botChange(options Options) harness.AgentChange {
 // botChange adds the project AGENTS.md from the session's execution environment.
 // It reads the file at each admission so an edit applies on the next input.
 func (a *Bots) botChange(ctx context.Context, ref Ref, options Options) harness.AgentChange {
-	if options.ACP {
+	if options.CLI {
 		return botChange(options)
 	}
 	files := a.files(ref.BotID, nil)
@@ -813,7 +812,7 @@ func finishedAnswer(entry durable.EntryRecord) bool {
 		return false
 	}
 	for _, block := range answer.Content {
-		if call, ok := block.(ai.ToolCall); ok && (answer.API != "acp" || answer.StopReason != ai.StopReasonStop || call.Namespace != acpToolNamespace) {
+		if call, ok := block.(ai.ToolCall); ok && (!cliMessage(answer.API) || answer.StopReason != ai.StopReasonStop || !cliToolNamespaceMatches(call.Namespace)) {
 			return false
 		}
 	}
@@ -1281,9 +1280,9 @@ func (a *Bots) files(botID string, handle runner.Handle) *botExtensions {
 }
 
 // withToolWorkspace runs with the Runner and working directory of a tool call: the Bot Workspace,
-// or the project directory of the ACP grant, which the CLI selects independently of the Session.
+// or the project directory of the CLI grant, which the CLI selects independently of the Session.
 func (a *Bots) withToolWorkspace(ctx context.Context, caller TaskContext, run func(h runner.Handle, dir string) error) error {
-	if project, ok := AcpProjectForTool(ctx); ok {
+	if project, ok := CLIProjectForTool(ctx); ok {
 		return a.withRunner(ctx, caller.BotID, project.RunnerID, func(h runner.Handle) error { return run(h, project.Cwd) })
 	}
 	runnerID, err := a.sessionRunnerID(ctx, Ref{BotID: caller.BotID, ID: caller.ConversationID})

@@ -67,7 +67,7 @@ func (c GateCall) Context(ctx context.Context) (TaskContext, error) {
 // when it starts. A call that runs its gate again after a restart must pin the same state.
 func (c GateCall) Pin(ctx context.Context, state string) error {
 	if c.api == nil {
-		return errors.New("ACP tool calls cannot pin plugin state")
+		return errors.New("CLI tool calls cannot pin plugin state")
 	}
 	winner, err := c.api.MemoCandidate(ctx, gatePin, state)
 	if err != nil {

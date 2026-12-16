@@ -36,7 +36,7 @@ VALUES (1, 'cli', 'host', 'confirmed', 1, 123, 456, 0);
 	}
 
 	// The next turn needs a handoff. It must still check the old group before launch.
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 20261216100000); err != nil {
 		t.Fatal(err)
 	}
 	assertTaskBoardRows(t, conn, `SELECT json_array(external_id, process_group, seen_input) FROM acp_bindings`, `["confirmed",123,0]`)

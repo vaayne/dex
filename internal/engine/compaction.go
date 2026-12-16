@@ -75,9 +75,9 @@ func compactText(message ai.Message) (role, text string) {
 			}
 		}
 	case ai.AssistantMessage:
-		if message.API == "acp" {
+		if cliMessage(message.API) {
 			var lines []string
-			for _, block := range acpTextBlocks(message.Content) {
+			for _, block := range cliTextBlocks(message.Content) {
 				if text, ok := block.(ai.TextContent); ok {
 					lines = append(lines, text.Text)
 				}

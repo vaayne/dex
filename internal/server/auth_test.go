@@ -8,9 +8,9 @@ import (
 	"github.com/recally-io/dex/internal/server"
 )
 
-func TestUserCanUseAnOwnerTokenWithAnAcpPrefix(t *testing.T) {
+func TestUserCanUseAnOwnerTokenWithAnCLIPrefix(t *testing.T) {
 	t.Parallel()
-	// Given a custom Owner token that starts with the ACP grant prefix.
+	// Given a custom Owner token that starts with the CLI grant prefix.
 	const owner = "dex_at_test-owner"
 	srv := httptest.NewServer(server.New(server.Config{Token: owner}))
 	defer srv.Close()

@@ -36,7 +36,6 @@ var APIs = map[string]string{
 	"openai-completions": "OpenAI Session Completions",
 	"openai-responses":   "OpenAI Responses",
 	"anthropic-messages": "Anthropic Messages",
-	"acp":                "Local CLI (ACP)",
 	"oar":                "OAR CLI",
 }
 
@@ -50,11 +49,9 @@ type Settings struct {
 	// Builtins are all pi-ai built-in providers that take an API key, for the UI to add one.
 	Builtins []engine.ProviderInfo `json:"builtins"`
 	// APIs are the APIs of custom providers: ID → name.
-	APIs map[string]string `json:"apis"`
-	// LocalCLIs are the known ACP CLIs and their status on this host.
-	LocalCLIs     []engine.DetectedCLI `json:"localClis"`
-	QuietHours    notify.QuietHours    `json:"quietHours"`
-	ContextWindow *int                 `json:"contextWindow,omitzero"`
+	APIs          map[string]string `json:"apis"`
+	QuietHours    notify.QuietHours `json:"quietHours"`
+	ContextWindow *int              `json:"contextWindow,omitzero"`
 }
 
 // thinkingLevels are pi-ai's ModelThinkingLevel values. pi-ai sends the nearest level that the
@@ -71,7 +68,6 @@ type Provider struct {
 	APIKey       string                        `json:"apiKey,omitempty"`
 	Command      string                        `json:"command,omitempty"`
 	Args         string                        `json:"args,omitempty"`
-	AutoApprove  bool                          `json:"autoApprove,omitzero"`
 	RunnerID     string                        `json:"runnerId,omitempty"`
 	KeySet       bool                          `json:"keySet"`
 	Models       []string                      `json:"models"`
@@ -79,10 +75,7 @@ type Provider struct {
 	// ModelCount is the number of models that the runtime has for the provider.
 	ModelCount int `json:"modelCount"`
 	// Error is why the runtime could not list the provider's models, or empty.
-	Error       string              `json:"error,omitempty"`
-	ACPModes    []engine.ACPMode    `json:"acpModes,omitempty"`
-	ACPCommands []engine.ACPCommand `json:"acpCommands,omitempty"`
-	ACPCanSteer bool                `json:"acpCanSteer,omitzero"`
+	Error string `json:"error,omitempty"`
 }
 
 // Service reads and changes settings.
@@ -142,7 +135,6 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 		Providers:     providers,
 		Builtins:      builtins,
 		APIs:          APIs,
-		LocalCLIs:     s.catalog.DetectLocalCLIs(ctx),
 	}, nil
 }
 
@@ -176,9 +168,8 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 	return Provider{
 		ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
 		ModelConfigs: parseModelConfigs(r.ModelConfigs),
-		Command:      r.Command, Args: r.Args, AutoApprove: r.AutoApprove != 0, RunnerID: r.RunnerID,
+		Command:      r.Command, Args: r.Args, RunnerID: r.RunnerID,
 		ModelCount: count, Error: msg,
-		ACPModes: s.catalog.ACPModes(r.ID), ACPCommands: s.catalog.ACPCommands(r.ID), ACPCanSteer: s.catalog.ACPCanSteer(r.ID),
 	}
 }
 
@@ -244,7 +235,7 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	}
 	i := slices.IndexFunc(builtins, func(b engine.ProviderInfo) bool { return b.ID == p.ID })
 	if !engine.IsCLIAPI(p.API) {
-		p.Command, p.RunnerID, p.Args, p.AutoApprove = "", "", "", false
+		p.Command, p.RunnerID, p.Args = "", "", ""
 	}
 	if p.API == "" {
 		if i < 0 {
@@ -305,9 +296,6 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 		Models: strings.Join(modelsList, ","), CreatedAt: saved.CreatedAt, Command: p.Command, RunnerID: p.RunnerID, Args: p.Args,
 		ModelConfigs: encodedConfigs,
 	}
-	if p.AutoApprove {
-		row.AutoApprove = 1
-	}
 	if err := s.q.UpsertProvider(ctx, row); err != nil {
 		return Provider{}, err
 	}
@@ -364,38 +352,14 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 }
 
 // ProviderQuota reads the account quota of the saved CLI provider id.
-func (s *Service) ProviderQuota(ctx context.Context, id string) (engine.ACPQuota, error) {
-	quota, err := s.catalog.ACPQuota(ctx, id)
-	return quota, acpError(ctx, err)
+func (s *Service) ProviderQuota(ctx context.Context, id string) (engine.CLIQuota, error) {
+	quota, err := s.catalog.CLIQuota(ctx, id)
+	return quota, cliError(ctx, err)
 }
 
-// ProviderUpdate checks npm for a newer version of the CLI of ACP provider id.
-func (s *Service) ProviderUpdate(ctx context.Context, id string) (engine.ACPUpdate, error) {
-	update, err := s.catalog.ACPUpdateStatus(ctx, id)
-	return update, acpError(ctx, err)
-}
-
-// UpdateProvider installs the latest npm version of the CLI of ACP provider id.
-// Then it lists the models again, because a new CLI version can add models.
-func (s *Service) UpdateProvider(ctx context.Context, id string) (engine.ACPUpdate, error) {
-	if err := s.catalog.UpdateACP(ctx, id); err != nil {
-		return engine.ACPUpdate{}, acpError(ctx, err)
-	}
-	s.mu.Lock()
-	discovery, err := s.registerProviders(ctx, false)
-	s.mu.Unlock()
-	if err != nil {
-		return engine.ACPUpdate{}, fmt.Errorf("updated, but the runtime did not reload the providers: %w", err)
-	}
-	if _, err := discovery.Wait(ctx); err != nil {
-		return engine.ACPUpdate{}, err
-	}
-	return s.ProviderUpdate(ctx, id)
-}
-
-// acpError reports a CLI failure as a refused request (400). A missing provider stays 404.
-func acpError(ctx context.Context, err error) error {
-	if err != nil && !errors.Is(err, engine.ErrNoAcpProvider) && ctx.Err() == nil {
+// cliError reports a CLI failure as a refused request (400). A missing provider stays 404.
+func cliError(ctx context.Context, err error) error {
+	if err != nil && !errors.Is(err, engine.ErrNoCLIProvider) && ctx.Err() == nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	return err
@@ -487,28 +451,9 @@ func (s *Service) checkCLI(ctx context.Context, p *Provider) error {
 		}
 		p.RunnerID = res.ID
 	}
-	if p.API == "oar" {
-		p.Command = cmp.Or(strings.TrimSpace(p.Command), "oar")
-		p.AutoApprove = false
-		if p.Args == "" || strings.HasPrefix(p.Args, "-") || strings.ContainsFunc(p.Args, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-			return fmt.Errorf("%w: enter one OAR runtime name without spaces or a leading dash", ErrInvalid)
-		}
-		return checkCommand(p)
-	}
-	p.Args = strings.TrimSpace(p.Args)
-	if strings.ContainsRune(p.Args, '\x00') {
-		return fmt.Errorf("%w: CLI arguments cannot contain a null character", ErrInvalid)
-	}
-	return checkCommand(p)
-}
-
-func checkCommand(p *Provider) error {
-	p.Command = strings.TrimSpace(p.Command)
-	if p.Command == "" {
-		if p.ID != "agy" {
-			return fmt.Errorf("%w: enter a CLI command", ErrInvalid)
-		}
-		p.Command = p.ID
+	p.Command = cmp.Or(strings.TrimSpace(p.Command), "oar")
+	if p.Args == "" || strings.HasPrefix(p.Args, "-") || strings.ContainsFunc(p.Args, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return fmt.Errorf("%w: enter one OAR runtime name without spaces or a leading dash", ErrInvalid)
 	}
 	if strings.ContainsFunc(p.Command, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||
 		strings.ContainsRune(p.Command, filepath.Separator) && !filepath.IsAbs(p.Command) {

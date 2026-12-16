@@ -67,7 +67,7 @@ func serve(ctx context.Context, cfg service.Config, token string, requireToken b
 		TelegramAPIURL:  telegramURL,
 		SkillCatalogURL: catalogURL,
 		McpRegistryURL:  catalogURL,
-		AcpMCPURL:       cfg.URL() + engine.AcpMCPPath,
+		CLIMCPURL:       cfg.URL() + engine.CLIMCPPath,
 		DataDir:         cfg.DataDir,
 		FakeModel:       testFakeModel(),
 		Version:         version(),
