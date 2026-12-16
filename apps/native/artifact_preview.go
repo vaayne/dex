@@ -96,7 +96,7 @@ func (s *workspaceShell) previewArtifact(artifactID string, version int) {
 
 func (v *artifactViewer) dialog(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
-	return ui.Dialog{
+	return nativeDialog{
 		Open: v.open, OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				v.close()

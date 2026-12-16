@@ -58,7 +58,7 @@ final class AppleSmoke: XCTestCase {
 
     private func signIn(_ token: String) {
         replace(tokenInput, with: token)
-        app.buttons["Sign in"].tap()
+        tokenInput.typeText("\n")
         let dismiss = app.sheets["Save Password?"].buttons["Not Now"].firstMatch
         if dismiss.waitForExistence(timeout: 4) {
             dismiss.tap()
@@ -75,6 +75,9 @@ final class AppleSmoke: XCTestCase {
     private var sendButton: XCUIElement { app.webViews.buttons["Send message"].firstMatch }
 
     private func openChat() {
+        let bot = control("Dex QA")
+        wait(bot)
+        bot.tap()
         wait(composer)
         XCTAssertFalse(app.webViews.buttons["Open menu"].exists)
     }
@@ -251,26 +254,23 @@ final class AppleSmoke: XCTestCase {
         capture("06-background-catch-up")
     }
 
-    private func openDrawer() {
-        let toggle = control("Toggle Sidebar")
-        wait(toggle)
-        toggle.tap()
-    }
-
     private func openSettings() {
-        openDrawer()
-        let settings = control("drawer-settings")
+        let settings = app.tabBars.buttons["Settings"].firstMatch
         wait(settings)
         settings.tap()
     }
 
     private func switchWorkspaceFromSettings() {
         XCTAssertFalse(control("Change address").exists, "Chat must not have a connection toolbar.")
-        openDrawer()
-        let switcher = control("drawer-workspace")
+        control("Back").tap()
+        openSettings()
+        let switcher = app.webViews.links["Switch workspace"].firstMatch
         wait(switcher)
         capture("16-workspace-switcher")
         switcher.tap()
+        let add = control("add-server-button")
+        wait(add)
+        add.tap()
         wait(address)
     }
 
@@ -286,7 +286,7 @@ final class AppleSmoke: XCTestCase {
         openChat()
         app.terminate()
         app.launch()
-        openChat()
+        wait(composer)
         XCTAssertFalse(tokenInput.exists)
 
         switchWorkspaceFromSettings()
@@ -298,12 +298,13 @@ final class AppleSmoke: XCTestCase {
 
         // A server without a Settings link can still open the native switcher.
         app.open(try XCTUnwrap(URL(string: "dex-workspace://settings")))
+        let forget = control("workspace-item-" + alternate + "-forget")
+        wait(forget)
+        forget.tap()
         wait(address)
-        XCTAssertEqual(address.value as? String, alternate)
-        control("Forget server").tap()
-        XCTAssertTrue(control("Forget server").waitForNonExistence(timeout: 15))
-        wait(address)
-        XCTAssertFalse((address.value as? String ?? "").contains(alternate))
+        let cleared = NSPredicate(format: "NOT (value CONTAINS %@)", alternate)
+        let forgotten = XCTNSPredicateExpectation(predicate: cleared, object: address)
+        XCTAssertEqual(XCTWaiter.wait(for: [forgotten], timeout: 15), .completed)
         app.terminate()
         app.launch()
         wait(control("Connect to Dex"))
@@ -329,6 +330,8 @@ final class AppleSmoke: XCTestCase {
         wait(picked)
         capture("15-attachment-picker")
         picked.tap()
+        let confirm = app.buttons["Open"].firstMatch
+        if confirm.waitForExistence(timeout: 3), confirm.isHittable { confirm.tap() }
         wait(app.webViews.buttons["Remove dex-qa-image.png"].firstMatch)
         capture("11-attachment-ready")
 

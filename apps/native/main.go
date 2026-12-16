@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
@@ -58,6 +59,9 @@ func runCLIMCPBridge() error {
 
 func root(cx *core.Scope) core.Node {
 	cx.SetTheme(dexTheme())
+	// NSGo v0.6.0 sizes ui controls for the desktop unless the root opts in;
+	// keep finger-sized controls on touch screens and use sheets only for dialogs.
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactOff})
 	ctx, cancel := context.WithCancel(cx.Context())
 	mac := cx.Env().OS() == core.OSMacOS
 	isMobile := cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
@@ -160,7 +164,7 @@ func root(cx *core.Scope) core.Node {
 			phase.Set(clearingSignIn)
 		}
 		message.Set(nil)
-		webview.ClearSiteData(cx, target, func(err error) {
+		cleared := func(err error) {
 			if err != nil {
 				message.Set(locales.ClearFailed)
 				if inPlace {
@@ -193,7 +197,13 @@ func root(cx *core.Scope) core.Node {
 					done()
 				})
 			}()
-		})
+		}
+		// WebKit can only clear the active store after the workspace view unmounts.
+		if !inPlace && cx.Env().OS() == core.OSIOS {
+			cx.Run(func() { cx.RequestAnimationFrame(func(time.Time) { webview.ClearSiteData(cx, target, cleared) }) })
+			return
+		}
+		webview.ClearSiteData(cx, target, cleared)
 	}
 
 	connect := func(target string, confirm bool, token string) {
@@ -750,12 +760,19 @@ func root(cx *core.Scope) core.Node {
 							node := body
 							if isMobile {
 								// SidebarShell owns the top and side safe areas; reserve only the bottom safe area or software keyboard here.
-								node = core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
+								offset := core.NewSignal(view, core.Points(0))
+								var edge *core.Responder
+								if view.Env().OS() == core.OSIOS && view.Env().Idiom() == core.IdiomPhone {
+									edge = s.edgeBack(view, offset, shellBack)
+								}
+								node = core.View{TestID: "mobile-content", Responder: edge, Style: ui.FillRest, StyleFunc: func() core.Style {
 									padding := core.EnvEdges{Bottom: core.EnvSafeArea}
 									if view.Env().KeyboardHeight() > 0 {
 										padding.Bottom = core.EnvKeyboard
+									} else if s.showTabBar() {
+										padding.Bottom = 0
 									}
-									return core.Style{PaddingEnv: padding}
+									return core.Style{PaddingEnv: padding, Transform: core.Transform{TranslateX: offset.Get()}}
 								}, Children: []core.Node{body}}
 							}
 							host.onShare = s.routeShares
@@ -765,7 +782,7 @@ func root(cx *core.Scope) core.Node {
 								core.Untracked(view, func() bool { s.routeShares(); return true })
 							})
 							if host.route != "" {
-								host.openRoute(host.route)
+								view.Untrack(func() { host.openRoute(host.route) })
 								host.route = ""
 							}
 							return node

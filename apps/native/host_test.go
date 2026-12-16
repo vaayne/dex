@@ -30,6 +30,9 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 			}, nsgotest.Environment(env))
 			const web = "id:dex-workspace"
 			app.WaitFor("id:workspace-shell", 15*time.Second)
+			if len(app.QueryMounted("id:tab-bar")) != 0 {
+				app.SelectTab("id:tab-bar", 1)
+			}
 			app.WaitFor(web, 15*time.Second)
 			contextEvents := func() []string {
 				var events []string

@@ -400,7 +400,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 		},
 	}
 
-	return ui.Dialog{
+	return nativeDialog{
 		TestID: "workspace-switcher-dialog",
 		Title:  locales.SwitchWorkspace(cx),
 		Open:   p.open.Get,

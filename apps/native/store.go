@@ -19,6 +19,7 @@ type workspaceStore struct {
 	bots             *core.Signal[[]api.Bot]
 	attention        *core.Signal[*api.BoardAttention]
 	attentionProblem *core.Signal[string]
+	refreshBots      func(func())
 	refreshAttention func()
 	held             *core.Signal[*api.ListHeldEvents200JSONResponse]
 	providerErrors   *core.Signal[int]
@@ -61,7 +62,15 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		})
 	}
 	expire := func() { post(onAuthExpired) }
-	refreshBots := workspaceFeed(ctx, post, client.ListBots, s.bots.Set, expire)
+	manual := make(chan func(), 1)
+	s.refreshBots = func(done func()) {
+		select {
+		case manual <- done:
+		default:
+			done()
+		}
+	}
+	refreshBots := workspaceFeedWithRefresh(ctx, post, client.ListBots, s.bots.Set, expire, manual)
 	refreshAttention := workspaceFeed(ctx, post, func(ctx context.Context) (*api.BoardAttention, error) {
 		data, err := client.GetBoardAttention(ctx)
 		post(func() {
@@ -184,6 +193,10 @@ func (s *workspaceStore) invalidate(topic string) {
 // Transient fetch failures retry with bounded backoff so startup cannot stall
 // with an empty store if an initial request times out under load.
 func workspaceFeed[T any](ctx context.Context, post func(func()), fetch func(context.Context) (T, error), set func(T), expire func()) func() {
+	return workspaceFeedWithRefresh(ctx, post, fetch, set, expire, nil)
+}
+
+func workspaceFeedWithRefresh[T any](ctx context.Context, post func(func()), fetch func(context.Context) (T, error), set func(T), expire func(), manual <-chan func()) func() {
 	const initialRetry = 250 * time.Millisecond
 	const maxRetry = 4 * time.Second
 	wake := make(chan struct{}, 1)
@@ -200,9 +213,12 @@ func workspaceFeed[T any](ctx context.Context, post func(func()), fetch func(con
 		defer stopRetry()
 		delay := initialRetry
 		for {
+			var done func()
 			select {
 			case <-ctx.Done():
 				return
+			case done = <-manual:
+				stopRetry()
 			case <-wake:
 				stopRetry()
 			case <-retry:
@@ -213,6 +229,9 @@ func workspaceFeed[T any](ctx context.Context, post func(func()), fetch func(con
 				return
 			}
 			value, err := fetch(ctx)
+			if done != nil {
+				post(done)
+			}
 			if errors.Is(err, errDexAuthRequired) {
 				expire()
 				return

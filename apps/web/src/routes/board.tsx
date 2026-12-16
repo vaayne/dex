@@ -549,14 +549,14 @@ function NeedsYouTaskRow({
   const badgeLabel = kind === "review" ? "In Review" : "Needs attention";
 
   return (
-    <li>
+    <li className="@container">
       <Link
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
         data-board-row
         className="-mx-2 flex min-h-11 flex-wrap items-center justify-between gap-3 rounded-md px-2 py-3.5 transition-colors outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        <div className="flex min-w-0 grow basis-full items-start gap-2.5 @lg:basis-0">
           <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
           <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
           <div className="min-w-0 flex-1">
@@ -567,7 +567,7 @@ function NeedsYouTaskRow({
             <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2 pl-9 sm:pl-0">
+        <div className="flex flex-wrap items-center gap-2 pl-9 @lg:shrink-0 @lg:pl-0">
           <span className="rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange">
             {badgeLabel}
           </span>
