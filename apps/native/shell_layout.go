@@ -775,7 +775,11 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			return ui.IconButton{TestID: "mobile-back", Icon: icon, Label: locales.Back(cx), Size: 44, OnPress: func() { back() }}
 		}}, core.Dynamic(func(cx *core.Scope) core.Node {
 			r := active()
-			return s.chatHeading(cx, r, tabs(), func() string { return s.title(cx, r) })
+			heading := s.chatHeading(cx, r, tabs(), func() string { return s.title(cx, r) })
+			if touch && tier() == tierPad {
+				return core.View{Style: ui.FillRest.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Left: padRailWidth}}), Children: []core.Node{heading}}
+			}
+			return heading
 		})},
 		Actions: []core.Node{
 			core.View{

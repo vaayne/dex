@@ -207,6 +207,9 @@ func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
 	// When opened in portrait tablet (Pad tier), the 56pt icon rail shows and the warm canvas mounts.
 	canvasID := app.WaitFor(workspaceView, 15*time.Second).ID
 	app.WaitFor("id:pad-rail", 10*time.Second)
+	if app.Find("id:route-header").WindowFrame().Origin.X < padRailWidth {
+		t.Fatal("Pad heading overlaps the rail column")
+	}
 	if app.Exists("id:desktop-sidebar") {
 		t.Fatal("Pad tier should not show the docked wide sidebar")
 	}
@@ -923,6 +926,7 @@ func TestUserDismissesLandscapeSheets(t *testing.T) {
 		// Then dragging it down returns to Bots.
 		app.Pan(sheet.panel, core.Point{Y: 30}, core.Point{Y: 340})
 		app.WaitForGone(sheet.panel, time.Second)
+		app.Advance(time.Second / 60)
 		app.SelectTab("id:tab-bar", 0)
 	}
 }

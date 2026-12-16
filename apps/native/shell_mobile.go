@@ -3,6 +3,7 @@ package main
 import (
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/mobile"
@@ -45,6 +46,13 @@ func tabParent(r nativeRoute) *nativeRoute {
 }
 
 func (s *workspaceShell) tabBar(cx *core.Scope) core.Node {
+	// On iOS 26, setting items before the first landscape layout can hide
+	// the unselected titles. Let UIKit size the empty bar first.
+	window := cx.Env().Window()
+	ready := core.NewSignal(cx, cx.Env().OS() != core.OSIOS || window.Width <= window.Height)
+	if !ready.GetUntracked() {
+		cx.RequestAnimationFrame(func(time.Time) { ready.Set(true) })
+	}
 	roots := [...]nativeRoute{{kind: routeBots}, {kind: routeBoard}, workspaceWebRoute("/integrations"), workspaceWebRoute("/settings/general")}
 	return mobile.TabBar{TestID: "tab-bar", Selected: func() int { return routeTab(s.activeRoute()) }, OnChange: func(i int) {
 		if i == 0 && s.activeRoute().kind == routeBots {
@@ -55,6 +63,9 @@ func (s *workspaceShell) tabBar(cx *core.Scope) core.Node {
 			s.open(roots[i])
 		}
 	}, ItemsFunc: func() []mobile.TabBarItem {
+		if !ready.Get() {
+			return nil
+		}
 		return []mobile.TabBarItem{
 			{Title: locales.TabBots(cx), SVG: botsTabIcon},
 			{Title: locales.TabBoard(cx), SVG: boardTabIcon, Badge: mobile.TabBadge{Text: attentionBadge(s.store.attentionCount())}},

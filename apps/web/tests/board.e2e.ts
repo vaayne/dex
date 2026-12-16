@@ -636,11 +636,14 @@ test("shows when delivery stops without finishing and restarts in a fresh delive
     await expect(row).toBeVisible({ timeout: 15_000 });
     // On a phone the action group must not squeeze the task title.
     await browser.setViewport({ width: 390, height: 844 });
+
     const stacked = await browser.evaluate((title) => {
       const link = Array.from(document.querySelectorAll("[data-board-row]")).find((item) =>
         item.textContent?.includes(title),
       );
+
       const heading = link?.querySelector("p");
+
       const action = Array.from(link?.querySelectorAll("span") ?? []).find(
         (item) => item.textContent === "Open task",
       );
