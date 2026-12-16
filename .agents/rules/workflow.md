@@ -22,14 +22,7 @@ Read this for every task.
   body for the reason when the diff does not show it.
 - Make each commit one logical change. Commit formatter output separately from
   behavior changes.
-- The pre-push hook runs `mise run check` and blocks a push on failure. It runs
-  static checks, drift checks for changed paths (`generate --check`), Web
-  static checks for Web changes, and Go lint plus `go build ./...` for Go or
-  embedded asset changes (target: under 60 s). It does not run test suites or
-  cross-builds; run targeted tests during development.
-- Check runs static checks on PRs and pushes to `main`. Nightly and Release
-  run Full Check, which covers `mise run check:full`. Run Full Check manually
-  when a PR needs test or cross-build results before the next Nightly.
+- Follow [verification](verification.md) for local and CI checks.
   Mark a PR ready or merge it only when CI passes.
 - Do not amend or force-push unless the user asks. Use
   `git push --force-with-lease`, never `--force`.
@@ -52,8 +45,7 @@ with `--body-file`. Use the templates in `.github/`.
   absence. You can link an existing issue in `## Refs` (`Closes #123`,
   `Fixes #123`, or `Refs #123`).
 - Use the commit subject format for the PR title. Fill all required sections in the
-  [PR template](../../.github/pull_request_template.md). List the checks you
-  ran and their results, and the checks you did not run. For non-test files
+  [PR template](../../.github/pull_request_template.md). For non-test files
   under `apps/web/src/components/` or `apps/web/src/routes/`, attach GitHub
   screenshots or state in `## Test` why you skipped `dev:screenshots`.
 - [PR policy](../../.github/workflows/pr-policy.yml) checks these rules on

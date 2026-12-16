@@ -76,7 +76,12 @@ The web UI edits all settings.
 [`settings.Service`](../../internal/settings/settings.go) owns providers, model
 checks, and the access token. [`bot.Service`](../../internal/bot/bot.go)
 owns bot settings, activity, and channel configuration. `session.Service` saves
-session settings with an injected validator. Each change stays in `control.sqlite`:
+session settings with an injected validator. Each platform adapter owns its
+channel settings. Settings passes provider credentials directly to the engine
+catalog. Application settings and MCP declarations stay in `control.sqlite`.
+Skills use files.
+
+The settings tables apply changes as follows:
 
 | Setting                                 | Table                                           | Applied by                                     |
 | --------------------------------------- | ----------------------------------------------- | ---------------------------------------------- |

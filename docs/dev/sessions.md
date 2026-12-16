@@ -125,7 +125,7 @@ writable Sessions, including children. A Session ID is never reused after its
 Bot is deleted. Cross-Bot children keep their child scope even if they lose the
 parent link. The upgrade keeps previously hidden Session history without
 re-enabling its dormant work.
-See [Web routes and state](../../apps/web/AGENTS.md#routes-and-state) and
+See [Web routes and state](web.md#routes-and-state) and
 [Channel setup](channels.md).
 
 ## Input and replies
@@ -942,8 +942,8 @@ Session. Stop intents stay in business storage until the target processes them.
 Admission reconciles them before later input. Cold recovery and Session
 cancellation save passive display entries for withdrawn native
 inputs without adding model context. The shared SQLite writer runs short
-transactions. The global receipt gate orders maintenance confirmation, as
-described in [Service and updates](architecture.md#service-and-updates).
+transactions. Session releases the control writer before a native call. The
+global receipt gate orders maintenance confirmation, as described in [Service and updates](architecture.md#service-and-updates).
 The reply of Stop confirms the request. It does not prove process exit.
 Processes and remote work can continue. Cancellation does not undo file writes
 or remote actions.

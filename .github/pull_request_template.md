@@ -12,7 +12,7 @@
 
 ## Test
 
-<!-- List the exact checks and results, with report links when available. For a behavior fix, give the command that failed with the fix removed and its assertion failure. State what was not checked and why. Do not claim a check passed without evidence. -->
+<!-- List the exact checks and results, with report links when available. For a behavior fix, give the command and its assertion failure without the fix. State what was not checked and why. Do not claim a check passed without evidence. -->
 
 <!-- Optional: Add a ## Refs section to link an existing issue (Closes #123 or Refs #123). -->
 

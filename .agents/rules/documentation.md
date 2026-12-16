@@ -8,7 +8,7 @@ Read this before you write or change a document or a diagram.
   flow, failure behavior, and an index of the subsystem documents.
 - `docs/dev/<subsystem>.md`: the details of one subsystem, such as
   `plugins.md` or `tasks.md`. Add a row to the index for a new one.
-- `apps/web/AGENTS.md`: frontend routes, state, and conventions.
+- `apps/web/AGENTS.md`: Web component and theme rules.
 - `docs/remote-machines.md`: Outbound Machine setup and recovery.
 - `apps/native/README.md`: native setup, build, and signing.
 - `docs/assets/src/<name>.<ext>`: architecture and flow figures.
@@ -17,8 +17,8 @@ Read this before you write or change a document or a diagram.
 ## Architecture docs
 
 The architecture docs are `docs/dev/architecture.md`, the subsystem documents
-that it links, `apps/web/AGENTS.md`, and the figures in `docs/assets/`. Together
-they are the single source of truth for the current design. They describe how the system works now, not its history.
+that it links, and the figures in `docs/assets/`. These documents describe
+the current design.
 
 - When a change makes an architecture doc wrong, update that doc in the same
   commit. This includes a change to a subsystem, a contract, a flow, or a

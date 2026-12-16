@@ -134,9 +134,9 @@ recovers changes left by a crash. Git honors a skill's `.gitignore`; sync does n
 Each bot has its own environment snapshot. Local tools and stdio MCP
 start from the control host's login shell environment and configured
 1Password credentials. Tools on a remote Runner inherit its process
-environment and receive the configured 1Password credentials. A command or MCP declaration can
-add explicit variables. Dex does not modify its own environment. The local
-login shell starts with `PATH`, `HOME`, `TMPDIR`, `LANG`, `USER`, and `SHELL`.
+environment and receive the configured 1Password credentials. Tools and stdio
+MCP receive an explicit environment. A command or MCP declaration can add
+variables. Dex does not modify its own environment. The local login shell starts with `PATH`, `HOME`, `TMPDIR`, `LANG`, `USER`, and `SHELL`.
 Dex settings such as `DEX_TOKEN` enter tools only if you export them in a
 shell startup file or pass them explicitly.
 Skill and MCP tool writes, vault writes, and 1Password settings changes
