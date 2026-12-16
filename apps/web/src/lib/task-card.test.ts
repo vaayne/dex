@@ -177,8 +177,7 @@ test("summarizeTask respects priority and extracts PR chip", () => {
   const latestEntry: TaskEntry = {
     id: 10,
     seq: 5,
-    kind: "note",
-    tag: "update",
+    kind: "update",
     actorKind: "bot",
     actorBotId: "coder",
     trust: "agent",

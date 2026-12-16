@@ -681,7 +681,7 @@ func (q *Queries) ListToolPolicies(ctx context.Context, tool string) ([]ListTool
 }
 
 const nextHookEntry = `-- name: NextHookEntry :one
-SELECT task_entries.id, task_entries.task_id, task_entries.seq, task_entries.kind, task_entries.tag, task_entries.actor_kind, task_entries.actor_bot_id, task_entries.actor_execution_id, task_entries.trust, task_entries.event_id, task_entries.meta_json, task_entries.content, task_entries.created_at, tasks.number AS task_number, tasks.title AS task_title,
+SELECT task_entries.id, task_entries.task_id, task_entries.seq, task_entries.actor_kind, task_entries.actor_bot_id, task_entries.actor_execution_id, task_entries.trust, task_entries.event_id, task_entries.meta_json, task_entries.content, task_entries.created_at, task_entries.kind, tasks.number AS task_number, tasks.title AS task_title,
   tasks.status AS task_status, tasks.assignee_bot_id AS task_assignee_bot_id
 FROM task_entries JOIN tasks ON tasks.id = task_entries.task_id
 WHERE task_entries.id > ? ORDER BY task_entries.id LIMIT 1
@@ -703,8 +703,6 @@ func (q *Queries) NextHookEntry(ctx context.Context, id int64) (NextHookEntryRow
 		&i.TaskEntry.ID,
 		&i.TaskEntry.TaskID,
 		&i.TaskEntry.Seq,
-		&i.TaskEntry.Kind,
-		&i.TaskEntry.Tag,
 		&i.TaskEntry.ActorKind,
 		&i.TaskEntry.ActorBotID,
 		&i.TaskEntry.ActorExecutionID,
@@ -713,6 +711,7 @@ func (q *Queries) NextHookEntry(ctx context.Context, id int64) (NextHookEntryRow
 		&i.TaskEntry.MetaJson,
 		&i.TaskEntry.Content,
 		&i.TaskEntry.CreatedAt,
+		&i.TaskEntry.Kind,
 		&i.TaskNumber,
 		&i.TaskTitle,
 		&i.TaskStatus,

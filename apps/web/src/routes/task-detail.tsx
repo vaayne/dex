@@ -849,12 +849,16 @@ function RelatedLinkItem({ link, open }: { link: TaskLink; open: boolean }) {
 
 const entryKindLabel: Record<TaskEntry["kind"], string> = {
   note: "Note",
+  brief: "Brief",
+  decision: "Decision",
+  handoff: "Handoff",
+  update: "Update",
   artifact: "Artifact",
   status: "Status",
   assign: "Assignment",
-  review: "Review",
   execution: "Session",
   external: "External",
+  tombstone: "Retracted",
 };
 
 function TaskTimeline({
@@ -963,11 +967,6 @@ function TaskTimeline({
                           {entry.decision === "approve" ? "Approved" : "Requested changes"}
                         </span>
                       ) : null}
-                      {entry.tag ? (
-                        <Badge variant="secondary" className="text-xs">
-                          {entry.tag}
-                        </Badge>
-                      ) : null}
                     </div>
                     <time
                       dateTime={new Date(entry.createdAt).toISOString()}
@@ -993,13 +992,12 @@ function TaskTimeline({
 }
 
 function isCompactSystemEntry(entry: TaskEntry) {
-  if (entry.kind === "external" || entry.kind === "note") return false;
+  if (entry.kind === "artifact") return !entry.content.trim();
 
-  if (entry.kind === "review" && entry.content.trim()) return false;
+  // A review decision with feedback is a status entry that keeps its text.
+  if (entry.kind === "status") return !(entry.decision && entry.content.trim());
 
-  if (entry.kind === "artifact" && entry.content.trim()) return false;
-
-  return true;
+  return entry.kind === "assign" || entry.kind === "execution" || entry.kind === "tombstone";
 }
 
 function compactEntrySummary(entry: TaskEntry, botOf: (id: string) => Pick<Bot, "id" | "name">) {
@@ -1010,12 +1008,12 @@ function compactEntrySummary(entry: TaskEntry, botOf: (id: string) => Pick<Bot, 
         ? "System"
         : "You";
 
-  if (entry.kind === "status" && entry.status) {
-    return `${actor} moved to ${statusLabel[entry.status]}`;
+  if (entry.decision) {
+    return entry.decision === "approve" ? `${actor} approved` : `${actor} requested changes`;
   }
 
-  if (entry.kind === "review") {
-    return entry.decision === "approve" ? `${actor} approved` : `${actor} requested changes`;
+  if (entry.kind === "status" && entry.status) {
+    return `${actor} moved to ${statusLabel[entry.status]}`;
   }
 
   if (entry.content.trim()) return `${actor}: ${entry.content.trim()}`;

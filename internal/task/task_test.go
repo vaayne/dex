@@ -182,18 +182,18 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 	if first.Number != 1 || second.Number != 2 || firstEntry.ID >= secondEntry.ID {
 		t.Fatalf("Task numbers = %d, %d; initial entry IDs = %d, %d; want increasing global numbers and IDs", first.Number, second.Number, firstEntry.ID, secondEntry.ID)
 	}
-	if first.NextEntrySeq != 2 || second.NextEntrySeq != 2 || firstEntry.Kind != "note" ||
-		firstEntry.Content != "Task brief" || firstEntry.MetaJson != `{"brief":true}` || firstEntry.ActorKind != "owner" || firstEntry.Trust != "owner" {
+	if first.NextEntrySeq != 2 || second.NextEntrySeq != 2 || firstEntry.Kind != "brief" ||
+		firstEntry.Content != "Task brief" || firstEntry.MetaJson != "{}" || firstEntry.ActorKind != "owner" || firstEntry.Trust != "owner" {
 		t.Fatalf("initial ledger: Tasks %+v, %+v; entries %+v, %+v", first, second, firstEntry, secondEntry)
 	}
 
 	note, err := svc.PostEntry(ctx, tasksvc.Owner, db.SourceUser, first.ID, tasksvc.PostEntryParams{
-		Kind: "note", Tag: "decision", Content: "Use the existing interface",
+		Kind: "decision", Content: "Use the existing interface",
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if note.Seq != 2 || note.ID <= secondEntry.ID || note.Tag != "decision" || note.Content != "Use the existing interface" ||
+	if note.Seq != 2 || note.ID <= secondEntry.ID || note.Kind != "decision" || note.Content != "Use the existing interface" ||
 		note.ActorKind != "owner" || note.Trust != "owner" || taskEntry(t, q, first.ID, 2) != note {
 		t.Fatalf("posted note: %+v", note)
 	}
@@ -205,7 +205,7 @@ func TestUserTaskBoardLedgerCommitsBeforeNotification(t *testing.T) {
 	if _, err := svc.UpdateTask(ctx, first.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress), Revision: &first.Revision}); !errors.Is(err, tasksvc.ErrRevision) {
 		t.Fatalf("stale If-Match: got %v; want ErrRevision", err)
 	}
-	for _, kind := range []string{"status", "assign", "review", "execution", "external", "tombstone"} {
+	for _, kind := range []string{"brief", "status", "assign", "review", "execution", "external", "tombstone"} {
 		if _, err := svc.PostEntry(ctx, tasksvc.Owner, db.SourceUser, first.ID, tasksvc.PostEntryParams{Kind: kind, Content: "Forged event"}, nil); err == nil {
 			t.Errorf("generic post accepted privileged kind %q", kind)
 		}
@@ -352,7 +352,7 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 	}
 	entry := taskEntry(t, q, task.ID, first.NextEntrySeq)
 	if changes.Task.Status != "in_progress" || changes.Task.Revision != first.Revision+1 || changes.Task.NextEntrySeq != entry.Seq+1 ||
-		entry.Kind != "review" || entry.Content != feedback || entry.ActorKind != tasksvc.ActorOwner || storedTask(t, q, task.ID) != changes.Task {
+		entry.Kind != "status" || entry.Content != feedback || entry.ActorKind != tasksvc.ActorOwner || storedTask(t, q, task.ID) != changes.Task {
 		t.Fatalf("change request entry %+v; projection %+v", entry, changes)
 	}
 	if !changes.Task.ResponsibleSessionID.Valid || changes.Task.ResponsibleSessionID == task.ResponsibleSessionID {
@@ -383,7 +383,7 @@ func TestUserTaskReviewBindsApprovalToLatestSubmission(t *testing.T) {
 	}
 	approval := taskEntry(t, q, task.ID, withArtifact.NextEntrySeq)
 	if done.Task.Status != "done" || done.Task.Revision != withArtifact.Revision+1 || done.Task.NextEntrySeq != approval.Seq+1 ||
-		approval.Kind != "review" || approval.ActorKind != tasksvc.ActorOwner || storedTask(t, q, task.ID) != done.Task {
+		approval.Kind != "status" || approval.ActorKind != tasksvc.ActorOwner || storedTask(t, q, task.ID) != done.Task {
 		t.Fatalf("approval entry %+v; projection %+v", approval, done)
 	}
 }
@@ -644,7 +644,7 @@ func TestUserOwnerApproveNotePreservesDeliveryAcceptanceResult(t *testing.T) {
 		t.Fatalf("owner approval note overwrote AcceptanceResult: %+v", done.Task)
 	}
 	entry := taskEntry(t, q, initial.ID, inReview.NextEntrySeq)
-	if entry.Kind != tasksvc.KindReview || entry.Content != "LGTM" {
+	if entry.Kind != tasksvc.KindStatus || entry.Content != "LGTM" {
 		t.Fatalf("review entry did not keep approval note: %+v", entry)
 	}
 }

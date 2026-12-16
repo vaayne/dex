@@ -159,8 +159,8 @@ func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs
 		if err != nil {
 			return TaskEntryInfo{}, err
 		}
-		entry, err := l.PostEntry(ctx, actor, source, task, tasksvc.PostEntryParams{Kind: a.Kind, Tag: a.Tag, Content: a.Content}, now)
-		return TaskEntryInfo{ID: entry.ID, Seq: entry.Seq, Kind: entry.Kind, Tag: entry.Tag, Trust: entry.Trust, CreatedAt: entry.CreatedAt}, err
+		entry, err := l.PostEntry(ctx, actor, source, task, tasksvc.PostEntryParams{Kind: a.Kind, Content: a.Content}, now)
+		return TaskEntryInfo{ID: entry.ID, Seq: entry.Seq, Kind: entry.Kind, Trust: entry.Trust, CreatedAt: entry.CreatedAt}, err
 	})
 }
 

@@ -908,11 +908,15 @@ func (e TaskEntryDecision) Valid() bool {
 const (
 	TaskEntryKindArtifact  TaskEntryKind = "artifact"
 	TaskEntryKindAssign    TaskEntryKind = "assign"
+	TaskEntryKindBrief     TaskEntryKind = "brief"
+	TaskEntryKindDecision  TaskEntryKind = "decision"
 	TaskEntryKindExecution TaskEntryKind = "execution"
 	TaskEntryKindExternal  TaskEntryKind = "external"
+	TaskEntryKindHandoff   TaskEntryKind = "handoff"
 	TaskEntryKindNote      TaskEntryKind = "note"
-	TaskEntryKindReview    TaskEntryKind = "review"
 	TaskEntryKindStatus    TaskEntryKind = "status"
+	TaskEntryKindTombstone TaskEntryKind = "tombstone"
+	TaskEntryKindUpdate    TaskEntryKind = "update"
 )
 
 // Valid indicates whether the value is a known member of the TaskEntryKind enum.
@@ -922,15 +926,23 @@ func (e TaskEntryKind) Valid() bool {
 		return true
 	case TaskEntryKindAssign:
 		return true
+	case TaskEntryKindBrief:
+		return true
+	case TaskEntryKindDecision:
+		return true
 	case TaskEntryKindExecution:
 		return true
 	case TaskEntryKindExternal:
 		return true
+	case TaskEntryKindHandoff:
+		return true
 	case TaskEntryKindNote:
 		return true
-	case TaskEntryKindReview:
-		return true
 	case TaskEntryKindStatus:
+		return true
+	case TaskEntryKindTombstone:
+		return true
+	case TaskEntryKindUpdate:
 		return true
 	default:
 		return false
@@ -961,7 +973,10 @@ func (e TaskEntryTrust) Valid() bool {
 // Defines values for TaskEntryCreateKind.
 const (
 	TaskEntryCreateKindArtifact TaskEntryCreateKind = "artifact"
+	TaskEntryCreateKindDecision TaskEntryCreateKind = "decision"
+	TaskEntryCreateKindHandoff  TaskEntryCreateKind = "handoff"
 	TaskEntryCreateKindNote     TaskEntryCreateKind = "note"
+	TaskEntryCreateKindUpdate   TaskEntryCreateKind = "update"
 )
 
 // Valid indicates whether the value is a known member of the TaskEntryCreateKind enum.
@@ -969,31 +984,13 @@ func (e TaskEntryCreateKind) Valid() bool {
 	switch e {
 	case TaskEntryCreateKindArtifact:
 		return true
+	case TaskEntryCreateKindDecision:
+		return true
+	case TaskEntryCreateKindHandoff:
+		return true
 	case TaskEntryCreateKindNote:
 		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for TaskEntryCreateTag.
-const (
-	Brief    TaskEntryCreateTag = "brief"
-	Decision TaskEntryCreateTag = "decision"
-	Handoff  TaskEntryCreateTag = "handoff"
-	Update   TaskEntryCreateTag = "update"
-)
-
-// Valid indicates whether the value is a known member of the TaskEntryCreateTag enum.
-func (e TaskEntryCreateTag) Valid() bool {
-	switch e {
-	case Brief:
-		return true
-	case Decision:
-		return true
-	case Handoff:
-		return true
-	case Update:
+	case TaskEntryCreateKindUpdate:
 		return true
 	default:
 		return false
@@ -2900,7 +2897,6 @@ type TaskEntry struct {
 	Kind       TaskEntryKind      `json:"kind"`
 	Seq        int64              `json:"seq"`
 	Status     *TaskStatus        `json:"status,omitempty"`
-	Tag        string             `json:"tag"`
 	Trust      TaskEntryTrust     `json:"trust"`
 }
 
@@ -2917,14 +2913,10 @@ type TaskEntryTrust string
 type TaskEntryCreate struct {
 	Content string               `json:"content"`
 	Kind    *TaskEntryCreateKind `json:"kind,omitempty"`
-	Tag     *TaskEntryCreateTag  `json:"tag,omitempty"`
 }
 
 // TaskEntryCreateKind defines model for TaskEntryCreate.Kind.
 type TaskEntryCreateKind string
-
-// TaskEntryCreateTag defines model for TaskEntryCreate.Tag.
-type TaskEntryCreateTag string
 
 // TaskLink An external object linked to the Task, such as a GitHub PR. The source that owns the namespace gives the meaning of type and key.
 type TaskLink struct {

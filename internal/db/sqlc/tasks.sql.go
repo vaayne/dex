@@ -207,7 +207,7 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 }
 
 const getTaskEntry = `-- name: GetTaskEntry :one
-SELECT id, task_id, seq, kind, tag, actor_kind, actor_bot_id, actor_execution_id, trust, event_id, meta_json, content, created_at FROM task_entries WHERE task_id = ? AND seq = ?
+SELECT id, task_id, seq, actor_kind, actor_bot_id, actor_execution_id, trust, event_id, meta_json, content, created_at, kind FROM task_entries WHERE task_id = ? AND seq = ?
 `
 
 type GetTaskEntryParams struct {
@@ -222,8 +222,6 @@ func (q *Queries) GetTaskEntry(ctx context.Context, arg GetTaskEntryParams) (Tas
 		&i.ID,
 		&i.TaskID,
 		&i.Seq,
-		&i.Kind,
-		&i.Tag,
 		&i.ActorKind,
 		&i.ActorBotID,
 		&i.ActorExecutionID,
@@ -232,12 +230,13 @@ func (q *Queries) GetTaskEntry(ctx context.Context, arg GetTaskEntryParams) (Tas
 		&i.MetaJson,
 		&i.Content,
 		&i.CreatedAt,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const getTaskEntryByID = `-- name: GetTaskEntryByID :one
-SELECT id, task_id, seq, kind, tag, actor_kind, actor_bot_id, actor_execution_id, trust, event_id, meta_json, content, created_at FROM task_entries WHERE id = ? AND task_id = ?
+SELECT id, task_id, seq, actor_kind, actor_bot_id, actor_execution_id, trust, event_id, meta_json, content, created_at, kind FROM task_entries WHERE id = ? AND task_id = ?
 `
 
 type GetTaskEntryByIDParams struct {
@@ -252,8 +251,6 @@ func (q *Queries) GetTaskEntryByID(ctx context.Context, arg GetTaskEntryByIDPara
 		&i.ID,
 		&i.TaskID,
 		&i.Seq,
-		&i.Kind,
-		&i.Tag,
 		&i.ActorKind,
 		&i.ActorBotID,
 		&i.ActorExecutionID,
@@ -262,13 +259,14 @@ func (q *Queries) GetTaskEntryByID(ctx context.Context, arg GetTaskEntryByIDPara
 		&i.MetaJson,
 		&i.Content,
 		&i.CreatedAt,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const getTaskGoal = `-- name: GetTaskGoal :one
 SELECT CAST(coalesce((SELECT e.content FROM task_entries e
-  WHERE e.task_id = ?1 AND e.seq = 1 AND e.kind = 'note' AND e.meta_json = '{"brief":true}'
+  WHERE e.task_id = ?1 AND e.seq = 1 AND e.kind = 'brief'
     AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
       AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = 1)), '') AS TEXT)
 `
@@ -281,17 +279,16 @@ func (q *Queries) GetTaskGoal(ctx context.Context, taskID string) (string, error
 }
 
 const insertTaskEntry = `-- name: InsertTaskEntry :one
-INSERT INTO task_entries (task_id, seq, kind, tag, actor_kind, actor_bot_id, actor_execution_id,
+INSERT INTO task_entries (task_id, seq, kind, actor_kind, actor_bot_id, actor_execution_id,
   trust, event_id, meta_json, content, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, task_id, seq, kind, tag, actor_kind, actor_bot_id, actor_execution_id, trust, event_id, meta_json, content, created_at
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, task_id, seq, actor_kind, actor_bot_id, actor_execution_id, trust, event_id, meta_json, content, created_at, kind
 `
 
 type InsertTaskEntryParams struct {
 	TaskID           string         `json:"task_id"`
 	Seq              int64          `json:"seq"`
 	Kind             string         `json:"kind"`
-	Tag              string         `json:"tag"`
 	ActorKind        string         `json:"actor_kind"`
 	ActorBotID       string         `json:"actor_bot_id"`
 	ActorExecutionID string         `json:"actor_execution_id"`
@@ -307,7 +304,6 @@ func (q *Queries) InsertTaskEntry(ctx context.Context, arg InsertTaskEntryParams
 		arg.TaskID,
 		arg.Seq,
 		arg.Kind,
-		arg.Tag,
 		arg.ActorKind,
 		arg.ActorBotID,
 		arg.ActorExecutionID,
@@ -322,8 +318,6 @@ func (q *Queries) InsertTaskEntry(ctx context.Context, arg InsertTaskEntryParams
 		&i.ID,
 		&i.TaskID,
 		&i.Seq,
-		&i.Kind,
-		&i.Tag,
 		&i.ActorKind,
 		&i.ActorBotID,
 		&i.ActorExecutionID,
@@ -332,6 +326,7 @@ func (q *Queries) InsertTaskEntry(ctx context.Context, arg InsertTaskEntryParams
 		&i.MetaJson,
 		&i.Content,
 		&i.CreatedAt,
+		&i.Kind,
 	)
 	return i, err
 }

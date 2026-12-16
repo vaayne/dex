@@ -14,17 +14,15 @@ const (
 	StatusCancelled  = "cancelled"
 
 	KindNote      = "note"
+	KindBrief     = "brief"
+	KindDecision  = "decision"
+	KindHandoff   = "handoff"
+	KindUpdate    = "update"
 	KindArtifact  = "artifact"
 	KindStatus    = "status"
 	KindAssign    = "assign"
-	KindReview    = "review"
 	KindExecution = "execution"
 	KindExternal  = "external"
-
-	TagBrief    = "brief"
-	TagDecision = "decision"
-	TagHandoff  = "handoff"
-	TagUpdate   = "update"
 
 	ActorOwner    = "owner"
 	ActorBot      = "bot"

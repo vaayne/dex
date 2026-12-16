@@ -190,16 +190,16 @@ func (q *Queries) ListTaskSessions(ctx context.Context, taskID string) ([]ListTa
 }
 
 const listTaskTimeline = `-- name: ListTaskTimeline :many
-SELECT en.id, en.seq, en.kind, en.tag, en.actor_kind, en.actor_bot_id, en.actor_execution_id,
+SELECT en.id, en.seq, en.kind, en.actor_kind, en.actor_bot_id, en.actor_execution_id,
   CAST(CASE WHEN en.trust = 'external' THEN '' ELSE en.content END AS TEXT) AS content,
   en.created_at, en.trust,
   CAST(coalesce(ev.event_type, '') AS TEXT) AS event_type, CAST(coalesce(ev.source_url, '') AS TEXT) AS source_url,
   CAST(coalesce(ev.author_association, '') AS TEXT) AS author_association,
-  CAST(CASE WHEN CAST(?1 AS INTEGER) = 1 AND en.kind = 'note' AND en.tag IN ('brief', 'decision') THEN 0 ELSE 1 END AS INTEGER) AS priority,
+  CAST(CASE WHEN CAST(?1 AS INTEGER) = 1 AND en.kind IN ('brief', 'decision') THEN 0 ELSE 1 END AS INTEGER) AS priority,
   CAST(CASE WHEN CAST(?1 AS INTEGER) = 1 THEN -en.seq ELSE en.seq END AS INTEGER) AS sort_seq
 FROM task_entries en LEFT JOIN events ev ON ev.id = en.event_id
 WHERE en.task_id = ?2 AND en.seq > ?3 AND en.kind <> 'tombstone'
-AND (json_array_length(CAST(?4 AS TEXT)) = 0 OR en.tag IN (SELECT value FROM json_each(?4)))
+AND (json_array_length(CAST(?4 AS TEXT)) = 0 OR en.kind IN (SELECT value FROM json_each(?4)))
 AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = en.task_id AND r.kind = 'tombstone'
   AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = en.seq)
 ORDER BY priority, sort_seq
@@ -210,7 +210,7 @@ type ListTaskTimelineParams struct {
 	Bootstrap int64  `json:"bootstrap"`
 	TaskID    string `json:"task_id"`
 	AfterSeq  int64  `json:"after_seq"`
-	Tags      string `json:"tags"`
+	Kinds     string `json:"kinds"`
 	MaxRows   int64  `json:"max_rows"`
 }
 
@@ -218,7 +218,6 @@ type ListTaskTimelineRow struct {
 	ID                int64  `json:"id"`
 	Seq               int64  `json:"seq"`
 	Kind              string `json:"kind"`
-	Tag               string `json:"tag"`
 	ActorKind         string `json:"actor_kind"`
 	ActorBotID        string `json:"actor_bot_id"`
 	ActorExecutionID  string `json:"actor_execution_id"`
@@ -237,7 +236,7 @@ func (q *Queries) ListTaskTimeline(ctx context.Context, arg ListTaskTimelinePara
 		arg.Bootstrap,
 		arg.TaskID,
 		arg.AfterSeq,
-		arg.Tags,
+		arg.Kinds,
 		arg.MaxRows,
 	)
 	if err != nil {
@@ -251,7 +250,6 @@ func (q *Queries) ListTaskTimeline(ctx context.Context, arg ListTaskTimelinePara
 			&i.ID,
 			&i.Seq,
 			&i.Kind,
-			&i.Tag,
 			&i.ActorKind,
 			&i.ActorBotID,
 			&i.ActorExecutionID,

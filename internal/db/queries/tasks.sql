@@ -30,9 +30,9 @@ WHERE id = @id AND revision = @revision
 RETURNING *;
 
 -- name: InsertTaskEntry :one
-INSERT INTO task_entries (task_id, seq, kind, tag, actor_kind, actor_bot_id, actor_execution_id,
+INSERT INTO task_entries (task_id, seq, kind, actor_kind, actor_bot_id, actor_execution_id,
   trust, event_id, meta_json, content, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetTaskEntry :one
@@ -58,6 +58,6 @@ WHERE q.id = @question_id AND q.session_id = @session_id;
 
 -- name: GetTaskGoal :one
 SELECT CAST(coalesce((SELECT e.content FROM task_entries e
-  WHERE e.task_id = @task_id AND e.seq = 1 AND e.kind = 'note' AND e.meta_json = '{"brief":true}'
+  WHERE e.task_id = @task_id AND e.seq = 1 AND e.kind = 'brief'
     AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = e.task_id AND r.kind = 'tombstone'
       AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = 1)), '') AS TEXT);

@@ -145,7 +145,6 @@ export interface HookRequest {
   entry: {
     seq: number;
     kind: string;
-    tag: string;
     actorKind: string;
     actorBotId: string;
     trust: string;

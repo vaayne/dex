@@ -327,7 +327,6 @@ const entry = (seq: number, kind: TaskEntry["kind"], content: string): TaskEntry
   id: seq,
   seq,
   kind,
-  tag: "",
   actorKind: "bot",
   actorBotId: "default",
   trust: "agent",
