@@ -153,7 +153,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		value = 240
 	}
 	width := core.NewSignal(cx, core.Points(max(180, min(360, value))))
-	touch := cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
+	touch := touchPlatform(cx)
+	sizes := shellSizes(cx)
 	dockedOpen := core.NewSignal(cx, touch || savedOpen != "false")
 	setDockedOpen := func(next bool) { dockedOpen.Set(next); _ = storage.SetItem(sidebarOpenKey, strconv.FormatBool(next)) }
 	drawerOpen := core.NewSignal(cx, false)
@@ -572,6 +573,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		},
 	}
 
+	railTarget := core.Points(36)
+	if touch {
+		railTarget = sizes.Target
+	}
 	railButton := func(testID, label string, selected func() bool, onPress func(), children ...core.Node) core.Node {
 		return base.Button{
 			TestID:   testID,
@@ -579,8 +584,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			Selected: selected,
 			OnPress:  func(core.PressEvent) { onPress() },
 			Style: core.Style{
-				Width:          core.Pt(36),
-				Height:         core.Pt(36),
+				Width:          core.Pt(railTarget),
+				Height:         core.Pt(railTarget),
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
 				CornerRadius:   8,
@@ -751,6 +756,14 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		},
 	}
 
+	largeTitle := func() bool {
+		if !tabs() {
+			return false
+		}
+		r := active()
+		path, _, _ := strings.Cut(r.path(), "?")
+		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings/general"
+	}
 	return ui.SidebarShell{
 		Variant:      ui.SidebarShellPlain,
 		TestID:       "workspace-shell",
@@ -767,14 +780,25 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		MaxWidth:      360,
 		Sidebar:       []core.Node{searchRow, dockedSide},
 		SidebarFooter: sidebarFooter("sidebar", false),
-		Header: []core.Node{core.Show{When: s.showBack, Then: func(cx *core.Scope) core.Node {
+		Header: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+			if !s.showBack() {
+				return nil
+			}
 			icon := lucide.ChevronLeft
 			if cx.Env().RTL() {
 				icon = lucide.ChevronRight
 			}
-			return ui.IconButton{TestID: "mobile-back", Icon: icon, Label: locales.Back(cx), Size: 44, OnPress: func() { back() }}
-		}}, core.Dynamic(func(cx *core.Scope) core.Node {
+			if r := active(); r.kind == routeChat && r.sessionID == 0 && !activeOverlay() {
+				return base.Button{TestID: "mobile-back", Label: locales.TabBots(cx), OnPress: func(core.PressEvent) { back() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(sizes.Target), MinWidth: core.Pt(sizes.Target)}, Children: []core.Node{
+					ui.Icon(icon, sizes.HeaderIcon, colors.Accent), core.Text{Content: locales.TabBots(cx), Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Accent)},
+				}}
+			}
+			return ui.IconButton{TestID: "mobile-back", Icon: icon, Label: locales.Back(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { back() }}
+		}), core.Dynamic(func(cx *core.Scope) core.Node {
 			r := active()
+			if largeTitle() {
+				return nil
+			}
 			heading := s.chatHeading(cx, r, tabs(), func() string { return s.title(cx, r) })
 			if touch && tier() == tierPad {
 				return core.View{Style: ui.FillRest.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Left: padRailWidth}}), Children: []core.Node{heading}}
@@ -788,10 +812,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						r := active()
 						if tabs() && r.kind == routeBots {
-							return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-								ui.IconButton{TestID: "mobile-search", Icon: lucide.Search, Label: locales.Search(cx), Size: 44, OnPress: func() { s.search.Set(true) }},
-								ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Label: locales.CreateBot(cx), Size: 44, OnPress: func() { s.createBot.Set(true) }},
-							}}
+							return ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Variant: ui.IconButtonFilled, Label: locales.CreateBot(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.createBot.Set(true) }}
 						}
 						if r.kind != routeChat {
 							return nil
@@ -819,6 +840,11 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			},
 		},
 		Content: []core.Node{
+			core.Show{When: largeTitle, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "route-header", Style: core.Style{Padding: core.Symmetric(4, 20), FlexShrink: core.NoShrink}, Children: []core.Node{
+					core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle}, StyleFunc: ui.Colored(colors.Text)},
+				}}
+			}},
 			core.View{
 				Style:    ui.FillRest.Merge(core.Style{Direction: core.Row}),
 				Children: []core.Node{padRail, s.routePane(active)},

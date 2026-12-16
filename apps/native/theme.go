@@ -5,6 +5,17 @@ import (
 	teapot "github.com/recally-io/dex/apps/native/internal/theme"
 )
 
+func touchPlatform(cx *core.Scope) bool {
+	return cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
+}
+
+func shellSizes(cx *core.Scope) teapot.Sizes {
+	if touchPlatform(cx) {
+		return teapot.Touch()
+	}
+	return teapot.Pointer()
+}
+
 func dexTheme() *core.Theme {
 	theme := core.DefaultTheme().Clone()
 	applyTeapot(&theme.Light, teapot.Light())
@@ -16,6 +27,7 @@ func dexTheme() *core.Theme {
 
 func applyTeapot(p *core.Palette, c teapot.Colors) {
 	p.Background = core.RGB(c.Background)
+	p.SetColor("sidebar", core.RGB(c.Sidebar))
 	p.Surface = core.RGB(c.Card)
 	p.Border = core.RGB(c.Border)
 	p.Text, p.TextMuted = core.RGB(c.Foreground), core.RGB(c.MutedForeground)
