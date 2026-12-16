@@ -418,12 +418,31 @@ test("the owner changes CLI models and switches to an API model in one session",
       screen.getByText("ACP loaded the same session: model-b, high, review", { exact: true }),
     ).toBeVisible();
 
+    // Low usage stays visible even when the phone hides the settings row.
+    await browser.setViewport({ width: 390, height: 844 });
+    const toggle = screen.getByRole("button", "Session settings", { exact: true });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toHaveAttribute("title", "Session settings · Context 2%");
+    await expect
+      .poll(() =>
+        browser.evaluate(
+          () =>
+            document
+              .querySelector(
+                'button[aria-label="Session settings"]:not([inert] *) circle[stroke-dashoffset="98"]',
+              )
+              ?.getBoundingClientRect().width ?? 0,
+        ),
+      )
+      .toBeGreaterThan(0);
+    await toggle.tap();
     const contextRing = screen.getByRole("button", "Context usage: 2%", { exact: true });
     await contextRing.tap();
     const contextPopover = screen.getByRole("dialog", "Context usage", { exact: true });
     await expect(contextPopover.getByText("22.9k / 1M tokens", { exact: true })).toBeVisible();
     await expect(contextPopover.getByText("Cost $0.13", { exact: true })).toBeVisible();
     await contextRing.tap();
+    await browser.setViewport({ width: 1280, height: 720 });
     await composer.fill("/");
     await expect(options).toHaveCount(3);
     await expect(options.nth(1)).toContainText("/usage");

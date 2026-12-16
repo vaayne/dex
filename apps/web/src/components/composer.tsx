@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ChevronDown, FileText, Plus, X } from "lucide-react";
+import { ArrowUp, ChevronDown, FileText, Plus, SlidersHorizontal, X } from "lucide-react";
 import { formatSize, type Attachments, type DraftFile } from "../lib/attachments";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { Spinner } from "./feedback";
@@ -105,7 +105,8 @@ function MenuText({ title, help, shortcut }: { title: string; help: string; shor
 // Look from upstream IceCreamHarness.tsx: a floating card with a model button and round actions.
 export function Composer({
   controls,
-  footer,
+  controlsIndicator,
+  controlsTitle = "Session settings",
   fix,
   files,
   running,
@@ -124,8 +125,8 @@ export function Composer({
 }: {
   /** Actions inside the composer card. */
   controls?: ReactNode;
-  /** Session context below the composer card. */
-  footer?: ReactNode;
+  controlsIndicator?: ReactNode;
+  controlsTitle?: string;
   /** The action after the disabled reason, for example a model picker. */
   fix?: ReactNode;
   /** The attachments for this input. */
@@ -151,6 +152,7 @@ export function Composer({
   const composing = useRef(false);
   const descriptionId = useId();
   const menuId = useId();
+  const [expanded, setExpanded] = useState(false);
   const [dropping, setDropping] = useState(false);
   // The send button keeps the chosen mode until the run ends.
   const [mode, setMode] = useState<SendMode>("steer");
@@ -296,7 +298,8 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate flex flex-col gap-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
+          controls && "@max-lg/composer:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -304,7 +307,7 @@ export function Composer({
           // Three rows at most; more files scroll, so the composer stays usable on a phone.
           <ul
             aria-label="Attached files"
-            className="-m-1 flex max-h-[142px] flex-wrap gap-1.5 overflow-y-auto overscroll-contain p-1"
+            className="col-span-full -m-1 flex max-h-[142px] flex-wrap gap-1.5 overflow-y-auto overscroll-contain p-1"
           >
             {files.files.map((file) => (
               <FileChip key={file.key} file={file} onRemove={() => files.remove(file.key)} />
@@ -312,12 +315,12 @@ export function Composer({
           </ul>
         ) : null}
         {shownHint ? (
-          <p role="status" className="px-1 text-xs text-muted-foreground">
+          <p role="status" className="col-span-full px-1 text-xs text-muted-foreground">
             {shownHint}
           </p>
         ) : null}
         {files?.notice ? (
-          <p role="alert" className="px-1 text-xs text-red">
+          <p role="alert" className="col-span-full px-1 text-xs text-red">
             {files.notice}
           </p>
         ) : null}
@@ -325,7 +328,7 @@ export function Composer({
         <Textarea
           ref={area}
           rows={1}
-          className="max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base"
+          className="order-2 col-start-2 field-sizing-fixed @lg/composer:order-none @lg/composer:col-span-full max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-3 @lg/composer:py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base"
           maxLength={32000}
           placeholder={inputLabel}
           aria-label={inputLabel}
@@ -402,37 +405,60 @@ export function Composer({
             }
           }}
         />
-        <div className="flex min-w-0 items-center gap-1">
-          {files ? (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Attach files"
-                title="Attach files"
-                disabled={!canAttach}
-                onClick={() => picker.current?.click()}
-                className="shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
-              >
-                <Plus className="size-4" />
-              </Button>
-              <input
-                ref={picker}
-                type="file"
-                multiple
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={(e) => {
-                  files.add([...(e.target.files ?? [])]);
-                  // The same file can be picked again after a remove.
-                  e.target.value = "";
-                }}
-              />
-            </>
-          ) : null}
-          {controls ? <div className="min-w-0 flex-1">{controls}</div> : <span className="min-w-2 flex-1" />}
+        {files ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Attach files"
+              title="Attach files"
+              disabled={!canAttach}
+              onClick={() => picker.current?.click()}
+              className="order-1 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
+            >
+              <Plus className="size-4" />
+            </Button>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(e) => {
+                files.add([...(e.target.files ?? [])]);
+                // The same file can be picked again after a remove.
+                e.target.value = "";
+              }}
+            />
+          </>
+        ) : null}
+        {controls ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Session settings"
+            aria-expanded={expanded}
+            title={controlsTitle}
+            onClick={() => setExpanded(!expanded)}
+            className="order-3 size-11 rounded-md text-muted-foreground aria-expanded:bg-accent @lg/composer:hidden"
+          >
+            {controlsIndicator ?? <SlidersHorizontal className="size-4" />}
+          </Button>
+        ) : null}
+        {controls ? (
+          <div
+            className={cn(
+              "order-first col-span-full min-w-0 flex-wrap items-center gap-1 @lg/composer:order-2 @lg/composer:col-span-1 @lg/composer:col-start-2 @lg/composer:flex @lg/composer:flex-nowrap",
+              expanded ? "flex" : "hidden",
+            )}
+          >
+            {controls}
+          </div>
+        ) : null}
+        <div className="order-4 flex items-end gap-1 @lg/composer:col-start-3">
           {stoppable && !hasDraft ? (
             <Button
               type="button"
@@ -461,7 +487,7 @@ export function Composer({
                 aria-label={sendLabel}
                 title={splitTitle}
                 disabled={!canSend}
-                className="flex items-center justify-center px-2.5 text-xs font-medium whitespace-nowrap transition-colors hover:bg-primary-foreground/10 disabled:opacity-55 max-sm:min-h-11 max-sm:px-3 pointer-coarse:min-h-11 pointer-coarse:px-3"
+                className="flex items-center justify-center px-2.5 text-xs font-medium whitespace-nowrap transition-colors hover:bg-primary-foreground/10 disabled:opacity-55 min-w-11 max-sm:min-h-11 pointer-coarse:min-h-11 @max-[21rem]/composer:px-1"
               >
                 {splitLabel}
               </button>
@@ -537,7 +563,6 @@ export function Composer({
           )}
         </div>
       </form>
-      {footer}
       <p
         id={descriptionId}
         className={cn(

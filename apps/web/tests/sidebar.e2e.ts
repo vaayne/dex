@@ -226,23 +226,41 @@ test("shows running work in Activity instead of the sidebar and drawer", async (
       });
 
       await phone.goto(new URL(path, await browser.url()).href);
-      await phone.getByRole("textbox", { name: "Add to this run…", exact: true }).fill("Follow up");
+      const draft = phone.getByRole("textbox", { name: "Add to this run…", exact: true });
+      await draft.fill("Follow up");
+      expect((await draft.boundingBox())!.width).toBeGreaterThanOrEqual(80);
+      await phone.getByRole("button", { name: "Session settings", exact: true }).tap();
       const attach = phone.getByRole("button", { name: "Attach files", exact: true });
       const location = phone.getByRole("button", { name: "Session location", exact: true });
       const send = phone.getByRole("button", { name: "Steer this run", exact: true });
+      const menu = phone.getByRole("button", { name: "Choose when to send", exact: true });
+      const card = phone.locator("form").filter({ has: draft });
 
-      const [attachBox, locationBox, sendBox] = await Promise.all([
+      const [attachBox, locationBox, sendBox, menuBox, cardBox] = await Promise.all([
         attach.boundingBox(),
         location.boundingBox(),
         send.boundingBox(),
+        menu.boundingBox(),
+        card.boundingBox(),
       ]);
 
-      if (!attachBox || !locationBox || !sendBox) throw new Error("Composer actions not visible");
+      if (!attachBox || !locationBox || !sendBox || !menuBox || !cardBox)
+        throw new Error("Composer actions not visible");
       expect(attachBox.width).toBeGreaterThanOrEqual(44);
       expect(attachBox.height).toBeGreaterThanOrEqual(44);
       expect(locationBox.height).toBeGreaterThanOrEqual(44);
       expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
       expect(attachBox.x + attachBox.width).toBeLessThanOrEqual(sendBox.x);
+      expect(menuBox.width).toBeGreaterThanOrEqual(44);
+      expect(menuBox.height).toBeGreaterThanOrEqual(44);
+      expect(menuBox.x).toBeGreaterThanOrEqual(cardBox.x);
+      expect(menuBox.y).toBeGreaterThanOrEqual(cardBox.y);
+      expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+      expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(cardBox.y + cardBox.height);
+      await menu.tap();
+      await phone.getByRole("menuitemradio", { name: /^Queue/ }).waitFor();
+      await phone.getByRole("menuitem", { name: /^Stop/ }).waitFor();
+      await phone.keyboard.press("Escape");
       await location.click();
       await phone.getByRole("dialog", { name: "Session location", exact: true }).waitFor();
     } finally {
