@@ -804,7 +804,7 @@ func (q *Queries) GetPreviousFinishedAutomationRun(ctx context.Context, runID st
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve FROM providers WHERE id = ?
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve, model_configs FROM providers WHERE id = ?
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) {
@@ -822,6 +822,7 @@ func (q *Queries) GetProvider(ctx context.Context, id string) (Provider, error) 
 		&i.RunnerID,
 		&i.Args,
 		&i.AutoApprove,
+		&i.ModelConfigs,
 	)
 	return i, err
 }
@@ -1657,7 +1658,7 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 }
 
 const listProviders = `-- name: ListProviders :many
-SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve FROM providers ORDER BY created_at
+SELECT id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve, model_configs FROM providers ORDER BY created_at
 `
 
 func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
@@ -1681,6 +1682,7 @@ func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
 			&i.RunnerID,
 			&i.Args,
 			&i.AutoApprove,
+			&i.ModelConfigs,
 		); err != nil {
 			return nil, err
 		}
@@ -2301,8 +2303,8 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 }
 
 const upsertProvider = `-- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve, model_configs)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -2312,21 +2314,23 @@ ON CONFLICT (id) DO UPDATE SET
     command = excluded.command,
     runner_id = excluded.runner_id,
     args = excluded.args,
-    auto_approve = excluded.auto_approve
+    auto_approve = excluded.auto_approve,
+    model_configs = excluded.model_configs
 `
 
 type UpsertProviderParams struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Api         string `json:"api"`
-	BaseUrl     string `json:"base_url"`
-	ApiKey      string `json:"api_key"`
-	Models      string `json:"models"`
-	CreatedAt   int64  `json:"created_at"`
-	Command     string `json:"command"`
-	RunnerID    string `json:"runner_id"`
-	Args        string `json:"args"`
-	AutoApprove int64  `json:"auto_approve"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Api          string `json:"api"`
+	BaseUrl      string `json:"base_url"`
+	ApiKey       string `json:"api_key"`
+	Models       string `json:"models"`
+	CreatedAt    int64  `json:"created_at"`
+	Command      string `json:"command"`
+	RunnerID     string `json:"runner_id"`
+	Args         string `json:"args"`
+	AutoApprove  int64  `json:"auto_approve"`
+	ModelConfigs string `json:"model_configs"`
 }
 
 func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) error {
@@ -2342,6 +2346,7 @@ func (q *Queries) UpsertProvider(ctx context.Context, arg UpsertProviderParams) 
 		arg.RunnerID,
 		arg.Args,
 		arg.AutoApprove,
+		arg.ModelConfigs,
 	)
 	return err
 }

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/settings"
@@ -24,10 +25,17 @@ func (h *handler) ListModels(ctx context.Context, _ api.ListModelsRequestObject)
 	}
 	out := api.ListModels200JSONResponse{Models: make([]api.Model, len(models))}
 	for i, m := range models {
-		out.Models[i] = api.Model{
+		item := api.Model{
 			Provider: m.Provider, Id: m.ID, Name: m.Name, Reasoning: m.Reasoning,
 			Input: convert[api.ModelInput](m.Input), ThinkingLevels: convert[api.ThinkingLevel](m.ThinkingLevels),
 		}
+		if m.ContextWindow > 0 {
+			item.ContextWindow = new(m.ContextWindow)
+		}
+		if m.MaxOutputTokens > 0 {
+			item.MaxOutputTokens = new(m.MaxOutputTokens)
+		}
+		out.Models[i] = item
 	}
 	return out, nil
 }
@@ -46,7 +54,44 @@ func (h *handler) ListProviderModels(ctx context.Context, req api.ListProviderMo
 	}
 	out := api.ListProviderModels200JSONResponse{Models: make([]api.ProviderModel, len(models))}
 	for i, m := range models {
-		out.Models[i] = api.ProviderModel{Id: m.ID, Name: m.Name}
+		item := api.ProviderModel{Id: m.ID, Name: m.Name}
+		if b.Api != "acp" && m.ContextWindow > 0 {
+			input := []api.ModelInput{api.Text}
+			if m.SupportsImages {
+				input = append(input, api.Image)
+			}
+			item.ContextWindow = new(m.ContextWindow)
+			item.MaxOutputTokens = new(m.MaxOutputTokens)
+			item.Reasoning = new(m.Reasoning)
+			item.Input = &input
+			item.Matched = new(m.Matched)
+		}
+		out.Models[i] = item
+	}
+	return out, nil
+}
+
+func (h *handler) SearchModelTemplates(_ context.Context, req api.SearchModelTemplatesRequestObject) (api.SearchModelTemplatesResponseObject, error) {
+	q := strings.TrimSpace(deref(req.Params.Q))
+	limit := 30
+	if req.Params.Limit != nil {
+		limit = *req.Params.Limit
+	}
+	if utf8.RuneCountInString(q) > 200 || limit < 1 || limit > 30 {
+		return nil, errInvalid
+	}
+	templates := h.Settings.SearchModelTemplates(q, limit)
+	out := api.SearchModelTemplates200JSONResponse{Models: make([]api.ModelTemplate, len(templates))}
+	for i, tpl := range templates {
+		out.Models[i] = api.ModelTemplate{
+			Id:              tpl.ID,
+			Name:            tpl.Name,
+			Source:          api.ModelTemplateSource(tpl.Source),
+			ContextWindow:   tpl.ContextWindow,
+			MaxOutputTokens: tpl.MaxOutputTokens,
+			Reasoning:       tpl.Reasoning,
+			Input:           convert[api.ModelInput](tpl.Input),
+		}
 	}
 	return out, nil
 }

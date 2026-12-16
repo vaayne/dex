@@ -139,7 +139,7 @@ func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings, regist
 		if id == "" || p.remoteACP() && len(p.Models) > 0 && !slices.Contains(p.Models, id) {
 			return
 		}
-		m := customModel(p, id)
+		m := acpBaseModel(p, id)
 		m.DisplayName = cmp.Or(name, id)
 		models = append(models, m)
 	}

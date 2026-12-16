@@ -286,8 +286,8 @@ SELECT * FROM providers ORDER BY created_at;
 SELECT * FROM providers WHERE id = ?;
 
 -- name: UpsertProvider :exec
-INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO providers (id, name, api, base_url, api_key, models, created_at, command, runner_id, args, auto_approve, model_configs)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
     name = excluded.name,
     api = excluded.api,
@@ -297,7 +297,8 @@ ON CONFLICT (id) DO UPDATE SET
     command = excluded.command,
     runner_id = excluded.runner_id,
     args = excluded.args,
-    auto_approve = excluded.auto_approve;
+    auto_approve = excluded.auto_approve,
+    model_configs = excluded.model_configs;
 
 -- name: DeleteProvider :exec
 DELETE FROM providers WHERE id = ?;

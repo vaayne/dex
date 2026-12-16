@@ -1770,6 +1770,12 @@ export type Provider = {
      */
     models: Array<string>;
     /**
+     * Per-model capability overrides for custom HTTP providers, keyed by model ID.
+     */
+    modelConfigs?: {
+        [key: string]: ModelConfig;
+    };
+    /**
      * The number of models in the catalog for this provider.
      */
     modelCount?: number;
@@ -1817,6 +1823,12 @@ export type ProviderInput = {
      *
      */
     models?: Array<string>;
+    /**
+     * Per-model capability overrides for custom HTTP providers, keyed by model ID.
+     */
+    modelConfigs?: {
+        [key: string]: ModelConfig;
+    };
 };
 
 export type ProviderModelsInput = {
@@ -1854,6 +1866,35 @@ export type ProviderModelList = {
 export type ProviderModel = {
     id: string;
     name: string;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+    reasoning?: boolean;
+    input?: Array<ModelInput>;
+    /**
+     * True when auto-completed from upstream metadata, PiG built-in catalog, or models.dev cache.
+     */
+    matched?: boolean;
+};
+
+export type ModelConfig = {
+    contextWindow: number;
+    maxOutputTokens: number;
+    reasoning: boolean;
+    input: Array<ModelInput>;
+};
+
+export type ModelTemplateList = {
+    models: Array<ModelTemplate>;
+};
+
+export type ModelTemplate = {
+    id: string;
+    name: string;
+    source: 'builtin' | 'models.dev';
+    contextWindow: number;
+    maxOutputTokens: number;
+    reasoning: boolean;
+    input: Array<ModelInput>;
 };
 
 export type ProviderInfo = {
@@ -1877,12 +1918,16 @@ export type Model = {
     /**
      * pi-ai's Model.input.
      */
-    input: Array<'text' | 'image'>;
+    input: Array<ModelInput>;
     /**
      * pi-ai's getSupportedThinkingLevels(model).
      */
     thinkingLevels: Array<ThinkingLevel>;
+    contextWindow?: number;
+    maxOutputTokens?: number;
 };
+
+export type ModelInput = 'text' | 'image';
 
 export type VaultEntry = {
     name: string;
@@ -4084,6 +4129,38 @@ export type ListModelsResponses = {
 };
 
 export type ListModelsResponse = ListModelsResponses[keyof ListModelsResponses];
+
+export type SearchModelTemplatesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        q?: string;
+        limit?: number;
+    };
+    url: '/api/settings/model-templates';
+};
+
+export type SearchModelTemplatesErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type SearchModelTemplatesError = SearchModelTemplatesErrors[keyof SearchModelTemplatesErrors];
+
+export type SearchModelTemplatesResponses = {
+    /**
+     * Matching model templates.
+     */
+    200: ModelTemplateList;
+};
+
+export type SearchModelTemplatesResponse = SearchModelTemplatesResponses[keyof SearchModelTemplatesResponses];
 
 export type ListProviderModelsData = {
     body: ProviderModelsInput;

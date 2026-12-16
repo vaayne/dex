@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/notify"
 	"github.com/recally-io/dex/internal/settings"
 )
@@ -107,6 +109,18 @@ func providerView(p settings.Provider) api.Provider {
 		Id: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, KeySet: p.KeySet, Models: p.Models,
 		Command: optional(p.Command), Args: optional(p.Args), RunnerId: optional(p.RunnerID), ModelCount: &p.ModelCount, Error: optional(p.Error),
 	}
+	if len(p.ModelConfigs) > 0 {
+		cfgs := make(map[string]api.ModelConfig, len(p.ModelConfigs))
+		for id, cfg := range p.ModelConfigs {
+			cfgs[id] = api.ModelConfig{
+				ContextWindow:   cfg.ContextWindow,
+				MaxOutputTokens: cfg.MaxOutputTokens,
+				Reasoning:       cfg.Reasoning,
+				Input:           convert[api.ModelInput](cfg.Input),
+			}
+		}
+		out.ModelConfigs = &cfgs
+	}
 	if p.API == "acp" {
 		out.AutoApprove = new(p.AutoApprove)
 		out.AcpCanSteer = new(p.ACPCanSteer)
@@ -125,10 +139,23 @@ func (h *handler) SetProvider(ctx context.Context, req api.SetProviderRequestObj
 		return nil, errInvalid
 	}
 	b := req.Body
+	var modelConfigs map[string]engine.ModelConfig
+	if b.ModelConfigs != nil && len(*b.ModelConfigs) > 0 {
+		modelConfigs = make(map[string]engine.ModelConfig, len(*b.ModelConfigs))
+		for id, cfg := range *b.ModelConfigs {
+			modelConfigs[id] = engine.ModelConfig{
+				ContextWindow:   cfg.ContextWindow,
+				MaxOutputTokens: cfg.MaxOutputTokens,
+				Reasoning:       cfg.Reasoning,
+				Input:           convert[ai.ModelInputModality](cfg.Input),
+			}
+		}
+	}
 	p, err := h.Settings.SetProvider(ctx, settings.Provider{
 		ID: req.ProviderId, API: b.Api, Name: deref(b.Name), BaseURL: strings.TrimSpace(deref(b.BaseUrl)),
 		APIKey: strings.TrimSpace(deref(b.ApiKey)), Command: deref(b.Command), Args: deref(b.Args),
-		AutoApprove: b.AutoApprove != nil && *b.AutoApprove, RunnerID: deref(b.RunnerId), Models: derefSlice(b.Models),
+		AutoApprove: b.AutoApprove != nil && *b.AutoApprove, RunnerID: deref(b.RunnerId),
+		Models: derefSlice(b.Models), ModelConfigs: modelConfigs,
 	})
 	if err != nil {
 		return nil, err

@@ -950,6 +950,28 @@ paths:
               schema: { $ref: "#/components/schemas/ModelList" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/model-templates:
+    get:
+      operationId: searchModelTemplates
+      description: >
+        Searches built-in and cached models.dev model capability presets for
+        filling custom HTTP provider model settings.
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 30 }
+      responses:
+        "200":
+          description: Matching model templates.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelTemplateList" }
+        "400": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/provider-models:
     post:
       operationId: listProviderModels
@@ -5274,6 +5296,10 @@ components:
           type: array
           description: The enabled model IDs; empty enables all models that the endpoint lists.
           items: { type: string }
+        modelConfigs:
+          type: object
+          description: Per-model capability overrides for custom HTTP providers, keyed by model ID.
+          additionalProperties: { $ref: "#/components/schemas/ModelConfig" }
         modelCount:
           type: integer
           description: The number of models in the catalog for this provider.
@@ -5323,6 +5349,10 @@ components:
             The enabled model IDs. Empty enables all models that the endpoint
             lists.
           items: { type: string }
+        modelConfigs:
+          type: object
+          description: Per-model capability overrides for custom HTTP providers, keyed by model ID.
+          additionalProperties: { $ref: "#/components/schemas/ModelConfig" }
 
     ProviderModelsInput:
       type: object
@@ -5363,6 +5393,56 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
+        contextWindow: { type: integer }
+        maxOutputTokens: { type: integer }
+        reasoning: { type: boolean }
+        input:
+          type: array
+          items: { $ref: "#/components/schemas/ModelInput" }
+        matched:
+          type: boolean
+          description: True when auto-completed from upstream metadata, PiG built-in catalog, or models.dev cache.
+
+    ModelConfig:
+      type: object
+      required: [contextWindow, maxOutputTokens, reasoning, input]
+      properties:
+        contextWindow: { type: integer, minimum: 1, maximum: 2147483647 }
+        maxOutputTokens: { type: integer, minimum: 1, maximum: 2147483647 }
+        reasoning: { type: boolean }
+        input:
+          type: array
+          items: { $ref: "#/components/schemas/ModelInput" }
+
+    ModelTemplateList:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          items: { $ref: "#/components/schemas/ModelTemplate" }
+
+    ModelTemplate:
+      type: object
+      required: [
+        id,
+        name,
+        source,
+        contextWindow,
+        maxOutputTokens,
+        reasoning,
+        input,
+      ]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        source: { type: string, enum: [builtin, models.dev] }
+        contextWindow: { type: integer }
+        maxOutputTokens: { type: integer }
+        reasoning: { type: boolean }
+        input:
+          type: array
+          items: { $ref: "#/components/schemas/ModelInput" }
 
     ProviderInfo:
       type: object
@@ -5393,11 +5473,17 @@ components:
         input:
           type: array
           description: pi-ai's Model.input.
-          items: { type: string, enum: [text, image] }
+          items: { $ref: "#/components/schemas/ModelInput" }
         thinkingLevels:
           type: array
           description: pi-ai's getSupportedThinkingLevels(model).
           items: { $ref: "#/components/schemas/ThinkingLevel" }
+        contextWindow: { type: integer }
+        maxOutputTokens: { type: integer }
+
+    ModelInput:
+      type: string
+      enum: [text, image]
 
     VaultEntry:
       type: object
