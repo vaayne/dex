@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Keep the release and Go-only builds independent of the JS toolchain.
+set -euo pipefail
+
+script="$PWD/.mise/scripts/bundle-oar.mjs"
+rev=309b9e72202506956b9cad0addd1b0f449be18e5
+out="$PWD/internal/cliproc/oar.mjs.gz"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/src"
+cd "$work/src"
+curl -fsSL "https://codeload.github.com/vaayne/oar/tar.gz/$rev" | tar -xz --strip-components=1
+npx --yes pnpm@11.22.0 install --frozen-lockfile
+npx --yes pnpm@11.22.0 run build
+
+node "$script"
+cd "$work"
+node oar.mjs --version
+node oar.mjs run --help >/dev/null
+if [[ "${1:-}" == "--check" ]]; then
+  cmp oar.mjs.gz "$out"
+else
+  cp oar.mjs.gz "$out"
+fi

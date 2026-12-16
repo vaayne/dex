@@ -39,7 +39,7 @@ type CLIBinding struct {
 	Command, Runtime, HostKey, Cwd, ExternalID string
 	RunnerID                                   string
 	remote                                     *outbound.Client
-	local                                      localCLILauncher
+	local                                      cliproc.Spec
 	ProcessGroup                               int
 	bridge                                     *cliBridge
 	InstructionsHash                           string
@@ -96,7 +96,10 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 			}
 			binding.ProcessGroup = 0
 		}
-		local, err := a.localCLILauncher(binding)
+		local, err := a.localCLILauncher(ctx, binding)
+		if errors.Is(err, cliproc.ErrOARNode) {
+			return "", cliproc.ErrOARNode.Error()
+		}
 		if err != nil {
 			return "", "CLI executable not found. Check the CLI path on the Dex host."
 		}

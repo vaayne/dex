@@ -1,8 +1,14 @@
 # OAR CLI providers
 
-Dex uses the run flags in [vaayne/oar at 309b9e72](https://github.com/vaayne/oar/commit/309b9e72)
-(`dex/run-flags`, CLI 0.155.1). Install this build on the Runner and sign in
-to the runtime there. Cursor also needs `@cursor/sdk`.
+Dex and `dex-agent` include [OAR 0.155.1](https://github.com/vaayne/oar/commit/309b9e72)
+from `dex/run-flags`. Install Node.js 24 or later on the provider Runner.
+Install the CLI for your runtime, such as Codex or Claude Code, and sign in
+with the account that runs Dex or `dex-agent`.
+
+With the default command `oar`, Dex uses the executable on the Runner's
+PATH first. If it cannot find one, it runs the bundled CLI with Node.js.
+A custom command or absolute path always selects an external executable.
+For Cursor, use an external OAR installation with `@cursor/sdk`.
 
 1. Open Settings, select Providers, and add a **CLI** provider.
 2. Select the Runner. Enter a name and a unique provider ID.
@@ -15,8 +21,8 @@ The API uses `api: "oar"` and stores the runtime in `args`. An empty command
 selects `oar`. Add a new provider to change the API or Runner. Dex reads models
 and effort levels from OAR. It checks the installation on first use if you
 specify model IDs. Dex uses `oar account usage` for quota when available.
-Update the CLI on the Runner. For a Machine, also update
-[`dex-agent`](remote-machines.md) to a build with `spawn-once`.
+Update Dex for the bundled CLI on Local. For a Machine, update
+[`dex-agent`](remote-machines.md). Update external installations separately.
 
 The provider quota API returns `supported`, an optional `plan`, the account
 flag `rateLimited`, and `windows`. A runtime can report an account with no

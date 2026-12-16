@@ -3,12 +3,52 @@ package cliproc_test
 import (
 	"context"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/recally-io/dex/internal/cliproc"
 )
+
+func TestUserRunsDefaultOARWithoutInstallingIt(t *testing.T) {
+	t.Parallel()
+
+	// Given a host PATH with Node and no OAR executable.
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node is required to exercise the bundled OAR")
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(node, filepath.Join(dir, "node")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	// When the user runs the default OAR command.
+	home := t.TempDir()
+	spec, err := cliproc.ResolveProgram(ctx, "oar", []string{dir}, func(key string) (string, bool) {
+		return home, key == "HOME"
+	})
+	if err != nil {
+		t.Fatalf("resolve default OAR with only Node on PATH: %v", err)
+	}
+	spec.Args, spec.Cwd = []string{"--version"}, t.TempDir()
+	p, err := cliproc.Start(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := io.ReadAll(p.Stdout)
+	p.Stop(true)
+
+	// Then the bundled OAR reports its version.
+	if err != nil || p.ExitCode() != 0 || !strings.Contains(string(output), "0.155.1") {
+		t.Fatalf("OAR version = %q, exit %d, stderr %q, read error %v", output, p.ExitCode(), p.Stderr(), err)
+	}
+}
 
 func TestUserStopsGracefulCLI(t *testing.T) {
 	t.Parallel()

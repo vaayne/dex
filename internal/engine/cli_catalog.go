@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -74,9 +75,15 @@ func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, t
 	}
 
 	path := c.localCLIPath(ctx)
-	program, env, err := cliproc.ResolveProgram(settings.Command, path, os.LookupEnv)
+	ctx, cancel := context.WithTimeoutCause(ctx, limit, timeout("the host"))
+	defer cancel()
+	spec, err := cliproc.ResolveProgram(ctx, settings.Command, path, os.LookupEnv)
 	if err != nil {
-		return &privateError{message: "CLI executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
+		message := "CLI executable not found; install the CLI on the host PATH or set its absolute executable path"
+		if errors.Is(err, cliproc.ErrOARNode) {
+			message = cliproc.ErrOARNode.Error()
+		}
+		return &privateError{message: message, cause: err}
 	}
 	cwd, err := os.MkdirTemp("", "dex-cli-probe-*")
 	if err != nil {
@@ -84,7 +91,6 @@ func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, t
 	}
 	defer os.RemoveAll(cwd)
 
-	ctx, cancel := context.WithTimeoutCause(ctx, limit, timeout("the host"))
-	defer cancel()
-	return probe(ctx, CLIBinding{local: localCLILauncher{program: program, env: env, probe: true}, Command: settings.Command, Runtime: settings.Args, Cwd: cwd})
+	spec.NewSession = true
+	return probe(ctx, CLIBinding{local: spec, Command: settings.Command, Runtime: settings.Args, Cwd: cwd})
 }

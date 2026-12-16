@@ -20,6 +20,7 @@ type Spec struct {
 	Env     []string
 	// The local catalog probe has always run in a separate session.
 	NewSession bool
+	bundledOAR bool
 }
 
 type Process struct {
@@ -39,6 +40,16 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 		return nil, fmt.Errorf("cannot open CLI output: %w", err)
 	}
 	defer output.Close()
+	cleanup := func() {}
+	if spec.bundledOAR {
+		path, err := unpackOAR()
+		if err != nil {
+			_ = stdout.Close()
+			return nil, err
+		}
+		spec.Args = append([]string{path}, spec.Args...)
+		cleanup = func() { _ = os.Remove(path) }
+	}
 	// The watcher owns cancellation. WaitDelay only bounds inherited stderr after exit.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), spec.Program, spec.Args...) //nolint:gosec // The owner selects the host executable. No shell is used.
 	stderr := new(stderrTail)
@@ -46,11 +57,12 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = output, stderr, time.Second
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: !spec.NewSession, Setsid: spec.NewSession}
 	if err := cmd.Start(); err != nil {
+		cleanup()
 		_ = stdout.Close()
 		return nil, err
 	}
 	p := &Process{Pgid: cmd.Process.Pid, Stdout: stdout, cmd: cmd, stderr: stderr}
-	p.watchTerm(ctx, stdout)
+	p.watchTerm(ctx, stdout, cleanup)
 	return p, nil
 }
 
@@ -88,9 +100,13 @@ func GroupExists(group int) bool {
 }
 
 // Give the CLI time to dispose of runtimes in their own process groups.
-func (p *Process) watchTerm(ctx context.Context, stdout *os.File) {
+func (p *Process) watchTerm(ctx context.Context, stdout *os.File, cleanup func()) {
 	done := make(chan struct{})
-	go func() { _ = p.cmd.Wait(); close(done) }()
+	go func() {
+		_ = p.cmd.Wait()
+		cleanup()
+		close(done)
+	}()
 	stop := sync.OnceValue(func() bool {
 		defer stdout.Close()
 		select {

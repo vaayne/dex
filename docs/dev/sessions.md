@@ -156,7 +156,12 @@ Channel, Automation, and Dream inputs use `followUp`.
 ## OAR CLI providers
 
 [Set up OAR](../oar.md) on Local or an Outbound Machine. The provider Runner
-starts the process. The Session Runner owns the workdir. If they differ, Dex
+starts the process. When the default `oar` command is absent from PATH,
+`internal/cliproc` writes the bundled script to a private temporary file
+and runs it with Node.js on that Runner. It removes the file when the
+process exits or fails to start.
+
+The Session Runner owns the workdir. If the two Runners differ, Dex
 starts the CLI in a separate directory and requires the Dex MCP bridge.
 An offline workdir Runner or a missing bridge blocks the turn.
 

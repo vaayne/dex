@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Generate or check artifacts: generate [--check] [db|api|theme|genui|plugins|diagrams]"
+#MISE description="Generate or check artifacts: generate [--check] [db|api|theme|genui|plugins|oar|diagrams]"
 set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
@@ -149,9 +149,12 @@ for target in "${targets[@]}"; do
     theme) gen_theme ;;
     genui) gen_genui ;;
     plugins) gen_plugins ;;
+    oar)
+      if $check; then .mise/scripts/bundle-oar --check; else .mise/scripts/bundle-oar; fi
+      ;;
     diagrams) gen_diagrams ;;
     *)
-      echo "Usage: mise run generate [--check] [db|api|theme|genui|plugins|diagrams [src dst]]" >&2
+      echo "Usage: mise run generate [--check] [db|api|theme|genui|plugins|oar|diagrams [src dst]]" >&2
       exit 2
       ;;
   esac

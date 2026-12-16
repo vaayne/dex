@@ -52,10 +52,11 @@ var machineID = sync.OnceValue(func() string {
 
 // ResolveProgram finds the executable and builds the environment for its process.
 // dirs must come from ExecutablePath. lookup supplies the host-specific values.
-func ResolveProgram(command string, dirs []string, lookup func(string) (string, bool)) (string, []string, error) {
+func ResolveProgram(ctx context.Context, command string, dirs []string, lookup func(string) (string, bool)) (Spec, error) {
 	program, err := FindProgram(command, dirs)
-	if err != nil {
-		return "", nil, err
+	bundled := command == "oar" && errors.Is(err, exec.ErrNotFound)
+	if err != nil && !bundled {
+		return Spec{}, err
 	}
 	env := []string{"PATH=" + strings.Join(dirs, string(os.PathListSeparator))}
 	for _, key := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
@@ -63,7 +64,13 @@ func ResolveProgram(command string, dirs []string, lookup func(string) (string, 
 			env = append(env, key+"="+value)
 		}
 	}
-	return program, env, nil
+	if bundled {
+		program, err = bundledOARNode(ctx, dirs, env)
+		if err != nil {
+			return Spec{}, err
+		}
+	}
+	return Spec{Program: program, Env: env, bundledOAR: bundled}, nil
 }
 
 func ExecutablePath(path, cwd string) []string {
