@@ -96,12 +96,15 @@ const maxSpawnChunk = 32 << 10
 
 const CodeProcessRunning = "process-running"
 const CapabilitySpawnArgs = "spawn-args"
+const CapabilitySpawnTerm = "spawn-term"
 
 type SpawnParams struct {
 	Identity
-	Command    string `json:"command"`
-	Cwd        string `json:"cwd"`
-	BlockGroup int    `json:"blockGroup,omitzero"`
+	Command       string `json:"command"`
+	Cwd           string `json:"cwd"`
+	BlockGroup    int    `json:"blockGroup,omitzero"`
+	GracefulTerm  bool   `json:"gracefulTerm,omitzero"`
+	CaptureStderr bool   `json:"captureStderr,omitzero"`
 	// An empty list supplies no arguments. The agent rejects nil.
 	Args []string `json:"args,omitzero"`
 }
@@ -132,8 +135,9 @@ type InputParams struct {
 }
 
 type SpawnResult struct {
-	GroupGone bool `json:"groupGone"`
-	ExitCode  int  `json:"exitCode"`
+	Stderr    string `json:"stderr,omitempty"`
+	GroupGone bool   `json:"groupGone"`
+	ExitCode  int    `json:"exitCode"`
 }
 
 // OutputParams carries command output. Stream is stdout or stderr.

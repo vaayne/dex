@@ -21,7 +21,9 @@ import { ProviderModels } from "./provider-models";
 const providerId = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 // Use the same Unicode space and control categories as checkCommand in internal/settings.
-function cliCommand(command: string, id: string) {
+function cliCommand(command: string, id: string, kind: string) {
+  if (kind === "oar") return command.trim() || "oar";
+
   return command.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") || (id === "agy" ? "agy" : "");
 }
 
@@ -50,11 +52,13 @@ const kinds = [
   { value: "builtin", label: "Built-in service" },
   { value: "custom", label: "Custom endpoint" },
   { value: "acp", label: "Local CLI" },
+  { value: "oar", label: "OAR CLI" },
 ] as const;
 
 const kindHints = {
   builtin: "Anthropic, OpenAI, OpenRouter and others. Needs a key.",
   custom: "An OpenAI- or Anthropic-compatible HTTP endpoint.",
+  oar: "OAR runs with Full access on the selected Runner. Dex MCP approvals still apply.",
   acp: "A CLI that supports ACP on the Dex host or an Outbound Machine.",
 };
 
@@ -113,21 +117,24 @@ export function ProviderDialog({
   onClose: () => void;
 }) {
   const { notify } = useApp();
-  const apis = Object.keys(settings.apis).filter((value) => value !== "acp");
+  const apis = Object.keys(settings.apis).filter((value) => value !== "acp" && value !== "oar");
   const free = settings.builtins.filter((b) => !settings.providers.some((p) => p.id === b.id));
   // After a save with a listing error, the dialog stays open and edits the saved provider.
   const [savedId, setSavedId] = useState(initial?.id ?? "");
   const existing = settings.providers.find((p) => p.id === savedId) ?? initial;
 
   const [kind, setKind] = useState<(typeof kinds)[number]["value"]>(
-    initial?.api === "acp" ? "acp" : initial?.api ? "custom" : "builtin",
+    initial?.api === "acp" || initial?.api === "oar" ? initial.api : initial?.api ? "custom" : "builtin",
   );
 
   const [builtin, setBuiltin] = useState(initial && !initial.api ? initial.id : (free[0]?.id ?? ""));
   const [name, setName] = useState(initial?.api ? initial.name : "");
   const [id, setId] = useState(initial?.api ? initial.id : "");
   const [idEdited, setIdEdited] = useState(!!initial);
-  const [api, setApi] = useState(initial?.api && initial.api !== "acp" ? initial.api : (apis[0] ?? ""));
+
+  const [api, setApi] = useState(
+    initial?.api && initial.api !== "acp" && initial.api !== "oar" ? initial.api : (apis[0] ?? ""),
+  );
 
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
   const [command, setCommand] = useState(initial?.command ?? "");
@@ -143,9 +150,9 @@ export function ProviderDialog({
   const [tried, setTried] = useState(false);
   const [listingError, setListingError] = useState("");
   const targetId = kind === "builtin" ? builtin : id;
-  const isAcp = kind === "acp";
+  const isCli = kind === "acp" || kind === "oar";
   // No change event covers Machine state, so read it fresh each time the form opens.
-  const runners = useQuery({ ...listRunnersOptions(), enabled: isAcp, staleTime: 0 });
+  const runners = useQuery({ ...listRunnersOptions(), enabled: isCli, staleTime: 0 });
   const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
   const selectedMachine = machines.find((item) => item.id === runnerId);
 
@@ -154,8 +161,9 @@ export function ProviderDialog({
   );
 
   const [customOpen, setCustomOpen] = useState<boolean | undefined>();
-  const showForm = !isAcp || !!existing || (customOpen ?? detected.length === 0);
-  const submittedCommand = cliCommand(command, id);
+  const showForm = kind !== "acp" || !!existing || (customOpen ?? detected.length === 0);
+  const submittedCommand = cliCommand(command, id, kind);
+  const invalidRuntime = kind === "oar" && (!args || /^-|[\p{White_Space}\p{Cc}]/u.test(args));
   const cliError = commandError(submittedCommand);
 
   const save = useMutation({
@@ -188,7 +196,7 @@ export function ProviderDialog({
     },
   });
 
-  const errors: Partial<Record<"id" | "name" | "url" | "key" | "command" | "models", string>> = {};
+  const errors: Partial<Record<"id" | "name" | "url" | "key" | "command" | "args" | "models", string>> = {};
 
   if (kind === "builtin") {
     if (!builtin) errors.id = "Every built-in provider is already added.";
@@ -206,8 +214,10 @@ export function ProviderDialog({
 
     if (!name.trim()) errors.name = "Enter a name.";
 
-    if (isAcp) {
+    if (isCli) {
       if (cliError) errors.command = cliError;
+
+      if (invalidRuntime) errors.args = "Enter one runtime name without spaces or a leading dash.";
     } else {
       const problem = urlError(url.trim());
 
@@ -216,7 +226,7 @@ export function ProviderDialog({
 
     if (!allModels && !models.length) errors.models = "Choose at least one model, or enable all models.";
 
-    if (!isAcp && !errors.models) {
+    if (!isCli && !errors.models) {
       for (const [modelId, cfg] of Object.entries(modelConfigs)) {
         if (!allModels && !models.includes(modelId)) continue;
 
@@ -246,18 +256,18 @@ export function ProviderDialog({
   const listInput = useMemo(() => {
     if (kind === "builtin") return null;
 
-    if (kind === "acp") {
-      const executable = cliCommand(command, id);
+    if (kind === "acp" || kind === "oar") {
+      const executable = cliCommand(command, id, kind);
 
-      return commandError(executable)
+      return commandError(executable) || invalidRuntime
         ? null
-        : { api: "acp", command: executable, args: args.trim(), runnerId };
+        : { api: kind, command: executable, args: args.trim(), runnerId };
     }
 
     return urlError(url.trim())
       ? null
       : { providerId: existing?.id, api, baseUrl: url.trim(), apiKey: key.trim() || undefined };
-  }, [kind, existing?.id, api, url, key, command, args, id, runnerId]);
+  }, [kind, existing?.id, api, url, key, command, id, invalidRuntime, args, runnerId]);
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
 
@@ -307,7 +317,7 @@ export function ProviderDialog({
 
     const activeConfigs: Record<string, ModelConfig> = {};
 
-    if (!isAcp && kind === "custom") {
+    if (!isCli && kind === "custom") {
       for (const [modelId, cfg] of Object.entries(modelConfigs)) {
         if (allModels || models.includes(modelId)) activeConfigs[modelId] = cfg;
       }
@@ -327,8 +337,14 @@ export function ProviderDialog({
           ? { api: "", apiKey: key.trim() }
           : {
               name: name.trim(),
-              ...(isAcp
-                ? { api: "acp", command: submittedCommand, args: args.trim(), autoApprove, runnerId }
+              ...(isCli
+                ? {
+                    api: kind,
+                    command: submittedCommand,
+                    args: args.trim(),
+                    autoApprove: kind === "acp" && autoApprove,
+                    runnerId,
+                  }
                 : customBody),
               models: allModels ? [] : models,
             },
@@ -370,11 +386,18 @@ export function ProviderDialog({
         {!existing ? (
           <div className="flex flex-col gap-1.5">
             <RadioSegments
+              className="max-sm:[&>div]:grid max-sm:[&>div]:h-auto max-sm:[&>div]:grid-cols-2 max-sm:[&>div]:rounded-xl"
               label="Type"
               options={kinds}
               value={kind}
               onChange={(value) => {
                 if (save.isPending) return;
+
+                if (value !== kind && (value === "oar" || kind === "oar")) {
+                  setCommand(value === "oar" ? "oar" : "");
+                  setArgs(value === "oar" ? "" : "acp");
+                }
+
                 setKind(value);
                 setKey("");
                 setAllModels(true);
@@ -387,7 +410,7 @@ export function ProviderDialog({
           </div>
         ) : null}
 
-        {isAcp ? (
+        {isCli ? (
           <Field
             label="Runner"
             hint={
@@ -419,7 +442,7 @@ export function ProviderDialog({
           </Field>
         ) : null}
 
-        {isAcp && !existing ? (
+        {kind === "acp" && !existing ? (
           <div className="flex flex-col items-start gap-2">
             {detected.length ? (
               <>
@@ -519,7 +542,7 @@ export function ProviderDialog({
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
                     value={name}
-                    placeholder={isAcp ? "Antigravity" : "LM Studio"}
+                    placeholder={kind === "oar" ? "OAR" : isCli ? "Antigravity" : "LM Studio"}
                     onChange={(e) => {
                       setName(e.target.value);
 
@@ -547,7 +570,7 @@ export function ProviderDialog({
                 </Field>
               )}
             </div>
-            {isAcp ? (
+            {isCli ? (
               <>
                 <Field
                   label="CLI command"
@@ -560,7 +583,7 @@ export function ProviderDialog({
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
                       className="font-mono"
-                      placeholder="agy"
+                      placeholder={kind === "oar" ? "oar" : "agy"}
                       spellCheck={false}
                       value={command}
                       onChange={(e) => setCommand(e.target.value)}
@@ -568,11 +591,17 @@ export function ProviderDialog({
                   )}
                 </Field>
                 <Field
-                  label="Arguments"
-                  hint="Optional. Separate arguments with spaces. Do not use quotes. Leave empty for no arguments."
+                  label={kind === "oar" ? "Runtime" : "Arguments"}
+                  error={show("args")}
+                  hint={
+                    kind === "oar"
+                      ? "Enter one runtime, such as codex or pi. Native tools have Full access without confirmation."
+                      : "Optional. Separate arguments with spaces. Do not use quotes. Leave empty for no arguments."
+                  }
                 >
-                  {({ id: field, describedBy }) => (
+                  {({ id: field, describedBy, invalid }) => (
                     <Input
+                      aria-invalid={invalid}
                       id={field}
                       aria-describedby={describedBy}
                       className="font-mono"
@@ -582,20 +611,22 @@ export function ProviderDialog({
                     />
                   )}
                 </Field>
-                <Field
-                  label="Auto-approve CLI permissions"
-                  hint="When on, the CLI can run commands and edit files on the Runner without asking. This is outside Dex approvals."
-                >
-                  {({ id: field, describedBy }) => (
-                    <Switch
-                      id={field}
-                      aria-describedby={describedBy}
-                      checked={autoApprove}
-                      onCheckedChange={setAutoApprove}
-                      disabled={save.isPending}
-                    />
-                  )}
-                </Field>
+                {kind === "acp" ? (
+                  <Field
+                    label="Auto-approve CLI permissions"
+                    hint="When on, the CLI can run commands and edit files on the Runner without asking. This is outside Dex approvals."
+                  >
+                    {({ id: field, describedBy }) => (
+                      <Switch
+                        id={field}
+                        aria-describedby={describedBy}
+                        checked={autoApprove}
+                        onCheckedChange={setAutoApprove}
+                        disabled={save.isPending}
+                      />
+                    )}
+                  </Field>
+                ) : null}
               </>
             ) : (
               <>
@@ -634,7 +665,7 @@ export function ProviderDialog({
           </>
         ) : null}
 
-        {isAcp ? null : existing?.keySet && !replace ? (
+        {isCli ? null : existing?.keySet && !replace ? (
           <SavedSecret
             label="API key"
             text="Saved key ••••"
@@ -675,7 +706,7 @@ export function ProviderDialog({
           <ProviderModels
             key={kind}
             input={listInput}
-            isAcp={isAcp}
+            isAcp={isCli}
             all={allModels}
             onAllChange={setAllModels}
             selected={models}
@@ -692,7 +723,7 @@ export function ProviderDialog({
           <p className="font-mono text-xs">{listingError}</p>
           <p className="mt-1">
             The provider stays saved.{" "}
-            {isAcp ? "Check the CLI command and login" : "Check the base URL and the key"}, or add model IDs.
+            {isCli ? "Check the CLI command and login" : "Check the base URL and the key"}, or add model IDs.
           </p>
         </Failure>
       ) : null}

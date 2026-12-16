@@ -691,3 +691,32 @@ func TestUserQueuesAndStopsAcpSession(t *testing.T) {
 		t.Fatalf("fixture prompts: %q, %v", log, err)
 	}
 }
+
+func TestUserRetriesOARAfterSessionCreationFails(t *testing.T) {
+	t.Parallel()
+	// Given a CLI that fails before it reports a session ID.
+	d := startDex(t, t.TempDir(), "")
+	project := t.TempDir()
+	for name, script := range map[string]string{
+		"installation": `echo '[{"runtimeId":"demo","installation":{"kind":"available"}}]'`,
+		"run": `if [ ! -f ready ]; then echo offline >&2; exit 1; fi
+echo '{"kind":"frame","sessionId":"new","body":{"events":[{"kind":"text_delta","text":"connected"}]}}'
+echo '{"outcome":{"kind":"completed"}}'`,
+	} {
+		if err := os.WriteFile(filepath.Join(project, name), []byte(script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.must(t, http.MethodPut, acpSettingsPath, api.ProviderInput{
+		Api: "oar", Command: new("/bin/sh"), Args: new("demo"), Models: &[]string{"default"},
+	}, nil)
+	id := newMachineACPSession(t, d, "", project)
+	// When the first turn fails, the user can fix the CLI and try again.
+	waitACPFailure(t, d, d.send(t, id, "first"), "OAR run failed: offline")
+	if err := os.WriteFile(filepath.Join(project, "ready"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Then the same Dex Session accepts a new turn.
+	d.send(t, id, "retry")
+	d.watch(t, id).until(t, "retry reply", answered("connected"))
+}

@@ -203,6 +203,8 @@ ID just before it sends the prompt. The next ACP turn waits for process cleanup
 before it reads that record. ACP turns can also receive wakes and child results.
 In Claude sessions, Dex sets the tool deny list based on which MCP servers Dex
 supplies for that turn.
+[OAR CLI providers](../oar.md) use the same Runner and Session checks.
+Dex passes the prompt at launch and saves the session ID from the first OAR event.
 See [local ACP CLI providers](sessions.md#local-acp-cli-providers).
 `GET /api/health` exposes
 readiness as `runtimeReady`. Health and Settings remain available during

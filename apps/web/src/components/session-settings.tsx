@@ -230,7 +230,11 @@ export function SessionAcpMode({
   const [modeOpen, setModeOpen] = useState(false);
   const own = session.settings;
   const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
-  const acpProvider = settings.providers.find((p) => p.id === provider && p.api === "acp");
+
+  const acpProvider = settings.providers.find(
+    (p) => p.id === provider && (p.api === "acp" || p.api === "oar"),
+  );
+
   const modes = acpProvider?.acpModes ?? [];
   const selectedMode = own.acpMode || (defaultAcpMode(modes, acpProvider?.command)?.id ?? "");
   const showMode = modes.length > 0;

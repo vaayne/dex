@@ -383,7 +383,11 @@ function Session({
   );
 
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
-  const acpProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "acp");
+
+  const acpProvider = settings.providers.find(
+    (p) => p.id === effectiveModelProvider && (p.api === "acp" || p.api === "oar"),
+  );
+
   const isAcp = Boolean(acpProvider);
 
   const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";

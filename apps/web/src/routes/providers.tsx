@@ -204,14 +204,14 @@ function ProviderCard({
     },
   });
 
-  const isAcp = p.api === "acp";
+  const isCli = p.api === "acp" || p.api === "oar";
   const rows: [string, ReactNode][] = [];
 
-  if (isAcp) {
+  if (isCli) {
     rows.push(["Runner", p.runnerId && p.runnerId !== "local" ? (machine?.name ?? p.runnerId) : "Local"]);
     rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
 
-    if (p.args) rows.push(["Arguments", <Mono key="a">{p.args}</Mono>]);
+    if (p.args) rows.push([p.api === "oar" ? "Runtime" : "Arguments", <Mono key="a">{p.args}</Mono>]);
   } else {
     rows.push(["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"]);
 
@@ -238,7 +238,7 @@ function ProviderCard({
       </span>
     ) : (
       <span key="m" className="font-mono text-xs tabular-nums">
-        {own?.length ?? p.modelCount ?? 0} {p.models.length ? "enabled" : isAcp ? "discovered" : "listed"}
+        {own?.length ?? p.modelCount ?? 0} {p.models.length ? "enabled" : isCli ? "discovered" : "listed"}
       </span>
     ),
   ]);
@@ -249,14 +249,14 @@ function ProviderCard({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <h3 className="text-sm font-medium text-foreground">{p.name}</h3>
           <Mono className="text-xs text-muted-foreground">{p.id}</Mono>
-          {isAcp ? <Badge variant="secondary">Local CLI</Badge> : null}
+          {isCli ? <Badge variant="secondary">{p.api === "oar" ? "OAR CLI" : "Local CLI"}</Badge> : null}
           {users.length ? (
             <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-xs text-primary">
               <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>
             </Badge>
           ) : null}
         </div>
-        {isAcp ? <ProviderUpdate providerId={p.id} name={p.name} /> : null}
+        {p.api === "acp" ? <ProviderUpdate providerId={p.id} name={p.name} /> : null}
         <Button size="xs" variant="ghost" onClick={onEdit} aria-label={`Edit ${p.name}`}>
           Edit
         </Button>
@@ -287,7 +287,7 @@ function ProviderCard({
                       api: p.api,
                       name: p.name,
                       models: p.models,
-                      ...(isAcp
+                      ...(isCli
                         ? {
                             command: p.command,
                             args: p.args,
@@ -307,7 +307,7 @@ function ProviderCard({
                 {retry.isPending ? "Listing…" : "Retry listing"}
               </Button>
               <span className="text-xs text-muted-foreground">
-                {isAcp ? "Check the CLI command and login" : "Check the base URL and the key"}, or enter model
+                {isCli ? "Check the CLI command and login" : "Check the base URL and the key"}, or enter model
                 IDs in Edit.
               </span>
             </div>
@@ -341,7 +341,7 @@ function ProviderCard({
           ))}
         </ul>
       ) : null}
-      {isAcp && !p.error ? <ProviderQuota providerId={p.id} name={p.name} /> : null}
+      {isCli && !p.error ? <ProviderQuota providerId={p.id} name={p.name} /> : null}
     </Panel>
   );
 }

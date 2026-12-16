@@ -37,6 +37,7 @@ var APIs = map[string]string{
 	"openai-responses":   "OpenAI Responses",
 	"anthropic-messages": "Anthropic Messages",
 	"acp":                "Local CLI (ACP)",
+	"oar":                "OAR CLI",
 }
 
 // A custom provider ID becomes a pi-ai provider ID and the first part of a model reference.
@@ -242,7 +243,7 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 		return Provider{}, err
 	}
 	i := slices.IndexFunc(builtins, func(b engine.ProviderInfo) bool { return b.ID == p.ID })
-	if p.API != "acp" {
+	if !engine.IsCLIAPI(p.API) {
 		p.Command, p.RunnerID, p.Args, p.AutoApprove = "", "", "", false
 	}
 	if p.API == "" {
@@ -260,8 +261,8 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 		if i >= 0 {
 			return Provider{}, fmt.Errorf("%w: %q is a built-in provider; choose another ID", ErrInvalid, p.ID)
 		}
-		if p.API == "acp" {
-			if err := s.checkACP(ctx, &p); err != nil {
+		if engine.IsCLIAPI(p.API) {
+			if err := s.checkCLI(ctx, &p); err != nil {
 				return Provider{}, err
 			}
 			p.BaseURL, p.APIKey = "", ""
@@ -278,10 +279,10 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 	case err != nil:
 		return Provider{}, err
 	}
-	if saved.Api == "acp" && (p.API != "acp" || cmp.Or(saved.RunnerID, runner.LocalID) != cmp.Or(p.RunnerID, runner.LocalID)) {
-		return Provider{}, fmt.Errorf("%w: add a new CLI provider to use a different Runner", ErrConflict)
+	if engine.IsCLIAPI(saved.Api) && (saved.Api != p.API || cmp.Or(saved.RunnerID, runner.LocalID) != cmp.Or(p.RunnerID, runner.LocalID)) {
+		return Provider{}, fmt.Errorf("%w: add a new CLI provider to use a different API or Runner", ErrConflict)
 	}
-	if p.API != "acp" {
+	if !engine.IsCLIAPI(p.API) {
 		p.APIKey = cmp.Or(p.APIKey, saved.ApiKey)
 	}
 	if p.API == "" && p.APIKey == "" {
@@ -335,14 +336,14 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 	if _, ok := APIs[p.API]; !ok {
 		return nil, fmt.Errorf("%w: unknown API %q", ErrInvalid, p.API)
 	}
-	if p.API == "acp" {
-		if err := s.checkACP(ctx, &p); err != nil {
+	if engine.IsCLIAPI(p.API) {
+		if err := s.checkCLI(ctx, &p); err != nil {
 			return nil, err
 		}
 	} else if err := checkBaseURL(p.BaseURL); err != nil {
 		return nil, err
 	}
-	if p.API != "acp" && p.APIKey == "" && p.ID != "" {
+	if !engine.IsCLIAPI(p.API) && p.APIKey == "" && p.ID != "" {
 		saved, err := s.q.GetProvider(ctx, p.ID)
 		switch {
 		// A built-in key must not go to a custom URL.
@@ -359,7 +360,7 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 	return models, nil
 }
 
-// ProviderQuota reads the account quota of the saved ACP provider id.
+// ProviderQuota reads the account quota of the saved CLI provider id.
 func (s *Service) ProviderQuota(ctx context.Context, id string) (engine.ACPQuota, error) {
 	quota, err := s.catalog.ACPQuota(ctx, id)
 	return quota, acpError(ctx, err)
@@ -448,7 +449,7 @@ func (s *Service) SpeechEndpoint(ctx context.Context, id string) (speech.Endpoin
 	if err != nil {
 		return speech.Endpoint{}, errors.New("speech provider is not configured")
 	}
-	if row.BaseUrl == "" || row.Api == "anthropic-messages" || row.Api == "acp" {
+	if row.BaseUrl == "" || row.Api == "anthropic-messages" || engine.IsCLIAPI(row.Api) {
 		return speech.Endpoint{}, errors.New("speech needs an explicit OpenAI-compatible provider base URL")
 	}
 	key, err := s.catalog.ProviderAPIKey(ctx, id)
@@ -467,7 +468,7 @@ func (s *Service) SpeechEndpoint(ctx context.Context, id string) (speech.Endpoin
 	return speech.Endpoint{URL: row.BaseUrl, APIKey: key}, nil
 }
 
-func (s *Service) checkACP(ctx context.Context, p *Provider) error {
+func (s *Service) checkCLI(ctx context.Context, p *Provider) error {
 	res, err := runner.ResolveRunner(ctx, s.q, p.RunnerID)
 	if err != nil {
 		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
@@ -479,9 +480,17 @@ func (s *Service) checkACP(ctx context.Context, p *Provider) error {
 		p.RunnerID = ""
 	} else {
 		if res.Kind != runner.KindRunner {
-			return fmt.Errorf("%w: ACP is not supported on this Runner", ErrInvalid)
+			return fmt.Errorf("%w: CLI providers are not supported on this Runner", ErrInvalid)
 		}
 		p.RunnerID = res.ID
+	}
+	if p.API == "oar" {
+		p.Command = cmp.Or(strings.TrimSpace(p.Command), "oar")
+		p.AutoApprove = false
+		if p.Args == "" || strings.HasPrefix(p.Args, "-") || strings.ContainsFunc(p.Args, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+			return fmt.Errorf("%w: enter one OAR runtime name without spaces or a leading dash", ErrInvalid)
+		}
+		return checkCommand(p)
 	}
 	p.Args = strings.TrimSpace(p.Args)
 	if strings.ContainsRune(p.Args, '\x00') {
@@ -559,7 +568,7 @@ func marshalModelConfigs(configs map[string]engine.ModelConfig) (string, error) 
 }
 
 func cleanModelConfigs(api string, enabled []string, configs map[string]engine.ModelConfig) (map[string]engine.ModelConfig, error) {
-	if api == "" || api == "acp" || len(configs) == 0 {
+	if api == "" || engine.IsCLIAPI(api) || len(configs) == 0 {
 		return nil, nil
 	}
 	out := make(map[string]engine.ModelConfig, len(configs))

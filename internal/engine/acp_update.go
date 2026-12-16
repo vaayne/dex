@@ -97,6 +97,9 @@ func (c *Catalog) acpNpmInstall(ctx context.Context, providerID string) (npmHost
 	c.mu.Lock()
 	r := c.custom[providerID]
 	c.mu.Unlock()
+	if r != nil && r.settings.API == "oar" {
+		return nil, npmInstall{}, false, nil
+	}
 	if r == nil || r.settings.API != "acp" {
 		return nil, npmInstall{}, false, ErrNoAcpProvider
 	}

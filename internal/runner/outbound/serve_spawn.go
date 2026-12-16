@@ -64,7 +64,8 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	if err != nil {
 		return SpawnResult{}, fmt.Errorf("cannot find the ACP executable: %w", err)
 	}
-	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: params.Args, Cwd: cwd, Env: environment})
+	proc, err := acpproc.Start(ctx, acpproc.Spec{Program: program, Args: params.Args, Cwd: cwd, Env: environment,
+		GracefulTerm: params.GracefulTerm, CaptureStderr: params.CaptureStderr})
 	if err != nil {
 		return SpawnResult{}, err
 	}
@@ -97,7 +98,7 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	case <-inputDone:
 		graceful = true
 	}
-	result := SpawnResult{GroupGone: proc.Stop(graceful), ExitCode: proc.ExitCode()}
+	result := SpawnResult{GroupGone: proc.Stop(graceful), ExitCode: proc.ExitCode(), Stderr: proc.Stderr()}
 	<-inputDone
 	<-outputDone
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {

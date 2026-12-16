@@ -50,7 +50,7 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     []string{MethodSpawn, CapabilitySpawnArgs},
+		Capabilities:     []string{MethodSpawn, CapabilitySpawnArgs, CapabilitySpawnTerm},
 		AcpHostKey:       meta.AcpHostKey,
 		AcpMCPCommand:    meta.AcpMCPCommand,
 		AcpMCPURL:        meta.AcpMCPURL,
