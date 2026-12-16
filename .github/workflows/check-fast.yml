@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.5.0
+      - uses: jdx/mise-action@v5.6.0
         with:
           install: true
           cache: true
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.5.0
+      - uses: jdx/mise-action@v5.6.0
         with:
           install: true
           cache: true
@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.5.0
+      - uses: jdx/mise-action@v5.6.0
         with:
           install: true
           cache: true

@@ -8,7 +8,7 @@ Shipped contracts remain authoritative:
 
 - [Web client contract](docs/dev/web.md) for routes, state, and host handshakes.
 - [Web UI rules](apps/web/AGENTS.md) for shadcn/Base UI and lint guards.
-- Native shell handshakes and mobile tabs (`DexMobileTabs/1`: Bots, Board,
+- Native shell handshakes and mobile tabs (Bots, Board,
   Integrations, Settings): [docs/dev/native-client.md](docs/dev/native-client.md)
 - Interactive reference-only proposal (in-memory mock, not normative over
   shipped routes): [docs/design/prototype.html](docs/design/prototype.html)
@@ -99,17 +99,19 @@ sets the order of the shell and workspace changes.
 
 - **Unified responsive shell:** Web and native (`apps/native`) use the same
   three size tiers across macOS, iOS, iPadOS, and Android:
-  - **Mobile** (`width < 640` or `height < 500`): full-width content with a
-    top-left toggle that opens the left-edge sidebar drawer.
+  - **Mobile** (`width < 640` or `height < 500`): iOS and Android show bottom
+    tabs for Bots, Board, Integrations, and Settings on root pages. Web and
+    macOS keep the top-left toggle and sidebar drawer.
   - **Pad** (`640 <= width < 1024` and `height >= 500`): a docked 56pt/px icon
-    rail on the left plus the same left-edge sidebar drawer.
-  - **Desktop** (`width >= 1024` and `height >= 500`): a docked collapsible
-    sidebar. On macOS, let NSGo own the title bar, menus, and window material.
-    Keep the main pane and narrow drawer opaque.
-- **Workspace:** Open the default Bot Main Chat directly. Keep one warm
+    rail on the left. Only Web and macOS also have a drawer.
+  - **Desktop** (`width >= 1024` and `height >= 500`): a docked sidebar.
+    On iOS and Android it stays open. On macOS, let NSGo own the title bar,
+    menus, and window material. Keep the main pane and narrow drawer opaque.
+- **Workspace:** On iOS and Android, restore the last route per workspace.
+  On first launch, open Bots in the Mobile tier. Otherwise, open Main Chat. Keep one warm
   `DexEmbedded/1` canvas per workspace for Chat, Board, Task Detail,
   Integrations, and configuration, and keep it mounted across window resizes
-  and orientation changes. Hide it only on the native Sessions page. Do not
+  and orientation changes. Hide it on the native Bots and Sessions pages. Do not
   show a second sidebar, tab bar, or title bar. Keep Quick Ask on the native
   palette.
 

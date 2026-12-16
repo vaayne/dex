@@ -81,6 +81,9 @@ func TestUserChoosesAndForgetsLocalWorkspace(t *testing.T) {
 	if got, _ := app.Storage().GetItem(savedOriginKey); got != localWorkspaceTarget {
 		t.Fatalf("saved workspace = %q, want local", got)
 	}
+	if len(app.QueryMounted("id:tab-bar")) != 0 {
+		app.SelectTab("id:tab-bar", 1)
+	}
 	app.WaitFor("id:dex-workspace", 15*time.Second)
 	app.Emit("id:dex-workspace", "failure", nil)
 	app.Find("text:Could not open the local workspace")
@@ -142,6 +145,14 @@ func TestUserKeepsTheMobileWorkspaceAboveTheKeyboard(t *testing.T) {
 	}
 	env.KeyboardHeight = 0
 	app.SetEnvironment(env)
+	web = app.Find("id:workspace-shell").Bounds()
+	if bottom := web.Origin.Y + web.Size.Height; bottom != height {
+		t.Errorf("workspace bottom with tabs = %v, want %v", bottom, height)
+	}
+	app.SelectTab("id:tab-bar", 1)
+	app.Emit(workspaceView, "hostMessage", `{"op":"ready","embedded":true}`)
+	embeddedRoute(app, "/board")
+	embeddedRoute(app, "/board/T-1")
 	web = app.Find("id:workspace-shell").Bounds()
 	if bottom := web.Origin.Y + web.Size.Height; bottom != height-env.SafeArea.Bottom {
 		t.Errorf("workspace bottom without the keyboard = %v, want %v", bottom, height-env.SafeArea.Bottom)

@@ -78,6 +78,7 @@ def run():
         tap("Sign in")
 
     def open_chat():
+        tap("Dex QA")
         get("Message Dex QA", kind="android.widget.EditText")
 
     def send(marker):
@@ -86,19 +87,14 @@ def run():
         tap("Send message", kind="android.widget.Button")
         get("echo: " + marker, wait=30)
 
-    def open_drawer():
-        tap("Toggle Sidebar")
-
     def open_general_settings():
-        open_drawer()
-        tap(resource="drawer-settings")
+        tap("Back")
+        tap("Settings")
         # A successful authenticated API load renders this Web-only heading.
         get("Bot defaults")
 
     def switch_workspace_from_settings():
-        open_drawer()
-        tap(resource="drawer-workspace")
-        get(resource="server-address")
+        tap("Switch workspace")
 
     def start():
         adb("shell", "am", "start", "-n", "io.recally.dex/dev.oneo.nsgo.NsgoActivity")
@@ -125,13 +121,14 @@ def run():
         send(marker)
         adb("shell", "am", "force-stop", "io.recally.dex")
         start()
-        open_chat()
+        get("Message Dex QA", kind="android.widget.EditText")
         get("echo: " + marker)
         open_general_settings()
         primary_requests = chat_requests(args.primary)[primary_start:]
         if len(primary_requests) < 2 or primary_requests[-1].get("qa_primary_cookie") != "present":
             raise AssertionError("Primary WebView did not return the marker cookie after restart")
         switch_workspace_from_settings()
+        tap(resource="add-server-button")
         connect(args.alternate)
         sign_in()
         open_chat()
@@ -141,7 +138,7 @@ def run():
             raise AssertionError("The first alternate WebView request must not carry the primary marker cookie")
         open_general_settings()
         switch_workspace_from_settings()
-        tap("Forget server")
+        tap(resource=f"workspace-item-{args.alternate}-forget")
         get("Connect to Dex")
         connect(args.alternate)
         print("PASS: chat, restart, switch from Settings between same-host ports, forget and sign in again")

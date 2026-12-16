@@ -310,10 +310,10 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 	}
 }
 
-func TestMobileDrawerTouchTargetsAndSelectedBotActions(t *testing.T) {
+func TestUserKeepsTheDrawerInANarrowMacWindow(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
-		t.Skip("uses headless mobile drawer layout")
+		t.Skip("uses the narrow macOS drawer layout")
 	}
 	client := startNativeTestHTTP(t)
 	setNativeTestModel(t, client, "echo")
@@ -349,7 +349,7 @@ func TestMobileDrawerTouchTargetsAndSelectedBotActions(t *testing.T) {
 	)
 	app.WaitFor(workspaceView, 15*time.Second)
 
-	// Open the mobile drawer.
+	// A narrow macOS window keeps its drawer even with a phone idiom.
 	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
 	app.WaitFor("id:sidebar-drawer", 10*time.Second)
 	app.WaitFor("id:drawer-sidebar >> text:Second Bot", 10*time.Second)

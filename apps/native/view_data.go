@@ -148,8 +148,8 @@ func (a viewAction) feedback() core.Node {
 	}}
 }
 
-func viewDialog(cx *core.Scope, title string, open *core.Signal[bool], disabled func() bool, children, actions []core.Node) ui.Dialog {
-	return ui.Dialog{Title: title, Open: open.Get, OnOpenChange: func(next bool, _ base.Reason) {
+func viewDialog(cx *core.Scope, title string, open *core.Signal[bool], disabled func() bool, children, actions []core.Node) core.Node {
+	return nativeDialog{Title: title, Open: open.Get, OnOpenChange: func(next bool, _ base.Reason) {
 		if disabled == nil || !disabled() {
 			open.Set(next)
 		}
