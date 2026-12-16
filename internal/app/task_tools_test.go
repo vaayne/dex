@@ -147,26 +147,6 @@ func TestUserTracksWorkThroughTaskTools(t *testing.T) {
 	}
 }
 
-func TestUserReadsAcceptanceCriteriaAfterTaskSplit(t *testing.T) {
-	t.Parallel()
-	d := startDex(t, t.TempDir(), "")
-	var main sessionListItem
-	d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
-	var parent, child tasktools.TaskInfo
-	taskToolJSON(t, d, main.ID, "task_new", map[string]string{"title": "Ship login", "status": "in_progress"}, &parent)
-
-	const criteria = "Expired links must be rejected."
-	taskToolJSON(t, d, parent.ResponsibleSessionID, "task_split", map[string]string{
-		"parentId": parent.Key, "title": "Implement email sign-in", "acceptanceCriteria": criteria,
-	}, &child)
-
-	var got tasktools.TaskDetail
-	taskToolJSON(t, d, main.ID, "task_read", map[string]string{"id": child.Key}, &got)
-	if got.AcceptanceCriteria != criteria {
-		t.Fatalf("subtask %s acceptance criteria = %q, want %q", child.Key, got.AcceptanceCriteria, criteria)
-	}
-}
-
 func TestUserReadsTaskByKey(t *testing.T) {
 	t.Parallel()
 	d := startDex(t, t.TempDir(), "")

@@ -157,8 +157,6 @@ test.each([
   ["skill_import", { path: "/repo/review" }, "Imported skill", "review"],
   ["automation_report", { outcome: "unchanged" }, "Reported Automation outcome", "unchanged"],
   ["bot_get", { bot: "owner" }, "Read Bot", "owner"],
-  ["task_split", { title: "Break down work", parentId: "T-37" }, "Split Task", "Break down work"],
-  ["task_split", { parentId: "T-37" }, "Split Task", "T-37"],
   [
     "channel_request_change",
     { operation: "disconnect", bot: "owner" },

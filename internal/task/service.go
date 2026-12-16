@@ -104,12 +104,10 @@ func (s *Service) CreateTask(ctx context.Context, actor Actor, source string, p 
 // Detail holds a Task and its related records from one snapshot.
 type Detail struct {
 	Summary
-	ParentTask             *sqlc.Task
-	Subtasks, Dependencies []sqlc.Task
-	Entries                []sqlc.TaskEntry
-	Questions              []sqlc.Question
-	Objects                []sqlc.TaskObject
-	Waits                  []sqlc.TaskWait
+	Entries   []sqlc.TaskEntry
+	Questions []sqlc.Question
+	Objects   []sqlc.TaskObject
+	Waits     []sqlc.TaskWait
 }
 
 // Detail reads the Owner's full timeline by Task key or UUID.
@@ -142,14 +140,6 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 	}
 	out := Detail{Entries: entries, Questions: questions, Objects: objects, Waits: waits}
 	if out.Summary, err = ReadTaskSummary(ctx, q, task, true); err != nil {
-		return Detail{}, err
-	}
-	out.ParentTask, out.Dependencies, err = UpstreamTasks(ctx, q, task)
-	if err != nil {
-		return Detail{}, err
-	}
-	out.Subtasks, err = q.ListSubtasks(ctx, sql.NullString{String: task.ID, Valid: true})
-	if err != nil {
 		return Detail{}, err
 	}
 	return out, tx.Commit()

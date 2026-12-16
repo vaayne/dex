@@ -10,6 +10,11 @@ WHERE (t.status NOT IN ('done', 'cancelled') OR @include_closed)
   ))
 ORDER BY t.updated_at DESC, t.id DESC;
 
+-- name: ListOwnerTaskReviews :many
+SELECT t.* FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+WHERE t.status = 'in_review' AND t.reviewer_kind = 'owner'
+ORDER BY t.updated_at DESC, t.number DESC;
+
 -- name: UpdateTaskRoles :one
 UPDATE tasks SET assignee_bot_id = @assignee_bot_id, reviewer_kind = @reviewer_kind
 WHERE id = @id RETURNING *;

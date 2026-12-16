@@ -9,10 +9,8 @@ import {
   ExternalLink,
   FileText,
   Link2,
-  ListTree,
   MessageSquare,
   MoreHorizontal,
-  Plus,
   UserCheck,
 } from "lucide-react";
 import {
@@ -20,22 +18,13 @@ import {
   listArtifactVersionsOptions,
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import {
-  addTaskDependency,
-  createTaskEntry,
-  removeTaskDependency,
-  reviewTask,
-  sendMessage,
-  splitTask,
-  updateTask,
-} from "../api/generated/sdk.gen";
+import { createTaskEntry, reviewTask, sendMessage, updateTask } from "../api/generated/sdk.gen";
 import type {
   Bot,
   TaskDetail,
   TaskEntry,
   TaskLink,
   TaskQuestion,
-  TaskRef,
   TaskReview,
   TaskReviewerKind,
   TaskSession,
@@ -79,7 +68,7 @@ import { newId } from "../lib/utils";
 
 class TaskConflict extends Error {}
 
-type ActiveDialog = "rename" | "reviewer" | "subtask" | "dependency" | null;
+type ActiveDialog = "rename" | "reviewer" | null;
 
 export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   const detail = useQuery(getTaskOptions({ path: { taskKey } }));
@@ -129,13 +118,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
   const assignee = botOf(task.assigneeBotId);
   const deliverables = taskDeliverables(detail.entries);
 
-  const hasContext =
-    Boolean(detail.parentTask) ||
-    detail.subtasks.length > 0 ||
-    detail.dependencies.length > 0 ||
-    detail.sessions.length > 0 ||
-    detail.links.length > 0 ||
-    deliverables.length > 0;
+  const hasContext = detail.sessions.length > 0 || detail.links.length > 0 || deliverables.length > 0;
 
   const patchTask = useMutation({
     mutationFn: async (changes: TaskUpdate) => {
@@ -191,12 +174,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           <DropdownMenuContent align="end" className="w-48">
             <DropdownMenuItem onClick={() => setDialog("rename")}>Rename task</DropdownMenuItem>
             <DropdownMenuItem onClick={() => setDialog("reviewer")}>Set reviewer</DropdownMenuItem>
-            {detail.canSplit ? (
-              <DropdownMenuItem onClick={() => setDialog("subtask")}>Add subtask</DropdownMenuItem>
-            ) : null}
-            {detail.parentTask ? (
-              <DropdownMenuItem onClick={() => setDialog("dependency")}>Add dependency</DropdownMenuItem>
-            ) : null}
             <DropdownMenuSeparator />
             {open ? (
               <DropdownMenuItem
@@ -225,8 +202,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           bots={bots}
           latestSession={latestTaskSession(detail.sessions)}
           pending={patchTask.isPending}
-          canSplit={detail.canSplit}
-          hasParent={Boolean(detail.parentTask)}
           onPatch={(changes) => patchTask.mutate(changes)}
           onOpenDialog={setDialog}
         />
@@ -237,13 +212,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           <div className="space-y-6 xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0">
             {mainColumn}
             <aside aria-label="Task context" className="min-w-0 space-y-3">
-              <TaskContextCards
-                detail={detail}
-                deliverables={deliverables}
-                open={open}
-                canSplit={detail.canSplit}
-                onOpenDialog={setDialog}
-              />
+              <TaskContextCards detail={detail} deliverables={deliverables} open={open} />
             </aside>
           </div>
         ) : (
@@ -274,20 +243,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           }}
         />
       ) : null}
-
-      {dialog === "subtask" ? (
-        <SubtaskDialog taskKey={task.key} onClose={() => setDialog(null)} onCreated={() => setDialog(null)} />
-      ) : null}
-
-      {dialog === "dependency" && detail.parentTask ? (
-        <DependencyDialog
-          task={task}
-          parentKey={detail.parentTask.key}
-          dependencies={detail.dependencies}
-          onClose={() => setDialog(null)}
-          onAdded={() => setDialog(null)}
-        />
-      ) : null}
     </FramedPage>
   );
 }
@@ -308,8 +263,6 @@ function TaskPropertyStrip({
   bots,
   latestSession,
   pending,
-  canSplit,
-  hasParent,
   onPatch,
   onOpenDialog,
 }: {
@@ -318,8 +271,6 @@ function TaskPropertyStrip({
   bots: Bot[];
   latestSession?: TaskSession;
   pending: boolean;
-  canSplit: boolean;
-  hasParent: boolean;
   onPatch: (changes: TaskUpdate) => void;
   onOpenDialog: (dialog: ActiveDialog) => void;
 }) {
@@ -496,35 +447,6 @@ function TaskPropertyStrip({
           {task.attentionReason ? <span>Attention: {task.attentionReason.replaceAll("_", " ")}</span> : null}
           {task.nextCheckAt ? (
             <span className="tabular-nums">Next check: {new Date(task.nextCheckAt).toLocaleString()}</span>
-          ) : null}
-        </div>
-      ) : null}
-
-      {canSplit || hasParent ? (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2">
-          {canSplit ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              onClick={() => onOpenDialog("subtask")}
-            >
-              <Plus className="size-3.5" />
-              Subtask
-            </Button>
-          ) : null}
-          {hasParent ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              onClick={() => onOpenDialog("dependency")}
-            >
-              <Plus className="size-3.5" />
-              Dependency
-            </Button>
           ) : null}
         </div>
       ) : null}
@@ -790,32 +712,15 @@ function TaskContextCards({
   detail,
   deliverables,
   open,
-  canSplit,
-  onOpenDialog,
 }: {
   detail: TaskDetail;
   deliverables: VersionRef[];
   open: boolean;
-  canSplit: boolean;
-  onOpenDialog: (dialog: ActiveDialog) => void;
 }) {
-  const client = useQueryClient();
-
-  const removeDep = useMutation({
-    mutationFn: (depKey: string) =>
-      removeTaskDependency({ path: { taskKey: detail.task.key, depKey }, throwOnError: true }),
-    onSuccess: () => invalidateTasks(client),
-  });
-
-  const hasHierarchy =
-    Boolean(detail.parentTask) || detail.subtasks.length > 0 || detail.dependencies.length > 0;
-
   const hasRuns = detail.sessions.length > 0;
   const hasLinks = detail.links.length > 0;
 
-  if (!hasHierarchy && !hasRuns && !hasLinks && deliverables.length === 0) return null;
-
-  const doneSubtasks = detail.subtasks.filter((subtask) => subtask.status === "done").length;
+  if (!hasRuns && !hasLinks && deliverables.length === 0) return null;
 
   return (
     <div className="space-y-3">
@@ -864,89 +769,6 @@ function TaskContextCards({
         </div>
       ) : null}
 
-      {hasHierarchy ? (
-        <div className="space-y-3 rounded-lg border border-border bg-card p-3.5 text-sm">
-          {detail.parentTask ? (
-            <section aria-label="Parent Task" className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted-foreground">Parent</span>
-              <TaskInlineLink task={detail.parentTask} />
-            </section>
-          ) : null}
-
-          {detail.subtasks.length > 0 ? (
-            <section
-              aria-label="Subtasks"
-              className={detail.parentTask ? "border-t border-border/70 pt-3" : undefined}
-            >
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <ListTree className="size-3.5" aria-hidden />
-                  <span>Subtasks</span>
-                  <span className="font-mono">
-                    {doneSubtasks}/{detail.subtasks.length}
-                  </span>
-                </div>
-                {canSplit ? (
-                  <Button type="button" variant="ghost" size="xs" onClick={() => onOpenDialog("subtask")}>
-                    <Plus className="size-3" />
-                    Add
-                  </Button>
-                ) : null}
-              </div>
-              <ul className="divide-y divide-border/70">
-                {detail.subtasks.map((subtask) => (
-                  <li key={subtask.key} className="py-1.5 first:pt-0 last:pb-0">
-                    <TaskInlineLink task={subtask} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
-          {detail.dependencies.length > 0 ? (
-            <section
-              aria-label="Dependencies"
-              className={
-                detail.parentTask || detail.subtasks.length > 0 ? "border-t border-border/70 pt-3" : undefined
-              }
-            >
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Depends on ({detail.dependencies.length})
-                </span>
-                {detail.parentTask ? (
-                  <Button type="button" variant="ghost" size="xs" onClick={() => onOpenDialog("dependency")}>
-                    <Plus className="size-3" />
-                    Add
-                  </Button>
-                ) : null}
-              </div>
-              <ul className="divide-y divide-border/70">
-                {detail.dependencies.map((dep) => (
-                  <li
-                    key={dep.key}
-                    className="flex items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
-                  >
-                    <TaskInlineLink task={dep} />
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      disabled={removeDep.isPending}
-                      onClick={() => removeDep.mutate(dep.key)}
-                    >
-                      Remove
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-              {removeDep.error ? (
-                <Failure title="Could not remove dependency" error={removeDep.error} />
-              ) : null}
-            </section>
-          ) : null}
-        </div>
-      ) : null}
-
       {deliverables.length > 0 ? (
         <section aria-label="Deliverables" className="rounded-lg border border-border bg-card p-3.5 text-sm">
           <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -986,25 +808,6 @@ function DeliverableCard({ deliverable }: { deliverable: VersionRef }) {
   const name = history.data?.artifact.name ?? deliverable.name;
 
   return <VersionCard version={{ ...deliverable, name }} />;
-}
-
-function TaskInlineLink({ task }: { task: TaskRef }) {
-  return (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-      <Link
-        className="inline-flex min-w-0 items-center gap-2 font-medium text-foreground hover:underline [overflow-wrap:anywhere]"
-        to="/board/$taskKey"
-        params={{ taskKey: task.key }}
-      >
-        <span aria-hidden className={statusDotClass(task.status)} />
-        <span className="font-mono text-xs font-normal text-muted-foreground">{task.key}</span>
-        <span className="truncate">{task.title}</span>
-      </Link>
-      <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-        {statusLabel[task.status]}
-      </span>
-    </div>
-  );
 }
 
 function RelatedLinkItem({ link, open }: { link: TaskLink; open: boolean }) {
@@ -1463,133 +1266,6 @@ function ReviewerDialog({
           </Select>
         )}
       </Field>
-    </AdaptiveOverlay>
-  );
-}
-
-function SubtaskDialog({
-  taskKey,
-  onClose,
-  onCreated,
-}: {
-  taskKey: string;
-  onClose: () => void;
-  onCreated: () => void;
-}) {
-  const [title, setTitle] = useState("");
-  const client = useQueryClient();
-
-  const split = useMutation({
-    mutationFn: (childTitle: string) =>
-      splitTask({ path: { taskKey }, body: { title: childTitle }, throwOnError: true }),
-    onSuccess: async () => {
-      await invalidateTasks(client);
-      onCreated();
-    },
-  });
-
-  return (
-    <AdaptiveOverlay
-      title="Add subtask"
-      pending={split.isPending}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" disabled={split.isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={!title.trim() || split.isPending} onClick={() => split.mutate(title.trim())}>
-            Add subtask
-          </Button>
-        </>
-      }
-    >
-      <Field label="Subtask title">
-        {({ id }) => (
-          <Input
-            id={id}
-            value={title}
-            maxLength={160}
-            autoFocus
-            placeholder="Subtask title"
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        )}
-      </Field>
-      {split.error ? <Failure title="Could not add subtask" error={split.error} /> : null}
-    </AdaptiveOverlay>
-  );
-}
-
-function DependencyDialog({
-  task,
-  parentKey,
-  dependencies,
-  onClose,
-  onAdded,
-}: {
-  task: TaskSummary;
-  parentKey: string;
-  dependencies: TaskRef[];
-  onClose: () => void;
-  onAdded: () => void;
-}) {
-  const client = useQueryClient();
-  const parent = useQuery(getTaskOptions({ path: { taskKey: parentKey } }));
-  const [selected, setSelected] = useState("");
-
-  const siblings = (parent.data?.subtasks ?? []).filter(
-    (sibling) =>
-      sibling.key !== task.key && !dependencies.some((dependency) => dependency.key === sibling.key),
-  );
-
-  const add = useMutation({
-    mutationFn: (depKey: string) =>
-      addTaskDependency({
-        path: { taskKey: task.key },
-        body: { dependsOn: depKey },
-        throwOnError: true,
-      }),
-    onSuccess: async () => {
-      await invalidateTasks(client);
-      onAdded();
-    },
-  });
-
-  return (
-    <AdaptiveOverlay
-      title="Add dependency"
-      description="This task waits for incomplete tasks in its dependency list."
-      pending={add.isPending}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" disabled={add.isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={!selected || add.isPending} onClick={() => add.mutate(selected)}>
-            Add dependency
-          </Button>
-        </>
-      }
-    >
-      {siblings.length ? (
-        <Field label="Sibling task">
-          {({ id }) => (
-            <Select id={id} value={selected} onChange={(event) => setSelected(event.target.value)}>
-              <option value="">Select a sibling task…</option>
-              {siblings.map((sibling) => (
-                <option key={sibling.key} value={sibling.key}>
-                  {sibling.key} · {sibling.title}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      ) : (
-        <p className="text-sm text-muted-foreground">No available sibling tasks to depend on.</p>
-      )}
-      {add.error ? <Failure title="Could not add dependency" error={add.error} /> : null}
     </AdaptiveOverlay>
   );
 }

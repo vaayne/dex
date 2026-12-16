@@ -221,15 +221,14 @@ sets the order of the shell and workspace changes.
      collapsed by default using compact single-line rows) at the bottom.
 - **Task Detail.** Place a compact Status & Action Bar at the top (Status,
   Assignee Bot, Reviewer, work state, Blocked badge, Delivery session,
-  Stop/Resume delivery, Updated time, short attention/next-check facts, and
-  Subtask/Dependency triggers). Place Review and Blocker banners at the top of
-  the main column, followed by a standalone Brief card (Result, Goal,
-  Acceptance criteria) that collapses long briefs by default with an explicit
-  toggle, and a unified Activity Stream (pinned Composer above a newest-first
-  Timeline, demoting Composer submit when Review approval is primary). When
-  context exists (parent, subtasks, dependencies, sessions, links, or
-  deliverables), use a wide page with a `20rem` right context rail at `xl` and
-  above; otherwise keep the default single-column width.
+  Stop/Resume delivery, Updated time, and short attention/next-check facts).
+  Place Review and Blocker banners at the top of the main column, followed by
+  a standalone Brief card (Result, Goal, Acceptance criteria) that collapses
+  long briefs by default with an explicit toggle, and a unified Activity
+  Stream (pinned Composer above a newest-first Timeline, demoting Composer
+  submit when Review approval is primary). When context exists (sessions,
+  links, or deliverables), use a wide page with a `20rem` right context rail
+  at `xl` and above; otherwise keep the default single-column width.
 
 ## 6. Motion and verification
 

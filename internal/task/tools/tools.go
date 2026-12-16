@@ -46,7 +46,7 @@ func (s *Service) ConfigureChannelOrigins(userOrigin func(string) bool) {
 
 // Handlers binds the engine tools to this service.
 func (s *Service) Handlers() TaskTools {
-	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post, Split: s.Split}
+	return TaskTools{List: s.List, Read: s.Read, New: s.New, Update: s.Update, Post: s.Post}
 }
 
 func invalid(format string, args ...any) error {

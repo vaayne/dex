@@ -16,7 +16,6 @@ type TaskTools struct {
 	New    func(context.Context, engine.TaskContext, TaskNewArgs) (TaskInfo, error)
 	Update func(context.Context, engine.TaskContext, TaskUpdateArgs) (TaskInfo, error)
 	Post   func(context.Context, engine.TaskContext, TaskPostArgs) (TaskEntryInfo, error)
-	Split  func(context.Context, engine.TaskContext, TaskSplitArgs) (TaskInfo, error)
 }
 
 type TaskListArgs struct {
@@ -24,22 +23,10 @@ type TaskListArgs struct {
 }
 
 type TaskReadArgs struct {
-	IncludeUpstream bool     `json:"includeUpstream,omitzero"`
-	ID              string   `json:"id"`
-	AfterSeq        *int64   `json:"afterSeq,omitzero"`
-	Limit           int64    `json:"limit,omitzero"`
-	Tags            []string `json:"tags,omitempty"`
-}
-
-type TaskSplitArgs struct {
-	AcceptanceCriteria string   `json:"acceptanceCriteria,omitempty"`
-	ParentID           string   `json:"parentId"`
-	Title              string   `json:"title"`
-	AssigneeBotID      string   `json:"assigneeBotId,omitempty"`
-	Note               string   `json:"note,omitempty"`
-	Status             string   `json:"status,omitempty"`
-	Reviewer           string   `json:"reviewer,omitempty"`
-	DependsOn          []string `json:"dependsOn,omitempty"`
+	ID       string   `json:"id"`
+	AfterSeq *int64   `json:"afterSeq,omitzero"`
+	Limit    int64    `json:"limit,omitzero"`
+	Tags     []string `json:"tags,omitempty"`
 }
 
 type TaskNewArgs struct {
@@ -129,24 +116,14 @@ type TaskWaitInfo struct {
 	Alert      bool   `json:"alert"`
 }
 
-type UpstreamContext struct {
-	Key      string          `json:"key"`
-	Title    string          `json:"title"`
-	Status   string          `json:"status"`
-	Relation string          `json:"relation"`
-	Entries  []TaskEntryInfo `json:"entries,omitempty"`
-}
-
 type TaskDetail struct {
 	TaskInfo
-	Upstream        []UpstreamContext  `json:"upstream,omitempty"`
-	UpstreamHasMore bool               `json:"upstreamHasMore,omitzero"`
-	Blockers        []tasksvc.Blocker  `json:"blockers"`
-	Entries         []TaskEntryInfo    `json:"entries"`
-	Questions       []TaskQuestionInfo `json:"openQuestions"`
-	Links           []TaskLinkInfo     `json:"links"`
-	NextCursor      int64              `json:"nextCursor"`
-	HasMore         bool               `json:"hasMore"`
+	Blockers   []tasksvc.Blocker  `json:"blockers"`
+	Entries    []TaskEntryInfo    `json:"entries"`
+	Questions  []TaskQuestionInfo `json:"openQuestions"`
+	Links      []TaskLinkInfo     `json:"links"`
+	NextCursor int64              `json:"nextCursor"`
+	HasMore    bool               `json:"hasMore"`
 }
 
 func taskIDSchema() map[string]any {
@@ -158,10 +135,9 @@ func taskEnum(values ...string) map[string]any {
 }
 
 func readTool(handlers TaskTools) engine.ContextJSONTool {
-	return engine.NewContextJSONTool("task_read", "Read Task details and Timeline entries. Omit afterSeq for a compact selection. Set afterSeq to 0 to start a full Timeline scan, then use nextCursor for each next page. Use includeUpstream for a compact read of the direct parent and dependencies. External entries have no text.",
+	return engine.NewContextJSONTool("task_read", "Read Task details and Timeline entries. Omit afterSeq for a compact selection. Set afterSeq to 0 to start a full Timeline scan, then use nextCursor for each next page. External entries have no text.",
 		engine.ObjectSchema([]string{"id"}, map[string]any{
-			"includeUpstream": map[string]any{"type": "boolean"},
-			"id":              taskIDSchema(), "afterSeq": map[string]any{"type": "integer", "minimum": 0},
+			"id": taskIDSchema(), "afterSeq": map[string]any{"type": "integer", "minimum": 0},
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
 			"tags":  map[string]any{"type": "array", "items": taskEnum("brief", "decision", "handoff", "update")},
 		}), handlers.Read != nil, handlers.Read)
@@ -178,13 +154,7 @@ func TaskExtension(botID string, acp engine.AcpTools, handlers TaskTools) *durab
 		engine.NewContextJSONTool("task_post", "Record a note or artifact on an assigned Task during a direct user turn or in its delivery Session.",
 			engine.ObjectSchema([]string{"id", "content"}, map[string]any{"id": id, "content": str, "kind": enum("note", "artifact"), "tag": tags}), handlers.Post != nil, handlers.Post).AcpNative(botID, acp, false),
 	}
-	reviewer := enum("none", "owner")
 	tools = append(tools,
-		engine.NewContextJSONTool("task_split", "Create a subtask of a user-authorized Task on a direct user turn or from its active delivery Session. Dependencies must be siblings. Set reviewer to owner to require Owner approval.",
-			engine.ObjectSchema([]string{"parentId", "title"}, map[string]any{
-				"parentId": id, "title": str, "assigneeBotId": str, "note": str, "acceptanceCriteria": str, "status": enum(statuses[:2]...),
-				"dependsOn": map[string]any{"type": "array", "items": id}, "reviewer": reviewer,
-			}), handlers.Split != nil, handlers.Split).AcpNative(botID, acp, false),
 		engine.NewContextJSONTool("task_list", "List up to 50 Tasks visible to this Bot, newest update first. The default status filter is open.",
 			engine.ObjectSchema(nil, map[string]any{"status": enum(append([]string{"open", "all"}, statuses...)...)}), handlers.List != nil, handlers.List).AcpNative(botID, acp, true),
 		engine.NewContextJSONTool("task_new", "Create a Task on the Board only when asked. Ready is inert. In progress starts a dedicated delivery Session; send any follow-up there and do not dispatch a duplicate from this Session.",

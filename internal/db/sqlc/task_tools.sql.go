@@ -10,7 +10,7 @@ import (
 )
 
 const getTaskByNumber = `-- name: GetTaskByNumber :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.number = ?
 `
 
@@ -25,8 +25,6 @@ func (q *Queries) GetTaskByNumber(ctx context.Context, number int64) (Task, erro
 		&i.UpdatedAt,
 		&i.Number,
 		&i.Status,
-		&i.ParentTaskID,
-		&i.AuthorizedByRootID,
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
@@ -81,7 +79,7 @@ func (q *Queries) LinkTaskSession(ctx context.Context, arg LinkTaskSessionParams
 }
 
 const listBotTasks = `-- name: ListBotTasks :many
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE (CAST(?1 AS TEXT) = '' OR t.id = ?1)
 AND t.assignee_bot_id = ?2
 AND (CAST(?3 AS TEXT) = 'all' OR t.status = ?3
@@ -113,8 +111,6 @@ func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]T
 			&i.UpdatedAt,
 			&i.Number,
 			&i.Status,
-			&i.ParentTaskID,
-			&i.AuthorizedByRootID,
 			&i.CreatorKind,
 			&i.CreatorID,
 			&i.ReviewerKind,
@@ -203,21 +199,19 @@ SELECT en.id, en.seq, en.kind, en.tag, en.actor_kind, en.actor_bot_id, en.actor_
   CAST(CASE WHEN CAST(?1 AS INTEGER) = 1 THEN -en.seq ELSE en.seq END AS INTEGER) AS sort_seq
 FROM task_entries en LEFT JOIN events ev ON ev.id = en.event_id
 WHERE en.task_id = ?2 AND en.seq > ?3 AND en.kind <> 'tombstone'
-AND (NOT CAST(?4 AS INTEGER) OR en.trust <> 'external')
-AND (json_array_length(CAST(?5 AS TEXT)) = 0 OR en.tag IN (SELECT value FROM json_each(?5)))
+AND (json_array_length(CAST(?4 AS TEXT)) = 0 OR en.tag IN (SELECT value FROM json_each(?4)))
 AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = en.task_id AND r.kind = 'tombstone'
   AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = en.seq)
 ORDER BY priority, sort_seq
-LIMIT ?6
+LIMIT ?5
 `
 
 type ListTaskTimelineParams struct {
-	Bootstrap   int64  `json:"bootstrap"`
-	TaskID      string `json:"task_id"`
-	AfterSeq    int64  `json:"after_seq"`
-	TrustedOnly int64  `json:"trusted_only"`
-	Tags        string `json:"tags"`
-	MaxRows     int64  `json:"max_rows"`
+	Bootstrap int64  `json:"bootstrap"`
+	TaskID    string `json:"task_id"`
+	AfterSeq  int64  `json:"after_seq"`
+	Tags      string `json:"tags"`
+	MaxRows   int64  `json:"max_rows"`
 }
 
 type ListTaskTimelineRow struct {
@@ -243,7 +237,6 @@ func (q *Queries) ListTaskTimeline(ctx context.Context, arg ListTaskTimelinePara
 		arg.Bootstrap,
 		arg.TaskID,
 		arg.AfterSeq,
-		arg.TrustedOnly,
 		arg.Tags,
 		arg.MaxRows,
 	)

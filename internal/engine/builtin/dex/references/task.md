@@ -2,15 +2,15 @@
 
 The Assignee Bot owns the work. The responsible Session makes its delivery
 decisions. Main and ordinary Sessions accept user requests. On a direct user
-turn they can post notes, rename, start, split user-authorized Tasks, link
-direct child Sessions, close any open assigned Task to `done`, cancel any open
-assigned Task, or reopen a `done` or `cancelled` Task to `ready`; closing or
-cancelling fences any active delivery. On non-user turns outside delivery, only
-report findings and never quietly mark a Task `done`. During a Task attention
-wake, Main can inspect the Task and call `task_update` with `action: "resume"`
-once per milestone if recovery is safe within existing authorization; otherwise
-reply with a concise diagnosis so Dex forwards it to the Owner. `task_new` with
-`in_progress` starts a dedicated Session; do not also start a Worker from Main.
+turn they can post notes, rename, start, link direct child Sessions, close
+any open assigned Task to `done`, cancel any open assigned Task, or reopen a
+`done` or `cancelled` Task to `ready`; closing or cancelling fences any active
+delivery. On non-user turns outside delivery, only report findings and never
+quietly mark a Task `done`. During a Task attention wake, Main can inspect the
+Task and call `task_update` with `action: "resume"` once per milestone if
+recovery is safe within existing authorization; otherwise reply with a concise
+diagnosis so Dex forwards it to the Owner. `task_new` with `in_progress` starts
+a dedicated Session; do not also start a Worker from Main.
 Ready is not running work. Return the Task key and responsible Session ID.
 
 - In a delivery Session, read the current Task with `task_read`. Check the

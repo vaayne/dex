@@ -16,7 +16,6 @@ import (
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
-	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 // outcomeSeparator joins the answer and the decision that control writes for an action question.
@@ -217,16 +216,6 @@ func (d *answerDecision) decide(ctx context.Context, tx *sql.Tx, q *sqlc.Queries
 	deleted, err := db.DeleteBotData(ctx, tx, db.DeleteBotOptions{BotID: id, Now: now, ExcludeQuestionID: row.ID})
 	if err != nil {
 		return err
-	}
-	ledger := tasksvc.NewLedger(q)
-	for _, taskID := range deleted.UnblockedTaskIDs {
-		task, err := q.GetTask(ctx, taskID)
-		if err != nil {
-			return err
-		}
-		if err := ledger.WakeIfUnblocked(ctx, task, now.UnixMilli()); err != nil {
-			return err
-		}
 	}
 	d.deletion = &deleted
 	d.setOutcome(fmt.Sprintf("dex: Approved. Bot %q (%s) is permanently deleted; private resource cleanup is running.", deleted.Name, deleted.BotID))

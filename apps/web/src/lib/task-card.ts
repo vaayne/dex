@@ -64,14 +64,14 @@ function nonEmptyString(value: string) {
 
 /**
  * Extracts a minimal TaskCard snapshot from a completed Dex task tool call.
- * Only triggers for task_new, task_split, and status-changing task_update.
+ * Only triggers for task_new and status-changing task_update.
  */
 export function taskCardRef(tool: ToolItem): TaskCardRef | undefined {
   if (tool.status !== "done") return undefined;
 
   const name = dexTool(tool);
 
-  if (name !== "task_new" && name !== "task_split" && name !== "task_update") return undefined;
+  if (name !== "task_new" && name !== "task_update") return undefined;
 
   if (name === "task_update" && !arg(tool, "status").trim()) return undefined;
 

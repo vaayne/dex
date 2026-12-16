@@ -294,7 +294,6 @@ const nativeActions = new Map<string, Action>([
   ["task_read", ["Reading Task", "Read Task", "read Task", "id"]],
   ["task_post", ["Posting to Task", "Posted to Task", "post to Task", "id"]],
   ["task_review", ["Reviewing Task", "Reviewed Task", "review Task", "id"]],
-  ["task_split", ["Splitting Task", "Split Task", "split Task", "title", "parentId"]],
   ["memory_source_read", ["Reading memory source", "Read memory source", "read memory source", "messageId"]],
   ["skill_import", ["Importing skill", "Imported skill", "import skill", "path"]],
   [

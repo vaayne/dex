@@ -6,10 +6,9 @@ import (
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-// Blocker describes a sibling dependency, unresolved wait, or open Task question.
+// Blocker describes an unresolved wait or an open Task question.
 type Blocker struct {
 	Kind       string `json:"kind"`
-	TaskKey    string `json:"taskKey,omitempty"`
 	WaitID     int64  `json:"waitId,omitzero"`
 	Namespace  string `json:"namespace,omitempty"`
 	ObjectType string `json:"objectType,omitempty"`
@@ -33,16 +32,7 @@ func ComputeBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) ([]Bl
 	if err != nil {
 		return nil, err
 	}
-	dependencies, err := q.ListTaskDependencies(ctx, task.ID)
-	if err != nil {
-		return nil, err
-	}
-	blockers := make([]Blocker, 0, len(waits)+len(questions)+len(dependencies))
-	for _, upstream := range dependencies {
-		if upstream.Status != StatusDone {
-			blockers = append(blockers, Blocker{Kind: "dependency", TaskKey: FormatKey(upstream.Number)})
-		}
-	}
+	blockers := make([]Blocker, 0, len(waits)+len(questions))
 	for _, w := range waits {
 		blockers = append(blockers, Blocker{Kind: "wait", WaitID: w.ID, Namespace: w.Namespace, ObjectType: w.ObjectType, ObjectKey: w.ObjectKey, EventType: w.EventType})
 	}

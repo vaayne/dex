@@ -98,7 +98,7 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 		info.Sessions = []TaskSession{}
 	}
 	detail := TaskDetail{TaskInfo: info, Blockers: blockers, NextCursor: afterSeq}
-	if err := readTimeline(ctx, q, task.ID, a, &detail, false, new(bootstrapBudget-2)); err != nil {
+	if err := readTimeline(ctx, q, task.ID, a, &detail, new(bootstrapBudget-2)); err != nil {
 		return TaskDetail{}, err
 	}
 	questions, err := q.ListTaskQuestions(ctx, task.ID)
@@ -125,60 +125,10 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 		}
 		detail.Links = append(detail.Links, link)
 	}
-	if a.IncludeUpstream {
-		if err := readUpstream(ctx, q, task, &detail); err != nil {
-			return TaskDetail{}, err
-		}
-	}
 	return detail, tx.Commit()
 }
 
-func readUpstream(ctx context.Context, q *sqlc.Queries, task sqlc.Task, detail *TaskDetail) error {
-	parent, dependencies, err := tasksvc.UpstreamTasks(ctx, q, task)
-	if err != nil || parent == nil {
-		return err
-	}
-	remaining := bootstrapBudget - 2
-	add := func(related sqlc.Task, relation string) error {
-		title, err := tasksvc.ModelTitle(ctx, q, related)
-		if err != nil {
-			return err
-		}
-		item := UpstreamContext{Key: tasksvc.FormatKey(related.Number), Title: title, Status: related.Status, Relation: relation}
-		header, err := json.Marshal(item)
-		if err != nil {
-			return err
-		}
-		remaining -= len(header) + len(",\"entries\":[],")
-		if remaining < 0 {
-			detail.UpstreamHasMore = true
-			return nil
-		}
-		var timeline TaskDetail
-		if err := readTimeline(ctx, q, related.ID, TaskReadArgs{}, &timeline, true, &remaining); err != nil {
-			return err
-		}
-		item.Entries = timeline.Entries
-		detail.Upstream = append(detail.Upstream, item)
-		detail.UpstreamHasMore = detail.UpstreamHasMore || timeline.HasMore
-		return nil
-	}
-	if err := add(*parent, "parent"); err != nil {
-		return err
-	}
-	for _, dependency := range dependencies {
-		if remaining <= 0 {
-			detail.UpstreamHasMore = true
-			break
-		}
-		if err := add(dependency, "dependency"); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func readTimeline(ctx context.Context, q *sqlc.Queries, taskID string, a TaskReadArgs, detail *TaskDetail, trustedOnly bool, remaining *int) error {
+func readTimeline(ctx context.Context, q *sqlc.Queries, taskID string, a TaskReadArgs, detail *TaskDetail, remaining *int) error {
 	limit := min(cmp.Or(a.Limit, 20), 100)
 	bootstrap := a.AfterSeq == nil && len(a.Tags) == 0
 	tags, err := json.Marshal(a.Tags)
@@ -186,9 +136,6 @@ func readTimeline(ctx context.Context, q *sqlc.Queries, taskID string, a TaskRea
 		return err
 	}
 	params := sqlc.ListTaskTimelineParams{TaskID: taskID, AfterSeq: detail.NextCursor, Tags: string(tags), MaxRows: limit + 1}
-	if trustedOnly {
-		params.TrustedOnly = 1
-	}
 	if bootstrap {
 		params.Bootstrap = 1
 	}

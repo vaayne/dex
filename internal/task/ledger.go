@@ -73,10 +73,10 @@ func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p C
 	if !CanManage(actor, source, sqlc.Task{}) {
 		return sqlc.Task{}, ErrForbidden
 	}
-	return l.createTask(ctx, actor, p, sqlc.Task{}, now)
+	return l.createTask(ctx, actor, p, now)
 }
 
-func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams, parent sqlc.Task, now int64) (sqlc.Task, error) {
+func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams, now int64) (sqlc.Task, error) {
 	var err error
 	if p.Title, err = Title(p.Title); err != nil {
 		return sqlc.Task{}, err
@@ -96,16 +96,9 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	if !validReviewer(p.ReviewerKind) {
 		return sqlc.Task{}, ErrInvalid
 	}
-	id := uuid.NewV7().String()
-	root := sql.NullString{String: id, Valid: true}
-	if parent.ID != "" {
-		root = parent.AuthorizedByRootID
-	}
 	task, err := l.createProjection(ctx, sqlc.CreateTaskParams{
-		ID: id, BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,
-		CreatorKind: actor.kind, CreatorID: actor.botID, AuthorizedByRootID: root,
-		ReviewerKind: p.ReviewerKind,
-		ParentTaskID: sql.NullString{String: parent.ID, Valid: parent.ID != ""},
+		ID: uuid.NewV7().String(), BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,
+		CreatorKind: actor.kind, CreatorID: actor.botID, ReviewerKind: p.ReviewerKind,
 	})
 	if err != nil {
 		return sqlc.Task{}, err
@@ -132,7 +125,7 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 		return updated, err
 	}
 	// The creation receipt is written only after this call returns.
-	if parent.ID == "" && actor.sourceID != "" {
+	if actor.sourceID != "" {
 		return l.startDeliveryFrom(ctx, updated, actor.sourceID, now)
 	}
 	return l.startDelivery(ctx, updated, now)
@@ -195,9 +188,6 @@ func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, 
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), CreatedAt: now})
 	if err == nil && (status == StatusDone || status == StatusInReview) {
 		err = l.clearProgress(ctx, task)
-	}
-	if err == nil {
-		err = l.notifyDependents(ctx, task, updated, now)
 	}
 	return updated, err
 }

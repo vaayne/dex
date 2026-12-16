@@ -10,48 +10,29 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
-func TestUserSplitsTaskAndFindsOwnerReview(t *testing.T) {
+func TestUserCannotSplitTasksOrAddDependencies(t *testing.T) {
 	t.Parallel()
 	// Given a Task on the Board.
 	d := startDex(t, t.TempDir(), "")
 	const tasks = "/api/tasks"
-	var parent, upstream, downstream api.TaskSummary
-	d.must(t, http.MethodPost, tasks, map[string]string{"title": "Release", "assigneeBotId": "default"}, &parent, http.StatusCreated)
-	parentPath := tasks + "/" + parent.Key
+	var task, other api.TaskSummary
+	d.must(t, http.MethodPost, tasks, map[string]string{"title": "Release", "assigneeBotId": "default"}, &task, http.StatusCreated)
+	d.must(t, http.MethodPost, tasks, map[string]string{"title": "Build", "assigneeBotId": "default"}, &other, http.StatusCreated)
+	path := tasks + "/" + task.Key
 
-	// When the Owner creates two subtasks and makes the second depend on the first.
-	d.must(t, http.MethodPost, parentPath+"/split", map[string]string{"title": "Build", "status": "in_progress", "reviewer": "owner"}, &upstream, http.StatusCreated)
-	d.must(t, http.MethodPost, parentPath+"/split", map[string]any{"title": "Publish", "dependsOn": []string{upstream.Key}}, &downstream, http.StatusCreated)
-	if !downstream.Blocked || downstream.ReviewerKind != "" {
-		t.Fatalf("Owner-created Publish should have a dependency and no Reviewer: %+v", downstream)
-	}
-	d.must(t, http.MethodPost, tasks+"/"+upstream.Key+"/dependencies", map[string]string{"dependsOn": downstream.Key}, nil, http.StatusBadRequest)
-	var parentDetail api.TaskDetail
-	d.must(t, http.MethodGet, parentPath, nil, &parentDetail)
-	if len(parentDetail.Subtasks) != 2 {
-		t.Fatalf("subtasks = %+v", parentDetail.Subtasks)
-	}
+	// When the Owner calls the removed split and dependency routes.
+	d.must(t, http.MethodPost, path+"/split", map[string]string{"title": "Part"}, nil, http.StatusNotFound)
+	d.must(t, http.MethodPost, path+"/dependencies", map[string]string{"dependsOn": other.Key}, nil, http.StatusNotFound)
+	d.must(t, http.MethodDelete, path+"/dependencies/"+other.Key, nil, nil, http.StatusNotFound)
 
-	// Then Build appears in Board until approval, which also unblocks Publish.
-	upstreamPath := tasks + "/" + upstream.Key
-	d.must(t, http.MethodPatch, upstreamPath, map[string]string{"status": "in_review"}, &upstream)
-	var work api.BoardAttention
-	d.must(t, http.MethodGet, "/api/board/attention", nil, &work)
-	if len(work.TaskReviews) != 1 || work.TaskReviews[0].Key != upstream.Key {
-		t.Fatalf("Owner reviews = %+v", work.TaskReviews)
+	// Then the Task detail has no subtask, parent, or dependency fields.
+	var detail map[string]any
+	d.must(t, http.MethodGet, path, nil, &detail)
+	for _, field := range []string{"canSplit", "parentTask", "subtasks", "dependencies"} {
+		if _, ok := detail[field]; ok {
+			t.Fatalf("Task detail still has %q: %v", field, detail)
+		}
 	}
-	d.must(t, http.MethodPost, upstreamPath+"/review", map[string]any{"decision": "approve"}, &upstream)
-	var detail api.TaskDetail
-	d.must(t, http.MethodGet, tasks+"/"+downstream.Key, nil, &detail)
-	if detail.Task.Blocked {
-		t.Fatalf("Publish still blocked after approval: %+v", detail.Blockers)
-	}
-	work = api.BoardAttention{}
-	d.must(t, http.MethodGet, "/api/board/attention", nil, &work)
-	if len(work.TaskReviews) != 0 {
-		t.Fatalf("completed review still in Board: %+v", work.TaskReviews)
-	}
-	d.must(t, http.MethodDelete, tasks+"/"+downstream.Key+"/dependencies/"+upstream.Key, nil, nil, http.StatusNoContent)
 }
 
 func TestUserDelegatesWorkWithoutGrantingChildBoardAccess(t *testing.T) {

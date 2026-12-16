@@ -59,12 +59,6 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		Questions: make([]api.TaskQuestion, len(detail.Questions)),
 		Blockers:  make([]api.TaskBlocker, len(detail.Blockers)), Links: taskLinks(detail),
 	}
-	if detail.ParentTask != nil {
-		out.ParentTask = new(taskViewRef(*detail.ParentTask))
-	}
-	out.CanSplit = detail.Task.AuthorizedByRootID.Valid && tasksvc.IsOpenStatus(detail.Task.Status)
-	out.Subtasks = taskViewRefs(detail.Subtasks)
-	out.Dependencies = taskViewRefs(detail.Dependencies)
 	for i, e := range detail.Entries {
 		entry, err := taskEntry(e)
 		if err != nil {
@@ -79,7 +73,7 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		out.Blockers[i] = api.TaskBlocker{
 			Kind: api.TaskBlockerKind(b.Kind), Namespace: optional(b.Namespace), ObjectType: optional(b.ObjectType),
 			ObjectKey: optional(b.ObjectKey), EventType: optional(b.EventType), QuestionId: optional(b.QuestionID),
-			TaskKey: optional(b.TaskKey), Question: optional(b.Question), WaitId: nonzero(b.WaitID),
+			Question: optional(b.Question), WaitId: nonzero(b.WaitID),
 		}
 	}
 	for i, q := range detail.Questions {
@@ -111,59 +105,6 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 		return nil, taskError(err)
 	}
 	return api.UpdateTask200JSONResponse(taskSummary(row)), nil
-}
-
-func (h *handler) SplitTask(ctx context.Context, req api.SplitTaskRequestObject) (api.SplitTaskResponseObject, error) {
-	b, rev := req.Body, req.Params.IfMatch
-	if b == nil || rev != nil && *rev < 0 {
-		return nil, errInvalid
-	}
-	var dependencies []string
-	if b.DependsOn != nil {
-		dependencies = *b.DependsOn
-	}
-	row, err := h.Tasks.SplitTask(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, tasksvc.SplitTaskParams{
-		Title: b.Title, AssigneeBotID: deref(b.AssigneeBotId), Note: deref(b.Note),
-		Status: stringValue(b.Status), Reviewer: stringValue(b.Reviewer), DependsOn: dependencies,
-	}, rev)
-	if err != nil {
-		return nil, taskError(err)
-	}
-	return api.SplitTask201JSONResponse(taskSummary(row)), nil
-}
-
-func (h *handler) AddTaskDependency(ctx context.Context, req api.AddTaskDependencyRequestObject) (api.AddTaskDependencyResponseObject, error) {
-	b, rev := req.Body, req.Params.IfMatch
-	if b == nil || rev != nil && *rev < 0 {
-		return nil, errInvalid
-	}
-	if err := h.Tasks.SetTaskDependency(ctx, req.TaskKey, b.DependsOn, true, rev); err != nil {
-		return nil, taskError(err)
-	}
-	return api.AddTaskDependency204Response{}, nil
-}
-
-func (h *handler) RemoveTaskDependency(ctx context.Context, req api.RemoveTaskDependencyRequestObject) (api.RemoveTaskDependencyResponseObject, error) {
-	rev := req.Params.IfMatch
-	if rev != nil && *rev < 0 {
-		return nil, errInvalid
-	}
-	if err := h.Tasks.SetTaskDependency(ctx, req.TaskKey, req.DepKey, false, rev); err != nil {
-		return nil, taskError(err)
-	}
-	return api.RemoveTaskDependency204Response{}, nil
-}
-
-func taskViewRef(task sqlc.Task) api.TaskRef {
-	return api.TaskRef{Key: tasksvc.FormatKey(task.Number), Title: task.Title, Status: api.TaskStatus(task.Status), AssigneeBotId: task.AssigneeBotID}
-}
-
-func taskViewRefs(tasks []sqlc.Task) []api.TaskRef {
-	out := make([]api.TaskRef, len(tasks))
-	for i, task := range tasks {
-		out[i] = taskViewRef(task)
-	}
-	return out
 }
 
 func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRequestObject) (api.CreateTaskEntryResponseObject, error) {
