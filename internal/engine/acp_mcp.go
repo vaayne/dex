@@ -284,6 +284,7 @@ type acpToolProjectKey struct{}
 type AcpToolProject struct {
 	RunnerID, Cwd    string
 	DefaultWorkspace bool
+	Remote           bool
 }
 
 // AcpProjectForTool returns the location pinned by the grant, if this is an ACP call.
@@ -335,7 +336,11 @@ func (b *Bots) GrantAcpMCP(ctx context.Context, a *AcpMCP, input Input, botID st
 	if len(tools) == 0 {
 		return func() {}, nil
 	}
-	ctx = context.WithValue(ctx, acpToolProjectKey{}, AcpToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""})
+	project := AcpToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""}
+	if wd := pin.Workdir; wd.RunnerID != "" {
+		project.RunnerID, project.Cwd, project.Remote = wd.RunnerID, wd.Path, true
+	}
+	ctx = context.WithValue(ctx, acpToolProjectKey{}, project)
 	prompt, err := resource.acp.renderPrompt(ctx, extensions, tools, source().ConversationID)
 	if err != nil {
 		return func() {}, err

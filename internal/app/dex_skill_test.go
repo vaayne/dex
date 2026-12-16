@@ -47,6 +47,7 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
 				"This is a child session": strings.HasPrefix(kind, "Child"), "You are the front desk": kind == "Main",
 				"project-dex-shadow": true, "Each entry is one bullet": false, "### `session_send`": false,
+				"Your workdir is on Runner": false,
 			} {
 				if strings.Contains(text, marker) != present {
 					t.Errorf("system prompt contains %q = %t; want %t", marker, !present, present)
