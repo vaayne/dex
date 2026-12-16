@@ -961,8 +961,9 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 			return
 		}
 		seen[key] = struct{}{}
+		vendor, _, _ := strings.Cut(key, "/")
 		if len(terms) == 0 {
-			results = append(results, scored{tpl: tpl, score: 1})
+			results = append(results, scored{tpl: tpl, score: providerPriority(vendor, "")})
 			return
 		}
 		idLower := key
@@ -971,7 +972,7 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 		if _, after, ok := strings.CutLast(idLower, "/"); ok {
 			bareLower = after
 		}
-		score := 0
+		score := providerPriority(vendor, "") * 3
 		for _, term := range terms {
 			switch {
 			case idLower == term || bareLower == term:
@@ -987,9 +988,6 @@ func (c *Catalog) SearchModelTemplates(query string, limit int) []ModelTemplate 
 			default:
 				return
 			}
-		}
-		if tpl.Source == "builtin" {
-			score += 2
 		}
 		results = append(results, scored{tpl: tpl, score: score})
 	}

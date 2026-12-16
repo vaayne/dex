@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
   ModelConfig,
@@ -116,6 +116,11 @@ export function ProviderModels({
   const titleId = useId();
   const [text, setText] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (expandedId) editorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [expandedId]);
 
   const listed = requested ? (listing.data ?? []) : [];
   const failed = requested && listing.isError;
@@ -142,6 +147,7 @@ export function ProviderModels({
 
   const canAdd = !!needle && !rows.some((m) => m.id === needle);
   const unmatchedCount = !isAcp ? listed.filter((m) => !m.matched && !configs[m.id]).length : 0;
+  const editingRow = !isAcp && expandedId ? (rows.find((m) => m.id === expandedId) ?? null) : null;
 
   function toggle(id: string) {
     if (all) {
@@ -229,7 +235,13 @@ export function ProviderModels({
       ) : null}
 
       {rows.length ? (
-        <ul className="max-h-72 overflow-y-auto rounded-md bg-card py-1 shadow-card">
+        <ul
+          className={
+            editingRow
+              ? "max-h-44 overflow-y-auto rounded-md bg-card py-1 shadow-card"
+              : "max-h-60 overflow-y-auto rounded-md bg-card py-1 shadow-card"
+          }
+        >
           <li className="border-b border-border">
             <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-muted">
               <input
@@ -251,9 +263,18 @@ export function ProviderModels({
             const expanded = !isAcp && expandedId === m.id;
 
             return (
-              <li key={m.id} className={expanded ? "border-y border-border first:border-t-0" : undefined}>
-                <div className="flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted">
-                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+              <li key={m.id}>
+                <div
+                  className={
+                    expanded
+                      ? "flex items-center gap-2 bg-muted px-3 py-1.5 text-sm"
+                      : "flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted"
+                  }
+                >
+                  <label
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5"
+                    title={m.name !== m.id ? `${m.name} (${m.id})` : m.id}
+                  >
                     <input
                       type="checkbox"
                       className="accent-primary"
@@ -261,10 +282,8 @@ export function ProviderModels({
                       onChange={() => toggle(m.id)}
                     />
                     <span className="min-w-0 truncate font-mono text-xs">{m.id}</span>
-                    {m.name !== m.id ? (
-                      <span className="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline">
-                        {m.name}
-                      </span>
+                    {isAcp && m.name !== m.id ? (
+                      <span className="min-w-0 truncate text-xs text-muted-foreground">{m.name}</span>
                     ) : null}
                   </label>
                   {!isAcp && onConfigsChange ? (
@@ -293,16 +312,6 @@ export function ProviderModels({
                     </div>
                   ) : null}
                 </div>
-                {expanded && onConfigsChange ? (
-                  <ModelConfigEditor
-                    model={m}
-                    value={effective}
-                    isCustom={!!custom}
-                    onChange={(next) => updateConfig(m.id, next)}
-                    onReset={() => resetConfig(m.id)}
-                    onClose={() => setExpandedId(null)}
-                  />
-                ) : null}
               </li>
             );
           })}
@@ -310,6 +319,20 @@ export function ProviderModels({
             <li className="px-3 py-1.5 text-xs text-muted-foreground">No model matches.</li>
           ) : null}
         </ul>
+      ) : null}
+
+      {editingRow && onConfigsChange ? (
+        <div ref={editorRef}>
+          <ModelConfigEditor
+            key={editingRow.id}
+            model={editingRow}
+            value={effectiveModelConfig(editingRow, configs[editingRow.id])}
+            isCustom={!!configs[editingRow.id]}
+            onChange={(next) => updateConfig(editingRow.id, next)}
+            onReset={() => resetConfig(editingRow.id)}
+            onClose={() => setExpandedId(null)}
+          />
+        </div>
       ) : null}
 
       {showField ? (
@@ -397,7 +420,13 @@ function ModelConfigEditor({
   }
 
   return (
-    <div className="flex flex-col gap-2.5 border-t border-border bg-muted/40 px-3 py-2.5">
+    <div className="flex flex-col gap-2.5 rounded-md border border-border bg-muted/40 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate font-mono text-xs font-medium text-foreground">{model.id}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {isCustom ? "Custom" : model.matched ? "Auto-matched" : "Default"}
+        </span>
+      </div>
       <div className="flex flex-col gap-1">
         <Input
           aria-label={`Search template for ${model.id}`}
