@@ -131,4 +131,12 @@ func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 	if err != nil || started.Status != tasksvc.StatusInProgress {
 		t.Fatalf("Main child turn start = %+v, %v", started, err)
 	}
+
+	// The new delivery can cancel its own work and retire its responsible Session.
+	cancelled, err := s.Update(ctx, decision(ready, "assignee", "deliv-cancel"), TaskUpdateArgs{
+		ID: ready, Status: tasksvc.StatusCancelled, Result: "Work no longer needed",
+	})
+	if err != nil || cancelled.Status != tasksvc.StatusCancelled || cancelled.ResponsibleSessionID != 0 {
+		t.Fatalf("delivery cancel = %+v, %v", cancelled, err)
+	}
 }

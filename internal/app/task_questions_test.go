@@ -38,13 +38,13 @@ func TestUserAnswersQuestionsInIndependentTaskSessions(t *testing.T) {
 	}
 
 	first, firstQuestion := ask("First", "First choice?")
-	second, _ := ask("Second", "Second choice?")
+	second, secondQuestion := ask("Second", "Second choice?")
 	third, thirdQuestion := ask("Third", "Third choice?")
 	chat := *second.ResponsibleSessionId
 	d.awaitIdle(t, chat)
 
 	d.setModel(t, "echo")
-	d.must(t, http.MethodPost, tasks+"/"+second.Key+"/entries", map[string]string{"content": "Yes"}, nil, http.StatusCreated)
+	d.must(t, http.MethodPost, tasks+"/"+second.Key+"/entries", map[string]string{"content": "Yes", "answersQuestionId": secondQuestion}, nil, http.StatusCreated)
 	d.watch(t, chat).until(t, "Timeline answer wakes only the matching Task Session", answeredWith(`"Title":"Second"`))
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, tasks+"/"+second.Id, nil, &detail)
