@@ -6,9 +6,9 @@ SELECT id FROM bots WHERE id = ?;
 
 -- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
-  creator_kind, creator_id, authorized_by_root_id, reviewer_kind, parent_task_id)
+  creator_kind, creator_id, reviewer_kind)
 VALUES (@id, @bot_id, @title, @at, @at, @number, @status,
-  @creator_kind, @creator_id, sqlc.narg(authorized_by_root_id), @reviewer_kind, sqlc.narg(parent_task_id))
+  @creator_kind, @creator_id, @reviewer_kind)
 RETURNING *;
 
 -- name: GetAssignedTask :one

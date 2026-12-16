@@ -56,14 +56,14 @@ admission. A delivery Session can read and make Task-local decisions for that
 Task. Children report to their direct parent. They do not have Board tools.
 On a direct user turn (Rule A), the Owner over HTTP or a non-child Bot operating
 on its own Tasks can manage them: create top-level Tasks (when outside delivery),
-post notes, rename, start, split user-authorized Tasks, link direct child Sessions,
-close any open Task to Done, cancel any open Task, or reopen a Done or Cancelled
-Task to Ready; closing or cancelling fences any active delivery. Inside an active
-delivery Session (Rule B), the responsible Session bound to the current generation
-of an In Progress Task can post, rename, split user-authorized Tasks, link objects
-or direct child Sessions, submit for review or complete (when no Reviewer is set)
-with a verified result and no unresolved blockers, or cancel its delivery on user,
-task wake, or child result turns. During a Task attention wake (Rule C), Main can
+post notes, rename, start, link direct child Sessions, close any open Task to
+Done, cancel any open Task, or reopen a Done or Cancelled Task to Ready; closing
+or cancelling fences any active delivery. Inside an active delivery Session
+(Rule B), the responsible Session bound to the current generation of an In
+Progress Task can post, rename, link objects or direct child Sessions, submit
+for review or complete (when no Reviewer is set) with a verified result and no
+unresolved blockers, or cancel its delivery on user, task wake, or child result
+turns. During a Task attention wake (Rule C), Main can
 call `task_update` with `action: "resume"` once per milestone to restart a failed
 or stalled delivery without new user authorization. Non-user turns outside delivery
 cannot close a Task. A reopen, cancel, close, or stop fences the old generation: it
@@ -138,9 +138,9 @@ and channel revocation checks; transport retries do not retry work.
 records linked history, not authority. The append-only `task_entries` Timeline
 records provenance and evidence. It does not copy Session history: a plain
 Session link stays in `task_sessions`. The initial brief in the Timeline supplies
-the Task goal. Dependencies link siblings. Event Monitors use the existing
-`task_waits` and Source event tables; they do not add a polling loop. The native
-store owns admission and results. See [Architecture](architecture.md).
+the Task goal. Tasks have no subtasks or dependencies. Event Monitors use the
+existing `task_waits` and Source event tables; they do not add a polling loop.
+The native store owns admission and results. See [Architecture](architecture.md).
 
 `/api/tasks` accepts Task keys or UUIDs. `If-Match` protects edits and review
 decisions. See the [HTTP contract](../../api/openapi.yaml).

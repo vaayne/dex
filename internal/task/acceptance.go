@@ -150,9 +150,6 @@ func (l *Ledger) Decide(ctx context.Context, actor Actor, source string, t sqlc.
 			if err := l.clearProgress(ctx, t); err != nil {
 				return t, err
 			}
-			if err := l.notifyDependents(ctx, sqlc.Task{ParentTaskID: t.ParentTaskID, Status: origStatus}, t, now); err != nil {
-				return t, err
-			}
 			if err := l.enqueueTaskNotice(ctx, t, entry.ID, "accepted", "Review approved. "+t.AcceptanceResult, now); err != nil {
 				return t, err
 			}

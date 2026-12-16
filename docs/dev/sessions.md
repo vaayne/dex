@@ -524,7 +524,7 @@ get the bridge.
 
 The catalog includes these platform tools when the native selection permits them:
 
-- Tasks: `task_read`, `task_post`, `task_split`, `task_list`, `task_new`,
+- Tasks: `task_read`, `task_post`, `task_list`, `task_new`,
   `task_update`. Children report to their parent
   without direct access to Board tools.
 - Sessions and projects: `session_new`, `session_send`, `session_stop`,

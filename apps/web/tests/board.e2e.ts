@@ -8,7 +8,6 @@ import {
   createPluginSource,
   createTask,
   deletePlugin,
-  splitTask,
   getBoardAttention,
   getMainSession,
   getTask,
@@ -242,82 +241,6 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
     body: { status: "cancelled" },
     throwOnError: true,
   });
-});
-
-test("unblocks a subtask by approving its dependency from Board", async ({ app, browser, screen }) => {
-  await app.open("/board");
-
-  const origin = new URL(await browser.url());
-
-  if (origin.hostname !== "127.0.0.1") throw new Error("Use the local test server");
-
-  const client = createClient({ baseUrl: origin.origin });
-
-  const baseline = await attentionBaseline(client);
-
-  const { data: reviewerBot } = await createBot({
-    client,
-    body: { name: "Dependency fixture", provider: "faux", modelId: "echo" },
-    throwOnError: true,
-  });
-
-  const { data: parent } = await createTask({
-    client,
-    body: { title: "Release a build", assigneeBotId: "default" },
-    throwOnError: true,
-  });
-
-  const { data: upstream } = await splitTask({
-    client,
-    path: { taskKey: parent.key },
-    body: {
-      title: "Verify the build",
-      assigneeBotId: reviewerBot.id,
-      status: "in_progress",
-      reviewer: "owner",
-    },
-    throwOnError: true,
-  });
-
-  await app.open(`/board/${parent.key}`);
-  await screen.getByRole("button", "Subtask", { exact: true }).tap();
-  await screen.getByRole("textbox", "Subtask title").fill("Publish the build");
-  await screen.getByRole("button", "Add subtask", { exact: true }).tap();
-  await screen.getByRole("link", /Publish the build/).tap();
-  const publishPath = new URL(await browser.url()).pathname;
-
-  await screen.getByRole("button", "Dependency", { exact: true }).tap();
-  await screen.getByLabel("Sibling task").selectOption({ value: upstream.key });
-  await screen.getByRole("button", "Add dependency", { exact: true }).tap();
-  await expect(screen.getByText("Blocked", { exact: true })).toBeVisible();
-
-  await app.open("/board");
-  await expect(screen.getByRole("region", "Blocked", { exact: true })).toHaveCount(0);
-  const upNext = screen.getByRole("region", "Up Next", { exact: true });
-  await expect(upNext.getByRole("link", /Publish the build.*Blocked/)).toBeVisible();
-  // upstream settles in_progress with needs_attention, while blocked Publish stays out of attention.
-  await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
-
-  await updateTask({
-    client,
-    path: { taskKey: upstream.key },
-    body: { status: "in_review" },
-    throwOnError: true,
-  });
-  const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
-  // The stream refreshes Board after another client requests review.
-  await expect(needsYou.getByRole("link", /Verify the build/)).toBeVisible({ timeout: 4000 });
-  await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
-  const reviewStatus = screen.getByRole("link", `${reviewerBot.name}, Needs attention`, { exact: true });
-  await expect(reviewStatus).toBeVisible();
-  await needsYou.getByRole("button", "Approve", { exact: true }).tap();
-  await expect(needsYou.getByRole("link", /Verify the build/)).toHaveCount(0);
-  await expect(screen.getByRole("link", boardLabel(baseline), { exact: true })).toBeVisible();
-  await expect(reviewStatus).toHaveCount(0);
-
-  await app.open(publishPath);
-  await expect(screen.getByRole("heading", "Publish the build")).toBeVisible();
-  await expect(screen.getByText("Blocked", { exact: true })).toHaveCount(0);
 });
 
 test("opens a collaborator Session from a Board Task", async ({ app, browser, screen }) => {
@@ -698,11 +621,7 @@ test("shows when recovery needs the Owner and resumes in a fresh delivery Sessio
   }
 });
 
-test("groups Board into Needs you, In Progress, and Up Next with pinned anomalies", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("groups Board into Needs you, In Progress, and Up Next", async ({ app, browser, screen }) => {
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
@@ -718,14 +637,13 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
     throwOnError: true,
   });
 
-  const { data: ownerReview } = await splitTask({
+  const { data: ownerReview } = await createTask({
     client,
-    path: { taskKey: parent.key },
     body: {
       title: `Owner review ${randomUUID()}`,
       assigneeBotId: bot.id,
       status: "in_progress",
-      reviewer: "owner",
+      reviewerKind: "owner",
     },
     throwOnError: true,
   });
@@ -750,27 +668,9 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
     throwOnError: true,
   });
 
-  const { data: activeInProgress } = await splitTask({
+  const { data: activeInProgress } = await createTask({
     client,
-    path: { taskKey: parent.key },
-    body: {
-      title: `Active in progress ${randomUUID()}`,
-      assigneeBotId: bot.id,
-      status: "in_progress",
-      dependsOn: [ownerReview.key],
-    },
-    throwOnError: true,
-  });
-
-  const { data: blockedUpNext } = await splitTask({
-    client,
-    path: { taskKey: parent.key },
-    body: {
-      title: `Blocked ready ${randomUUID()}`,
-      assigneeBotId: bot.id,
-      status: "ready",
-      dependsOn: [ownerReview.key],
-    },
+    body: { title: `Active in progress ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
     throwOnError: true,
   });
 
@@ -784,9 +684,7 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
     await expect(needsYou.getByText("2", { exact: true })).toBeVisible();
 
     const inProgress = screen.getByRole("region", "In Progress", { exact: true });
-    await expect(
-      inProgress.getByRole("link", new RegExp(`${activeInProgress.title}.*Blocked`)),
-    ).toBeVisible();
+    await expect(inProgress.getByRole("link", new RegExp(activeInProgress.title))).toBeVisible();
     await expect(inProgress.getByRole("link", new RegExp(otherReview.title))).toHaveCount(0);
 
     await expect(screen.getByRole("region", "Blocked", { exact: true })).toHaveCount(0);
@@ -794,28 +692,7 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
     await expect(screen.getByRole("region", "Later", { exact: true })).toHaveCount(0);
 
     const upNext = screen.getByRole("region", "Up Next", { exact: true });
-    await expect(upNext.getByRole("link", new RegExp(`${blockedUpNext.title}.*Blocked`))).toBeVisible();
     await expect(upNext.getByRole("link", new RegExp(parent.title))).toBeVisible();
-
-    // Verify blocked item is pinned above normal ready in Up Next.
-    const upNextOrder = await browser.evaluate(
-      ({ blockedTitle, readyTitle }) => {
-        const section = document.querySelector('section[aria-label="Up Next"]');
-
-        const links = [...(section?.querySelectorAll("a[data-board-row]") ?? [])].map(
-          (el) => el.textContent ?? "",
-        );
-
-        return {
-          blockedIdx: links.findIndex((text) => text.includes(blockedTitle)),
-          readyIdx: links.findIndex((text) => text.includes(readyTitle)),
-        };
-      },
-      { blockedTitle: blockedUpNext.title, readyTitle: parent.title },
-    );
-
-    expect(upNextOrder.blockedIdx).toBe(0);
-    expect(upNextOrder.readyIdx).toBeGreaterThan(upNextOrder.blockedIdx);
 
     // One-click open from non-owner in_review row in Needs you.
     await needsYou.getByRole("link", new RegExp(otherReview.title)).click();
@@ -840,7 +717,6 @@ test("groups Board into Needs you, In Progress, and Up Next with pinned anomalie
       updateTask({ client, path: { taskKey: ownerReview.key }, body: { status: "cancelled" } }),
       updateTask({ client, path: { taskKey: otherReview.key }, body: { status: "cancelled" } }),
       updateTask({ client, path: { taskKey: activeInProgress.key }, body: { status: "cancelled" } }),
-      updateTask({ client, path: { taskKey: blockedUpNext.key }, body: { status: "cancelled" } }),
       updateTask({ client, path: { taskKey: parent.key }, body: { status: "cancelled" } }),
     ]);
   }

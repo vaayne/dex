@@ -95,66 +95,6 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "412": { $ref: "#/components/responses/Error" }
 
-  /api/tasks/{taskKey}/split:
-    parameters:
-      - $ref: "#/components/parameters/TaskKey"
-    post:
-      operationId: splitTask
-      parameters:
-        - $ref: "#/components/parameters/TaskRevision"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TaskSplit" }
-      responses:
-        "201":
-          description: Created subtask.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskSummary" }
-        "400": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "412": { $ref: "#/components/responses/Error" }
-
-  /api/tasks/{taskKey}/dependencies:
-    parameters:
-      - $ref: "#/components/parameters/TaskKey"
-    post:
-      operationId: addTaskDependency
-      parameters:
-        - $ref: "#/components/parameters/TaskRevision"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TaskDependencyCreate" }
-      responses:
-        "204":
-          description: The sibling dependency exists.
-        "400": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "412": { $ref: "#/components/responses/Error" }
-
-  /api/tasks/{taskKey}/dependencies/{depKey}:
-    parameters:
-      - $ref: "#/components/parameters/TaskKey"
-      - in: path
-        name: depKey
-        required: true
-        schema: { type: string }
-    delete:
-      operationId: removeTaskDependency
-      parameters:
-        - $ref: "#/components/parameters/TaskRevision"
-      responses:
-        "204":
-          description: The sibling dependency does not exist.
-        "400": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "412": { $ref: "#/components/responses/Error" }
-
   /api/tasks/{taskKey}/entries:
     parameters:
       - $ref: "#/components/parameters/TaskKey"
@@ -3395,29 +3335,6 @@ components:
       properties:
         decision: { type: string, enum: [approve, request_changes] }
         note: { type: string, maxLength: 32000 }
-    TaskSplit:
-      type: object
-      required: [title]
-      properties:
-        title: { type: string, minLength: 1, maxLength: 160 }
-        assigneeBotId: { type: string }
-        note: { type: string, maxLength: 32000 }
-        status: { type: string, enum: [ready, in_progress] }
-        reviewer: { type: string, enum: [none, owner] }
-        dependsOn: { type: array, items: { type: string } }
-    TaskDependencyCreate:
-      type: object
-      required: [dependsOn]
-      properties:
-        dependsOn: { type: string, minLength: 1 }
-    TaskRef:
-      type: object
-      required: [key, title, status, assigneeBotId]
-      properties:
-        key: { type: string }
-        title: { type: string }
-        status: { $ref: "#/components/schemas/TaskStatus" }
-        assigneeBotId: { type: string }
     TaskDetail:
       type: object
       required: [
@@ -3427,20 +3344,9 @@ components:
         blockers,
         questions,
         links,
-        canSplit,
-        subtasks,
-        dependencies,
       ]
       properties:
         task: { $ref: "#/components/schemas/TaskSummary" }
-        canSplit: { type: boolean }
-        parentTask: { $ref: "#/components/schemas/TaskRef" }
-        subtasks:
-          type: array
-          items: { $ref: "#/components/schemas/TaskRef" }
-        dependencies:
-          type: array
-          items: { $ref: "#/components/schemas/TaskRef" }
         entries: {
           type: array,
           items: { $ref: "#/components/schemas/TaskEntry" },
@@ -3494,8 +3400,7 @@ components:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [wait, question, dependency] }
-        taskKey: { type: string }
+        kind: { type: string, enum: [wait, question] }
         waitId: { type: integer, format: int64 }
         namespace: { type: string }
         objectType: { type: string }

@@ -2,14 +2,11 @@ package task_test
 
 import (
 	"database/sql"
-	"encoding/json/v2"
 	"fmt"
 	"sync"
 	"testing"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/event"
-	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
 func TestUserGetsFiveReadyTasksWithoutStartingMainOnConcurrentSourceEvents(t *testing.T) {
@@ -38,24 +35,6 @@ func createSourceTask(t *testing.T, events *event.Service, key string) string {
 		t.Errorf("source event %s: %+v, %v", key, r, err)
 	}
 	return r.TaskID
-}
-
-func pendingWake(t *testing.T, q *sqlc.Queries, main int64) sqlc.Submission {
-	t.Helper()
-	wake, err := q.GetUnadmittedTaskWake(t.Context(), main)
-	if err != nil {
-		t.Fatalf("pending wake for Session %d: %v", main, err)
-	}
-	return wake
-}
-
-func readWake(t *testing.T, wake sqlc.Submission) tasksvc.WakePayload {
-	t.Helper()
-	var payload tasksvc.WakePayload
-	if err := json.Unmarshal([]byte(wake.Content), &payload, json.RejectUnknownMembers(true)); err != nil || payload.HighWaterEntryID <= 0 {
-		t.Fatalf("expected a pointer-only wake, got %q, %v", wake.Content, err)
-	}
-	return payload
 }
 
 func assertWakeCount(t *testing.T, conn *sql.DB, want int) {

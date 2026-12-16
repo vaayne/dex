@@ -42,7 +42,6 @@ SELECT en.id, en.seq, en.kind, en.tag, en.actor_kind, en.actor_bot_id, en.actor_
   CAST(CASE WHEN CAST(@bootstrap AS INTEGER) = 1 THEN -en.seq ELSE en.seq END AS INTEGER) AS sort_seq
 FROM task_entries en LEFT JOIN events ev ON ev.id = en.event_id
 WHERE en.task_id = @task_id AND en.seq > @after_seq AND en.kind <> 'tombstone'
-AND (NOT CAST(@trusted_only AS INTEGER) OR en.trust <> 'external')
 AND (json_array_length(CAST(@tags AS TEXT)) = 0 OR en.tag IN (SELECT value FROM json_each(@tags)))
 AND NOT EXISTS (SELECT 1 FROM task_entries r WHERE r.task_id = en.task_id AND r.kind = 'tombstone'
   AND CAST(json_extract(r.meta_json, '$.targetSeq') AS INTEGER) = en.seq)

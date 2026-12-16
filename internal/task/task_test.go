@@ -25,7 +25,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 	boardExec(t, conn, `INSERT INTO task_sessions (task_id, session_id, linked_at) VALUES (?, 4, 1)`, task.ID)
 	task = storedTask(t, q, task.ID)
 	unrelated := createBoardTestTask(t, svc, "Unrelated task", "ready", "")
-	boardExec(t, conn, `UPDATE tasks SET creator_kind = 'source', authorized_by_root_id = NULL WHERE id = ?`, unrelated.ID)
+	boardExec(t, conn, `UPDATE tasks SET creator_kind = 'source' WHERE id = ?`, unrelated.ID)
 	unrelated = storedTask(t, q, unrelated.ID)
 	actorAt := func(id int64) tasksvc.Actor {
 		t.Helper()
@@ -105,10 +105,6 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		if allow, err := tasksvc.CanWrite(ctx, q, actor, db.SourceUser, unrelated); err != nil || allow {
 			t.Errorf("%s post to other Task = %v, %v; want false, nil", name, allow, err)
 		}
-	}
-	// Splitting a source-created Task without authorized_by_root_id is still rejected.
-	if _, err := svc.SplitTask(ctx, tasksvc.Owner, db.SourceUser, unrelated.ID, tasksvc.SplitTaskParams{Title: "Sub"}, nil); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Errorf("owner split without an authorized root = %v; want ErrForbidden", err)
 	}
 }
 

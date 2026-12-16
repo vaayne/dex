@@ -11,7 +11,7 @@ const baseTool: ToolItem = {
   status: "done",
 };
 
-test("taskCardRef triggers for completed task_new, task_split, and status-changing task_update", () => {
+test("taskCardRef triggers for completed task_new and status-changing task_update", () => {
   const created = taskCardRef({
     ...baseTool,
     name: "task_new",
@@ -45,16 +45,10 @@ test("taskCardRef triggers for completed task_new, task_split, and status-changi
     ...baseTool,
     name: "task_split",
     args: { parentId: "T-44", title: "Write E2E" },
-    output: `prefix text {"key":"T-45","title":"Write E2E","status":"in_progress","responsibleSessionId":1088,"workState":"working"}`,
+    output: `{"key":"T-45","title":"Write E2E","status":"in_progress"}`,
   });
 
-  expect(split).toMatchObject({
-    key: "T-45",
-    title: "Write E2E",
-    status: "in_progress",
-    responsibleSessionId: 1088,
-    workState: "working",
-  });
+  expect(split).toBeUndefined();
 
   const updated = taskCardRef({
     ...baseTool,

@@ -128,10 +128,6 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		{"done with rename", ErrInvalid, func() error {
 			return update(native("done-rename"), TaskUpdateArgs{ID: solo, Status: "done", Title: "Renamed"})
 		}},
-		{"split", tasksvc.ErrForbidden, func() error {
-			_, err := s.Split(ctx, native("split"), TaskSplitArgs{ParentID: solo, Title: "Part"})
-			return err
-		}},
 		{"create", tasksvc.ErrForbidden, func() error { _, err := s.New(ctx, native("new"), TaskNewArgs{Title: "New"}); return err }},
 	} {
 		if err := tc.call(); !errors.Is(err, tc.want) {

@@ -852,16 +852,13 @@ func (e SystemUpdateChannel) Valid() bool {
 
 // Defines values for TaskBlockerKind.
 const (
-	Dependency TaskBlockerKind = "dependency"
-	Question   TaskBlockerKind = "question"
-	Wait       TaskBlockerKind = "wait"
+	Question TaskBlockerKind = "question"
+	Wait     TaskBlockerKind = "wait"
 )
 
 // Valid indicates whether the value is a known member of the TaskBlockerKind enum.
 func (e TaskBlockerKind) Valid() bool {
 	switch e {
-	case Dependency:
-		return true
 	case Question:
 		return true
 	case Wait:
@@ -1060,42 +1057,6 @@ func (e TaskSessionState) Valid() bool {
 	case TaskSessionStateRunning:
 		return true
 	case TaskSessionStateStale:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for TaskSplitReviewer.
-const (
-	TaskSplitReviewerNone  TaskSplitReviewer = "none"
-	TaskSplitReviewerOwner TaskSplitReviewer = "owner"
-)
-
-// Valid indicates whether the value is a known member of the TaskSplitReviewer enum.
-func (e TaskSplitReviewer) Valid() bool {
-	switch e {
-	case TaskSplitReviewerNone:
-		return true
-	case TaskSplitReviewerOwner:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for TaskSplitStatus.
-const (
-	TaskSplitStatusInProgress TaskSplitStatus = "in_progress"
-	TaskSplitStatusReady      TaskSplitStatus = "ready"
-)
-
-// Valid indicates whether the value is a known member of the TaskSplitStatus enum.
-func (e TaskSplitStatus) Valid() bool {
-	switch e {
-	case TaskSplitStatusInProgress:
-		return true
-	case TaskSplitStatusReady:
 		return true
 	default:
 		return false
@@ -2898,7 +2859,6 @@ type TaskBlocker struct {
 	ObjectType *string         `json:"objectType,omitempty"`
 	Question   *string         `json:"question,omitempty"`
 	QuestionId *string         `json:"questionId,omitempty"`
-	TaskKey    *string         `json:"taskKey,omitempty"`
 	WaitId     *int64          `json:"waitId,omitempty"`
 }
 
@@ -2918,23 +2878,14 @@ type TaskCreate struct {
 // TaskCreateStatus defines model for TaskCreate.Status.
 type TaskCreateStatus string
 
-// TaskDependencyCreate defines model for TaskDependencyCreate.
-type TaskDependencyCreate struct {
-	DependsOn string `json:"dependsOn"`
-}
-
 // TaskDetail defines model for TaskDetail.
 type TaskDetail struct {
-	Blockers     []TaskBlocker  `json:"blockers"`
-	CanSplit     bool           `json:"canSplit"`
-	Dependencies []TaskRef      `json:"dependencies"`
-	Entries      []TaskEntry    `json:"entries"`
-	Links        []TaskLink     `json:"links"`
-	ParentTask   *TaskRef       `json:"parentTask,omitempty"`
-	Questions    []TaskQuestion `json:"questions"`
-	Sessions     []TaskSession  `json:"sessions"`
-	Subtasks     []TaskRef      `json:"subtasks"`
-	Task         TaskSummary    `json:"task"`
+	Blockers  []TaskBlocker  `json:"blockers"`
+	Entries   []TaskEntry    `json:"entries"`
+	Links     []TaskLink     `json:"links"`
+	Questions []TaskQuestion `json:"questions"`
+	Sessions  []TaskSession  `json:"sessions"`
+	Task      TaskSummary    `json:"task"`
 }
 
 // TaskEntry defines model for TaskEntry.
@@ -2997,14 +2948,6 @@ type TaskQuestion struct {
 	Text      string   `json:"text"`
 }
 
-// TaskRef defines model for TaskRef.
-type TaskRef struct {
-	AssigneeBotId string     `json:"assigneeBotId"`
-	Key           string     `json:"key"`
-	Status        TaskStatus `json:"status"`
-	Title         string     `json:"title"`
-}
-
 // TaskReview defines model for TaskReview.
 type TaskReview struct {
 	Decision TaskReviewDecision `json:"decision"`
@@ -3029,22 +2972,6 @@ type TaskSession struct {
 
 // TaskSessionState defines model for TaskSession.State.
 type TaskSessionState string
-
-// TaskSplit defines model for TaskSplit.
-type TaskSplit struct {
-	AssigneeBotId *string            `json:"assigneeBotId,omitempty"`
-	DependsOn     *[]string          `json:"dependsOn,omitempty"`
-	Note          *string            `json:"note,omitempty"`
-	Reviewer      *TaskSplitReviewer `json:"reviewer,omitempty"`
-	Status        *TaskSplitStatus   `json:"status,omitempty"`
-	Title         string             `json:"title"`
-}
-
-// TaskSplitReviewer defines model for TaskSplit.Reviewer.
-type TaskSplitReviewer string
-
-// TaskSplitStatus defines model for TaskSplit.Status.
-type TaskSplitStatus string
 
 // TaskStatus defines model for TaskStatus.
 type TaskStatus string
@@ -3571,18 +3498,6 @@ type UpdateTaskParams struct {
 	IfMatch *TaskRevision `json:"If-Match,omitempty"`
 }
 
-// AddTaskDependencyParams defines parameters for AddTaskDependency.
-type AddTaskDependencyParams struct {
-	// IfMatch The expected Task revision as a decimal integer.
-	IfMatch *TaskRevision `json:"If-Match,omitempty"`
-}
-
-// RemoveTaskDependencyParams defines parameters for RemoveTaskDependency.
-type RemoveTaskDependencyParams struct {
-	// IfMatch The expected Task revision as a decimal integer.
-	IfMatch *TaskRevision `json:"If-Match,omitempty"`
-}
-
 // CreateTaskEntryParams defines parameters for CreateTaskEntry.
 type CreateTaskEntryParams struct {
 	// IfMatch The expected Task revision as a decimal integer.
@@ -3591,12 +3506,6 @@ type CreateTaskEntryParams struct {
 
 // ReviewTaskParams defines parameters for ReviewTask.
 type ReviewTaskParams struct {
-	// IfMatch The expected Task revision as a decimal integer.
-	IfMatch *TaskRevision `json:"If-Match,omitempty"`
-}
-
-// SplitTaskParams defines parameters for SplitTask.
-type SplitTaskParams struct {
 	// IfMatch The expected Task revision as a decimal integer.
 	IfMatch *TaskRevision `json:"If-Match,omitempty"`
 }
@@ -3759,17 +3668,11 @@ type CreateTaskJSONRequestBody = TaskCreate
 // UpdateTaskJSONRequestBody defines body for UpdateTask for application/json ContentType.
 type UpdateTaskJSONRequestBody = TaskUpdate
 
-// AddTaskDependencyJSONRequestBody defines body for AddTaskDependency for application/json ContentType.
-type AddTaskDependencyJSONRequestBody = TaskDependencyCreate
-
 // CreateTaskEntryJSONRequestBody defines body for CreateTaskEntry for application/json ContentType.
 type CreateTaskEntryJSONRequestBody = TaskEntryCreate
 
 // ReviewTaskJSONRequestBody defines body for ReviewTask for application/json ContentType.
 type ReviewTaskJSONRequestBody = TaskReview
-
-// SplitTaskJSONRequestBody defines body for SplitTask for application/json ContentType.
-type SplitTaskJSONRequestBody = TaskSplit
 
 // SetTelegramManagerJSONRequestBody defines body for SetTelegramManager for application/json ContentType.
 type SetTelegramManagerJSONRequestBody SetTelegramManagerJSONBody
@@ -4792,20 +4695,11 @@ type ServerInterface interface {
 	// (PATCH /api/tasks/{taskKey})
 	UpdateTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params UpdateTaskParams)
 
-	// (POST /api/tasks/{taskKey}/dependencies)
-	AddTaskDependency(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params AddTaskDependencyParams)
-
-	// (DELETE /api/tasks/{taskKey}/dependencies/{depKey})
-	RemoveTaskDependency(w http.ResponseWriter, r *http.Request, taskKey TaskKey, depKey string, params RemoveTaskDependencyParams)
-
 	// (POST /api/tasks/{taskKey}/entries)
 	CreateTaskEntry(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params CreateTaskEntryParams)
 
 	// (POST /api/tasks/{taskKey}/review)
 	ReviewTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params ReviewTaskParams)
-
-	// (POST /api/tasks/{taskKey}/split)
-	SplitTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params SplitTaskParams)
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(w http.ResponseWriter, r *http.Request)
@@ -8757,115 +8651,6 @@ func (siw *ServerInterfaceWrapper) UpdateTask(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
-// AddTaskDependency operation middleware
-func (siw *ServerInterfaceWrapper) AddTaskDependency(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "taskKey" -------------
-	var taskKey TaskKey
-
-	err = runtime.BindStyledParameterWithOptions("simple", "taskKey", r.PathValue("taskKey"), &taskKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskKey", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params AddTaskDependencyParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "If-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
-		var IfMatch TaskRevision
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
-			return
-		}
-
-		params.IfMatch = &IfMatch
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AddTaskDependency(w, r, taskKey, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RemoveTaskDependency operation middleware
-func (siw *ServerInterfaceWrapper) RemoveTaskDependency(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "taskKey" -------------
-	var taskKey TaskKey
-
-	err = runtime.BindStyledParameterWithOptions("simple", "taskKey", r.PathValue("taskKey"), &taskKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskKey", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "depKey" -------------
-	var depKey string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "depKey", r.PathValue("depKey"), &depKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "depKey", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params RemoveTaskDependencyParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "If-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
-		var IfMatch TaskRevision
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
-			return
-		}
-
-		params.IfMatch = &IfMatch
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RemoveTaskDependency(w, r, taskKey, depKey, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // CreateTaskEntry operation middleware
 func (siw *ServerInterfaceWrapper) CreateTaskEntry(w http.ResponseWriter, r *http.Request) {
 
@@ -8957,56 +8742,6 @@ func (siw *ServerInterfaceWrapper) ReviewTask(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReviewTask(w, r, taskKey, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SplitTask operation middleware
-func (siw *ServerInterfaceWrapper) SplitTask(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "taskKey" -------------
-	var taskKey TaskKey
-
-	err = runtime.BindStyledParameterWithOptions("simple", "taskKey", r.PathValue("taskKey"), &taskKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskKey", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params SplitTaskParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "If-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
-		var IfMatch TaskRevision
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
-			return
-		}
-
-		params.IfMatch = &IfMatch
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SplitTask(w, r, taskKey, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9154,9 +8889,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{taskKey}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/tasks/{taskKey}", wrapper.UpdateTask)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{taskKey}/split", wrapper.SplitTask)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{taskKey}/dependencies", wrapper.AddTaskDependency)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/tasks/{taskKey}/dependencies/{depKey}", wrapper.RemoveTaskDependency)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{taskKey}/entries", wrapper.CreateTaskEntry)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{taskKey}/review", wrapper.ReviewTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board/attention", wrapper.GetBoardAttention)
@@ -16882,126 +16614,6 @@ func (response UpdateTask412JSONResponse) VisitUpdateTaskResponse(w http.Respons
 	return err
 }
 
-type AddTaskDependencyRequestObject struct {
-	TaskKey TaskKey `json:"taskKey"`
-	Params  AddTaskDependencyParams
-	Body    *AddTaskDependencyJSONRequestBody
-}
-
-type AddTaskDependencyResponseObject interface {
-	VisitAddTaskDependencyResponse(w http.ResponseWriter) error
-}
-
-type AddTaskDependency204Response struct {
-}
-
-func (response AddTaskDependency204Response) VisitAddTaskDependencyResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type AddTaskDependency400JSONResponse struct{ ErrorJSONResponse }
-
-func (response AddTaskDependency400JSONResponse) VisitAddTaskDependencyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AddTaskDependency404JSONResponse Error
-
-func (response AddTaskDependency404JSONResponse) VisitAddTaskDependencyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AddTaskDependency412JSONResponse Error
-
-func (response AddTaskDependency412JSONResponse) VisitAddTaskDependencyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(412)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RemoveTaskDependencyRequestObject struct {
-	TaskKey TaskKey `json:"taskKey"`
-	DepKey  string  `json:"depKey"`
-	Params  RemoveTaskDependencyParams
-}
-
-type RemoveTaskDependencyResponseObject interface {
-	VisitRemoveTaskDependencyResponse(w http.ResponseWriter) error
-}
-
-type RemoveTaskDependency204Response struct {
-}
-
-func (response RemoveTaskDependency204Response) VisitRemoveTaskDependencyResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type RemoveTaskDependency400JSONResponse struct{ ErrorJSONResponse }
-
-func (response RemoveTaskDependency400JSONResponse) VisitRemoveTaskDependencyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RemoveTaskDependency404JSONResponse Error
-
-func (response RemoveTaskDependency404JSONResponse) VisitRemoveTaskDependencyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RemoveTaskDependency412JSONResponse Error
-
-func (response RemoveTaskDependency412JSONResponse) VisitRemoveTaskDependencyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(412)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type CreateTaskEntryRequestObject struct {
 	TaskKey TaskKey `json:"taskKey"`
 	Params  CreateTaskEntryParams
@@ -17137,86 +16749,6 @@ func (response ReviewTask409JSONResponse) VisitReviewTaskResponse(w http.Respons
 type ReviewTask412JSONResponse Error
 
 func (response ReviewTask412JSONResponse) VisitReviewTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(412)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SplitTaskRequestObject struct {
-	TaskKey TaskKey `json:"taskKey"`
-	Params  SplitTaskParams
-	Body    *SplitTaskJSONRequestBody
-}
-
-type SplitTaskResponseObject interface {
-	VisitSplitTaskResponse(w http.ResponseWriter) error
-}
-
-type SplitTask201JSONResponse TaskSummary
-
-func (response SplitTask201JSONResponse) VisitSplitTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SplitTask400JSONResponse struct{ ErrorJSONResponse }
-
-func (response SplitTask400JSONResponse) VisitSplitTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SplitTask403JSONResponse Error
-
-func (response SplitTask403JSONResponse) VisitSplitTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SplitTask404JSONResponse Error
-
-func (response SplitTask404JSONResponse) VisitSplitTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SplitTask412JSONResponse Error
-
-func (response SplitTask412JSONResponse) VisitSplitTaskResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -17687,20 +17219,11 @@ type StrictServerInterface interface {
 	// (PATCH /api/tasks/{taskKey})
 	UpdateTask(ctx context.Context, request UpdateTaskRequestObject) (UpdateTaskResponseObject, error)
 
-	// (POST /api/tasks/{taskKey}/dependencies)
-	AddTaskDependency(ctx context.Context, request AddTaskDependencyRequestObject) (AddTaskDependencyResponseObject, error)
-
-	// (DELETE /api/tasks/{taskKey}/dependencies/{depKey})
-	RemoveTaskDependency(ctx context.Context, request RemoveTaskDependencyRequestObject) (RemoveTaskDependencyResponseObject, error)
-
 	// (POST /api/tasks/{taskKey}/entries)
 	CreateTaskEntry(ctx context.Context, request CreateTaskEntryRequestObject) (CreateTaskEntryResponseObject, error)
 
 	// (POST /api/tasks/{taskKey}/review)
 	ReviewTask(ctx context.Context, request ReviewTaskRequestObject) (ReviewTaskResponseObject, error)
-
-	// (POST /api/tasks/{taskKey}/split)
-	SplitTask(ctx context.Context, request SplitTaskRequestObject) (SplitTaskResponseObject, error)
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(ctx context.Context, request SetTelegramManagerRequestObject) (SetTelegramManagerResponseObject, error)
@@ -21710,68 +21233,6 @@ func (sh *strictHandler) UpdateTask(w http.ResponseWriter, r *http.Request, task
 	}
 }
 
-// AddTaskDependency operation middleware
-func (sh *strictHandler) AddTaskDependency(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params AddTaskDependencyParams) {
-	var request AddTaskDependencyRequestObject
-
-	request.TaskKey = taskKey
-	request.Params = params
-
-	var body AddTaskDependencyJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.AddTaskDependency(ctx, request.(AddTaskDependencyRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AddTaskDependency")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AddTaskDependencyResponseObject); ok {
-		if err := validResponse.VisitAddTaskDependencyResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RemoveTaskDependency operation middleware
-func (sh *strictHandler) RemoveTaskDependency(w http.ResponseWriter, r *http.Request, taskKey TaskKey, depKey string, params RemoveTaskDependencyParams) {
-	var request RemoveTaskDependencyRequestObject
-
-	request.TaskKey = taskKey
-	request.DepKey = depKey
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.RemoveTaskDependency(ctx, request.(RemoveTaskDependencyRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RemoveTaskDependency")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RemoveTaskDependencyResponseObject); ok {
-		if err := validResponse.VisitRemoveTaskDependencyResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // CreateTaskEntry operation middleware
 func (sh *strictHandler) CreateTaskEntry(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params CreateTaskEntryParams) {
 	var request CreateTaskEntryRequestObject
@@ -21833,40 +21294,6 @@ func (sh *strictHandler) ReviewTask(w http.ResponseWriter, r *http.Request, task
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReviewTaskResponseObject); ok {
 		if err := validResponse.VisitReviewTaskResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SplitTask operation middleware
-func (sh *strictHandler) SplitTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params SplitTaskParams) {
-	var request SplitTaskRequestObject
-
-	request.TaskKey = taskKey
-	request.Params = params
-
-	var body SplitTaskJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SplitTask(ctx, request.(SplitTaskRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SplitTask")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SplitTaskResponseObject); ok {
-		if err := validResponse.VisitSplitTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

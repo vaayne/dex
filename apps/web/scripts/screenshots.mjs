@@ -156,35 +156,33 @@ async function seed() {
     }
   }
 
-  // Seed an owner-reviewed task and dependent tasks to show Needs you + pinned Blocked badges.
-  const releaseParent = await j("POST", "/api/tasks", {
+  // Seed an owner-reviewed task and follow-up tasks to show Needs you and the open lanes.
+  await j("POST", "/api/tasks", {
     title: "Prepare v0.24 release checklist",
     status: "ready",
     assigneeBotId: bots[2].id,
     note: "Coordinate changelog approval, staging smoke checks, and final publish.",
   });
 
-  const ownerReview = await j("POST", `/api/tasks/${releaseParent.key}/split`, {
+  const ownerReview = await j("POST", "/api/tasks", {
     title: "Approve v0.24 release notes",
     assigneeBotId: bots[2].id,
     status: "in_progress",
-    reviewer: "owner",
+    reviewerKind: "owner",
   });
 
   await j("PATCH", `/api/tasks/${ownerReview.key}`, { status: "in_review" });
 
-  await j("POST", `/api/tasks/${releaseParent.key}/split`, {
+  await j("POST", "/api/tasks", {
     title: "Run staging soak verification",
     assigneeBotId: ops,
     status: "in_progress",
-    dependsOn: [ownerReview.key],
   });
 
-  await j("POST", `/api/tasks/${releaseParent.key}/split`, {
+  await j("POST", "/api/tasks", {
     title: "Publish release binaries",
     assigneeBotId: ops,
     status: "ready",
-    dependsOn: [ownerReview.key],
   });
 
   return { featuredTaskKey };

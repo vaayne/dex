@@ -103,7 +103,6 @@ type DeletedBot struct {
 	RunnerID         string
 	RunnerSandboxID  string
 	LegacyVaultFiles []string
-	UnblockedTaskIDs []string
 }
 
 func collectDeleteRows[T any](ctx context.Context, conn *sql.Tx, query string, args ...any) ([]T, error) {
@@ -172,8 +171,7 @@ func DeleteBotData(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions) (Dele
 	if err := dismissBotQuestions(ctx, tx, opts); err != nil {
 		return d, err
 	}
-	d.UnblockedTaskIDs, err = detachBotTasks(ctx, tx, d, now)
-	if err != nil {
+	if err := detachBotTasks(ctx, tx, id, now); err != nil {
 		return d, err
 	}
 	if err := removeBotTasks(ctx, tx, id); err != nil {
@@ -224,56 +222,13 @@ func dismissBotQuestions(ctx context.Context, tx *sql.Tx, opts DeleteBotOptions)
 	return err
 }
 
-func detachBotTasks(ctx context.Context, tx *sql.Tx, d DeletedBot, now int64) ([]string, error) {
-	id := d.BotID
-	// An orphan loses its sibling scope. Remove dependencies in both directions,
-	// even if both endpoints survive, before moving the child out of that scope.
-	const orphanTasks = `(SELECT id FROM tasks WHERE assignee_bot_id <> ?1 AND parent_task_id IN ` + botTasks + `)`
-	const lostEdges = `task_id IN ` + botTasks + ` OR depends_on_task_id IN ` + botTasks +
-		` OR task_id IN ` + orphanTasks + ` OR depends_on_task_id IN ` + orphanTasks
-	affected, err := collectDeleteRows[string](ctx, tx, `SELECT t.id FROM tasks t WHERE t.assignee_bot_id <> ?1 AND (
-		t.parent_task_id IN `+botTasks+` OR t.authorized_by_root_id IN `+botTasks+` OR t.id IN (
-			SELECT task_id FROM task_dependencies WHERE `+lostEdges+`
-			UNION SELECT depends_on_task_id FROM task_dependencies WHERE `+lostEdges+`
-		)) ORDER BY t.id`, id)
-	if err != nil {
-		return nil, err
-	}
-	unblocked, err := collectDeleteRows[string](ctx, tx, `SELECT DISTINCT t.id FROM tasks t JOIN task_dependencies d ON d.task_id = t.id
-		WHERE t.assignee_bot_id <> ?1 AND t.status NOT IN ('done', 'cancelled') AND (`+lostEdges+`) ORDER BY t.id`, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := execDeleteStatements(ctx, tx, id,
-		`DELETE FROM task_dependencies WHERE `+lostEdges,
-		`UPDATE tasks SET parent_task_id = NULL WHERE id IN `+orphanTasks,
-		`UPDATE tasks SET authorized_by_root_id = NULL WHERE assignee_bot_id <> ?1 AND authorized_by_root_id IN `+botTasks,
-	); err != nil {
-		return nil, err
-	}
-	for _, taskID := range affected {
-		if err := recordDeleteTaskChange(ctx, tx, taskID, "note", fmt.Sprintf("Updated Task parent, authorization, or dependencies after deleting Bot %q (%s).", d.Name, id), now); err != nil {
-			return nil, err
-		}
-	}
+func detachBotTasks(ctx context.Context, tx *sql.Tx, id string, now int64) error {
 	if err := execDeleteStatements(ctx, tx, id,
 		`DELETE FROM task_sessions WHERE session_id IN `+botSessions,
 	); err != nil {
-		return nil, err
-	}
-	return unblocked, filterDeletedTaskWakes(ctx, tx, id, now)
-}
-
-func recordDeleteTaskChange(ctx context.Context, tx *sql.Tx, taskID, kind, content string, now int64) error {
-	var seq int64
-	err := tx.QueryRowContext(ctx, `UPDATE tasks SET revision = revision + 1, next_entry_seq = next_entry_seq + 1,
-		updated_at = max(updated_at, ?2) WHERE id = ?1 RETURNING next_entry_seq - 1`, taskID, now).Scan(&seq)
-	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO task_entries (task_id, seq, kind, actor_kind, content, created_at)
-		VALUES (?, ?, ?, 'system', ?, ?)`, taskID, seq, kind, content, now)
-	return err
+	return filterDeletedTaskWakes(ctx, tx, id, now)
 }
 
 func filterDeletedTaskWakes(ctx context.Context, tx *sql.Tx, id string, now int64) error {

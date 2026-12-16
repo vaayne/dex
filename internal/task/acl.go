@@ -97,7 +97,7 @@ func CanDeliver(ctx context.Context, q *sqlc.Queries, actor Actor, source string
 	return actor.bound(ctx, q, task.ID)
 }
 
-// CanWrite reports A ∪ B for general Task writes (PostEntry, Rename, SplitTask,
+// CanWrite reports A ∪ B for general Task writes (PostEntry, Rename,
 // linkObject, AuthorizeSessionLink). A scoped delivery Session stays isolated
 // to its bound Task.
 func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {

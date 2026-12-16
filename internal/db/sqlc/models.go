@@ -469,33 +469,25 @@ type SystemSetting struct {
 }
 
 type Task struct {
-	ID                   string         `json:"id"`
-	AssigneeBotID        string         `json:"assignee_bot_id"`
-	Title                string         `json:"title"`
-	CreatedAt            int64          `json:"created_at"`
-	UpdatedAt            int64          `json:"updated_at"`
-	Number               int64          `json:"number"`
-	Status               string         `json:"status"`
-	ParentTaskID         sql.NullString `json:"parent_task_id"`
-	AuthorizedByRootID   sql.NullString `json:"authorized_by_root_id"`
-	CreatorKind          string         `json:"creator_kind"`
-	CreatorID            string         `json:"creator_id"`
-	ReviewerKind         string         `json:"reviewer_kind"`
-	NextEntrySeq         int64          `json:"next_entry_seq"`
-	Revision             int64          `json:"revision"`
-	ResponsibleSessionID sql.NullInt64  `json:"responsible_session_id"`
-	Generation           int64          `json:"generation"`
-	AcceptanceCriteria   string         `json:"acceptance_criteria"`
-	LastMilestoneAt      int64          `json:"last_milestone_at"`
-	NextCheckAt          sql.NullInt64  `json:"next_check_at"`
-	AttentionReason      string         `json:"attention_reason"`
-	AcceptanceResult     string         `json:"acceptance_result"`
-}
-
-type TaskDependency struct {
-	TaskID          string `json:"task_id"`
-	DependsOnTaskID string `json:"depends_on_task_id"`
-	CreatedAt       int64  `json:"created_at"`
+	ID                   string        `json:"id"`
+	AssigneeBotID        string        `json:"assignee_bot_id"`
+	Title                string        `json:"title"`
+	CreatedAt            int64         `json:"created_at"`
+	UpdatedAt            int64         `json:"updated_at"`
+	Number               int64         `json:"number"`
+	Status               string        `json:"status"`
+	CreatorKind          string        `json:"creator_kind"`
+	CreatorID            string        `json:"creator_id"`
+	ReviewerKind         string        `json:"reviewer_kind"`
+	NextEntrySeq         int64         `json:"next_entry_seq"`
+	Revision             int64         `json:"revision"`
+	ResponsibleSessionID sql.NullInt64 `json:"responsible_session_id"`
+	Generation           int64         `json:"generation"`
+	AcceptanceCriteria   string        `json:"acceptance_criteria"`
+	LastMilestoneAt      int64         `json:"last_milestone_at"`
+	NextCheckAt          sql.NullInt64 `json:"next_check_at"`
+	AttentionReason      string        `json:"attention_reason"`
+	AcceptanceResult     string        `json:"acceptance_result"`
 }
 
 type TaskEntry struct {

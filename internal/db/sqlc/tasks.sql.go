@@ -14,7 +14,7 @@ const advanceTask = `-- name: AdvanceTask :one
 UPDATE tasks SET next_entry_seq = next_entry_seq + 1, revision = revision + 1,
   updated_at = max(updated_at, CAST(?1 AS INTEGER)), status = ?2, title = ?3
 WHERE id = ?4 AND revision = ?5
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, reviewer_kind, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type AdvanceTaskParams struct {
@@ -42,8 +42,6 @@ func (q *Queries) AdvanceTask(ctx context.Context, arg AdvanceTaskParams) (Task,
 		&i.UpdatedAt,
 		&i.Number,
 		&i.Status,
-		&i.ParentTaskID,
-		&i.AuthorizedByRootID,
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
@@ -73,24 +71,22 @@ func (q *Queries) AllocateTaskNumber(ctx context.Context) (int64, error) {
 
 const createTask = `-- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
-  creator_kind, creator_id, authorized_by_root_id, reviewer_kind, parent_task_id)
+  creator_kind, creator_id, reviewer_kind)
 VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6,
-  ?7, ?8, ?9, ?10, ?11)
-RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, parent_task_id, authorized_by_root_id, creator_kind, creator_id, reviewer_kind, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
+  ?7, ?8, ?9)
+RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, reviewer_kind, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 
 type CreateTaskParams struct {
-	ID                 string         `json:"id"`
-	BotID              string         `json:"bot_id"`
-	Title              string         `json:"title"`
-	At                 int64          `json:"at"`
-	Number             int64          `json:"number"`
-	Status             string         `json:"status"`
-	CreatorKind        string         `json:"creator_kind"`
-	CreatorID          string         `json:"creator_id"`
-	AuthorizedByRootID sql.NullString `json:"authorized_by_root_id"`
-	ReviewerKind       string         `json:"reviewer_kind"`
-	ParentTaskID       sql.NullString `json:"parent_task_id"`
+	ID           string `json:"id"`
+	BotID        string `json:"bot_id"`
+	Title        string `json:"title"`
+	At           int64  `json:"at"`
+	Number       int64  `json:"number"`
+	Status       string `json:"status"`
+	CreatorKind  string `json:"creator_kind"`
+	CreatorID    string `json:"creator_id"`
+	ReviewerKind string `json:"reviewer_kind"`
 }
 
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, error) {
@@ -103,9 +99,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		arg.Status,
 		arg.CreatorKind,
 		arg.CreatorID,
-		arg.AuthorizedByRootID,
 		arg.ReviewerKind,
-		arg.ParentTaskID,
 	)
 	var i Task
 	err := row.Scan(
@@ -116,8 +110,6 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.UpdatedAt,
 		&i.Number,
 		&i.Status,
-		&i.ParentTaskID,
-		&i.AuthorizedByRootID,
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
@@ -146,7 +138,7 @@ func (q *Queries) GetActiveTaskAssignee(ctx context.Context, id string) (string,
 }
 
 const getAssignedTask = `-- name: GetAssignedTask :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.id = ?1 AND t.assignee_bot_id = ?2
 `
 
@@ -166,8 +158,6 @@ func (q *Queries) GetAssignedTask(ctx context.Context, arg GetAssignedTaskParams
 		&i.UpdatedAt,
 		&i.Number,
 		&i.Status,
-		&i.ParentTaskID,
-		&i.AuthorizedByRootID,
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,
@@ -185,7 +175,7 @@ func (q *Queries) GetAssignedTask(ctx context.Context, arg GetAssignedTaskParams
 }
 
 const getTask = `-- name: GetTask :one
-SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.parent_task_id, t.authorized_by_root_id, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
+SELECT t.id, t.assignee_bot_id, t.title, t.created_at, t.updated_at, t.number, t.status, t.creator_kind, t.creator_id, t.reviewer_kind, t.next_entry_seq, t.revision, t.responsible_session_id, t.generation, t.acceptance_criteria, t.last_milestone_at, t.next_check_at, t.attention_reason, t.acceptance_result FROM tasks t JOIN bots a ON a.id = t.assignee_bot_id
 WHERE t.id = ?
 `
 
@@ -200,8 +190,6 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 		&i.UpdatedAt,
 		&i.Number,
 		&i.Status,
-		&i.ParentTaskID,
-		&i.AuthorizedByRootID,
 		&i.CreatorKind,
 		&i.CreatorID,
 		&i.ReviewerKind,

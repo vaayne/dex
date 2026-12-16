@@ -16,7 +16,6 @@ const (
 	WakeMonitorEnded       = "monitor_ended"
 	WakeAssigned           = "assigned"
 	WakeGateUnblocked      = "gate_unblocked"
-	WakeDependencyChanged  = "dependency_changed"
 	WakeExecutionFailed    = "execution_failed"
 	WakeExecutionCompleted = "execution_completed"
 	WakeExecutionStale     = "execution_stale"

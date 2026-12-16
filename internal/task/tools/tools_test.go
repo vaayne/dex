@@ -73,8 +73,8 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 		t.Fatalf("create: %+v, %v", task, err)
 	}
 	row, err := sqlc.New(conn).GetTask(ctx, task.ID)
-	if err != nil || !row.AuthorizedByRootID.Valid || row.AuthorizedByRootID.String != task.ID {
-		t.Fatalf("missing root authorization: %+v, %v", row, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	child := toolCall("other", 4, "child-user", "child")
 	session := toolCall("assignee", 5, "session-user", "chat")

@@ -287,32 +287,8 @@ export type TaskReview = {
     note?: string;
 };
 
-export type TaskSplit = {
-    title: string;
-    assigneeBotId?: string;
-    note?: string;
-    status?: 'ready' | 'in_progress';
-    reviewer?: 'none' | 'owner';
-    dependsOn?: Array<string>;
-};
-
-export type TaskDependencyCreate = {
-    dependsOn: string;
-};
-
-export type TaskRef = {
-    key: string;
-    title: string;
-    status: TaskStatus;
-    assigneeBotId: string;
-};
-
 export type TaskDetail = {
     task: TaskSummary;
-    canSplit: boolean;
-    parentTask?: TaskRef;
-    subtasks: Array<TaskRef>;
-    dependencies: Array<TaskRef>;
     entries: Array<TaskEntry>;
     sessions: Array<TaskSession>;
     blockers: Array<TaskBlocker>;
@@ -336,8 +312,7 @@ export type TaskEntry = {
 };
 
 export type TaskBlocker = {
-    kind: 'wait' | 'question' | 'dependency';
-    taskKey?: string;
+    kind: 'wait' | 'question';
     waitId?: number;
     namespace?: string;
     objectType?: string;
@@ -2539,143 +2514,6 @@ export type UpdateTaskResponses = {
 };
 
 export type UpdateTaskResponse = UpdateTaskResponses[keyof UpdateTaskResponses];
-
-export type SplitTaskData = {
-    body: TaskSplit;
-    headers?: {
-        /**
-         * The expected Task revision as a decimal integer.
-         */
-        'If-Match'?: number;
-    };
-    path: {
-        /**
-         * A Task key such as T-42, or the Task UUID.
-         */
-        taskKey: string;
-    };
-    query?: never;
-    url: '/api/tasks/{taskKey}/split';
-};
-
-export type SplitTaskErrors = {
-    /**
-     * The request failed.
-     */
-    400: Error;
-    /**
-     * The request failed.
-     */
-    403: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    412: Error;
-};
-
-export type SplitTaskError = SplitTaskErrors[keyof SplitTaskErrors];
-
-export type SplitTaskResponses = {
-    /**
-     * Created subtask.
-     */
-    201: TaskSummary;
-};
-
-export type SplitTaskResponse = SplitTaskResponses[keyof SplitTaskResponses];
-
-export type AddTaskDependencyData = {
-    body: TaskDependencyCreate;
-    headers?: {
-        /**
-         * The expected Task revision as a decimal integer.
-         */
-        'If-Match'?: number;
-    };
-    path: {
-        /**
-         * A Task key such as T-42, or the Task UUID.
-         */
-        taskKey: string;
-    };
-    query?: never;
-    url: '/api/tasks/{taskKey}/dependencies';
-};
-
-export type AddTaskDependencyErrors = {
-    /**
-     * The request failed.
-     */
-    400: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    412: Error;
-};
-
-export type AddTaskDependencyError = AddTaskDependencyErrors[keyof AddTaskDependencyErrors];
-
-export type AddTaskDependencyResponses = {
-    /**
-     * The sibling dependency exists.
-     */
-    204: void;
-};
-
-export type AddTaskDependencyResponse = AddTaskDependencyResponses[keyof AddTaskDependencyResponses];
-
-export type RemoveTaskDependencyData = {
-    body?: never;
-    headers?: {
-        /**
-         * The expected Task revision as a decimal integer.
-         */
-        'If-Match'?: number;
-    };
-    path: {
-        /**
-         * A Task key such as T-42, or the Task UUID.
-         */
-        taskKey: string;
-        depKey: string;
-    };
-    query?: never;
-    url: '/api/tasks/{taskKey}/dependencies/{depKey}';
-};
-
-export type RemoveTaskDependencyErrors = {
-    /**
-     * The request failed.
-     */
-    400: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    412: Error;
-};
-
-export type RemoveTaskDependencyError = RemoveTaskDependencyErrors[keyof RemoveTaskDependencyErrors];
-
-export type RemoveTaskDependencyResponses = {
-    /**
-     * The sibling dependency does not exist.
-     */
-    204: void;
-};
-
-export type RemoveTaskDependencyResponse = RemoveTaskDependencyResponses[keyof RemoveTaskDependencyResponses];
 
 export type CreateTaskEntryData = {
     body: TaskEntryCreate;

@@ -251,3 +251,7 @@ func (s *Service) Review(ctx context.Context, actor Actor, source string, key, d
 	})
 	return out, err
 }
+
+func (s *Service) ListOwnerReviews(ctx context.Context) ([]sqlc.Task, error) {
+	return s.q.ListOwnerTaskReviews(ctx)
+}
