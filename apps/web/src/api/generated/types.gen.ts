@@ -1559,45 +1559,29 @@ export type CliUsage = {
 };
 
 /**
- * The OAR quota/status snapshot of a CLI. supported is false when the CLI does not report quota.
- *
+ * OAR account usage. An unsupported runtime returns supported=false and no windows.
  */
 export type ProviderQuota = {
     supported: boolean;
-    pools: Array<ProviderQuotaPool>;
+    plan?: string;
+    /**
+     * Account limit independent of individual window usage.
+     */
+    rateLimited: boolean;
+    windows: Array<ProviderQuotaWindow>;
 };
 
-export type ProviderQuotaPool = {
-    poolId: string;
+export type ProviderQuotaWindow = {
     label?: string;
-    description?: string;
+    usedPercent: number;
     /**
-     * available, exhausted, unavailable, or another CLI value.
+     * Window duration in milliseconds.
      */
-    state?: string;
-    meters: Array<ProviderQuotaMeter>;
-};
-
-export type ProviderQuotaMeter = {
-    meterId: string;
-    label?: string;
-    usedPercent?: number;
-    used?: number;
-    limit?: number;
-    remaining?: number;
-    unit?: string;
-    /**
-     * ISO 8601 duration, such as PT5H or P7D.
-     */
-    window?: string;
+    durationMs?: number;
     /**
      * RFC 3339 time.
      */
     resetsAt?: string;
-    /**
-     * ok, warning, exceeded, or another CLI value.
-     */
-    status?: string;
 };
 
 export type Provider = {

@@ -15,7 +15,14 @@ The API uses `api: "oar"` and stores the runtime in `args`. An empty command
 selects `oar`. Add a new provider to change the API or Runner. Dex reads models
 and effort levels from OAR. It checks the installation on first use if you
 specify model IDs. Dex uses `oar account usage` for quota when available.
-Update the CLI on the Runner. Dex does not offer an npm update for OAR.
+Update the CLI on the Runner. For a Machine, also update
+[`dex-agent`](remote-machines.md) to a build with `spawn-once`.
+
+The provider quota API returns `supported`, an optional `plan`, the account
+flag `rateLimited`, and `windows`. A runtime can report an account with no
+windows. Each window reports `usedPercent` and can include a label, a
+duration in milliseconds (`durationMs`), and an RFC 3339 reset time
+(`resetsAt`). A full window alone does not set the account flag.
 
 ## Access and limits
 

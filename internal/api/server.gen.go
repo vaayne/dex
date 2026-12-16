@@ -2266,38 +2266,18 @@ type ProviderModelsInput struct {
 	RunnerId *string `json:"runnerId,omitempty"`
 }
 
-// ProviderQuota The OAR quota/status snapshot of a CLI. supported is false when the CLI does not report quota.
+// ProviderQuota OAR account usage. An unsupported runtime returns supported=false and no windows.
 type ProviderQuota = engine.CLIQuota
 
-// ProviderQuotaMeter defines model for ProviderQuotaMeter.
-type ProviderQuotaMeter struct {
-	Label     *string  `json:"label,omitempty"`
-	Limit     *float64 `json:"limit,omitempty"`
-	MeterId   string   `json:"meterId"`
-	Remaining *float64 `json:"remaining,omitempty"`
+// ProviderQuotaWindow defines model for ProviderQuotaWindow.
+type ProviderQuotaWindow struct {
+	// DurationMs Window duration in milliseconds.
+	DurationMs *int64  `json:"durationMs,omitempty"`
+	Label      *string `json:"label,omitempty"`
 
 	// ResetsAt RFC 3339 time.
-	ResetsAt *string `json:"resetsAt,omitempty"`
-
-	// Status ok, warning, exceeded, or another CLI value.
-	Status      *string  `json:"status,omitempty"`
-	Unit        *string  `json:"unit,omitempty"`
-	Used        *float64 `json:"used,omitempty"`
-	UsedPercent *float64 `json:"usedPercent,omitempty"`
-
-	// Window ISO 8601 duration, such as PT5H or P7D.
-	Window *string `json:"window,omitempty"`
-}
-
-// ProviderQuotaPool defines model for ProviderQuotaPool.
-type ProviderQuotaPool struct {
-	Description *string              `json:"description,omitempty"`
-	Label       *string              `json:"label,omitempty"`
-	Meters      []ProviderQuotaMeter `json:"meters"`
-	PoolId      string               `json:"poolId"`
-
-	// State available, exhausted, unavailable, or another CLI value.
-	State *string `json:"state,omitempty"`
+	ResetsAt    *string `json:"resetsAt,omitempty"`
+	UsedPercent float64 `json:"usedPercent"`
 }
 
 // QuietHours A daily window in local time. Set both times to an empty string to turn it off.

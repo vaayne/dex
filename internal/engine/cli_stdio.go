@@ -34,23 +34,22 @@ var errCLIIdleLimit = errors.New("CLI idle limit reached")
 
 // CLIBinding records a CLI session on one host, OS account, and project path.
 type CLIBinding struct {
-	Workdir                                    CLIWorkdir
+	project                                    CLIToolProject
 	ProviderID                                 string
 	Command, Runtime, HostKey, Cwd, ExternalID string
 	ModelID, ThinkingLevel, RunnerID           string
 	remote                                     *remoteCLILauncher
 	ProcessGroup                               int
-	MCPServers                                 []CLIMCPServer
-	DexPrompt, DexRouting                      string
+	bridge                                     *cliBridge
 	Instructions, InstructionsHash             string
 	SystemEventGuidance                        string
 }
 
 // CLIToolUpdate contains the tool fields supplied by one CLI notification.
 type CLIToolUpdate struct {
-	ID, Title, Name, Kind, Status string
-	Input                         any
-	Output                        *string // nil leaves the output unchanged.
+	ID, Name, Status string
+	Input            any
+	Output           *string // nil leaves the output unchanged.
 }
 
 // CLIStream receives updates in wire order on the prompt goroutine. Each callback is optional.
@@ -63,19 +62,16 @@ type CLIStream struct {
 
 // CLITurnHooks update the claimed turn's binding and revoke its tool grant.
 type CLITurnHooks struct {
-	// ReleaseCreation clears a failed opening.
-	ReleaseCreation func(context.Context) error
-	SetGroup        func(context.Context, int, int) error
-	ClaimCreation   func(context.Context) error
-	ConfirmCreation func(context.Context, string) error
-	ReplaceSession  func(context.Context, string) error
-	OnContextUsage  func(CLIUsage)
-	OnInstructions  func(string)
-	Revoke          func()
+	SetGroup       func(context.Context, int, int) error
+	SetExternalID  func(context.Context, string) error
+	ReplaceSession func(context.Context, string) error
+	OnContextUsage func(CLIUsage)
+	OnInstructions func(string)
+	Revoke         func()
 }
 
 // PromptCLI runs one prompt in a new process. The caller claims the turn before
-// calling PromptCLI. Creation and process records must be durable before use.
+// calling PromptCLI. Save the process group before reading the session ID.
 func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIPrompt, stream CLIStream, hooks CLITurnHooks) (answer, failure string) {
 	remote := binding.RunnerID != "" && binding.RunnerID != runner.LocalID
 	if hooks.Revoke != nil {
@@ -88,7 +84,7 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 		}
 		launcher = binding.remote
 	} else {
-		pin, err := a.PinCLI(ctx, binding.Cwd)
+		pin, err := a.pinCLI(ctx, binding.Cwd)
 		if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
 			return "", "The original local CLI host, home, or project directory is unavailable."
 		}
@@ -113,7 +109,7 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 func (binding CLIBinding) cliInstructions(connected bool) string {
 	note, shared := cliNoDexToolNote, ""
 	if connected {
-		note, shared = binding.DexRouting, binding.DexPrompt
+		note, shared = binding.bridge.routing, binding.bridge.prompt
 	} else if binding.SystemEventGuidance != "" {
 		note += " " + SystemTurnTrustBoundary
 	}
@@ -152,29 +148,9 @@ func cliToolRouting(tools map[string]cliMCPTool) string {
 	return strings.Join(notes, " ")
 }
 
-const cliClearedInstructions = "The previous Bot Instructions no longer apply."
-
 func cliInstructionsHash(instructions string) string {
 	sum := sha256.Sum256([]byte(instructions))
 	return hex.EncodeToString(sum[:])
-}
-
-func cliInstructionPrefix(instructions, priorHash string) (prefix, hash string) {
-	if instructions == "" && priorHash == "" {
-		return "", ""
-	}
-	hash = cliInstructionsHash(instructions)
-	if hash == priorHash {
-		return "", ""
-	}
-	header := "[Bot Instructions]"
-	if priorHash != "" {
-		header = "[Updated Bot Instructions]"
-		if instructions == "" {
-			instructions = cliClearedInstructions
-		}
-	}
-	return header + "\n" + instructions + "\n\n[User Message]\n", hash
 }
 
 const cliTextLimit = 256 << 10

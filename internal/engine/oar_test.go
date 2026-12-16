@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"os"
@@ -24,7 +25,7 @@ case "$*" in
 "run --json --model m --effort off --resume session "*|"run --json --model other --resume session "*)
  echo '{"kind":"request","sessionId":"session"}'
  echo '{"outcome":{"kind":"completed"}}';;
-"account usage demo --json") echo '[{"runtimeId":"demo","accountUsage":{"kind":"available","plan":"Pro","windows":[{"label":"Daily","usedRatio":0.25,"resetsAt":"2026-01-01T00:00:00Z"}]}}]';;
+"account usage demo --json") echo '[{"runtimeId":"demo","accountUsage":{"kind":"available","plan":"Pro","rateLimited":true,"windows":[{"label":"Daily","durationMs":86400000,"usedRatio":0.25,"resetsAt":"2026-01-01T00:00:00Z"}]}}]';;
 *) echo "unexpected arguments: $*" >&2; exit 7;;
 esac
 `), 0700); err != nil {
@@ -45,11 +46,15 @@ esac
 		t.Fatal(models, err)
 	}
 	q, err := c.CLIQuota(t.Context(), p.ID)
-	if err != nil || !q.Supported || len(q.Pools) != 1 || len(q.Pools[0].Meters) != 1 || q.Pools[0].Meters[0].UsedPercent == nil || *q.Pools[0].Meters[0].UsedPercent != 25 {
+	if err != nil || !q.Supported || q.Plan != "Pro" || len(q.Windows) != 1 || q.Windows[0] != (CLIQuotaWindow{Label: "Daily", UsedPercent: 25, DurationMs: 86400000, ResetsAt: "2026-01-01T00:00:00Z"}) {
 		t.Fatal(q, err)
 	}
+	data, err := json.Marshal(q)
+	if err != nil || !strings.Contains(string(data), `"rateLimited":true`) || !strings.Contains(string(data), `"windows":[`) || strings.Contains(string(data), `"pools"`) {
+		t.Fatalf("account quota: %s (%v)", data, err)
+	}
 	t.Run("resume with off only when listed", func(t *testing.T) {
-		b, err := a.PinCLI(t.Context(), t.TempDir())
+		b, err := a.pinCLI(t.Context(), t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,18 +78,17 @@ func oarFixture(t *testing.T, remote bool, caps, script string) (*Bots, *CLIBind
 		}
 		return io.NopCloser(strings.NewReader(id)), Attachment{MimeType: "image/png"}, nil
 	}})
-	b, err := a.PinCLI(t.Context(), dir)
+	b, err := a.pinCLI(t.Context(), dir)
 	if remote {
 		a.Catalog.cliRunners = newCLIRunner(t).Runners()
-		b, err = a.PinCLITurn(t.Context(), "remote", "bot", dir)
+		b, err = a.PinCLITurn(t.Context(), "remote", "bot", 1, CLITarget{RunnerID: "remote", Cwd: dir})
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.Command, b.Runtime, b.ProviderID = "/bin/sh", "demo", "demo-cli"
 	b.Instructions = "bot instructions"
-	b.DexRouting = "bridge enabled"
-	b.MCPServers = []CLIMCPServer{{Name: "dex", Command: "dex", Args: []string{"cli-mcp-bridge"}, Env: map[string]string{"DEX_MCP_URL": "http://example.invalid", "DEX_MCP_TOKEN": "test-value"}}}
+	b.bridge = &cliBridge{command: "dex", url: "http://example.invalid", token: "test-value", routing: "bridge enabled"}
 	shell := `#!/bin/sh
 set -eu
 if [ "$0" = installation ]; then
@@ -218,22 +222,72 @@ func TestUserRetriesOARAfterOpenFailure(t *testing.T) {
 printf '%s' "$3" | grep -q 'Do not start background work'
 if [ ! -f retry ]; then
  touch retry
- printf '%09000d session did not open\ntest-value\n' 0 >&2
+ printf '%09000d session did not open\nhttp://example.invalid test-value\n' 0 >&2
  exit 7
 fi
 echo '{"kind":"frame","sessionId":"retry","body":{"events":[]}}'
 echo '{"outcome":{"kind":"completed"}}'
 `)
 	hooks := fixtureCLIHooks(b)
-	released := false
-	hooks.ReleaseCreation = func(context.Context) error { released = true; return nil }
 	p := CLIPrompt{Request: CLIRequest{Text: "hello", EntryKind: "dex.user"}}
 	_, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, hooks)
-	if !strings.Contains(failure, "session did not open") || strings.ContainsAny(failure, "\r\n") || strings.Contains(failure, "test-value") || len(failure) > 360 || !released || b.ProcessGroup != 0 {
+	if !strings.Contains(failure, "session did not open") || strings.ContainsAny(failure, "\r\n") || strings.Contains(failure, "test-value") || strings.Contains(failure, "example.invalid") || len(failure) > 360 || b.ProcessGroup != 0 {
 		t.Fatalf("failure=%q", failure)
 	}
 	if _, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, fixtureCLIHooks(b)); failure != "" || b.ExternalID != "retry" {
 		t.Fatal(failure)
+	}
+}
+
+func TestUserKeepsOARInstructionsAcrossResumeAndReplacement(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"file", "inline"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			caps := "{}"
+			if mode == "inline" {
+				caps = `{"refusedSessionOptions":{"appendSystemPrompt":"unsupported"}}`
+			}
+			a, b := oarFixture(t, false, caps, `
+if [ "$1" = --resume ]; then
+ shift 2
+ if [ -f refuse ]; then echo 'demo session did not open: missing session' >&2; exit 1; fi
+fi
+if [ "$1" = --append-system-prompt-file ]; then
+ grep -q 'instructions' "$2"
+else
+ case "$3" in
+  same) ;;
+  *same) exit 2;;
+  *changed) printf '%s' "$3" | grep -q 'Updated Bot Instructions';;
+  *) printf '%s' "$3" | grep -q '\[Bot Instructions\]';;
+ esac
+fi
+echo '{"kind":"request","sessionId":"saved"}'
+echo '{"outcome":{"kind":"completed"}}'
+`)
+			writes := 0
+			hooks := fixtureCLIHooks(b)
+			hooks.OnInstructions = func(hash string) { writes++; b.InstructionsHash = hash }
+			for _, step := range []struct {
+				text   string
+				writes int
+			}{{"first", 1}, {"same", 1}, {"changed", 2}, {"reopen", 3}} {
+				text := step.text
+				switch text {
+				case "changed":
+					b.Instructions = "new instructions"
+				case "reopen":
+					if err := os.WriteFile(filepath.Join(b.Cwd, "refuse"), nil, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				p := CLIPrompt{Request: CLIRequest{EntryKind: "dex.user", Text: text}}
+				if _, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, hooks); failure != "" || writes != step.writes {
+					t.Fatalf("%s: %s (%d instruction writes)", text, failure, writes)
+				}
+			}
+		})
 	}
 }
 
@@ -249,7 +303,7 @@ grep -q '"type":"http"' "$2"
 printf '%s' "$2" > config-path
 trap 'exit 0' TERM
 echo '{"kind":"frame","sessionId":"opened","body":{"events":[{"kind":"text_delta","text":"ready"}]}}'
-read -r line
+while :; do sleep 0.1; done
 `)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -290,7 +344,11 @@ case "$1 $2" in
 "installation outdated") echo '[{"runtimeId":"outdated","installation":{"kind":"unsupported","reason":"upgrade required"}}]';;
 "installation demo") echo '[{"runtimeId":"demo","installation":{"kind":"available"}}]';;
 "models demo") echo '[{"runtimeId":"demo","models":{"kind":"unauthenticated"}}]';;
-"account usage") echo '[{"runtimeId":"demo","accountUsage":{"kind":"unsupported"}}]';;
+"account usage") case "$3" in
+demo) echo '[{"runtimeId":"demo","accountUsage":{"kind":"unsupported"}}]';;
+empty) echo '[{"runtimeId":"empty","accountUsage":{"kind":"available"}}]';;
+login) echo '[{"runtimeId":"login","accountUsage":{"kind":"reauth_required"}}]';;
+esac;;
 *) echo '[]';;
 esac
 `), 0700); err != nil {
@@ -300,8 +358,21 @@ esac
 	if _, err := c.ConfigureAsync(t.Context(), []ProviderSettings{p}); err != nil {
 		t.Fatal(err)
 	}
-	if q, err := c.CLIQuota(t.Context(), p.ID); err != nil || q.Supported || len(q.Pools) != 0 {
+	if q, err := c.CLIQuota(t.Context(), p.ID); err != nil || q.Supported || len(q.Windows) != 0 {
 		t.Fatal(q, err)
+	}
+	for _, runtime := range []string{"empty", "login"} {
+		p.Args = runtime
+		if _, err := c.ConfigureAsync(t.Context(), []ProviderSettings{p}); err != nil {
+			t.Fatal(err)
+		}
+		q, err := c.CLIQuota(t.Context(), p.ID)
+		if runtime == "empty" && (err != nil || !q.Supported || q.Windows == nil || len(q.Windows) != 0) {
+			t.Fatal(q, err)
+		}
+		if runtime == "login" && (err == nil || !strings.Contains(err.Error(), "Log in")) {
+			t.Fatal(q, err)
+		}
 	}
 	for runtime, want := range map[string]string{"missing": "not_found", "outdated": "upgrade required", "demo": "Log in", "invalid": "Invalid OAR"} {
 		p.Args = runtime

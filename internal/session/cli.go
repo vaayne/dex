@@ -110,10 +110,9 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 		if err == nil {
 			input.Origin = nativeOrigin(turn.source)
 			input.Cwd = request.Target.Cwd
-			hooks.Revoke, err = s.engine.GrantCLIMCP(ctx, s.cliMCP, input, request.Ref.BotID,
-				func() engine.TaskContext {
-					return engine.TaskContext{BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id}}
-				}, &turn.pin)
+			hooks.Revoke, err = s.engine.GrantCLIMCP(ctx, s.cliMCP, input, engine.TaskContext{
+				BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
+			}, &turn.pin)
 		}
 		if err != nil && ctx.Err() == nil {
 			log.WarnContext(ctx, "check CLI tool scope", "err", err)
@@ -124,14 +123,8 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 			SessionID: sessionID, PriorGroup: int64(prior), NextGroup: int64(next),
 		}))
 	}
-	hooks.ClaimCreation = func(ctx context.Context) error {
-		return cliWrite(s.q.ClaimCliCreation(ctx, sessionID))
-	}
-	hooks.ReleaseCreation = func(ctx context.Context) error {
-		return s.q.DeleteCliBinding(ctx, sessionID)
-	}
-	hooks.ConfirmCreation = func(ctx context.Context, externalID string) error {
-		return cliWrite(s.q.ConfirmCliCreation(ctx, sqlc.ConfirmCliCreationParams{
+	hooks.SetExternalID = func(ctx context.Context, externalID string) error {
+		return cliWrite(s.q.SetCliExternalID(ctx, sqlc.SetCliExternalIDParams{
 			SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
 		}))
 	}
@@ -220,31 +213,9 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	}
 	// Slow host and context reads stay outside the control writer. Only the
 	// active native task may claim this input, and it is the only binding writer.
-	var pin engine.CLIBinding
-	var workdirErr error
-	if cliRunner == target.RunnerID {
-		pin, err = s.engine.PinCLITurn(ctx, cliRunner, ref.BotID, target.Cwd)
-	} else {
-		var workdir engine.CLIWorkdir
-		workdir, err = s.engine.CLIWorkdir(ctx, ref.BotID, target.RunnerID, target.Cwd)
-		if err != nil {
-			workdirErr = err
-		} else {
-			pin, err = s.engine.PinCLISessionDir(ctx, cliRunner, ref.BotID, conv.ID, workdir)
-		}
-	}
-	pin.RunnerID = cliRunner
+	pin, err := s.engine.PinCLITurn(ctx, cliRunner, ref.BotID, conv.ID, target)
 	if err != nil {
-		switch {
-		case binding.ProcessGroup != 0 && !s.engine.CLIProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)):
-			failure = engine.CLIPreviousProcess
-		case workdirErr != nil:
-			failure = workdirErr.Error()
-		case cliRunner == runner.LocalID:
-			failure = "The local CLI host or project directory is unavailable."
-		default:
-			failure = err.Error()
-		}
+		failure = err.Error()
 	} else {
 		history, err := s.engine.CLIHistory(ctx, ref, request.InputID)
 		if err != nil {
@@ -253,14 +224,13 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 		missed, resumable := history.Since(binding.SeenInput)
 		replace = !matchesCLIBinding(binding, target, pin, provider) || !resumable
 		turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed}
-		if replace {
-			if binding.ProcessGroup != 0 && !s.engine.CLIProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
-				failure = engine.CLIPreviousProcess
-			}
-		} else {
+		if !replace {
 			pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
 			pin.InstructionsHash = binding.InstructionsHash
 		}
+	}
+	if (replace || failure != "") && binding.ProcessGroup != 0 && !s.engine.CLIProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
+		failure = engine.CLIPreviousProcess
 	}
 	pin.ProviderID = provider.ID
 	pin.Command, pin.Runtime = provider.Command, provider.Args

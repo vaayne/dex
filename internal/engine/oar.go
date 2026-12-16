@@ -23,12 +23,9 @@ import (
 )
 
 func oarError(message, detail string, b CLIBinding) string {
-	for _, server := range b.MCPServers {
-		for _, v := range server.Env {
-			if v != "" {
-				detail = strings.ReplaceAll(detail, v, "[redacted]")
-			}
-		}
+	if bridge := b.bridge; bridge != nil {
+		detail = strings.ReplaceAll(detail, bridge.url, "[redacted]")
+		detail = strings.ReplaceAll(detail, bridge.token, "[redacted]")
 	}
 	if len(detail) > cliErrorDetailLimit {
 		detail = detail[len(detail)-cliErrorDetailLimit:]
@@ -39,21 +36,18 @@ func oarError(message, detail string, b CLIBinding) string {
 	return message
 }
 
-func (c oarCapabilities) servers(servers []CLIMCPServer) []map[string]any {
-	if c.refuses("mcpServers") || c.refuses("mcpServerCredentials") {
+func (c oarCapabilities) server(b *cliBridge) map[string]any {
+	if b == nil || c.refuses("mcpServers") || c.refuses("mcpServerCredentials") {
 		return nil
 	}
-	var out []map[string]any
-	for _, s := range servers {
-		env := s.Env
-		switch {
-		case slices.Contains(c.Transports, "stdio"):
-			out = append(out, map[string]any{"name": s.Name, "command": s.Command, "args": s.Args, "env": env})
-		case slices.Contains(c.Transports, "http") && env["DEX_MCP_URL"] != "" && env["DEX_MCP_TOKEN"] != "":
-			out = append(out, map[string]any{"name": s.Name, "type": "http", "url": env["DEX_MCP_URL"], "headers": map[string]string{"Authorization": "Bearer " + env["DEX_MCP_TOKEN"]}})
-		}
+	if slices.Contains(c.Transports, "stdio") {
+		return map[string]any{"name": "dex", "command": b.command, "args": []string{cliproc.CLIMCPBridge},
+			"env": map[string]string{"DEX_MCP_URL": b.url, "DEX_MCP_TOKEN": b.token}}
 	}
-	return out
+	if slices.Contains(c.Transports, "http") {
+		return map[string]any{"name": "dex", "type": "http", "url": b.url, "headers": map[string]string{"Authorization": "Bearer " + b.token}}
+	}
+	return nil
 }
 
 func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapabilities, dir string) (args []string, hash string, err error) {
@@ -82,9 +76,9 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		args = append(args, "--resume", b.ExternalID)
 		history = p.Missed
 	}
-	servers := c.servers(b.MCPServers)
-	if len(servers) > 0 {
-		data, err := json.Marshal(servers)
+	server := c.server(b.bridge)
+	if server != nil {
+		data, err := json.Marshal([]map[string]any{server})
 		if err != nil {
 			return nil, "", err
 		}
@@ -95,19 +89,25 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		args = append(args, "--mcp-config", file)
 	}
 	text := history.Prompt(p.Request)
-	instructions := b.cliInstructions(len(servers) > 0)
-	if c.refuses("appendSystemPrompt") {
-		if p.Request.EntryKind == "dex.user" && !strings.HasPrefix(strings.TrimSpace(p.Request.Text), "/") {
-			prefix, h := cliInstructionPrefix(instructions, b.InstructionsHash)
-			text, hash = prefix+text, h
-		}
-	} else if instructions != "" {
+	instructions := b.cliInstructions(server != nil)
+	// The instructions always include either bridge routing or the no-tools note.
+	next := cliInstructionsHash(instructions)
+	if !c.refuses("appendSystemPrompt") {
 		file := path.Join(dir, "instructions.txt")
 		if err := write(file, []byte(instructions)); err != nil {
 			return nil, "", err
 		}
 		args = append(args, "--append-system-prompt-file", file)
-		hash = cliInstructionsHash(instructions)
+		if next != b.InstructionsHash {
+			hash = next
+		}
+	} else if next != b.InstructionsHash && p.Request.EntryKind == "dex.user" && !strings.HasPrefix(strings.TrimSpace(p.Request.Text), "/") {
+		header := "[Bot Instructions]"
+		if b.InstructionsHash != "" {
+			header = "[Updated Bot Instructions]"
+		}
+		text = header + "\n" + instructions + "\n\n[User Message]\n" + text
+		hash = next
 	}
 	text, images := a.cliPromptContent(text, p.Request, c.Images)
 	if len(images) > 0 {
@@ -128,8 +128,8 @@ func (a *Bots) promptOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLI
 	if err != nil {
 		return "", err.Error()
 	}
-	if b.Workdir.RunnerID != "" && len(caps.servers(b.MCPServers)) == 0 {
-		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.Workdir.RunnerID)
+	if b.project.Remote && caps.server(b.bridge) == nil {
+		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.project.RunnerID)
 	}
 	if b.ExternalID != "" {
 		if caps.canResume(b.ExternalID) {
@@ -137,11 +137,12 @@ func (a *Bots) promptOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLI
 			if failure != oarResumeRefused {
 				return answer, failure
 			}
+			b.ProcessGroup = 0
 		}
 		if err := h.ReplaceSession(ctx, b.ExternalID); err != nil {
 			return "", "Could not reset the OAR session."
 		}
-		b.ExternalID, b.InstructionsHash, b.ProcessGroup = "", "", 0
+		b.ExternalID, b.InstructionsHash = "", ""
 	}
 	return a.runOAR(ctx, l, b, p, stream, h, caps)
 }
@@ -164,37 +165,18 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 		return "", "Could not prepare OAR input files."
 	}
 	fresh := b.ExternalID == ""
-	if fresh {
-		if err := h.ClaimCreation(ctx); err != nil {
-			return "", "Could not reserve the OAR session."
-		}
-	}
 	run := oarRun{stream: stream, hooks: h, inputs: map[string]string{}}
-	// Roll back only before the CLI reports a session. A lost connection does
-	// not prove that the process exited or that the prompt was rejected.
-	rollback := true
 	defer func() {
 		if failure == "" || failure == oarResumeRefused {
 			return
 		}
-		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		// Invalidate a possibly modified remote session, even on cancellation.
-		id := b.ExternalID
-		if fresh {
-			id = run.rootSession
-		}
-		if id != "" {
+		// Invalidate a possibly modified session, even on cancellation.
+		if id := cmp.Or(b.ExternalID, run.rootSession); id != "" {
+			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
 			if err := h.ReplaceSession(clean, id); err != nil {
 				failure += " Could not reset the OAR session."
 			}
-			return
-		}
-		if !rollback {
-			return
-		}
-		if fresh && (h.ReleaseCreation == nil || h.ReleaseCreation(clean) != nil) {
-			failure += " Could not release the OAR session."
 		}
 	}()
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -208,14 +190,12 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 			return "", "The OAR prompt exceeds the system argument size limit."
 		}
 		if b.remote != nil {
-			rollback = !errors.Is(err, outbound.ErrUnknown)
 			return "", remoteCLIStartFailure(err)
 		}
 		return "", "Could not start OAR."
 	}
-	rollback = false
 	if err := h.SetGroup(ctx, b.ProcessGroup, proc.pgid); err != nil {
-		rollback = proc.stop(false)
+		proc.stop(false)
 		return "", "Could not save the OAR process record. Check the project before retrying."
 	}
 
@@ -240,10 +220,11 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 	}
 	idle.Stop()
 	gone := proc.stop(failure == "")
+	cleared := false
 	if gone {
 		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
-		rollback = h.SetGroup(clean, proc.pgid, 0) == nil
+		cleared = h.SetGroup(clean, proc.pgid, 0) == nil
 	}
 	if errors.Is(context.Cause(ctx), errCLIIdleLimit) {
 		return "", cliIdleLimitMessage
@@ -259,7 +240,7 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 	}
 	// OAR emits this diagnostic before runOpenedSession submits the prompt.
 	// Never replay on a generic exit, a dropped stream or any protocol output.
-	if !fresh && !output && rollback && proc.exitCode() == 1 && refusedOAROpen(b.Runtime, proc.stderr()) {
+	if !fresh && !output && cleared && proc.exitCode() == 1 && refusedOAROpen(b.Runtime, proc.stderr()) {
 		return "", oarResumeRefused
 	}
 	if proc.exitCode() != 0 || run.rootSession == "" || !run.finished || run.failed != "" {
@@ -317,12 +298,12 @@ func (r *oarRun) record(ctx context.Context, line []byte, fresh bool, hash strin
 		return nil
 	}
 	if r.rootSession == "" {
-		r.rootSession = row.Session
 		if fresh {
-			if err := r.hooks.ConfirmCreation(ctx, row.Session); err != nil {
+			if err := r.hooks.SetExternalID(ctx, row.Session); err != nil {
 				return errors.New("could not save the OAR session. Check the project before retrying")
 			}
 		}
+		r.rootSession = row.Session
 		if hash != "" && r.hooks.OnInstructions != nil {
 			r.hooks.OnInstructions(hash)
 		}

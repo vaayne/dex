@@ -28,7 +28,7 @@ func cliToolError(message string) *mcp.CallToolResult {
 
 type cliMetaTools struct {
 	tools   map[string]cliMCPTool
-	source  func() TaskContext
+	source  TaskContext
 	secrets vault.Snapshot
 	gate    ToolGate
 	dataDir string
@@ -88,7 +88,7 @@ func (a cliMetaTools) checkGate(ctx context.Context, source TaskContext, name st
 }
 
 func (a cliMetaTools) callSource() TaskContext {
-	source := a.source()
+	source := a.source
 	// A previous call must not count as the call that uses the Owner's approval.
 	source.Key = source.BotID + "/cli:" + source.SourceRequestID + ":" + uuid.NewV4().String()
 	return source

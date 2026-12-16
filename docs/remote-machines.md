@@ -33,13 +33,15 @@ location /machine/ {
 A machine session carries a token in a header. Do not publish Dex over plain HTTP: anyone who
 can read the traffic can read that token.
 
-An OAR CLI needs a `dex-agent` with the `spawn` and `spawn-args` capabilities.
+Update Dex and `dex-agent` together for OAR. Model discovery, quota checks,
+and turns require the `spawn-once` capability. An older agent can still
+serve other Runner operations.
 A CLI on a Machine can call [Dex tools](dev/sessions.md#oar-cli-providers)
 during its turn. The `dex-agent` bridge sends POST requests to `/machine/{id}/mcp`
 on the install origin. Keep the `Authorization` header for this route, and do
 not log it. The bridge needs direct access to the origin. It does not use HTTP
-proxies or follow redirects. An older `dex-agent` that does not report the
-bridge can still run OAR turns without Dex tools.
+proxies or follow redirects. Without a bridge, the CLI can run only when the
+workdir is on the same Runner.
 
 ## Install a machine
 

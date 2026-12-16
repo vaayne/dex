@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/MichaelKinsy/PiG/ai"
 )
 
 func runCLIFixture(t *testing.T, a *Bots, binding *CLIBinding, text string) (answer, failure string) {
@@ -20,7 +22,6 @@ func runCLIFixtureStream(ctx context.Context, a *Bots, binding *CLIBinding, text
 }
 
 func fixtureCLIHooks(binding *CLIBinding) CLITurnHooks {
-	created := binding.ExternalID != ""
 	return CLITurnHooks{
 		SetGroup: func(_ context.Context, old, next int) error {
 			if binding.ProcessGroup != old {
@@ -29,15 +30,8 @@ func fixtureCLIHooks(binding *CLIBinding) CLITurnHooks {
 			binding.ProcessGroup = next
 			return nil
 		},
-		ClaimCreation: func(context.Context) error {
-			if created {
-				return errors.New("session creation was already started")
-			}
-			created = true
-			return nil
-		},
-		ConfirmCreation: func(_ context.Context, id string) error {
-			if !created || binding.ExternalID != "" {
+		SetExternalID: func(_ context.Context, id string) error {
+			if binding.ExternalID != "" {
 				return errors.New("unexpected session confirmation")
 			}
 			binding.ExternalID = id
@@ -48,7 +42,6 @@ func fixtureCLIHooks(binding *CLIBinding) CLITurnHooks {
 				return errors.New("wrong session")
 			}
 			binding.ExternalID = ""
-			created = false
 			return nil
 		},
 		Revoke: func() {},
@@ -60,36 +53,38 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 	// Given a CLI that calls a Dex tool, another MCP tool, and a command whose title imitates a Dex tool.
 	response := newCLIResponse(nil)
 	for _, update := range []CLIToolUpdate{
-		{ID: "dex", Name: "mcp__dex__call_tool", Title: "dex: call_tool", Kind: "execute",
+		{ID: "dex", Name: "mcp__dex__call_tool",
 			Input: map[string]any{"name": "session_new", "arguments": map[string]any{"message": "Child work"}}},
-		{ID: "legacy", Name: "mcp__dex__session_new", Title: "dex: session_new"},
-		{ID: "agy", Title: "MCP Tool call_tool", Kind: "execute", Input: map[string]any{"ServerName": "dex", "ToolName": "call_tool",
+		{ID: "legacy", Name: "mcp__dex__session_new"},
+		{ID: "agy", Name: "MCP Tool call_tool", Input: map[string]any{"ServerName": "dex", "ToolName": "call_tool",
 			"Arguments": map[string]any{"name": "session_new", "arguments": map[string]any{"message": "Agy work"}}}},
-		{ID: "agy-call-mcp-codemode", Name: "call_mcp_tool", Title: "[MCP Tool] codemode", Kind: "execute",
+		{ID: "agy-call-mcp-codemode", Name: "call_mcp_tool",
 			Input: map[string]any{"ServerName": "dex", "ToolName": "codemode", "Arguments": map[string]any{"code": "return 1;"}}},
-		{ID: "agy-bracket-codemode", Name: "[MCP Tool] codemode", Title: "[MCP Tool] codemode", Kind: "execute",
+		{ID: "agy-bracket-codemode", Name: "[MCP Tool] codemode",
 			Input: map[string]any{"ServerName": "dex", "ToolName": "codemode", "Arguments": map[string]any{"code": "return 2;"}}},
-		{ID: "agy-default-api-runner", Name: "default_api:call_mcp_tool", Title: "MCP Tool runner_read", Kind: "execute",
+		{ID: "agy-default-api-runner", Name: "default_api:call_mcp_tool",
 			Input: map[string]any{"ServerName": "dex", "ToolName": "runner_read", "Arguments": map[string]any{"runnerId": "r1", "path": "README.md"}}},
-		{ID: "agy-call-tool-external", Name: "MCP Tool call_tool", Title: "MCP Tool call_tool", Kind: "execute",
+		{ID: "agy-call-tool-external", Name: "MCP Tool call_tool",
 			Input: map[string]any{"ServerName": "dex", "ToolName": "call_tool",
 				"Arguments": map[string]any{"name": "mcp__gmail__list_messages", "arguments": map[string]any{"q": "from:alice"}}}},
-		{ID: "agy-no-args", Name: "call_mcp_tool", Title: "[MCP Tool] runner_list", Kind: "execute",
+		{ID: "agy-no-args", Name: "call_mcp_tool",
 			Input: map[string]any{"ServerName": "dex", "ToolName": "runner_list"}},
-		{ID: "agy-nil-args", Name: "call_mcp_tool", Title: "[MCP Tool] runner_list", Kind: "execute",
+		{ID: "agy-nil-args", Name: "call_mcp_tool",
 			Input: map[string]any{"ServerName": "dex", "ToolName": "runner_list", "Arguments": nil}},
-		{ID: "agy-gmail", Name: "call_mcp_tool", Title: "[MCP Tool] list_messages", Kind: "execute",
+		{ID: "agy-gmail", Name: "call_mcp_tool",
 			Input: map[string]any{"ServerName": "gmail", "ToolName": "list_messages", "Arguments": map[string]any{"q": "hi"}}},
-		{ID: "agy-other", Title: "MCP Tool session_new", Input: map[string]any{"ServerName": "notes", "ToolName": "session_new"}},
-		{ID: "bash-input", Name: "Bash", Title: "Run", Input: map[string]any{"ServerName": "dex", "ToolName": "session_new"}},
-		{ID: "other", Name: "mcp__notes__session_new", Title: "notes: session_new"},
-		{ID: "bash", Name: "Bash", Title: "mcp__dex__session_new"},
+		{ID: "agy-other", Name: "MCP Tool session_new", Input: map[string]any{"ServerName": "notes", "ToolName": "session_new"}},
+		{ID: "bash-input", Name: "Bash", Input: map[string]any{"ServerName": "dex", "ToolName": "session_new"}},
+		{ID: "other", Name: "mcp__notes__session_new"},
 	} {
 		response.tool(1, update)
 		// When the call ends, its update has no name.
 		response.tool(1, CLIToolUpdate{ID: update.ID, Status: "completed", Output: new(`{"id":"7"}`)})
 	}
 	response.finish("")
+	// Pre-OAR transcripts can also have a title and kind.
+	response.msg.Content = append(response.msg.Content, ai.ToolCall{ID: "bash", Namespace: cliToolNamespace,
+		Arguments: ai.JsonObject{"name": "Bash", "title": "mcp__dex__session_new", "kind": "execute"}})
 	// Then each Dex call looks like a native call. Other calls keep the CLI title and get a CLI kind.
 	items := (projection{}).assistantItems(response.msg, "answer", nil, nil, false, true)
 	var names []string
@@ -106,11 +101,11 @@ func TestUserSeesDexToolsOfTheCLIUnderTheirDexNames(t *testing.T) {
 		"mcp__gmail__list_messages|",
 		"runner_list|",
 		"runner_list|",
-		"[MCP Tool] list_messages|execute",
+		"call_mcp_tool|other",
 		"MCP Tool session_new|other",
-		"Run|other",
-		"notes: session_new|other",
-		"mcp__dex__session_new|other",
+		"Bash|other",
+		"mcp__notes__session_new|other",
+		"mcp__dex__session_new|execute",
 	}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tool names = %q; want %q", names, want)
@@ -176,7 +171,7 @@ func TestCLIProjectionThroughBots(t *testing.T) {
 					return "", "Fixture cancelled."
 				}
 				stream.OnThinking("files")
-				stream.OnTool(CLIToolUpdate{ID: "call", Title: "Read notes", Kind: "read", Status: "in_progress", Input: map[string]any{"path": "notes"}})
+				stream.OnTool(CLIToolUpdate{ID: "call", Name: "Read notes", Status: "in_progress", Input: map[string]any{"path": "notes"}})
 				stream.OnText("CLI: ")
 				if !wait() {
 					return "", "Fixture cancelled."

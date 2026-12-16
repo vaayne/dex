@@ -38,10 +38,6 @@ func TestUserStartsCLIOnAnOutboundMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	params := outbound.SpawnParams{Command: command, Cwd: t.TempDir()}
-	if proc, err := client.Spawn(ctx, params); proc != nil || err == nil || !strings.Contains(err.Error(), "update the Dex server") {
-		t.Fatalf("Spawn without arguments set: %v, %v", proc, err)
-	}
-	params.Args = []string{}
 	noArgs, err := client.Spawn(ctx, params)
 	if err != nil {
 		t.Fatal(err)
@@ -53,58 +49,37 @@ func TestUserStartsCLIOnAnOutboundMachine(t *testing.T) {
 		t.Fatalf("Spawn with no arguments: %+v, %v", result, err)
 	}
 	info := client.Info()
-	if !info.HasCapability(outbound.MethodSpawn) || !info.HasCapability(outbound.CapabilitySpawnArgs) {
-		t.Fatal("Ready does not advertise spawn")
+	if !info.HasCapability("spawn-once") || info.HasCapability("spawn") {
+		t.Fatal("Ready must only advertise single-run spawn")
+	}
+	if err := client.Call(ctx, "spawn", &params, &outbound.SpawnResult{}); err == nil || ctx.Err() != nil {
+		t.Fatalf("legacy spawn: %v", err)
 	}
 	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && info.CLIHostKey == "" {
 		t.Fatal("Ready does not report the CLI host key")
 	}
 }
 
-func TestUserClosingCLIOutputLetsTheCLISeeInputEOF(t *testing.T) {
+func TestUserReadsAllCLIOutputWithoutSendingInput(t *testing.T) {
 	t.Parallel()
 	client, _ := connect(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	proc := spawnCLI(ctx, t, client, "printf tail; exec 1>&-; if ! read -r line; then exit 9; fi; exit 1")
-	if got, err := io.ReadAll(proc.Stdout); err != nil || string(got) != "tail" {
-		t.Fatalf("stdout = %q, %v", got, err)
-	}
-	if result, err := proc.Wait(); err != nil || !result.GroupGone || result.ExitCode != 9 {
-		t.Fatalf("Wait = %+v, %v; CLI did not see stdin EOF", result, err)
-	}
-}
-
-func TestUserStreamsCLIBytesAndClosesInput(t *testing.T) {
-	t.Parallel()
-	client, _ := connect(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	proc := spawnCLI(ctx, t, client, "printf ignored >&2; /bin/cat; printf 'at EOF'; exit 9")
+	params := makeCLI(t, "if read -r line; then exit 1; fi; cat payload; exit 9")
 	// Split a rune at the 32 KiB boundary. Include bytes that are not UTF-8.
 	payload := bytes.Repeat([]byte{'a'}, (32<<10)-1)
 	payload = append(payload, []byte("你好")...)
 	payload = append(payload, bytes.Repeat([]byte{0, 255, 10, 1}, 200_000)...)
-
-	type readResult struct {
-		data []byte
-		err  error
-	}
-	read := make(chan readResult, 1)
-	go func() {
-		data, err := io.ReadAll(proc.Stdout)
-		read <- readResult{data, err}
-	}()
-	if n, err := proc.Stdin.Write(payload); err != nil || n != len(payload) {
-		t.Fatalf("write = %d, %v; want %d bytes", n, err, len(payload))
-	}
-	if err := proc.Stdin.Close(); err != nil {
+	if err := os.WriteFile(filepath.Join(params.Cwd, "payload"), payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := receive(ctx, t, read)
-	payload = append(payload, "at EOF"...)
-	if got.err != nil || !bytes.Equal(got.data, payload) {
-		t.Fatalf("stdout = %d bytes, %v; want %d matching bytes", len(got.data), got.err, len(payload))
+	proc, err := client.Spawn(ctx, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(proc.Stdout)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("stdout = %d bytes, %v; want %d matching bytes", len(got), err, len(payload))
 	}
 	if result, err := proc.Wait(); err != nil || !result.GroupGone || result.ExitCode != 9 {
 		t.Fatalf("Wait = %+v, %v", result, err)
@@ -154,20 +129,6 @@ func TestUserStopsCLIWhenCanceledOrDisconnected(t *testing.T) {
 	}
 }
 
-func TestUserGetsAnErrorWhenCLIInputQueueFills(t *testing.T) {
-	t.Parallel()
-	client, _ := connect(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	proc := spawnCLI(ctx, t, client, "exec /bin/sleep 60")
-	_, _ = proc.Stdin.Write(make([]byte, 4<<20))
-	if _, err := proc.Wait(); err == nil || !strings.Contains(err.Error(), "input queue is full") {
-		t.Fatalf("Wait returned %v", err)
-	}
-	assertGroupGone(t, proc.Pgid)
-	assertRunnerWorks(ctx, t, client)
-}
-
 func TestUserGetsAnErrorWhenCLIOutputQueueFillsWithoutAReader(t *testing.T) {
 	t.Parallel()
 	client, _ := connect(t)
@@ -215,15 +176,18 @@ func TestUserSeesThatAnOldAgentDoesNotSupportSpawn(t *testing.T) {
 	client, _ := connectWith(t, func(ctx context.Context, socket *websocket.Conn, _ string) {
 		conn := jsonrpc2.NewConn(ctx, outbound.NewStream(ctx, socket), nil)
 		defer conn.Close()
-		if err := conn.Notify(ctx, outbound.MethodReady, struct {
-			OS string `json:"os"`
-		}{runtime.GOOS}); err != nil {
+		if err := conn.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: runtime.GOOS, Capabilities: []string{"spawn", "spawn-args", "spawn-term"}}); err != nil {
 			t.Error(err)
 		}
 		<-conn.DisconnectNotify()
 	})
 	if info := client.Info(); info.OS != runtime.GOOS || info.HasCapability(outbound.MethodSpawn) || info.CLIHostKey != "" {
 		t.Fatalf("old Ready = %+v", info)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := client.Spawn(ctx, makeCLI(t, "exit 0")); err == nil || !strings.Contains(err.Error(), "update dex-agent") {
+		t.Fatalf("old agent: %v", err)
 	}
 }
 
@@ -308,14 +272,14 @@ func assertRunnerWorks(ctx context.Context, t *testing.T, client *outbound.Clien
 	}
 }
 
-func TestUserStopsGracefulRunnerCLI(t *testing.T) {
+func TestUserStopsRunnerCLIAfterOutputEOF(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, script string
 		code         int
 	}{
-		{"trap", "trap 'exit 9' TERM; printf ready; read -r line", 9},
-		{"ignore", "trap '' TERM; printf ready; exec /bin/sleep 60", -1},
+		{"trap", "trap 'exit 9' TERM; printf ready; exec 1>&-; while :; do sleep 0.1; done", 9},
+		{"ignore", "trap '' TERM; printf ready; exec 1>&-; exec /bin/sleep 60", -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -323,7 +287,6 @@ func TestUserStopsGracefulRunnerCLI(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			params := makeCLI(t, "printf '%09000dend' 1 >&2; "+tc.script)
-			params.GracefulTerm, params.CaptureStderr = true, true
 			p, err := client.Spawn(ctx, params)
 			if err != nil {
 				t.Fatal(err)
@@ -332,9 +295,6 @@ func TestUserStopsGracefulRunnerCLI(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := time.Now()
-			if err := p.Stdin.Close(); err != nil {
-				t.Fatal(err)
-			}
 			r, err := p.Wait()
 			if err != nil || !r.GroupGone || r.ExitCode != tc.code || tc.code < 0 && time.Since(start) < 5*time.Second {
 				t.Fatalf("exit %d after %v: %v", r.ExitCode, time.Since(start), err)

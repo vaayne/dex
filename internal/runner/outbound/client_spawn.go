@@ -1,10 +1,10 @@
 package outbound
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
-	"sync"
 
 	"github.com/sourcegraph/jsonrpc2"
 )
@@ -12,55 +12,47 @@ import (
 // Process is one OAR CLI on a live Runner connection.
 type Process struct {
 	Pgid   int
-	Stdin  io.WriteCloser
 	Stdout io.Reader
 
-	client      *Client
-	ctx         context.Context
-	cancel      context.CancelCauseFunc
-	started     chan SpawnedParams
-	output      *byteQueue
-	outputEnded bool
-	done        chan struct{}
-	result      SpawnResult
-	err         error
+	ctx     context.Context
+	cancel  context.CancelCauseFunc
+	started chan int
+	output  *byteQueue
+	done    chan struct{}
+	result  SpawnResult
+	err     error
 }
 
-// Spawn starts the CLI and waits for the machine to accept its stdin.
+// Spawn starts the CLI and waits for the machine to report its process group.
 func (c *Client) Spawn(ctx context.Context, params SpawnParams) (*Process, error) {
 	select {
 	case <-c.done:
 		return nil, ErrOffline
 	default:
 	}
-	if !c.Info().HasCapability(CapabilitySpawnTerm) {
-		params.GracefulTerm, params.CaptureStderr = false, false
+	if !c.Info().HasCapability(MethodSpawn) {
+		return nil, errors.New("update dex-agent to use CLI")
 	}
 	callCtx, cancel := context.WithCancelCause(ctx)
 	p := &Process{
-		client: c, ctx: callCtx, cancel: cancel, started: make(chan SpawnedParams, 1),
+		ctx: callCtx, cancel: cancel, started: make(chan int, 1),
 		output: newByteQueue(), done: make(chan struct{}),
 	}
 	go func() {
 		p.err = c.run(callCtx, MethodSpawn, &params, &p.result, nil, p)
 		close(p.done)
-		// run has removed the call. The socket handler can no longer close stdout.
-		p.endOutput()
+		// The final reply follows all output. No handler can enqueue another chunk.
+		close(p.started)
+		close(p.output.chunks)
 		cancel(nil)
 	}()
 
-	var started SpawnedParams
 	select {
-	case started = <-p.started:
-	case <-p.done:
-		select {
-		case started = <-p.started:
-		default:
-			if p.err != nil {
-				return nil, p.err
-			}
-			return nil, errors.New("runner did not confirm CLI process start")
+	case group, ok := <-p.started:
+		if !ok {
+			return nil, cmp.Or(p.err, errors.New("runner did not confirm CLI process start"))
 		}
+		p.Pgid = group
 	case <-c.done:
 		cancel(ErrUnknown)
 		return nil, ErrUnknown
@@ -69,13 +61,11 @@ func (c *Client) Spawn(ctx context.Context, params SpawnParams) (*Process, error
 		<-p.done
 		return nil, context.Cause(ctx)
 	}
-	p.Pgid = started.Pgid
-	p.Stdin = &processInput{p: p, id: started.Identity}
 	p.Stdout = &processOutput{p: p}
 	return p, nil
 }
 
-// Wait returns the final result. For a normal stop, close stdin or read stdout to EOF.
+// Wait returns the final result.
 func (p *Process) Wait() (SpawnResult, error) {
 	<-p.done
 	return p.result, p.err
@@ -83,13 +73,6 @@ func (p *Process) Wait() (SpawnResult, error) {
 
 // Kill asks the machine to stop the process. Wait confirms that the call ended.
 func (p *Process) Kill() { p.cancel(nil) }
-
-func (p *Process) endOutput() {
-	if !p.outputEnded {
-		p.outputEnded = true
-		close(p.output.chunks)
-	}
-}
 
 func (p *Process) streamError() error {
 	cause := context.Cause(p.ctx)
@@ -132,18 +115,11 @@ func (c *Client) handleProcess(req *jsonrpc2.Request) {
 			return
 		}
 		select {
-		case p.started <- SpawnedParams{Identity: packet.Identity, Pgid: packet.Pgid}:
+		case p.started <- packet.Pgid:
 		default:
 		}
 	case MethodStdout:
-		if p.outputEnded {
-			return
-		}
-		if len(packet.Data) == 0 {
-			p.endOutput()
-			return
-		}
-		if len(packet.Data) > maxSpawnChunk {
+		if len(packet.Data) == 0 || len(packet.Data) > maxSpawnChunk {
 			p.cancel(errors.New("invalid runner output chunk"))
 			return
 		}
@@ -187,63 +163,9 @@ func (r *processOutput) Read(b []byte) (int, error) {
 			if err := r.p.streamError(); err != nil {
 				return 0, err
 			}
-			if err := r.p.Stdin.Close(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
-				return 0, err
-			}
 			return 0, io.EOF
 		}
 		r.p.output.consume(data)
 		r.pending = data
 	}
-}
-
-type processInput struct {
-	p      *Process
-	id     Identity
-	mu     sync.Mutex
-	closed bool
-}
-
-func (w *processInput) Write(data []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.closed {
-		return 0, io.ErrClosedPipe
-	}
-	var written int
-	for len(data) > 0 {
-		n := min(len(data), maxSpawnChunk)
-		if err := w.send(InputParams{Identity: w.id, Data: data[:n]}); err != nil {
-			return written, err
-		}
-		written += n
-		data = data[n:]
-	}
-	return written, nil
-}
-
-func (w *processInput) Close() error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.closed {
-		return nil
-	}
-	w.closed = true
-	return w.send(InputParams{Identity: w.id, EOF: true})
-}
-
-func (w *processInput) send(params InputParams) error {
-	if err := w.p.streamError(); err != nil {
-		return err
-	}
-	select {
-	case <-w.p.done:
-		return io.ErrClosedPipe
-	default:
-	}
-	if err := w.p.client.conn.Notify(w.p.ctx, MethodInput, params); err != nil {
-		w.p.client.Close()
-		return errors.Join(ErrUnknown, err)
-	}
-	return nil
 }

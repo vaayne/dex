@@ -24,36 +24,6 @@ func (q *Queries) ClaimCliAttempt(ctx context.Context, arg ClaimCliAttemptParams
 	return err
 }
 
-const claimCliCreation = `-- name: ClaimCliCreation :execrows
-UPDATE cli_bindings SET creation_started = 1 WHERE session_id = ? AND creation_started = 0
-`
-
-func (q *Queries) ClaimCliCreation(ctx context.Context, sessionID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimCliCreation, sessionID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const confirmCliCreation = `-- name: ConfirmCliCreation :execrows
-UPDATE cli_bindings SET external_id = ?1
-WHERE session_id = ?2 AND creation_started = 1 AND external_id IS NULL
-`
-
-type ConfirmCliCreationParams struct {
-	ExternalID sql.NullString `json:"external_id"`
-	SessionID  int64          `json:"session_id"`
-}
-
-func (q *Queries) ConfirmCliCreation(ctx context.Context, arg ConfirmCliCreationParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, confirmCliCreation, arg.ExternalID, arg.SessionID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const createCliBinding = `-- name: CreateCliBinding :exec
 INSERT INTO cli_bindings (session_id, provider_id, host_key, runner_id, cwd, model_id, command, runtime) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
@@ -123,7 +93,7 @@ func (q *Queries) GetCliAttempt(ctx context.Context, submissionID string) (CliAt
 }
 
 const getCliBinding = `-- name: GetCliBinding :one
-SELECT session_id, provider_id, host_key, creation_started, external_id, process_group, runner_id, cwd, seen_input, usage_json, instructions_hash, model_id, command, runtime FROM cli_bindings WHERE session_id = ?
+SELECT session_id, provider_id, host_key, external_id, process_group, runner_id, cwd, seen_input, usage_json, instructions_hash, model_id, command, runtime FROM cli_bindings WHERE session_id = ?
 `
 
 func (q *Queries) GetCliBinding(ctx context.Context, sessionID int64) (CliBinding, error) {
@@ -133,7 +103,6 @@ func (q *Queries) GetCliBinding(ctx context.Context, sessionID int64) (CliBindin
 		&i.SessionID,
 		&i.ProviderID,
 		&i.HostKey,
-		&i.CreationStarted,
 		&i.ExternalID,
 		&i.ProcessGroup,
 		&i.RunnerID,
@@ -149,7 +118,7 @@ func (q *Queries) GetCliBinding(ctx context.Context, sessionID int64) (CliBindin
 }
 
 const replaceCliSession = `-- name: ReplaceCliSession :execrows
-UPDATE cli_bindings SET external_id = NULL, seen_input = 0, creation_started = 0,
+UPDATE cli_bindings SET external_id = NULL, seen_input = 0,
     usage_json = '', instructions_hash = ''
 WHERE session_id = ?1 AND external_id = ?2
 `
@@ -161,6 +130,24 @@ type ReplaceCliSessionParams struct {
 
 func (q *Queries) ReplaceCliSession(ctx context.Context, arg ReplaceCliSessionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, replaceCliSession, arg.SessionID, arg.ExternalID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setCliExternalID = `-- name: SetCliExternalID :execrows
+UPDATE cli_bindings SET external_id = ?1
+WHERE session_id = ?2 AND external_id IS NULL
+`
+
+type SetCliExternalIDParams struct {
+	ExternalID sql.NullString `json:"external_id"`
+	SessionID  int64          `json:"session_id"`
+}
+
+func (q *Queries) SetCliExternalID(ctx context.Context, arg SetCliExternalIDParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setCliExternalID, arg.ExternalID, arg.SessionID)
 	if err != nil {
 		return 0, err
 	}

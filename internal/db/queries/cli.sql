@@ -17,16 +17,13 @@ UPDATE cli_bindings SET usage_json = @usage_json WHERE session_id = @session_id;
 UPDATE cli_bindings SET instructions_hash = @instructions_hash WHERE session_id = @session_id;
 
 -- name: ReplaceCliSession :execrows
-UPDATE cli_bindings SET external_id = NULL, seen_input = 0, creation_started = 0,
+UPDATE cli_bindings SET external_id = NULL, seen_input = 0,
     usage_json = '', instructions_hash = ''
 WHERE session_id = @session_id AND external_id = @external_id;
 
--- name: ClaimCliCreation :execrows
-UPDATE cli_bindings SET creation_started = 1 WHERE session_id = ? AND creation_started = 0;
-
--- name: ConfirmCliCreation :execrows
+-- name: SetCliExternalID :execrows
 UPDATE cli_bindings SET external_id = @external_id
-WHERE session_id = @session_id AND creation_started = 1 AND external_id IS NULL;
+WHERE session_id = @session_id AND external_id IS NULL;
 
 -- name: SetCliProcessGroup :execrows
 UPDATE cli_bindings SET process_group = @next_group

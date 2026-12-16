@@ -56,11 +56,9 @@ func checkCLIToolCancellation(t *testing.T, code bool) {
 	if err := catalog.compile(); err != nil {
 		t.Fatal(err)
 	}
-	grant, revoke := bridge.grant(t.Context(), map[string]cliMCPTool{tool.name: catalog.tools[registration]}, func() TaskContext {
-		return TaskContext{BotID: "default", SourceRequestID: "active-turn"}
-	}, vault.Snapshot{}, "dex", server.URL, t.TempDir())
+	grant, revoke := bridge.grant(t.Context(), map[string]cliMCPTool{tool.name: catalog.tools[registration]}, TaskContext{BotID: "default", SourceRequestID: "active-turn"}, vault.Snapshot{}, "dex", server.URL, t.TempDir())
 	defer revoke()
-	token := grant[0].Env["DEX_MCP_TOKEN"]
+	token := grant.token
 
 	calls := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
@@ -133,11 +131,9 @@ func TestCLIGrantServesModernAndLegacyMCPClients(t *testing.T) {
 	if err := catalog.compile(); err != nil {
 		t.Fatal(err)
 	}
-	grant, revoke := bridge.grant(t.Context(), map[string]cliMCPTool{tool.name: catalog.tools[registration]}, func() TaskContext {
-		return TaskContext{BotID: "default", SourceRequestID: "active-turn"}
-	}, vault.Snapshot{}, "dex", server.URL, t.TempDir())
+	grant, revoke := bridge.grant(t.Context(), map[string]cliMCPTool{tool.name: catalog.tools[registration]}, TaskContext{BotID: "default", SourceRequestID: "active-turn"}, vault.Snapshot{}, "dex", server.URL, t.TempDir())
 	defer revoke()
-	token := grant[0].Env["DEX_MCP_TOKEN"]
+	token := grant.token
 
 	const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}`
 	for name, calls := range map[string]string{

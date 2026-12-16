@@ -1,40 +1,38 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"math"
 )
 
-// CLIQuota is the account quota that an OAR CLI reports. It keeps the shape of
-// the CLI quota/status response. Supported is false when the CLI has no quota
-// source; Pools is then empty.
+// CLIQuota reports the account limit separately from each usage window.
 type CLIQuota struct {
-	Supported bool           `json:"supported"`
-	Pools     []CLIQuotaPool `json:"pools"`
+	Supported   bool             `json:"supported"`
+	Plan        string           `json:"plan,omitempty"`
+	RateLimited bool             `json:"rateLimited"`
+	Windows     []CLIQuotaWindow `json:"windows"`
 }
 
-// CLIQuotaPool is one allowance, such as a plan or a credit balance.
-type CLIQuotaPool struct {
-	PoolID      string          `json:"poolId"`
-	Label       string          `json:"label,omitempty"`
-	Description string          `json:"description,omitempty"`
-	State       string          `json:"state,omitempty"`
-	Meters      []CLIQuotaMeter `json:"meters"`
+type CLIQuotaWindow struct {
+	Label       string  `json:"label,omitempty"`
+	UsedPercent float64 `json:"usedPercent"`
+	DurationMs  int64   `json:"durationMs,omitzero"`
+	ResetsAt    string  `json:"resetsAt,omitempty"`
 }
 
-// CLIQuotaMeter is one measurement of a pool. Window is an ISO 8601 duration
-// and ResetsAt is an RFC 3339 time. The CLI omits values that it does not know.
-type CLIQuotaMeter struct {
-	MeterID     string   `json:"meterId"`
-	Label       string   `json:"label,omitempty"`
-	UsedPercent *float64 `json:"usedPercent,omitempty"`
-	Used        *float64 `json:"used,omitempty"`
-	Limit       *float64 `json:"limit,omitempty"`
-	Remaining   *float64 `json:"remaining,omitempty"`
-	Unit        string   `json:"unit,omitempty"`
-	Window      string   `json:"window,omitempty"`
-	ResetsAt    string   `json:"resetsAt,omitempty"`
-	Status      string   `json:"status,omitempty"`
+type oarAccount struct {
+	Kind    string `json:"kind"`
+	Plan    string `json:"plan"`
+	Limited bool   `json:"rateLimited"`
+	Windows []struct {
+		ID       string  `json:"id"`
+		Label    string  `json:"label"`
+		Ratio    float64 `json:"usedRatio"`
+		Reset    string  `json:"resetsAt"`
+		Duration int64   `json:"durationMs"`
+	} `json:"windows"`
 }
 
 // ErrNoCLIProvider means that no saved CLI provider has the requested ID.
@@ -49,32 +47,30 @@ func (c *Catalog) CLIQuota(ctx context.Context, providerID string) (CLIQuota, er
 	if r == nil || !IsCLIAPI(r.settings.API) {
 		return CLIQuota{}, ErrNoCLIProvider
 	}
-	var quota CLIQuota
-	err := c.withCLIProbe(ctx, r.settings, "quota check", func(ctx context.Context, launcher cliLauncher, binding CLIBinding, _ bool) (err error) {
-		quota, err = readOARQuota(ctx, launcher, binding)
-		return err
-	})
-	if err != nil {
-		return CLIQuota{}, err
-	}
-	if quota.Pools == nil {
-		quota.Pools = []CLIQuotaPool{}
-	}
-	for i := range quota.Pools {
-		if quota.Pools[i].Meters == nil {
-			quota.Pools[i].Meters = []CLIQuotaMeter{}
+	quota := CLIQuota{Windows: []CLIQuotaWindow{}}
+	err := c.withCLIProbe(ctx, r.settings, "quota check", func(ctx context.Context, l cliLauncher, b CLIBinding) error {
+		row, err := oarProbe(ctx, l, b, "account", "usage", b.Runtime)
+		if err != nil {
+			return err
 		}
-	}
-	return quota, nil
-}
-
-func cliQuotaStartError(ctx context.Context, err error, remote bool) error {
-	if ctx.Err() != nil {
-		return context.Cause(ctx)
-	}
-	message := "cannot start the CLI executable; check that it runs on the host"
-	if remote {
-		message = remoteCLIStartFailure(err)
-	}
-	return &privateError{message: message, cause: err}
+		u := row.Usage
+		switch u.Kind {
+		case "unsupported":
+			return nil
+		case "reauth_required":
+			return errors.New(cliLoginMessage(b.remote != nil))
+		case "available":
+			quota.Supported, quota.Plan, quota.RateLimited = true, u.Plan, u.Limited
+			for _, w := range u.Windows {
+				quota.Windows = append(quota.Windows, CLIQuotaWindow{
+					Label: cmp.Or(w.Label, w.ID), UsedPercent: math.Round(w.Ratio*10000) / 100,
+					DurationMs: max(0, w.Duration), ResetsAt: w.Reset,
+				})
+			}
+			return nil
+		default:
+			return errors.New("OAR account usage is unavailable")
+		}
+	})
+	return quota, err
 }

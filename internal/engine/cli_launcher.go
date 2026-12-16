@@ -45,7 +45,6 @@ type localCLILauncher struct {
 func (l localCLILauncher) start(ctx context.Context, binding CLIBinding, args []string) (cliProcess, error) {
 	p, err := cliproc.Start(ctx, cliproc.Spec{
 		Program: l.program, Args: args, Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
-		GracefulTerm: true, CaptureStderr: true,
 	})
 	if err != nil {
 		return cliProcess{}, err
@@ -67,11 +66,6 @@ func (a *Bots) localCLILauncher(binding CLIBinding) (localCLILauncher, error) {
 	return localCLILauncher{program: program, env: env}, nil
 }
 
-// PinCLIWorkspace prepares and pins the bot's workspace for a local CLI session.
-func (a *Bots) PinCLIWorkspace(ctx context.Context, botID string) (CLIBinding, error) {
-	return a.pinLocalCLIDir(ctx, botID, "workspace")
-}
-
 func (a *Bots) pinLocalCLIDir(ctx context.Context, botID, dir string) (CLIBinding, error) {
 	cwd, err := filepath.Abs(filepath.Join(a.config.DataDir, "agents", botID, dir))
 	if err != nil {
@@ -80,11 +74,11 @@ func (a *Bots) pinLocalCLIDir(ctx context.Context, botID, dir string) (CLIBindin
 	if err := os.MkdirAll(cwd, 0o700); err != nil {
 		return CLIBinding{}, err
 	}
-	return a.PinCLI(ctx, cwd)
+	return a.pinCLI(ctx, cwd)
 }
 
-// PinCLI identifies the host and canonical project path for a local CLI session.
-func (a *Bots) PinCLI(ctx context.Context, cwd string) (CLIBinding, error) {
+// pinCLI identifies the host and canonical project path for a local CLI session.
+func (a *Bots) pinCLI(ctx context.Context, cwd string) (CLIBinding, error) {
 	if !filepath.IsAbs(cwd) {
 		return CLIBinding{}, errors.Join(ErrInvalidInput, errors.New("an absolute local project directory is required"))
 	}
@@ -110,14 +104,7 @@ func (a *Bots) PinCLI(ctx context.Context, cwd string) (CLIBinding, error) {
 }
 
 type remoteCLILauncher struct {
-	client  *outbound.Client
-	runners *runner.Runners
-	id      string
-}
-
-func (l *remoteCLILauncher) updateError(ctx context.Context) error {
-	name, err := l.runners.Name(ctx, l.id)
-	return &privateError{message: fmt.Sprintf("Update dex-agent on %s to use CLI", cmp.Or(name, l.id)), cause: err}
+	client *outbound.Client
 }
 
 func (c *Catalog) remoteCLILauncher(ctx context.Context, id string) (*remoteCLILauncher, error) {
@@ -132,15 +119,15 @@ func (c *Catalog) remoteCLILauncher(ctx context.Context, id string) (*remoteCLIL
 	if err != nil {
 		return nil, &privateError{message: cliRunnerOffline, cause: err}
 	}
-	launcher := &remoteCLILauncher{client: client, runners: c.cliRunners, id: id}
 	info := client.Info()
-	if !info.HasCapability(outbound.MethodSpawn) || !info.HasCapability(outbound.CapabilitySpawnArgs) {
-		return nil, launcher.updateError(ctx)
+	if !info.HasCapability(outbound.MethodSpawn) {
+		name, err := c.cliRunners.Name(ctx, id)
+		return nil, &privateError{message: fmt.Sprintf("Update dex-agent on %s to use CLI", cmp.Or(name, id)), cause: err}
 	}
 	if info.CLIHostKey == "" {
 		return nil, &privateError{message: "The Runner cannot identify its CLI host"}
 	}
-	return launcher, nil
+	return &remoteCLILauncher{client: client}, nil
 }
 
 // CLIProcessGone checks a recorded process on its original host. Failure to reach or
@@ -161,53 +148,57 @@ func (a *Bots) CLIProcessGone(ctx context.Context, runnerID, hostKey string, gro
 	return err == nil && !result.Exists
 }
 
-// CLIWorkdir identifies the project when the CLI runs on a different Runner.
-type CLIWorkdir struct {
-	RunnerID, Path string
-}
-
-func (a *Bots) CLIWorkdir(ctx context.Context, botID, runnerID, cwd string) (CLIWorkdir, error) {
+func (a *Bots) cliWorkdir(ctx context.Context, botID, runnerID, cwd string) (string, error) {
 	envs := a.environments(botID)
 	if envs == nil {
-		return CLIWorkdir{}, ErrClosed
+		return "", ErrClosed
 	}
 	if envs.status(ctx, runnerID) == "offline" {
-		return CLIWorkdir{}, &privateError{message: cliRunnerOffline, cause: outbound.ErrOffline}
+		return "", &privateError{message: cliRunnerOffline, cause: outbound.ErrOffline}
 	}
 	if cwd == "" {
 		target, err := envs.byID(ctx, runnerID)
 		if err != nil {
-			return CLIWorkdir{}, remoteCLIPathError(err, "The bot workspace is unavailable on the Runner.")
+			return "", remoteCLIPathError(err, "The bot workspace is unavailable on the Runner.")
 		}
 		cwd = target.Handle.Workspace()
 	}
-	return CLIWorkdir{RunnerID: runnerID, Path: cwd}, nil
+	return cwd, nil
 }
 
-// PinCLISessionDir gives each workdir a distinct CLI directory so a change forces a handoff.
-func (a *Bots) PinCLISessionDir(ctx context.Context, runnerID, botID string, sessionID int64, workdir CLIWorkdir) (CLIBinding, error) {
-	hash := sha256.Sum256([]byte(workdir.RunnerID + "\n" + workdir.Path))
-	dir := fmt.Sprintf("%d/%x", sessionID, hash[:12])
+// PinCLITurn keeps the provider connection and the original workdir for this turn.
+func (a *Bots) PinCLITurn(ctx context.Context, runnerID, botID string, sessionID int64, target CLITarget) (CLIBinding, error) {
+	project := CLIToolProject{RunnerID: target.RunnerID, DefaultWorkspace: target.Cwd == "", Remote: runnerID != target.RunnerID}
 	var pin CLIBinding
 	var err error
-	if runnerID == runner.LocalID {
-		pin, err = a.pinLocalCLIDir(ctx, botID, filepath.Join("cli-sessions", dir))
-	} else {
-		pin, err = a.pinMachineCLIDir(ctx, runnerID, botID, "", dir)
-	}
-	pin.Workdir = workdir
-	return pin, err
-}
-
-// PinCLITurn resolves the host and directory and keeps the verified connection for launch.
-func (a *Bots) PinCLITurn(ctx context.Context, runnerID, botID, cwd string) (CLIBinding, error) {
-	if runnerID == runner.LocalID {
-		if cwd == "" {
-			return a.PinCLIWorkspace(ctx, botID)
+	cwd, dir := target.Cwd, ""
+	if project.Remote {
+		project.Cwd, err = a.cliWorkdir(ctx, botID, project.RunnerID, cwd)
+		if err != nil {
+			return CLIBinding{}, err
 		}
-		return a.PinCLI(ctx, cwd)
+		// A workdir change must force a handoff, even on the same CLI host.
+		hash := sha256.Sum256([]byte(project.RunnerID + "\n" + project.Cwd))
+		dir = fmt.Sprintf("%d/%x", sessionID, hash[:12])
 	}
-	return a.pinMachineCLIDir(ctx, runnerID, botID, cwd, "")
+	switch {
+	case runnerID != runner.LocalID:
+		pin, err = a.pinMachineCLIDir(ctx, runnerID, botID, cwd, dir)
+	case dir != "":
+		pin, err = a.pinLocalCLIDir(ctx, botID, filepath.Join("cli-sessions", dir))
+	case cwd == "":
+		pin, err = a.pinLocalCLIDir(ctx, botID, "workspace")
+	default:
+		pin, err = a.pinCLI(ctx, cwd)
+	}
+	if err != nil && runnerID == runner.LocalID {
+		return CLIBinding{}, &privateError{message: "The local CLI host or project directory is unavailable.", cause: err}
+	}
+	if !project.Remote {
+		project.Cwd = pin.Cwd
+	}
+	pin.RunnerID, pin.project = runnerID, project
+	return pin, err
 }
 
 func (a *Bots) pinMachineCLIDir(ctx context.Context, runnerID, botID, cwd, sessionDir string) (CLIBinding, error) {
@@ -232,7 +223,7 @@ func (a *Bots) pinMachineCLIDir(ctx context.Context, runnerID, botID, cwd, sessi
 	if err != nil {
 		return CLIBinding{}, remoteCLIPathError(err, "The CLI project directory is unavailable on the Runner.")
 	}
-	return CLIBinding{RunnerID: runnerID, HostKey: launcher.client.Info().CLIHostKey, Cwd: cwd, remote: launcher}, nil
+	return CLIBinding{HostKey: launcher.client.Info().CLIHostKey, Cwd: cwd, remote: launcher}, nil
 }
 
 func (l *remoteCLILauncher) directory(ctx context.Context, cwd string) (string, error) {
@@ -264,19 +255,15 @@ func remoteCLIPathError(err error, message string) error {
 }
 
 func (l *remoteCLILauncher) start(ctx context.Context, binding CLIBinding, args []string) (cliProcess, error) {
-	if args == nil {
-		args = []string{}
-	}
 	p, err := l.client.Spawn(ctx, outbound.SpawnParams{
 		Command: binding.Command, Args: args, Cwd: binding.Cwd, BlockGroup: binding.ProcessGroup,
-		GracefulTerm: true, CaptureStderr: true,
 	})
 	if err != nil {
 		return cliProcess{}, err
 	}
 	var result outbound.SpawnResult
 	stop := func(graceful bool) bool {
-		if !graceful || ctx.Err() != nil || p.Stdin.Close() != nil {
+		if !graceful || ctx.Err() != nil {
 			p.Kill()
 		}
 		result, err = p.Wait()

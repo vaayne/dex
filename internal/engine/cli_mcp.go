@@ -28,12 +28,9 @@ import (
 
 const CLIMCPPath = "/api/cli/mcp"
 
-// CLIMCPServer is a CLI stdio MCP server declaration.
-type CLIMCPServer struct {
-	Name    string            `json:"name"`
-	Command string            `json:"command"`
-	Args    []string          `json:"args"`
-	Env     map[string]string `json:"env"`
+type cliBridge struct {
+	command, url, token string
+	prompt, routing     string
 }
 
 // CLITools collects the tools and prompt sections that a Bot shares with CLI.
@@ -305,21 +302,20 @@ func NewCLIMCP(lifetime context.Context, endpoint string, gate ToolGate) (*CLIMC
 }
 
 // GrantCLIMCP binds the current Bot's tool catalog and Vault snapshot to a claimed turn.
-// When the CLI inserts a steered input, subsequent calls use its source.
-func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, botID string, source func() TaskContext, pin *CLIBinding) (func(), error) {
+func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source TaskContext, pin *CLIBinding) (func(), error) {
 	command, endpoint := a.executable, a.url
 	if pin.remote != nil {
 		info := pin.remote.client.Info()
 		command, endpoint = info.CLIMCPCommand, info.CLIMCPURL
 		if command == "" || endpoint == "" {
-			return func() {}, nil
+			return nil, nil
 		}
 	}
 	b.mu.Lock()
-	resource := b.resources[botID]
+	resource := b.resources[source.BotID]
 	b.mu.Unlock()
 	if resource == nil {
-		return func() {}, nil
+		return nil, nil
 	}
 	extensions := resource.cli.selectExtensions(b.inputExtensionEdit(input, ""))
 	tools := resource.cli.selectTools(extensions)
@@ -328,20 +324,17 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, botID st
 		return tool.native != nil && secrets.Mask(name) != name
 	})
 	if len(tools) == 0 {
-		return func() {}, nil
+		return nil, nil
 	}
-	project := CLIToolProject{RunnerID: pin.RunnerID, Cwd: pin.Cwd, DefaultWorkspace: input.Cwd == ""}
-	if wd := pin.Workdir; wd.RunnerID != "" {
-		project.RunnerID, project.Cwd, project.Remote = wd.RunnerID, wd.Path, true
-	}
-	ctx = context.WithValue(ctx, cliToolProjectKey{}, project)
-	prompt, err := resource.cli.renderPrompt(ctx, extensions, tools, source().ConversationID)
+	ctx = context.WithValue(ctx, cliToolProjectKey{}, pin.project)
+	prompt, err := resource.cli.renderPrompt(ctx, extensions, tools, source.ConversationID)
 	if err != nil {
-		return func() {}, err
+		return nil, err
 	}
-	servers, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir)
-	if len(servers) != 0 {
-		pin.MCPServers, pin.DexPrompt, pin.DexRouting = servers, prompt, cliToolRouting(tools)
+	bridge, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir)
+	if bridge != nil {
+		pin.bridge = bridge
+		bridge.prompt, bridge.routing = prompt, cliToolRouting(tools)
 		var index []string
 		for _, server := range resource.loaded.serverInfo() {
 			if server.State == "connected" {
@@ -349,15 +342,15 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, botID st
 			}
 		}
 		if len(index) > 0 {
-			pin.DexRouting += " Connected user MCP servers: " + strings.Join(index, ", ") + ". Search by server name with tool_search."
+			bridge.routing += " Connected user MCP servers: " + strings.Join(index, ", ") + ". Search by server name with tool_search."
 		}
 	}
 	return revoke, nil
 }
 
-func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source func() TaskContext, secrets vault.Snapshot, command, endpoint, dataDir string) ([]CLIMCPServer, func()) {
-	if len(tools) == 0 || a.lifetime.Err() != nil {
-		return nil, func() {}
+func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source TaskContext, secrets vault.Snapshot, command, endpoint, dataDir string) (*cliBridge, func()) {
+	if a.lifetime.Err() != nil {
+		return nil, nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(a.lifetime, cancel) //nolint:contextcheck // The App can stop independently of the turn.
@@ -376,9 +369,7 @@ func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source 
 	token := cliproc.CLIMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
 	hash := sha256.Sum256([]byte(token))
 	a.grants.Store(hash, cliMCPGrant{ctx: ctx, server: server})
-	return []CLIMCPServer{{Name: "dex", Command: command, Args: []string{cliproc.CLIMCPBridge}, Env: map[string]string{
-		"DEX_MCP_URL": endpoint, "DEX_MCP_TOKEN": token,
-	}}}, func() {
+	return &cliBridge{command: command, url: endpoint, token: token}, func() {
 		stop()
 		cancel()
 		a.grants.Delete(hash)

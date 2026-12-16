@@ -329,12 +329,6 @@ func (r *cliResponse) tool(taskID durable.TaskId, update CLIToolUpdate) {
 	if args == nil {
 		args = ai.JsonObject{}
 	}
-	if update.Kind != "" {
-		args["kind"] = update.Kind
-	}
-	if update.Title != "" {
-		args["title"] = update.Title
-	}
 	if update.Name != "" {
 		args["name"] = update.Name
 	}
@@ -348,12 +342,10 @@ func (r *cliResponse) tool(taskID durable.TaskId, update CLIToolUpdate) {
 		args["output"] = *update.Output
 	}
 	call.Arguments = args
-	title, _ := args["title"].(string)
 	name, _ := args["name"].(string)
-	kind, _ := args["kind"].(string)
 	// The prefix keeps CLI labels out of the UI's Dex tool special cases.
 	// The transcript shows calls to the dex MCP server under their Dex names.
-	call.Name = "CLI: " + cmp.Or(title, name, kind, "tool")
+	call.Name = "CLI: " + cmp.Or(name, "tool")
 	r.msg.Content[index] = call
 	// CLI sends whole tool fields, not JSON argument deltas. PiG assigns the
 	// complete block from ToolCallEndEvent, including on subsequent updates.

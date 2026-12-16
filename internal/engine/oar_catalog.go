@@ -48,7 +48,14 @@ func oarProbe(ctx context.Context, l cliLauncher, b CLIBinding, args ...string) 
 	args = append(args, "--json")
 	proc, err := l.start(ctx, b, args)
 	if err != nil {
-		return oarReport{}, cliQuotaStartError(ctx, err, b.remote != nil)
+		if ctx.Err() != nil {
+			return oarReport{}, context.Cause(ctx)
+		}
+		message := "cannot start the CLI executable; check that it runs on the host"
+		if b.remote != nil {
+			message = remoteCLIStartFailure(err)
+		}
+		return oarReport{}, &privateError{message: message, cause: err}
 	}
 	raw, err := io.ReadAll(io.LimitReader(proc.stdout, 4<<20))
 	gone := proc.stop(true)
@@ -109,7 +116,7 @@ func (c *Catalog) oarCapabilities(ctx context.Context, l cliLauncher, b CLIBindi
 
 func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *providerRegistration) ([]*ai.Model, error) {
 	var models []*ai.Model
-	err := c.withCLIProbe(ctx, p, "model discovery", func(ctx context.Context, l cliLauncher, b CLIBinding, remote bool) error {
+	err := c.withCLIProbe(ctx, p, "model discovery", func(ctx context.Context, l cliLauncher, b CLIBinding) error {
 		caps, err := oarInstallation(ctx, l, b, r)
 		if err != nil {
 			return err
@@ -121,7 +128,7 @@ func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *pro
 		switch row.Models.Kind {
 		case "ok":
 		case "unauthenticated":
-			return errors.New(cliLoginMessage(remote))
+			return errors.New(cliLoginMessage(b.remote != nil))
 		default:
 			return errors.New(oarError("OAR cannot list models", row.Models.Reason, b))
 		}
