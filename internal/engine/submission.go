@@ -461,6 +461,7 @@ func inputText(input Input, workspace string) string {
 
 func answerText(messages []ai.Message) string {
 	var text strings.Builder
+	var notices []string
 	for _, message := range messages {
 		if assistant, ok := message.(ai.AssistantMessage); ok {
 			for _, block := range assistant.Content {
@@ -468,9 +469,18 @@ func answerText(messages []ai.Message) string {
 					text.WriteString(block.Text)
 				}
 			}
+			if assistant.StopReason == ai.StopReasonLength {
+				notices = append(notices, truncatedNotice(assistant))
+			}
 		}
 	}
-	return text.String()
+	if len(notices) == 0 {
+		return text.String()
+	}
+	if strings.TrimSpace(text.String()) == "" {
+		return strings.Join(notices, "\n\n")
+	}
+	return text.String() + "\n\n" + strings.Join(notices, "\n\n")
 }
 
 func inputEntryKind(input Input) string {

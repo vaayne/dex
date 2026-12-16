@@ -499,6 +499,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		loaded.Extension, {Name: "mcp-server-admin", Tools: a.mcpServerTools(botID, loaded)},
 		// Last, so the saved order of the other extensions stays. It has no tools.
 		toolGateExtension(botID, a.config.ToolGate, loaded.Vault),
+		truncatedToolCallsExtension(),
 	}
 	var app ExtensionSet
 	if a.config.Extensions != nil {
