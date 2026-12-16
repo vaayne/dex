@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.26.0] - 2026-12-16
+
+### Upgrade notes
+
+- Dex replaces direct ACP providers with OAR (#676, #680, #681). The upgrade deletes direct ACP settings and clears the affected Bot and Session model selections. If a Bot used ACP as its primary model, it also loses its fallback. Session history stays available. To keep using a CLI, [set up OAR](https://github.com/vaayne/dex/blob/v0.26.0/docs/oar.md) on the provider Runner and select models again. On an Outbound Machine, update `dex-agent` to a build that supports `spawn-once`.
+- OAR runs only with **Full access**. Native CLI tools can run commands and change files on the provider Runner without confirmation. Use a trusted Runner and project. Dex permissions and approvals still apply to Dex MCP calls.
+- The upgrade removes Task dependencies, split relationships and old Task waits (#666, #669). Check open Tasks and set up any waits you still need as Session event Monitors. Timeline entries now use `kind` alone. Remove `tag` from `task_post` calls and update integrations that read it (#667).
+
+### Added
+
+- Configure model capabilities for custom providers. Dex caches model information from models.dev (#670).
+- Run a CLI on a different Runner from the Session workdir through the Dex MCP bridge. View account usage when the runtime supports it (#677, #681).
+
+### Changed
+
+- Send Owner and Main instructions from the Timeline to the Task Session. Only that Session can submit work for review. Main or the Owner can accept it (#672).
+- Open Session settings from the Web composer (#678).
+
+### Fixed
+
+- Fix a race when a Continue request finishes (#662).
+- Show when the output token limit cuts off a tool call. Dex no longer reports the missing result as a tool failure (#673).
+
 ## [v0.25.0] - 2026-12-15
 
 ### Added
@@ -302,7 +325,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.26.0...HEAD
+[v0.26.0]: https://github.com/vaayne/dex/compare/v0.25.0...v0.26.0
 [v0.25.0]: https://github.com/vaayne/dex/compare/v0.24.0...v0.25.0
 [v0.24.0]: https://github.com/vaayne/dex/compare/v0.23.0...v0.24.0
 [v0.23.0]: https://github.com/vaayne/dex/compare/v0.22.0...v0.23.0
