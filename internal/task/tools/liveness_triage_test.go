@@ -355,16 +355,16 @@ func TestUserDeliverySessionUserTurnRoutesToDecideAndBypassesReviewerAndBlockers
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Add an unresolved wait blocker.
-	if n, err := q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{
-		BotID: "assignee", TaskID: row.ID, Namespace: "fixture", ObjectType: "pr", ObjectKey: "42",
+	// Add an unresolved wait blocker (scheduled event Monitor on the delivery Session).
+	wakeCall := scopedToolCall(ctx, t, conn, row, "wake-monitor")
+	if n, err := q.CreateMonitor(ctx, sqlc.CreateMonitorParams{
+		ID: "mon-ci", OperationKey: "op-mon-ci", BotID: "assignee", SessionID: row.ResponsibleSessionID.Int64,
+		RootRequestID: wakeCall.SourceRequestID, SourceSubmissionID: wakeCall.SourceRequestID,
+		DueAt: 9999999999999, TimeZone: "UTC", Prompt: "ci", CreatedAt: 1, UpdatedAt: 1,
+		CheckEnv: "{}", EventFilter: `{"namespace":"fixture","objectType":"pr","objectKey":"42","eventType":"ci","revision":"r1","deadlineAt":9999999999999}`,
+		MaxRuns: 1, ExpiresAt: 9999999999999,
 	}); err != nil || n != 1 {
-		t.Fatalf("link object: %d, %v", n, err)
-	}
-	if n, err := q.AddTaskWait(ctx, sqlc.AddTaskWaitParams{
-		BotID: "assignee", TaskID: row.ID, Namespace: "fixture", EventType: "ci", ObjectType: "pr", ObjectKey: "42", AfterAt: 1,
-	}); err != nil || n != 1 {
-		t.Fatalf("add wait: %d, %v", n, err)
+		t.Fatalf("create event monitor: %d, %v", n, err)
 	}
 
 	// On a task wake turn (Rule B), Submit refuses done because of ReviewerKind and blockers.

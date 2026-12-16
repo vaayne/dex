@@ -393,12 +393,23 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 	ctx := t.Context()
 	task := createBoardTestTask(t, svc, "Blocked Task", "in_progress", "")
 	other := createBoardTestTask(t, svc, "Other Task", "ready", "")
-	boardExec(t, conn, `INSERT INTO events (id, namespace, event_type, objects, revision, content, source_url,
-		occurred_at, received_at, task_id, disposition) VALUES ('merged', 'github', 'merged', '[]', 'r1', '', '', 2, 2, ?, 'attached')`, task.ID)
-	boardExec(t, conn, `INSERT INTO task_waits (id, task_id, namespace, object_type, object_key, event_type, revision, after_at, resolved_by, generation)
-		VALUES (10, ?, 'github', 'pull', '10', 'merged', 'r1', 1, NULL, 1),
-		       (11, ?, 'github', 'pull', '11', 'merged', 'r1', 1, 'merged', 1),
-		       (12, ?, 'github', 'pull', '12', 'merged', 'r1', 1, NULL, 1)`, task.ID, task.ID, other.ID)
+	wake, err := q.GetUnadmittedTaskWake(ctx, task.ResponsibleSessionID.Int64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedEventMonitor := func(id, subID, state, objectKey string, sessionID int64) {
+		t.Helper()
+		filter := `{"namespace":"github","objectType":"pull","objectKey":"` + objectKey + `","eventType":"merged","revision":"r1","deadlineAt":9999}`
+		boardExec(t, conn, `INSERT INTO monitors (id, operation_key, bot_id, session_id, root_request_id, source_submission_id,
+			chain_depth, due_at, time_zone, prompt, state, created_at, updated_at, event_filter, max_runs, expires_at, kind)
+			VALUES (?, ?, 'assignee', ?, ?, ?, 0, 9999, 'UTC', 'merged', ?, 1, 1, ?, 1, 9999, 'event')`,
+			id, "op-"+id, sessionID, subID, subID, state, filter)
+	}
+	seedEventMonitor("wait-open", wake.ID, "scheduled", "10", task.ResponsibleSessionID.Int64)
+	seedEventMonitor("wait-fired", wake.ID, "fired", "11", task.ResponsibleSessionID.Int64)
+	boardExec(t, conn, `INSERT INTO submissions (id, session_id, source, content, status, created_at) VALUES ('other-sub', 2, 'task', '', 'pending', 1)`)
+	boardExec(t, conn, `INSERT INTO task_inputs (submission_id, task_id, generation) VALUES ('other-sub', ?, 1)`, other.ID)
+	seedEventMonitor("wait-other", "other-sub", "scheduled", "12", 2)
 
 	seedQuestion := func(id, taskID, botID, status, submissionStatus string, sessionID int64) {
 		t.Helper()
@@ -418,26 +429,26 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 	seedQuestion("delivery-question", task.ID, "assignee", "open", "done", task.ResponsibleSessionID.Int64)
 	seedQuestion("child-question", task.ID, "assignee", "open", "done", 3)
 
-	assertBlockers := func(waitID int64, questions map[string]bool) {
+	assertBlockers := func(monitorID string, questions map[string]bool) {
 		t.Helper()
 		blockers, err := tasksvc.ComputeBlockers(ctx, q, task)
 		if err != nil {
 			t.Fatal(err)
 		}
 		count := len(questions)
-		if waitID != 0 {
+		if monitorID != "" {
 			count++
 		}
 		if len(blockers) != count {
-			t.Fatalf("blockers = %+v; want wait %d and questions %v", blockers, waitID, questions)
+			t.Fatalf("blockers = %+v; want wait %q and questions %v", blockers, monitorID, questions)
 		}
 		for _, blocker := range blockers {
 			switch blocker.Kind {
 			case "wait":
-				if waitID == 0 || blocker.WaitID != waitID {
-					t.Errorf("unexpected wait blocker %+v; want wait %d", blocker, waitID)
+				if monitorID == "" || blocker.MonitorID != monitorID || blocker.Namespace != "github" || blocker.ObjectType != "pull" || blocker.ObjectKey != "10" || blocker.EventType != "merged" {
+					t.Errorf("unexpected wait blocker %+v; want wait %q", blocker, monitorID)
 				}
-				waitID = 0
+				monitorID = ""
 			case "question":
 				if !questions[blocker.QuestionID] {
 					t.Errorf("unexpected question blocker %+v; remaining questions %v", blocker, questions)
@@ -448,7 +459,7 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 			}
 		}
 	}
-	assertBlockers(10, map[string]bool{"delivery-question": true, "child-question": true})
+	assertBlockers("schedule-wait-open", map[string]bool{"delivery-question": true, "child-question": true})
 
 	closed, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusDone)})
 	if err != nil || len(closed.Blockers) != 0 {
@@ -459,11 +470,10 @@ func TestUserTaskBoardDerivesBlockersOnlyFromCurrentGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	task = reopened.Task
-	boardExec(t, conn, `UPDATE task_waits SET resolved_by = 'merged' WHERE id = 10`)
 	boardExec(t, conn, `UPDATE questions SET status = 'answered' WHERE id = 'another-task'`)
-	assertBlockers(0, nil)
+	assertBlockers("", nil)
 	boardExec(t, conn, `UPDATE questions SET status = 'answered' WHERE id IN ('delivery-question', 'child-question')`)
-	assertBlockers(0, nil)
+	assertBlockers("", nil)
 	assertBoardUnchanged(t, q, task)
 }
 

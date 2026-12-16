@@ -99,19 +99,9 @@ type TaskQuestionInfo struct {
 // TaskLinkInfo is an external object linked to a Task. The source that owns the namespace gives
 // the meaning of type and key.
 type TaskLinkInfo struct {
-	Namespace string         `json:"namespace"`
-	Type      string         `json:"type"`
-	Key       string         `json:"key"`
-	Waits     []TaskWaitInfo `json:"waits"`
-}
-
-type TaskWaitInfo struct {
-	DeadlineAt int64  `json:"deadlineAt,omitzero"`
-	Event      string `json:"event"`
-	Revision   string `json:"revision"`
-	Resolved   bool   `json:"resolved"`
-	Closed     bool   `json:"closed,omitzero"`
-	Alert      bool   `json:"alert"`
+	Namespace string `json:"namespace"`
+	Type      string `json:"type"`
+	Key       string `json:"key"`
 }
 
 type TaskDetail struct {

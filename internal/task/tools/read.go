@@ -112,18 +112,8 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	waits, err := q.ListTaskWaits(ctx, task.ID)
-	if err != nil {
-		return TaskDetail{}, err
-	}
 	for _, object := range objects {
-		link := TaskLinkInfo{Namespace: object.Namespace, Type: object.ObjectType, Key: object.ObjectKey}
-		for _, w := range waits {
-			if w.Namespace == object.Namespace && w.ObjectType == object.ObjectType && w.ObjectKey == object.ObjectKey {
-				link.Waits = append(link.Waits, TaskWaitInfo{Event: w.EventType, DeadlineAt: w.DeadlineAt.Int64, Revision: w.Revision, Resolved: w.ResolvedBy.Valid, Closed: w.ClosedAt.Valid, Alert: w.Alert == 1})
-			}
-		}
-		detail.Links = append(detail.Links, link)
+		detail.Links = append(detail.Links, TaskLinkInfo{Namespace: object.Namespace, Type: object.ObjectType, Key: object.ObjectKey})
 	}
 	return detail, tx.Commit()
 }

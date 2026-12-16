@@ -12,8 +12,8 @@ import (
 
 func TestUserSeesLegacyGitHubAndEmailHistoryAfterTheGoPluginsAreRemoved(t *testing.T) {
 	t.Parallel()
-	// Given a workspace with a Task that has history from the legacy Go GitHub plugin, a wait that
-	// the upgrade closed, and a held Email Event.
+	// Given a workspace with a Task that has history from the legacy Go GitHub plugin
+	// and a held Email Event.
 	dir := t.TempDir()
 	startDexWith(t, app.Config{DataDir: dir}).stop()
 	conn := controlWriteDB(t, dir)
@@ -25,8 +25,6 @@ func TestUserSeesLegacyGitHubAndEmailHistoryAfterTheGoPluginsAreRemoved(t *testi
 		INSERT INTO event_holds (event_id, held_at) VALUES ('held', 2);
 		INSERT INTO task_entries (task_id, seq, kind, actor_kind, trust, content, created_at, event_id) VALUES ('legacy', 1, 'external', 'external', 'external', 'A review', 2, 'review');
 		INSERT INTO task_objects VALUES ('github.com/repository/7', 'pull_request', '3', 'legacy');
-		INSERT INTO task_waits (task_id, namespace, object_type, object_key, event_type, revision, after_at, closed_at) VALUES
-		  ('legacy', 'github.com/repository/7', 'pull_request', '3', 'check_suite.completed', '', 2, 3);
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +49,10 @@ func TestUserSeesLegacyGitHubAndEmailHistoryAfterTheGoPluginsAreRemoved(t *testi
 		t.Fatalf("health: %d %s", status, body)
 	}
 
-	// The Task still shows the link, the Event, and the closed wait. The held Event still waits.
+	// The Task still shows the link and the Event. The held Event still waits.
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, "/api/tasks/legacy", nil, &detail)
-	if len(detail.Links) != 1 || detail.Links[0].Namespace != "github.com/repository/7" || detail.Links[0].Key != "3" ||
-		len(detail.Links[0].Waits) != 1 || detail.Links[0].Waits[0].Closed == nil || !*detail.Links[0].Waits[0].Closed {
+	if len(detail.Links) != 1 || detail.Links[0].Namespace != "github.com/repository/7" || detail.Links[0].Key != "3" {
 		t.Fatalf("links: %+v", detail.Links)
 	}
 	if !slices.ContainsFunc(detail.Entries, func(e api.TaskEntry) bool { return e.Content == "A review" }) {

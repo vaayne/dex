@@ -24,10 +24,9 @@ type EventRoute struct {
 }
 
 type EventRouteResult struct {
-	TaskID        string
-	Conflict      bool
-	ResolvedWaits int64
-	Alerted       bool
+	TaskID   string
+	Conflict bool
+	Alerted  bool
 }
 
 // RouteEvent routes a stored Event. The Event row must already exist in this transaction.
@@ -37,11 +36,15 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		return EventRouteResult{Conflict: conflict}, err
 	}
 	if event.ResolveWait {
-		if err := l.q.MarkTaskGateEvent(ctx, sqlc.MarkTaskGateEventParams{ID: event.ID, TrustedBotID: sql.NullString{String: event.BotID, Valid: true}}); err != nil {
-			return EventRouteResult{}, err
+		trustedBot := event.BotID
+		if target.ID != "" && target.AssigneeBotID != "" {
+			trustedBot = target.AssigneeBotID
 		}
-		if event.BotID != "" {
-			if err := l.q.MatchSourceMonitors(ctx, sqlc.MatchSourceMonitorsParams{BotID: event.BotID, Now: now}); err != nil {
+		if trustedBot != "" {
+			if err := l.q.TrustEvent(ctx, sqlc.TrustEventParams{ID: event.ID, TrustedBotID: sql.NullString{String: trustedBot, Valid: true}}); err != nil {
+				return EventRouteResult{}, err
+			}
+			if err := l.q.MatchSourceMonitors(ctx, sqlc.MatchSourceMonitorsParams{BotID: trustedBot, Now: now}); err != nil {
 				return EventRouteResult{}, err
 			}
 		}
@@ -61,39 +64,8 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 		return EventRouteResult{}, err
 	}
 	result := EventRouteResult{TaskID: target.ID}
-	var alerts int64
-	if IsOpenStatus(target.Status) && event.ResolveWait {
-		for _, object := range event.Objects {
-			waits, err := l.q.ResolveTaskWaits(ctx, sqlc.ResolveTaskWaitsParams{
-				EventID: sql.NullString{String: event.ID, Valid: true}, TaskID: target.ID, Namespace: event.Namespace,
-				ObjectType: object.Type, ObjectKey: object.Key, EventType: event.Type,
-				OccurredAt: event.OccurredAt, ReceivedAt: now, EventRevision: event.Revision,
-			})
-			if err != nil {
-				return EventRouteResult{}, err
-			}
-			result.ResolvedWaits += int64(len(waits))
-			for _, alert := range waits {
-				alerts += alert
-			}
-		}
-		if result.ResolvedWaits > 0 {
-			target, err = l.verifiedMilestone(ctx, target, now)
-			if err != nil {
-				return EventRouteResult{}, err
-			}
-		}
-	}
-
-	var reason string
-	switch {
-	case created:
-		reason = WakeAssigned
-	case alerts > 0:
-		reason = WakeGateUnblocked
-	}
-	if reason != "" {
-		result.Alerted, err = l.queueDecision(ctx, target.AssigneeBotID, target, WakeItem{Reason: reason, CauseID: "source:" + event.ID}, now)
+	if created {
+		result.Alerted, err = l.queueDecision(ctx, target.AssigneeBotID, target, WakeItem{Reason: WakeAssigned, CauseID: "source:" + event.ID}, now)
 		if err != nil {
 			return EventRouteResult{}, err
 		}

@@ -2955,14 +2955,11 @@ components:
       description: >
         An external object linked to the Task, such as a GitHub PR. The source
         that owns the namespace gives the meaning of type and key.
-      required: [namespace, type, key, waits]
+      required: [namespace, type, key]
       properties:
         namespace: { type: string }
         type: { type: string }
         key: { type: string }
-        waits:
-          type: array
-          items: { $ref: "#/components/schemas/TaskWait" }
     PluginConfig:
       type: object
       additionalProperties: true
@@ -3186,26 +3183,6 @@ components:
         builtins:
           type: array
           items: { $ref: "#/components/schemas/PluginPackageView" }
-    TaskWait:
-      type: object
-      required: [id, event, revision, afterAt, resolved, alert]
-      properties:
-        id: { type: integer, format: int64 }
-        event: {
-          type: string,
-          description: The event type that resolves the wait.,
-        }
-        revision: { type: string }
-        afterAt: { type: integer, format: int64 }
-        deadlineAt: { type: integer, format: int64 }
-        resolved: { type: boolean }
-        closed: {
-          type: boolean,
-          description: Dex closed the wait without an Event.,
-        }
-        alert:
-          type: boolean
-          description: The responsible Session receives a decision when the wait resolves.
     TaskStatus: {
       type: string,
       enum: [ready, in_progress, in_review, done, cancelled],
@@ -3413,7 +3390,7 @@ components:
       required: [kind]
       properties:
         kind: { type: string, enum: [wait, question] }
-        waitId: { type: integer, format: int64 }
+        monitorId: { type: string }
         namespace: { type: string }
         objectType: { type: string }
         objectKey: { type: string }

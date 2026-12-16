@@ -80,11 +80,11 @@ func (w Work) State(t sqlc.Task) string {
 		}
 	}
 	switch {
-	case len(w.Blockers) > 0 || w.Monitors > 0:
+	case len(w.Blockers) > 0:
 		return "waiting"
 	case w.Decisions > 0:
 		return "deciding"
-	case w.Workers+w.Processes > 0:
+	case w.Workers+w.Processes+w.Monitors > 0:
 		return "working"
 	case w.Queued > 0:
 		return "queued"
@@ -201,15 +201,6 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 		return nil
 	}
 	next := nullableTime(now + checkDelay.Milliseconds())
-	if due {
-		n, err := q.ExpiredTaskWaits(ctx, sqlc.ExpiredTaskWaitsParams{ID: t.ID, Generation: t.Generation, At: nullableTime(now)})
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return attention("wait_expired", "A Task wait expired without the required evidence.")
-		}
-	}
 	work, err := InspectWork(ctx, q, t, "")
 	if err != nil {
 		return err

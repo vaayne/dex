@@ -31,7 +31,6 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 	linked, elsewhere, free := event.Object{Type: "proposal", Key: "1"}, event.Object{Type: "proposal", Key: "2"}, event.Object{Type: "proposal", Key: "3"}
 	linkTestObject(ctx, t, conn, "default", review.ID, namespace, tasksvc.Object(linked))
 	linkTestObject(ctx, t, conn, "default", other.ID, namespace, tasksvc.Object(elsewhere))
-	addTestWait(ctx, t, conn, "default", review.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: tasksvc.Object(linked), AfterAt: 1, Alert: true})
 	entry := func(key string, objects ...event.Object) event.Event {
 		return event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: objects, Content: "Text " + key, OccurredAt: 10, HoldConflicts: true}
 	}
@@ -57,7 +56,7 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 		}
 	}
 	conflict, err := s.Accept(ctx, entry("conflict", linked, elsewhere))
-	if err != nil || conflict.Disposition != "conflict" || !conflict.Held || conflict.ResolvedWaits != 0 {
+	if err != nil || conflict.Disposition != "conflict" || !conflict.Held {
 		t.Fatalf("Dex must hold a conflict: %+v, %v", conflict, err)
 	}
 	if replay, err := s.Accept(ctx, entry("conflict", linked, elsewhere)); err != nil || !replay.Duplicate || replay.Held {
@@ -92,9 +91,8 @@ func TestUserDecidesHeldEventsOnBoard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waits := detail.Waits
-	if len(waits) != 1 || waits[0].ResolvedBy.Valid || len(*woken) != 0 {
-		t.Fatalf("an owner decision must not resolve a wait or wake a Session: %+v, woken %v", waits, *woken)
+	if len(*woken) != 0 {
+		t.Fatalf("an owner decision must not wake a Session: woken %v", *woken)
 	}
 	if len(detail.Entries) != 3 || detail.Entries[1].EventID.String != unmatched || detail.Entries[2].EventID.String != conflict.EventID {
 		t.Fatalf("the Task timeline must show both events: %+v", detail.Entries)

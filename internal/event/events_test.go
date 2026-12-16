@@ -3,9 +3,10 @@ package event_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"path/filepath"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -13,7 +14,7 @@ import (
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
+func TestUserSeesOneSourceChangeAndMatchesEventMonitorAfterRestart(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "control.sqlite")
@@ -35,116 +36,87 @@ func TestUserSeesOneSourceChangeAndItsWaitAfterRestart(t *testing.T) {
 	*woken = nil // Ignore the initial delivery decision.
 	linkTestObject(ctx, t, conn, "default", task.ID, namespace, object)
 	linkTestObject(ctx, t, conn, "default", other.ID, namespace, unrelated)
-	addTestWait(ctx, t, conn, "default", task.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: object, Revision: "v2", AfterAt: 100, Alert: true})
+	deadline := time.Now().Add(time.Hour).UnixMilli()
+	monID := addTestEventMonitor(ctx, t, conn, "default", task.ResponsibleSessionID.Int64, namespace, object, "review", "v2", deadline)
 
-	old := event.Event{Namespace: namespace, ReceiptKey: "push-old", ChangeKey: "review-1", Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v2", Content: "Old review", OccurredAt: 100, ResolveWait: true}
-	if result, err := s.Accept(ctx, old); err != nil || result.ResolvedWaits != 0 || result.TaskID != task.ID {
-		t.Fatalf("old event: %+v, %v", result, err)
+	wrongRev := event.Event{Namespace: namespace, ReceiptKey: "push-old", ChangeKey: "review-1", Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v1", Content: "Old review", OccurredAt: 100, ResolveWait: true}
+	if result, err := s.Accept(ctx, wrongRev); err != nil || result.TaskID != task.ID || monitorDueAt(ctx, t, conn, monID) != deadline {
+		t.Fatalf("wrong revision event: %+v, %v", result, err)
 	}
-	conflict := event.Event{Namespace: namespace, ReceiptKey: "push-conflict", Type: "review", Objects: []event.Object{event.Object(object), event.Object(unrelated)}, Revision: "v2", Content: "Ambiguous review", OccurredAt: 102}
-	if result, err := s.Accept(ctx, conflict); err != nil || result.Disposition != "conflict" || result.ResolvedWaits != 0 {
+	conflict := event.Event{Namespace: namespace, ReceiptKey: "push-conflict", Type: "review", Objects: []event.Object{event.Object(object), event.Object(unrelated)}, Revision: "v2", Content: "Ambiguous review", OccurredAt: 102, ResolveWait: true}
+	if result, err := s.Accept(ctx, conflict); err != nil || result.Disposition != "conflict" || monitorDueAt(ctx, t, conn, monID) != deadline {
 		t.Fatalf("conflicting event: %+v, %v", result, err)
 	}
-	match := old
-	match.ReceiptKey, match.ChangeKey, match.OccurredAt, match.Content = "push-new", "review-2", 103, "New review"
+	match := wrongRev
+	match.ReceiptKey, match.ChangeKey, match.Revision, match.OccurredAt, match.Content = "push-new", "review-2", "v2", 103, "New review"
 	accepted, err := s.Accept(ctx, match)
-	if err != nil || accepted.ResolvedWaits != 1 || accepted.Duplicate || !accepted.Alerted || len(*woken) != 1 {
-		t.Fatalf("matching event: %+v, %v, woken %v", accepted, err, *woken)
+	if err != nil || accepted.TaskID != task.ID || accepted.Duplicate || accepted.Alerted {
+		t.Fatalf("matching event: %+v, %v", accepted, err)
+	}
+	if due := monitorDueAt(ctx, t, conn, monID); due >= deadline {
+		t.Fatalf("matching trusted event did not move event monitor due_at forward: due=%d deadline=%d", due, deadline)
 	}
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	s, tasks, conn, woken = openEventStore(t, path)
+	s, tasks, _, woken = openEventStore(t, path)
 	for _, key := range []string{"push-new", "pull-new", "pull-new"} {
 		match.ReceiptKey = key
 		replay, err := s.Accept(ctx, match)
-		if err != nil || replay.EventID != accepted.EventID || !replay.Duplicate || replay.ResolvedWaits != 0 || replay.Alerted {
+		if err != nil || replay.EventID != accepted.EventID || !replay.Duplicate || replay.Alerted {
 			t.Fatalf("replay %s: %+v, %v", key, replay, err)
 		}
 	}
 	if len(*woken) != 0 {
 		t.Fatalf("a replay woke delivery: %v", *woken)
 	}
-	var alertID, content string
-	err = conn.QueryRowContext(ctx, `SELECT id, content FROM submissions WHERE source = 'task' AND status = 'pending'`).Scan(&alertID, &content)
-	if err != nil || strings.Contains(content, "New review") || !strings.Contains(content, `"reason":"gate_unblocked"`) {
-		t.Fatalf("the responsible Session must have a pointer-only decision: %q, %v", content, err)
-	}
-	if linked, err := sqlc.New(conn).TaskForInput(ctx, alertID); err != nil || linked != task.ID {
-		t.Fatalf("the wake must belong to the Task: %q, %v", linked, err)
-	}
-	var alerts int
-	if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM submissions").Scan(&alerts); err != nil || alerts != 1 {
-		t.Fatalf("expected exactly one wake, got %d, %v", alerts, err)
-	}
 	detail, err := tasks.Detail(ctx, task.ID)
 	if err != nil || len(detail.Entries) != 3 || detail.Entries[2].Content != "New review" {
 		t.Fatalf("timeline: %+v, %v", detail, err)
 	}
-	waits := detail.Waits
-	if len(waits) != 1 || waits[0].ResolvedBy.String != accepted.EventID {
-		t.Fatalf("waits after restart: %+v", waits)
-	}
 }
 
-func TestUserGetsNoAlertWithoutAnAlertRule(t *testing.T) {
+func TestUserTrustsOnlyAuthorizedEventsForEventMonitors(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, tasks, conn, woken := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
+	s, tasks, conn, _ := openEventStore(t, filepath.Join(t.TempDir(), "control.sqlite"))
 	if _, err := sqlc.New(conn).CreateBot(ctx, sqlc.CreateBotParams{ID: "default", Name: "Dex", ThinkingLevel: "off"}); err != nil {
 		t.Fatal(err)
 	}
 	const namespace = "test/account"
-	quiet, loud, closed := tasksvc.Object{Type: "proposal", Key: "quiet"}, tasksvc.Object{Type: "proposal", Key: "loud"}, tasksvc.Object{Type: "proposal", Key: "closed"}
-	waits := map[tasksvc.Object]bool{quiet: false, loud: true, closed: true}
-	taskIDs := map[tasksvc.Object]string{}
-	for object, alert := range waits {
-		task, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: object.Key, Status: tasksvc.StatusInProgress})
-		if err != nil {
-			t.Fatal(err)
-		}
-		taskIDs[object] = task.ID
-		linkTestObject(ctx, t, conn, "default", task.ID, namespace, object)
-		addTestWait(ctx, t, conn, "default", task.ID, tasksvc.Wait{Namespace: namespace, Type: "review", Object: object, AfterAt: 1, Alert: alert})
-	}
-	if _, err := tasks.UpdateTask(ctx, taskIDs[closed], tasksvc.UpdateParams{Status: new(tasksvc.StatusCancelled)}); err != nil {
+	obj := tasksvc.Object{Type: "proposal", Key: "loud"}
+	tsk, err := tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{AssigneeBotID: "default", Title: obj.Key, Status: tasksvc.StatusInProgress})
+	if err != nil {
 		t.Fatal(err)
 	}
-	*woken = nil // Ignore initial delivery and cancellation signals.
-	review := func(key string, object tasksvc.Object, recordOnly bool) event.Receipt {
+	linkTestObject(ctx, t, conn, "default", tsk.ID, namespace, obj)
+	deadline := time.Now().Add(time.Hour).UnixMilli()
+	monID := addTestEventMonitor(ctx, t, conn, "default", tsk.ResponsibleSessionID.Int64, namespace, obj, "review", "v1", deadline)
+
+	review := func(key string, object tasksvc.Object, resolveWait bool, botID string) event.Receipt {
 		t.Helper()
-		got, err := s.Accept(ctx, event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: []event.Object{event.Object(object)}, Content: "Approve", OccurredAt: 10, ResolveWait: !recordOnly})
+		got, err := s.Accept(ctx, event.Event{Namespace: namespace, ReceiptKey: key, ChangeKey: key, Type: "review", Objects: []event.Object{event.Object(object)}, Revision: "v1", Content: "Approve", OccurredAt: 10, ResolveWait: resolveWait, TaskBotID: botID})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	// A wait without an alert resolves silently.
-	if got := review("quiet", quiet, false); got.ResolvedWaits != 1 || got.Alerted {
-		t.Fatalf("a wait without an alert woke the delivery Session: %+v", got)
+	// A record-only event does not trust the event or match the Monitor.
+	if got := review("outsider", obj, false, ""); got.TaskID != tsk.ID || monitorDueAt(ctx, t, conn, monID) != deadline {
+		t.Fatalf("a record-only event matched the monitor: %+v", got)
 	}
-	// A record-only event and an event on a closed Task resolve nothing and alert nobody.
-	if got := review("outsider", loud, true); got.ResolvedWaits != 0 || got.Alerted {
-		t.Fatalf("a record-only event woke the delivery Session: %+v", got)
+	// An unmatched event with no bot ID does not write trusted_bot_id or match any Monitor.
+	if got := review("stray", tasksvc.Object{Type: "proposal", Key: "unknown"}, true, ""); got.Disposition != "unmatched" || monitorDueAt(ctx, t, conn, monID) != deadline {
+		t.Fatalf("an unmatched shared event matched the monitor: %+v", got)
 	}
-	if got := review("late", closed, false); got.ResolvedWaits != 0 || got.Alerted {
-		t.Fatalf("an event on a closed Task woke the delivery Session: %+v", got)
+	var trusted sql.NullString
+	if err := conn.QueryRowContext(ctx, `SELECT trusted_bot_id FROM events WHERE change_key = 'stray'`).Scan(&trusted); err != nil || trusted.Valid {
+		t.Fatalf("unmatched shared event must leave trusted_bot_id NULL, got %+v, %v", trusted, err)
 	}
-	// An unmatched event has no Task and so no alert.
-	if got := review("stray", tasksvc.Object{Type: "proposal", Key: "unknown"}, false); got.Disposition != "unmatched" || got.Alerted {
-		t.Fatalf("an unmatched event woke the delivery Session: %+v", got)
-	}
-	if len(*woken) != 0 {
-		t.Fatalf("Main was woken: %v", *woken)
-	}
-	var alerts int
-	if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM submissions WHERE instr(content, 'gate_unblocked') > 0").Scan(&alerts); err != nil || alerts != 0 {
-		t.Fatalf("expected no alerts, got %d, %v", alerts, err)
-	}
-	// The alert wait still alerts once a trusted review arrives.
-	if got := review("member", loud, false); got.ResolvedWaits != 1 || !got.Alerted || len(*woken) != 1 {
-		t.Fatalf("the alert wait did not wake the delivery Session: %+v, %v", got, *woken)
+	// A trusted event on the linked object uses target.AssigneeBotID even when TaskBotID is empty.
+	if got := review("member", obj, true, ""); got.TaskID != tsk.ID || monitorDueAt(ctx, t, conn, monID) >= deadline {
+		t.Fatalf("trusted event on linked object did not match monitor: %+v", got)
 	}
 }
 
@@ -169,17 +141,40 @@ func linkTestObject(ctx context.Context, t *testing.T, conn *sql.DB, botID, task
 	}
 }
 
-func addTestWait(ctx context.Context, t *testing.T, conn *sql.DB, botID, taskID string, wait tasksvc.Wait) {
+func addTestEventMonitor(ctx context.Context, t *testing.T, conn *sql.DB, botID string, sessionID int64, namespace string, object tasksvc.Object, eventType, revision string, deadline int64) string {
 	t.Helper()
-	var alert int64
-	if wait.Alert {
-		alert = 1
+	filter, err := json.Marshal(struct {
+		Namespace  string `json:"namespace"`
+		ObjectType string `json:"objectType"`
+		ObjectKey  string `json:"objectKey"`
+		EventType  string `json:"eventType"`
+		Revision   string `json:"revision"`
+		DeadlineAt int64  `json:"deadlineAt"`
+	}{namespace, object.Type, object.Key, eventType, revision, deadline})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if n, err := sqlc.New(conn).AddTaskWait(ctx, sqlc.AddTaskWaitParams{
-		BotID: botID, TaskID: taskID, Namespace: wait.Namespace, EventType: wait.Type,
-		ObjectType: wait.Object.Type, ObjectKey: wait.Object.Key, Revision: wait.Revision,
-		AfterAt: wait.AfterAt, Alert: alert, DeadlineAt: sql.NullInt64{Int64: wait.Deadline, Valid: wait.Deadline > 0},
+	wake, err := sqlc.New(conn).GetUnadmittedTaskWake(ctx, sessionID)
+	if err != nil {
+		t.Fatalf("get task wake for event monitor: %v", err)
+	}
+	id := "mon-" + object.Key + "-" + eventType
+	if n, err := sqlc.New(conn).CreateMonitor(ctx, sqlc.CreateMonitorParams{
+		ID: id, OperationKey: "op-" + id, BotID: botID, SessionID: sessionID,
+		RootRequestID: wake.ID, SourceSubmissionID: wake.ID,
+		DueAt: deadline, TimeZone: "UTC", Prompt: eventType, CreatedAt: 1, UpdatedAt: 1,
+		CheckEnv: "{}", EventFilter: string(filter), MaxRuns: 1, ExpiresAt: deadline,
 	}); err != nil || n != 1 {
-		t.Fatalf("add test wait: %d, %v", n, err)
+		t.Fatalf("create event monitor: %d, %v", n, err)
 	}
+	return id
+}
+
+func monitorDueAt(ctx context.Context, t *testing.T, conn *sql.DB, id string) int64 {
+	t.Helper()
+	var due int64
+	if err := conn.QueryRowContext(ctx, `SELECT due_at FROM monitors WHERE id = ?`, id).Scan(&due); err != nil {
+		t.Fatal(err)
+	}
+	return due
 }

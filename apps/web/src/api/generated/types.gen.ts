@@ -12,7 +12,6 @@ export type TaskLink = {
     namespace: string;
     type: string;
     key: string;
-    waits: Array<TaskWait>;
 };
 
 export type PluginConfig = {
@@ -185,26 +184,6 @@ export type PluginList = {
     builtins: Array<PluginPackageView>;
 };
 
-export type TaskWait = {
-    id: number;
-    /**
-     * The event type that resolves the wait.
-     */
-    event: string;
-    revision: string;
-    afterAt: number;
-    deadlineAt?: number;
-    resolved: boolean;
-    /**
-     * Dex closed the wait without an Event.
-     */
-    closed?: boolean;
-    /**
-     * The responsible Session receives a decision when the wait resolves.
-     */
-    alert: boolean;
-};
-
 export type TaskStatus = 'ready' | 'in_progress' | 'in_review' | 'done' | 'cancelled';
 
 export type TaskReviewerKind = '' | 'owner';
@@ -311,7 +290,7 @@ export type TaskEntry = {
 
 export type TaskBlocker = {
     kind: 'wait' | 'question';
-    waitId?: number;
+    monitorId?: string;
     namespace?: string;
     objectType?: string;
     objectKey?: string;

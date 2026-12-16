@@ -17,8 +17,15 @@ import {
   getTaskOptions,
   listArtifactVersionsOptions,
   listBotsOptions,
+  listSessionMonitorsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import { createTaskEntry, reviewTask, sendMessage, updateTask } from "../api/generated/sdk.gen";
+import {
+  createTaskEntry,
+  reviewTask,
+  sendMessage,
+  stopSessionMonitor,
+  updateTask,
+} from "../api/generated/sdk.gen";
 import type {
   Bot,
   TaskDetail,
@@ -31,7 +38,6 @@ import type {
   TaskStatus,
   TaskSummary,
   TaskUpdate,
-  TaskWait,
 } from "../api/generated/types.gen";
 import { BotAvatar } from "../components/bot-avatar";
 import { AdaptiveOverlay } from "../components/dialog";
@@ -212,7 +218,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           <div className="space-y-6 xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0">
             {mainColumn}
             <aside aria-label="Task context" className="min-w-0 space-y-3">
-              <TaskContextCards detail={detail} deliverables={deliverables} open={open} />
+              <TaskContextCards detail={detail} deliverables={deliverables} />
             </aside>
           </div>
         ) : (
@@ -661,6 +667,25 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
     },
   });
 
+  const stopWait = useMutation({
+    mutationFn: ({ botId, sessionId, monitorId }: { botId: string; sessionId: number; monitorId: string }) =>
+      stopSessionMonitor({
+        path: { botId, sessionId, monitorId },
+        throwOnError: true,
+      }),
+    onSuccess: (_, { botId, sessionId }) => {
+      playHaptic("success");
+
+      return Promise.all([
+        invalidateTasks(client),
+        refreshSessions(botId),
+        client.invalidateQueries({
+          queryKey: listSessionMonitorsOptions({ path: { botId, sessionId } }).queryKey,
+        }),
+      ]);
+    },
+  });
+
   const waits = detail.blockers.filter((blocker) => blocker.kind === "wait");
 
   if (!detail.questions.length && !waits.length) return null;
@@ -670,12 +695,33 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
       aria-label={detail.task.blocked ? "Blocked" : "Questions"}
       className="space-y-3 rounded-lg border border-orange/30 bg-orange-tint/40 p-4"
     >
-      {waits.map((wait) => (
-        <p key={wait.waitId} className="text-sm text-foreground">
-          Waiting for <span className="font-medium">{wait.eventType}</span> on {wait.objectType}{" "}
-          {wait.objectKey} · <span className="text-muted-foreground">{wait.namespace}</span>
-        </p>
-      ))}
+      {waits.map((wait) => {
+        const monitorId = wait.monitorId;
+        const sessionId = detail.task.responsibleSessionId;
+
+        return (
+          <div
+            key={monitorId ?? `${wait.namespace}:${wait.objectType}:${wait.objectKey}:${wait.eventType}`}
+            className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground"
+          >
+            <p>
+              Waiting for <span className="font-medium">{wait.eventType}</span> on {wait.objectType}{" "}
+              {wait.objectKey} · <span className="text-muted-foreground">{wait.namespace}</span>
+            </p>
+            {monitorId && sessionId ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                disabled={stopWait.isPending}
+                onClick={() => stopWait.mutate({ botId: detail.task.assigneeBotId, sessionId, monitorId })}
+              >
+                Stop
+              </Button>
+            ) : null}
+          </div>
+        );
+      })}
       {detail.questions.map((question) => (
         <div key={question.id} className="space-y-2.5">
           <p className="whitespace-pre-wrap text-sm font-medium text-foreground">{question.text}</p>
@@ -695,28 +741,13 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
           </div>
         </div>
       ))}
+      {stopWait.error ? <Failure title="Could not stop wait" error={stopWait.error} /> : null}
       {answer.error ? <Failure title="Could not answer question" error={answer.error} /> : null}
     </section>
   );
 }
 
-function waitState(wait: TaskWait, open: boolean) {
-  if (wait.resolved) return "Received";
-
-  if (wait.closed) return "Closed";
-
-  return open ? "Waiting" : "Paused";
-}
-
-function TaskContextCards({
-  detail,
-  deliverables,
-  open,
-}: {
-  detail: TaskDetail;
-  deliverables: VersionRef[];
-  open: boolean;
-}) {
+function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; deliverables: VersionRef[] }) {
   const hasRuns = detail.sessions.length > 0;
   const hasLinks = detail.links.length > 0;
 
@@ -793,7 +824,7 @@ function TaskContextCards({
           </div>
           <ul className="divide-y divide-border/70">
             {detail.links.map((link) => (
-              <RelatedLinkItem key={`${link.namespace}:${link.type}:${link.key}`} link={link} open={open} />
+              <RelatedLinkItem key={`${link.namespace}:${link.type}:${link.key}`} link={link} />
             ))}
           </ul>
         </section>
@@ -810,39 +841,12 @@ function DeliverableCard({ deliverable }: { deliverable: VersionRef }) {
   return <VersionCard version={{ ...deliverable, name }} />;
 }
 
-function RelatedLinkItem({ link, open }: { link: TaskLink; open: boolean }) {
+function RelatedLinkItem({ link }: { link: TaskLink }) {
   return (
     <li className="space-y-1 py-2 first:pt-0 last:pb-0">
       <p className="break-words font-medium text-foreground">
         {link.type} {link.key} · <span className="font-normal text-muted-foreground">{link.namespace}</span>
       </p>
-      {link.waits.length ? (
-        <ul className="space-y-1 text-xs text-muted-foreground">
-          {link.waits.map((wait) => {
-            const label = waitState(wait, open);
-
-            return (
-              <li key={wait.id} className="flex flex-wrap items-center gap-1.5 break-words">
-                <span
-                  className={
-                    wait.resolved
-                      ? "rounded-sm bg-green-tint px-1.5 py-0.5 text-xs font-medium text-green"
-                      : "rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
-                  }
-                >
-                  {label} {wait.event}
-                </span>
-                <span>{wait.revision ? <code>{wait.revision}</code> : "Any revision"}</span>
-                {wait.deadlineAt && !wait.resolved && !wait.closed ? (
-                  <span title={new Date(wait.deadlineAt).toLocaleString()}>
-                    · Deadline {formatDistanceToNow(wait.deadlineAt, { addSuffix: true })}
-                  </span>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
     </li>
   );
 }

@@ -156,11 +156,6 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 	if err := l.clearProgress(ctx, t); err != nil {
 		return updated, err
 	}
-
-	at := sql.NullInt64{Int64: now, Valid: true}
-	if err := q.CloseScopedTaskWaits(ctx, sqlc.CloseScopedTaskWaitsParams{ID: t.ID, Generation: t.Generation, At: at}); err != nil {
-		return updated, err
-	}
 	return updated, l.retireSessions(ctx, ids, now)
 }
 

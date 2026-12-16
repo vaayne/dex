@@ -171,11 +171,15 @@ func TestUserTaskToolsEnforceActorAndOrigin(t *testing.T) {
 	if err := pluginLink(ctx, s, delivery("link-result"), task.Key, link); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := sqlc.New(conn).AddTaskWait(ctx, sqlc.AddTaskWaitParams{
-		BotID: "assignee", TaskID: task.ID, Namespace: link.Namespace, EventType: "review",
-		ObjectType: link.Object.Type, ObjectKey: link.Object.Key, AfterAt: 1,
+	deliveryCall := delivery("wait-monitor")
+	if n, err := sqlc.New(conn).CreateMonitor(ctx, sqlc.CreateMonitorParams{
+		ID: "mon-review", OperationKey: "op-mon-review", BotID: "assignee", SessionID: task.ResponsibleSessionID,
+		RootRequestID: deliveryCall.SourceRequestID, SourceSubmissionID: deliveryCall.SourceRequestID,
+		DueAt: 9999999999999, TimeZone: "UTC", Prompt: "review", CreatedAt: 1, UpdatedAt: 1,
+		CheckEnv: "{}", EventFilter: `{"namespace":"fixture","objectType":"pull","objectKey":"9","eventType":"review","revision":"r1","deadlineAt":9999999999999}`,
+		MaxRuns: 1, ExpiresAt: 9999999999999,
 	}); err != nil || n != 1 {
-		t.Fatalf("add wait: %d, %v", n, err)
+		t.Fatalf("create event monitor: %d, %v", n, err)
 	}
 	list, err := s.List(ctx, delivery("list"), TaskListArgs{Status: "in_progress"})
 	if err != nil || len(list) != 1 || list[0].Key != task.Key || !list[0].Blocked {
