@@ -195,8 +195,9 @@ from OAR on the provider Runner. The Session Runner owns the
 workdir. If the provider uses a different Runner, the CLI starts in a
 separate directory and uses the Dex MCP bridge to access the workdir through
 `runner_*` tools. Dex starts a new CLI process for each turn and adds its reply to the native transcript.
-On a Machine, Dex checks the host key, project path, and `spawn-args` capability
-before it uses `spawn`. Dex passes the prompt at launch. It records the process
+On a Machine, Dex checks the host key, project path, and `spawn-once` capability
+before launch. The CLI gets its prompt in the arguments and no stdin stream.
+The agent streams stdout and returns the exit code and stderr tail. Dex records the process
 group and the native ID from the first OAR event. The next turn waits for
 cleanup. See [OAR CLI providers](sessions.md#oar-cli-providers).
 `GET /api/health` exposes
@@ -228,7 +229,7 @@ Artifact changes appear on the next query fetch.
 
 The Local Runner, control-host stdio MCP servers, and local OAR commands
 run as the Dex user. They can read files that user can read. On a Machine,
-`dex-agent` uses `spawn` to start the OAR CLI with the Machine account's
+`dex-agent` uses `spawn-once` to start the OAR CLI with the Machine account's
 permissions and login. Dex does not pass its own environment or user MCP
 servers to that CLI. A CLI on Local or on a Machine can call the
 [Dex MCP tools](sessions.md#oar-cli-providers) selected for its turn.

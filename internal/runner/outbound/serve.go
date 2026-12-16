@@ -28,7 +28,7 @@ func Serve(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv) 
 func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	home, _ := os.UserHomeDir()
-	m := &machine{local: local, home: home, path: cmp.Or(loginPath, os.Getenv("PATH")), active: make(map[uint64]*machineCall)}
+	m := &machine{local: local, home: home, path: cmp.Or(loginPath, os.Getenv("PATH")), active: make(map[uint64]context.CancelFunc)}
 	conn := jsonrpc2.NewConn(ctx, NewStream(ctx, socket), m)
 	defer func() {
 		cancel()
@@ -50,7 +50,7 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     []string{MethodSpawn, CapabilitySpawnArgs, CapabilitySpawnTerm},
+		Capabilities:     []string{MethodSpawn},
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -69,7 +69,7 @@ type machine struct {
 	home     string
 	path     string
 	mu       sync.Mutex
-	active   map[uint64]*machineCall
+	active   map[uint64]context.CancelFunc
 	calls    sync.WaitGroup
 	draining bool
 }
@@ -84,13 +84,8 @@ func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 	}
 	m.mu.Lock()
 	if req.Notif {
-		if call := m.active[id.Tag]; call != nil {
-			switch req.Method {
-			case MethodCancel:
-				call.stop(nil)
-			case MethodInput:
-				call.receiveInput(req)
-			}
+		if stop := m.active[id.Tag]; req.Method == MethodCancel && stop != nil {
+			stop()
 		}
 		m.mu.Unlock()
 		return
@@ -105,16 +100,17 @@ func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 		return
 	}
 	// Register the operation in the read loop before the next cancel can arrive.
-	callCtx, stop := context.WithCancelCause(ctx)
-	call := &machineCall{stop: stop}
-	m.active[id.Tag] = call
-	m.calls.Go(func() { m.reply(callCtx, ctx, conn, req, id.Tag, call) })
+	callCtx, stop := context.WithCancel(ctx)
+	m.active[id.Tag] = stop
+	m.calls.Go(func() {
+		defer stop()
+		m.reply(callCtx, ctx, conn, req, id.Tag)
+	})
 	m.mu.Unlock()
 }
 
-func (m *machine) reply(callCtx, sessionCtx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, tag uint64, call *machineCall) {
-	defer call.stop(nil)
-	value, err := m.execute(callCtx, conn, req, tag, call)
+func (m *machine) reply(callCtx, sessionCtx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, tag uint64) {
+	value, err := m.execute(callCtx, conn, req, tag)
 	// Release the slot before writing the reply so Handle never blocks on network
 	// I/O and still observes the freed slot if the peer sends another call at once.
 	m.mu.Lock()
@@ -134,7 +130,7 @@ func (m *machine) reply(callCtx, sessionCtx context.Context, conn *jsonrpc2.Conn
 	}
 }
 
-func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, tag uint64, call *machineCall) (any, error) {
+func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, tag uint64) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -157,7 +153,7 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		if err := decode(req.Params, &params); err != nil {
 			return nil, err
 		}
-		return m.spawn(ctx, conn, params, call)
+		return m.spawn(ctx, conn, params)
 	case MethodExec:
 		var params ExecParams
 		if err := decode(req.Params, &params); err != nil {

@@ -12,39 +12,7 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 )
 
-var errInputBackpressure = errors.New("runner input queue is full; process canceled")
-
-// The socket reader and the spawn worker access input with machine.mu held.
-type machineCall struct {
-	stop  context.CancelCauseFunc
-	input *byteQueue
-}
-
-func (c *machineCall) receiveInput(req *jsonrpc2.Request) {
-	if c.input == nil {
-		return
-	}
-	var input InputParams
-	if err := decode(req.Params, &input); err != nil || len(input.Data) > maxSpawnChunk {
-		c.input = nil
-		c.stop(errors.New("invalid runner input chunk"))
-		return
-	}
-	if len(input.Data) != 0 && !c.input.push(input.Data) {
-		c.input = nil
-		c.stop(errInputBackpressure)
-		return
-	}
-	if input.EOF {
-		close(c.input.chunks)
-		c.input = nil
-	}
-}
-
-func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnParams, call *machineCall) (SpawnResult, error) {
-	if params.Args == nil {
-		return SpawnResult{}, errors.New("CLI startup arguments are missing; update the Dex server")
-	}
+func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnParams) (SpawnResult, error) {
 	if params.BlockGroup < 0 {
 		return SpawnResult{}, errors.New("invalid previous CLI process group")
 	}
@@ -64,65 +32,21 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	if err != nil {
 		return SpawnResult{}, fmt.Errorf("cannot find the CLI executable: %w", err)
 	}
-	proc, err := cliproc.Start(ctx, cliproc.Spec{Program: program, Args: params.Args, Cwd: cwd, Env: environment,
-		GracefulTerm: params.GracefulTerm, CaptureStderr: params.CaptureStderr})
+	proc, err := cliproc.Start(ctx, cliproc.Spec{Program: program, Args: params.Args, Cwd: cwd, Env: environment})
 	if err != nil {
 		return SpawnResult{}, err
 	}
-	input := newByteQueue()
-	m.mu.Lock()
-	call.input = input
-	m.mu.Unlock()
 	if err := conn.Notify(ctx, MethodSpawned, SpawnedParams{Identity: params.Identity, Pgid: proc.Pgid}); err != nil {
 		proc.Stop(false)
 		return SpawnResult{}, err
 	}
 
-	inputDone, outputDone := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(inputDone)
-		if err := writeSpawnInput(ctx, proc.Stdin, input); err != nil && !errors.Is(err, os.ErrClosed) {
-			call.stop(fmt.Errorf("cannot write CLI input: %w", err))
-		}
-	}()
-	go func() {
-		defer close(outputDone)
-		if err := sendSpawnOutput(ctx, conn, params.Identity, proc.Stdout); err != nil {
-			call.stop(err)
-		}
-	}()
-
-	var graceful bool
-	select {
-	case <-ctx.Done():
-	case <-inputDone:
-		graceful = true
+	err = sendSpawnOutput(ctx, conn, params.Identity, proc.Stdout)
+	gone := proc.Stop(err == nil)
+	if err != nil {
+		return SpawnResult{}, err
 	}
-	result := SpawnResult{GroupGone: proc.Stop(graceful), ExitCode: proc.ExitCode(), Stderr: proc.Stderr()}
-	<-inputDone
-	<-outputDone
-	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
-		return SpawnResult{}, cause
-	}
-	return result, nil
-}
-
-func writeSpawnInput(ctx context.Context, stdin io.Writer, input *byteQueue) error {
-	for ctx.Err() == nil {
-		select {
-		case <-ctx.Done():
-			return nil
-		case data, ok := <-input.chunks:
-			if !ok {
-				return nil
-			}
-			input.consume(data)
-			if _, err := stdin.Write(data); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return SpawnResult{GroupGone: gone, ExitCode: proc.ExitCode(), Stderr: proc.Stderr()}, nil
 }
 
 func sendSpawnOutput(ctx context.Context, conn *jsonrpc2.Conn, id Identity, stdout io.Reader) error {
@@ -135,10 +59,7 @@ func sendSpawnOutput(ctx context.Context, conn *jsonrpc2.Conn, id Identity, stdo
 			}
 		}
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return conn.Notify(ctx, MethodStdout, StdoutParams{Identity: id})
-			}
-			if errors.Is(err, os.ErrClosed) {
+			if errors.Is(err, io.EOF) || errors.Is(err, os.ErrClosed) {
 				return nil
 			}
 			return fmt.Errorf("cannot read CLI output: %w", err)

@@ -181,8 +181,11 @@ project and active context anchor still match. If resume is unavailable, Dex
 sends the effective history and the current message to a new session. The
 64 KiB history budget limits only this handoff. It retains the context head
 and recent turns when possible. The full Session transcript stays in PiG.
-A refused open can trigger one fresh launch only if OAR confirms that it
-never submitted the prompt. Any other run failure invalidates the binding.
+A new binding has no external ID. Dex saves the ID from the first root
+session event only if the binding still has no ID. A refused open can
+trigger one fresh launch only if OAR confirms that it never submitted the
+prompt and Dex clears the process group. Any other run failure invalidates
+the binding.
 
 ### Dex tools from an OAR CLI
 

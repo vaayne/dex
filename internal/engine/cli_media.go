@@ -11,50 +11,47 @@ const (
 )
 
 type cliImageContent struct {
-	Type     string `json:"type"`
-	Data     []byte `json:"data"`
-	MimeType string `json:"mimeType"`
+	Data     []byte
+	MimeType string
 }
 
-// cliPromptContent replaces staged image paths with filenames and native blocks.
+// cliPromptContent replaces staged image paths with filenames and ordered images.
 // The stored transcript and handoff keep their text and attachment references.
-func (a *Bots) cliPromptContent(prompt CLIPrompt, supportsImages bool) []any {
-	text := cliTextContent{Type: "text", Text: prompt.Text}
-	if !supportsImages || a.config.OpenUpload == nil || len(prompt.Attachments) == 0 {
-		return []any{text}
+func (a *Bots) cliPromptContent(text string, request CLIRequest, supportsImages bool) (string, []cliImageContent) {
+	if !supportsImages || a.config.OpenUpload == nil || len(request.Attachments) == 0 {
+		return text, nil
 	}
-	head, lines := attachedFileList(prompt.Text, prompt.Attachments)
+	head, lines := attachedFileList(text, request.Attachments)
 	if lines == nil {
-		return []any{text}
+		return text, nil
 	}
-	blocks := []any{text}
+	var images []cliImageContent
 	paths := lines[:0]
 	var labels []string
 	remaining := cliImagesLimit
-	for i, attachment := range prompt.Attachments {
-		image := a.cliImage(prompt.BotID, attachment.ID, min(cliImageLimit, remaining))
+	for i, attachment := range request.Attachments {
+		image := a.cliImage(request.Ref.BotID, attachment.ID, min(cliImageLimit, remaining))
 		if image == nil {
 			paths = append(paths, lines[i])
 			continue
 		}
 		remaining -= len(image.Data)
-		blocks = append(blocks, *image)
+		images = append(images, *image)
 		labels = append(labels, "- "+attachment.Name)
 	}
 	if len(labels) == 0 {
-		return blocks
+		return text, images
 	}
 	if len(paths) > 0 {
-		text.Text = head + "Attached files:\n" + strings.Join(paths, "\n")
+		text = head + "Attached files:\n" + strings.Join(paths, "\n")
 	} else {
-		text.Text = strings.TrimRight(head, " \t\r\n")
+		text = strings.TrimRight(head, " \t\r\n")
 	}
-	if text.Text != "" {
-		text.Text += "\n\n"
+	if text != "" {
+		text += "\n\n"
 	}
-	text.Text += "Attached images:\n" + strings.Join(labels, "\n")
-	blocks[0] = text
-	return blocks
+	text += "Attached images:\n" + strings.Join(labels, "\n")
+	return text, images
 }
 
 func (a *Bots) cliImage(botID, id string, limit int) *cliImageContent {
@@ -78,5 +75,5 @@ func (a *Bots) cliImage(botID, id string, limit int) *cliImageContent {
 	if err != nil || len(data) == 0 || len(data) > limit {
 		return nil
 	}
-	return &cliImageContent{Type: "image", Data: data, MimeType: opened.MimeType}
+	return &cliImageContent{Data: data, MimeType: opened.MimeType}
 }

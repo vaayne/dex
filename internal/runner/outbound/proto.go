@@ -28,10 +28,9 @@ const (
 
 	MethodCLIGroupExists = "cli-group-exists"
 
-	MethodSpawn   = "spawn"
+	MethodSpawn   = "spawn-once"
 	MethodSpawned = "spawned"
 	MethodStdout  = "stdout"
-	MethodInput   = "input"
 
 	MethodExec      = "exec"
 	MethodRead      = "read"
@@ -93,18 +92,13 @@ type ExecResult struct {
 const maxSpawnChunk = 32 << 10
 
 const CodeProcessRunning = "process-running"
-const CapabilitySpawnArgs = "spawn-args"
-const CapabilitySpawnTerm = "spawn-term"
 
 type SpawnParams struct {
 	Identity
-	Command       string `json:"command"`
-	Cwd           string `json:"cwd"`
-	BlockGroup    int    `json:"blockGroup,omitzero"`
-	GracefulTerm  bool   `json:"gracefulTerm,omitzero"`
-	CaptureStderr bool   `json:"captureStderr,omitzero"`
-	// An empty list supplies no arguments. The agent rejects nil.
-	Args []string `json:"args,omitzero"`
+	Command    string   `json:"command"`
+	Cwd        string   `json:"cwd"`
+	BlockGroup int      `json:"blockGroup,omitzero"`
+	Args       []string `json:"args"`
 }
 
 type CLIGroupParams struct {
@@ -123,13 +117,7 @@ type SpawnedParams struct {
 
 type StdoutParams struct {
 	Identity
-	Data []byte `json:"data"` // Empty data marks stdout EOF.
-}
-
-type InputParams struct {
-	Identity
-	Data []byte `json:"data,omitempty"`
-	EOF  bool   `json:"eof,omitzero"`
+	Data []byte `json:"data"`
 }
 
 type SpawnResult struct {

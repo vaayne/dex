@@ -41,13 +41,13 @@ const notes = new Map([
 const kinds = [
   { value: "builtin", label: "Built-in service" },
   { value: "custom", label: "Custom endpoint" },
-  { value: "oar", label: "OAR CLI" },
+  { value: "oar", label: "CLI" },
 ] as const;
 
 const kindHints = {
   builtin: "Anthropic, OpenAI, OpenRouter and others. Needs a key.",
   custom: "An OpenAI- or Anthropic-compatible HTTP endpoint.",
-  oar: "OAR runs with Full access on the selected Runner. Dex MCP approvals still apply.",
+  oar: "Claude, Codex, Antigravity and other CLIs run with Full access on the selected Runner. Dex MCP approvals still apply.",
 };
 
 function slug(name: string) {
@@ -391,7 +391,7 @@ export function ProviderDialog({
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
                     value={name}
-                    placeholder={isCli ? "OAR" : "LM Studio"}
+                    placeholder={isCli ? "Work" : "LM Studio"}
                     onChange={(e) => {
                       setName(e.target.value);
 
@@ -423,7 +423,7 @@ export function ProviderDialog({
               <>
                 <Field
                   label="CLI command"
-                  hint="Use an executable on each Runner's PATH or the same absolute path on each Runner. The CLI uses the Runner account's permissions and login."
+                  hint="Use oar or its absolute path on the selected Runner. The CLI uses the Runner account's permissions and login."
                   error={show("command")}
                 >
                   {({ id: field, describedBy, invalid }) => (
@@ -443,7 +443,7 @@ export function ProviderDialog({
                   label="Runtime"
                   error={show("args")}
                   hint={
-                    "Enter one runtime, such as codex or pi. Native tools have Full access without confirmation."
+                    "Enter one runtime ID, such as claude, codex or antigravity. Native tools have Full access without confirmation."
                   }
                 >
                   {({ id: field, describedBy, invalid }) => (

@@ -16,14 +16,14 @@ func TestUserStopsGracefulCLI(t *testing.T) {
 		name, script string
 		code         int
 	}{
-		{"trap", "trap 'exit 9' TERM; printf ready; read -r line", 9},
+		{"trap", "trap 'exit 9' TERM; printf ready; while :; do sleep 0.1; done", 9},
 		{"ignore", "trap '' TERM; printf ready; exec /bin/sleep 60", -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
-			p, err := cliproc.Start(ctx, cliproc.Spec{Program: "/bin/sh", Args: []string{"-c", "printf '%09000dend' 1 >&2; " + tc.script}, GracefulTerm: true, CaptureStderr: true})
+			p, err := cliproc.Start(ctx, cliproc.Spec{Program: "/bin/sh", Args: []string{"-c", "printf '%09000dend' 1 >&2; " + tc.script}})
 			if err != nil {
 				t.Fatal(err)
 			}

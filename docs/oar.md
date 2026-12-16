@@ -4,10 +4,10 @@ Dex uses the run flags in [vaayne/oar at 309b9e72](https://github.com/vaayne/oar
 (`dex/run-flags`, CLI 0.155.1). Install this build on the Runner and sign in
 to the runtime there. Cursor also needs `@cursor/sdk`.
 
-1. Open Settings, select Providers, and add an **OAR CLI** provider.
+1. Open Settings, select Providers, and add a **CLI** provider.
 2. Select the Runner. Enter a name and a unique provider ID.
 3. Use `oar` or the path to the executable for **CLI command**. Enter one
-   runtime name, such as `codex` or `pi`, in **Runtime**. Do not enter flags,
+   runtime name, such as `claude`, `codex`, or `antigravity`, in **Runtime**. Do not enter flags,
    spaces, or control characters.
 4. Save the provider. Select its model in a Session.
 
@@ -15,7 +15,14 @@ The API uses `api: "oar"` and stores the runtime in `args`. An empty command
 selects `oar`. Add a new provider to change the API or Runner. Dex reads models
 and effort levels from OAR. It checks the installation on first use if you
 specify model IDs. Dex uses `oar account usage` for quota when available.
-Update the CLI on the Runner. Dex does not offer an npm update for OAR.
+Update the CLI on the Runner. For a Machine, also update
+[`dex-agent`](remote-machines.md) to a build with `spawn-once`.
+
+The provider quota API returns `supported`, an optional `plan`, the account
+flag `rateLimited`, and `windows`. A runtime can report an account with no
+windows. Each window reports `usedPercent` and can include a label, a
+duration in milliseconds (`durationMs`), and an RFC 3339 reset time
+(`resetsAt`). A full window alone does not set the account flag.
 
 ## Access and limits
 

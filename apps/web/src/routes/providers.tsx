@@ -22,6 +22,14 @@ import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { SettingsPage } from "../components/settings-switcher";
 
+const cliNames = new Map([
+  ["claude", "Claude"],
+  ["codex", "Codex"],
+  ["antigravity", "Antigravity"],
+  ["cursor", "Cursor"],
+  ["pi", "Pi"],
+]);
+
 // The bots that have a model from each provider. A bot without a model ID uses none.
 type Users = Map<string, Bot[]>;
 
@@ -155,7 +163,7 @@ function Connections({
         </div>
       ) : (
         <Empty title="No providers yet">
-          Add a built-in service, a custom HTTP endpoint, or an OAR runtime.
+          Add a built-in service, a custom HTTP endpoint, or a CLI such as Claude or Codex.
         </Empty>
       )}
     </Section>
@@ -208,9 +216,8 @@ function ProviderCard({
 
   if (isCli) {
     rows.push(["Runner", p.runnerId && p.runnerId !== "local" ? (machine?.name ?? p.runnerId) : "Local"]);
-    rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
 
-    if (p.args) rows.push(["Runtime", <Mono key="a">{p.args}</Mono>]);
+    if (p.command && p.command !== "oar") rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
   } else {
     rows.push(["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"]);
 
@@ -248,7 +255,9 @@ function ProviderCard({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <h3 className="text-sm font-medium text-foreground">{p.name}</h3>
           <Mono className="text-xs text-muted-foreground">{p.id}</Mono>
-          {isCli ? <Badge variant="secondary">OAR CLI</Badge> : null}
+          {isCli ? (
+            <Badge variant="secondary">{p.args ? (cliNames.get(p.args) ?? p.args) : "CLI"}</Badge>
+          ) : null}
           {users.length ? (
             <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-xs text-primary">
               <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>

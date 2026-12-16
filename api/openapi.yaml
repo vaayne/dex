@@ -4909,52 +4909,32 @@ components:
       x-go-type: engine.CLIQuota
       x-go-type-import:
         path: github.com/recally-io/dex/internal/engine
-      description: >
-        The OAR quota/status snapshot of a CLI. supported is false when the CLI
-        does not report quota.
+      description: OAR account usage. An unsupported runtime returns supported=false and no windows.
       type: object
-      required: [supported, pools]
+      required: [supported, rateLimited, windows]
       properties:
         supported: { type: boolean }
-        pools:
-          type: array
-          items: { $ref: "#/components/schemas/ProviderQuotaPool" }
-
-    ProviderQuotaPool:
-      type: object
-      required: [poolId, meters]
-      properties:
-        poolId: { type: string }
-        label: { type: string }
-        description: { type: string }
-        state: {
-          type: string,
-          description: "available, exhausted, unavailable, or another CLI value.",
+        plan: { type: string }
+        rateLimited: {
+          type: boolean,
+          description: Account limit independent of individual window usage.,
         }
-        meters:
+        windows:
           type: array
-          items: { $ref: "#/components/schemas/ProviderQuotaMeter" }
+          items: { $ref: "#/components/schemas/ProviderQuotaWindow" }
 
-    ProviderQuotaMeter:
+    ProviderQuotaWindow:
       type: object
-      required: [meterId]
+      required: [usedPercent]
       properties:
-        meterId: { type: string }
         label: { type: string }
         usedPercent: { type: number, format: double }
-        used: { type: number, format: double }
-        limit: { type: number, format: double }
-        remaining: { type: number, format: double }
-        unit: { type: string }
-        window: {
-          type: string,
-          description: "ISO 8601 duration, such as PT5H or P7D.",
+        durationMs: {
+          type: integer,
+          format: int64,
+          description: Window duration in milliseconds.,
         }
         resetsAt: { type: string, description: "RFC 3339 time." }
-        status: {
-          type: string,
-          description: "ok, warning, exceeded, or another CLI value.",
-        }
 
     Provider:
       type: object
