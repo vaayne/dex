@@ -10,7 +10,8 @@ JOIN providers p ON p.id = CASE WHEN c.model_id = '' THEN b.model_provider ELSE 
 WHERE s.status = 'pending' AND s.admitted_at IS NULL AND s.source <> 'reset' AND p.api = 'acp'
 ON CONFLICT(submission_id) DO NOTHING;
 
-UPDATE bots SET model_provider = '', model_id = ''
+-- A Bot cannot select a fallback without a primary model.
+UPDATE bots SET model_provider = '', model_id = '', fallback_provider = '', fallback_model_id = ''
 WHERE model_provider IN (SELECT id FROM providers WHERE api = 'acp');
 UPDATE bots SET fallback_provider = '', fallback_model_id = ''
 WHERE fallback_provider IN (SELECT id FROM providers WHERE api = 'acp');
