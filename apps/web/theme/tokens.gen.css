@@ -79,3 +79,45 @@
   --red: #e5566f;
   --red-tint: #2c1a20;
 }
+
+:root {
+  --dex-title-lg: 24px;
+  --dex-title: 18px;
+  --dex-body: 14px;
+  --dex-detail: 14px;
+  --dex-section: 14px;
+  --dex-caption: 12px;
+  --dex-weight-title: 600;
+  --dex-weight-name: 600;
+  --dex-radius-row: 6px;
+  --dex-radius-field: 6px;
+  --dex-radius-group: 8px;
+  --dex-radius-pill: 999px;
+  --dex-row-min: 44px;
+  --dex-target: 32px;
+  --dex-avatar: 20px;
+  --dex-field-height: 32px;
+  --dex-header-icon: 15px;
+  --dex-separator-alpha: 1;
+}
+
+.dex-mobile {
+  --dex-title-lg: 34px;
+  --dex-title: 20px;
+  --dex-body: 17px;
+  --dex-detail: 15px;
+  --dex-section: 13px;
+  --dex-caption: 12px;
+  --dex-weight-title: 700;
+  --dex-weight-name: 600;
+  --dex-radius-row: 12px;
+  --dex-radius-field: 12px;
+  --dex-radius-group: 20px;
+  --dex-radius-pill: 999px;
+  --dex-row-min: 52px;
+  --dex-target: 44px;
+  --dex-avatar: 40px;
+  --dex-field-height: 40px;
+  --dex-header-icon: 21px;
+  --dex-separator-alpha: 0.12;
+}

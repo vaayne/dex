@@ -820,6 +820,9 @@ func TestUserSwipesFromChatToBots(t *testing.T) {
 	if app.Exists("role:button Toggle Sidebar") || app.Exists("id:mobile-back") {
 		t.Fatal("unexpected root navigation")
 	}
+	if !app.Exists("id:bots-view >> text:Search") {
+		t.Fatal("Bots list has no search field")
+	}
 	// Make the list scrollable even with only the default Bot.
 	app.Resize(393, 110)
 	app.Scroll("id:bots-view", 16)
@@ -839,9 +842,15 @@ func TestUserSwipesFromChatToBots(t *testing.T) {
 	// When the user opens a Bot and swipes from the edge.
 	app.Press("id:bot-default")
 	app.WaitFor("id:mobile-back", time.Second)
+	if !app.Exists("id:mobile-back >> text:Bots") {
+		t.Fatal("Main chat has no Bots back label")
+	}
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
 	embeddedRoute(app, "/b/default/s/42")
+	if app.Exists("id:mobile-back >> text:Bots") {
+		t.Fatal("child session must keep its parent Back")
+	}
 	const content = "id:mobile-content"
 	edge := core.Point{X: 8, Y: 220}
 	reset := func() {
@@ -959,4 +968,27 @@ func TestUserReturnsToListSourceAfterChangingBotFilter(t *testing.T) {
 	app.WaitFor("id:route-header >> text:Artifacts", time.Second)
 	app.Back()
 	app.WaitFor("id:bot-default", time.Second)
+}
+
+func TestUserSeesOnlyThisBotsRunningSubsessionsInMainChat(t *testing.T) {
+	t.Parallel()
+	// Given two running Bots and a queued session for Dex.
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		store := &workspaceStore{
+			bots: core.NewSignalFunc(cx, []api.Bot{{ID: "default", Name: "Dex"}}, nil),
+			attention: core.NewSignal(cx, &api.BoardAttention{Sessions: []api.BoardAttentionSession{
+				{BotId: "default", Main: true, State: api.BoardAttentionSessionStateRunning},
+				{BotId: "default", State: api.BoardAttentionSessionStateRunning},
+				{BotId: "default", State: api.BoardAttentionSessionStateQueued},
+				{BotId: "other", State: api.BoardAttentionSessionStateRunning},
+			}}),
+		}
+		// When the user opens Main on a tablet.
+		shell := workspaceShell{store: store}
+		return shell.chatHeading(cx, nativeRoute{kind: routeChat, botID: "default"}, false, func() string { return "Dex" })
+	}, nsgotest.Size(834, 1210), nsgotest.Environment(core.Environment{OS: core.OSIOS}))
+	// Then the subtitle excludes Main, the queue, and the other Bot.
+	if !app.Exists("text:Main · 1 running") {
+		t.Fatal("expected one running sub-session for Dex")
+	}
 }

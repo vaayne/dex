@@ -34,7 +34,7 @@ function useCatalogSearch() {
   return { text, setText, q, settled: trimmed === q };
 }
 
-const directoryGrid = "grid grid-cols-1 gap-x-10 gap-y-4 md:grid-cols-2";
+const directoryGrid = "dex-directory dex-group grid grid-cols-1 gap-x-10 gap-y-4 md:grid-cols-2";
 
 const iconTile =
   "flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-foreground";
@@ -52,7 +52,11 @@ function DirectoryHeading({
 }) {
   return (
     <div className="flex items-baseline gap-2">
-      <h2 ref={heading} tabIndex={heading ? -1 : undefined} className="text-base font-semibold outline-none">
+      <h2
+        ref={heading}
+        tabIndex={heading ? -1 : undefined}
+        className="dex-section-label text-base font-semibold outline-none"
+      >
         {title}
       </h2>
       {count ? <span className="text-xs tabular-nums text-muted-foreground">{count}</span> : null}
@@ -327,7 +331,7 @@ export function McpCatalog({
                 <h3
                   id={categoryHeadingId(group)}
                   tabIndex={-1}
-                  className="text-sm font-medium text-muted-foreground"
+                  className="dex-section-label text-sm font-medium text-muted-foreground"
                 >
                   {group}
                 </h3>

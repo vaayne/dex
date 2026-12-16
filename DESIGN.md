@@ -60,13 +60,13 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
 ## 3. Color and surface tokens
 
 [`dex-teapot.json`](apps/web/theme/dex-teapot.json) owns shared semantic colors
-and the two native-only primary fills. `mise run generate theme` produces
+and the two native-only primary fills. Its `meta.sizes` map defines both size tiers. `mise run generate theme` produces
 [Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
 Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
 
 | Design role    | Shipped Web token     | Light (`Porcelain & Taupe`)         | Dark (`Cast Iron`)                 |
 | :------------- | :-------------------- | :---------------------------------- | :--------------------------------- |
-| Canvas         | `sidebar`             | `oklch(0.965 0.01 80)` (`#f5f2eb`)  | `oklch(0.19 0.008 75)` (`#161411`) |
+| Canvas         | `sidebar`             | `oklch(0.965 0.01 80)` (`#f7f3ec`)  | `oklch(0.19 0.008 75)` (`#161310`) |
 | Surface        | `background`          | `oklch(0.985 0.006 85)` (`#fcfaf6`) | `oklch(0.21 0.008 75)` (`#1a1814`) |
 | Elevated       | `card` / `popover`    | `oklch(1 0 0)` (`#ffffff`)          | `oklch(0.25 0.009 75)` (`#24211d`) |
 | Subtle         | `secondary` / `muted` | `oklch(0.955 0.012 80)` (`#f2efe8`) | `oklch(0.29 0.01 75)` (`#2e2a25`)  |
@@ -77,6 +77,9 @@ Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the
 | Running / Warn | `--orange`            | `#b45309`                           | `#e0a25a`                          |
 | Healthy / Done | `--green`             | `#2e7d32`                           | `#3fc07a`                          |
 | Destructive    | `--red`               | `#c4242a`                           | `#e5566f`                          |
+
+On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
+foreground ink at 12% opacity. Keep the existing desktop surfaces.
 
 All text and interactive controls must meet WCAG AA contrast (`>= 4.5:1` for
 body and metadata text, `>= 3:1` for large text and UI boundaries).
@@ -89,8 +92,17 @@ body and metadata text, `>= 3:1` for large text and UI boundaries).
   - Use local `JetBrains Mono Variable` for commands, tool names, logs, code,
     shortcuts, host status, and timestamps.
   - Apply `tabular-nums` to counts, durations, and timestamps.
-- **Scale and density**: Use stock Tailwind font-size and radius tokens only.
-  Keep Desktop compact and ensure Mobile primary touch targets are `>= 44×44px`.
+- **Scale and density**: Select sizes by host OS, independently of window width.
+  - Keep Desktop compact. macOS and browsers at all widths use the pointer
+    tier with 14px body text and the existing Tailwind scale.
+  - Native iOS (including iPad) and Android use the touch tier. Use a 34/700
+    title on tab roots, 17/600 row names, 17 body, 15 detail, 13 uppercase
+    section labels and 12 captions. Use points in native views and CSS pixels
+    under `.dex-mobile`. Keep inputs at 16 or larger and primary targets at
+    least 44 × 44. Use a 52 minimum row height, 40 avatars and search fields,
+    12 field and avatar radii, and 20 group radii.
+  - The native shell owns tab titles. The embedded canvas keeps actions,
+    filters, navigation and section headings, including General in Settings.
 
 ## 5. Cross-platform shell parity
 

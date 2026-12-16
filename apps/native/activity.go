@@ -890,7 +890,11 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 	model := state.model
 	change := func(open bool, _ base.Reason) { opened.Set(open) }
 	idleSize := core.Points(32)
-	if phone {
+	iconSize := core.Points(16)
+	if touchPlatform(cx) {
+		iconSize = shellSizes(cx).HeaderIcon
+		idleSize = shellSizes(cx).Target
+	} else if phone {
 		idleSize = 44
 	}
 	face := core.Dynamic(func(*core.Scope) core.Node {
@@ -898,7 +902,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 		if pill.tone == pillToneIdle {
 			return core.View{
 				Style:    core.Style{Width: core.Pt(idleSize), Height: core.Pt(idleSize), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				Children: []core.Node{ui.Icon(lucide.Activity, 16, colors.Muted)},
+				Children: []core.Node{ui.Icon(lucide.Activity, iconSize, colors.Muted)},
 			}
 		}
 		var dotTint, textTint, bgTint func() core.Color
@@ -1032,7 +1036,11 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 	look := func() core.Style {
 		return core.Style{Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2)}
 	}
-	style := core.Style{CornerRadius: 999, Cursor: core.CursorDefault, FlexShrink: core.NoShrink}
+	style := core.Style{CornerRadius: shellSizes(cx).RadiusPill, Cursor: core.CursorDefault, FlexShrink: core.NoShrink}
+	if touchPlatform(cx) {
+		style.MinWidth, style.MinHeight = core.Pt(idleSize), core.Pt(idleSize)
+		style.AlignItems, style.JustifyContent = core.AlignCenter, core.JustifyCenter
+	}
 	if phone {
 		anchor := new(core.Ref)
 		return core.Group{

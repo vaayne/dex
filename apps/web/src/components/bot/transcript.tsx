@@ -786,7 +786,7 @@ function UserText({ text, queued }: { text: string; queued?: boolean }) {
     <div
       data-user-message
       className={cn(
-        "max-w-full rounded-2xl border border-border bg-muted/70 px-3.5 py-2.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]",
+        "max-w-full rounded-2xl dex-touch:rounded-dex-group dex-touch:text-dex-body border border-border bg-muted/70 px-3.5 py-2.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]",
         queued && "opacity-70",
       )}
     >
@@ -1083,7 +1083,7 @@ function TranscriptItem({
         <div
           role={item.aborted ? "status" : "alert"}
           className={cn(
-            "flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-2 rounded-md px-3.5 py-3 text-sm",
+            "flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-2 rounded-md dex-touch:rounded-dex-group dex-touch:text-dex-body px-3.5 py-3 text-sm",
             item.aborted ? "bg-muted shadow-card" : "bg-red-tint",
           )}
         >

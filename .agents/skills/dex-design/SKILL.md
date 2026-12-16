@@ -31,8 +31,10 @@ For changes to routes, state, host handshakes, or previews, read the
 - **Containers**: Place pages inside `FramedPage` or `MainPane` from
   `apps/web/src/components/page.tsx`.
 - **Tokens**: Use shipped semantic color tokens (`sidebar`, `background`,
-  `card`, `primary`, `muted-foreground`) and stock Tailwind font-size and radius
-  scales only.
+  `card`, `primary`, `muted-foreground`) and keep the stock Tailwind scale for browsers
+  and macOS. Use generated touch sizes on iOS and Android at every width.
+  Under `.dex-mobile`, group `bg-card` rows on `bg-sidebar` and use semantic
+  utilities such as `dex-touch:text-dex-body` and `dex-touch:rounded-dex-group`.
 - **Primary accent**: Use kiln terracotta (`#aa4124` light / `#ed8366` dark)
   with AA-compliant `primary-foreground` (`#fffbf4` light / `#150a07` dark)
   strictly for primary actions and human-in-the-loop approvals.
