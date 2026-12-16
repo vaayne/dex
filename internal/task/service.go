@@ -35,7 +35,6 @@ type Service struct {
 	q       *sqlc.Queries
 	wake    func(sessionID int64)
 	onEntry func(entryID int64)
-	onPeer  func(string)
 }
 
 // New opens a Task service on the existing control database. wake can be nil.
@@ -45,9 +44,6 @@ func New(conn *sql.DB, wake func(sessionID int64)) *Service {
 
 // SetOnEntry sets the optional post-commit hook. Set it before serving requests.
 func (s *Service) SetOnEntry(onEntry func(entryID int64)) { s.onEntry = onEntry }
-
-// SetOnPeer binds the existing Outbox sender. It runs only after commit.
-func (s *Service) SetOnPeer(onPeer func(string)) { s.onPeer = onPeer }
 
 // Notify publishes entries and signals Sessions after the Ledger commits. Entries can
 // publish out of order; subscribers must read by the durable entry cursor.
@@ -63,11 +59,6 @@ func (s *Service) Notify(l *Ledger) {
 	if s.wake != nil {
 		for _, id := range l.wakeSessions {
 			s.wake(id)
-		}
-	}
-	if s.onPeer != nil {
-		for _, peer := range l.noticePeers {
-			s.onPeer(peer)
 		}
 	}
 }
@@ -166,68 +157,4 @@ func (s *Service) PostEntry(ctx context.Context, actor Actor, source string, key
 		return err
 	})
 	return entry, err
-}
-
-// TransitionStatus applies a Task status transition using the simplified ACL.
-func (l *Ledger) TransitionStatus(ctx context.Context, actor Actor, source string, task sqlc.Task, status string, now int64) (sqlc.Task, error) {
-	switch {
-	case status == StatusCancelled:
-		if CanManage(actor, source, task) {
-			return l.Decide(ctx, actor, source, task, DecisionCancel, "", now)
-		}
-		return l.Submit(ctx, actor, source, task, StatusCancelled, "", now)
-	case !IsOpenStatus(task.Status) && status == StatusReady:
-		return l.Decide(ctx, actor, source, task, DecisionReopen, "", now)
-	case !IsOpenStatus(task.Status) && status == StatusInProgress:
-		if actor.kind != ActorOwner || !CanManage(actor, source, task) {
-			return sqlc.Task{}, ErrForbidden
-		}
-		var err error
-		task, err = l.fenceDelivery(ctx, task, now)
-		if err != nil {
-			return task, err
-		}
-		result, err := l.changeStatus(ctx, actor, task, StatusInProgress, now)
-		if err != nil {
-			return result, err
-		}
-		return l.startDelivery(ctx, result, now)
-	case status == StatusDone:
-		if CanManage(actor, source, task) {
-			return l.Decide(ctx, actor, source, task, DecisionClose, "", now)
-		}
-		return sqlc.Task{}, ErrForbidden
-	case status == StatusInReview:
-		if task.Status != StatusInProgress {
-			return sqlc.Task{}, ErrInvalid
-		}
-		if actor.kind != ActorOwner || !CanManage(actor, source, task) {
-			return sqlc.Task{}, ErrForbidden
-		}
-		return l.changeStatus(ctx, actor, task, StatusInReview, now)
-	case status == StatusReady || status == StatusInProgress:
-		allowed, err := CanWrite(ctx, l.q, actor, source, task)
-		if err != nil {
-			return sqlc.Task{}, err
-		}
-		if !allowed {
-			return sqlc.Task{}, ErrForbidden
-		}
-		if task.Status == status || task.Status == StatusInReview || !IsOpenStatus(task.Status) {
-			return sqlc.Task{}, ErrInvalid
-		}
-		if status == StatusReady {
-			task, err = l.fenceDelivery(ctx, task, now)
-			if err != nil {
-				return task, err
-			}
-		}
-		result, err := l.changeStatus(ctx, actor, task, status, now)
-		if err == nil && status == StatusInProgress {
-			result, err = l.startDelivery(ctx, result, now)
-		}
-		return result, err
-	default:
-		return sqlc.Task{}, ErrInvalid
-	}
 }

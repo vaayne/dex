@@ -6,9 +6,9 @@ SELECT id FROM bots WHERE id = ?;
 
 -- name: CreateTask :one
 INSERT INTO tasks (id, assignee_bot_id, title, created_at, updated_at, number, status,
-  creator_kind, creator_id, reviewer_kind)
+  creator_kind, creator_id)
 VALUES (@id, @bot_id, @title, @at, @at, @number, @status,
-  @creator_kind, @creator_id, @reviewer_kind)
+  @creator_kind, @creator_id)
 RETURNING *;
 
 -- name: GetAssignedTask :one
@@ -51,6 +51,14 @@ JOIN submissions s ON s.id = q.source_submission_id
 WHERE i.task_id = @task_id AND i.generation = (SELECT generation FROM tasks WHERE id = i.task_id)
     AND q.status = 'open' AND s.status = 'done'
 ORDER BY q.rowid;
+
+-- name: ConsumeTaskQuestion :execrows
+UPDATE questions SET status = 'consumed', settled_at = @now
+WHERE id = @id AND status = 'open' AND action IS NULL
+  AND source_submission_id IN (
+    SELECT submission_id FROM task_inputs
+    WHERE task_id = @task_id AND generation = @generation
+  );
 
 -- name: TaskForQuestion :one
 SELECT i.task_id FROM task_inputs i JOIN questions q ON q.source_submission_id = i.submission_id

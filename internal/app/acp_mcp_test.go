@@ -229,14 +229,16 @@ func TestUserGetsASafeAcpErrorWhenMaskingBreaksPlatformJSON(t *testing.T) {
 
 func TestUserApprovesOneAcpTaskWrite(t *testing.T) {
 	t.Parallel()
-	// Given an ACP Session whose Task policy asks the Owner.
+	// Given Main with an ACP Session whose Task policy asks the Owner.
 	d := startDex(t, t.TempDir(), "")
 	manifest := strings.Replace(guardManifest, `["notes_file","bash"]`, `["task_new"]`, 1)
 	installAcpPolicy(t, d, manifest, guardScript)
 	registerAcpProvider(t, d)
 	project := t.TempDir()
 	release := holdAcpMCP(t, project)
-	id := newMachineACPSession(t, d, "", project)
+	id := d.mainSession(t)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
 	const title = "Approval fixture"
 	args := map[string]any{"title": title}
 	assertCount := func(want int) {
@@ -463,9 +465,6 @@ func acpToolListTurn(t *testing.T, d *dex, kind string) func(provider, model, pr
 			args := taskJSON(t, map[string]string{"title": "Tool catalog child", "message": prompt, "provider": provider, "modelId": model, "cwd": project})
 			turn := uuid.NewV7().String()
 			body := map[string]string{"id": turn, "text": "session_new " + args}
-			if task.Id != "" {
-				body["taskId"] = task.Id
-			}
 			d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", parent), body, nil, http.StatusAccepted)
 			var child childRef
 			answer := waitAnswer(t, d, turn)

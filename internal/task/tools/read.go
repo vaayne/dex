@@ -82,7 +82,7 @@ func (s *Service) Read(ctx context.Context, c engine.TaskContext, a TaskReadArgs
 	if err != nil {
 		return TaskDetail{}, err
 	}
-	actor, err := tasksvc.BotForInput(ctx, q, conv, source)
+	actor, err := tasksvc.BotForInput(ctx, q, conv, source, c.RunInputIDs...)
 	if err != nil {
 		return TaskDetail{}, err
 	}
@@ -178,7 +178,7 @@ func entryInfo(e sqlc.ListTaskTimelineRow) TaskEntryInfo {
 
 func summary(task sqlc.Task) TaskInfo {
 	return TaskInfo{Revision: task.Revision, ResponsibleSessionID: task.ResponsibleSessionID.Int64, AcceptanceCriteria: task.AcceptanceCriteria, AcceptanceResult: task.AcceptanceResult, ID: task.ID, Key: tasksvc.FormatKey(task.Number), Title: task.Title, Status: task.Status, UpdatedAt: task.UpdatedAt,
-		AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind}
+		AssigneeBotID: task.AssigneeBotID}
 }
 
 func taskInfo(ctx context.Context, q *sqlc.Queries, task sqlc.Task) (TaskInfo, error) {

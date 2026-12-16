@@ -268,14 +268,13 @@ func TestAttentionForBotCountsTaskAttention(t *testing.T) {
 		{Key: "T-12", Title: "Other bot job", AssigneeBotId: "default"},
 	}
 	board := &api.BoardAttention{
-		TaskReviews:   []api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "coder"}},
 		TaskAttention: &taskAttention,
 	}
-	if count, _ := attentionForBot(board, ""); count != 3 {
-		t.Fatalf("total attention = %d, want 3", count)
+	if count, _ := attentionForBot(board, ""); count != 2 {
+		t.Fatalf("total attention = %d, want 2", count)
 	}
-	if count, _ := attentionForBot(board, "coder"); count != 2 {
-		t.Fatalf("coder attention = %d, want 2", count)
+	if count, _ := attentionForBot(board, "coder"); count != 1 {
+		t.Fatalf("coder attention = %d, want 1", count)
 	}
 	if count, _ := attentionForBot(board, "default"); count != 1 {
 		t.Fatalf("default attention = %d, want 1", count)

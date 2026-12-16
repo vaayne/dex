@@ -2,6 +2,7 @@ import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
+import type { TaskSummary } from "../src/api/generated/types.gen";
 import {
   createBot,
   createAutomation,
@@ -31,7 +32,6 @@ async function attentionBaseline(client: ReturnType<typeof createClient>) {
 
   return (
     board.sessions.filter((session) => session.question || session.state === "attention").length +
-    board.taskReviews.length +
     (board.taskAttention?.length ?? 0) +
     board.results.length +
     board.automations.filter((automation) => automation.setup).length +
@@ -41,6 +41,27 @@ async function attentionBaseline(client: ReturnType<typeof createClient>) {
 
 function boardLabel(count: number) {
   return count === 0 ? "Board" : `Board, ${count} ${count === 1 ? "item needs" : "items need"} attention`;
+}
+
+async function sendDeliveryCommand(client: ReturnType<typeof createClient>, task: TaskSummary, text: string) {
+  const sessionId = task.responsibleSessionId;
+
+  if (!sessionId) throw new Error("Missing the delivery Session");
+
+  await sendMessage({
+    client,
+    path: { botId: task.assigneeBotId, sessionId },
+    body: { id: randomUUID(), text },
+    throwOnError: true,
+  });
+}
+
+function submitReview(client: ReturnType<typeof createClient>, task: TaskSummary, result: string) {
+  return sendDeliveryCommand(
+    client,
+    task,
+    `task_update ${JSON.stringify({ id: task.key, status: "in_review", result })}`,
+  );
 }
 
 test("preloads Task Detail on hover and keeps Board visible while it loads", async ({
@@ -98,7 +119,7 @@ test("quick-adds a Task and shows it live on another Bot-filtered Board", async 
 
   const { data: other } = await createTask({
     client,
-    body: { title: "A Task from another Bot", assigneeBotId: bot.id },
+    body: { title: `A Task from another Bot ${randomUUID()}`, assigneeBotId: bot.id },
     throwOnError: true,
   });
 
@@ -111,12 +132,13 @@ test("quick-adds a Task and shows it live on another Bot-filtered Board", async 
   await expect(screen.getByRole("link", new RegExp(other.title))).toHaveCount(0);
 
   await editor.activate();
+  const title = `Plan the next release ${randomUUID()}`;
   await screen.getByRole("combobox", "Assignee Bot").selectOption({ value: "default" });
-  await screen.getByRole("textbox", "Task title").fill("Plan the next release");
+  await screen.getByRole("textbox", "Task title").fill(title);
   await screen.getByRole("button", "Add", { exact: true }).tap();
   await observer.activate();
 
-  const added = screen.getByRole("link", /Plan the next release/);
+  const added = screen.getByRole("link", new RegExp(title));
   await expect(added).toBeVisible({ timeout: 4_000 });
   await expect(added).toHaveAttribute("href", /^\/board\/T-\d+$/);
   await expect(screen.getByRole("link", new RegExp(other.title))).toHaveCount(0);
@@ -125,23 +147,24 @@ test("quick-adds a Task and shows it live on another Bot-filtered Board", async 
   await expect(screen.getByRole("link", new RegExp(other.title))).toBeVisible();
 });
 
-test("edits a Task and replies with its Assignee from the Task timeline", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("edits a Task and answers a delivery question from its Timeline", async ({ app, browser, screen }) => {
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
   const { data: assignee } = await createBot({
     client,
-    body: { name: "Task composer Bot", provider: "faux", modelId: "echo", runnerId: "local" },
+    body: {
+      name: `Task composer Bot ${randomUUID().slice(0, 8)}`,
+      provider: "faux",
+      modelId: "tool",
+      runnerId: "local",
+    },
     throwOnError: true,
   });
 
   const { data: task } = await createTask({
     client,
-    body: { title: "Fix the sign-in flow", assigneeBotId: "default" },
+    body: { title: `Fix the sign-in flow ${randomUUID()}`, assigneeBotId: "default" },
     throwOnError: true,
   });
 
@@ -155,7 +178,7 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
 
   const note = screen.getByRole("textbox", "Task note");
   await note.fill("See the [review notes](https://example.test/review).");
-  await screen.getByRole("button", "Add note", { exact: true }).tap();
+  await screen.getByRole("button", "Send", { exact: true }).tap();
   await expect(screen.getByRole("link", "review notes", { exact: true })).toBeVisible();
   await expect(screen.getByRole("region", "Sessions", { exact: true })).toHaveCount(0);
 
@@ -164,46 +187,35 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
   await screen.getByRole("button", assignee.name, { exact: true }).tap();
   await expect(assigneeButton).toContainText(assignee.name);
 
-  await screen.getByRole("button", "Reviewer: None", { exact: true }).tap();
-  await screen.getByLabel("Reviewer", { exact: true }).selectOption({ value: "owner" });
-  await screen.getByRole("button", "Save", { exact: true }).tap();
-  await expect(screen.getByRole("button", "Reviewer: Owner", { exact: true })).toBeVisible();
-
   const status = screen.getByRole("button", "Status", { exact: true });
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
   await expect(status).toContainText("In Progress");
-  expect(revisions).toHaveLength(3);
+  expect(revisions).toHaveLength(2);
   expect(revisions.every((revision) => /^\d+$/.test(revision ?? ""))).toBe(true);
-  expect(new Set(revisions).size).toBe(3);
+  expect(new Set(revisions).size).toBe(2);
 
-  const prompt = "Confirm the sign-in changes";
+  const question = "Which sign-in flow should we check?";
+  const answer = "Passkey";
+  const prompt = `ask_user ${JSON.stringify({ question, options: [answer, "Password"] })}`;
   await note.fill(prompt);
-  await screen.getByRole("button", `Send to ${assignee.name}`, { exact: true }).tap();
-  const delivery = screen.getByRole("link", "Open delivery session", { exact: true });
+  await screen.getByRole("button", "Send", { exact: true }).tap();
   const { data: moving } = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
   const sessionId = moving.task.responsibleSessionId;
 
   if (!sessionId) throw new Error("Starting the Task must create a delivery Session");
   await expect(browser).toHaveURL(path);
+  const delivery = screen.getByRole("link", "Delivery session", { exact: true });
   await expect(delivery).toHaveAttribute("href", `/b/${assignee.id}/s/${sessionId}`);
   await delivery.tap();
   await expect(browser).toHaveURL(`/b/${assignee.id}/s/${sessionId}`);
-  const reply = screen.getByRole("article").filter({ hasText: /echo:.*Dex Task:/s });
-  await expect(reply.filter({ hasText: prompt }).last()).toContainText(prompt);
+  await expect(
+    screen.getByRole("region", "Question from the bot", { exact: true }).getByText(question, { exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
 
   await app.open(path);
-  // A streamed reply can appear before recovery settles and records a new Task revision.
   const timeline = screen.getByRole("region", "Timeline", { exact: true });
-
-  const recovery = timeline.getByText(
-    "The recovery check did not establish a next step. Owner review is needed.",
-    { exact: true },
-  );
-
-  await expect(recovery).toHaveCount(1);
-  await expect(recovery).toBeVisible();
-  await expect(timeline.getByText(prompt)).toBeVisible();
+  await expect(timeline.getByText(prompt, { exact: true })).toBeVisible();
 
   const timelineOrder = await browser.evaluate((sentPrompt) => {
     const section = document.querySelector('section[aria-label="Timeline"]');
@@ -224,16 +236,32 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
   expect(timelineOrder.composerBeforeList).toBe(true);
   expect(timelineOrder.promptIndex).toBeGreaterThanOrEqual(0);
   expect(timelineOrder.noteIndex).toBeGreaterThan(timelineOrder.promptIndex);
+
+  const option = screen.getByRole("button", answer, { exact: true });
+  await expect(option).toBeVisible();
+  await note.fill("Use the existing test account.");
+  await timeline.getByRole("button", "Send", { exact: true }).tap();
+  await expect(timeline.getByText("Use the existing test account.", { exact: true })).toBeVisible();
+  const { data: afterNote } = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
+
+  expect(afterNote.questions.map(({ text }) => text)).toContain(question);
+  await option.tap();
+  await expect(option).toHaveCount(0);
+  await expect(timeline.getByText(answer, { exact: true })).toBeVisible();
+
+  const result = "Verified sign-in with the test account.";
+  await submitReview(client, moving.task, result);
+  await expect(status).toContainText("In Review", { timeout: 15_000 });
+  await expect(screen.getByText(result, { exact: true }).first()).toBeVisible();
   await status.tap();
-  await screen.getByRole("button", "In Review", { exact: true }).tap();
-  await expect(screen.getByRole("region", "In Review", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "Approve", { exact: true }).tap();
-  await expect(screen.getByText(/approved/i)).toBeVisible();
+  await screen.getByRole("button", "Done", { exact: true }).tap();
+  await expect(status).toContainText("Done");
+  await expect(screen.getByText(/You moved to Done/)).toBeVisible();
 
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Board", { exact: true }).tap();
-  await expect(screen.getByRole("link", /Fix the sign-in flow/)).toBeVisible();
+  await expect(screen.getByRole("link", new RegExp(task.title))).toBeVisible();
   // Close the reopened task so its background recovery does not mutate later shared-server tests.
   await updateTask({
     client,
@@ -285,7 +313,6 @@ test("opens a collaborator Session from a Board Task", async ({ app, browser, sc
       path: { botId: owner.id, sessionId },
       body: {
         id: randomUUID(),
-        taskId: task.key,
         text: `session_new ${JSON.stringify({ title, bot, message: "Check the change", provider: "faux", modelId: "echo" })}`,
       },
       throwOnError: true,
@@ -322,6 +349,10 @@ test("answers questions and resolves automation updates directly from Board", as
   );
 
   const baseline = await attentionBaseline(client);
+  const marker = randomUUID().slice(0, 8);
+  const question = `Which color should the bot use for ${marker}?`;
+  const setupName = `Board missing model fixture ${marker}`;
+  const summary = `A new item appeared for ${marker}`;
 
   const { data: bot } = await createBot({
     client,
@@ -347,9 +378,9 @@ test("answers questions and resolves automation updates directly from Board", as
     path: { botId: bot.id },
     body: {
       ...routine,
-      name: "Board changed fixture",
+      name: `Board changed fixture ${marker}`,
       enabled: false,
-      prompt: 'automation_report {"outcome":"changed","summary":"A new item appeared"}',
+      prompt: `automation_report ${JSON.stringify({ outcome: "changed", summary })}`,
     },
     throwOnError: true,
   });
@@ -357,7 +388,7 @@ test("answers questions and resolves automation updates directly from Board", as
   await createAutomation({
     client,
     path: { botId: unconfigured.id },
-    body: { ...routine, name: "Board missing model fixture", enabled: true, prompt: "Check board" },
+    body: { ...routine, name: setupName, enabled: true, prompt: "Check board" },
     throwOnError: true,
   });
   await runAutomation({ client, path: { botId: bot.id, automationId: changed.id }, throwOnError: true });
@@ -367,7 +398,7 @@ test("answers questions and resolves automation updates directly from Board", as
     path: { botId: bot.id, sessionId: main.id },
     body: {
       id: randomUUID(),
-      text: 'ask_user {"question":"Which color should the bot use?","options":["Blue","Green"]}',
+      text: `ask_user ${JSON.stringify({ question, options: ["Blue", "Green"] })}`,
     },
     throwOnError: true,
   });
@@ -380,7 +411,7 @@ test("answers questions and resolves automation updates directly from Board", as
 
   const update = screen
     .getByRole("region", "Updates", { exact: true })
-    .getByRole("button", /^Board changed fixture/);
+    .getByRole("button", new RegExp(`^${changed.name}`));
 
   await expect(update).toBeVisible({ timeout: 15_000 });
   await expect(screen.getByRole("link", boardLabel(baseline + 3), { exact: true })).toBeVisible();
@@ -392,11 +423,15 @@ test("answers questions and resolves automation updates directly from Board", as
     body: { name: bot.name, provider: "faux", modelId: "echo", thinkingLevel: "off", runnerId: "local" },
     throwOnError: true,
   });
-  await expect(screen.getByText("Board missing model fixture", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("link", "Configure model")).toBeVisible();
+  const setup = screen.getByRole("listitem").filter({ hasText: setupName });
+  await expect(setup.getByRole("link", "Configure model")).toBeVisible();
 
-  await screen.getByRole("button", "Blue", { exact: true }).tap();
-  await expect(screen.getByText("Which color should the bot use?", { exact: true })).toHaveCount(0);
+  await screen
+    .getByRole("listitem")
+    .filter({ hasText: question })
+    .getByRole("button", "Blue", { exact: true })
+    .tap();
+  await expect(screen.getByText(question, { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("link", boardLabel(baseline + 2), { exact: true })).toBeVisible();
 
   const resultRead = async () => {
@@ -407,11 +442,11 @@ test("answers questions and resolves automation updates directly from Board", as
 
   expect(await resultRead()).toBe(false);
   await update.tap();
-  await expect(screen.getByText("A new item appeared", { exact: true })).toBeVisible();
+  await expect(screen.getByText(summary, { exact: true })).toBeVisible();
   await expect.poll(resultRead).toBe(true);
   await screen.getByRole("button", "Done", { exact: true }).tap();
   await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
-  await expect(screen.getByText("Board changed fixture", { exact: true })).toHaveCount(0);
+  await expect(screen.getByText(changed.name, { exact: true })).toHaveCount(0);
 });
 
 type LocalWebhookEvent = {
@@ -572,7 +607,7 @@ test("shows tasks while attention is still loading", async ({ app, browser, scre
   }
 });
 
-test("shows when recovery needs the Owner and resumes in a fresh delivery Session", async ({
+test("shows when delivery stops without finishing and restarts in a fresh delivery Session", async ({
   app,
   browser,
   screen,
@@ -605,13 +640,18 @@ test("shows when recovery needs the Owner and resumes in a fresh delivery Sessio
     await row.click();
     await expect(browser).toHaveURL(`/board/${task.key}`);
     await expect(screen.getByText("Needs attention", { exact: true })).toBeVisible();
-    await expect(screen.getByText(/The recovery check did not establish a next step/)).toHaveCount(1);
+    await expect(screen.getByText(/Task delivery stopped without finishing/)).toHaveCount(1);
 
-    await screen.getByRole("button", "Resume delivery", { exact: true }).tap();
+    await screen.getByRole("button", "Stop delivery", { exact: true }).tap();
+    const status = screen.getByRole("button", "Status", { exact: true });
+    await expect(status).toContainText("Ready");
+    await status.tap();
+    await screen.getByRole("button", "In Progress", { exact: true }).tap();
     const delivery = screen.getByRole("link", "Delivery session", { exact: true });
+    await expect(delivery).toBeVisible();
     await expect(delivery).not.toHaveAttribute("href", `/b/${bot.id}/s/${task.responsibleSessionId}`);
-    const { data: resumed } = await getTask({ client, path, throwOnError: true });
-    const replacement = resumed.task.responsibleSessionId;
+    const { data: restarted } = await getTask({ client, path, throwOnError: true });
+    const replacement = restarted.task.responsibleSessionId;
 
     expect(replacement).toBeTruthy();
     expect(replacement).not.toBe(task.responsibleSessionId);
@@ -627,7 +667,7 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Lane fixture", provider: "faux", modelId: "echo", runnerId: "local" },
+    body: { name: "Lane fixture", provider: "faux", modelId: "tool", runnerId: "local" },
     throwOnError: true,
   });
 
@@ -640,31 +680,16 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
   const { data: ownerReview } = await createTask({
     client,
     body: {
-      title: `Owner review ${randomUUID()}`,
+      title: `Review one ${randomUUID()}`,
       assigneeBotId: bot.id,
       status: "in_progress",
-      reviewerKind: "owner",
     },
-    throwOnError: true,
-  });
-
-  await updateTask({
-    client,
-    path: { taskKey: ownerReview.key },
-    body: { status: "in_review" },
     throwOnError: true,
   });
 
   const { data: otherReview } = await createTask({
     client,
-    body: { title: `Unassigned review ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
-    throwOnError: true,
-  });
-
-  await updateTask({
-    client,
-    path: { taskKey: otherReview.key },
-    body: { status: "in_review" },
+    body: { title: `Review two ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
     throwOnError: true,
   });
 
@@ -675,11 +700,32 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
   });
 
   try {
+    await submitReview(client, ownerReview, "Verified the first deliverable.");
+    await submitReview(client, otherReview, "Verified the second deliverable.");
+    await sendDeliveryCommand(
+      client,
+      activeInProgress,
+      'monitor_create {"prompt":"Check the pending deliverable.","delaySeconds":600}',
+    );
+    await expect
+      .poll(
+        async () => {
+          const { data } = await getTask({
+            client,
+            path: { taskKey: activeInProgress.key },
+            throwOnError: true,
+          });
+
+          return data.task.workState;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe("working");
+
     await app.open(`/board?bot=${bot.id}`);
 
     const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
     await expect(needsYou.getByRole("link", new RegExp(ownerReview.title))).toBeVisible();
-    await expect(needsYou.getByRole("button", "Approve", { exact: true })).toBeVisible();
     await expect(needsYou.getByRole("link", new RegExp(`${otherReview.title}.*In Review`))).toBeVisible();
     await expect(needsYou.getByText("2", { exact: true })).toBeVisible();
 

@@ -46,7 +46,6 @@ function makeBoard(sessions: BoardAttentionSession[]): BoardAttention {
     recent: [],
     automations: [],
     results: [],
-    taskReviews: [],
   };
 }
 

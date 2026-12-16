@@ -408,6 +408,11 @@ func TestUserCancelledTaskMonitorReconcilesPromptly(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var priorWakes int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE source = 'wake' AND id LIKE 'task-attention:' || ? || ':%:stopped:%'`, target.Id).Scan(&priorWakes); err != nil {
+		t.Fatal(err)
+	}
+
 	// When the Owner stops the wait Monitor via the Session monitor stop endpoint.
 	var cancelled api.Monitor
 	d.must(t, http.MethodDelete, fmt.Sprintf("/api/bots/default/sessions/%d/monitors/%s", sid, m.Id), nil, &cancelled)
@@ -415,13 +420,14 @@ func TestUserCancelledTaskMonitorReconcilesPromptly(t *testing.T) {
 		t.Fatalf("cancelled monitor = %+v; want cancelled", cancelled)
 	}
 
-	// Then the Task reconciles immediately without waiting for next_check_at, queueing a recovery wake.
+	// Then the Task reconciles immediately without waiting for next_check_at, marking stopped and waking Main.
 	eventually(t, "cancelled delivery monitor triggers immediate reconciliation", func() (bool, any) {
-		var recoveries int
-		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'task' AND id LIKE 'task-recovery:%'`, sid).Scan(&recoveries)
+		var mainWakes int
+		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE source = 'wake' AND id LIKE 'task-attention:' || ? || ':%:stopped:%'`, target.Id).Scan(&mainWakes)
 		var detail api.TaskDetail
 		d.must(t, http.MethodGet, "/api/tasks/"+target.Key, nil, &detail)
-		return err == nil && recoveries >= 1 && len(detail.Blockers) == 0,
-			fmt.Sprintf("recoveries=%d blockers=%+v err=%v", recoveries, detail.Blockers, err)
+		stopped := detail.Task.AttentionReason != nil && *detail.Task.AttentionReason == "stopped"
+		return err == nil && mainWakes == priorWakes+1 && stopped && len(detail.Blockers) == 0,
+			fmt.Sprintf("mainWakes=%d prior=%d stopped=%t blockers=%+v err=%v", mainWakes, priorWakes, stopped, detail.Blockers, err)
 	})
 }

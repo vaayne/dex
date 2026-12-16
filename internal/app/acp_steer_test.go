@@ -23,7 +23,9 @@ func TestUserSteersAcpTurn(t *testing.T) {
 			d := startDex(t, t.TempDir(), "")
 			registerAcpProvider(t, d)
 			project := t.TempDir()
-			id := newMachineACPSession(t, d, "", project)
+			id := d.mainSession(t)
+			d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+			d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
 			if prompt == "steer-now" {
 				writeFile(t, filepath.Join(project, "acp-capture-mcp"), "")
 			}

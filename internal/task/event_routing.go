@@ -65,7 +65,7 @@ func (l *Ledger) RouteEvent(ctx context.Context, event EventRoute, now int64) (E
 	}
 	result := EventRouteResult{TaskID: target.ID}
 	if created {
-		result.Alerted, err = l.queueDecision(ctx, target.AssigneeBotID, target, WakeItem{Reason: WakeAssigned, CauseID: "source:" + event.ID}, now)
+		result.Alerted, err = l.queueDecision(ctx, target.AssigneeBotID, target, WakeItem{Reason: WakeAssigned, CauseID: "source:" + event.ID}, "reject", now)
 		if err != nil {
 			return EventRouteResult{}, err
 		}

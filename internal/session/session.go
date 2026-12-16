@@ -102,8 +102,6 @@ type Message struct {
 	// AnswersQuestion is the ID of the open question that this message answers. A message with
 	// this ID is an answer to that question; any other message leaves a question open.
 	AnswersQuestion string
-	// TaskID selects the Task context for a Main message.
-	TaskID string
 	// QuestionOnly prevents a stale button answer from becoming an ordinary message.
 	QuestionOnly bool
 	// ReplyTo is the remote ID of the channel message that this message quotes. A quote of a message
@@ -356,7 +354,7 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		receiptCtx = reservation.lease.Context() //nolint:contextcheck // Derived from ctx by ReserveDelete; shutdown cancels it.
 	}
 	createdReceipt := false
-	var ledger *tasksvc.Ledger
+	boundTask := false
 	sessionID, err := func() (int64, error) {
 		ctx := receiptCtx
 		s.admissionMu.RLock()
@@ -473,26 +471,9 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		if err != nil {
 			return 0, err
 		}
-		taskID, err := taskForMessage(ctx, q, conv, m)
+		delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, q, conv.ID)
 		if err != nil {
 			return 0, err
-		}
-		scoped, err := inDelivery(ctx, q, conv)
-		if err != nil {
-			return 0, err
-		}
-		if taskID != "" && !scoped && m.AnswersQuestion == "" {
-			t, err := q.GetAssignedTask(ctx, sqlc.GetAssignedTaskParams{ID: taskID, BotID: botID})
-			if err != nil {
-				return 0, err
-			}
-			if conv.ChannelKey != MainKey || channelInput || t.Status != tasksvc.StatusInProgress || !t.ResponsibleSessionID.Valid {
-				return 0, ErrTaskConflict
-			}
-			conv, err = q.GetSession(ctx, t.ResponsibleSessionID.Int64)
-			if err != nil {
-				return 0, err
-			}
 		}
 		if channelInput && m.AnswersQuestion == "" {
 			if ok, err := acceptsIndependentInput(ctx, q, conv); err != nil || !ok {
@@ -576,12 +557,12 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 			if prior.SessionID != conv.ID || prior.Source != source || prior.Origin != origin || prior.Attachments != string(attachments) || cmp.Or(prior.WhenBusy, "followUp") != cmp.Or(m.WhenBusy, "followUp") {
 				return 0, ErrMessageID
 			}
-			if taskID != "" {
+			if scoped && delivery.Status == tasksvc.StatusInProgress {
 				priorTask, err := taskForInput(ctx, q, m.ID)
 				if err != nil {
 					return 0, err
 				}
-				if priorTask != taskID {
+				if priorTask != delivery.ID {
 					return 0, ErrMessageID
 				}
 			}
@@ -606,11 +587,11 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 				return 0, err
 			}
 		}
-		if taskID != "" {
-			ledger = tasksvc.NewLedger(q)
-			if err := recordTaskMessage(ctx, q, ledger, taskID, m, submittedAt); err != nil {
+		if scoped && delivery.Status == tasksvc.StatusInProgress {
+			if err := tasksvc.BindInput(ctx, q, m.ID); err != nil {
 				return 0, err
 			}
+			boundTask = true
 		}
 		if channelKey != MainKey && source != db.SourceDream {
 			if err := q.SetFirstSessionTitle(ctx, sqlc.SetFirstSessionTitleParams{ID: conv.ID, Title: sessionTitle}); err != nil {
@@ -627,8 +608,8 @@ func (s *Service) enqueue(ctx context.Context, botID, channelKey, sourceKey, sou
 		}
 		return conv.ID, nil
 	}()
-	if createdReceipt && ledger != nil {
-		s.tasks.Notify(ledger)
+	if createdReceipt && boundTask {
+		s.Changes.Publish(change.TopicBoard)
 	}
 	// Isolate the deleted Bot before the receipt returns. Cleanup may join the
 	// channel processing this answer, so it must run on a different stack.
@@ -914,11 +895,14 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return err
 	}
 	// A delivery waits in control storage, never in a native follow-up queue,
-	// except when the Owner steers directly. Only an explicit user reject is
-	// terminal. ACP can steer plain Web text after reserving its single native
-	// follow-up slot.
+	// except when steered directly by a timeline wake or Owner input. Only an
+	// explicit user reject is terminal. ACP can steer plain Web text after
+	// reserving its single native follow-up slot; ACP task wakes fall back to
+	// reject so they queue in control storage until the run ends.
 	steerAcp := false
 	switch {
+	case taskWake && current.WhenBusy == "steer" && !input.ACP:
+		input.WhenBusy = "steer"
 	case taskWake || (scoped && (source != db.SourceUser || current.WhenBusy != "steer")):
 		input.WhenBusy = "reject"
 	case input.ACP && current.WhenBusy == "steer":

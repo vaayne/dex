@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"html"
 	"uuid"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -17,7 +19,6 @@ type Ledger struct {
 	q            *sqlc.Queries
 	entryIDs     []int64
 	wakeSessions []int64
-	noticePeers  []string
 }
 
 func NewLedger(q *sqlc.Queries) *Ledger { return &Ledger{q: q} }
@@ -66,11 +67,10 @@ type CreateTaskParams struct {
 	AcceptanceCriteria string
 	Note               string
 	Status             string
-	ReviewerKind       string
 }
 
 func (l *Ledger) CreateTask(ctx context.Context, actor Actor, source string, p CreateTaskParams, now int64) (sqlc.Task, error) {
-	if !CanManage(actor, source, sqlc.Task{}) {
+	if !CanCreate(actor, source) {
 		return sqlc.Task{}, ErrForbidden
 	}
 	return l.createTask(ctx, actor, p, now)
@@ -93,12 +93,9 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	default:
 		return sqlc.Task{}, ErrInvalid
 	}
-	if !validReviewer(p.ReviewerKind) {
-		return sqlc.Task{}, ErrInvalid
-	}
 	task, err := l.createProjection(ctx, sqlc.CreateTaskParams{
 		ID: uuid.NewV7().String(), BotID: p.AssigneeBotID, Title: p.Title, At: now, Status: p.Status,
-		CreatorKind: actor.kind, CreatorID: actor.botID, ReviewerKind: p.ReviewerKind,
+		CreatorKind: actor.kind, CreatorID: actor.botID,
 	})
 	if err != nil {
 		return sqlc.Task{}, err
@@ -131,10 +128,6 @@ func (l *Ledger) createTask(ctx context.Context, actor Actor, p CreateTaskParams
 	return l.startDelivery(ctx, updated, now)
 }
 
-func validReviewer(kind string) bool {
-	return kind == "" || kind == ActorOwner
-}
-
 func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) (sqlc.Task, error) {
 	// Check the Assignee before the allocation; Source rules can fall back to an unmatched event.
 	if _, err := l.q.GetActiveTaskAssignee(ctx, p.BotID); err != nil {
@@ -152,16 +145,35 @@ func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) 
 func statusMeta(status string) string { return `{"status":"` + status + `"}` }
 
 type PostEntryParams struct {
-	Kind    string
-	Content string
+	Kind              string
+	Content           string
+	AnswersQuestionID *string
+}
+
+const maxAgentSteerRunes = 4000
+
+func renderSteerEntry(actor Actor, task sqlc.Task, entry sqlc.TaskEntry, content string) string {
+	if actor.kind == ActorOwner {
+		return fmt.Sprintf("Owner wrote on Task %s (seq %d):\n%s", FormatKey(task.Number), entry.Seq, content)
+	}
+	label := actor.kind
+	if actor.botID != "" {
+		label += ":" + actor.botID
+	}
+	runes := []rune(content)
+	if len(runes) > maxAgentSteerRunes {
+		content = string(runes[:maxAgentSteerRunes])
+	}
+	return fmt.Sprintf(`<task-entry seq="%d" actor="%s" trust="agent">%s</task-entry>`,
+		entry.Seq, html.EscapeString(label), html.EscapeString(content))
 }
 
 func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task sqlc.Task, p PostEntryParams, now int64) (sqlc.TaskEntry, error) {
-	allowed, err := CanWrite(ctx, l.q, actor, source, task)
+	role, err := CanAct(ctx, l.q, actor, source, task)
 	if err != nil {
 		return sqlc.TaskEntry{}, err
 	}
-	if !allowed {
+	if role == RoleNone {
 		return sqlc.TaskEntry{}, ErrForbidden
 	}
 	switch p.Kind {
@@ -175,30 +187,82 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 	if err != nil {
 		return sqlc.TaskEntry{}, err
 	}
-	return l.record(ctx, actor, task, sqlc.InsertTaskEntryParams{Kind: p.Kind, Content: content, CreatedAt: now})
+	if p.AnswersQuestionID != nil {
+		if role != RoleManager {
+			return sqlc.TaskEntry{}, ErrForbidden
+		}
+		if !task.ResponsibleSessionID.Valid || (task.Status != StatusInProgress && task.Status != StatusInReview) {
+			return sqlc.TaskEntry{}, fmt.Errorf("%w: the Task has no active delivery", ErrInvalid)
+		}
+		n, err := l.q.ConsumeTaskQuestion(ctx, sqlc.ConsumeTaskQuestionParams{
+			ID: *p.AnswersQuestionID, TaskID: task.ID, Generation: task.Generation, Now: sql.NullInt64{Int64: now, Valid: true},
+		})
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+		if n == 0 {
+			return sqlc.TaskEntry{}, fmt.Errorf("%w: choose an open, non-action question from the current Task delivery", ErrInvalid)
+		}
+	}
+	updated, entry, err := l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{Kind: p.Kind, Content: content, CreatedAt: now})
+	if err != nil {
+		return sqlc.TaskEntry{}, err
+	}
+	if role == RoleDelivery {
+		_, err = TouchProgress(ctx, l.q, updated, now)
+		return entry, err
+	}
+	// Rule 1: Manager Timeline entries steer an active delivery Session.
+	if updated.Status == StatusInReview && updated.ResponsibleSessionID.Valid {
+		updated, err = l.q.ClearTaskAcceptance(ctx, sqlc.ClearTaskAcceptanceParams{ID: updated.ID, Generation: updated.Generation})
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+		updated, _, err = l.changeStatusEntry(ctx, actor, updated, StatusInProgress, now)
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+	}
+	if updated.Status == StatusInProgress && updated.ResponsibleSessionID.Valid {
+		if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, WakeItem{
+			Reason:  WakeTimelineEntry,
+			CauseID: fmt.Sprintf("entry:%d", entry.ID),
+			Output:  renderSteerEntry(actor, updated, entry, content),
+		}, "steer", now); err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+	}
+	return entry, nil
+}
+
+func (l *Ledger) changeStatusEntry(ctx context.Context, actor Actor, task sqlc.Task, status string, now int64) (sqlc.Task, sqlc.TaskEntry, error) {
+	return l.append(ctx, actor, task, status, task.Title,
+		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), CreatedAt: now})
 }
 
 func (l *Ledger) changeStatus(ctx context.Context, actor Actor, task sqlc.Task, status string, now int64) (sqlc.Task, error) {
-	updated, _, err := l.append(ctx, actor, task, status, task.Title,
-		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), CreatedAt: now})
-	if err == nil && (status == StatusDone || status == StatusInReview) {
-		err = l.clearProgress(ctx, task)
-	}
+	updated, _, err := l.changeStatusEntry(ctx, actor, task, status, now)
 	return updated, err
 }
 
 // Rename changes the title without changing the Task status.
 func (l *Ledger) Rename(ctx context.Context, actor Actor, source string, task sqlc.Task, title string, now int64) (sqlc.Task, error) {
-	allowed, err := CanWrite(ctx, l.q, actor, source, task)
+	role, err := CanAct(ctx, l.q, actor, source, task)
 	if err != nil {
 		return sqlc.Task{}, err
 	}
-	if !allowed {
+	if role == RoleNone {
 		return sqlc.Task{}, ErrForbidden
 	}
 	updated, _, err := l.append(ctx, actor, task, task.Status, title,
 		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(task.Status), Content: title, CreatedAt: now})
-	return updated, err
+	if err != nil {
+		return sqlc.Task{}, err
+	}
+	if role == RoleDelivery {
+		return TouchProgress(ctx, l.q, updated, now)
+	}
+	return updated, nil
 }
 
 // RecordAssociation records a link already authorized by the caller.
@@ -206,15 +270,6 @@ func (l *Ledger) RecordAssociation(ctx context.Context, actor Actor, task sqlc.T
 	_, err := l.record(ctx, actor, task, sqlc.InsertTaskEntryParams{
 		Kind: KindArtifact, Content: content, CreatedAt: now,
 	})
-	return err
-}
-
-// RecordOwnerMessage retains the exact text of an Owner submission in the timeline.
-func (l *Ledger) RecordOwnerMessage(ctx context.Context, task sqlc.Task, content string, now int64) error {
-	if content == "" {
-		return l.RecordAssociation(ctx, Owner, task, "Input linked to Task", now)
-	}
-	_, err := l.record(ctx, Owner, task, sqlc.InsertTaskEntryParams{Kind: KindNote, Content: content, CreatedAt: now})
 	return err
 }
 

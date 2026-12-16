@@ -49,8 +49,14 @@ func TestUserRestartKeepsRecoveryBudgetAndDoesNotReplayAnEffect(t *testing.T) {
 	recoveries := func(conn *sql.DB) int {
 		return count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND id LIKE 'task-recovery:%'`, chat)
 	}
-	if got := recoveries(conn); got != 1 {
-		t.Fatalf("a text-only decision must get one recovery input, got %d", got)
+	stoppedWakes := func(conn *sql.DB) int {
+		return count(t, conn, `SELECT count(*) FROM submissions WHERE source = 'wake' AND id LIKE ?`, "task-attention:"+task.Id+":1:stopped:%")
+	}
+	if got := recoveries(conn); got != 0 {
+		t.Fatalf("expected 0 self-recovery wakes, got %d", got)
+	}
+	if got := stoppedWakes(conn); got != 1 {
+		t.Fatalf("a text-only decision must wake Main once for stopped, got %d", got)
 	}
 
 	// An unrelated foreground read can have a process effect in ordinary Main.
@@ -72,13 +78,13 @@ func TestUserRestartKeepsRecoveryBudgetAndDoesNotReplayAnEffect(t *testing.T) {
 	}
 	waitQuiet(t, conn)
 	data, err := os.ReadFile(marks)
-	if err != nil || string(data) != "r" || recoveries(conn) != 1 {
-		t.Fatalf("restart repeated effect or recovery: marks=%q recoveries=%d, err=%v", data, recoveries(conn), err)
+	if err != nil || string(data) != "r" || recoveries(conn) != 0 || stoppedWakes(conn) != 1 {
+		t.Fatalf("restart repeated effect or wake: marks=%q recoveries=%d stoppedWakes=%d, err=%v", data, recoveries(conn), stoppedWakes(conn), err)
 	}
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
-	if detail.Task.AttentionReason == nil || *detail.Task.AttentionReason != "recovery_exhausted" {
-		t.Fatalf("the recovery decision must leave explicit Owner attention: %+v", detail.Task)
+	if detail.Task.AttentionReason == nil || *detail.Task.AttentionReason != "stopped" {
+		t.Fatalf("an idle Task with no blockers must stay in stopped attention: %+v", detail.Task)
 	}
 }
 
@@ -93,19 +99,24 @@ func TestUserAdvisorResultReturnsOnceAndCannotDuplicateRecovery(t *testing.T) {
 	waitQuiet(t, conn)
 	d.setModel(t, "tool")
 	path := fmt.Sprintf("/api/bots/default/sessions/%d/messages", chat)
-	message := map[string]string{"id": uuid.NewV7().String(), "taskId": task.Key, "text": "session_new " + taskJSON(t, map[string]string{
+	message := map[string]string{"id": uuid.NewV7().String(), "text": "session_new " + taskJSON(t, map[string]string{
 		"title": "Advisor", "provider": "faux", "modelId": "echo", "message": "Report what remains unverified",
 	})}
 	d.must(t, http.MethodPost, path, message, nil, http.StatusAccepted)
 	advisor := waitExecution(t, conn, chat, "Advisor", "done")
 	_ = waitSettled(t, conn, advisor.ResultID)
+	waitQuiet(t, conn)
+	wakesBeforeReplay := count(t, conn, `SELECT count(*) FROM submissions WHERE source = 'wake' AND id LIKE ?`, "task-attention:"+task.Id+":1:stopped:%")
 	d.must(t, http.MethodPost, path, message, nil, http.StatusAccepted)
 	waitQuiet(t, conn)
 	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'child'`, chat); got != 1 {
 		t.Fatalf("want one direct-parent result after replay, got %d", got)
 	}
-	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND id LIKE 'task-recovery:%'`, chat); got != 1 {
-		t.Fatalf("an Advisor answer is evidence, not a new recovery budget: %d", got)
+	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE session_id = ? AND id LIKE 'task-recovery:%'`, chat); got != 0 {
+		t.Fatalf("expected 0 self-recovery wakes, got %d", got)
+	}
+	if got := count(t, conn, `SELECT count(*) FROM submissions WHERE source = 'wake' AND id LIKE ?`, "task-attention:"+task.Id+":1:stopped:%"); got != wakesBeforeReplay || got < 1 {
+		t.Fatalf("replay duplicated Main stopped wake: before=%d after=%d", wakesBeforeReplay, got)
 	}
 	if got := count(t, conn, `SELECT count(*) FROM sessions WHERE parent_id = ?`, chat); got != 1 {
 		t.Fatalf("replay created another Worker: %d", got)

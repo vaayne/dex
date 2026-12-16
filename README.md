@@ -162,7 +162,12 @@ default. Neither needs a public endpoint. To opt in to webhooks, see the
 
 Open **Board** to see Tasks across Bots. **Needs you** shows questions,
 reviews, setup issues, and held events. **Updates** groups Automation results.
-See [Tasks](docs/dev/tasks.md#board) for review, messages, and notes.
+Open a Task to send instructions on its Timeline. To answer a question, use
+the question card. A regular message leaves the question open.
+
+When the Task Session submits its result, Main checks the evidence. You or
+Main can accept the work or send feedback to the same Session. See
+[Task delivery and review](docs/dev/tasks.md#delivery-and-review).
 
 ## Skills, MCP servers, and secrets
 

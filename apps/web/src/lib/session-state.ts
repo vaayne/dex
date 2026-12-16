@@ -58,7 +58,6 @@ export function retryRequest(failed: MessageInput | undefined, request: MessageI
     failed.text === request.text &&
     attachments.length === next.length &&
     attachments.every((id, index) => id === next[index]) &&
-    failed.taskId === request.taskId &&
     failed.answersQuestionId === request.answersQuestionId &&
     (failed.mode ?? "followUp") === (request.mode ?? "followUp");
 

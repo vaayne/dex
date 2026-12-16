@@ -43,9 +43,6 @@ func (s *workspaceShell) commandItems(cx *core.Scope) []base.CommandItem {
 				add(locales.NeedsAttention(cx), title, routeForQuestion(ses).path())
 			}
 		}
-		for _, review := range a.TaskReviews {
-			add(locales.NeedsAttention(cx), cmp.Or(review.Title, review.Key), nativeRoute{kind: routeTask, taskKey: review.Key}.path())
-		}
 		if a.TaskAttention != nil {
 			for _, item := range *a.TaskAttention {
 				add(locales.NeedsAttention(cx), cmp.Or(item.Title, item.Key), nativeRoute{kind: routeTask, taskKey: item.Key}.path())

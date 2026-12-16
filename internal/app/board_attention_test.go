@@ -163,6 +163,7 @@ func TestBoardAttentionReportsInProgressTaskAttentionWithoutDuplicatingReviews(t
 	t.Parallel()
 	dir := t.TempDir()
 	d := startDexWith(t, app.Config{DataDir: dir, AutomationCheck: time.Hour})
+	d.setModel(t, "echo")
 
 	var inProg struct {
 		ID  string `json:"id"`
@@ -172,22 +173,20 @@ func TestBoardAttentionReportsInProgressTaskAttentionWithoutDuplicatingReviews(t
 		"title": "Needs attention task", "status": "in_progress", "assigneeBotId": "default",
 	}, &inProg, http.StatusCreated)
 
-	var inReview struct {
-		ID  string `json:"id"`
-		Key string `json:"key"`
-	}
+	var inReview api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
-		"title": "Owner review task", "status": "in_progress", "assigneeBotId": "default", "reviewerKind": "owner",
+		"title": "In review task", "status": "in_progress", "assigneeBotId": "default",
 	}, &inReview, http.StatusCreated)
-	d.must(t, http.MethodPatch, "/api/tasks/"+inReview.Key, map[string]any{"status": "in_review"}, nil)
-
-	var healthy struct {
-		ID  string `json:"id"`
-		Key string `json:"key"`
+	waitQuiet(t, sessionDB(t, d))
+	var submitted struct {
+		Status string `json:"status"`
 	}
-	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
-		"title": "Healthy in progress task", "status": "in_progress", "assigneeBotId": "default",
-	}, &healthy, http.StatusCreated)
+	taskToolJSON(t, d, *inReview.ResponsibleSessionId, "task_update", map[string]string{
+		"id": inReview.Key, "status": "in_review", "result": "Ready for review",
+	}, &submitted)
+	if submitted.Status != "in_review" {
+		t.Fatalf("expected in_review, got %q", submitted.Status)
+	}
 
 	conn, err := db.Open(t.Context(), filepath.Join(dir, "control.sqlite"))
 	if err != nil {
@@ -195,7 +194,7 @@ func TestBoardAttentionReportsInProgressTaskAttentionWithoutDuplicatingReviews(t
 	}
 	defer func() { _ = conn.Close() }()
 	// Set attention_reason on both the in_progress and in_review tasks to verify strict disjointness.
-	if _, err := conn.ExecContext(t.Context(), `UPDATE tasks SET attention_reason = 'stalled' WHERE id IN (?, ?)`, inProg.ID, inReview.ID); err != nil {
+	if _, err := conn.ExecContext(t.Context(), `UPDATE tasks SET attention_reason = 'stalled' WHERE id IN (?, ?)`, inProg.ID, inReview.Id); err != nil {
 		t.Fatal(err)
 	}
 
@@ -207,14 +206,9 @@ func TestBoardAttentionReportsInProgressTaskAttentionWithoutDuplicatingReviews(t
 	if len(*attention.TaskAttention) != 1 || (*attention.TaskAttention)[0].Key != inProg.Key || (*attention.TaskAttention)[0].AssigneeBotId != "default" {
 		t.Fatalf("taskAttention = %+v, want only %s", *attention.TaskAttention, inProg.Key)
 	}
-	if len(attention.TaskReviews) != 1 || attention.TaskReviews[0].Key != inReview.Key {
-		t.Fatalf("taskReviews = %+v, want only %s", attention.TaskReviews, inReview.Key)
-	}
 
-	// Clearing attention_reason returns an empty array rather than null.
-	if _, err := conn.ExecContext(t.Context(), `UPDATE tasks SET attention_reason = '' WHERE id = ?`, inProg.ID); err != nil {
-		t.Fatal(err)
-	}
+	// Moving the stopped Task to Ready removes it from Task attention.
+	d.must(t, http.MethodPatch, "/api/tasks/"+inProg.Key, map[string]string{"status": "ready"}, nil)
 	status, raw := d.call(t, http.MethodGet, "/api/board/attention", nil)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/board/attention: %d %s", status, raw)

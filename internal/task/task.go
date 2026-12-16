@@ -33,14 +33,6 @@ const (
 	TrustOwner    = "owner"
 	TrustAgent    = "agent"
 	TrustExternal = "external"
-
-	ReviewApprove        = "approve"
-	ReviewRequestChanges = "request_changes"
-
-	DecisionClose          = "close"
-	DecisionRequestChanges = "request_changes"
-	DecisionCancel         = "cancel"
-	DecisionReopen         = "reopen"
 )
 
 var (

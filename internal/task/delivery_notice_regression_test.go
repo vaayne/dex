@@ -1,9 +1,6 @@
 package task_test
 
 import (
-	"database/sql"
-	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -69,139 +66,36 @@ func TestUserDeliverySessionStaysLinkedAndTracksState(t *testing.T) {
 	}
 }
 
-func TestUserTaskNoticeFallbackAndTimelineVisibility(t *testing.T) {
+func TestUserSubmitForReviewWakesMainWithoutAutomaticOwnerOutbox(t *testing.T) {
 	t.Parallel()
+	ctx := t.Context()
+	conn, q, svc := openBoardTest(t)
 
-	triggerDecisionNotice := func(t *testing.T, conn *sql.DB, q *sqlc.Queries, svc *tasksvc.Service, task sqlc.Task) {
-		t.Helper()
-		ctx := t.Context()
-		actor := scopedActor(ctx, t, q, task.ResponsibleSessionID.Int64)
-		err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
-			cur, err := q.GetTask(ctx, task.ID)
-			if err != nil {
-				return err
-			}
-			_, err = ledger.Submit(ctx, actor, db.SourceTask, cur, tasksvc.StatusInReview, "Ready for review", time.Now().UnixMilli())
-			return err
-		})
+	task, err := svc.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+		AssigneeBotID: "assignee", Title: "Submit review wakes Main", Status: tasksvc.StatusInProgress,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := scopedActor(ctx, t, q, task.ResponsibleSessionID.Int64)
+	if err := commitLedger(ctx, t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
+		cur, err := q.GetTask(ctx, task.ID)
 		if err != nil {
-			t.Fatalf("Submit: %v", err)
+			return err
 		}
+		_, err = ledger.TransitionStatus(ctx, actor, db.SourceTask, cur, tasksvc.StatusInReview, "Ready for review", time.Now().UnixMilli())
+		return err
+	}); err != nil {
+		t.Fatalf("Submit: %v", err)
 	}
 
-	t.Run("manual task without primary target writes web main notice with session id", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		conn, q, svc := openBoardTest(t)
-
-		// Given a manually created Task with no TaskCreationSource and no PrimaryNotificationTarget.
-		task, err := svc.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
-			AssigneeBotID: "assignee", Title: "Manual web notice", Status: tasksvc.StatusInProgress, ReviewerKind: "owner",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		deliveryID := task.ResponsibleSessionID.Int64
-
-		// When a Task notice is enqueued.
-		triggerDecisionNotice(t, conn, q, svc, task)
-
-		// Then a Web Main notification is written with the Task key and session ID, and is visible in ListTimelineNotifications.
-		wantPrefix := fmt.Sprintf("%s (session #%d): ", tasksvc.FormatKey(task.Number), deliveryID)
-		var count int
-		if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages WHERE channel <> 'web'`).Scan(&count); err != nil || count != 0 {
-			t.Fatalf("channel outbox rows = %d, %v; want 0", count, err)
-		}
-		notes, err := q.ListTimelineNotifications(ctx, sqlc.ListTimelineNotificationsParams{
-			BotID: "assignee", SessionID: 1, PageSize: 10,
-		})
-		if err != nil || len(notes) != 1 || !strings.HasPrefix(notes[0].Body, wantPrefix) {
-			t.Fatalf("ListTimelineNotifications = %+v, %v; want 1 row starting with %q", notes, err, wantPrefix)
-		}
-	})
-
-	t.Run("manual task with primary target writes channel outbox and web main notice", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		conn, q, svc := openBoardTest(t)
-
-		// Given a Bot with a paired Telegram PrimaryNotificationTarget.
-		if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-			BotID: "assignee", Token: "123:fixture", AllowedUsers: "42",
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{
-			ID: "assignee", PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true},
-		}); err != nil {
-			t.Fatal(err)
-		}
-
-		// And a manually created Task with no TaskCreationSource.
-		task, err := svc.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
-			AssigneeBotID: "assignee", Title: "Manual channel notice", Status: tasksvc.StatusInProgress, ReviewerKind: "owner",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		deliveryID := task.ResponsibleSessionID.Int64
-
-		// When a Task notice is enqueued.
-		triggerDecisionNotice(t, conn, q, svc, task)
-
-		// Then both the channel outbox row (with accountId) and the Web Main timeline notification are written.
-		wantPrefix := fmt.Sprintf("%s (session #%d): ", tasksvc.FormatKey(task.Number), deliveryID)
-		var peer, channelCtx, body string
-		if err := conn.QueryRowContext(ctx,
-			`SELECT peer, channel_context, body FROM outbox_messages WHERE channel = 'telegram' AND status = 'pending' AND source_submission_id IS NULL`,
-		).Scan(&peer, &channelCtx, &body); err != nil {
-			t.Fatalf("missing channel outbox row: %v", err)
-		}
-		if peer != "telegram:42" || channelCtx != `{"accountId":"123"}` || !strings.HasPrefix(body, wantPrefix) {
-			t.Fatalf("channel outbox = peer=%q ctx=%q body=%q; want peer=telegram:42 ctx={\"accountId\":\"123\"} prefix=%q", peer, channelCtx, body, wantPrefix)
-		}
-		notes, err := q.ListTimelineNotifications(ctx, sqlc.ListTimelineNotificationsParams{
-			BotID: "assignee", SessionID: 1, PageSize: 10,
-		})
-		if err != nil || len(notes) != 1 || !strings.HasPrefix(notes[0].Body, wantPrefix) {
-			t.Fatalf("ListTimelineNotifications = %+v, %v; want 1 row starting with %q", notes, err, wantPrefix)
-		}
-	})
-
-	t.Run("revoked channel creation source does not fall back to primary target", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		conn, q, svc := openBoardTest(t)
-
-		// Given a Bot with a PrimaryNotificationTarget and a Task created from a revoked channel submission.
-		if _, err := q.SetTelegramSettings(ctx, sqlc.SetTelegramSettingsParams{
-			BotID: "assignee", Token: "123:fixture", AllowedUsers: "42",
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := q.SetPrimaryNotificationTarget(ctx, sqlc.SetPrimaryNotificationTargetParams{
-			ID: "assignee", PrimaryNotificationTarget: sql.NullString{String: "123/telegram:42", Valid: true},
-		}); err != nil {
-			t.Fatal(err)
-		}
-		task, err := svc.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
-			AssigneeBotID: "assignee", Title: "Revoked source notice", Status: tasksvc.StatusInProgress, ReviewerKind: "owner",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		boardExec(t, conn, `INSERT INTO submissions (id, session_id, content, status, created_at, source, origin, channel_revoked)
-			VALUES ('revoked-sub', 1, 'create', 'done', 1, 'user', 'telegram:42', 1)`)
-		boardExec(t, conn, `INSERT INTO operations (key, bot_id, session_id, source_request_id, action, result)
-			VALUES ('assignee/revoked-new', 'assignee', 1, 'revoked-sub', 'new', json_object('id', ?))`, task.ID)
-
-		// When a Task notice is enqueued.
-		triggerDecisionNotice(t, conn, q, svc, task)
-
-		// Then no channel or web outbox notification is written.
-		var total int
-		if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages`).Scan(&total); err != nil || total != 0 {
-			t.Fatalf("outbox_messages count = %d, %v; want 0 for revoked creation source", total, err)
-		}
-	})
+	var wakes int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM submissions WHERE session_id = 1 AND source = 'wake' AND id LIKE ?`,
+		tasksvc.AttentionWakePrefix(task.ID, task.Generation)+"review:%").Scan(&wakes); err != nil || wakes != 1 {
+		t.Fatalf("Main review wakes = %d, %v; want 1", wakes, err)
+	}
+	var outbox int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM outbox_messages`).Scan(&outbox); err != nil || outbox != 0 {
+		t.Fatalf("outbox_messages count = %d, %v; want 0", outbox, err)
+	}
 }

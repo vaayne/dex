@@ -25,7 +25,6 @@ test("the Owner sees Needs you, Running, and unread Recent buckets with penetrat
     recent: sessions.slice(2, 6).map((row) => ({ ...row, updatedAt: 1 })),
     automations: [],
     results: [],
-    taskReviews: [],
   } satisfies BoardAttention;
 
   // When the Owner checks live Sessions.
@@ -81,7 +80,6 @@ test("a done Session holding active Monitors stays only in Running, not in unrea
     recent: [{ ...done, updatedAt: 1 }],
     automations: [],
     results: [],
-    taskReviews: [],
   } satisfies BoardAttention;
 
   const view = activity(board, 200_000, [], undefined);
@@ -106,7 +104,6 @@ test("unread completions and local visits share five Recent rows", () => {
     recent: unread.map((row) => ({ ...row, updatedAt: 1 })),
     automations: [],
     results: [],
-    taskReviews: [],
   } satisfies BoardAttention;
 
   const view = activity(board, 10, visits, undefined);
@@ -136,7 +133,6 @@ test("same-title Sessions on one Bot get #id only where Recent shows duplicates"
     recent: sessions.map((row) => ({ ...row, updatedAt: 1 })),
     automations: [],
     results: [],
-    taskReviews: [],
   } satisfies BoardAttention;
 
   const view = activity(board, 10, [], undefined);
@@ -173,7 +169,6 @@ test("same-title Sessions on one Bot get #id only where Recent shows duplicates"
     recent: [{ ...same(4), updatedAt: 1 }],
     automations: [],
     results: [],
-    taskReviews: [],
   } satisfies BoardAttention;
 
   const mixed = activity(mixedBoard, 10, [{ id: 30, botId: "ops", title: "Same", at: 1 }], undefined);

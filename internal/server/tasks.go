@@ -34,7 +34,6 @@ func (h *handler) CreateTask(ctx context.Context, req api.CreateTaskRequestObjec
 	}
 	row, err := h.Tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
 		AssigneeBotID: b.AssigneeBotId, Title: b.Title, Status: stringValue(b.Status), Note: deref(b.Note),
-		ReviewerKind:       stringValue(b.ReviewerKind),
 		AcceptanceCriteria: deref(b.AcceptanceCriteria),
 	})
 	if err != nil {
@@ -87,6 +86,7 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 		}
 		out.Questions[i] = api.TaskQuestion{
 			Id: q.ID, Text: q.Text, Options: options, BotId: q.BotID, SessionId: q.SessionID,
+			Action: optional(q.Action.String),
 		}
 	}
 	return out, nil
@@ -99,7 +99,7 @@ func (h *handler) UpdateTask(ctx context.Context, req api.UpdateTaskRequestObjec
 	}
 	row, err := h.Tasks.UpdateTask(ctx, req.TaskKey, tasksvc.UpdateParams{
 		Title: b.Title, Status: (*string)(b.Status), AssigneeBotID: b.AssigneeBotId,
-		ReviewerKind: (*string)(b.ReviewerKind), Revision: rev,
+		Revision:       rev,
 		DeliveryAction: stringValue(b.DeliveryAction),
 	})
 	if err != nil {
@@ -114,7 +114,7 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 		return nil, errInvalid
 	}
 	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, tasksvc.PostEntryParams{
-		Kind: stringValue(b.Kind), Content: b.Content,
+		Kind: stringValue(b.Kind), Content: b.Content, AnswersQuestionID: b.AnswersQuestionId,
 	}, rev)
 	if err != nil {
 		return nil, taskError(err)
@@ -123,24 +123,12 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 	return api.CreateTaskEntry201JSONResponse(out), err
 }
 
-func (h *handler) ReviewTask(ctx context.Context, req api.ReviewTaskRequestObject) (api.ReviewTaskResponseObject, error) {
-	b, rev := req.Body, req.Params.IfMatch
-	if b == nil || rev != nil && *rev < 0 {
-		return nil, errInvalid
-	}
-	row, err := h.Tasks.Review(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, string(b.Decision), rev, deref(b.Note))
-	if err != nil {
-		return nil, taskError(err)
-	}
-	return api.ReviewTask200JSONResponse(taskSummary(row)), nil
-}
-
 func taskSummary(row tasksvc.Summary) api.TaskSummary {
 	t := row.Task
 	out := api.TaskSummary{
 		Id: t.ID, Key: tasksvc.FormatKey(t.Number), Number: t.Number, Title: t.Title, Status: api.TaskStatus(t.Status),
-		AssigneeBotId: t.AssigneeBotID, ReviewerKind: api.TaskReviewerKind(t.ReviewerKind),
-		Revision: t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		AssigneeBotId: t.AssigneeBotID,
+		Revision:      t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 		Blocked: len(row.Blockers) > 0, BlockerCount: int64(len(row.Blockers)),
 	}
 	out.ResponsibleSessionId = nonzero(t.ResponsibleSessionID.Int64)

@@ -64,7 +64,7 @@ func TestUserStartsIndependentTaskSessions(t *testing.T) {
 		var detail api.TaskDetail
 		d.must(t, http.MethodGet, "/api/tasks/"+first, nil, &detail)
 		d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
-		attention := detail.Task.AttentionReason != nil && *detail.Task.AttentionReason == "recovery_exhausted"
+		attention := detail.Task.AttentionReason != nil && *detail.Task.AttentionReason == "stopped"
 		return main.Busy && attention, fmt.Sprintf("Main busy=%t Task=%+v", main.Busy, detail.Task)
 	})
 }
@@ -126,27 +126,14 @@ func TestUserStopsAndResumesOnlyTheCurrentTaskDelivery(t *testing.T) {
 	if stopped.Status != api.TaskStatusReady || stopped.ResponsibleSessionId != nil {
 		t.Fatalf("stop must return Task to ready without responsible Session: %+v", stopped)
 	}
-	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "resume"}, &resumed)
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &resumed)
 	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId == oldID {
-		t.Fatalf("resume must allocate a new Session: %+v", resumed)
+		t.Fatalf("restart must allocate a new Session: %+v", resumed)
 	}
-	message := func(sessionID int64, taskKey string) int {
-		t.Helper()
-		return d.request(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", sessionID),
-			taskJSON(t, map[string]string{"id": uuid.NewV7().String(), "text": "Owner follow-up", "taskId": taskKey}),
-			map[string]string{"Content-Type": "application/json"}).StatusCode
-	}
-	for _, tc := range []struct {
-		id   int64
-		key  string
-		want bool
-	}{
-		{oldID, a.Key, false}, {*resumed.ResponsibleSessionId, b.Key, false},
-		{*resumed.ResponsibleSessionId, a.Key, true}, {otherID, b.Key, true},
-	} {
-		if code := message(tc.id, tc.key); (code == http.StatusAccepted) != tc.want {
-			t.Errorf("message %d/%s => %d, accepted wanted=%t", tc.id, tc.key, code, tc.want)
-		}
+	var otherDetail api.TaskDetail
+	d.must(t, http.MethodGet, "/api/tasks/"+b.Key, nil, &otherDetail)
+	if otherDetail.Task.ResponsibleSessionId == nil || *otherDetail.Task.ResponsibleSessionId != otherID {
+		t.Fatalf("stopping and restarting A must not disturb B: %+v", otherDetail.Task)
 	}
 }
 
@@ -183,15 +170,15 @@ func TestUserCannotUseAutomationToBypassTaskScopeAndCanContinueDelivery(t *testi
 	}
 
 	d.setModel(t, "spawn")
-	d.send(t, chat, "task_update "+taskJSON(t, map[string]any{"id": task.Key, "status": "done", "result": "Completed after continue"}))
+	d.send(t, chat, "task_update "+taskJSON(t, map[string]any{"id": task.Key, "status": "in_review", "result": "Completed after continue"}))
 	waitQuiet(t, conn)
 	d.setModel(t, "tool-retry")
 	d.must(t, http.MethodPost, sessionPath(chat, "continue"), map[string]string{"id": uuid.NewV7().String()}, nil, http.StatusAccepted)
 	waitQuiet(t, conn)
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
-	if detail.Task.Status != api.TaskStatusDone {
-		t.Fatalf("Task status after delivery Continue task_update = %q, want done", detail.Task.Status)
+	if detail.Task.Status != api.TaskStatusInReview {
+		t.Fatalf("Task status after delivery Continue task_update = %q, want in_review", detail.Task.Status)
 	}
 
 	// A stopped delivery Session is fenced: Continue on the retired Session does not restore
@@ -266,7 +253,7 @@ func TestUserStopsARunningTaskCheckAndResumesOnAFreshSession(t *testing.T) {
 	path := "/api/tasks/" + task.Key
 	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, nil)
 	var resumed api.TaskSummary
-	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "resume"}, &resumed)
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &resumed)
 	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId == id {
 		t.Fatalf("resume reused old Session: %+v", resumed)
 	}
@@ -321,18 +308,22 @@ func TestUserTaskSilentProcessReconcilesWithoutACompletionWake(t *testing.T) {
 		t.Fatalf("process start: %s", got)
 	}
 	waitTaskFile(t, filepath.Join(dir, "silent-task-process.output"))
+	var priorWakes int
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE source = 'wake' AND id LIKE 'task-attention:' || ? || ':%:stopped:%'`, task.Id).Scan(&priorWakes); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "silent-task-process.gate"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "silent completion reconciles without duplicates", func() (bool, any) {
-		var exited, forbidden, recovery int
+		var exited, forbidden, mainWakes int
 		var attention string
 		err := conn.QueryRowContext(t.Context(), `SELECT attention_reason,
 		(SELECT count(*) FROM monitors WHERE session_id=? AND state='exited'),
 		(SELECT count(*) FROM submissions WHERE session_id=? AND (source = 'wake' OR instr(content, 'process_ended')>0)),
-		(SELECT count(*) FROM submissions WHERE session_id=? AND id LIKE 'task-recovery:%')
-		FROM tasks WHERE id=?`, id, id, id, task.Id).Scan(&attention, &exited, &forbidden, &recovery)
-		return err == nil && exited == 1 && forbidden == 0 && recovery == 1 && attention == "recovery_exhausted", fmt.Sprintf("exited=%d wakes=%d recovery=%d attention=%s err=%v", exited, forbidden, recovery, attention, err)
+		(SELECT count(*) FROM submissions WHERE source = 'wake' AND id LIKE 'task-attention:' || ? || ':%:stopped:%')
+		FROM tasks WHERE id=?`, id, id, task.Id, task.Id).Scan(&attention, &exited, &forbidden, &mainWakes)
+		return err == nil && exited == 1 && forbidden == 0 && mainWakes == priorWakes+1 && attention == "stopped", fmt.Sprintf("exited=%d wakes=%d mainWakes=%d prior=%d attention=%s err=%v", exited, forbidden, mainWakes, priorWakes, attention, err)
 	})
 }
 

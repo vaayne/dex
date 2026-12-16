@@ -489,7 +489,7 @@ in milliseconds.
 ### Background results and delivery diagnostics
 
 Child results enter the parent Session as `session_result`. Monitors and
-Processes send `wake` to their own Session. [Task wakes](tasks.md#waits-recovery-and-notifications)
+Processes send `wake` to their own Session. [Task wakes](tasks.md#waits-progress-clock-and-main-wakes)
 enter the delivery Session as `task_wake`. These inputs have no automatic channel reply route.
 The receiving Session can use `notify_user` to send an explicit notification.
 

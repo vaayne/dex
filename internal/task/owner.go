@@ -70,7 +70,7 @@ func Lookup(ctx context.Context, q *sqlc.Queries, key string) (sqlc.Task, error)
 func ReadTaskSummary(ctx context.Context, q *sqlc.Queries, task sqlc.Task, sessions bool) (Summary, error) {
 	out := Summary{Task: task}
 	var err error
-	if out.Work, err = InspectWork(ctx, q, task, ""); err != nil {
+	if out.Work, err = InspectWork(ctx, q, task); err != nil {
 		return out, err
 	}
 	if out.Goal, err = q.GetTaskGoal(ctx, task.ID); err != nil {
@@ -94,9 +94,9 @@ func checkRevision(task sqlc.Task, expected *int64) error {
 }
 
 type UpdateParams struct {
-	Title, Status, AssigneeBotID, ReviewerKind *string
-	Revision                                   *int64
-	DeliveryAction                             string
+	Title, Status, AssigneeBotID *string
+	Revision                     *int64
+	DeliveryAction               string
 }
 
 func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (out Summary, err error) {
@@ -120,23 +120,20 @@ func (s *Service) UpdateTask(ctx context.Context, key string, p UpdateParams) (o
 
 func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams, now int64) (sqlc.Task, error) {
 	if p.DeliveryAction != "" {
-		if p.Title != nil || p.Status != nil || p.AssigneeBotID != nil || p.ReviewerKind != nil {
+		if p.Title != nil || p.Status != nil || p.AssigneeBotID != nil {
 			return task, ErrInvalid
 		}
 		return l.deliveryAction(ctx, task, p.DeliveryAction, now)
 	}
 
-	roles := sqlc.UpdateTaskRolesParams{ID: task.ID, AssigneeBotID: task.AssigneeBotID, ReviewerKind: task.ReviewerKind}
+	assignee := task.AssigneeBotID
 	if p.AssigneeBotID != nil {
-		roles.AssigneeBotID = *p.AssigneeBotID
+		assignee = *p.AssigneeBotID
 	}
-	if p.ReviewerKind != nil {
-		roles.ReviewerKind = *p.ReviewerKind
+	if p.Status != nil && *p.Status == "" {
+		return task, ErrInvalid
 	}
-	if task.Status == StatusInReview && roles.AssigneeBotID != task.AssigneeBotID && p.Status != nil && *p.Status == StatusInReview {
-		return task, ErrConflict
-	}
-	task, assigned, err := l.changeRoles(ctx, Owner, task, roles, "", now)
+	task, assigned, err := l.changeAssignee(ctx, Owner, task, assignee, "", now)
 	if err != nil {
 		return sqlc.Task{}, err
 	}
@@ -152,8 +149,8 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 			}
 		}
 	}
-	if p.Status != nil && *p.Status != task.Status {
-		task, err = l.TransitionStatus(ctx, Owner, db.SourceUser, task, *p.Status, now)
+	if p.Status != nil && (*p.Status != task.Status || *p.Status == StatusInReview) {
+		task, err = l.TransitionStatus(ctx, Owner, db.SourceUser, task, *p.Status, "", now)
 		if err != nil {
 			return sqlc.Task{}, err
 		}
@@ -164,94 +161,45 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 	return task, err
 }
 
-func (l *Ledger) changeRoles(ctx context.Context, actor Actor, task sqlc.Task, roles sqlc.UpdateTaskRolesParams, note string, now int64) (sqlc.Task, bool, error) {
-	var err error
-	assigned := roles.AssigneeBotID != task.AssigneeBotID
-	changedReviewer := roles.ReviewerKind != task.ReviewerKind
-	restartDelivery := assigned
-	if assigned || changedReviewer {
-		if assigned {
-			if _, err := l.q.GetActiveTaskAssignee(ctx, roles.AssigneeBotID); err != nil {
-				return sqlc.Task{}, false, err
-			}
-		}
-		if changedReviewer && !validReviewer(roles.ReviewerKind) {
-			return sqlc.Task{}, false, ErrInvalid
-		}
-		meta, err := json.Marshal(struct {
-			AssigneeBotID string `json:"assigneeBotId"`
-			ReviewerKind  string `json:"reviewerKind"`
-		}{roles.AssigneeBotID, roles.ReviewerKind})
-		if err != nil {
-			return sqlc.Task{}, false, err
-		}
-		if assigned {
-			task, err = l.fenceDelivery(ctx, task, now)
-			if err != nil {
-				return sqlc.Task{}, false, err
-			}
-			if task.Status == StatusInReview {
-				task, err = l.changeStatus(ctx, actor, task, StatusInProgress, now)
-				if err != nil {
-					return sqlc.Task{}, false, err
-				}
-				restartDelivery = true
-			}
-		}
-
-		task, err = l.q.UpdateTaskRoles(ctx, roles)
-		if err != nil {
-			return sqlc.Task{}, false, err
-		}
-		content := "Reviewer changed"
-		if assigned {
-			content = "Assigned to " + roles.AssigneeBotID
-		}
-		if note != "" {
-			if note, err = Content(note); err != nil {
-				return sqlc.Task{}, false, err
-			}
-			content += "\n" + note
-		}
-		task, _, err = l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{
-			Kind: KindAssign, MetaJson: string(meta), Content: content, CreatedAt: now,
-		})
+func (l *Ledger) changeAssignee(ctx context.Context, actor Actor, task sqlc.Task, assignee, note string, now int64) (sqlc.Task, bool, error) {
+	if assignee == task.AssigneeBotID {
+		return task, false, nil
+	}
+	if _, err := l.q.GetActiveTaskAssignee(ctx, assignee); err != nil {
+		return sqlc.Task{}, false, err
+	}
+	meta, err := json.Marshal(struct {
+		AssigneeBotID string `json:"assigneeBotId"`
+	}{assignee})
+	if err != nil {
+		return sqlc.Task{}, false, err
+	}
+	task, err = l.fenceDelivery(ctx, task, now)
+	if err != nil {
+		return sqlc.Task{}, false, err
+	}
+	if task.Status == StatusInReview {
+		task, err = l.changeStatus(ctx, actor, task, StatusInProgress, now)
 		if err != nil {
 			return sqlc.Task{}, false, err
 		}
 	}
-	return task, restartDelivery, err
-}
-
-func (s *Service) Review(ctx context.Context, actor Actor, source string, key, decision string, revision *int64, note string) (out Summary, err error) {
-	err = s.write(ctx, func(l *Ledger, now int64) error {
-		task, err := Lookup(ctx, l.q, key)
-		if err != nil {
-			return err
+	task, err = l.q.UpdateTaskRoles(ctx, sqlc.UpdateTaskRolesParams{ID: task.ID, AssigneeBotID: assignee})
+	if err != nil {
+		return sqlc.Task{}, false, err
+	}
+	content := "Assigned to " + assignee
+	if note != "" {
+		if note, err = Content(note); err != nil {
+			return sqlc.Task{}, false, err
 		}
-		if err := checkRevision(task, revision); err != nil {
-			return err
-		}
-		if task.Status != StatusInReview {
-			return ErrConflict
-		}
-		switch decision {
-		case ReviewApprove:
-			task, err = l.Decide(ctx, actor, source, task, DecisionClose, note, now)
-		case ReviewRequestChanges:
-			task, err = l.Decide(ctx, actor, source, task, DecisionRequestChanges, note, now)
-		default:
-			return ErrInvalid
-		}
-		if err != nil {
-			return err
-		}
-		out, err = readTaskSummary(ctx, l.q, task)
-		return err
+		content += "\n" + note
+	}
+	task, _, err = l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{
+		Kind: KindAssign, MetaJson: string(meta), Content: content, CreatedAt: now,
 	})
-	return out, err
-}
-
-func (s *Service) ListOwnerReviews(ctx context.Context) ([]sqlc.Task, error) {
-	return s.q.ListOwnerTaskReviews(ctx)
+	if err != nil {
+		return sqlc.Task{}, false, err
+	}
+	return task, true, nil
 }

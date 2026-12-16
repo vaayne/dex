@@ -117,29 +117,6 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "412": { $ref: "#/components/responses/Error" }
 
-  /api/tasks/{taskKey}/review:
-    parameters:
-      - $ref: "#/components/parameters/TaskKey"
-    post:
-      operationId: reviewTask
-      parameters:
-        - $ref: "#/components/parameters/TaskRevision"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TaskReview" }
-      responses:
-        "200":
-          description: Reviewed Task.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TaskSummary" }
-        "400": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
-        "412": { $ref: "#/components/responses/Error" }
-
   /api/board/attention:
     get:
       operationId: getBoardAttention
@@ -3187,7 +3164,6 @@ components:
       type: string,
       enum: [ready, in_progress, in_review, done, cancelled],
     }
-    TaskReviewerKind: { type: string, enum: ["", owner] }
     TaskList:
       type: object
       required: [tasks]
@@ -3225,7 +3201,6 @@ components:
         title,
         status,
         assigneeBotId,
-        reviewerKind,
         revision,
         blocked,
         blockerCount,
@@ -3239,7 +3214,6 @@ components:
         title: { type: string, minLength: 1, maxLength: 160 }
         status: { $ref: "#/components/schemas/TaskStatus" }
         assigneeBotId: { type: string }
-        reviewerKind: { $ref: "#/components/schemas/TaskReviewerKind" }
         revision: { type: integer, format: int64 }
         blocked: { type: boolean }
         blockerCount: { type: integer, format: int64 }
@@ -3288,17 +3262,17 @@ components:
         title: { type: string, minLength: 1, maxLength: 160 }
         status: { type: string, enum: [ready, in_progress] }
         assigneeBotId: { type: string }
-        reviewerKind: { $ref: "#/components/schemas/TaskReviewerKind" }
         acceptanceCriteria: { type: string, maxLength: 32000 }
         note: { type: string, maxLength: 32000 }
     TaskUpdate:
       type: object
       properties:
-        deliveryAction: { type: string, enum: [stop, resume] }
+        deliveryAction: { type: string, enum: [stop] }
         title: { type: string, minLength: 1, maxLength: 160 }
-        status: { $ref: "#/components/schemas/TaskStatus" }
+        status:
+          type: string
+          enum: [ready, in_progress, done, cancelled]
         assigneeBotId: { type: string }
-        reviewerKind: { $ref: "#/components/schemas/TaskReviewerKind" }
     TaskEntryCreate:
       type: object
       required: [content]
@@ -3308,12 +3282,10 @@ components:
           enum: [note, decision, artifact],
         }
         content: { type: string, maxLength: 32000 }
-    TaskReview:
-      type: object
-      required: [decision]
-      properties:
-        decision: { type: string, enum: [approve, request_changes] }
-        note: { type: string, maxLength: 32000 }
+        answersQuestionId:
+          type: string
+          minLength: 1
+          description: ID of an open non-action question from this Task's current delivery.
     TaskDetail:
       type: object
       required: [
@@ -3406,6 +3378,7 @@ components:
         options: { type: array, items: { type: string } }
         botId: { type: string }
         sessionId: { type: integer, format: int64 }
+        action: { type: string }
 
     HeldEvent:
       type: object
@@ -3772,9 +3745,6 @@ components:
           maxItems: 10
           description: Upload IDs from POST /api/bots/{botId}/uploads, at most 10.
           items: { type: string }
-        taskId:
-          type: string
-          description: Selects a Task for a Main message by key (for example, T-42) or UUID.
         answersQuestionId:
           type: string
           description: >
@@ -4061,7 +4031,7 @@ components:
 
     BoardAttention:
       type: object
-      required: [sessions, recent, automations, results, taskReviews]
+      required: [sessions, recent, automations, results]
       properties:
         sessions:
           type: array
@@ -4080,9 +4050,6 @@ components:
           type: array
           description: Unhandled failed and changed Automation results.
           items: { $ref: "#/components/schemas/AutomationResultSummary" }
-        taskReviews:
-          type: array
-          items: { $ref: "#/components/schemas/BoardAttentionTaskReview" }
         taskAttention:
           type: array
           description: In-progress Tasks whose work state is needs_attention.

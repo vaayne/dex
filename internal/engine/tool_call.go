@@ -82,7 +82,16 @@ type ContextJSONTool struct {
 	name, description string
 	schema            map[string]any
 	jsonResult        bool
+	withRunInputs     bool
 	decode            func(any) (func(context.Context, TaskContext) (string, error), error)
+}
+
+// WithRunInputs populates TaskContext.RunInputIDs with every input admitted to the
+// current native run so closeout checks do not treat steered inputs of the same run
+// as other live work.
+func (t ContextJSONTool) WithRunInputs() ContextJSONTool {
+	t.withRunInputs = true
+	return t
 }
 
 // NewContextJSONTool binds a typed handler for native and explicitly allowed ACP calls.
@@ -118,6 +127,9 @@ func NewContextTextTool[A any](name, description string, schema map[string]any, 
 // Native registers this tool with the native engine.
 func (t ContextJSONTool) Native(botID string) *durable.ToolRegistration {
 	return t.native(func(ctx context.Context, api durable.ToolExecutionApi) (TaskContext, error) {
+		if t.withRunInputs {
+			return toolCall(ctx, api, botID)
+		}
 		return sourceContext(ctx, api, botID)
 	})
 }

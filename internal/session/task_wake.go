@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/recally-io/dex/internal/db"
@@ -96,6 +97,20 @@ func (s *Service) taskCause(ctx context.Context, q *sqlc.Queries, wake sqlc.Subm
 	t, err := q.TaskForScopedReceipt(ctx, wake.ID)
 	if err != nil {
 		return "", 0, err
+	}
+	if raw, ok := strings.CutPrefix(item.CauseID, "entry:"); ok {
+		entryID, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return "", 0, errMonitorTarget
+		}
+		e, err := q.GetTaskEntryByID(ctx, sqlc.GetTaskEntryByIDParams{ID: entryID, TaskID: t.ID})
+		if err != nil {
+			return "", 0, err
+		}
+		if e.Kind == tasksvc.KindExternal || e.Trust == tasksvc.TrustExternal {
+			return "", 0, errMonitorTarget
+		}
+		return wake.ID, 0, nil
 	}
 	if id, ok := strings.CutPrefix(item.CauseID, "source:"); ok {
 		e, err := q.GetEvent(ctx, id)

@@ -201,11 +201,6 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	changes := new(change.Broker)
 	bg.SetOnStateChange(func() { changes.Publish(change.TopicBoard) })
 	tasks := tasksvc.New(conn, wakeSession)
-	tasks.SetOnPeer(func(peer string) {
-		if bots != nil {
-			bots.Notify(peer)
-		}
-	})
 	events := event.New(conn, tasks)
 	events.Changes = changes
 	// The plugin Hook worker reads Task changes by its durable cursor. A commit only wakes it.
@@ -642,7 +637,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		period time.Duration
 		scan   func(context.Context) error
 	}{
-		{"task-due-checks", time.Minute, func(ctx context.Context) error { return tasks.ReconcileDue(ctx, time.Now()) }},
+		{"task-due-checks", cmp.Or(cfg.AutomationCheck, time.Minute), func(ctx context.Context) error { return tasks.ReconcileDue(ctx, time.Now()) }},
 		{"automations", cmp.Or(cfg.AutomationCheck, time.Minute), automations.Check},
 		{"monitors", min(cmp.Or(cfg.AutomationCheck, 5*time.Second), 5*time.Second), sessions.FireDueMonitors},
 	} {

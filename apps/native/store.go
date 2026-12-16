@@ -272,11 +272,6 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 			count++
 		}
 	}
-	for _, review := range attention.TaskReviews {
-		if match(review.AssigneeBotId) {
-			count++
-		}
-	}
 	if attention.TaskAttention != nil {
 		for _, item := range *attention.TaskAttention {
 			if match(item.AssigneeBotId) {

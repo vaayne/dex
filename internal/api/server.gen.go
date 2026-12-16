@@ -888,16 +888,16 @@ func (e TaskCreateStatus) Valid() bool {
 
 // Defines values for TaskEntryDecision.
 const (
-	TaskEntryDecisionApprove        TaskEntryDecision = "approve"
-	TaskEntryDecisionRequestChanges TaskEntryDecision = "request_changes"
+	Approve        TaskEntryDecision = "approve"
+	RequestChanges TaskEntryDecision = "request_changes"
 )
 
 // Valid indicates whether the value is a known member of the TaskEntryDecision enum.
 func (e TaskEntryDecision) Valid() bool {
 	switch e {
-	case TaskEntryDecisionApprove:
+	case Approve:
 		return true
-	case TaskEntryDecisionRequestChanges:
+	case RequestChanges:
 		return true
 	default:
 		return false
@@ -991,42 +991,6 @@ func (e TaskEntryCreateKind) Valid() bool {
 	}
 }
 
-// Defines values for TaskReviewDecision.
-const (
-	TaskReviewDecisionApprove        TaskReviewDecision = "approve"
-	TaskReviewDecisionRequestChanges TaskReviewDecision = "request_changes"
-)
-
-// Valid indicates whether the value is a known member of the TaskReviewDecision enum.
-func (e TaskReviewDecision) Valid() bool {
-	switch e {
-	case TaskReviewDecisionApprove:
-		return true
-	case TaskReviewDecisionRequestChanges:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for TaskReviewerKind.
-const (
-	TaskReviewerKindEmpty TaskReviewerKind = ""
-	TaskReviewerKindOwner TaskReviewerKind = "owner"
-)
-
-// Valid indicates whether the value is a known member of the TaskReviewerKind enum.
-func (e TaskReviewerKind) Valid() bool {
-	switch e {
-	case TaskReviewerKindEmpty:
-		return true
-	case TaskReviewerKindOwner:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for TaskSessionState.
 const (
 	TaskSessionStateCancelled TaskSessionState = "cancelled"
@@ -1083,16 +1047,37 @@ func (e TaskStatus) Valid() bool {
 
 // Defines values for TaskUpdateDeliveryAction.
 const (
-	Resume TaskUpdateDeliveryAction = "resume"
-	Stop   TaskUpdateDeliveryAction = "stop"
+	Stop TaskUpdateDeliveryAction = "stop"
 )
 
 // Valid indicates whether the value is a known member of the TaskUpdateDeliveryAction enum.
 func (e TaskUpdateDeliveryAction) Valid() bool {
 	switch e {
-	case Resume:
-		return true
 	case Stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskUpdateStatus.
+const (
+	TaskUpdateStatusCancelled  TaskUpdateStatus = "cancelled"
+	TaskUpdateStatusDone       TaskUpdateStatus = "done"
+	TaskUpdateStatusInProgress TaskUpdateStatus = "in_progress"
+	TaskUpdateStatusReady      TaskUpdateStatus = "ready"
+)
+
+// Valid indicates whether the value is a known member of the TaskUpdateStatus enum.
+func (e TaskUpdateStatus) Valid() bool {
+	switch e {
+	case TaskUpdateStatusCancelled:
+		return true
+	case TaskUpdateStatusDone:
+		return true
+	case TaskUpdateStatusInProgress:
+		return true
+	case TaskUpdateStatusReady:
 		return true
 	default:
 		return false
@@ -1449,7 +1434,6 @@ type BoardAttention struct {
 
 	// TaskAttention In-progress Tasks whose work state is needs_attention.
 	TaskAttention *[]BoardAttentionTaskReview `json:"taskAttention,omitempty"`
-	TaskReviews   []BoardAttentionTaskReview  `json:"taskReviews"`
 }
 
 // BoardAttentionAutomation defines model for BoardAttentionAutomation.
@@ -1918,9 +1902,6 @@ type MessageInput struct {
 
 	// Mode What happens when the bot is already working in this session. followUp waits until the current run ends. steer joins the current run after its current tool step. reject answers 409 and the message does not run. A retry must use the same mode. An omitted mode is equal to followUp. When dex cannot admit a reject message at once, it answers 202 and admits it later; the message then runs only if the session is idle.
 	Mode *MessageInputMode `json:"mode,omitempty"`
-
-	// TaskId Selects a Task for a Main message by key (for example, T-42) or UUID.
-	TaskId *string `json:"taskId,omitempty"`
 
 	// Text 1 to 32000 characters. It can be empty when the message has an attachment.
 	Text string `json:"text"`
@@ -2861,7 +2842,6 @@ type TaskCreate struct {
 	AcceptanceCriteria *string           `json:"acceptanceCriteria,omitempty"`
 	AssigneeBotId      string            `json:"assigneeBotId"`
 	Note               *string           `json:"note,omitempty"`
-	ReviewerKind       *TaskReviewerKind `json:"reviewerKind,omitempty"`
 	Status             *TaskCreateStatus `json:"status,omitempty"`
 	Title              string            `json:"title"`
 }
@@ -2905,8 +2885,10 @@ type TaskEntryTrust string
 
 // TaskEntryCreate defines model for TaskEntryCreate.
 type TaskEntryCreate struct {
-	Content string               `json:"content"`
-	Kind    *TaskEntryCreateKind `json:"kind,omitempty"`
+	// AnswersQuestionId ID of an open non-action question from this Task's current delivery.
+	AnswersQuestionId *string              `json:"answersQuestionId,omitempty"`
+	Content           string               `json:"content"`
+	Kind              *TaskEntryCreateKind `json:"kind,omitempty"`
 }
 
 // TaskEntryCreateKind defines model for TaskEntryCreate.Kind.
@@ -2926,24 +2908,13 @@ type TaskList struct {
 
 // TaskQuestion defines model for TaskQuestion.
 type TaskQuestion struct {
+	Action    *string  `json:"action,omitempty"`
 	BotId     string   `json:"botId"`
 	Id        string   `json:"id"`
 	Options   []string `json:"options"`
 	SessionId int64    `json:"sessionId"`
 	Text      string   `json:"text"`
 }
-
-// TaskReview defines model for TaskReview.
-type TaskReview struct {
-	Decision TaskReviewDecision `json:"decision"`
-	Note     *string            `json:"note,omitempty"`
-}
-
-// TaskReviewDecision defines model for TaskReview.Decision.
-type TaskReviewDecision string
-
-// TaskReviewerKind defines model for TaskReviewerKind.
-type TaskReviewerKind string
 
 // TaskSession A Session linked to a Task as history. The state is the outcome of its latest parent turn.
 type TaskSession struct {
@@ -2963,40 +2934,41 @@ type TaskStatus string
 
 // TaskSummary defines model for TaskSummary.
 type TaskSummary struct {
-	AcceptanceCriteria   *string          `json:"acceptanceCriteria,omitempty"`
-	AcceptanceResult     *string          `json:"acceptanceResult,omitempty"`
-	AssigneeBotId        string           `json:"assigneeBotId"`
-	AttentionReason      *string          `json:"attentionReason,omitempty"`
-	Blocked              bool             `json:"blocked"`
-	BlockerCount         int64            `json:"blockerCount"`
-	CreatedAt            int64            `json:"createdAt"`
-	Goal                 *string          `json:"goal,omitempty"`
-	Id                   string           `json:"id"`
-	Key                  string           `json:"key"`
-	LastMilestoneAt      *int64           `json:"lastMilestoneAt,omitempty"`
-	NextCheckAt          *int64           `json:"nextCheckAt,omitempty"`
-	Number               int64            `json:"number"`
-	ResponsibleSessionId *int64           `json:"responsibleSessionId,omitempty"`
-	ReviewerKind         TaskReviewerKind `json:"reviewerKind"`
-	Revision             int64            `json:"revision"`
-	Status               TaskStatus       `json:"status"`
-	Title                string           `json:"title"`
-	UpdatedAt            int64            `json:"updatedAt"`
-	Work                 *TaskWork        `json:"work,omitempty"`
-	WorkState            *TaskWorkState   `json:"workState,omitempty"`
+	AcceptanceCriteria   *string        `json:"acceptanceCriteria,omitempty"`
+	AcceptanceResult     *string        `json:"acceptanceResult,omitempty"`
+	AssigneeBotId        string         `json:"assigneeBotId"`
+	AttentionReason      *string        `json:"attentionReason,omitempty"`
+	Blocked              bool           `json:"blocked"`
+	BlockerCount         int64          `json:"blockerCount"`
+	CreatedAt            int64          `json:"createdAt"`
+	Goal                 *string        `json:"goal,omitempty"`
+	Id                   string         `json:"id"`
+	Key                  string         `json:"key"`
+	LastMilestoneAt      *int64         `json:"lastMilestoneAt,omitempty"`
+	NextCheckAt          *int64         `json:"nextCheckAt,omitempty"`
+	Number               int64          `json:"number"`
+	ResponsibleSessionId *int64         `json:"responsibleSessionId,omitempty"`
+	Revision             int64          `json:"revision"`
+	Status               TaskStatus     `json:"status"`
+	Title                string         `json:"title"`
+	UpdatedAt            int64          `json:"updatedAt"`
+	Work                 *TaskWork      `json:"work,omitempty"`
+	WorkState            *TaskWorkState `json:"workState,omitempty"`
 }
 
 // TaskUpdate defines model for TaskUpdate.
 type TaskUpdate struct {
 	AssigneeBotId  *string                   `json:"assigneeBotId,omitempty"`
 	DeliveryAction *TaskUpdateDeliveryAction `json:"deliveryAction,omitempty"`
-	ReviewerKind   *TaskReviewerKind         `json:"reviewerKind,omitempty"`
-	Status         *TaskStatus               `json:"status,omitempty"`
+	Status         *TaskUpdateStatus         `json:"status,omitempty"`
 	Title          *string                   `json:"title,omitempty"`
 }
 
 // TaskUpdateDeliveryAction defines model for TaskUpdate.DeliveryAction.
 type TaskUpdateDeliveryAction string
+
+// TaskUpdateStatus defines model for TaskUpdate.Status.
+type TaskUpdateStatus string
 
 // TaskWakeItem Marks a wake for one or more updates on the Board.
 type TaskWakeItem struct {
@@ -3471,12 +3443,6 @@ type CreateTaskEntryParams struct {
 	IfMatch *TaskRevision `json:"If-Match,omitempty"`
 }
 
-// ReviewTaskParams defines parameters for ReviewTask.
-type ReviewTaskParams struct {
-	// IfMatch The expected Task revision as a decimal integer.
-	IfMatch *TaskRevision `json:"If-Match,omitempty"`
-}
-
 // SetTelegramManagerJSONBody defines parameters for SetTelegramManager.
 type SetTelegramManagerJSONBody struct {
 	Token *string `json:"token,omitempty"`
@@ -3637,9 +3603,6 @@ type UpdateTaskJSONRequestBody = TaskUpdate
 
 // CreateTaskEntryJSONRequestBody defines body for CreateTaskEntry for application/json ContentType.
 type CreateTaskEntryJSONRequestBody = TaskEntryCreate
-
-// ReviewTaskJSONRequestBody defines body for ReviewTask for application/json ContentType.
-type ReviewTaskJSONRequestBody = TaskReview
 
 // SetTelegramManagerJSONRequestBody defines body for SetTelegramManager for application/json ContentType.
 type SetTelegramManagerJSONRequestBody SetTelegramManagerJSONBody
@@ -4664,9 +4627,6 @@ type ServerInterface interface {
 
 	// (POST /api/tasks/{taskKey}/entries)
 	CreateTaskEntry(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params CreateTaskEntryParams)
-
-	// (POST /api/tasks/{taskKey}/review)
-	ReviewTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params ReviewTaskParams)
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(w http.ResponseWriter, r *http.Request)
@@ -8668,56 +8628,6 @@ func (siw *ServerInterfaceWrapper) CreateTaskEntry(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
-// ReviewTask operation middleware
-func (siw *ServerInterfaceWrapper) ReviewTask(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "taskKey" -------------
-	var taskKey TaskKey
-
-	err = runtime.BindStyledParameterWithOptions("simple", "taskKey", r.PathValue("taskKey"), &taskKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskKey", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ReviewTaskParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "If-Match" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
-		var IfMatch TaskRevision
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int64"})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
-			return
-		}
-
-		params.IfMatch = &IfMatch
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReviewTask(w, r, taskKey, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // SetTelegramManager operation middleware
 func (siw *ServerInterfaceWrapper) SetTelegramManager(w http.ResponseWriter, r *http.Request) {
 
@@ -8857,7 +8767,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{taskKey}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/tasks/{taskKey}", wrapper.UpdateTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{taskKey}/entries", wrapper.CreateTaskEntry)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{taskKey}/review", wrapper.ReviewTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board/attention", wrapper.GetBoardAttention)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/automations/results", wrapper.ListAutomationResults)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events/stream", wrapper.StreamChanges)
@@ -16647,86 +16556,6 @@ func (response CreateTaskEntry412JSONResponse) VisitCreateTaskEntryResponse(w ht
 	return err
 }
 
-type ReviewTaskRequestObject struct {
-	TaskKey TaskKey `json:"taskKey"`
-	Params  ReviewTaskParams
-	Body    *ReviewTaskJSONRequestBody
-}
-
-type ReviewTaskResponseObject interface {
-	VisitReviewTaskResponse(w http.ResponseWriter) error
-}
-
-type ReviewTask200JSONResponse TaskSummary
-
-func (response ReviewTask200JSONResponse) VisitReviewTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ReviewTask400JSONResponse struct{ ErrorJSONResponse }
-
-func (response ReviewTask400JSONResponse) VisitReviewTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ReviewTask404JSONResponse Error
-
-func (response ReviewTask404JSONResponse) VisitReviewTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ReviewTask409JSONResponse Error
-
-func (response ReviewTask409JSONResponse) VisitReviewTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ReviewTask412JSONResponse Error
-
-func (response ReviewTask412JSONResponse) VisitReviewTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(412)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type SetTelegramManagerRequestObject struct {
 	Body *SetTelegramManagerJSONRequestBody
 }
@@ -17188,9 +17017,6 @@ type StrictServerInterface interface {
 
 	// (POST /api/tasks/{taskKey}/entries)
 	CreateTaskEntry(ctx context.Context, request CreateTaskEntryRequestObject) (CreateTaskEntryResponseObject, error)
-
-	// (POST /api/tasks/{taskKey}/review)
-	ReviewTask(ctx context.Context, request ReviewTaskRequestObject) (ReviewTaskResponseObject, error)
 
 	// (PUT /api/telegram/manager)
 	SetTelegramManager(ctx context.Context, request SetTelegramManagerRequestObject) (SetTelegramManagerResponseObject, error)
@@ -21227,40 +21053,6 @@ func (sh *strictHandler) CreateTaskEntry(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateTaskEntryResponseObject); ok {
 		if err := validResponse.VisitCreateTaskEntryResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ReviewTask operation middleware
-func (sh *strictHandler) ReviewTask(w http.ResponseWriter, r *http.Request, taskKey TaskKey, params ReviewTaskParams) {
-	var request ReviewTaskRequestObject
-
-	request.TaskKey = taskKey
-	request.Params = params
-
-	var body ReviewTaskJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ReviewTask(ctx, request.(ReviewTaskRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ReviewTask")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ReviewTaskResponseObject); ok {
-		if err := validResponse.VisitReviewTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

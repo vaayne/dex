@@ -32,7 +32,7 @@ type CreateMainAttentionWakeParams struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
-// Route Task attention to the Assignee Bot's Main session before notifying the Owner.
+// Route Task attention to the Assignee Bot's Main session.
 func (q *Queries) CreateMainAttentionWake(ctx context.Context, arg CreateMainAttentionWakeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createMainAttentionWake,
 		arg.ID,
@@ -47,14 +47,15 @@ func (q *Queries) CreateMainAttentionWake(ctx context.Context, arg CreateMainAtt
 }
 
 const createTaskWake = `-- name: CreateTaskWake :exec
-INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, status, created_at, channel_context)
-VALUES (?1, ?2, ?3, 'null', ?1, '', 'task', 'pending', ?4, '{}')
+INSERT INTO submissions (id, session_id, content, attachments, source_key, origin, source, when_busy, status, created_at, channel_context)
+VALUES (?1, ?2, ?3, 'null', ?1, '', 'task', ?4, 'pending', ?5, '{}')
 `
 
 type CreateTaskWakeParams struct {
 	ID        string `json:"id"`
 	SessionID int64  `json:"session_id"`
 	Content   string `json:"content"`
+	WhenBusy  string `json:"when_busy"`
 	CreatedAt int64  `json:"created_at"`
 }
 
@@ -64,6 +65,7 @@ func (q *Queries) CreateTaskWake(ctx context.Context, arg CreateTaskWakeParams) 
 		arg.ID,
 		arg.SessionID,
 		arg.Content,
+		arg.WhenBusy,
 		arg.CreatedAt,
 	)
 	return err
@@ -122,45 +124,20 @@ func (q *Queries) GetUnadmittedTaskWake(ctx context.Context, sessionID int64) (S
 	return i, err
 }
 
-const listPendingAttentionWakes = `-- name: ListPendingAttentionWakes :many
-SELECT id FROM submissions
-WHERE session_id = ?1 AND source = 'wake' AND status = 'pending' AND id LIKE 'task-attention:%'
-ORDER BY rowid
-`
-
-func (q *Queries) ListPendingAttentionWakes(ctx context.Context, sessionID int64) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingAttentionWakes, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const updateUnadmittedTaskWake = `-- name: UpdateUnadmittedTaskWake :exec
-UPDATE submissions SET content = ? WHERE id = ? AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
+UPDATE submissions
+SET content = ?1,
+    when_busy = CASE WHEN when_busy = 'steer' OR ?2 = 'steer' THEN 'steer' ELSE when_busy END
+WHERE id = ?3 AND source = 'task' AND status = 'pending' AND admitted_at IS NULL
 `
 
 type UpdateUnadmittedTaskWakeParams struct {
-	Content string `json:"content"`
-	ID      string `json:"id"`
+	Content  string      `json:"content"`
+	WhenBusy interface{} `json:"when_busy"`
+	ID       string      `json:"id"`
 }
 
 func (q *Queries) UpdateUnadmittedTaskWake(ctx context.Context, arg UpdateUnadmittedTaskWakeParams) error {
-	_, err := q.db.ExecContext(ctx, updateUnadmittedTaskWake, arg.Content, arg.ID)
+	_, err := q.db.ExecContext(ctx, updateUnadmittedTaskWake, arg.Content, arg.WhenBusy, arg.ID)
 	return err
 }
