@@ -4,7 +4,6 @@ version: 2
 before:
   hooks:
     - mise run build web
-    - mise run build oar all
 
 builds:
   - id: dex

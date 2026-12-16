@@ -2,7 +2,7 @@
 
 dex is a small, self-hosted bot host. One Go process runs the HTTP API,
 web UI, channels, and bots through [PiG](https://github.com/MichaelKinsy/PiG).
-Bot state stays in local directories. The core service runs without Node.js or Bun.
+Bot state stays in local directories. The installed host needs no Node or Bun.
 
 ## Quick start
 
@@ -21,7 +21,6 @@ for a tag such as `v0.1.0`. Use a permanent directory: the service runs dex from
 The service starts now and at login. Open <http://127.0.0.1:8787>.
 In **Settings → Providers**, add a provider. In **Settings → General**, choose
 a model for the default Bot. You can also add an [OAR CLI provider](docs/oar.md).
-Dex includes the OAR runtime. Install and sign in to the target CLI on its Runner.
 To build from source, see [Development](docs/dev/development.md).
 
 ## Run and manage dex

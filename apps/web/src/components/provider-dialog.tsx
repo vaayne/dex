@@ -12,7 +12,7 @@ import { Button } from "./ui/button";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure, Spinner } from "./feedback";
 import { Field, Input, RadioSegments, SavedSecret, Select } from "./form";
-import { ProviderModels } from "./provider-models";
+import { cliSetupHint, ProviderModels } from "./provider-models";
 
 // The same rule as customID in internal/settings.
 const providerId = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -423,7 +423,7 @@ export function ProviderDialog({
               <>
                 <Field
                   label="CLI command"
-                  hint="Use oar or its absolute path on the selected Runner. The CLI uses the Runner account's permissions and login."
+                  hint="Install the OAR CLI (@botiverse/oar-cli) on the selected Runner. Enter oar or its absolute path."
                   error={show("command")}
                 >
                   {({ id: field, describedBy, invalid }) => (
@@ -555,7 +555,7 @@ export function ProviderDialog({
           <p className="font-mono text-xs">{listingError}</p>
           <p className="mt-1">
             The provider stays saved.{" "}
-            {isCli ? "Check the CLI command and login" : "Check the base URL and the key"}, or add model IDs.
+            {isCli ? cliSetupHint : "Check the base URL and the key, or add model IDs."}
           </p>
         </Failure>
       ) : null}

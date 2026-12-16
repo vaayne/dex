@@ -74,7 +74,7 @@ func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, t
 	}
 
 	path := c.localCLIPath(ctx)
-	program, env, err := cliproc.ResolveProgram(ctx, settings.Command, path, os.LookupEnv)
+	program, env, err := cliproc.ResolveProgram(settings.Command, path, os.LookupEnv)
 	if err != nil {
 		return &privateError{message: "CLI executable not found; install the CLI on the host PATH or set its absolute executable path", cause: err}
 	}

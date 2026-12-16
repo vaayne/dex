@@ -15,12 +15,10 @@ if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
   mise run build web
 fi
 
-mise run build oar
 golangci-lint fmt --diff
 golangci-lint run
 go build ./...
 if [[ "$mode" == static ]]; then
-  go test ./internal/cliproc -run "^TestUserRunsDefaultOARWithoutInstallingIt$"
   exit 0
 fi
 

@@ -5,8 +5,6 @@ set -euo pipefail
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
 
-mise run build oar all
-
 data_dir="${DEX_DATA_DIR:-$HOME/.dex-dev}"
 out="$data_dir/machine-release"
 version=v0.0.0-dev

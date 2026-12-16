@@ -1,16 +1,27 @@
 # OAR CLI providers
 
-Dex and `dex-agent` include [OAR 0.155.1](https://github.com/vaayne/oar/commit/309b9e72)
-from `dex/run-flags`. The bundled executable runs without a separate
-installation of OAR, Bun or Node.js. On Linux, it requires glibc.
-Install the CLI for your runtime, such as Codex or Claude Code, and sign in
-with the account that runs Dex or `dex-agent`.
+Install the [OAR CLI](https://github.com/botiverse/oar/tree/main/packages/cli)
+on the selected Runner with the account that runs Dex or `dex-agent`.
+Dex does not install OAR. Sign in to the target runtime on that Runner.
+Cursor also needs `@cursor/sdk`.
 
-With the default command `oar`, Dex uses the executable on the Runner's
-PATH first. If it cannot find one, it runs the bundled CLI. The Runner
-account needs a writable user cache that permits execution.
-A custom command or absolute path always selects an external executable.
-For Cursor, use an external OAR installation with `@cursor/sdk`.
+Dex needs the options from [OAR #1553](https://github.com/botiverse/oar/pull/1553).
+The npm package `@botiverse/oar-cli` at 0.155.2 lacks these options.
+Check that `oar run --help` lists both `--mcp-config` and
+`--append-system-prompt-file`. If either option is missing, build the
+upstream commit with Node.js 24 or later and pnpm 11.22.0:
+
+```sh
+git clone https://github.com/botiverse/oar.git
+cd oar
+git checkout 2e45b6c77a67c7be5c0856cea90482d24cb27edb
+pnpm install --frozen-lockfile
+pnpm run build
+chmod +x packages/cli/dist/index.js
+realpath packages/cli/dist/index.js
+```
+
+Keep the build directory and use the printed path for **CLI command**.
 
 1. Open Settings, select Providers, and add a **CLI** provider.
 2. Select the Runner. Enter a name and a unique provider ID.
@@ -23,8 +34,8 @@ The API uses `api: "oar"` and stores the runtime in `args`. An empty command
 selects `oar`. Add a new provider to change the API or Runner. Dex reads models
 and effort levels from OAR. It checks the installation on first use if you
 specify model IDs. Dex uses `oar account usage` for quota when available.
-Update Dex for the bundled CLI on Local. For a Machine, update
-[`dex-agent`](remote-machines.md). Update external installations separately.
+Update the CLI on the Runner. For a Machine, also update
+[`dex-agent`](remote-machines.md) to a build with `spawn-once`.
 
 The provider quota API returns `supported`, an optional `plan`, the account
 flag `rateLimited`, and `windows`. A runtime can report an account with no

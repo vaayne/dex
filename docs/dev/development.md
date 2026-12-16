@@ -10,24 +10,6 @@ This document is for developers who build, run, and test dex.
 
 Run `mise run build` to create `bin/dex`.
 
-## Bundled OAR
-
-Run `mise run generate oar` to rebuild the [OAR CLI](../oar.md) after you
-change the commit in `.mise/scripts/bundle-oar`. The task downloads that
-revision and uses its pnpm lockfile. Commit the compressed JavaScript
-input in `internal/cliproc/oar.mjs.gz`. Run `mise run generate --check oar`
-to compare a clean build with that file. These tasks need network access,
-so the default generation tasks skip OAR.
-
-`mise run build` compiles the CLI and the Bun runtime into one executable.
-Go embeds only the executable for the target OS and architecture. The first
-cross-build can download Bun for the target. Release builds run
-`mise run build oar all` for macOS and Linux on amd64 and arm64.
-
-For direct Go builds, run `mise run build oar` first. Use a target such as
-`mise run build oar linux/arm64` for a cross-build. Without generated files,
-a direct Go build can only use an external OAR executable.
-
 ## Run
 
 1. Run `mise run dev:server`. It builds the web UI and the development machine
@@ -80,19 +62,19 @@ GitHub entry point for installing dex. Run repository tasks through mise.
 
 Run `mise tasks` for the full list. The main tasks:
 
-| Task              | What it does                                                                                               |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| `install`         | Installs project dependencies (`install [all\|web\|go\|hooks\|skills]`)                                    |
-| `format`          | Formats Go, Web, Markdown, and config files                                                                |
-| `generate`        | Generates or drift-checks artifacts (`generate [--check] [db\|api\|theme\|genui\|plugins\|oar\|diagrams]`) |
-| `check`           | Fast local gate (< 60 s) and pre-push check; also supports `pr`, `web`, `go`, `native`, and `apple`        |
-| `check:full`      | Full checks (tests and cross-builds); Full Check CI runs them in parallel jobs                             |
-| `e2e`             | Browser end-to-end tests in `apps/web/tests/` using `e2e` and the faux provider                            |
-| `build`           | Builds `bin/dex` (`build [server\|web\|apple\|android]`)                                                   |
-| `dev:server`      | Runs dex locally on port 18787 with data in `~/.dex-dev`                                                   |
-| `dev:web`         | Starts the Web UI Vite dev server with the local API proxy                                                 |
-| `dev:screenshots` | Seeded UI screenshots: `mise run dev:screenshots -- [--design] <out-dir> [<before-dir>]`                   |
-| `release:bump`    | Bumps `VERSION` and rolls `[Unreleased]` in `CHANGELOG.md` into a dated section                            |
+| Task              | What it does                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `install`         | Installs project dependencies (`install [all\|web\|go\|hooks\|skills]`)                               |
+| `format`          | Formats Go, Web, Markdown, and config files                                                           |
+| `generate`        | Generates or drift-checks artifacts (`generate [--check] [db\|api\|theme\|genui\|plugins\|diagrams]`) |
+| `check`           | Fast local gate (< 60 s) and pre-push check; also supports `pr`, `web`, `go`, `native`, and `apple`   |
+| `check:full`      | Full checks (tests and cross-builds); Full Check CI runs them in parallel jobs                        |
+| `e2e`             | Browser end-to-end tests in `apps/web/tests/` using `e2e` and the faux provider                       |
+| `build`           | Builds `bin/dex` (`build [server\|web\|apple\|android]`)                                              |
+| `dev:server`      | Runs dex locally on port 18787 with data in `~/.dex-dev`                                              |
+| `dev:web`         | Starts the Web UI Vite dev server with the local API proxy                                            |
+| `dev:screenshots` | Seeded UI screenshots: `mise run dev:screenshots -- [--design] <out-dir> [<before-dir>]`              |
+| `release:bump`    | Bumps `VERSION` and rolls `[Unreleased]` in `CHANGELOG.md` into a dated section                       |
 
 ## Tests
 

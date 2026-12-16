@@ -23,7 +23,7 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	if err != nil {
 		return SpawnResult{}, err
 	}
-	program, environment, err := cliproc.ResolveProgram(ctx, params.Command, cliproc.ExecutablePath(m.path, cwd), func(key string) (string, bool) {
+	program, environment, err := cliproc.ResolveProgram(params.Command, cliproc.ExecutablePath(m.path, cwd), func(key string) (string, bool) {
 		if key == "HOME" {
 			return m.home, true
 		}

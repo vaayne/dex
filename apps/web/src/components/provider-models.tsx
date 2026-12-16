@@ -16,6 +16,9 @@ import { Switch } from "./ui/switch";
 import { IconButton } from "./icon-button";
 import { Input } from "./form";
 
+export const cliSetupHint =
+  "Make sure the OAR CLI is installed on the selected Runner. Check the command and runtime login.";
+
 export const DEFAULT_CUSTOM_MODEL_CONFIG: ModelConfig = {
   contextWindow: 272000,
   maxOutputTokens: 65536,
@@ -220,8 +223,7 @@ export function ProviderModels({
 
       {failed && !pending ? (
         <p className="text-xs text-red">
-          {errorText(listing.error)}.{" "}
-          {isCli ? "Check the CLI command and login" : "Check the URL and the key"}, or add a model ID.
+          {errorText(listing.error)}. {isCli ? cliSetupHint : "Check the URL and the key, or add a model ID."}
         </p>
       ) : null}
 
