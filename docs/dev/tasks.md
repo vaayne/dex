@@ -99,6 +99,7 @@ registration, and a different revision does not satisfy the condition. Outside
 delivery, a match queues a normal Monitor wake, not a Board decision. In a
 Task's delivery Session, scheduled event Monitors also appear as `wait`
 blockers on the Task, and a match queues a scoped `monitor_ended` decision.
+A scheduled timer counts as live work and does not block the Task.
 Cancelling or expiring a delivery Session's Monitor clears the wait blocker
 and reconciles the Task immediately. Stopping delivery cancels all scheduled
 Monitors on the retired Session.

@@ -80,11 +80,11 @@ func (w Work) State(t sqlc.Task) string {
 		}
 	}
 	switch {
-	case len(w.Blockers) > 0 || w.Monitors > 0:
+	case len(w.Blockers) > 0:
 		return "waiting"
 	case w.Decisions > 0:
 		return "deciding"
-	case w.Workers+w.Processes > 0:
+	case w.Workers+w.Processes+w.Monitors > 0:
 		return "working"
 	case w.Queued > 0:
 		return "queued"

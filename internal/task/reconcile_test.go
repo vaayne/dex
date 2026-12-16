@@ -127,7 +127,7 @@ func TestUserSeesOnlyCurrentTaskWorkWithoutDuplicateCounts(t *testing.T) {
 		}
 	}
 	card, err := svc.Detail(ctx, row.ID)
-	if err != nil || card.Decisions != 1 || card.Queued != 1 || card.Processes != 2 || card.Monitors != 2 || card.State(card.Task) != "waiting" {
+	if err != nil || card.Decisions != 1 || card.Queued != 1 || card.Processes != 2 || card.Monitors != 2 || card.State(card.Task) != "deciding" {
 		t.Fatalf("the Board must count each current effect once and ignore old receipts: %+v, %v", card.Work, err)
 	}
 }
