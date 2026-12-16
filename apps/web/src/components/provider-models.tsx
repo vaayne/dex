@@ -32,11 +32,7 @@ export function formatTokenCount(tokens: number): string {
     return `${Number.isInteger(m) ? m : Math.round(m * 10) / 10}M`;
   }
 
-  if (tokens >= 1_000) {
-    return `${Math.round(tokens / 1_000)}k`;
-  }
-
-  return String(tokens);
+  return tokens >= 1_000 ? `${Math.round(tokens / 1_000)}k` : String(tokens);
 }
 
 export function effectiveModelConfig(row: ProviderModel, override?: ModelConfig): ModelConfig {
@@ -51,13 +47,11 @@ export function effectiveModelConfig(row: ProviderModel, override?: ModelConfig)
 }
 
 export function capabilitySummary(cfg: ModelConfig): string {
-  const parts = [formatTokenCount(cfg.contextWindow)];
-
-  if (cfg.reasoning) parts.push("Think");
-
-  if (cfg.input.includes("image")) parts.push("Vision");
-
-  return parts.join(" · ");
+  return [
+    formatTokenCount(cfg.contextWindow),
+    ...(cfg.reasoning ? ["Think"] : []),
+    ...(cfg.input.includes("image") ? ["Vision"] : []),
+  ].join(" · ");
 }
 
 /**
@@ -172,12 +166,9 @@ export function ProviderModels({
     setText("");
   }
 
-  function updateConfig(id: string, next: ModelConfig) {
-    onConfigsChange?.({ ...configs, [id]: next });
-  }
-
   function resetConfig(id: string) {
     if (!onConfigsChange) return;
+
     const next = { ...configs };
     delete next[id];
     onConfigsChange(next);
@@ -259,7 +250,6 @@ export function ProviderModels({
           </li>
           {shown.map((m) => {
             const custom = configs[m.id];
-            const effective = effectiveModelConfig(m, custom);
             const expanded = !isAcp && expandedId === m.id;
 
             return (
@@ -294,7 +284,7 @@ export function ProviderModels({
                         </Badge>
                       ) : m.matched ? (
                         <span className="hidden text-xs text-muted-foreground sm:inline">
-                          {capabilitySummary(effective)}
+                          {capabilitySummary(effectiveModelConfig(m))}
                         </span>
                       ) : (
                         <Badge variant="secondary" className="h-5 px-1.5 text-xs">
@@ -328,7 +318,7 @@ export function ProviderModels({
             model={editingRow}
             value={effectiveModelConfig(editingRow, configs[editingRow.id])}
             isCustom={!!configs[editingRow.id]}
-            onChange={(next) => updateConfig(editingRow.id, next)}
+            onChange={(next) => onConfigsChange({ ...configs, [editingRow.id]: next })}
             onReset={() => resetConfig(editingRow.id)}
             onClose={() => setExpandedId(null)}
           />
@@ -381,11 +371,7 @@ function ModelConfigEditor({
 }) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
-  const [showTemplates, setShowTemplates] = useState(false);
-  const ctxId = useId();
-  const outId = useId();
-  const reasonId = useId();
-  const imageId = useId();
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(query.trim()), 150);
@@ -395,20 +381,14 @@ function ModelConfigEditor({
 
   const templates = useQuery({
     ...searchModelTemplatesOptions({ query: { q: debounced, limit: 8 } }),
-    enabled: showTemplates,
+    enabled: open,
     staleTime: 60_000,
   });
 
-  const hasImage = value.input.includes("image");
+  const invalid =
+    value.contextWindow < 1 || value.maxOutputTokens < 1 || value.maxOutputTokens > value.contextWindow;
 
-  const invalidLimits =
-    !Number.isInteger(value.contextWindow) ||
-    value.contextWindow < 1 ||
-    !Number.isInteger(value.maxOutputTokens) ||
-    value.maxOutputTokens < 1 ||
-    value.maxOutputTokens > value.contextWindow;
-
-  function applyTemplate(tpl: ModelTemplate) {
+  function apply(tpl: ModelTemplate) {
     onChange({
       contextWindow: tpl.contextWindow,
       maxOutputTokens: tpl.maxOutputTokens,
@@ -416,38 +396,39 @@ function ModelConfigEditor({
       input: tpl.input.length ? tpl.input : ["text"],
     });
     setQuery("");
-    setShowTemplates(false);
+    setOpen(false);
   }
 
   return (
     <div className="flex flex-col gap-2.5 rounded-md border border-border bg-muted/40 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate font-mono text-xs font-medium text-foreground">{model.id}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {isCustom ? "Custom" : model.matched ? "Auto-matched" : "Default"}
+        <span className={invalid ? "shrink-0 text-xs text-red" : "shrink-0 text-xs text-muted-foreground"}>
+          {invalid ? "Max output > context" : isCustom ? "Custom" : model.matched ? "Auto" : "Default"}
         </span>
       </div>
+
       <div className="flex flex-col gap-1">
         <Input
           aria-label={`Search template for ${model.id}`}
           placeholder="Fill from known model template…"
           value={query}
-          onFocus={() => setShowTemplates(true)}
+          onFocus={() => setOpen(true)}
           onChange={(e) => {
             setQuery(e.target.value);
-            setShowTemplates(true);
+            setOpen(true);
           }}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.stopPropagation();
-              setShowTemplates(false);
+              setOpen(false);
             }
           }}
         />
-        {showTemplates ? (
+        {open ? (
           <div className="max-h-36 overflow-y-auto rounded-md border border-border bg-card">
             {templates.isPending ? (
-              <p className="px-2.5 py-2 text-xs text-muted-foreground">Searching templates…</p>
+              <p className="px-2.5 py-2 text-xs text-muted-foreground">Searching…</p>
             ) : templates.isError ? (
               <p className="px-2.5 py-2 text-xs text-red">Could not load templates.</p>
             ) : templates.data.models.length ? (
@@ -457,17 +438,10 @@ function ModelConfigEditor({
                     <button
                       type="button"
                       className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-muted"
-                      onClick={() => applyTemplate(tpl)}
+                      onClick={() => apply(tpl)}
                     >
                       <span className="min-w-0 flex-1 truncate font-mono text-foreground">{tpl.id}</span>
-                      <span className="shrink-0 text-muted-foreground">
-                        {capabilitySummary({
-                          contextWindow: tpl.contextWindow,
-                          maxOutputTokens: tpl.maxOutputTokens,
-                          reasoning: tpl.reasoning,
-                          input: tpl.input,
-                        })}
-                      </span>
+                      <span className="shrink-0 text-muted-foreground">{capabilitySummary(tpl)}</span>
                     </button>
                   </li>
                 ))}
@@ -480,10 +454,9 @@ function ModelConfigEditor({
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <label htmlFor={ctxId} className="flex flex-col gap-1 text-xs text-muted-foreground">
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           <span>Context window</span>
           <Input
-            id={ctxId}
             type="number"
             min={1}
             max={2147483647}
@@ -492,10 +465,9 @@ function ModelConfigEditor({
             onChange={(e) => onChange({ ...value, contextWindow: Number.parseInt(e.target.value, 10) || 0 })}
           />
         </label>
-        <label htmlFor={outId} className="flex flex-col gap-1 text-xs text-muted-foreground">
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           <span>Max output</span>
           <Input
-            id={outId}
             type="number"
             min={1}
             max={2147483647}
@@ -508,37 +480,25 @@ function ModelConfigEditor({
         </label>
       </div>
 
-      <div className="flex flex-wrap items-center gap-4">
-        <label htmlFor={reasonId} className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
-          <Switch
-            id={reasonId}
-            checked={value.reasoning}
-            onCheckedChange={(checked) => onChange({ ...value, reasoning: checked })}
-          />
-          <span>Reasoning</span>
-        </label>
-        <label htmlFor={imageId} className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
-          <Switch
-            id={imageId}
-            checked={hasImage}
-            onCheckedChange={(checked) =>
-              onChange({ ...value, input: checked ? ["text", "image"] : ["text"] })
-            }
-          />
-          <span>Image input</span>
-        </label>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-        <span className={invalidLimits ? "text-xs text-red" : "text-xs text-muted-foreground"}>
-          {invalidLimits
-            ? "Max output must be a positive number up to context window."
-            : isCustom
-              ? "Custom override"
-              : model.matched
-                ? "Auto-matched"
-                : "Default fallback (272k / 32k)"}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <Switch
+              checked={value.reasoning}
+              onCheckedChange={(checked) => onChange({ ...value, reasoning: checked })}
+            />
+            <span>Reasoning</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <Switch
+              checked={value.input.includes("image")}
+              onCheckedChange={(checked) =>
+                onChange({ ...value, input: checked ? ["text", "image"] : ["text"] })
+              }
+            />
+            <span>Image input</span>
+          </label>
+        </div>
         <div className="flex items-center gap-1.5">
           {isCustom ? (
             <Button type="button" variant="ghost" size="xs" onClick={onReset}>

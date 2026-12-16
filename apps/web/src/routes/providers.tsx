@@ -13,7 +13,6 @@ import { refreshSettings } from "../lib/queries";
 import { saveBot } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { ProviderDialog } from "../components/provider-dialog";
-import { formatTokenCount } from "../components/provider-models";
 import { ProviderQuota } from "../components/provider-quota";
 import { ProviderUpdate } from "../components/provider-update";
 import { Confirm } from "../components/confirm";
@@ -327,31 +326,19 @@ function ProviderCard({
           aria-label={`${p.name} models`}
           className="flex flex-wrap gap-1.5 border-t border-border px-4 py-3"
         >
-          {own.map((m) => {
-            const parts = [m.id];
-
-            if (m.contextWindow) parts.push(`${formatTokenCount(m.contextWindow)} ctx`);
-
-            if (m.maxOutputTokens) parts.push(`${formatTokenCount(m.maxOutputTokens)} out`);
-
-            if (m.reasoning) parts.push("Reasoning");
-
-            if (m.input.includes("image")) parts.push("Vision");
-
-            return (
-              <li
-                key={m.id}
-                title={parts.join(" · ")}
-                className={
-                  used.has(m.id)
-                    ? "inline-flex h-6 max-w-full items-center rounded-full bg-primary/10 px-2.5 text-xs font-medium text-primary"
-                    : "inline-flex h-6 max-w-full items-center rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground shadow-card"
-                }
-              >
-                <span className="truncate">{m.name}</span>
-              </li>
-            );
-          })}
+          {own.map((m) => (
+            <li
+              key={m.id}
+              title={m.id}
+              className={
+                used.has(m.id)
+                  ? "inline-flex h-6 max-w-full items-center rounded-full bg-primary/10 px-2.5 text-xs font-medium text-primary"
+                  : "inline-flex h-6 max-w-full items-center rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground shadow-card"
+              }
+            >
+              <span className="truncate">{m.name}</span>
+            </li>
+          ))}
         </ul>
       ) : null}
       {isAcp && !p.error ? <ProviderQuota providerId={p.id} name={p.name} /> : null}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -73,17 +74,11 @@ func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
 // ErrModelsPending tells callers to retry after model discovery finishes.
 var ErrModelsPending = errors.New("model discovery is pending")
 
-type listedHTTPEntry struct {
-	id   string
-	meta *upstreamModelMeta
-}
-
 type providerRegistration struct {
-	settings    ProviderSettings
-	discovery   *Discovery
-	cancel      context.CancelFunc
-	acp         atomic.Pointer[acpDiscovery]
-	httpEntries atomic.Pointer[[]listedHTTPEntry]
+	settings  ProviderSettings
+	discovery *Discovery
+	cancel    context.CancelFunc
+	acp       atomic.Pointer[acpDiscovery]
 	// stale marks a CLI that changed outside its settings, such as after an
 	// npm update. The next configuration lists its models again.
 	stale bool
@@ -231,7 +226,7 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 }
 
 func sameProviderSettings(a, b ProviderSettings) bool {
-	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.Args == b.Args && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models) && sameModelConfigs(a.ModelConfigs, b.ModelConfigs)
+	return a.ID == b.ID && a.Name == b.Name && a.API == b.API && a.BaseURL == b.BaseURL && a.APIKey == b.APIKey && a.Command == b.Command && a.Args == b.Args && a.RunnerID == b.RunnerID && slices.Equal(a.Models, b.Models) && maps.EqualFunc(a.ModelConfigs, b.ModelConfigs, ModelConfig.equal)
 }
 
 // discoveryReady is a nonblocking gate for cold harness opens that can resume stored work.
@@ -345,7 +340,8 @@ func (c *Catalog) Available(ctx context.Context) ([]ModelInfo, error) {
 	}
 	return out, nil
 }
-func (c *Catalog) providerBaseOptions(p ProviderSettings) ai.CreateProviderOptions {
+func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider {
+	p := r.settings
 	api := ai.OpenAICompletionsAPI()
 	if p.API == "openai-responses" {
 		api = ai.OpenAIResponsesAPI()
@@ -356,18 +352,13 @@ func (c *Catalog) providerBaseOptions(p ProviderSettings) ai.CreateProviderOptio
 	if p.API == "acp" {
 		api = &ai.ProviderStreams{Stream: streamACP, StreamSimple: streamACP}
 	}
-	return ai.CreateProviderOptions{ID: p.ID, Name: new(p.Name), BaseURL: p.BaseURL, API: api, Auth: ai.ProviderAuth{APIKey: &ai.APIKeyAuth{Name: p.Name + " API key", Resolve: func(context.Context, ai.APIKeyAuthInput) (*ai.AuthResult, error) {
+	opts := ai.CreateProviderOptions{ID: p.ID, Name: new(p.Name), BaseURL: p.BaseURL, API: api, Auth: ai.ProviderAuth{APIKey: &ai.APIKeyAuth{Name: p.Name + " API key", Resolve: func(context.Context, ai.APIKeyAuthInput) (*ai.AuthResult, error) {
 		key := p.APIKey
 		if key == "" {
 			key = "none"
 		}
 		return &ai.AuthResult{Auth: ai.ModelAuth{APIKey: key}, Source: "settings"}, nil
 	}}}}
-}
-
-func (c *Catalog) configuredProvider(r *providerRegistration) *ai.ModelsProvider {
-	p := r.settings
-	opts := c.providerBaseOptions(p)
 	if p.staticModels() {
 		for _, id := range p.Models {
 			if p.API == "acp" {
@@ -430,13 +421,12 @@ func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([
 		}
 		return out, nil
 	}
-	entries, err := fetchHTTPModelEntries(ctx, p)
+	models, matched, err := c.fetchHTTPModels(ctx, p)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ListedModel, len(entries))
-	for i, entry := range entries {
-		m, matched := c.resolveCustomModel(p, entry.id, entry.meta)
+	out := make([]ListedModel, len(models))
+	for i, m := range models {
 		out[i] = ListedModel{
 			ID:              m.ID,
 			Name:            m.DisplayName,
@@ -444,7 +434,7 @@ func (c *Catalog) ListProviderModels(ctx context.Context, p ProviderSettings) ([
 			MaxOutputTokens: m.Capabilities.MaxOutputTokens,
 			Reasoning:       m.ProviderMeta.Reasoning,
 			SupportsImages:  m.Capabilities.SupportsImages,
-			Matched:         matched,
+			Matched:         matched[i],
 		}
 	}
 	return out, nil
@@ -465,23 +455,11 @@ func (c *Catalog) fetchModels(ctx context.Context, p ProviderSettings, registrat
 	if p.API == "acp" {
 		return c.fetchACPModels(ctx, p, registration)
 	}
-	entries, err := fetchHTTPModelEntries(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	if registration != nil {
-		copied := slices.Clone(entries)
-		registration.httpEntries.Store(&copied)
-	}
-	out := make([]*ai.Model, len(entries))
-	for i, entry := range entries {
-		m, _ := c.resolveCustomModel(p, entry.id, entry.meta)
-		out[i] = m
-	}
-	return out, nil
+	models, _, err := c.fetchHTTPModels(ctx, p)
+	return models, err
 }
 
-func fetchHTTPModelEntries(ctx context.Context, p ProviderSettings) ([]listedHTTPEntry, error) {
+func (c *Catalog) fetchHTTPModels(ctx context.Context, p ProviderSettings) ([]*ai.Model, []bool, error) {
 	// Bound each network request independently of the application lifetime.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -491,7 +469,7 @@ func fetchHTTPModelEntries(ctx context.Context, p ProviderSettings) ([]listedHTT
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(p.BaseURL, "/")+suffix, nil)
 	if err != nil {
-		return nil, &privateError{message: "invalid model discovery URL", cause: err}
+		return nil, nil, &privateError{message: "invalid model discovery URL", cause: err}
 	}
 	if p.APIKey != "" {
 		if p.API == "anthropic-messages" {
@@ -503,11 +481,11 @@ func fetchHTTPModelEntries(ctx context.Context, p ProviderSettings) ([]listedHTT
 	}
 	response, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, &privateError{message: "model discovery request failed", cause: err}
+		return nil, nil, &privateError{message: "model discovery request failed", cause: err}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("model discovery HTTP %d", response.StatusCode)
+		return nil, nil, fmt.Errorf("model discovery HTTP %d", response.StatusCode)
 	}
 	var list struct {
 		Data *[]struct {
@@ -520,31 +498,31 @@ func fetchHTTPModelEntries(ctx context.Context, p ProviderSettings) ([]listedHTT
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
 	if err != nil {
-		return nil, &privateError{message: "cannot read model discovery response", cause: err}
+		return nil, nil, &privateError{message: "cannot read model discovery response", cause: err}
 	}
 	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, &privateError{message: "invalid model discovery response", cause: err}
+		return nil, nil, &privateError{message: "invalid model discovery response", cause: err}
 	}
 	if list.Data == nil {
-		return nil, fmt.Errorf("model discovery response has no model list")
+		return nil, nil, fmt.Errorf("model discovery response has no model list")
 	}
-	out := make([]listedHTTPEntry, 0, len(*list.Data))
+	out := make([]*ai.Model, 0, len(*list.Data))
+	matched := make([]bool, 0, len(*list.Data))
 	for _, entry := range *list.Data {
 		if entry.ID == nil {
-			return nil, fmt.Errorf("model discovery entry has no id")
+			return nil, nil, fmt.Errorf("model discovery entry has no id")
 		}
 		var meta *upstreamModelMeta
 		if entry.Name != "" || entry.Window != nil || entry.Tokens != nil || entry.Reasoning != nil {
 			meta = &upstreamModelMeta{
-				Name:            entry.Name,
-				ContextWindow:   entry.Window,
-				MaxOutputTokens: entry.Tokens,
-				Reasoning:       entry.Reasoning,
+				Name: entry.Name, ContextWindow: entry.Window, MaxOutputTokens: entry.Tokens, Reasoning: entry.Reasoning,
 			}
 		}
-		out = append(out, listedHTTPEntry{id: *entry.ID, meta: meta})
+		m, ok := c.resolveCustomModel(p, *entry.ID, meta)
+		out = append(out, m)
+		matched = append(matched, ok)
 	}
-	return out, nil
+	return out, matched, nil
 }
 
 // Keep sensitive runtime details available to error matching, not error text.

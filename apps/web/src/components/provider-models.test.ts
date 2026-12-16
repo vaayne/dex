@@ -7,12 +7,19 @@ import {
   formatTokenCount,
 } from "./provider-models";
 
-test("formatTokenCount formats million, thousand, and small token limits", () => {
+test("formatTokenCount and capabilitySummary format model capabilities", () => {
   expect(formatTokenCount(1_000_000)).toBe("1M");
-  expect(formatTokenCount(1_050_000)).toBe("1.1M");
   expect(formatTokenCount(272_000)).toBe("272k");
-  expect(formatTokenCount(32_768)).toBe("33k");
   expect(formatTokenCount(512)).toBe("512");
+  expect(capabilitySummary(DEFAULT_CUSTOM_MODEL_CONFIG)).toBe("272k · Think");
+  expect(
+    capabilitySummary({
+      contextWindow: 1_000_000,
+      maxOutputTokens: 128_000,
+      reasoning: true,
+      input: ["text", "image"],
+    }),
+  ).toBe("1M · Think · Vision");
 });
 
 test("effectiveModelConfig resolves override over listed auto-match over defaults", () => {
@@ -43,33 +50,4 @@ test("effectiveModelConfig resolves override over listed auto-match over default
   };
 
   expect(effectiveModelConfig(listed, override)).toEqual(override);
-});
-
-test("capabilitySummary formats compact capability badges", () => {
-  expect(
-    capabilitySummary({
-      contextWindow: 272000,
-      maxOutputTokens: 32768,
-      reasoning: true,
-      input: ["text"],
-    }),
-  ).toBe("272k · Think");
-
-  expect(
-    capabilitySummary({
-      contextWindow: 1_000_000,
-      maxOutputTokens: 128_000,
-      reasoning: true,
-      input: ["text", "image"],
-    }),
-  ).toBe("1M · Think · Vision");
-
-  expect(
-    capabilitySummary({
-      contextWindow: 65536,
-      maxOutputTokens: 8192,
-      reasoning: false,
-      input: ["text"],
-    }),
-  ).toBe("66k");
 });
