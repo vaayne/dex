@@ -117,6 +117,7 @@ func TestFinalReportReplacesEmptySettlementResult(t *testing.T) {
 		{name: "progress report", final: &no, event: engine.Outcome{Status: "done"}, wantSent: true},
 		// The report did not cover a failure: the parent still learns the run was interrupted.
 		{name: "interrupted settlement", final: nil, event: engine.Outcome{Status: "unanswered", Reason: "interrupted"}, wantSent: true},
+		{name: "unknown CLI outcome without a disconnect", event: engine.Outcome{Status: "unanswered", Reason: engine.CLIUnknownOutcome}, wantSent: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rt := newReportedTurn(t)

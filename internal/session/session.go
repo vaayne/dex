@@ -905,6 +905,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		}
 		// Never admit a new generation for a request with a CLI receipt.
 		if attempt, err := s.q.GetCliAttempt(ctx, p.ID); err == nil {
+			if droppedAfterTurn(attempt.Failure.String) {
+				return errCLIDroppedAfterTurn
+			}
 			return fmt.Errorf("%w: %s", engine.ErrInvalidInput, cmp.Or(attempt.Failure.String, engine.CLIUnknownOutcome))
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -960,6 +963,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		if errors.Is(err, errInputSettled) {
 			return nil
 		}
+		if errors.Is(err, errCLIDroppedAfterTurn) {
+			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.CLIDroppedAfterTurn})
+		}
 		if errors.Is(err, errCLIResumeUnavailable) {
 			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.CLIResumeUnavailable})
 		}
@@ -1007,6 +1013,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 }
 
 var (
+	errCLIDroppedAfterTurn  = errors.New(engine.CLIDroppedAfterTurn)
 	errCLIResumeUnavailable = errors.New("continuation requires a CLI model")
 	errInputSettled         = errors.New("input is no longer pending")
 )

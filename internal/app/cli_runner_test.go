@@ -16,6 +16,7 @@ import (
 	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
+	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
 const cliSettingsPath = "/api/settings/providers/" + cliProviderID
@@ -505,5 +506,94 @@ if [ -f cli-capture-mcp ]; then`, m.state), 1)
 	result, err := q.GetSubmission(ctx, "result:"+orig.ID)
 	if err != nil || result.SessionID != parent || !strings.Contains(result.Content, got.Answer.String) || !strings.Contains(result.Content, `"outcome":"done"`) {
 		t.Fatalf("parent result %+v %v", result, err)
+	}
+}
+
+func TestUserGetsOneFinalCLINoticeAfterRootTurnDisconnect(t *testing.T) {
+	for _, tool := range []string{"session_report", "notify_user"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			// Given a remote CLI with a real MCP grant and a paired channel.
+			ctx := t.Context()
+			dir := t.TempDir()
+			f := newFakeTelegram(t)
+			d := startTelegram(t, f, dir, 42)
+			m := enrollMachine(t, d)
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.connectWithInfo(d, outbound.Ready{CLIHostKey: "fixture", CLIMCPCommand: exe, CLIMCPURL: d.srv.URL + engine.CLIMCPPath})
+			useMachine(t, d, m, "echo")
+			input := machineCLIInput(t, m)
+			release := holdCLIMCP(t, m.state)
+			header, _, _ := strings.Cut(oarFixtureScript, "if [ -f cli-capture-mcp ]; then")
+			script := header + fmt.Sprintf(`
+cd '%s'
+printf '%%s' "$session" > cli-session-id
+cp "$config" cli-mcp
+read -r release < cli-release
+printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"turn_ended","outcome":{"kind":"completed"}},{"kind":"usage","usage":{"context":{"tokens":4,"contextWindow":100}}}]}}\n' "$session"
+read -r release < cli-release
+exit 1
+`, m.state)
+			if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			saveMachineCLI(t, d, m, input)
+			var parent, id int64
+			if tool == "session_report" {
+				parent = newParent(t, d)
+				var child childRef
+				toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "CLI child", "message": "report", "provider": cliProviderID, "modelId": "default"}), &child)
+				id = child.conversation(t)
+			} else {
+				id = d.mainSession(t)
+				d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+				f.message(1, 42, 42, "notify")
+			}
+			client := connectCLIMCP(t, awaitCLIMCP(t, m.state))
+			requireCLIToolText(t, client, tool, map[string]any{"content": "final notice", "final": true})
+			conn := sessionDB(t, d)
+			q := sqlc.New(conn)
+			orig, err := q.LatestTurn(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// When the Runner disconnects after turn_ended, hold settlement until Dex restarts.
+			if _, err := conn.ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER block_receipt BEFORE UPDATE OF status ON submissions
+ WHEN OLD.session_id=%d BEGIN SELECT RAISE(FAIL,'receipt unavailable'); END`, id)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := release.WriteString("release\n"); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "root turn ended", func() (bool, any) { b, err := q.GetCliBinding(ctx, id); return err == nil && b.UsageJson != "", err })
+			m.disconnect()
+			eventually(t, "saved CLI failure", func() (bool, any) { a, err := q.GetCliAttempt(ctx, orig.ID); return err == nil && a.Failure.Valid, err })
+			d.stop()
+			if _, err := conn.ExecContext(ctx, "DROP TRIGGER block_receipt"); err != nil {
+				t.Fatal(err)
+			}
+			d = startDex(t, dir, f.srv.URL)
+			m.connect(d)
+			waitCLIFailure(t, d, orig.ID, engine.CLIUnknownOutcome)
+			// Then the final tool remains the only result, even after receipt recovery.
+			if _, err := q.GetSubmission(ctx, "cli-resume:"+orig.ID); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("unexpected continuation: %v", err)
+			}
+			if tool == "session_report" {
+				rows := resultRows(t, conn, parent)
+				if len(rows) != 1 || !strings.HasPrefix(rows[0].id, "report:") || !strings.Contains(rows[0].content, "final notice") {
+					t.Fatalf("parent received %d results", len(rows))
+				}
+			} else {
+				var n int
+				var kind string
+				if err := conn.QueryRowContext(ctx, "SELECT count(*), coalesce(min(kind),'') FROM outbox_messages WHERE source_submission_id=?", orig.ID).Scan(&n, &kind); err != nil || n != 1 || kind != "proactive" {
+					t.Fatalf("channel received %d outbox messages, kind %q: %v", n, kind, err)
+				}
+			}
+		})
 	}
 }

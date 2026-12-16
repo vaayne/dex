@@ -210,7 +210,7 @@ func TestUserTaskWaitsForCLIWithoutStalling(t *testing.T) {
 }
 
 func TestUserChannelReplyFollowsContinuedTurn(t *testing.T) {
-	for _, scenario := range []string{"sent", "failed", "unpaired", "stopped", "notify before", "notify after"} {
+	for _, scenario := range []string{"sent", "failed", "unpaired", "stopped", "notify before", "notify after", "ordinary unknown"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			// Given a paired channel receipt with an outstanding reply.
@@ -237,7 +237,7 @@ func TestUserChannelReplyFollowsContinuedTurn(t *testing.T) {
 				return notice
 			}
 			var notice string
-			if scenario == "notify before" {
+			if scenario == "notify before" || scenario == "ordinary unknown" {
 				notice = notify(orig)
 			}
 			if scenario == "sent" || scenario == "failed" {
@@ -248,6 +248,15 @@ func TestUserChannelReplyFollowsContinuedTurn(t *testing.T) {
 				if _, err := r.q.AnswerQuestion(ctx, sqlc.AnswerQuestionParams{SessionID: id, BotID: "bot", ID: question.ID, SubmissionID: sql.NullString{String: orig, Valid: true}}); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if scenario == "ordinary unknown" {
+				if _, err := r.service.settleInput(ctx, orig, engine.Outcome{Status: "unanswered", Reason: engine.CLIUnknownOutcome}); err != nil {
+					t.Fatal(err)
+				}
+				if msg, err := r.q.GetOutboxMessage(ctx, orig); err != nil || msg.Reason != engine.CLIUnknownOutcome {
+					t.Fatalf("missing ordinary failure reply: %+v %v", msg, err)
+				}
+				return
 			}
 			// When the Runner drops, keep the pending reaction and defer delivery.
 			drop := engine.Outcome{Status: "unanswered", Reason: engine.CLIRunnerDropped}

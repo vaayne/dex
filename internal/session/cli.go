@@ -99,7 +99,7 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 		if r.Answer.Valid {
 			return r.Answer.String, ""
 		}
-		return "", cmp.Or(r.Failure.String, engine.CLIUnknownOutcome)
+		return "", cliFailureMessage(cmp.Or(r.Failure.String, engine.CLIUnknownOutcome))
 	}
 	sessionID := turn.session.ID
 	s.signal(sessionID)
@@ -149,7 +149,7 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 		}
 	}
 	answer, failure = s.engine.PromptCLI(ctx, turn.pin, turn.prompt, stream, hooks)
-	if failure == "" {
+	if failure == "" || droppedAfterTurn(failure) {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
@@ -184,7 +184,21 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 			}
 		}
 	}
-	return answer, failure
+	return answer, cliFailureMessage(failure)
+}
+
+// Binding cleanup can append a diagnostic to the saved failure.
+func droppedAfterTurn(failure string) bool {
+	return strings.HasPrefix(failure, engine.CLIDroppedAfterTurn)
+}
+
+// Keep the disconnect distinct in cli_attempts across receipt retries. Neither
+// the native transcript nor the business turn should expose the marker.
+func cliFailureMessage(failure string) string {
+	if detail, ok := strings.CutPrefix(failure, engine.CLIDroppedAfterTurn); ok {
+		return engine.CLIUnknownOutcome + detail
+	}
+	return failure
 }
 
 func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (cliTurn, error) {

@@ -100,6 +100,8 @@ func (s *Service) settleInput(ctx context.Context, id string, event engine.Outco
 // settleIn writes the outcome of one input in the transaction of q.
 func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, id string, event engine.Outcome, withdrawn int, attachment *notify.Attachment) (settlement, error) {
 	now := s.now().UnixMilli()
+	dropped := event.Reason == engine.CLIRunnerDropped || droppedAfterTurn(event.Reason)
+	event.Reason = cliFailureMessage(event.Reason)
 	sub, err := q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: id, Status: event.Status, Answer: sql.NullString{String: event.Answer, Valid: event.Status == "done"}, Reason: sql.NullString{String: event.Reason, Valid: event.Reason != ""}, SettledAt: sql.NullInt64{Int64: now, Valid: true}})
 	if errors.Is(err, sql.ErrNoRows) {
 		return settlement{}, nil
@@ -166,11 +168,16 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			}
 		}
 	}
-	if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now, continued); err != nil {
-		return settlement{}, err
+	// A disconnect does not invalidate a final notice or report. Ordinary
+	// failures still reach the channel or parent after a final tool call.
+	respectFinal := dropped || continued
+	if !respectFinal || sub.ExitAction != "notify_user" {
+		if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now, continued); err != nil {
+			return settlement{}, err
+		}
 	}
-	if conv.ParentID.Valid {
-		if result.parent, err = sendResult(ctx, q, conv, sub, event, withdrawn, continued); err != nil {
+	if conv.ParentID.Valid && (!respectFinal || sub.ReportedFinal == 0) {
+		if result.parent, err = sendResult(ctx, q, conv, sub, event, withdrawn); err != nil {
 			return settlement{}, err
 		}
 	}

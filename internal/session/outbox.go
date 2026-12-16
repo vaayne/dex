@@ -455,9 +455,6 @@ func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub 
 			msg.Status = "failed"
 		}
 	} else {
-		if sub.ExitAction == "notify_user" && (event.Reason == engine.CLIRunnerDropped || continued) {
-			return "", nil
-		}
 		if event.Reason == "withdrawn" || event.Reason == "stopped" || event.Reason == "aborted" || route.revoked {
 			return "", nil
 		}

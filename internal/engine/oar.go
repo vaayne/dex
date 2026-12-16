@@ -124,6 +124,8 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 }
 
 const (
+	// CLIDroppedAfterTurn is a receipt marker. The missing summary leaves the outcome unknown.
+	CLIDroppedAfterTurn  = "cli:runner-dropped-after-turn"
 	CLIRunnerDropped     = "The Runner disconnected before the CLI turn finished."
 	CLIResumeUnavailable = "The interrupted CLI session could not be resumed."
 )
@@ -218,8 +220,12 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 		// A broken Runner stream can end in the middle of a JSON record.
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			failure = CLIUnknownOutcome
-			if errors.Is(readErr, outbound.ErrUnknown) && ctx.Err() == nil && !run.turnEnded && !run.finished && run.failed == "" {
-				failure = CLIRunnerDropped
+			if errors.Is(readErr, outbound.ErrUnknown) && ctx.Err() == nil && !run.finished && run.failed == "" {
+				if run.turnEnded {
+					failure = CLIDroppedAfterTurn
+				} else {
+					failure = CLIRunnerDropped
+				}
 			}
 			break
 		}
