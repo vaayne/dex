@@ -75,7 +75,14 @@ WHERE o.status = 'pending'
       o.kind != 'reply'
       OR NOT EXISTS (
           SELECT 1 FROM submissions p JOIN sessions pc ON pc.id = p.session_id
-          WHERE p.status = 'pending' AND p.origin = o.peer
+          WHERE (p.status = 'pending' OR (
+                p.status = 'unanswered' AND p.reason = CAST(@dropped_reason AS TEXT)
+                AND (p.id, p.session_id) IN (
+                    SELECT substr(w.id, length('cli-resume:') + 1), w.session_id
+                    FROM submissions w WHERE w.status = 'pending' AND w.id LIKE 'cli-resume:%'
+                )
+            ))
+            AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
             AND pc.bot_id = o.bot_id

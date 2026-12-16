@@ -881,12 +881,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(source), nativeOrigin(current)
 	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
 	continuation := isCLIContinuationID(current.ID)
-	if continuation {
-		if !input.CLI {
-			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.CLIResumeUnavailable})
-		}
-		input.RequireRunner = true
-	}
+	input.RequireRunner = continuation
 	taskWake := source == db.SourceTask
 	delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, s.q, conv.ID)
 	if err != nil {
@@ -903,8 +898,12 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		input.WhenBusy = "followUp"
 	}
 	input.BeforeAdmission = func(ctx context.Context) error {
-		// Submit skips this hook for a saved native input. Never admit a new
-		// generation for a request that already has a CLI receipt.
+		// Submit skips this hook for a saved native input. A model change
+		// must not discard the result of an already admitted continuation.
+		if continuation && !input.CLI {
+			return errCLIResumeUnavailable
+		}
+		// Never admit a new generation for a request with a CLI receipt.
 		if attempt, err := s.q.GetCliAttempt(ctx, p.ID); err == nil {
 			return fmt.Errorf("%w: %s", engine.ErrInvalidInput, cmp.Or(attempt.Failure.String, engine.CLIUnknownOutcome))
 		} else if !errors.Is(err, sql.ErrNoRows) {
@@ -961,6 +960,9 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		if errors.Is(err, errInputSettled) {
 			return nil
 		}
+		if errors.Is(err, errCLIResumeUnavailable) {
+			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.CLIResumeUnavailable})
+		}
 		if taskWake && errors.Is(err, ErrNoModel) {
 			// Keep the pending wake slot so pointers survive until a model is configured.
 			return err
@@ -1004,7 +1006,10 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	return nil
 }
 
-var errInputSettled = errors.New("input is no longer pending")
+var (
+	errCLIResumeUnavailable = errors.New("continuation requires a CLI model")
+	errInputSettled         = errors.New("input is no longer pending")
+)
 
 func pendingInput(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Submission, error) {
 	source, err := q.GetSubmission(ctx, id)

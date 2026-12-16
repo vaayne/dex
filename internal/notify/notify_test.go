@@ -9,6 +9,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/notify"
 )
 
@@ -134,7 +135,8 @@ INSERT INTO submissions (id, session_id, content, status, origin, created_at) VA
 		}
 	}
 	pending, err := inTx.ListPendingOutboxMessages(ctx, sqlc.ListPendingOutboxMessagesParams{
-		BotID: "bot", Channel: sql.NullString{String: "telegram", Valid: true}, Now: now.Add(8 * time.Hour).UnixMilli(),
+		DroppedReason: engine.CLIRunnerDropped,
+		BotID:         "bot", Channel: sql.NullString{String: "telegram", Valid: true}, Now: now.Add(8 * time.Hour).UnixMilli(),
 	})
 	if err != nil || len(pending) != 3 || pending[0].ID != "alert" {
 		t.Fatalf("sendable messages = %+v, error = %v", pending, err)

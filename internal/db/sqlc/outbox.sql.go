@@ -406,7 +406,14 @@ WHERE o.status = 'pending'
       o.kind != 'reply'
       OR NOT EXISTS (
           SELECT 1 FROM submissions p JOIN sessions pc ON pc.id = p.session_id
-          WHERE p.status = 'pending' AND p.origin = o.peer
+          WHERE (p.status = 'pending' OR (
+                p.status = 'unanswered' AND p.reason = CAST(?4 AS TEXT)
+                AND (p.id, p.session_id) IN (
+                    SELECT substr(w.id, length('cli-resume:') + 1), w.session_id
+                    FROM submissions w WHERE w.status = 'pending' AND w.id LIKE 'cli-resume:%'
+                )
+            ))
+            AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
             AND pc.bot_id = o.bot_id
@@ -421,9 +428,10 @@ ORDER BY (o.kind IN ('control', 'feedback')) DESC, coalesce(src.rowid, o.rowid),
 `
 
 type ListPendingOutboxMessagesParams struct {
-	BotID   string         `json:"bot_id"`
-	Channel sql.NullString `json:"channel"`
-	Now     int64          `json:"now"`
+	BotID         string         `json:"bot_id"`
+	Channel       sql.NullString `json:"channel"`
+	Now           int64          `json:"now"`
+	DroppedReason string         `json:"dropped_reason"`
 }
 
 type ListPendingOutboxMessagesRow struct {
@@ -445,7 +453,12 @@ type ListPendingOutboxMessagesRow struct {
 // can hold later rows for the same peer. An earlier input without a terminal reply
 // can also hold the queue before it has an Outbox row.
 func (q *Queries) ListPendingOutboxMessages(ctx context.Context, arg ListPendingOutboxMessagesParams) ([]ListPendingOutboxMessagesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages, arg.BotID, arg.Channel, arg.Now)
+	rows, err := q.db.QueryContext(ctx, listPendingOutboxMessages,
+		arg.BotID,
+		arg.Channel,
+		arg.Now,
+		arg.DroppedReason,
+	)
 	if err != nil {
 		return nil, err
 	}

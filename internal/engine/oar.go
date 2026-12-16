@@ -218,7 +218,7 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 		// A broken Runner stream can end in the middle of a JSON record.
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			failure = CLIUnknownOutcome
-			if errors.Is(readErr, outbound.ErrUnknown) && ctx.Err() == nil && !run.finished && run.failed == "" {
+			if errors.Is(readErr, outbound.ErrUnknown) && ctx.Err() == nil && !run.turnEnded && !run.finished && run.failed == "" {
 				failure = CLIRunnerDropped
 			}
 			break
@@ -284,6 +284,7 @@ type oarRun struct {
 	stream      CLIStream
 	hooks       CLITurnHooks
 	rootSession string
+	turnEnded   bool // The root turn can end before OAR sends its final summary.
 	finished    bool
 	failed      string
 	answer      strings.Builder
@@ -378,6 +379,7 @@ func (r *oarRun) event(kind string, raw jsontext.Value) error {
 		if err := json.Unmarshal(raw, &e); err != nil {
 			return err
 		}
+		r.turnEnded = true
 		if e.Outcome.Kind != "completed" {
 			r.failed = cmp.Or(e.Outcome.Reason, e.Outcome.Kind)
 		}

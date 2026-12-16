@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
 )
 
 const cliSettingsPath = "/api/settings/providers/" + cliProviderID
@@ -187,7 +189,7 @@ func TestUserNeedsAnOnlineWorkdirForLocalCLI(t *testing.T) {
 }
 
 func TestUserResumesInterruptedCLIOnReconnect(t *testing.T) {
-	for _, scenario := range []string{"resume", "stop", "refused", "drop again", "exit", "restart", "queue", "anchor", "ordinary failure", "running stop"} {
+	for _, scenario := range []string{"resume", "stop", "refused", "drop again", "exit", "restart", "queue", "anchor", "ordinary failure", "running stop", "root ended", "API before admission"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			// Given a remote CLI that saves a session and blocks mid-record.
@@ -200,21 +202,28 @@ func TestUserResumesInterruptedCLIOnReconnect(t *testing.T) {
 			calls := filepath.Join(m.state, "calls")
 			script := strings.Replace(oarFixtureScript, "text=$3", fmt.Sprintf(`text=$3
 state='%s'
+scenario='%s'
 echo "$phase $session" >> "$state/calls"
-if [ '%s' = 'ordinary failure' ]; then exit 1; fi
+if [ "$scenario" = 'ordinary failure' ]; then exit 1; fi
 if [ -f "$state/first" ]; then
  rm "$state/first"
 elif [ "$phase" = loaded ] && [ "$text" != "unique original prompt" ]; then
  if [ ! -f "$state/resumed" ]; then printf '%%s' "$text" > "$state/resumed"; fi
- case '%s' in
+ case "$scenario" in
  refused) echo 'demo session did not open: missing' >&2; exit 1;;
  exit) exit 1;;
  'drop again'|'running stop') read -r release < "$state/cli-release";;
  esac
 else
- printf '{"kind":"request","sessionId":"%%s"}\n{"kind":' "$session"
+ printf '{"kind":"request","sessionId":"%%s"}\n' "$session"
+ if [ "$scenario" = 'root ended' ]; then
+  printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"turn_ended","outcome":{"kind":"completed"}},{"kind":"usage","usage":{"context":{"tokens":4,"contextWindow":100}}}]}}\n' "$session"
+ else
+  echo '{"kind":"frame","sessionId":"child","agentPath":["child"],"body":{"events":[{"kind":"turn_ended","outcome":{"kind":"completed"}}]}}'
+ fi
+ printf '{"kind":'
  read -r release < "$state/cli-release"
-fi`, m.state, scenario, scenario), 1)
+fi`, m.state, scenario), 1)
 			if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -247,7 +256,7 @@ fi`, m.state, scenario, scenario), 1)
 			eventually(t, "saved CLI session", func() (bool, any) {
 				var err error
 				b, err = q.GetCliBinding(t.Context(), id)
-				return err == nil && b.ExternalID.Valid && b.ProcessGroup != 0 && b.SeenInput == 0, b
+				return err == nil && b.ExternalID.Valid && b.ProcessGroup != 0 && b.SeenInput == 0 && (scenario != "root ended" || b.UsageJson != ""), b
 			})
 			// When the Runner drops, the original receipt waits for one durable wake.
 			m.disconnect()
@@ -256,6 +265,15 @@ fi`, m.state, scenario, scenario), 1)
 				return err == nil && s.Status == "unanswered", s
 			})
 			s, _ := q.GetSubmission(t.Context(), orig)
+			if scenario == "root ended" {
+				if s.Reason.String != engine.CLIUnknownOutcome {
+					t.Fatalf("after turn_ended: %q", s.Reason.String)
+				}
+				if _, err := q.GetSubmission(t.Context(), "cli-resume:"+orig); !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("unexpected continuation: %v", err)
+				}
+				return
+			}
 			if s.Reason.String != "The Runner disconnected before the CLI turn finished." {
 				t.Fatalf("drop reason = %q", s.Reason.String)
 			}
@@ -281,10 +299,20 @@ fi`, m.state, scenario, scenario), 1)
 				waitCLIFailure(t, d, wake, "stopped")
 				return
 			}
-			if scenario == "restart" {
+			if scenario == "restart" || scenario == "API before admission" {
 				d.stop()
+				if scenario == "API before admission" {
+					if err := q.SetSessionSettings(t.Context(), sqlc.SetSessionSettingsParams{BotID: "default", ID: id, ModelProvider: "faux", ModelID: "echo", ThinkingLevel: "off"}); err != nil {
+						t.Fatal(err)
+					}
+				}
 				d = startDexHome(t, app.Config{DataDir: dir}, home)
 				q = sqlc.New(sessionDB(t, d))
+				if scenario == "API before admission" {
+					waitCLIFailure(t, d, orig, engine.CLIResumeUnavailable)
+					waitCLIFailure(t, d, wake, engine.CLIResumeUnavailable)
+					return
+				}
 			}
 			if scenario == "anchor" {
 				// Simulate another native turn replacing the anchor before admission.
@@ -412,5 +440,70 @@ if [ -f cli-capture-mcp ]; then`, m.state, scenario), 1)
 				})
 			}
 		})
+	}
+}
+
+func TestUserRecoversContinuedChildAnswerAfterModelChange(t *testing.T) {
+	t.Parallel()
+	// Given a CLI child interrupted during its first turn.
+	ctx := t.Context()
+	dir, home := t.TempDir(), t.TempDir()
+	d := startDexHome(t, app.Config{DataDir: dir}, home)
+	m := enrollMachine(t, d)
+	m.connect(d)
+	useMachine(t, d, m, "echo")
+	input := machineCLIInput(t, m)
+	holdCLIMCP(t, m.state)
+	script := strings.Replace(oarFixtureScript, "if [ -f cli-capture-mcp ]; then", fmt.Sprintf(`
+if [ "$phase" = new ]; then read -r release < '%s/cli-release'; fi
+text="saved child answer"
+if [ -f cli-capture-mcp ]; then`, m.state), 1)
+	if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	saveMachineCLI(t, d, m, input)
+	parent := newParent(t, d)
+	var child childRef
+	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "Recovered child", "message": "check", "provider": cliProviderID, "modelId": "default"}), &child)
+	id := child.conversation(t)
+	conn := sessionDB(t, d)
+	q := sqlc.New(conn)
+	eventually(t, "remote session", func() (bool, any) { b, err := q.GetCliBinding(ctx, id); return err == nil && b.ExternalID.Valid, b })
+	orig, err := q.LatestTurn(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.disconnect()
+	waitCLIFailure(t, d, orig.ID, engine.CLIRunnerDropped)
+	// When the native continuation finishes but the business settlement fails, change models before recovery.
+	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER block_receipt BEFORE UPDATE OF status ON submissions
+ WHEN OLD.id LIKE 'cli-resume:%' BEGIN SELECT RAISE(FAIL,'receipt unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	m.connect(d)
+	d.watch(t, id).until(t, "native answer", answeredWith("loaded: saved child answer"))
+	m.disconnect()
+	d.stop()
+	wake := "cli-resume:" + orig.ID
+	if w, err := q.GetSubmission(ctx, wake); err != nil || w.Status != "pending" || !w.AdmittedAt.Valid {
+		t.Fatalf("receipt %+v %v", w, err)
+	}
+	if err := q.SetSessionSettings(ctx, sqlc.SetSessionSettingsParams{BotID: "default", ID: id, ModelProvider: "faux", ModelID: "echo", ThinkingLevel: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, "DROP TRIGGER block_receipt"); err != nil {
+		t.Fatal(err)
+	}
+	d = startDexHome(t, app.Config{DataDir: dir}, home)
+	m.connect(d)
+	// Then both the original turn and the parent result retain the native answer.
+	waitSettled(t, conn, wake)
+	got, err := q.GetSubmission(ctx, orig.ID)
+	if err != nil || got.Status != "done" || got.Answer.String != "loaded: saved child answer" {
+		t.Fatalf("recovered answer %q reason %q: %v", got.Answer.String, got.Reason.String, err)
+	}
+	result, err := q.GetSubmission(ctx, "result:"+orig.ID)
+	if err != nil || result.SessionID != parent || !strings.Contains(result.Content, got.Answer.String) || !strings.Contains(result.Content, `"outcome":"done"`) {
+		t.Fatalf("parent result %+v %v", result, err)
 	}
 }

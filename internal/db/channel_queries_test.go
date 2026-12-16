@@ -101,13 +101,30 @@ VALUES ('reply', 'reply:later', 'bot', 1, 'later', 'reply', 'telegram:42', '{"ac
 		t.Fatal(err)
 	}
 	q := sqlc.New(conn)
-	params := sqlc.ListPendingOutboxMessagesParams{BotID: "bot", Channel: sql.NullString{String: "telegram", Valid: true}}
+	params := sqlc.ListPendingOutboxMessagesParams{DroppedReason: "dropped", BotID: "bot", Channel: sql.NullString{String: "telegram", Valid: true}}
 	if replies, err := q.ListPendingOutboxMessages(ctx, params); err != nil || len(replies) != 0 {
 		t.Fatalf("replies = %+v, want the pending input to hold the reply: %v", replies, err)
 	}
 
+	// A pending continuation holds the original position even though its wake has no peer.
+	if _, err := conn.ExecContext(ctx, `
+ UPDATE submissions SET status='unanswered', reason='dropped' WHERE id='earlier';
+ INSERT INTO submissions (id, session_id, content, status, source, created_at)
+ VALUES ('cli-resume:earlier',1,'continue','pending','wake',3);`); err != nil {
+		t.Fatal(err)
+	}
+	if replies, err := q.ListPendingOutboxMessages(ctx, params); err != nil || len(replies) != 0 {
+		t.Fatalf("later reply overtook continuation: %+v %v", replies, err)
+	}
+	if _, err := conn.ExecContext(ctx, "UPDATE submissions SET status='unanswered', reason='dropped' WHERE id='cli-resume:earlier'"); err != nil {
+		t.Fatal(err)
+	}
+	if replies, err := q.ListPendingOutboxMessages(ctx, params); err != nil || len(replies) != 1 || replies[0].ID != "reply" {
+		t.Fatalf("terminal continuation held reply: %+v %v", replies, err)
+	}
+
 	// When the earlier input is a reset, the reply is ready even if the reset is pending.
-	if _, err := conn.ExecContext(ctx, "UPDATE submissions SET source = 'reset' WHERE id = 'earlier'"); err != nil {
+	if _, err := conn.ExecContext(ctx, "UPDATE submissions SET source = 'reset', status = 'pending', reason = NULL WHERE id = 'earlier'"); err != nil {
 		t.Fatal(err)
 	}
 	if replies, err := q.ListPendingOutboxMessages(ctx, params); err != nil || len(replies) != 1 || replies[0].ID != "reply" {
