@@ -289,7 +289,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-2 overflow-hidden rounded-xl border border-border bg-card px-3 pt-2 pb-2 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-2 overflow-hidden rounded-xl dex-touch:rounded-dex-group border border-border bg-card px-3 pt-2 pb-2 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls && "@max-lg/composer:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
           dropping && "border-primary focus-within:border-primary",
         )}
@@ -319,7 +319,7 @@ export function Composer({
         <Textarea
           ref={area}
           rows={1}
-          className="order-2 col-start-2 field-sizing-fixed @lg/composer:order-none @lg/composer:col-span-full max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-3 @lg/composer:py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base"
+          className="order-2 col-start-2 dex-touch:text-dex-body dex-touch:placeholder:truncate field-sizing-fixed @lg/composer:order-none @lg/composer:col-span-full max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-3 @lg/composer:py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base"
           maxLength={32000}
           placeholder={inputLabel}
           aria-label={inputLabel}

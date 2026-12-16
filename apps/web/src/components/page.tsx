@@ -2,7 +2,7 @@ import { createContext, useContext, useId, type ReactNode, type Ref } from "reac
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, Menu, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
-import { type MobileParent, playHaptic, titleBarDragProps } from "../lib/native-host";
+import { type MobileParent, isEmbeddedNativeWeb, playHaptic, titleBarDragProps } from "../lib/native-host";
 
 export const ShellContext = createContext<{
   openDrawer: () => void;
@@ -193,6 +193,7 @@ export function MainPane({
 }
 
 type PageProps = {
+  tabRoot?: boolean;
   headerTitle?: ReactNode;
   title: string;
   description?: ReactNode;
@@ -269,6 +270,7 @@ export function FramedPage(props: PageProps) {
  * page still opens with its own heading and one line of description.
  */
 function PanePage({
+  tabRoot,
   title,
   description,
   badge,
@@ -283,25 +285,28 @@ function PanePage({
     <MainPane sideNavigation={sideNavigation}>
       <div
         className={cn(
-          "mx-auto w-full px-6 pt-6 pb-10",
+          "mx-auto w-full px-6 pt-6 pb-10 dex-touch:px-4 dex-touch:pt-3",
           wide ? "max-w-[1120px]" : "max-w-[816px]",
           contentClassName,
         )}
       >
-        <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <header className="dex-page-heading mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1
                 id="page-title"
                 tabIndex={-1}
-                className="text-lg leading-tight font-semibold tracking-[-0.01em] text-foreground outline-none [overflow-wrap:anywhere]"
+                className={cn(
+                  "text-lg leading-tight font-semibold tracking-[-0.01em] text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
+                  tabRoot && isEmbeddedNativeWeb() && "dex-touch:hidden",
+                )}
               >
                 {title}
               </h1>
               {badge}
             </div>
             {description ? (
-              <p className="mt-1.5 max-w-[640px] text-sm leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 max-w-[640px] text-sm dex-touch:text-dex-detail leading-relaxed text-muted-foreground">
                 {description}
               </p>
             ) : null}
@@ -334,7 +339,7 @@ export function Section({
   return (
     <section
       aria-labelledby={id}
-      className="border-t border-border py-7 first-of-type:border-t-0 first-of-type:pt-0 last:border-t-0"
+      className="dex-section dex-touch:border-0 dex-touch:py-4 border-t border-border py-7 first-of-type:border-t-0 first-of-type:pt-0 last:border-t-0"
     >
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -342,11 +347,13 @@ export function Section({
             id={id}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}
-            className="text-sm font-semibold text-foreground"
+            className="dex-section-label text-sm font-semibold text-foreground dex-touch:text-muted-foreground"
           >
             {title}
           </h2>
-          {caption ? <p className="text-sm text-muted-foreground">{caption}</p> : null}
+          {caption ? (
+            <p className="text-sm text-muted-foreground dex-touch:text-dex-detail">{caption}</p>
+          ) : null}
         </div>
         {action ? <div className="-my-1 shrink-0">{action}</div> : null}
       </div>
@@ -357,7 +364,11 @@ export function Section({
 
 /** The white hairline card that holds the content of a section. */
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("overflow-hidden rounded-lg bg-card shadow-card", className)}>{children}</div>;
+  return (
+    <div className={cn("dex-group overflow-hidden rounded-lg bg-card shadow-card", className)}>
+      {children}
+    </div>
+  );
 }
 
 /** Label-left and value-right rows, like upstream TextRow, divided by hairlines. Labels are unique. */

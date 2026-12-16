@@ -101,6 +101,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
 
   return (
     <FramedPage
+      tabRoot
       wide
       headerTitle="Board"
       title="Board"
@@ -211,7 +212,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                 count={groups.inProgress.length}
                 dotClass="size-2 shrink-0 rounded-full bg-green"
               >
-                <ul className="mt-2.5 space-y-2.5">
+                <ul className="dex-group mt-2.5 space-y-2.5 dex-touch:space-y-0 dex-touch:divide-y dex-touch:divide-border dex-touch:px-3">
                   {groups.inProgress.map((task) => (
                     <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
                   ))}
@@ -226,7 +227,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                 dotClass="size-2 shrink-0 rounded-full border-[1.5px] border-foreground/60"
               >
                 {upNextPrimary.length > 0 ? (
-                  <ul className="mt-2.5 space-y-2.5">
+                  <ul className="dex-group mt-2.5 space-y-2.5 dex-touch:space-y-0 dex-touch:divide-y dex-touch:divide-border dex-touch:px-3">
                     {upNextPrimary.map((task) => (
                       <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
                     ))}
@@ -381,7 +382,7 @@ function BoardUpdates({
         />
       ) : null}
       {dismissAll.error ? <Failure title="Could not clear updates" error={dismissAll.error} /> : null}
-      <ul className="divide-y divide-border">
+      <ul className="dex-group divide-y divide-border dex-touch:px-3">
         {groupResults(results).map((group) => (
           <ResultGroupRow
             key={group.automationId}
@@ -420,19 +421,21 @@ function BoardSection({
   const isNeeds = emphasis === "needs";
 
   return (
-    <section aria-label={title} className="min-w-0">
+    <section aria-label={title} className="dex-section min-w-0">
       <div
         className={
           isNeeds
             ? "mb-2 flex items-center justify-between gap-2 pb-1"
-            : "mb-1 flex items-center justify-between gap-2 border-b border-border pb-2"
+            : "mb-1 flex items-center justify-between gap-2 border-b border-border pb-2 dex-touch:border-0 dex-touch:pb-0"
         }
       >
         <div className="flex items-center gap-2">
           {dotClass ? <span aria-hidden className={dotClass} /> : null}
           <h2
             className={
-              isNeeds ? "text-xs font-semibold text-primary" : "text-xs font-medium text-muted-foreground"
+              isNeeds
+                ? "dex-section-label text-xs font-semibold text-primary"
+                : "dex-section-label text-xs font-medium text-muted-foreground"
             }
           >
             {title}
@@ -450,7 +453,9 @@ function BoardSection({
         {action}
       </div>
       {isNeeds ? (
-        <div className="rounded-lg border border-primary/25 bg-card px-3.5 shadow-card">{children}</div>
+        <div className="dex-group rounded-lg border border-primary/25 bg-card px-3.5 shadow-card">
+          {children}
+        </div>
       ) : (
         children
       )}
@@ -481,7 +486,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
   return (
     <div className="space-y-2">
       <form
-        className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
+        className="dex-group flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
         onSubmit={(event) => {
           event.preventDefault();
 
@@ -497,7 +502,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
           maxLength={160}
           disabled={create.isPending}
           onChange={(event) => setTitle(event.target.value)}
-          className="h-8 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+          className="h-8 dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
         />
         {bots.length > 0 ? (
           <select
@@ -505,7 +510,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
             value={assigneeBotId}
             disabled={create.isPending}
             onChange={(event) => setSelected(event.target.value)}
-            className="h-7 max-w-36 shrink-0 truncate rounded-md bg-muted/60 px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none"
+            className="h-7 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md bg-muted/60 px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none"
           >
             {bots.map((choice) => (
               <option key={choice.id} value={choice.id}>
@@ -590,8 +595,8 @@ function TaskCard({ task, bot }: { task: TaskSummary; bot: Pick<Bot, "id" | "nam
         data-board-row
         className={
           hint.urgent
-            ? "flex min-h-11 flex-col gap-2 rounded-lg border border-orange/40 bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
-            : "flex min-h-11 flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
+            ? "flex min-h-11 flex-col gap-2 rounded-lg dex-touch:min-h-dex-row dex-touch:border-0 dex-touch:px-0 border border-orange/40 bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
+            : "flex min-h-11 flex-col gap-2 rounded-lg dex-touch:min-h-dex-row dex-touch:border-0 dex-touch:px-0 border border-border bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
         }
       >
         <div className="flex items-center justify-between gap-2">

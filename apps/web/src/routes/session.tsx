@@ -991,7 +991,7 @@ function Session({
   return (
     <section
       data-chat-width={chatWidth}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background dex-touch:bg-sidebar"
     >
       <ThreadContext.Provider value={threads}>
         <div className="relative flex min-h-0 flex-1">
@@ -1068,8 +1068,10 @@ function Session({
                   {composer}
                   {blank ? (
                     <div className="mt-6">
-                      <p className="mb-1 px-2 text-xs font-medium text-muted-foreground">This bot so far</p>
-                      <ul className="text-sm">
+                      <p className="dex-section-label mb-1 px-2 text-xs font-medium text-muted-foreground">
+                        This bot so far
+                      </p>
+                      <ul className="dex-group text-sm dex-touch:px-2 dex-touch:text-dex-detail">
                         <li className="flex items-baseline gap-3 border-t border-border px-2 py-2 first:border-t-0">
                           <span className="min-w-0 flex-1 text-muted-foreground">Model</span>
                           <span className={model.ok ? "text-foreground" : "text-muted-foreground"}>
@@ -1093,16 +1095,16 @@ function Session({
                   ) : null}
                   {blank && recent.length ? (
                     <div className="mt-6">
-                      <p className="mb-1 px-2 text-xs font-medium text-muted-foreground">
+                      <p className="dex-section-label mb-1 px-2 text-xs font-medium text-muted-foreground">
                         Recent in this bot
                       </p>
-                      <ul>
+                      <ul className="dex-group dex-touch:divide-y dex-touch:divide-border dex-touch:px-2">
                         {recent.map((item) => (
                           <li key={item.id}>
                             <Link
                               to="/b/$botId/s/$sessionId"
                               params={{ botId, sessionId: String(item.id) }}
-                              className="flex items-baseline gap-3 rounded-md px-2 py-2 hover:bg-accent"
+                              className="flex items-baseline gap-3 rounded-md px-2 py-2 hover:bg-accent dex-touch:min-h-dex-row dex-touch:items-center"
                             >
                               <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                                 {item.title || "New session"}

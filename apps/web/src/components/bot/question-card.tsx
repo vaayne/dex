@@ -56,7 +56,7 @@ export function QuestionCard({
       ref={cardRef}
       tabIndex={-1}
       aria-label="Question from the bot"
-      className="overflow-hidden rounded-xl border border-border bg-card outline-none"
+      className="dex-group overflow-hidden rounded-xl border border-border bg-card outline-none"
     >
       <div className="flex min-h-9 items-center gap-2.5 border-b border-border px-3.5 py-2">
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
