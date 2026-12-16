@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"strings"
 	"time"
 	"uuid"
 
@@ -15,9 +14,8 @@ import (
 )
 
 const (
-	checkDelay          = 20 * time.Minute
-	executionStallDelay = 2 * time.Hour
-	attentionResumeMeta = `{"status":"in_progress","resume":"attention"}`
+	checkDelay = 20 * time.Minute
+	stallDelay = 2 * time.Hour
 )
 
 // DeliveryTask returns the Task whose responsible Session is the Session or
@@ -31,17 +29,30 @@ func DeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.T
 }
 
 // ActiveDeliveryTask returns the Task whose responsible Session is the Session
-// or one of its ancestors, only while that Task is actively in progress.
+// or one of its ancestors while that Task is in_progress or in_review, so an
+// in_review delivery Session stays scoped until accepted or fenced.
 func ActiveDeliveryTask(ctx context.Context, q *sqlc.Queries, sessionID int64) (sqlc.Task, bool, error) {
 	t, ok, err := DeliveryTask(ctx, q, sessionID)
-	if err != nil || !ok || t.Status != StatusInProgress {
+	if err != nil || !ok || (t.Status != StatusInProgress && t.Status != StatusInReview) {
 		return sqlc.Task{}, false, err
 	}
 	return t, true, nil
 }
 
+// TouchProgress advances the Task progress clock (last_milestone_at), clears
+// any active attention reason, and arms next_check_at while in_progress.
+func TouchProgress(ctx context.Context, q *sqlc.Queries, t sqlc.Task, now int64) (sqlc.Task, error) {
+	at := max(t.LastMilestoneAt, now)
+	return q.TouchTaskMilestone(ctx, sqlc.TouchTaskMilestoneParams{
+		ID:          t.ID,
+		Generation:  t.Generation,
+		At:          at,
+		NextCheckAt: at + checkDelay.Milliseconds(),
+	})
+}
+
 // BindInput associates the new receipt with the current generation of the
-// delivery of its Session in the writer.
+// delivery of its Session in the writer and advances the Task progress clock.
 func BindInput(ctx context.Context, q *sqlc.Queries, id string) error {
 	sub, err := q.GetSubmission(ctx, id)
 	if err != nil {
@@ -52,9 +63,13 @@ func BindInput(ctx context.Context, q *sqlc.Queries, id string) error {
 		return cmp.Or(err, ErrConflict)
 	}
 	n, err := q.BindTaskInput(ctx, sqlc.BindTaskInputParams{ID: id, TaskID: t.ID, Generation: t.Generation})
-	if err == nil && n != 1 {
-		err = ErrConflict
+	if err != nil {
+		return err
 	}
+	if n != 1 {
+		return ErrConflict
+	}
+	_, err = TouchProgress(ctx, q, t, sub.CreatedAt)
 	return err
 }
 
@@ -131,7 +146,7 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (string,
 		Revision                                       int64
 		Blockers                                       []Blocker
 	}{title, FormatKey(t.Number), t.ID, goal, t.AcceptanceCriteria,
-		"Task-local decisions and evidence only. No implied authorization for external effects.",
+		"Delivery Session for this Task. You cannot set status to done. When the work is verified, call task_update with status=\"in_review\" and concrete evidence in result so Main or the Owner can accept it. If blocked on missing prerequisites or an Owner decision, call ask_user naming the missing prerequisites. No implied authorization for external effects.",
 		t.AcceptanceResult, t.Revision, blockers[:min(len(blockers), 16)]}
 	for _, text := range []*string{&brief.Goal, &brief.Criteria, &brief.Result} {
 		r := []rune(*text)
@@ -153,9 +168,6 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 	if err != nil {
 		return updated, err
 	}
-	if err := l.clearProgress(ctx, t); err != nil {
-		return updated, err
-	}
 	return updated, l.retireSessions(ctx, ids, now)
 }
 
@@ -170,63 +182,22 @@ func (l *Ledger) retireSessions(ctx context.Context, ids []int64, now int64) err
 }
 
 func (l *Ledger) deliveryAction(ctx context.Context, t sqlc.Task, action string, now int64) (sqlc.Task, error) {
-	stop := action == "stop"
-	if stop && t.Status == StatusReady && !t.ResponsibleSessionID.Valid {
+	if action != "stop" {
+		return t, ErrInvalid
+	}
+	if t.Status == StatusReady && !t.ResponsibleSessionID.Valid {
 		return t, nil
 	}
 	if !IsOpenStatus(t.Status) {
 		return t, ErrConflict
 	}
-	status, note := StatusReady, "Task stopped"
-	switch action {
-	case "stop":
-	case "resume":
-		if t.Status != StatusReady && (t.Status != StatusInProgress || !needsAttention(t)) {
-			return t, ErrConflict
-		}
-		status, note = StatusInProgress, "Task resumed"
-	default:
-		return t, ErrInvalid
-	}
 	updated, err := l.fenceDelivery(ctx, t, now)
 	if err != nil {
 		return updated, err
 	}
-	updated, _, err = l.append(ctx, Owner, updated, status, updated.Title,
-		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(status), Content: note, CreatedAt: now})
-	if err != nil || stop {
-		return updated, err
-	}
-	return l.startDelivery(ctx, updated, now)
-}
-
-// ResumeFromAttention lets the Assignee Bot's Main session restart a stalled or
-// failed delivery once per milestone during its bound attention wake turn.
-func (l *Ledger) ResumeFromAttention(ctx context.Context, actor Actor, source string, t sqlc.Task, note string, now int64) (sqlc.Task, error) {
-	allowed, err := CanResumeAttention(ctx, l.q, actor, source, t)
-	if err != nil {
-		return t, err
-	}
-	if !allowed {
-		return t, ErrForbidden
-	}
-	content := "Task resumed by Main"
-	if strings.TrimSpace(note) != "" {
-		content, err = Content(note)
-		if err != nil {
-			return t, ErrInvalid
-		}
-	}
-	updated, err := l.fenceDelivery(ctx, t, now)
-	if err != nil {
-		return updated, err
-	}
-	updated, _, err = l.append(ctx, actor, updated, StatusInProgress, updated.Title,
-		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: attentionResumeMeta, Content: content, CreatedAt: now})
-	if err != nil {
-		return updated, err
-	}
-	return l.startDelivery(ctx, updated, now)
+	updated, _, err = l.append(ctx, Owner, updated, StatusReady, updated.Title,
+		sqlc.InsertTaskEntryParams{Kind: KindStatus, MetaJson: statusMeta(StatusReady), Content: "Task stopped", CreatedAt: now})
+	return updated, err
 }
 
 // StopDeliverySession converts foreground Stop only when this Session is the
@@ -237,7 +208,7 @@ func (l *Ledger) StopDeliverySession(ctx context.Context, botID string, id, now 
 		return false, err
 	}
 	t, ok, err := ActiveDeliveryTask(ctx, l.q, id)
-	if err != nil || !ok || t.ResponsibleSessionID.Int64 != id {
+	if err != nil || !ok || t.Status != StatusInProgress || t.ResponsibleSessionID.Int64 != id {
 		return false, err
 	}
 	_, err = l.deliveryAction(ctx, t, "stop", now)

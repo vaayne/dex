@@ -204,31 +204,29 @@ sets the order of the shell and workspace changes.
 - **Board.** Use a wide page (`max-w-[1120px]`) with one quick-add bar and a
   3-layer "ball in whose court" layout:
   1. Full-width **Needs you** at the top (the single `primary` focal anchor,
-     hidden when empty): owns every `in_review` task (owner-reviewed tasks keep
-     inline `Approve` actions; non-owner `in_review` tasks show a one-click
-     inspection row), open `needs_attention` tasks, `ask_user` questions, CLI
-     permission prompts, unconfigured Automations, and held events, with an
-     accurate non-duplicated count.
+     hidden when empty): owns every `in_review` task, open `needs_attention`
+     tasks, `ask_user` questions, CLI permission prompts, unconfigured
+     Automations, and held events, with an accurate non-duplicated count.
   2. Spacious 2-column open work below (**In Progress** on the left for active
      `in_progress` tasks; **Up Next** on the right for `ready` tasks). Hide
      empty columns so a single active column fills the width and two columns
      share a 50/50 split. Do not render a standalone `Blocked` strip; pin
      `blocked` tasks to the top of their own column with an urgent status
-     badge. Use scannable task
-     cards (key, relative update time, title, optional one-line goal preview,
-     assignee avatar and name, and status badge).
+     badge. Map the stored `workState` values into 4 Board labels (**In
+     progress**, **Blocked**, **In review**, **Needs attention**). Use scannable
+     task cards (key, relative update time, title, optional one-line goal
+     preview, assignee avatar and name, and status badge).
   3. **Updates** (when present) and **Completed** (`done` and `cancelled`,
      collapsed by default using compact single-line rows) at the bottom.
 - **Task Detail.** Place a compact Status & Action Bar at the top (Status,
-  Assignee Bot, Reviewer, work state, Blocked badge, Delivery session,
-  Stop/Resume delivery, Updated time, and short attention/next-check facts).
-  Place Review and Blocker banners at the top of the main column, followed by
-  a standalone Brief card (Result, Goal, Acceptance criteria) that collapses
-  long briefs by default with an explicit toggle, and a unified Activity
-  Stream (pinned Composer above a newest-first Timeline, demoting Composer
-  submit when Review approval is primary). When context exists (sessions,
-  links, or deliverables), use a wide page with a `20rem` right context rail
-  at `xl` and above; otherwise keep the default single-column width.
+  Assignee Bot, Board state pill, Delivery session, Stop delivery, Updated time,
+  and short attention/next-check facts). Place the Blocker banner at the top of
+  the main column, followed by a standalone Brief card (Result, Goal, Acceptance
+  criteria) that collapses long briefs by default with an explicit toggle, and a
+  unified Activity Stream (pinned Composer with a single **Send** button above a
+  newest-first Timeline). When context exists (sessions, links, or deliverables),
+  use a wide page with a `20rem` right context rail at `xl` and above; otherwise
+  keep the default single-column width.
 
 ## 6. Motion and verification
 

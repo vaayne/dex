@@ -163,7 +163,6 @@ test("summarizeTask respects priority and extracts PR chip", () => {
     title: "Live Task Card",
     status: "in_progress",
     assigneeBotId: "coder",
-    reviewerKind: "owner",
     revision: 1,
     blocked: false,
     blockerCount: 0,
@@ -227,6 +226,6 @@ test("summarizeTask respects priority and extracts PR chip", () => {
       { key: "T-44" },
     ),
   ).toEqual({
-    text: "Working",
+    text: "In progress",
   });
 });

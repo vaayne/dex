@@ -18,13 +18,32 @@ export const workLabel: Record<TaskWorkState, string> = {
   queued: "Queued",
 };
 
+export type BoardState = "In progress" | "Blocked" | "In review" | "Needs attention";
+
+/** Maps the 7 stored TaskWorkState values into the 4 Board labels. */
+export function boardState(workState: TaskWorkState): BoardState {
+  switch (workState) {
+    case "working":
+    case "deciding":
+    case "queued":
+      return "In progress";
+    case "needs_input":
+    case "waiting":
+      return "Blocked";
+    case "review":
+      return "In review";
+    case "needs_attention":
+      return "Needs attention";
+  }
+}
+
 export function nextStatuses(status: TaskStatus): TaskStatus[] {
   switch (status) {
     case "done":
     case "cancelled":
       return ["in_progress"];
     case "in_review":
-      return ["cancelled"];
+      return ["done", "cancelled"];
     case "in_progress":
       return ["ready", "in_review", "done", "cancelled"];
     case "ready":
@@ -87,8 +106,8 @@ export function isTaskHalted(task: Pick<TaskSummary, "blocked">): boolean {
 }
 
 export type BoardTaskGroups = {
-  /** Open in_review tasks without an owner reviewer (owner reviews come from attention.taskReviews). */
-  unassignedReviews: TaskSummary[];
+  /** Open in_review tasks waiting for Main or Owner acceptance. */
+  inReview: TaskSummary[];
   /** Open non-review tasks whose workState is needs_attention. */
   needsAttention: TaskSummary[];
   /** Active in_progress tasks, with blocked tasks pinned first. */
@@ -102,14 +121,10 @@ export type BoardTaskGroups = {
 };
 
 /**
- * Partition Board tasks into the 3-layer "ball in whose court" model without double-counting
- * owner-reviewed tasks already owned by `attention.taskReviews`.
+ * Partition Board tasks into the 3-layer "ball in whose court" model.
  */
-export function partitionBoardTasks(
-  tasks: readonly TaskSummary[],
-  ownerReviewKeys: ReadonlySet<string> = new Set(),
-): BoardTaskGroups {
-  const unassignedReviews: TaskSummary[] = [];
+export function partitionBoardTasks(tasks: readonly TaskSummary[]): BoardTaskGroups {
+  const inReview: TaskSummary[] = [];
   const needsAttention: TaskSummary[] = [];
   const inProgressPinned: TaskSummary[] = [];
   const inProgressNormal: TaskSummary[] = [];
@@ -121,10 +136,7 @@ export function partitionBoardTasks(
     if (isClosed(task.status)) {
       completed.push(task);
     } else if (task.status === "in_review") {
-      // Owner reviews are owned by attention.taskReviews (with Approve actions).
-      if (task.reviewerKind !== "owner" && !ownerReviewKeys.has(task.key)) {
-        unassignedReviews.push(task);
-      }
+      inReview.push(task);
     } else if (task.workState === "needs_attention") {
       needsAttention.push(task);
     } else if (task.status === "in_progress") {
@@ -137,7 +149,7 @@ export function partitionBoardTasks(
   }
 
   return {
-    unassignedReviews,
+    inReview,
     needsAttention,
     inProgress: [...inProgressPinned, ...inProgressNormal],
     upNextPinned,

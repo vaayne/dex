@@ -1,19 +1,13 @@
 import { useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import type {
-  Bot,
-  AutomationResultSummary,
-  BoardAttentionSession,
-  TaskSummary,
-} from "../api/generated/types.gen";
-import { getTask, reviewTask, sendMessage } from "../api/generated/sdk.gen";
+import type { Bot, AutomationResultSummary, BoardAttentionSession } from "../api/generated/types.gen";
+import { sendMessage } from "../api/generated/sdk.gen";
 import { playHaptic } from "../lib/native-host";
-import { errorText, refreshBoardAttention, refreshSessions } from "../lib/queries";
+import { refreshBoardAttention, refreshSessions } from "../lib/queries";
 import { useContinueResult, useDismissResults, useReadResults } from "../lib/automation-results";
-import { invalidateTasks } from "../lib/change-stream";
 import { newId } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
 import { MarkdownBody } from "./markdown-body";
@@ -150,109 +144,6 @@ export function QuestionRow({
       {answer.error ? (
         <div className="pl-9">
           <Failure title="Could not send answer" error={answer.error} />
-        </div>
-      ) : null}
-    </li>
-  );
-}
-
-export function TaskReviewRow({
-  task,
-  bot,
-}: {
-  task: Pick<TaskSummary, "key" | "title">;
-  bot: Pick<Bot, "id" | "name">;
-}) {
-  const client = useQueryClient();
-  const [confirmBlockedCount, setConfirmBlockedCount] = useState<number | null>(null);
-
-  const approve = useMutation({
-    mutationFn: async (force: boolean) => {
-      const detail = await getTask({ path: { taskKey: task.key }, throwOnError: true });
-
-      if (detail.data.task.blocked && !force) {
-        setConfirmBlockedCount(detail.data.task.blockerCount || 1);
-
-        return false;
-      }
-
-      const { error, response } = await reviewTask({
-        path: { taskKey: task.key },
-        headers: { "If-Match": detail.data.task.revision },
-        body: { decision: "approve" },
-      });
-
-      if (response?.status === 409 || response?.status === 412) {
-        throw new Error("This review changed. Open the task to inspect the latest update.");
-      }
-
-      if (error) throw new Error(errorText(error));
-
-      return true;
-    },
-    onSuccess: (approved) => {
-      if (!approved) return;
-      setConfirmBlockedCount(null);
-      playHaptic("success");
-
-      return invalidateTasks(client);
-    },
-  });
-
-  return (
-    <li className="space-y-2.5 py-3.5">
-      <div className="flex items-start gap-2.5">
-        <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
-        <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
-        <div className="min-w-0 flex-1">
-          <Link
-            to="/board/$taskKey"
-            params={{ taskKey: task.key }}
-            className="block text-sm font-medium text-foreground hover:underline [overflow-wrap:anywhere]"
-          >
-            <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{task.key}</span>
-            {task.title}
-          </Link>
-          <p className="mt-0.5 text-xs text-muted-foreground">{bot.name} · Waiting for your review</p>
-        </div>
-      </div>
-      {confirmBlockedCount !== null ? (
-        <div role="alert" className="pl-9 text-xs text-orange">
-          This task has {confirmBlockedCount} unresolved {confirmBlockedCount === 1 ? "blocker" : "blockers"}.
-          Approve anyway to force close?
-        </div>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-2 pl-9">
-        <Button
-          size="sm"
-          className={controlSize}
-          disabled={approve.isPending}
-          onClick={() => approve.mutate(confirmBlockedCount !== null)}
-        >
-          {confirmBlockedCount !== null ? "Approve anyway" : "Approve"}
-        </Button>
-        {confirmBlockedCount !== null ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className={controlSize}
-            disabled={approve.isPending}
-            onClick={() => setConfirmBlockedCount(null)}
-          >
-            Cancel
-          </Button>
-        ) : null}
-        <Link
-          className={buttonVariants({ variant: "ghost", size: "sm", className: controlSize })}
-          to="/board/$taskKey"
-          params={{ taskKey: task.key }}
-        >
-          View
-        </Link>
-      </div>
-      {approve.error ? (
-        <div className="pl-9">
-          <Failure title="Could not approve task" error={approve.error} />
         </div>
       ) : null}
     </li>

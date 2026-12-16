@@ -7,7 +7,7 @@ import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/re
 import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { BotAvatar } from "../components/bot-avatar";
-import { QuestionRow, ResultGroupRow, TaskReviewRow, groupResults } from "../components/board-results";
+import { QuestionRow, ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Spinner } from "../components/feedback";
 import { HeldEventRows } from "../components/held-events";
 import { FramedPage } from "../components/page";
@@ -16,7 +16,7 @@ import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/au
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
-import { briefPreview, isClosed, partitionBoardTasks, statusLabel, workLabel } from "../lib/tasks";
+import { boardState, briefPreview, isClosed, partitionBoardTasks, statusLabel } from "../lib/tasks";
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
@@ -73,19 +73,17 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     interactions,
     results,
     setup,
-    taskReviews,
     taskAttention,
     held: heldEvents,
     needsYouCount,
   } = attentionItems(summary.data, held.data, bot);
 
-  const ownerReviewKeys = new Set(taskReviews.map((item) => item.key));
-  const groups = partitionBoardTasks(tasks.data?.tasks ?? [], ownerReviewKeys);
+  const groups = partitionBoardTasks(tasks.data?.tasks ?? []);
 
   const boardNeedsYouCount = boardNeedsYouTotal(
     needsYouCount,
     taskAttention.length,
-    groups.unassignedReviews.length,
+    groups.inReview.length,
     groups.needsAttention.length,
   );
 
@@ -181,10 +179,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                   </Link>
                 </li>
               ))}
-              {taskReviews.map((task) => (
-                <TaskReviewRow key={task.key} task={task} bot={botOf(task.assigneeBotId)} />
-              ))}
-              {groups.unassignedReviews.map((task) => (
+              {groups.inReview.map((task) => (
                 <NeedsYouTaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} kind="review" />
               ))}
               {groups.needsAttention.map((task) => (
@@ -726,22 +721,21 @@ function taskStatusHint(task: TaskSummary): TaskHint {
   }
 
   if (task.blocked) {
-    if (task.workState) {
-      return { label: `Blocked · ${workLabel[task.workState]}`, urgent: true };
-    }
-
     return { label: "Blocked", urgent: true };
   }
 
-  if (task.workState === "needs_attention" || task.workState === "needs_input") {
-    return { label: workLabel[task.workState], urgent: true };
+  if (task.workState) {
+    const label = boardState(task.workState);
+    const urgent = label !== "In progress";
+
+    return { label, urgent };
   }
 
   if (task.status === "in_review") {
-    return { label: "In Review", urgent: true };
+    return { label: "In review", urgent: true };
   }
 
-  return { label: task.workState ? workLabel[task.workState] : statusLabel[task.status] };
+  return { label: statusLabel[task.status] };
 }
 
 function taskStatusDotClass(task: TaskSummary) {

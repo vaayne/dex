@@ -49,7 +49,7 @@
           Task Ledger (T-N)<small>tasks + append-only task_entries</small>
         </div>
         <div class="dex-board-en-card">
-          Needs You<small>Active questions, Owner reviews, missing models</small>
+          Needs You<small>Active questions, In review, Needs attention, missing models</small>
         </div>
         <div class="dex-board-en-card">
           Held Events<small>Unmatched / multi-task Source events (event_holds)</small>
@@ -66,13 +66,13 @@
         </div>
         <div class="dex-board-en-zones c3">
           <div class="dex-board-en-zone">
-            <div class="dex-board-en-zhead">Delivery Session</div>
+            <div class="dex-board-en-zhead">Task &amp; Main Sessions</div>
             <div class="dex-board-en-stack">
               <div class="dex-board-en-node pri">
-                Web + Channels<small>Short replies &amp; triage</small>
+                Main (Manager)<small>Accepts in_review, steers via Timeline</small>
               </div>
               <div class="dex-board-en-node">
-                task_update / post<small>Receives coalesced task_wake</small>
+                Task Session<small>task_post / in_review; steered by Timeline</small>
               </div>
               <div class="dex-board-en-node">
                 ask_user<small>1 active question per Session</small>
@@ -121,7 +121,7 @@
                 session_new<small>Review in a child Session</small>
               </div>
               <div class="dex-board-en-node">
-                Report findings<small>Owner decides on Board</small>
+                Report findings<small>Main or Owner accepts on Board</small>
               </div>
             </div>
           </div>

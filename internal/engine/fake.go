@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"html"
 	"maps"
 	"regexp"
 	"slices"
@@ -99,6 +100,7 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 		case "tool", "tool-report-fail", "direct", "direct-content":
 			// The fixture parses the user prompt as literal arguments, not natural language.
 			text = fakeWithoutTask(text)
+			text = fakeUnwrapTaskWake(text)
 			if strings.HasPrefix(text, "[Monitor due: ") || strings.HasPrefix(text, "[Monitor terminal check: ") || strings.HasPrefix(text, answerTextPrefix) {
 				_, text, _ = strings.Cut(text, "\n")
 			}
@@ -449,6 +451,44 @@ func fakeExposed(t ai.TranscriptContext, name string) bool {
 		}
 	}
 	return exposed
+}
+
+// fakeUnwrapTaskWake extracts the inner command text from a frozen timeline_entry
+// Task wake so faux/tool can exercise tool calls inside a steered delivery turn.
+func fakeUnwrapTaskWake(text string) string {
+	if strings.HasPrefix(text, "Task wake: ") {
+		if _, rest, ok := strings.Cut(text, "\n\n"); ok {
+			text = rest
+		}
+	}
+	if !strings.HasPrefix(text, "{") {
+		return text
+	}
+	var payload struct {
+		Items []struct {
+			Reason string `json:"reason"`
+			Output string `json:"output"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(text), &payload); err != nil || len(payload.Items) == 0 {
+		return text
+	}
+	last := payload.Items[len(payload.Items)-1]
+	if last.Reason != "timeline_entry" || last.Output == "" {
+		return text
+	}
+	out := last.Output
+	if strings.HasPrefix(out, "Owner wrote on Task ") {
+		if _, body, ok := strings.Cut(out, "\n"); ok {
+			return body
+		}
+	}
+	if strings.HasPrefix(out, "<task-entry ") && strings.HasSuffix(out, "</task-entry>") {
+		if _, rest, ok := strings.Cut(out, ">"); ok {
+			return html.UnescapeString(strings.TrimSuffix(rest, "</task-entry>"))
+		}
+	}
+	return out
 }
 
 func fakeBashCommand(text string) string {

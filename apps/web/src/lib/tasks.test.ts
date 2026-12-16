@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TaskSummary } from "../api/generated/types.gen";
 import {
+  boardState,
   briefPreview,
   isLongBrief,
   latestTaskSession,
@@ -15,7 +16,6 @@ function makeTask(overrides: Partial<TaskSummary> & Pick<TaskSummary, "key" | "s
     number: Number(overrides.key.replace(/\D/g, "")) || 1,
     title: overrides.key,
     assigneeBotId: "default",
-    reviewerKind: "",
     revision: 1,
     blocked: false,
     blockerCount: 0,
@@ -71,26 +71,30 @@ describe("sortTimelineNewestFirst", () => {
   });
 });
 
+describe("boardState", () => {
+  it("maps the 7 stored TaskWorkState values into 4 Board labels", () => {
+    expect(boardState("working")).toBe("In progress");
+    expect(boardState("deciding")).toBe("In progress");
+    expect(boardState("queued")).toBe("In progress");
+    expect(boardState("needs_input")).toBe("Blocked");
+    expect(boardState("waiting")).toBe("Blocked");
+    expect(boardState("review")).toBe("In review");
+    expect(boardState("needs_attention")).toBe("Needs attention");
+  });
+});
+
 describe("partitionBoardTasks", () => {
-  it("routes all in_review and needs_attention tasks to Needs you without double-counting owner reviews", () => {
+  it("routes all in_review and needs_attention tasks to Needs you", () => {
     const tasks = [
-      makeTask({ key: "T-1", status: "in_review", reviewerKind: "owner" }),
-      makeTask({ key: "T-2", status: "in_review", reviewerKind: "owner", workState: "needs_attention" }),
-      makeTask({ key: "T-3", status: "in_review", reviewerKind: "" }),
-      makeTask({
-        key: "T-4",
-        status: "in_review",
-        reviewerKind: "",
-        workState: "needs_attention",
-        blocked: true,
-      }),
+      makeTask({ key: "T-1", status: "in_review" }),
+      makeTask({ key: "T-2", status: "in_review", workState: "needs_attention", blocked: true }),
       makeTask({ key: "T-5", status: "in_progress", workState: "needs_attention" }),
       makeTask({ key: "T-6", status: "in_progress", workState: "working" }),
     ];
 
-    const groups = partitionBoardTasks(tasks, new Set(["T-1", "T-2"]));
+    const groups = partitionBoardTasks(tasks);
 
-    expect(groups.unassignedReviews.map((t) => t.key)).toEqual(["T-3", "T-4"]);
+    expect(groups.inReview.map((t) => t.key)).toEqual(["T-1", "T-2"]);
     expect(groups.needsAttention.map((t) => t.key)).toEqual(["T-5"]);
     expect(groups.inProgress.map((t) => t.key)).toEqual(["T-6"]);
   });
@@ -115,9 +119,10 @@ describe("partitionBoardTasks", () => {
 });
 
 describe("nextStatuses", () => {
-  it("allows closing ready and in_progress tasks directly to done", () => {
+  it("allows closing ready, in_progress, and in_review tasks directly to done", () => {
     expect(nextStatuses("in_progress")).toContain("done");
     expect(nextStatuses("ready")).toContain("done");
+    expect(nextStatuses("in_review")).toEqual(["done", "cancelled"]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Check, ChevronDown, FileText, GitPullRequest, Send, X } from "lucide-react";
@@ -7,11 +7,10 @@ import {
   listBotsOptions,
   listTasksOptions,
 } from "../../api/generated/@tanstack/react-query.gen";
-import { createTaskEntry, reviewTask, sendMessage, updateTask } from "../../api/generated/sdk.gen";
+import { createTaskEntry, updateTask } from "../../api/generated/sdk.gen";
 import type {
   Bot,
   TaskEntry,
-  TaskReview,
   TaskStatus,
   TaskSummary,
   TaskUpdate,
@@ -22,8 +21,8 @@ import { invalidateTasks } from "../../lib/change-stream";
 import { artifactVersionUrlsIn, playHaptic } from "../../lib/native-host";
 import { errorText } from "../../lib/queries";
 import { extractPrLink, summarizeTask, type PrLink, type TaskCardRef } from "../../lib/task-card";
-import { latestTaskSession, statusLabel, workLabel } from "../../lib/tasks";
-import { cn, newId } from "../../lib/utils";
+import { boardState, latestTaskSession, statusLabel } from "../../lib/tasks";
+import { cn } from "../../lib/utils";
 import { BotAvatar } from "../bot-avatar";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -65,14 +64,16 @@ function statusPillMeta(status: TaskStatus, workState?: TaskWorkState, blocked?:
   }
 
   if (status === "in_progress") {
+    const label = workState ? boardState(workState) : "In progress";
+
     return {
-      label: workState ? workLabel[workState] : "Working",
-      className: "bg-primary/10 text-primary",
+      label,
+      className: label === "In progress" ? "bg-primary/10 text-primary" : "bg-orange-tint text-orange",
     };
   }
 
   if (status === "in_review") {
-    return { label: "In Review", className: "bg-orange-tint text-orange" };
+    return { label: "In review", className: "bg-orange-tint text-orange" };
   }
 
   if (status === "done") {
@@ -207,7 +208,6 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const [requestingChanges, setRequestingChanges] = useState(false);
   const [confirmForceApprove, setConfirmForceApprove] = useState(false);
   const [reviewFeedback, setReviewFeedback] = useState("");
-  const pendingMessage = useRef<{ id: string; text: string; sessionId: number } | null>(null);
   const drawerId = useId();
 
   // Collapsed state shares the Board list cache (zero N+1 fetches).
@@ -231,7 +231,6 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const title = liveTask?.title ?? taskRef.title ?? key;
   const status: TaskStatus = liveTask?.status ?? taskRef.status ?? "ready";
   const workState = liveTask?.workState ?? taskRef.workState;
-  const held = Boolean(liveTask?.attentionReason && liveTask.attentionReason !== "delayed");
   const blocked = liveTask?.blocked ?? taskRef.blocked ?? false;
   const assigneeBotId = liveTask?.assigneeBotId ?? taskRef.assigneeBotId ?? currentBotId;
   const responsibleSessionId = liveTask?.responsibleSessionId ?? taskRef.responsibleSessionId;
@@ -268,37 +267,9 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
 
       if (error) throw new Error(errorText(error));
     },
-    onSuccess: () => invalidateTasks(client),
-  });
-
-  const submitReview = useMutation({
-    mutationFn: async ({ decision, note }: { decision: TaskReview["decision"]; note?: string }) => {
-      if (!liveTask) {
-        await invalidateTasks(client);
-        throw new TaskConflict("Task details are still loading. Please try again.");
-      }
-
-      const { error, response } = await reviewTask({
-        path: { taskKey: liveTask.key },
-        headers: { "If-Match": liveTask.revision },
-        body: {
-          decision,
-          note: note?.trim() || undefined,
-        },
-      });
-
-      if (response?.status === 409 || response?.status === 412) {
-        await invalidateTasks(client);
-        throw new TaskConflict("The review state changed. Refreshed — please check and try again.");
-      }
-
-      if (error) throw new Error(errorText(error));
-    },
-    onSuccess: async (_, { decision }) => {
-      if (decision === "approve") playHaptic("success");
-      setRequestingChanges(false);
+    onSuccess: async (_, changes) => {
+      if (changes.status === "done") playHaptic("success");
       setConfirmForceApprove(false);
-      setReviewFeedback("");
       await invalidateTasks(client);
     },
   });
@@ -310,7 +281,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
       return;
     }
 
-    submitReview.mutate({ decision: "approve" });
+    patchTask.mutate({ status: "done" });
   }
 
   const sendUpdate = useMutation({
@@ -319,24 +290,6 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
 
       if (!trimmed) return;
 
-      if (liveTask && status === "in_progress" && liveTask.responsibleSessionId) {
-        const sessionId = liveTask.responsibleSessionId;
-
-        const id =
-          pendingMessage.current?.text === trimmed && pendingMessage.current.sessionId === sessionId
-            ? pendingMessage.current.id
-            : newId();
-
-        pendingMessage.current = { id, text: trimmed, sessionId };
-        await sendMessage({
-          path: { botId: liveTask.assigneeBotId, sessionId },
-          body: { id, text: trimmed, taskId: liveTask.id },
-          throwOnError: true,
-        });
-
-        return;
-      }
-
       await createTaskEntry({
         path: { taskKey: key },
         body: { content: trimmed },
@@ -344,14 +297,15 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
       });
     },
     onSuccess: async () => {
-      pendingMessage.current = null;
       setNoteText("");
+      setRequestingChanges(false);
+      setReviewFeedback("");
       await invalidateTasks(client);
     },
   });
 
-  const busy = patchTask.isPending || submitReview.isPending || sendUpdate.isPending;
-  const mutationError = patchTask.error ?? submitReview.error ?? sendUpdate.error;
+  const busy = patchTask.isPending || sendUpdate.isPending;
+  const mutationError = patchTask.error ?? sendUpdate.error;
 
   const canMessageDelivery = Boolean(liveTask && status === "in_progress" && responsibleSessionId);
 
@@ -371,7 +325,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
   const hasCollapsedPrimaryAction =
     status === "ready" ||
     status === "in_review" ||
-    (status === "in_progress" && (held || Boolean(responsibleSessionId)));
+    (status === "in_progress" && Boolean(responsibleSessionId));
 
   return (
     <section
@@ -458,19 +412,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
             </Button>
           ) : null}
 
-          {status === "in_progress" && held ? (
-            <Button
-              type="button"
-              size="xs"
-              disabled={!canMutate || busy}
-              className={cn("h-7 px-2.5", touchTarget)}
-              onClick={() => patchTask.mutate({ deliveryAction: "resume" })}
-            >
-              Resume
-            </Button>
-          ) : null}
-
-          {status === "in_progress" && !held && responsibleSessionId ? (
+          {status === "in_progress" && responsibleSessionId ? (
             <SessionAction botId={assigneeBotId} sessionId={responsibleSessionId} />
           ) : null}
 
@@ -656,7 +598,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                   event.preventDefault();
 
                   if (!reviewFeedback.trim() || busy) return;
-                  submitReview.mutate({ decision: "request_changes", note: reviewFeedback });
+                  sendUpdate.mutate(reviewFeedback);
                 }}
               >
                 <Input
@@ -697,16 +639,18 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               <div className="flex flex-wrap items-center gap-1.5">
                 {status === "in_progress" ? (
                   <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      disabled={!canMutate || busy}
-                      className={cn("h-7 px-2.5", touchTarget)}
-                      onClick={() => patchTask.mutate({ deliveryAction: held ? "resume" : "stop" })}
-                    >
-                      {held ? "Resume" : "Stop"}
-                    </Button>
+                    {responsibleSessionId ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        disabled={!canMutate || busy}
+                        className={cn("h-7 px-2.5", touchTarget)}
+                        onClick={() => patchTask.mutate({ deliveryAction: "stop" })}
+                      >
+                        Stop
+                      </Button>
+                    ) : null}
                     {responsibleSessionId ? (
                       <SessionAction
                         botId={assigneeBotId}

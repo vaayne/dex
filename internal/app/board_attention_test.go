@@ -177,7 +177,7 @@ func TestBoardAttentionReportsInProgressTaskAttentionWithoutDuplicatingReviews(t
 		Key string `json:"key"`
 	}
 	d.must(t, http.MethodPost, "/api/tasks", map[string]any{
-		"title": "Owner review task", "status": "in_progress", "assigneeBotId": "default", "reviewerKind": "owner",
+		"title": "In review task", "status": "in_progress", "assigneeBotId": "default",
 	}, &inReview, http.StatusCreated)
 	d.must(t, http.MethodPatch, "/api/tasks/"+inReview.Key, map[string]any{"status": "in_review"}, nil)
 
@@ -206,9 +206,6 @@ func TestBoardAttentionReportsInProgressTaskAttentionWithoutDuplicatingReviews(t
 	}
 	if len(*attention.TaskAttention) != 1 || (*attention.TaskAttention)[0].Key != inProg.Key || (*attention.TaskAttention)[0].AssigneeBotId != "default" {
 		t.Fatalf("taskAttention = %+v, want only %s", *attention.TaskAttention, inProg.Key)
-	}
-	if len(attention.TaskReviews) != 1 || attention.TaskReviews[0].Key != inReview.Key {
-		t.Fatalf("taskReviews = %+v, want only %s", attention.TaskReviews, inReview.Key)
 	}
 
 	// Clearing attention_reason returns an empty array rather than null.

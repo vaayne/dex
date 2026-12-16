@@ -21,10 +21,10 @@ func TestUserTracksSessionsFromTwoBotsOnOneTask(t *testing.T) {
 	var detail api.TaskDetail
 	d.setModel(t, "tool")
 	// When Task inputs start a child in each Bot.
-	start := func(title, bot, taskID string) string {
+	start := func(title, bot string) string {
 		t.Helper()
 		d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", *task.ResponsibleSessionId), map[string]string{
-			"id": uuid.NewV7().String(), "taskId": taskID, "text": "session_new " + taskJSON(t, map[string]string{
+			"id": uuid.NewV7().String(), "text": "session_new " + taskJSON(t, map[string]string{
 				"title": title, "bot": bot, "message": "Work on login", "provider": "faux", "modelId": "echo",
 			}),
 		}, nil, http.StatusAccepted)
@@ -37,8 +37,8 @@ func TestUserTracksSessionsFromTwoBotsOnOneTask(t *testing.T) {
 		})
 		return turn.ID
 	}
-	start("Implement login", "", task.Id)
-	start("Review login", "Coder", task.Id)
+	start("Implement login", "")
+	start("Review login", "Coder")
 
 	// Then the Board keeps the delivery session and both child links in link order.
 	d.must(t, http.MethodGet, path, nil, &detail)
@@ -52,14 +52,12 @@ func TestUserTracksSessionsFromTwoBotsOnOneTask(t *testing.T) {
 		t.Fatalf("unexpected session links: %+v", detail.Sessions)
 	}
 
-	// And a replayed link of a third child keeps one link for each Session.
-	child := start("Check login", "Coder", task.Id)
-	var updated tasktools.TaskInfo
-	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]any{"id": task.Id, "session": child}, &updated)
+	// Starting a third child automatically links it without manual task_update session linking.
+	child := start("Check login", "Coder")
 	var tool tasktools.TaskDetail
 	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_read", map[string]string{"id": task.Id}, &tool)
-	if len(updated.Sessions) != 4 || len(tool.Sessions) != 4 || tool.Sessions[3].ID != child ||
+	if len(tool.Sessions) != 4 || tool.Sessions[3].ID != child ||
 		tool.Sessions[3].BotID != coder.ID || tool.Sessions[3].BotName != "Coder" {
-		t.Fatalf("task_read must show delivery and all three child links: update=%+v read=%+v", updated.Sessions, tool.Sessions)
+		t.Fatalf("task_read must show delivery and all three child links: read=%+v", tool.Sessions)
 	}
 }

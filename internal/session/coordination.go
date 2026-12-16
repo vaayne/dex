@@ -17,6 +17,11 @@ import (
 
 // WakeSession signals committed inputs from any producer. Never call it before commit.
 func (s *Service) WakeSession(sessionID int64) {
+	s.coordinationMu.Lock()
+	if gate := s.delivery[sessionID]; gate != nil {
+		gate.retry.reset()
+	}
+	s.coordinationMu.Unlock()
 	s.activityChanged()
 	s.signal(sessionID)
 	s.Wake()
@@ -100,7 +105,8 @@ type retryBackoff struct {
 }
 
 func (r *retryBackoff) reset() {
-	if r.timer != nil && r.timer.Stop() {
+	if r.timer != nil {
+		r.timer.Stop()
 		r.timer = nil
 	}
 	r.delay = 0

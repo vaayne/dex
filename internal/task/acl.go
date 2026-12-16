@@ -4,11 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"strings"
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+)
+
+// Role is the actor's permission level on a Task.
+type Role int
+
+const (
+	RoleNone Role = iota
+	RoleDelivery
+	RoleManager
 )
 
 // Actor is the authenticated identity, separate from the source of the run input.
@@ -16,8 +23,10 @@ type Actor struct {
 	kind      string
 	botID     string
 	child     bool
+	main      bool
 	sessionID int64
 	sourceID  string
+	runInputs []string
 	scoped    bool
 }
 
@@ -31,12 +40,24 @@ var (
 func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID} }
 
 // BotForInput preserves the exact source for transaction-local authorization.
-// Main and ordinary conversations have the same Board policy. A Session in a
-// Task delivery is scoped to that delivery.
-func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission) (Actor, error) {
+// Main and ordinary top-level conversations manage the Bot's Tasks. A Session
+// in an active Task delivery (in_progress or in_review) stays scoped to that delivery.
+func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission, runInputs ...string) (Actor, error) {
+	inputs := runInputs
+	if len(inputs) == 0 && src.ID != "" {
+		inputs = []string{src.ID}
+	}
 	_, scoped, err := ActiveDeliveryTask(ctx, q, conv.ID)
-	return Actor{kind: ActorBot, botID: conv.BotID, sessionID: conv.ID, sourceID: src.ID,
-		child: conv.ParentID.Valid, scoped: scoped}, err
+	return Actor{
+		kind:      ActorBot,
+		botID:     conv.BotID,
+		sessionID: conv.ID,
+		sourceID:  src.ID,
+		runInputs: inputs,
+		child:     conv.ParentID.Valid,
+		main:      conv.ChannelKey == "main",
+		scoped:    scoped,
+	}, err
 }
 
 // Scoped reports whether the Actor is running inside a Task delivery Session.
@@ -66,98 +87,52 @@ func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) 
 	return actor.bound(ctx, q, task.ID)
 }
 
-// CanManage reports Rule A: Owner HTTP, or a non-child Bot on a direct user
-// turn operating on its own Bot's Task (or creating a new top-level Task when
-// not inside a delivery Session). Pure in-memory check.
-func CanManage(actor Actor, source string, task sqlc.Task) bool {
+// CanCreate reports whether actor on source can create a new Task.
+// Task creation requires an Owner HTTP request or a top-level non-child,
+// non-delivery Bot Session on a direct user turn.
+func CanCreate(actor Actor, source string) bool {
 	if source != db.SourceUser {
 		return false
 	}
 	if actor.kind == ActorOwner {
 		return true
 	}
-	if !actor.isBot() || actor.child || actor.sourceID == "" {
+	return actor.isBot() && !actor.child && !actor.scoped && actor.sourceID != ""
+}
+
+func isManager(actor Actor, source string, task sqlc.Task) bool {
+	if actor.kind == ActorOwner {
+		return source == db.SourceUser
+	}
+	if !actor.isBot() || actor.child || actor.scoped || actor.sourceID == "" {
 		return false
 	}
-	if task.ID == "" {
-		return !actor.scoped
+	if task.ID != "" && !actor.isAssignee(task) {
+		return false
 	}
-	return actor.isAssignee(task)
+	switch source {
+	case db.SourceUser:
+		return true
+	case db.SourceWake, db.SourceChild:
+		return actor.main
+	default:
+		return false
+	}
 }
 
-// CanDeliver reports Rule B: the active delivery Session bound to the current
-// generation of an in_progress Task on a user, task wake, or child result turn.
-func CanDeliver(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
-	if task.Status != StatusInProgress {
-		return false, nil
+// CanAct returns the actor's role on task:
+//   - RoleManager: Owner HTTP, or Assignee Bot top-level non-child non-delivery
+//     Session with trusted input (Main on user/wake/child, or non-Main on user).
+//   - RoleDelivery: responsible Session bound to the current generation of an
+//     in_progress Task.
+//   - RoleNone: forbidden.
+func CanAct(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (Role, error) {
+	if isManager(actor, source, task) {
+		return RoleManager, nil
 	}
-	if source != db.SourceUser && source != db.SourceTask && source != db.SourceChild {
-		return false, nil
+	bound, err := actor.bound(ctx, q, task.ID)
+	if err != nil || !bound {
+		return RoleNone, err
 	}
-	return actor.bound(ctx, q, task.ID)
-}
-
-// CanWrite reports A ∪ B for general Task writes (PostEntry, Rename,
-// linkObject, AuthorizeSessionLink). A scoped delivery Session stays isolated
-// to its bound Task.
-func CanWrite(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
-	if actor.scoped {
-		return CanDeliver(ctx, q, actor, source, task)
-	}
-	if CanManage(actor, source, task) {
-		return true, nil
-	}
-	return CanDeliver(ctx, q, actor, source, task)
-}
-
-// CanResumeAttention reports Rule C: the sole non-user write exception, allowing
-// Main to resume a stalled or failed Task once per milestone during its matching
-// task-attention wake turn.
-func CanResumeAttention(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task) (bool, error) {
-	if !actor.isBot() || actor.child || actor.scoped || actor.sourceID == "" {
-		return false, nil
-	}
-	if !actor.isAssignee(task) || task.Status != StatusInProgress ||
-		!needsAttention(task) ||
-		source != db.SourceWake || !strings.HasPrefix(actor.sourceID, AttentionWakePrefix(task.ID, task.Generation)) {
-		return false, nil
-	}
-	resumes, err := q.CountRecentAttentionResumes(ctx, sqlc.CountRecentAttentionResumesParams{
-		TaskID: task.ID, LastMilestoneAt: task.LastMilestoneAt,
-	})
-	if err != nil || resumes >= 1 {
-		return false, err
-	}
-	return true, nil
-}
-
-// AuthorizeSessionLink checks both the Task and the parent of the Session to link.
-// The child can belong to another Bot; its parent still controls the link.
-func AuthorizeSessionLink(ctx context.Context, q *sqlc.Queries, actor Actor, source string, task sqlc.Task, sessionID int64) error {
-	allowed, err := CanWrite(ctx, q, actor, source, task)
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return ErrForbidden
-	}
-	if actor.kind == ActorOwner {
-		return nil
-	}
-	notChild := fmt.Errorf("%w: session %d is not a child session of this conversation", ErrForbidden, sessionID)
-	child, err := q.GetSession(ctx, sessionID)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !child.ParentID.Valid {
-		return notChild
-	}
-	if err != nil {
-		return err
-	}
-	parent, err := q.GetSession(ctx, child.ParentID.Int64)
-	if err != nil {
-		return err
-	}
-	if parent.ID != actor.sessionID || parent.BotID != actor.botID {
-		return notChild
-	}
-	return nil
+	return RoleDelivery, nil
 }

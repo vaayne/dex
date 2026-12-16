@@ -11,8 +11,8 @@ func TestUserLinksObjectOnlyToOneTask(t *testing.T) {
 	t.Parallel()
 	_, q, svc := openBoardTest(t)
 	ctx := t.Context()
-	owner := createBoardTestTask(t, svc, "Review changes", task.StatusInProgress, "")
-	other := createBoardTestTask(t, svc, "Other work", task.StatusInProgress, "")
+	owner := createBoardTestTask(t, svc, "Review changes", task.StatusInProgress)
+	other := createBoardTestTask(t, svc, "Other work", task.StatusInProgress)
 	const namespace = "test/account"
 	object := task.Object{Type: "proposal", Key: "1"}
 

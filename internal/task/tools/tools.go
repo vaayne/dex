@@ -8,7 +8,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -116,7 +115,7 @@ func mutate[R any](ctx context.Context, s *Service, c engine.TaskContext, action
 	if err := session.CheckToolWrite(ctx, q, conv, source); err != nil {
 		return zero, errors.Join(tasksvc.ErrForbidden, err)
 	}
-	actor, err := tasksvc.BotForInput(ctx, q, conv, source)
+	actor, err := tasksvc.BotForInput(ctx, q, conv, source, c.RunInputIDs...)
 	if err != nil {
 		return zero, err
 	}
@@ -172,15 +171,7 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 			return TaskInfo{}, invalid("the title has 1 to 160 characters")
 		}
 	}
-	if a.Action != "" {
-		if a.Action != "resume" {
-			return TaskInfo{}, invalid("action must be resume")
-		}
-		if title != "" || a.Status != "" || a.Session != "" {
-			return TaskInfo{}, invalid("resume cannot be combined with title, status, or session")
-		}
-	}
-	if title == "" && a.Status == "" && a.Session == "" && a.Action == "" {
+	if title == "" && a.Status == "" {
 		return TaskInfo{}, invalid("give at least one field to change")
 	}
 	return mutate(ctx, s, c, "update", func(q *sqlc.Queries, l *tasksvc.Ledger, actor tasksvc.Actor, source string, now int64) (TaskInfo, error) {
@@ -188,24 +179,23 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		if err != nil {
 			return TaskInfo{}, err
 		}
-		if a.Action == "resume" {
-			note := a.Note
-			if strings.TrimSpace(note) == "" {
-				note = a.Result
-			}
-			task, err = l.ResumeFromAttention(ctx, actor, source, task, note, now)
-			if err != nil {
-				return TaskInfo{}, err
-			}
-			return taskInfo(ctx, q, task)
+		role, err := tasksvc.CanAct(ctx, q, actor, source, task)
+		if err != nil {
+			return TaskInfo{}, err
+		}
+		if role == tasksvc.RoleNone {
+			return TaskInfo{}, tasksvc.ErrForbidden
 		}
 		if a.Status == tasksvc.StatusDone || a.Status == tasksvc.StatusInReview {
-			if title != "" || a.Session != "" {
+			if title != "" {
 				return TaskInfo{}, invalid("acceptance is a separate decision")
 			}
-			if a.Status == tasksvc.StatusDone && tasksvc.CanManage(actor, source, task) {
-				task, err = l.Decide(ctx, actor, source, task, tasksvc.DecisionClose, a.Result, now)
-			} else {
+			switch {
+			case role == tasksvc.RoleManager && a.Status == tasksvc.StatusDone:
+				task, err = l.Close(ctx, actor, source, task, a.Result, now)
+			case role == tasksvc.RoleManager && a.Status == tasksvc.StatusInReview:
+				task, err = l.TransitionStatus(ctx, actor, source, task, tasksvc.StatusInReview, now)
+			default:
 				task, err = l.Submit(ctx, actor, source, task, a.Status, a.Result, now)
 			}
 			if err != nil {
@@ -215,18 +205,14 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		}
 
 		if a.Status != "" && a.Status != task.Status {
-			closing := a.Status == tasksvc.StatusCancelled || !tasksvc.IsOpenStatus(task.Status) && a.Status == tasksvc.StatusReady
 			if a.Status == tasksvc.StatusCancelled {
-				if tasksvc.CanManage(actor, source, task) {
-					task, err = l.Decide(ctx, actor, source, task, tasksvc.DecisionCancel, a.Result, now)
+				if role == tasksvc.RoleManager {
+					task, err = l.Cancel(ctx, actor, source, task, a.Result, now)
 				} else {
 					task, err = l.Submit(ctx, actor, source, task, tasksvc.StatusCancelled, a.Result, now)
 				}
 			} else {
 				task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now)
-			}
-			if closing && errors.Is(err, tasksvc.ErrForbidden) {
-				return TaskInfo{}, fmt.Errorf("%w: only the Assignee Bot on a direct user turn, or the active delivery Session for cancel, can apply this status change", err)
 			}
 			if err != nil {
 				return TaskInfo{}, err
@@ -234,21 +220,6 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		}
 		if title != "" && title != task.Title {
 			if task, err = l.Rename(ctx, actor, source, task, title, now); err != nil {
-				return TaskInfo{}, err
-			}
-		}
-		if a.Session != "" {
-			childID, err := strconv.ParseInt(a.Session, 10, 64)
-			if err != nil {
-				return TaskInfo{}, invalid("session is the ID of a child session of this conversation")
-			}
-			if err := tasksvc.AuthorizeSessionLink(ctx, q, actor, source, task, childID); err != nil {
-				return TaskInfo{}, err
-			}
-			if err := l.LinkSession(ctx, actor, task, childID, now); err != nil {
-				return TaskInfo{}, err
-			}
-			if task, err = q.GetTask(ctx, task.ID); err != nil {
 				return TaskInfo{}, err
 			}
 		}
@@ -262,11 +233,11 @@ func linkObject(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, ac
 	if err != nil {
 		return task, err
 	}
-	allowed, err := tasksvc.CanWrite(ctx, q, actor, source, task)
+	role, err := tasksvc.CanAct(ctx, q, actor, source, task)
 	if err != nil {
 		return task, err
 	}
-	if !allowed {
+	if role == tasksvc.RoleNone {
 		return task, tasksvc.ErrForbidden
 	}
 	n, err := q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: task.AssigneeBotID, TaskID: task.ID, Namespace: l.Namespace, ObjectType: l.Object.Type, ObjectKey: l.Object.Key})

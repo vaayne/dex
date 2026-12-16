@@ -1,7 +1,7 @@
 // Tool outputs arrive as untrusted JSON values of any type.
 /* eslint-disable anti-slop/no-runtime-typeof */
 import type { TaskEntry, TaskStatus, TaskSummary, TaskWorkState, ToolItem } from "../api/generated/types.gen";
-import { statusLabel, workLabel } from "./tasks";
+import { boardState, statusLabel } from "./tasks";
 import { arg, dexTool, type Step } from "./tools";
 
 export type TaskCardRef = {
@@ -221,7 +221,7 @@ function collapseWhitespace(text: string): string {
 }
 
 function fallbackStatusSummary(status: TaskStatus, workState?: TaskWorkState): string {
-  if (workState) return workLabel[workState];
+  if (workState) return boardState(workState);
 
   switch (status) {
     case "ready":

@@ -2,32 +2,30 @@ package task
 
 import (
 	"context"
-	"encoding/json/v2"
+	"strconv"
 	"strings"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
-// Submit applies a delivery Session's closeout decision (Rule B): submit for
-// review, complete when no Reviewer is set, or cancel the delivery.
+// Submit applies a Task Session's closeout decision: submit for review
+// (in_review with verified evidence) or cancel its own delivery.
+// Setting done or ready is forbidden for a Task Session.
 func (l *Ledger) Submit(ctx context.Context, actor Actor, source string, t sqlc.Task, status, result string, now int64) (sqlc.Task, error) {
-	allowed, err := CanDeliver(ctx, l.q, actor, source, t)
+	role, err := CanAct(ctx, l.q, actor, source, t)
 	if err != nil {
 		return t, err
 	}
-	if !allowed {
+	if role != RoleDelivery {
 		return t, ErrForbidden
 	}
 	switch status {
-	case StatusInReview, StatusDone:
-		if status == StatusDone && t.ReviewerKind != "" {
-			return t, ErrInvalid
-		}
+	case StatusInReview:
 		body, err := Content(result)
 		if err != nil {
 			return t, ErrInvalid
 		}
-		work, err := InspectWork(ctx, l.q, t, actor.sourceID)
+		work, err := InspectWork(ctx, l.q, t, actor.runInputs...)
 		if err != nil {
 			return t, err
 		}
@@ -38,17 +36,18 @@ func (l *Ledger) Submit(ctx context.Context, actor Actor, source string, t sqlc.
 		if err != nil {
 			return t, err
 		}
-		t, entry, err := l.append(ctx, actor, t, t.Status, t.Title, sqlc.InsertTaskEntryParams{
+		t, _, err = l.append(ctx, actor, t, t.Status, t.Title, sqlc.InsertTaskEntryParams{
 			Kind: KindDecision, Content: body, CreatedAt: now,
 		})
 		if err != nil {
 			return t, err
 		}
-		t, err = l.changeStatus(ctx, actor, t, status, now)
+		var statusEntry sqlc.TaskEntry
+		t, statusEntry, err = l.changeStatusEntry(ctx, actor, t, StatusInReview, now)
 		if err != nil {
 			return t, err
 		}
-		if err := l.enqueueTaskNotice(ctx, t, entry.ID, "decision", body, now); err != nil {
+		if err := l.wakeMain(ctx, t, "review", strconv.FormatInt(statusEntry.ID, 10), mainWakeBody(t, "review", body), now); err != nil {
 			return t, err
 		}
 		return l.q.GetTask(ctx, t.ID)
@@ -77,146 +76,109 @@ func (l *Ledger) Submit(ctx context.Context, actor Actor, source string, t sqlc.
 			return t, err
 		}
 		return l.q.GetTask(ctx, t.ID)
+	case StatusDone, StatusReady:
+		return t, ErrForbidden
 	default:
 		return t, ErrInvalid
 	}
 }
 
-// Decide applies a management decision (Rule A): close, request_changes,
-// cancel, or reopen.
-func (l *Ledger) Decide(ctx context.Context, actor Actor, source string, t sqlc.Task, decision, note string, now int64) (sqlc.Task, error) {
-	if !CanManage(actor, source, t) {
+// Close accepts or closes an open Task as a Manager (Owner HTTP or Main/top-level user turn).
+// When closing an in_review Task without a new result, the prior AcceptanceResult is preserved.
+func (l *Ledger) Close(ctx context.Context, actor Actor, source string, t sqlc.Task, result string, now int64) (sqlc.Task, error) {
+	role, err := CanAct(ctx, l.q, actor, source, t)
+	if err != nil {
+		return t, err
+	}
+	if role != RoleManager {
 		return t, ErrForbidden
 	}
-	if actor.scoped {
-		bound, err := actor.bound(ctx, l.q, t.ID)
+	origStatus := t.Status
+	if !IsOpenStatus(origStatus) {
+		return t, ErrConflict
+	}
+	var body string
+	if strings.TrimSpace(result) != "" {
+		body, err = Content(result)
 		if err != nil {
-			return t, err
-		}
-		if !bound {
-			return t, ErrForbidden
+			return t, ErrInvalid
 		}
 	}
-	origStatus := t.Status
-	switch decision {
-	case DecisionClose:
-		if !IsOpenStatus(origStatus) {
-			return t, ErrConflict
-		}
-		trimmed := strings.TrimSpace(note)
-		if trimmed != "" {
-			var err error
-			trimmed, err = Content(trimmed)
-			if err != nil {
-				return t, ErrInvalid
-			}
-		} else if actor.kind != ActorOwner && (origStatus != StatusInReview || t.AcceptanceResult == "") {
-			return t, ErrInvalid
-		}
-		priorResult := t.AcceptanceResult
-		if t.ResponsibleSessionID.Valid {
-			var err error
-			t, err = l.fenceDelivery(ctx, t, now)
-			if err != nil {
-				return t, err
-			}
-		}
-		body := trimmed
-		if body == "" || (actor.kind == ActorOwner && origStatus == StatusInReview && priorResult != "") {
-			body = priorResult
-		}
-		var err error
-		if body != "" {
-			t, err = l.q.SetTaskAcceptance(ctx, sqlc.SetTaskAcceptanceParams{ID: t.ID, Generation: t.Generation, At: now, Result: body})
-			if err != nil {
-				return t, err
-			}
-		}
-		if actor.kind == ActorOwner && origStatus == StatusInReview {
-			meta, err := json.Marshal(struct {
-				Decision string `json:"decision"`
-				Status   string `json:"status"`
-			}{ReviewApprove, StatusDone})
-			if err != nil {
-				return t, err
-			}
-			var entry sqlc.TaskEntry
-			t, entry, err = l.append(ctx, actor, t, StatusDone, t.Title, sqlc.InsertTaskEntryParams{
-				Kind: KindStatus, Content: trimmed, MetaJson: string(meta), CreatedAt: now,
-			})
-			if err != nil {
-				return t, err
-			}
-			if err := l.clearProgress(ctx, t); err != nil {
-				return t, err
-			}
-			if err := l.enqueueTaskNotice(ctx, t, entry.ID, "accepted", "Review approved. "+t.AcceptanceResult, now); err != nil {
-				return t, err
-			}
-			return l.q.GetTask(ctx, t.ID)
-		}
-		if body != "" {
-			t, _, err = l.append(ctx, actor, t, t.Status, t.Title, sqlc.InsertTaskEntryParams{
-				Kind: KindDecision, Content: body, CreatedAt: now,
-			})
-			if err != nil {
-				return t, err
-			}
-		}
-		t, err = l.changeStatus(ctx, actor, t, StatusDone, now)
-		if err != nil {
-			return t, err
-		}
-		return l.q.GetTask(ctx, t.ID)
-	case DecisionRequestChanges:
-		if origStatus != StatusInReview {
-			return t, ErrConflict
-		}
-		feedback, err := Content(note)
-		if err != nil {
-			return t, ErrInvalid
-		}
-		meta, err := json.Marshal(struct {
-			Decision string `json:"decision"`
-			Status   string `json:"status"`
-		}{ReviewRequestChanges, StatusInProgress})
-		if err != nil {
-			return t, err
-		}
+	priorResult := t.AcceptanceResult
+	if t.ResponsibleSessionID.Valid {
 		t, err = l.fenceDelivery(ctx, t, now)
 		if err != nil {
 			return t, err
 		}
-		t, _, err = l.append(ctx, actor, t, StatusInProgress, t.Title, sqlc.InsertTaskEntryParams{
-			Kind: KindStatus, Content: feedback, MetaJson: string(meta), CreatedAt: now,
+	}
+	accepted := body
+	if accepted == "" && origStatus == StatusInReview {
+		accepted = priorResult
+	}
+	if accepted != "" {
+		t, err = l.q.SetTaskAcceptance(ctx, sqlc.SetTaskAcceptanceParams{ID: t.ID, Generation: t.Generation, At: now, Result: accepted})
+		if err != nil {
+			return t, err
+		}
+	}
+	t, _, err = l.append(ctx, actor, t, StatusDone, t.Title, sqlc.InsertTaskEntryParams{
+		Kind: KindStatus, MetaJson: statusMeta(StatusDone), Content: accepted, CreatedAt: now,
+	})
+	if err != nil {
+		return t, err
+	}
+	return l.q.GetTask(ctx, t.ID)
+}
+
+// Cancel cancels an open Task as a Manager, fencing any active delivery.
+func (l *Ledger) Cancel(ctx context.Context, actor Actor, source string, t sqlc.Task, result string, now int64) (sqlc.Task, error) {
+	role, err := CanAct(ctx, l.q, actor, source, t)
+	if err != nil {
+		return t, err
+	}
+	if role != RoleManager {
+		return t, ErrForbidden
+	}
+	if !IsOpenStatus(t.Status) {
+		return t, ErrConflict
+	}
+	var body string
+	if strings.TrimSpace(result) != "" {
+		body, err = Content(result)
+		if err != nil {
+			return t, ErrInvalid
+		}
+	}
+	t, err = l.fenceDelivery(ctx, t, now)
+	if err != nil {
+		return t, err
+	}
+	if body != "" {
+		t, _, err = l.append(ctx, actor, t, t.Status, t.Title, sqlc.InsertTaskEntryParams{
+			Kind: KindDecision, Content: body, CreatedAt: now,
 		})
 		if err != nil {
 			return t, err
 		}
-		return l.startDelivery(ctx, t, now)
-	case DecisionCancel:
-		if !IsOpenStatus(origStatus) {
-			return t, ErrConflict
-		}
-		t, err := l.fenceDelivery(ctx, t, now)
-		if err != nil {
-			return t, err
-		}
-		return l.changeStatus(ctx, actor, t, StatusCancelled, now)
-	case DecisionReopen:
-		if IsOpenStatus(origStatus) {
-			return t, ErrConflict
-		}
-		t, err := l.fenceDelivery(ctx, t, now)
-		if err != nil {
-			return t, err
-		}
-		return l.changeStatus(ctx, actor, t, StatusReady, now)
-	default:
-		return t, ErrInvalid
 	}
+	return l.changeStatus(ctx, actor, t, StatusCancelled, now)
 }
 
-func (l *Ledger) clearProgress(ctx context.Context, t sqlc.Task) error {
-	return l.q.SupersedeTaskProgress(ctx, "task-progress:"+t.ID)
+// Reopen reopens a closed Task to ready as a Manager.
+func (l *Ledger) Reopen(ctx context.Context, actor Actor, source string, t sqlc.Task, now int64) (sqlc.Task, error) {
+	role, err := CanAct(ctx, l.q, actor, source, t)
+	if err != nil {
+		return t, err
+	}
+	if role != RoleManager {
+		return t, ErrForbidden
+	}
+	if IsOpenStatus(t.Status) {
+		return t, ErrConflict
+	}
+	t, err = l.fenceDelivery(ctx, t, now)
+	if err != nil {
+		return t, err
+	}
+	return l.changeStatus(ctx, actor, t, StatusReady, now)
 }

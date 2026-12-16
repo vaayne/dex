@@ -23,7 +23,7 @@ func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {
 	var task api.TaskSummary
 	const tasks = "/api/tasks"
 	d.must(t, http.MethodPost, tasks, map[string]string{
-		"title": "Ship the Board", "assigneeBotId": "default", "status": "in_progress", "reviewerKind": "owner",
+		"title": "Ship the Board", "assigneeBotId": "default", "status": "in_progress",
 	}, &task, http.StatusCreated)
 	keyPath, uuidPath := tasks+"/"+task.Key, tasks+"/"+task.Id
 	for _, path := range []string{keyPath, uuidPath} {
@@ -64,16 +64,21 @@ func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {
 		t.Fatalf("unexpected review: %+v", revised)
 	}
 
-	// Then the Owner can request changes, and approval with a stale If-Match revision fails with 412.
-	reviewPath := uuidPath + "/review"
-	d.must(t, http.MethodPost, reviewPath, map[string]string{"decision": "request_changes", "note": "Add tests"}, &task)
+	// Removed /review endpoint returns 404.
+	d.must(t, http.MethodPost, uuidPath+"/review", map[string]string{"decision": "approve"}, nil, http.StatusNotFound)
+
+	// Then posting a Timeline entry sends in_review back to in_progress on the same Session,
+	// and closing with a stale If-Match revision fails with 412.
+	d.must(t, http.MethodPost, uuidPath+"/entries", map[string]string{"content": "Add tests"}, nil, http.StatusCreated)
+	d.must(t, http.MethodGet, keyPath, nil, &revised)
+	task = revised.Task
 	if task.Status != "in_progress" {
-		t.Fatalf("status = %s after request changes", task.Status)
+		t.Fatalf("status = %s after Owner feedback entry", task.Status)
 	}
 	withRevision(http.MethodPatch, keyPath, task.Revision, http.StatusOK, `{"status":"in_review"}`)
-	withRevision(http.MethodPost, reviewPath, revised.Task.Revision, http.StatusPreconditionFailed, `{"decision":"approve"}`)
+	withRevision(http.MethodPatch, keyPath, task.Revision, http.StatusPreconditionFailed, `{"status":"done"}`)
 	d.must(t, http.MethodGet, keyPath, nil, &revised)
-	withRevision(http.MethodPost, reviewPath, revised.Task.Revision, http.StatusOK, `{"decision":"approve"}`)
+	withRevision(http.MethodPatch, keyPath, revised.Task.Revision, http.StatusOK, `{"status":"done"}`)
 	d.must(t, http.MethodGet, keyPath, nil, &revised)
 	task = revised.Task
 	if task.Status != "done" {

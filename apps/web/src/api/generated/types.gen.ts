@@ -186,8 +186,6 @@ export type PluginList = {
 
 export type TaskStatus = 'ready' | 'in_progress' | 'in_review' | 'done' | 'cancelled';
 
-export type TaskReviewerKind = '' | 'owner';
-
 export type TaskList = {
     tasks: Array<TaskSummary>;
 };
@@ -209,7 +207,6 @@ export type TaskSummary = {
     title: string;
     status: TaskStatus;
     assigneeBotId: string;
-    reviewerKind: TaskReviewerKind;
     revision: number;
     blocked: boolean;
     blockerCount: number;
@@ -242,27 +239,20 @@ export type TaskCreate = {
     title: string;
     status?: 'ready' | 'in_progress';
     assigneeBotId: string;
-    reviewerKind?: TaskReviewerKind;
     acceptanceCriteria?: string;
     note?: string;
 };
 
 export type TaskUpdate = {
-    deliveryAction?: 'stop' | 'resume';
+    deliveryAction?: 'stop';
     title?: string;
     status?: TaskStatus;
     assigneeBotId?: string;
-    reviewerKind?: TaskReviewerKind;
 };
 
 export type TaskEntryCreate = {
     kind?: 'note' | 'decision' | 'artifact';
     content: string;
-};
-
-export type TaskReview = {
-    decision: 'approve' | 'request_changes';
-    note?: string;
 };
 
 export type TaskDetail = {
@@ -305,6 +295,7 @@ export type TaskQuestion = {
     options: Array<string>;
     botId: string;
     sessionId: number;
+    action?: string;
 };
 
 export type HeldEvent = {
@@ -575,10 +566,6 @@ export type MessageInput = {
      */
     attachments?: Array<string>;
     /**
-     * Selects a Task for a Main message by key (for example, T-42) or UUID.
-     */
-    taskId?: string;
-    /**
      * The ID of the open question that this message answers. dex answers 409 when the question is closed. A message without this field never closes a question.
      *
      */
@@ -798,7 +785,6 @@ export type BoardAttention = {
      * Unhandled failed and changed Automation results.
      */
     results: Array<AutomationResultSummary>;
-    taskReviews: Array<BoardAttentionTaskReview>;
     /**
      * In-progress Tasks whose work state is needs_attention.
      */
@@ -2535,54 +2521,6 @@ export type CreateTaskEntryResponses = {
 };
 
 export type CreateTaskEntryResponse = CreateTaskEntryResponses[keyof CreateTaskEntryResponses];
-
-export type ReviewTaskData = {
-    body: TaskReview;
-    headers?: {
-        /**
-         * The expected Task revision as a decimal integer.
-         */
-        'If-Match'?: number;
-    };
-    path: {
-        /**
-         * A Task key such as T-42, or the Task UUID.
-         */
-        taskKey: string;
-    };
-    query?: never;
-    url: '/api/tasks/{taskKey}/review';
-};
-
-export type ReviewTaskErrors = {
-    /**
-     * The request failed.
-     */
-    400: Error;
-    /**
-     * The request failed.
-     */
-    404: Error;
-    /**
-     * The request failed.
-     */
-    409: Error;
-    /**
-     * The request failed.
-     */
-    412: Error;
-};
-
-export type ReviewTaskError = ReviewTaskErrors[keyof ReviewTaskErrors];
-
-export type ReviewTaskResponses = {
-    /**
-     * Reviewed Task.
-     */
-    200: TaskSummary;
-};
-
-export type ReviewTaskResponse = ReviewTaskResponses[keyof ReviewTaskResponses];
 
 export type GetBoardAttentionData = {
     body?: never;

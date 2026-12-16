@@ -15,10 +15,10 @@ const (
 	WakeProcessEnded       = "process_ended"
 	WakeMonitorEnded       = "monitor_ended"
 	WakeAssigned           = "assigned"
+	WakeTimelineEntry      = "timeline_entry"
 	WakeExecutionFailed    = "execution_failed"
 	WakeExecutionCompleted = "execution_completed"
 	WakeExecutionStale     = "execution_stale"
-	WakeUnattended         = "unattended"
 )
 
 type WakeItem struct {
@@ -33,7 +33,7 @@ type WakePayload struct {
 	Items            []WakeItem `json:"items"`
 }
 
-// FilterDecision checks the live scope and any competing work in the admission writer.
+// FilterDecision checks the live scope in the admission writer.
 func FilterDecision(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission) (WakePayload, bool, error) {
 	var payload WakePayload
 	t, err := q.ActiveTaskInput(ctx, sqlc.ActiveTaskInputParams{ID: wake.ID, SessionID: wake.SessionID})
@@ -47,20 +47,19 @@ func FilterDecision(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission) 
 		return payload, false, err
 	}
 	before := len(payload.Items)
-	work, err := InspectWork(ctx, q, t, wake.ID)
-	if err != nil {
-		return payload, false, err
-	}
 	payload.Items = slices.DeleteFunc(payload.Items, func(item WakeItem) bool {
-		return item.TaskKey != FormatKey(t.Number) || item.Reason == WakeUnattended &&
-			(work.live() || len(work.Blockers) > 0 || needsAttention(t))
+		return item.TaskKey != FormatKey(t.Number)
 	})
 	return payload, len(payload.Items) != before, nil
 }
 
 // queueWake coalesces decisions only in the Task's current dedicated Session.
 func (l *Ledger) queueWake(ctx context.Context, botID string, task sqlc.Task, reason string, now int64) (bool, error) {
-	return l.queueDecision(ctx, botID, task, WakeItem{Reason: reason}, now)
+	item := WakeItem{Reason: reason}
+	if reason == WakeAssigned {
+		item.Output = "Start delivery for this Task. Read the Timeline with task_read first. You cannot set status to done; when verified, call task_update with status=\"in_review\" and concrete evidence in result. If blocked on missing prerequisites or an Owner decision, call ask_user naming the missing prerequisites."
+	}
+	return l.queueDecision(ctx, botID, task, item, "reject", now)
 }
 
 // QueueTerminal routes a stable producer fact without giving the producer the
@@ -73,18 +72,21 @@ func (l *Ledger) QueueTerminal(ctx context.Context, source string, item WakeItem
 	if err != nil {
 		return 0, err
 	}
-	queued, err := l.queueDecision(ctx, t.AssigneeBotID, t, item, now)
+	queued, err := l.queueDecision(ctx, t.AssigneeBotID, t, item, "reject", now)
 	if !queued || err != nil {
 		return 0, err
 	}
 	return t.ResponsibleSessionID.Int64, nil
 }
 
-func (l *Ledger) queueDecision(ctx context.Context, botID string, task sqlc.Task, item WakeItem, now int64) (bool, error) {
+func (l *Ledger) queueDecision(ctx context.Context, botID string, task sqlc.Task, item WakeItem, whenBusy string, now int64) (bool, error) {
 	q := l.q
 	target := task.ResponsibleSessionID.Int64
 	if task.Status != StatusInProgress || botID != task.AssigneeBotID || target == 0 {
 		return false, nil
+	}
+	if whenBusy == "" {
+		whenBusy = "reject"
 	}
 
 	item.TaskKey = FormatKey(task.Number)
@@ -99,7 +101,7 @@ func (l *Ledger) queueDecision(ctx context.Context, botID string, task sqlc.Task
 		if err != nil {
 			return false, err
 		}
-		id, err := insertTaskWake(ctx, q, target, string(payload), now)
+		id, err := insertTaskWake(ctx, q, target, string(payload), whenBusy, now)
 		if err != nil {
 			return false, err
 		}
@@ -123,7 +125,10 @@ func (l *Ledger) queueDecision(ctx context.Context, botID string, task sqlc.Task
 		if err != nil {
 			return false, err
 		}
-		if err := q.UpdateUnadmittedTaskWake(ctx, sqlc.UpdateUnadmittedTaskWakeParams{ID: pending.ID, Content: string(content)}); err != nil {
+		if err := q.UpdateUnadmittedTaskWake(ctx, sqlc.UpdateUnadmittedTaskWakeParams{ID: pending.ID, Content: string(content), WhenBusy: whenBusy}); err != nil {
+			return false, err
+		}
+		if _, err := TouchProgress(ctx, q, task, now); err != nil {
 			return false, err
 		}
 	}
@@ -133,7 +138,7 @@ func (l *Ledger) queueDecision(ctx context.Context, botID string, task sqlc.Task
 	return true, nil
 }
 
-func insertTaskWake(ctx context.Context, q *sqlc.Queries, target int64, content string, now int64) (string, error) {
+func insertTaskWake(ctx context.Context, q *sqlc.Queries, target int64, content, whenBusy string, now int64) (string, error) {
 	id := "task-wake:" + uuid.NewV7().String()
-	return id, q.CreateTaskWake(ctx, sqlc.CreateTaskWakeParams{ID: id, SessionID: target, Content: content, CreatedAt: now})
+	return id, q.CreateTaskWake(ctx, sqlc.CreateTaskWakeParams{ID: id, SessionID: target, Content: content, WhenBusy: whenBusy, CreatedAt: now})
 }

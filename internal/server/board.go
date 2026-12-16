@@ -25,10 +25,6 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 	if err != nil {
 		return nil, err
 	}
-	reviews, err := h.Tasks.ListOwnerReviews(ctx)
-	if err != nil {
-		return nil, err
-	}
 	tasks, err := h.Tasks.ListTasks(ctx, task.Filter{Status: task.StatusInProgress})
 	if err != nil {
 		return nil, err
@@ -43,7 +39,7 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 	}
 	out := api.BoardAttention{
 		Sessions: []api.BoardAttentionSession{}, Recent: []api.BoardRecentSession{}, Automations: []api.BoardAttentionAutomation{},
-		Results: make([]api.AutomationResultSummary, 0, len(results)), TaskReviews: make([]api.BoardAttentionTaskReview, 0, len(reviews)),
+		Results:       make([]api.AutomationResultSummary, 0, len(results)),
 		TaskAttention: &taskAttention,
 	}
 	for _, r := range results {
@@ -51,11 +47,6 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 			RunId: r.RunID, BotId: r.BotID, AutomationId: r.AutomationID, AutomationName: r.AutomationName,
 			SessionId: r.SessionID, Outcome: api.AutomationResultSummaryOutcome(r.Outcome), Summary: r.Summary,
 			CreatedAt: r.CreatedAt, Read: r.Read, RunnerId: r.RunnerID, Cwd: r.Cwd,
-		})
-	}
-	for _, r := range reviews {
-		out.TaskReviews = append(out.TaskReviews, api.BoardAttentionTaskReview{
-			Key: task.FormatKey(r.Number), Title: r.Title, AssigneeBotId: r.AssigneeBotID,
 		})
 	}
 	modelChecks := make(map[engine.ModelRef]bool)

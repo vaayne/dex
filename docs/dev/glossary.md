@@ -18,9 +18,10 @@ storage, and execution boundaries.
   and stores it once. See [Sources and held events](tasks.md#sources-and-held-events).
 - **Task**: Work state with a stable key, links, waits, and a Timeline. The
   append-only `task_entries` log records changes. A Task is not a queue. The
-  **Assignee** is the Bot responsible for it. The Owner can require
-  review before completion. Tasks can have linked Sessions across Bots. They
-  have no subtasks or dependencies. See [Tasks](tasks.md).
+  **Assignee** is the Bot responsible for it. The Task Session finishes with
+  `in_review`, and Main or the Owner accepts it as `done`. Tasks can have linked
+  Sessions across Bots. They have no subtasks or dependencies. See
+  [Tasks](tasks.md).
 - **Inbox**: Input that a Session must process. `control.sqlite` stores intent
   and receipts in `submissions`. PiG stores queued input in `pi.inbox` documents
   in the `documents` table of `agents/<id>/state.sqlite`. The two databases
@@ -40,7 +41,7 @@ storage, and execution boundaries.
   Bot **Settings**, with separate Integrations, Channels, and Secrets pages.
 - **Board** (`/board`): The single global workspace across Bots. It shows Tasks,
   **Needs you**, and grouped Automation **Updates**. **Board attention** covers
-  active questions, Owner reviews, Automations that need a model, held
+  active questions, `needs_attention` Tasks, Automations that need a model, held
   events, and unhandled Automation results. Queued Task questions stay in Task
   detail until active. One-way notices stay in transcripts and Channels.
 - **Integrations** (`/integrations`): The hub for shared Skills and MCP

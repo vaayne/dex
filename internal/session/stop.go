@@ -83,15 +83,6 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 				return "", err
 			}
 		}
-		attentionWakes, err := q.ListPendingAttentionWakes(ctx, c.ID)
-		if err != nil {
-			return "", err
-		}
-		for _, wakeID := range attentionWakes {
-			if err := ledger.FallbackAttentionNotice(ctx, wakeID, "unanswered", "", now.Int64); err != nil {
-				return "", err
-			}
-		}
 	} else if s.tasks != nil {
 		if _, err := ledger.StopDeliverySession(ctx, c.BotID, c.ID, now.Int64); err != nil {
 			return "", err

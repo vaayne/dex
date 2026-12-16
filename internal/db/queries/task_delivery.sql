@@ -60,7 +60,7 @@ SELECT
     AND m.state = 'scheduled') AS INTEGER) AS monitors
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
 WHERE i.task_id = @task_id AND i.generation = @generation AND s.status = 'pending' AND s.stop_requested = 0
-    AND s.id <> @exclude_id;
+    AND s.id NOT IN (SELECT value FROM json_each(@exclude_ids));
 
 -- name: ListTaskEventMonitors :many
 SELECT m.* FROM monitors m
@@ -78,11 +78,6 @@ ORDER BY next_check_at, id LIMIT 100;
 UPDATE tasks SET next_check_at = CAST(sqlc.narg(next_check_at) AS INTEGER), attention_reason = @reason
 WHERE tasks.id = @id AND tasks.generation = @generation;
 
--- name: TaskRecoveryStatus :one
--- The ID encodes the Task, generation, and milestone. A withdrawn decision still
--- occupies that recovery slot even after admission removed its task_inputs binding.
-SELECT status FROM submissions WHERE id = @id AND session_id = @session_id AND source = 'task';
-
 -- name: ListTaskScopeSessions :many
 -- Read it before the fence clears the responsible Session.
 WITH RECURSIVE tree(id) AS (
@@ -99,23 +94,15 @@ WHERE id = @id RETURNING *;
 
 -- name: SetTaskAcceptance :one
 UPDATE tasks SET acceptance_result = @result,
-    last_milestone_at = @at, next_check_at = NULL, attention_reason = ''
+    last_milestone_at = max(last_milestone_at, CAST(@at AS INTEGER)), next_check_at = NULL, attention_reason = ''
 WHERE id = @id AND generation = @generation RETURNING *;
 
--- name: CountRecentAttentionResumes :one
-SELECT CAST(count(*) AS INTEGER) FROM task_entries e
-WHERE e.task_id = @task_id
-  AND e.kind = 'status'
-  AND e.meta_json = '{"status":"in_progress","resume":"attention"}'
-  AND e.created_at >= @last_milestone_at
-  AND e.seq > coalesce((SELECT max(r.seq) FROM task_entries r
-      WHERE r.task_id = @task_id AND (r.actor_kind = 'owner' OR (r.kind = 'status' AND r.meta_json <> '{"status":"in_progress","resume":"attention"}'))), 0);
+-- name: ClearTaskAcceptance :one
+UPDATE tasks SET acceptance_result = ''
+WHERE id = @id AND generation = @generation RETURNING *;
 
 -- name: TouchTaskMilestone :one
-UPDATE tasks SET last_milestone_at = max(last_milestone_at + 1, CAST(@at AS INTEGER)), attention_reason = '',
-    next_check_at = CAST(@next_check_at AS INTEGER)
+UPDATE tasks SET last_milestone_at = max(last_milestone_at, CAST(@at AS INTEGER)),
+    attention_reason = CASE WHEN attention_reason = 'legacy_scope_unknown' THEN attention_reason ELSE '' END,
+    next_check_at = CASE WHEN status = 'in_progress' THEN CAST(@next_check_at AS INTEGER) ELSE next_check_at END
 WHERE tasks.id = @id AND tasks.generation = @generation RETURNING *;
-
--- name: SupersedeTaskProgress :exec
-UPDATE outbox_messages SET status = 'superseded'
-WHERE topic_key = @topic_key AND status = 'pending' AND rendered_message = '';

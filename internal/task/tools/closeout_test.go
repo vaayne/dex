@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"database/sql"
 	"errors"
 	"testing"
 
@@ -11,138 +10,41 @@ import (
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-// A native result in Main carries no authority. Only the delivery Session can submit the result.
-func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
+func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 	t.Parallel()
 	s, conn := openTools(t)
 	ctx := t.Context()
 	q := sqlc.New(conn)
 
-	// Given child Sessions of the assignee Main, the reviewer Main, and an assignee top-level Session,
-	// each with a settled turn whose native result goes to its parent.
+	// Given child Sessions and automation / wake / child inputs.
 	if _, err := conn.ExecContext(ctx, `INSERT INTO sessions (id, bot_id, channel_key, execution_id, created_at, parent_id) VALUES
 		(7, 'assignee', 'chat:worker', 7, 1, 1), (8, 'reviewer', 'chat:worker', 8, 1, 2), (9, 'assignee', 'chat:worker-2', 9, 1, 5)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, origin, source, parent_request_id) VALUES
-		('worker-turn', 7, 'x', 'done', 1, '', 'parent', 'user'),
-		('reviewer-turn', 8, 'x', 'done', 1, '', 'parent', 'reviewer-user'),
-		('session-turn', 9, 'x', 'done', 1, '', 'parent', 'session-user'),
-		('rejected-turn', 7, 'x', 'unanswered', 1, '', 'parent', 'user')`); err != nil {
-		t.Fatal(err)
-	}
-	for i, turn := range []string{"worker-turn", "reviewer-turn", "session-turn"} {
-		if n, err := q.CreateTurnResult(ctx, sqlc.CreateTurnResultParams{
-			ID: "result:" + turn, TurnID: turn, Content: `{"session-result":{}}`, CreatedAt: 2,
-			NativeAnswerID: sql.NullInt64{Int64: int64(i + 1), Valid: true},
-		}); err != nil || n != 1 {
-			t.Fatalf("native result of %s: %d, %v", turn, n, err)
-		}
-	}
-	// And a child turn that ended without a native answer, such as a permanent admission rejection.
-	// Its result has the child in result_child_id but no native answer.
-	if n, err := q.CreateTurnResult(ctx, sqlc.CreateTurnResultParams{
-		ID: "result:rejected-turn", TurnID: "rejected-turn", Content: `{"session-result":{"outcome":"failed"}}`, CreatedAt: 2,
-	}); err != nil || n != 1 {
-		t.Fatalf("answerless result: %d, %v", n, err)
-	}
-	// And other Main inputs that are not native results: a session_report, a child failure notice,
-	// a child message, and a Task wake that copies the native result field.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO submissions (id, session_id, content, status, created_at, origin, source, parent_request_id, result_child_id) VALUES
-		('report:worker', 1, 'x', 'done', 1, '', 'child', NULL, NULL),
-		('err:worker', 1, 'x', 'done', 1, '', 'child', NULL, NULL),
-		('child-message', 1, 'x', 'done', 1, '', 'child', 'user', NULL),
-		('copied-result', 1, 'x', 'done', 1, '', 'task', NULL, 7)`); err != nil {
+		('auto-turn', 1, 'x', 'pending', 1, '', 'automation', NULL),
+		('child-message', 1, 'x', 'pending', 1, '', 'child', 'user'),
+		('main-wake', 1, 'x', 'pending', 1, '', 'wake', NULL),
+		('rev-user-live', 2, 'x', 'pending', 1, 'web', 'user', NULL),
+		('session-wake', 5, 'x', 'pending', 1, '', 'wake', NULL),
+		('worker-turn', 7, 'x', 'pending', 1, '', 'parent', 'user')`); err != nil {
 		t.Fatal(err)
 	}
 
-	// And an in-progress Task with no Reviewer, an in-progress Task with Owner review, and a ready Task.
-	create := func(title, status, reviewer string) string {
+	create := func(title, status string) string {
 		t.Helper()
-		p := tasksvc.CreateTaskParams{AssigneeBotID: "assignee", Title: title, Status: status}
-		if reviewer != "" {
-			p.ReviewerKind = reviewer
-		}
-		task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, p)
+		task, err := s.tasks.CreateTask(ctx, tasksvc.Owner, db.SourceUser, tasksvc.CreateTaskParams{
+			AssigneeBotID: "assignee", Title: title, Status: status,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return tasksvc.FormatKey(task.Number)
 	}
-	solo := create("Ship the fix", tasksvc.StatusInProgress, "")
-	reviewed := create("Ship the reviewed fix", tasksvc.StatusInProgress, tasksvc.ActorOwner)
-	ready := create("Start later", tasksvc.StatusReady, "")
-	status := func(key string) string {
-		t.Helper()
-		task, err := tasksvc.Lookup(ctx, q, key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return task.Status
-	}
+	active := create("Ship the fix", tasksvc.StatusInProgress)
+	ready := create("Start later", tasksvc.StatusReady)
 	main := func(source, key string) engine.TaskContext { return toolCall("assignee", 1, source, key) }
-	native := func(key string) engine.TaskContext { return main("result:worker-turn", key) }
 	update := func(c engine.TaskContext, a TaskUpdateArgs) error { _, err := s.Update(ctx, c, a); return err }
-
-	// When other sources, other roles, or other changes use a native result turn, Then dex refuses them.
-	for _, tc := range []struct {
-		name string
-		want error
-		call func() error
-	}{
-		{"done from answerless child result", tasksvc.ErrForbidden, func() error {
-			return update(main("result:rejected-turn", "rejected-done"), TaskUpdateArgs{ID: solo, Status: "done"})
-		}},
-		{"in_review from answerless child result", tasksvc.ErrForbidden, func() error {
-			return update(main("result:rejected-turn", "rejected-review"), TaskUpdateArgs{ID: reviewed, Status: "in_review"})
-		}},
-		{"done from session_report", tasksvc.ErrForbidden, func() error {
-			return update(main("report:worker", "report-done"), TaskUpdateArgs{ID: solo, Status: "done"})
-		}},
-		{"in_review from session_report", tasksvc.ErrForbidden, func() error {
-			return update(main("report:worker", "report-review"), TaskUpdateArgs{ID: reviewed, Status: "in_review"})
-		}},
-		{"done from child failure notice", tasksvc.ErrForbidden, func() error {
-			return update(main("err:worker", "err-done"), TaskUpdateArgs{ID: solo, Status: "done"})
-		}},
-		{"done from child message", tasksvc.ErrForbidden, func() error {
-			return update(main("child-message", "message-done"), TaskUpdateArgs{ID: solo, Status: "done"})
-		}},
-		{"done from copied result field", tasksvc.ErrForbidden, func() error {
-			return update(main("copied-result", "copied-done"), TaskUpdateArgs{ID: solo, Status: "done"})
-		}},
-		{"done from Monitor or Process wake", tasksvc.ErrForbidden, func() error {
-			return update(main("system-wake", "wake-done"), TaskUpdateArgs{ID: solo, Status: "done"})
-		}},
-		{"unrelated Bot cannot see the Task to submit for review", ErrInvalid, func() error {
-			return update(toolCall("reviewer", 2, "result:reviewer-turn", "reviewer-submit"), TaskUpdateArgs{ID: reviewed, Status: "in_review"})
-		}},
-		{"done by assignee top-level Session", tasksvc.ErrForbidden, func() error {
-			return update(toolCall("assignee", 5, "result:session-turn", "session-done"), TaskUpdateArgs{ID: solo, Status: "done"})
-		}},
-		{"start", tasksvc.ErrForbidden, func() error { return update(native("start"), TaskUpdateArgs{ID: ready, Status: "in_progress"}) }},
-		{"move to ready", tasksvc.ErrForbidden, func() error { return update(native("ready"), TaskUpdateArgs{ID: solo, Status: "ready"}) }},
-		{"cancel", tasksvc.ErrForbidden, func() error { return update(native("cancel"), TaskUpdateArgs{ID: solo, Status: "cancelled"}) }},
-		{"rename", tasksvc.ErrForbidden, func() error { return update(native("rename"), TaskUpdateArgs{ID: solo, Title: "Renamed"}) }},
-		{"link session", tasksvc.ErrForbidden, func() error { return update(native("link"), TaskUpdateArgs{ID: solo, Session: "7"}) }},
-		{"done with rename", ErrInvalid, func() error {
-			return update(native("done-rename"), TaskUpdateArgs{ID: solo, Status: "done", Title: "Renamed"})
-		}},
-		{"create", tasksvc.ErrForbidden, func() error { _, err := s.New(ctx, native("new"), TaskNewArgs{Title: "New"}); return err }},
-	} {
-		if err := tc.call(); !errors.Is(err, tc.want) {
-			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
-		}
-	}
-	if got := []string{status(solo), status(reviewed), status(ready)}; got[0] != "in_progress" || got[1] != "in_progress" || got[2] != "ready" {
-		t.Fatalf("refused calls changed status: %v", got)
-	}
-	if task, err := tasksvc.Lookup(ctx, q, solo); err != nil || task.AssigneeBotID != "assignee" || task.Title != "Ship the fix" {
-		t.Fatalf("refused calls changed the Task: %+v, %v", task, err)
-	}
-	if _, err := s.Post(ctx, native("unscoped-post"), TaskPostArgs{ID: solo, Content: "Child result checked"}); !errors.Is(err, tasksvc.ErrForbidden) {
-		t.Fatalf("an unscoped native result must not post: %v", err)
-	}
 
 	decision := func(key, bot, toolKey string) engine.TaskContext {
 		t.Helper()
@@ -157,23 +59,65 @@ func TestUserSubmitsOnlyInCurrentTaskScope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Simulate native admission; the native execution ID differs from the public Session ID.
 		execution = 100 + chat
 		if _, err := conn.ExecContext(ctx, `UPDATE sessions SET execution_id = ? WHERE id = ?`, execution, chat); err != nil {
 			t.Fatal(err)
 		}
 		return toolCall(bot, execution, request, toolKey)
 	}
-	verify := func(key, target string) {
-		t.Helper()
-		c := decision(key, "assignee", "post-"+key)
-		a := TaskUpdateArgs{ID: key, Status: target, Result: "Acceptance criteria verified"}
-		c.Key += "/current"
-		got, err := s.Update(ctx, c, a)
-		if err != nil || got.Status != target || got.AcceptanceResult != a.Result {
-			t.Fatalf("verified Task: %+v, %v", got, err)
+
+	// Automation turns, non-Main wake turns, child Sessions, and unrelated Bots are rejected.
+	for _, tc := range []struct {
+		name string
+		want error
+		call func() error
+	}{
+		{"automation turn on Main", tasksvc.ErrForbidden, func() error {
+			return update(main("auto-turn", "auto-done"), TaskUpdateArgs{ID: active, Status: "done"})
+		}},
+		{"non-Main wake turn", tasksvc.ErrForbidden, func() error {
+			return update(toolCall("assignee", 5, "session-wake", "sess-wake-done"), TaskUpdateArgs{ID: active, Status: "done"})
+		}},
+		{"child Session cannot update", ErrInvalid, func() error {
+			return update(toolCall("assignee", 7, "worker-turn", "child-done"), TaskUpdateArgs{ID: active, Status: "done"})
+		}},
+		{"unrelated Bot cannot see Task", ErrInvalid, func() error {
+			return update(toolCall("reviewer", 2, "rev-user-live", "rev-submit"), TaskUpdateArgs{ID: active, Status: "in_review"})
+		}},
+		{"create on wake turn", tasksvc.ErrForbidden, func() error {
+			_, err := s.New(ctx, main("main-wake", "wake-new"), TaskNewArgs{Title: "New"})
+			return err
+		}},
+		{"done with rename", ErrInvalid, func() error {
+			return update(main("user", "done-rename"), TaskUpdateArgs{ID: active, Status: "done", Title: "Renamed"})
+		}},
+		{"delivery Session cannot set done", tasksvc.ErrForbidden, func() error {
+			return update(decision(active, "assignee", "deliv-done"), TaskUpdateArgs{ID: active, Status: "done", Result: "nope"})
+		}},
+		{"delivery Session cannot set ready", tasksvc.ErrForbidden, func() error {
+			return update(decision(active, "assignee", "deliv-ready"), TaskUpdateArgs{ID: active, Status: "ready"})
+		}},
+	} {
+		if err := tc.call(); !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
 		}
 	}
-	verify(solo, tasksvc.StatusDone)
-	verify(reviewed, tasksvc.StatusInReview)
+
+	// Delivery Session can submit for review.
+	got, err := s.Update(ctx, decision(active, "assignee", "deliv-review"), TaskUpdateArgs{
+		ID: active, Status: tasksvc.StatusInReview, Result: "Acceptance criteria verified",
+	})
+	if err != nil || got.Status != tasksvc.StatusInReview || got.AcceptanceResult != "Acceptance criteria verified" {
+		t.Fatalf("delivery submit in_review = %+v, %v", got, err)
+	}
+
+	// Main on a wake turn can accept (done) and start ready Tasks.
+	done, err := s.Update(ctx, main("main-wake", "main-wake-done"), TaskUpdateArgs{ID: active, Status: tasksvc.StatusDone})
+	if err != nil || done.Status != tasksvc.StatusDone || done.AcceptanceResult != "Acceptance criteria verified" {
+		t.Fatalf("Main wake accept = %+v, %v", done, err)
+	}
+	started, err := s.Update(ctx, main("child-message", "main-child-start"), TaskUpdateArgs{ID: ready, Status: tasksvc.StatusInProgress})
+	if err != nil || started.Status != tasksvc.StatusInProgress {
+		t.Fatalf("Main child turn start = %+v, %v", started, err)
+	}
 }

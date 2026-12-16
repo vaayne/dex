@@ -1,39 +1,22 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Check,
-  ChevronDown,
-  ExternalLink,
-  FileText,
-  Link2,
-  MessageSquare,
-  MoreHorizontal,
-  UserCheck,
-} from "lucide-react";
+import { Check, ChevronDown, FileText, Link2, MessageSquare, MoreHorizontal } from "lucide-react";
 import {
   getTaskOptions,
   listArtifactVersionsOptions,
   listBotsOptions,
   listSessionMonitorsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import {
-  createTaskEntry,
-  reviewTask,
-  sendMessage,
-  stopSessionMonitor,
-  updateTask,
-} from "../api/generated/sdk.gen";
+import { createTaskEntry, sendMessage, stopSessionMonitor, updateTask } from "../api/generated/sdk.gen";
 import type {
   Bot,
   TaskDetail,
   TaskEntry,
   TaskLink,
   TaskQuestion,
-  TaskReview,
-  TaskReviewerKind,
   TaskSession,
   TaskStatus,
   TaskSummary,
@@ -42,7 +25,7 @@ import type {
 import { BotAvatar } from "../components/bot-avatar";
 import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
-import { Field, Select } from "../components/form";
+import { Field } from "../components/form";
 import { MarkdownBody } from "../components/markdown-body";
 import { FramedPage, HeaderBreadcrumb } from "../components/page";
 import { VersionCard } from "../components/bot/version-card";
@@ -61,20 +44,20 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 import { Textarea } from "../components/ui/textarea";
 import { invalidateTasks } from "../lib/change-stream";
 import {
+  boardState,
   isClosed,
   isLongBrief,
   latestTaskSession,
   nextStatuses,
   sortTimelineNewestFirst,
   statusLabel,
-  workLabel,
 } from "../lib/tasks";
 import { errorText, refreshSessions } from "../lib/queries";
 import { newId } from "../lib/utils";
 
 class TaskConflict extends Error {}
 
-type ActiveDialog = "rename" | "reviewer" | null;
+type ActiveDialog = "rename" | null;
 
 export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   const detail = useQuery(getTaskOptions({ path: { taskKey } }));
@@ -146,10 +129,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
 
   const mainColumn = (
     <div className="min-w-0 space-y-6">
-      {task.status === "in_review" ? (
-        <ReviewActionCard task={task} entries={detail.entries} assigneeName={assignee.name} />
-      ) : null}
-
       <BlockerActionCard detail={detail} />
 
       <TaskBriefCard task={task} />
@@ -179,7 +158,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           />
           <DropdownMenuContent align="end" className="w-48">
             <DropdownMenuItem onClick={() => setDialog("rename")}>Rename task</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setDialog("reviewer")}>Set reviewer</DropdownMenuItem>
             <DropdownMenuSeparator />
             {open ? (
               <DropdownMenuItem
@@ -209,7 +187,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           latestSession={latestTaskSession(detail.sessions)}
           pending={patchTask.isPending}
           onPatch={(changes) => patchTask.mutate(changes)}
-          onOpenDialog={setDialog}
         />
 
         {patchTask.error ? <Failure title="Could not update task" error={patchTask.error} /> : null}
@@ -237,18 +214,6 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           }}
         />
       ) : null}
-
-      {dialog === "reviewer" ? (
-        <ReviewerDialog
-          task={task}
-          pending={patchTask.isPending}
-          onClose={() => setDialog(null)}
-          onSave={async (reviewerKind) => {
-            await patchTask.mutateAsync({ reviewerKind });
-            setDialog(null);
-          }}
-        />
-      ) : null}
     </FramedPage>
   );
 }
@@ -270,7 +235,6 @@ function TaskPropertyStrip({
   latestSession,
   pending,
   onPatch,
-  onOpenDialog,
 }: {
   task: TaskSummary;
   assignee: Pick<Bot, "id" | "name">;
@@ -278,19 +242,15 @@ function TaskPropertyStrip({
   latestSession?: TaskSession;
   pending: boolean;
   onPatch: (changes: TaskUpdate) => void;
-  onOpenDialog: (dialog: ActiveDialog) => void;
 }) {
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [confirmForceClose, setConfirmForceClose] = useState(false);
   useNativeBackOverlay(statusOpen, () => setStatusOpen(false));
   useNativeBackOverlay(assigneeOpen, () => setAssigneeOpen(false));
-  // Mirrors the server: an Owner attention hold accepts Resume; "delayed" is a notice.
-  const held = Boolean(task.attentionReason && task.attentionReason !== "delayed");
   const validNext = nextStatuses(task.status);
   const statusOptions: TaskStatus[] = [task.status, ...validNext];
-
-  const reviewerLabel = task.reviewerKind === "owner" ? "Owner" : "None";
+  const stateLabel = task.workState ? boardState(task.workState) : null;
 
   const pillClass =
     "inline-flex h-8 max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
@@ -360,24 +320,17 @@ function TaskPropertyStrip({
           </PopoverContent>
         </Popover>
 
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => onOpenDialog("reviewer")}
-          className={pillClass}
-        >
-          <UserCheck className="size-3.5 text-muted-foreground" aria-hidden />
-          <span className="text-muted-foreground">Reviewer:</span>
-          <span className="font-medium">{reviewerLabel}</span>
-        </button>
-
-        {task.workState ? (
-          <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-            {workLabel[task.workState]}
+        {stateLabel ? (
+          <span
+            className={
+              stateLabel === "In progress"
+                ? "rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                : "inline-flex h-8 items-center rounded-md bg-orange-tint px-2.5 text-xs font-medium text-orange"
+            }
+          >
+            {stateLabel}
           </span>
-        ) : null}
-
-        {task.blocked ? (
+        ) : task.blocked ? (
           <span className="inline-flex h-8 items-center rounded-md bg-orange-tint px-2.5 text-xs font-medium text-orange">
             Blocked
           </span>
@@ -400,15 +353,15 @@ function TaskPropertyStrip({
             Latest session
           </Link>
         ) : null}
-        {!isClosed(task.status) && (task.workState === "needs_attention" || task.responsibleSessionId) ? (
+        {!isClosed(task.status) && task.responsibleSessionId ? (
           <Button
             variant="outline"
             size="xs"
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
-            onClick={() => onPatch({ deliveryAction: held ? "resume" : "stop" })}
+            onClick={() => onPatch({ deliveryAction: "stop" })}
           >
-            {held ? "Resume delivery" : "Stop delivery"}
+            Stop delivery
           </Button>
         ) : null}
 
@@ -511,155 +464,27 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
   );
 }
 
-function ReviewActionCard({
-  task,
-  entries,
-  assigneeName,
-}: {
-  task: TaskSummary;
-  entries: TaskEntry[];
-  assigneeName: string;
-}) {
-  const [requesting, setRequesting] = useState(false);
-  const [confirmApprove, setConfirmApprove] = useState(false);
-  const [feedback, setFeedback] = useState("");
-  const client = useQueryClient();
-
-  const reviewEntry = [...entries]
-    .reverse()
-    .find((entry) => entry.kind === "status" && entry.status === "in_review");
-
-  const review = useMutation({
-    mutationFn: async (decision: TaskReview["decision"]) => {
-      const { error, response } = await reviewTask({
-        path: { taskKey: task.key },
-        headers: { "If-Match": task.revision },
-        body: {
-          decision,
-          note: feedback.trim() || undefined,
-        },
-      });
-
-      if (response?.status === 409 || response?.status === 412) {
-        await invalidateTasks(client);
-        throw new TaskConflict("The review changed. Check the latest update before trying again.");
-      }
-
-      if (error) throw new Error(errorText(error));
-    },
-    onSuccess: async (_, decision) => {
-      if (decision === "approve") playHaptic("success");
-      setFeedback("");
-      setRequesting(false);
-      setConfirmApprove(false);
-      await invalidateTasks(client);
-    },
-  });
-
-  return (
-    <section
-      aria-label="In Review"
-      className="space-y-3 rounded-lg border border-orange/30 bg-orange-tint/40 p-4"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium text-foreground">
-          {assigneeName} requested review
-          {reviewEntry ? (
-            <span className="font-normal text-muted-foreground">
-              {" "}
-              · {formatDistanceToNow(reviewEntry.createdAt, { addSuffix: true })}
-            </span>
-          ) : null}
-        </p>
-        {!requesting ? (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              disabled={review.isPending}
-              onClick={() => {
-                if (task.blocked && !confirmApprove) {
-                  setConfirmApprove(true);
-
-                  return;
-                }
-
-                review.mutate("approve");
-              }}
-            >
-              {confirmApprove ? "Approve anyway" : "Approve"}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              disabled={review.isPending}
-              onClick={() => setRequesting(true)}
-            >
-              Request changes…
-            </Button>
-          </div>
-        ) : null}
-      </div>
-
-      {confirmApprove ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 text-xs text-foreground"
-        >
-          <span>
-            Unresolved blockers remain ({task.blockerCount || 1}). Click Approve anyway to force close.
-          </span>
-          <Button size="xs" variant="ghost" onClick={() => setConfirmApprove(false)}>
-            Cancel
-          </Button>
-        </div>
-      ) : null}
-
-      {requesting ? (
-        <div className="space-y-2.5">
-          <Textarea
-            aria-label="Review feedback"
-            placeholder="Describe what needs to change…"
-            value={feedback}
-            maxLength={32000}
-            onChange={(event) => setFeedback(event.target.value)}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              disabled={!feedback.trim() || review.isPending}
-              onClick={() => review.mutate("request_changes")}
-            >
-              Request changes
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={review.isPending}
-              onClick={() => setRequesting(false)}
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      {review.error ? <Failure title="Could not submit review" error={review.error} /> : null}
-    </section>
-  );
-}
-
 function BlockerActionCard({ detail }: { detail: TaskDetail }) {
   const client = useQueryClient();
 
   const answer = useMutation({
-    mutationFn: ({ question, text }: { question: TaskQuestion; text: string }) =>
-      sendMessage({
-        path: { botId: question.botId, sessionId: question.sessionId },
-        body: { id: newId(), text, answersQuestionId: question.id },
+    mutationFn: async ({ question, text }: { question: TaskQuestion; text: string }) => {
+      if (question.action) {
+        await sendMessage({
+          path: { botId: question.botId, sessionId: question.sessionId },
+          body: { id: newId(), text, answersQuestionId: question.id },
+          throwOnError: true,
+        });
+
+        return;
+      }
+
+      await createTaskEntry({
+        path: { taskKey: detail.task.key },
+        body: { content: text },
         throwOnError: true,
-      }),
+      });
+    },
     onSuccess: (_, { question }) => {
       playHaptic("success");
 
@@ -886,7 +711,7 @@ function TaskTimeline({
         <span className="ml-auto text-xs text-muted-foreground">Newest first</span>
       </div>
 
-      <ThreadComposer task={task} assigneeName={assigneeName} demotePrimary={task.status === "in_review"} />
+      <ThreadComposer task={task} assigneeName={assigneeName} />
 
       {ordered.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">No activity yet.</p>
@@ -1029,70 +854,30 @@ function compactEntrySummary(entry: TaskEntry, botOf: (id: string) => Pick<Bot, 
   return `${actor} updated task`;
 }
 
-function ThreadComposer({
-  task,
-  assigneeName,
-  demotePrimary = false,
-}: {
-  task: TaskSummary;
-  assigneeName: string;
-  demotePrimary?: boolean;
-}) {
-  const [text, setText] = useState("");
-  const [sentNotice, setSentNotice] = useState<{ botId: string; sessionId: number } | null>(null);
-  const pending = useRef<{ id: string; text: string; sessionId: number } | null>(null);
-  const client = useQueryClient();
-  const open = task.status === "in_progress" && Boolean(task.responsibleSessionId);
-  const submitVariant = demotePrimary ? "secondary" : "default";
+export function submitTaskEntry(taskKey: string, content: string) {
+  return createTaskEntry({ path: { taskKey }, body: { content: content.trim() }, throwOnError: true });
+}
 
-  const appendNote = useMutation({
-    mutationFn: () =>
-      createTaskEntry({ path: { taskKey: task.key }, body: { content: text.trim() }, throwOnError: true }),
+export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assigneeName: string }) {
+  const [text, setText] = useState("");
+  const client = useQueryClient();
+
+  const active =
+    (task.status === "in_progress" || task.status === "in_review") && Boolean(task.responsibleSessionId);
+
+  const sendEntry = useMutation({
+    mutationFn: () => submitTaskEntry(task.key, text),
     onSuccess: async () => {
       setText("");
-      setSentNotice(null);
       await invalidateTasks(client);
     },
   });
 
-  const sendToBot = useMutation({
-    mutationFn: async () => {
-      const message = text.trim();
-      const botId = task.assigneeBotId;
+  const busy = sendEntry.isPending;
 
-      const sessionId = task.responsibleSessionId;
-
-      if (!sessionId || !open) throw new Error("This task has no active delivery session.");
-
-      const id =
-        pending.current?.text === message && pending.current.sessionId === sessionId
-          ? pending.current.id
-          : newId();
-
-      pending.current = { id, text: message, sessionId };
-      await sendMessage({
-        path: { botId, sessionId },
-        body: { id, text: message, taskId: task.id },
-        throwOnError: true,
-      });
-
-      return { botId, sessionId };
-    },
-    onSuccess: async (route) => {
-      pending.current = null;
-      setText("");
-      setSentNotice(route);
-      await invalidateTasks(client);
-    },
-  });
-
-  const busy = appendNote.isPending || sendToBot.isPending;
-
-  const submitDefault = () => {
+  const submit = () => {
     if (busy || !text.trim()) return;
-
-    if (open) sendToBot.mutate();
-    else appendNote.mutate();
+    sendEntry.mutate();
   };
 
   return (
@@ -1101,12 +886,12 @@ function ThreadComposer({
         className="space-y-2.5 rounded-lg border border-border bg-card p-3.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
         onSubmit={(event) => {
           event.preventDefault();
-          submitDefault();
+          submit();
         }}
       >
         <Textarea
           aria-label="Task note"
-          placeholder={open ? `Message ${assigneeName} or add a note…` : "Add a note…"}
+          placeholder={active ? `Message ${assigneeName}…` : "Add a note…"}
           value={text}
           maxLength={32000}
           disabled={busy}
@@ -1114,65 +899,24 @@ function ThreadComposer({
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
               event.preventDefault();
-              submitDefault();
+              submit();
             }
           }}
           className="min-h-20 border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
         />
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
           <span className="text-xs text-muted-foreground">⌘↵ to send</span>
-          <div className="flex flex-wrap items-center gap-2">
-            {open ? (
-              <>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                  disabled={!text.trim() || busy}
-                  onClick={() => appendNote.mutate()}
-                >
-                  Note only
-                </Button>
-                <Button
-                  type="submit"
-                  variant={submitVariant}
-                  size="sm"
-                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                  disabled={!text.trim() || busy}
-                >
-                  Send to {assigneeName}
-                </Button>
-              </>
-            ) : (
-              <Button
-                type="submit"
-                variant={submitVariant}
-                size="sm"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11"
-                disabled={!text.trim() || busy}
-              >
-                Add note
-              </Button>
-            )}
-          </div>
+          <Button
+            type="submit"
+            size="sm"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            disabled={!text.trim() || busy}
+          >
+            Send
+          </Button>
         </div>
       </form>
-      {sentNotice ? (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>Sent to {assigneeName} and recorded in timeline.</span>
-          <Link
-            to="/b/$botId/s/$sessionId"
-            params={{ botId: sentNotice.botId, sessionId: String(sentNotice.sessionId) }}
-            className="inline-flex items-center gap-1 text-foreground hover:underline"
-          >
-            Open delivery session
-            <ExternalLink className="size-3" />
-          </Link>
-        </p>
-      ) : null}
-      {appendNote.error ? <Failure title="Could not add note" error={appendNote.error} /> : null}
-      {sendToBot.error ? <Failure title="Could not send message" error={sendToBot.error} /> : null}
+      {sendEntry.error ? <Failure title="Could not send note" error={sendEntry.error} /> : null}
     </div>
   );
 }
@@ -1218,54 +962,6 @@ function RenameDialog({
             autoFocus
             onChange={(event) => setTitle(event.target.value)}
           />
-        )}
-      </Field>
-    </AdaptiveOverlay>
-  );
-}
-
-function ReviewerDialog({
-  task,
-  pending,
-  onClose,
-  onSave,
-}: {
-  task: TaskSummary;
-  pending: boolean;
-  onClose: () => void;
-  onSave: (kind: TaskReviewerKind) => Promise<void>;
-}) {
-  const [kind, setKind] = useState<TaskReviewerKind>(task.reviewerKind);
-
-  return (
-    <AdaptiveOverlay
-      title="Set reviewer"
-      pending={pending}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" disabled={pending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={pending} onClick={() => void onSave(kind)}>
-            Save
-          </Button>
-        </>
-      }
-    >
-      <Field label="Reviewer">
-        {({ id }) => (
-          <Select
-            id={id}
-            value={kind}
-            onChange={(event) => {
-              const value = event.target.value;
-              setKind(value === "owner" ? "owner" : "");
-            }}
-          >
-            <option value="">None</option>
-            <option value="owner">Human Owner</option>
-          </Select>
         )}
       </Field>
     </AdaptiveOverlay>

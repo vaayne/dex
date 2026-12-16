@@ -9,7 +9,6 @@ import {
   getTask,
   listTasks,
   sendMessage,
-  updateTask,
 } from "../src/api/generated/sdk.gen";
 
 test("renders live interactive TaskCard in chat with zero N+1, inline actions, timeline, and mobile ergonomics", async ({
@@ -163,26 +162,17 @@ test("renders live interactive TaskCard in chat with zero N+1, inline actions, t
   await renamedCard.getByRole("button", `Collapse ${taskKey} details`, { exact: true }).click();
   const detailCountBeforeReview = detailRequests.length;
 
-  await updateTask({
-    client,
-    path: { taskKey },
-    headers: { "If-Match": afterSend.task.revision },
-    body: { reviewerKind: "owner" },
-    throwOnError: true,
-  });
-
   await sendMessage({
     client,
     path: { botId: bot.id, sessionId: deliverySessionId },
     body: {
       id: randomUUID(),
-      taskId: afterSend.task.id,
       text: `task_update ${JSON.stringify({ id: taskKey, status: "in_review", result: "Ready in PR #284" })}`,
     },
     throwOnError: true,
   });
 
-  await expect(renamedCard.getByText("In Review", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(renamedCard.getByText("In review", { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(renamedCard.getByText("Ready in PR #284", { exact: true })).toBeVisible();
   await expect(renamedCard.getByText("PR #284", { exact: true }).first()).toBeVisible();
   expect(detailRequests.length).toBe(detailCountBeforeReview);

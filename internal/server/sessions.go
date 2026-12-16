@@ -121,9 +121,6 @@ func (h *handler) message(ctx context.Context, in api.MessageInput) (session.Mes
 		return session.Message{}, errors.Join(errInvalid, errors.New("a message can have at most 10 attachments"))
 	}
 	m := session.Message{ID: id.String(), Content: session.NormalizeText(in.Text)}
-	if in.TaskId != nil {
-		m.TaskID = *in.TaskId
-	}
 	if in.AnswersQuestionId != nil {
 		m.AnswersQuestion = *in.AnswersQuestionId
 	}

@@ -31,7 +31,6 @@ async function attentionBaseline(client: ReturnType<typeof createClient>) {
 
   return (
     board.sessions.filter((session) => session.question || session.state === "attention").length +
-    board.taskReviews.length +
     (board.taskAttention?.length ?? 0) +
     board.results.length +
     board.automations.filter((automation) => automation.setup).length +
@@ -155,7 +154,7 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
 
   const note = screen.getByRole("textbox", "Task note");
   await note.fill("See the [review notes](https://example.test/review).");
-  await screen.getByRole("button", "Add note", { exact: true }).tap();
+  await screen.getByRole("button", "Send", { exact: true }).tap();
   await expect(screen.getByRole("link", "review notes", { exact: true })).toBeVisible();
   await expect(screen.getByRole("region", "Sessions", { exact: true })).toHaveCount(0);
 
@@ -164,28 +163,23 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
   await screen.getByRole("button", assignee.name, { exact: true }).tap();
   await expect(assigneeButton).toContainText(assignee.name);
 
-  await screen.getByRole("button", "Reviewer: None", { exact: true }).tap();
-  await screen.getByLabel("Reviewer", { exact: true }).selectOption({ value: "owner" });
-  await screen.getByRole("button", "Save", { exact: true }).tap();
-  await expect(screen.getByRole("button", "Reviewer: Owner", { exact: true })).toBeVisible();
-
   const status = screen.getByRole("button", "Status", { exact: true });
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
   await expect(status).toContainText("In Progress");
-  expect(revisions).toHaveLength(3);
+  expect(revisions).toHaveLength(2);
   expect(revisions.every((revision) => /^\d+$/.test(revision ?? ""))).toBe(true);
-  expect(new Set(revisions).size).toBe(3);
+  expect(new Set(revisions).size).toBe(2);
 
   const prompt = "Confirm the sign-in changes";
   await note.fill(prompt);
-  await screen.getByRole("button", `Send to ${assignee.name}`, { exact: true }).tap();
-  const delivery = screen.getByRole("link", "Open delivery session", { exact: true });
+  await screen.getByRole("button", "Send", { exact: true }).tap();
   const { data: moving } = await getTask({ client, path: { taskKey: task.key }, throwOnError: true });
   const sessionId = moving.task.responsibleSessionId;
 
   if (!sessionId) throw new Error("Starting the Task must create a delivery Session");
   await expect(browser).toHaveURL(path);
+  const delivery = screen.getByRole("link", "Delivery session", { exact: true });
   await expect(delivery).toHaveAttribute("href", `/b/${assignee.id}/s/${sessionId}`);
   await delivery.tap();
   await expect(browser).toHaveURL(`/b/${assignee.id}/s/${sessionId}`);
@@ -193,16 +187,7 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
   await expect(reply.filter({ hasText: prompt }).last()).toContainText(prompt);
 
   await app.open(path);
-  // A streamed reply can appear before recovery settles and records a new Task revision.
   const timeline = screen.getByRole("region", "Timeline", { exact: true });
-
-  const recovery = timeline.getByText(
-    "The recovery check did not establish a next step. Owner review is needed.",
-    { exact: true },
-  );
-
-  await expect(recovery).toHaveCount(1);
-  await expect(recovery).toBeVisible();
   await expect(timeline.getByText(prompt)).toBeVisible();
 
   const timelineOrder = await browser.evaluate((sentPrompt) => {
@@ -226,8 +211,8 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
   expect(timelineOrder.noteIndex).toBeGreaterThan(timelineOrder.promptIndex);
   await status.tap();
   await screen.getByRole("button", "In Review", { exact: true }).tap();
-  await expect(screen.getByRole("region", "In Review", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "Approve", { exact: true }).tap();
+  await status.tap();
+  await screen.getByRole("button", "Done", { exact: true }).tap();
   await expect(screen.getByText(/approved/i)).toBeVisible();
 
   await status.tap();
@@ -640,10 +625,9 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
   const { data: ownerReview } = await createTask({
     client,
     body: {
-      title: `Owner review ${randomUUID()}`,
+      title: `Review one ${randomUUID()}`,
       assigneeBotId: bot.id,
       status: "in_progress",
-      reviewerKind: "owner",
     },
     throwOnError: true,
   });
@@ -657,7 +641,7 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
 
   const { data: otherReview } = await createTask({
     client,
-    body: { title: `Unassigned review ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
+    body: { title: `Review two ${randomUUID()}`, assigneeBotId: bot.id, status: "in_progress" },
     throwOnError: true,
   });
 
@@ -679,7 +663,6 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
 
     const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
     await expect(needsYou.getByRole("link", new RegExp(ownerReview.title))).toBeVisible();
-    await expect(needsYou.getByRole("button", "Approve", { exact: true })).toBeVisible();
     await expect(needsYou.getByRole("link", new RegExp(`${otherReview.title}.*In Review`))).toBeVisible();
     await expect(needsYou.getByText("2", { exact: true })).toBeVisible();
 

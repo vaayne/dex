@@ -65,60 +65,7 @@ func bindTaskChild(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, pare
 	return l.LinkSession(ctx, tasksvc.System, t, child.ID, now)
 }
 
-func taskForMessage(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, m Message) (string, error) {
-	selected := m.TaskID
-	if _, ok := tasksvc.ParseKey(selected); ok {
-		task, err := tasksvc.Lookup(ctx, q, selected)
-		if err != nil {
-			return "", err
-		}
-		selected = task.ID
-	}
-	t, activeDelivery, err := tasksvc.ActiveDeliveryTask(ctx, q, conv.ID)
-	if err != nil {
-		return "", err
-	}
-	if activeDelivery {
-		if selected != "" && selected != t.ID {
-			return "", ErrTaskConflict
-		}
-		selected = t.ID
-	} else if selected == "" {
-		return "", nil
-	}
-	if m.AnswersQuestion == "" {
-		return selected, nil
-	}
-	linked, err := q.TaskForQuestion(ctx, sqlc.TaskForQuestionParams{QuestionID: m.AnswersQuestion, SessionID: conv.ID})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	if selected != linked {
-		return "", ErrTaskConflict
-	}
-	return linked, nil
-}
-
 // ConfigureTasks binds Task entry notifications before the session service starts.
 func (s *Service) ConfigureTasks(tasks *tasksvc.Service) {
 	s.tasks = tasks
-}
-
-func recordTaskMessage(ctx context.Context, q *sqlc.Queries, l *tasksvc.Ledger, taskID string, m Message, now int64) error {
-	if err := tasksvc.BindInput(ctx, q, m.ID); err != nil {
-		if errors.Is(err, tasksvc.ErrConflict) {
-			return ErrTaskConflict
-		}
-		return err
-	}
-	// Implicit delivery chat already has a durable Session transcript. Only
-	// explicitly addressed Board messages and decisions belong on the Timeline.
-	if m.TaskID == "" && m.AnswersQuestion == "" {
-		return nil
-	}
-	t, err := q.GetTask(ctx, taskID)
-	if err != nil {
-		return err
-	}
-	return l.RecordOwnerMessage(ctx, t, m.Content, now)
 }
