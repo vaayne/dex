@@ -58,6 +58,9 @@ func runCLIMCPBridge() error {
 
 func root(cx *core.Scope) core.Node {
 	cx.SetTheme(dexTheme())
+	// NSGo v0.6.0 sizes ui controls for the desktop unless the root opts in;
+	// keep finger-sized controls on touch screens and sheets in narrow windows.
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
 	ctx, cancel := context.WithCancel(cx.Context())
 	mac := cx.Env().OS() == core.OSMacOS
 	isMobile := cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
