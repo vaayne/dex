@@ -147,8 +147,7 @@ of a Bot that selected the plugin. A `task.changed` Hook reads committed Task
 entries after the commit and writes nothing to Dex. A `toolBefore` Hook is a
 tool policy. The engine `tool-gate` extension runs the policies before each
 tool call, and an `ask` becomes an Owner Question in the Session.
-The server mounts the supplied Web handler at `/`. See the
-[package index](../../.agents/rules/implementation.md#modules).
+The server mounts the supplied Web handler at `/`.
 
 The root `go.mod` serves both hosts. Core packages under `internal/` do not
 import `apps/`. `cmd/dex` does not import `apps/native/`, NSGo, the PiG TUI,
@@ -276,4 +275,5 @@ later Sessions; Git history records the edits.
 - [Channels](channels.md): pairing, intake, and Outbox.
 - [Skills and Integrations](skills-and-integrations.md): skills, MCP, vault, and reload.
 - [Automations](automations.md): schedules, runs, and results.
+- [Web client](web.md): routes, client state, embedded panes, and previews.
 - [Native Client](native-client.md): workspace hosting, Web contract, and OS services.

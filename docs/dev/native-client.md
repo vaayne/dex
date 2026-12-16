@@ -31,7 +31,7 @@ Dex uses a native shell with one warm WebView for each open workspace. See
   and current Web drafts until the workspace closes. Drafts follow standalone
   Web rules. Switching workspaces, forgetting a workspace, or returning to
   sign-in removes the canvas. See the
-  [embedded pane contract](../../apps/web/AGENTS.md#embedded-pane-contract).
+  [embedded pane contract](web.md#embedded-pane-contract).
 
 ## Connection and sign-in
 

@@ -327,8 +327,14 @@ a policy. The delivery package and the Telegram policy do not import each other.
 The policy owns Telegram command rules, buttons, callback claims, album member
 and seal transactions, speech claims, upload cleanup, file queueing, and queued
 reaction acknowledgements. Telegram rich text,
-buttons, and files keep their shared frozen encoding. The adapter owns the wire
-format.
+buttons, and files keep their shared frozen encoding. The Telegram transport
+owns receive, wake, flush, and the wire format. The Telegram policy can use
+the transport's sealed `Album` type.
+The transport does not import the policy. Only the app imports the policy.
+Outside the channel tree, only app, server, and generated API code can import
+platform packages. Inside that tree, pairing can import platforms. Platform
+packages do not import each other. Bot and Session do not depend on channel
+packages, call platform SQL, or interpret platform peer prefixes.
 
 `session.Service.ReceivedSource` reports the global stored input fact. Channel
 and platform adapters use it for duplicate input and attachment replay, including
@@ -353,7 +359,9 @@ Before recovery, the app binds channel peer, input, and command checks to
 Session. It also binds the rules for owner input, quoted answers, and file
 routing. Channel operations fail if their policy is absent. Web and internal
 operations do not need a channel policy. None of these checks need a running
-transport.
+transport. For enqueue, Stop, Clear, and Resume, Session passes the queries
+from the original write transaction. The checks do not start a transaction
+or call the network. The platform adapter owns its SQL.
 
 The app also binds Telegram's staged source lookup and write checks. Album
 member receipts count as received globally. Speech claims report upload

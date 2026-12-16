@@ -10,10 +10,10 @@ Read this before you write or change a test.
   Name it from the user view (`TestUser...`) and write the body as
   Given / When / Then. It must fail before the change and pass after it. A bug
   fix starts with a test that reproduces the bug.
-- **Prove the regression test.** Remove the fix and run the test. It must fail
-  with an assertion about the target behavior. Put the command and the failure
-  in the PR. Use a Go overlay or an isolated checkout for this proof. Do not
-  revert source files in a shared checkout while other agents run checks.
+- **Prove the regression test.** Capture the command and assertion failure
+  about the target behavior from the run before the fix. If that evidence is
+  missing, use a Go overlay or an isolated checkout to run the test without
+  the fix. Keep source files in shared checkouts in place during this proof.
 - **No mocks.** Tests run the real native PiG engine, SQLite databases, and
   a real HTTP server. `.mise/scripts/check-testpolicy` (run by `mise run check`) rejects mock libraries.
 - **MCP servers are real.** The `internal/app` tests run
@@ -50,16 +50,15 @@ Read this before you write or change a test.
 
 ## Tiers
 
-| Tier   | Scope                                                                                | Task                           |
-| ------ | ------------------------------------------------------------------------------------ | ------------------------------ |
-| E2E    | HTTP and business services with the native engine and real SQLite                    | `check go` (`internal/app`)    |
-| Engine | Native admission, recovery, tools, MCP, transcript cases, subscriptions, and history | `check go` (`internal/engine`) |
-| Manual | A real provider through `mise run dev:server`                                        | On demand, with credentials    |
+| Tier   | Scope                                                                                | Task                            |
+| ------ | ------------------------------------------------------------------------------------ | ------------------------------- |
+| E2E    | HTTP and business services with the native engine and real SQLite                    | `check go` (`internal/app`)     |
+| Engine | Native admission, recovery, tools, MCP, transcript cases, subscriptions, and history | `check go` (`internal/engine`)  |
+| Manual | A real provider                                                                      | [Verification](verification.md) |
 
 Transcript regressions cover stream deltas, block replacement, tool end before
 result, reset and history boundaries, task markers, queued input, and durable
 withdrawal. Test direct subscriptions, reconnect, cancellation, and independent
 readers through real execution storage. Review untested branches in the diff.
 
-When you finish, list each test task you ran and its result. Name each check
-you did not run and why.
+Follow [verification](verification.md) to select checks and report results.

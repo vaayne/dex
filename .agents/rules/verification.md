@@ -1,30 +1,49 @@
 # Verification
 
-Read this before you report work as complete.
+Run the smallest checks that cover the changed behavior during development.
+Before a commit or PR, run `mise run check`.
 
-During development, run targeted unit tests for the changed scope. Before a commit or PR, run `mise run check` (fast local gate, under 60 s). Leave full `-race` suites, `internal/app`, and cross-platform builds to `mise run check:full` or CI.
+| Changed area                     | Checks                                                                                             |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Go code or the PiG dependency    | `go test ./<pkg>` for changed packages                                                             |
+| Migrations or queries            | `mise run generate --check db` and `go test ./internal/db`                                         |
+| HTTP contract                    | `mise run generate --check api` and targeted Go and Web tests                                      |
+| Web                              | `mise run check web`; use `cd apps/web && bunx --no-install vp test run <file>` for targeted tests |
+| Web UI, native shell, or bridge  | `mise exec -- go test -race ./apps/native/...` and `mise run check` for Web alignment              |
+| Documents and configuration only | `mise exec -- dprint check` or `mise run check`                                                    |
+| Diagram sources                  | `mise run generate diagrams`, inspect PNGs, then `mise exec -- dprint check`                       |
 
-| Changed area                     | Smallest check                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Go code or the PiG dependency    | `go test ./<pkg>` for changed packages, then `mise run check`                                    |
-| Migrations or queries            | `mise run generate --check db` and `go test ./internal/db`                                       |
-| HTTP contract                    | `mise run generate --check api`, targeted Go/Web tests, then `mise run check`                    |
-| Web UI                           | `cd apps/web && bunx --no-install vp test run <file>`, native shell/bridge tests when UI changes |
-| Native shell or bridge           | `mise exec -- go test -race ./apps/native/...` and Web alignment checks (`mise run check`)       |
-| Documents and configuration only | `mise exec -- dprint check` or `mise run check`                                                  |
-| Diagram sources                  | `mise run generate diagrams`, inspect PNGs, then `mise exec -- dprint check`                     |
-| Before a commit or PR            | `mise run check`                                                                                 |
+`mise run check` is the fast local gate (target under 60 s). It skips test
+suites and cross-builds. The pre-push hook blocks a push on failure. Check
+runs on PRs and pushes to `main`.
 
-`mise run check` (also run by the pre-push hook) runs static checks (`prek`, `dprint`, `.mise/scripts/check-testpolicy`), `mise run generate --check <target>` for artifacts whose inputs changed since `origin/main`, Web static checks for Web changes, and Go lint plus `go build ./...` for Go or embedded asset changes.
+Use `mise run check:full` or Full Check in CI for Go race tests, `internal/app`,
+full Web tests, and cross-builds. Nightly and Release run Full Check. Trigger
+it manually when a PR needs those results before Nightly.
 
-Run `mise run check:full` (or trigger Full Check in CI) when you need the full suite: `-race` Go tests, `internal/app`, full Web tests, and `mise run check native`.
+Run `mise run check native` for runtime or dependency changes. It checks the
+[Go dependency boundaries](../../docs/dev/architecture.md#runtime-modules),
+removed backend paths, and builds for supported targets with cgo disabled.
 
-Run `mise run check native` for runtime or dependency changes. It checks that removed backend paths stay absent. It also checks the [Go dependency boundaries](../../docs/dev/architecture.md#runtime-modules) and rejects PiG TUI, extension-host, and NSGo imports in the server. With `CGO_ENABLED=0`, it builds the server for Darwin and Linux on amd64 and arm64. It also builds the native app for Linux amd64.
+For [cross-platform UI changes](implementation.md#cross-platform-ui), check
+Web and native clients, including the native shell and `DexEmbedded/1` bridge.
+For Web interaction, navigation, or browser flow changes, run `mise run e2e`
+for the tests in `apps/web/tests/`. Browser tests run separately from `check`
+and `check web`. Report a failed browser task even if the aggregate check passes.
 
-For cross-platform UI changes (see [implementation](implementation.md#rules)), check both Web and native clients. When you change Web UI, also check the native shell and `DexEmbedded/1` bridge tests (`mise exec -- go test -race ./apps/native/...`). When you change the native shell or bridge, also check Web alignment (`mise run check`).
+For changes to how the Web UI looks, capture the base and PR branches with
+`mise run dev:screenshots -- <out-dir> [<before-dir>]`. The task starts a faux
+server and writes six PNGs, including a 390 px light viewport. It uses
+standard Web settings without native user agents or focus simulation.
+With `<before-dir>`, it also writes `compare-<name>.png` files. Attach the comparison images to the PR. Use the
+[design capture matrix](../../docs/dev/teapot-precision.md#browser-capture)
+for Dark mode and native shells. Check native-host and keyboard behavior
+when those areas change.
 
-For web UI interaction, navigation, or browser flow changes, also run `mise run e2e` (runs the `e2e` browser suite in `apps/web/tests/`). Neither `check` nor `check web` runs browser tests. Report a failed browser task as a verification gap even when the aggregate check passes.
+For a provider or model handling change, run `mise run dev:server` with a
+real provider key in Settings and verify the affected behavior. Automated
+tests use the faux provider.
 
-A change to a provider or to model handling also needs a manual run against a real provider (`mise run dev:server`, with a key in Settings), because the tests use the faux provider. Report that run, or report that you did not do it.
-
-Report each check that you ran with its result, and each check that you did not run with the reason.
+Report each check and its result. Give the reason for each relevant check
+you skipped. For a behavior fix, include the command and assertion failure
+from the [test without the fix](testing.md#policy).

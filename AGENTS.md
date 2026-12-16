@@ -1,16 +1,26 @@
 # Bot instruction index
 
-Read the rules that match the task before acting. If a task spans several
-areas, read each matching rule. Do not load all rule files by default.
+Read [workflow](.agents/rules/workflow.md) for all tasks. Then read the rules
+for the areas the task changes:
 
-## Rules
+- [Implementation](.agents/rules/implementation.md) for code, dependencies,
+  native execution, stored data, and UI parity.
+- [Database](.agents/rules/database.md) for schema, migrations, and queries.
+- [Testing](.agents/rules/testing.md) for new or changed tests.
+- [Documentation](.agents/rules/documentation.md) for documents and diagrams.
+- [Verification](.agents/rules/verification.md) to select checks and report results.
 
-- Every task, Git commits, issues and PRs: [workflow](.agents/rules/workflow.md).
-- Code, dependencies, native execution, cross-platform UI parity, and data: [implementation](.agents/rules/implementation.md).
-- Database schema, migrations and queries: [database](.agents/rules/database.md).
-- Writing or changing tests: [testing](.agents/rules/testing.md).
-- Documents and diagrams: [documentation](.agents/rules/documentation.md).
-- Selecting checks or completing work: [verification](.agents/rules/verification.md).
+## Completion
+
+- For a fix, reproduce the failure and show that the same check passes with
+  the fix.
+- For a feature, verify the user scenario and affected contracts through
+  their normal entry points.
+- For a refactor, verify that existing callers keep the same behavior.
+- For a review, report findings with evidence. Edit only with permission.
+- Stop when the requested scope is complete and relevant checks pass.
+  If a check is blocked, finish independent work and report what evidence is
+  missing and why.
 
 ## Reference docs
 
@@ -25,7 +35,8 @@ below for product scope and engineering references.
 - [Development](docs/dev/development.md): local setup, tasks, tests, and debug.
 - [Releasing](docs/dev/releasing.md): CI shards and release workflow.
 - [Design System](DESIGN.md): Teapot Precision visual language, Bot-First + Board IA, and cross-platform rules.
-- [Web UI](apps/web/AGENTS.md): frontend routes, state, and shadcn conventions.
+- [Web UI rules](apps/web/AGENTS.md): components and theme. See the
+  [Web client](docs/dev/web.md) for routes, state, host handshakes, and previews.
 
 Follow the [documentation rule](.agents/rules/documentation.md#architecture-docs)
 for design ownership and updates.

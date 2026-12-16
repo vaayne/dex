@@ -6,8 +6,8 @@ review criteria for `dex` across Web (`apps/web`) and native clients
 
 Shipped contracts remain authoritative:
 
-- Routes, state, shadcn/Base UI foundation, and lint guards:
-  [apps/web/AGENTS.md](apps/web/AGENTS.md)
+- [Web client contract](docs/dev/web.md) for routes, state, and host handshakes.
+- [Web UI rules](apps/web/AGENTS.md) for shadcn/Base UI and lint guards.
 - Native shell handshakes and mobile tabs (`DexMobileTabs/1`: Bots, Board,
   Integrations, Settings): [docs/dev/native-client.md](docs/dev/native-client.md)
 - Interactive reference-only proposal (in-memory mock, not normative over
@@ -235,9 +235,5 @@ sets the order of the shell and workspace changes.
 
 - Motion must communicate spatial continuity or state change only. Avoid
   decorative entrance animations. Respect `prefers-reduced-motion`.
-- Run `mise run check web` for every Web change.
-- Run `mise run dev:screenshots -- <out-dir> [<before-dir>]` for Web
-  before/after visual diffs (it captures six Web views, including one 390px
-  light viewport, without native UA or focus simulation). For Dark mode and
-  native shells, use the [design capture matrix](docs/dev/teapot-precision.md#browser-capture).
-  Also run targeted native-host and keyboard checks when those behaviors change.
+- Follow [verification](.agents/rules/verification.md) for Web checks,
+  screenshots, and native-host and keyboard checks.

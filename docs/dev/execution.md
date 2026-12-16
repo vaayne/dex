@@ -32,11 +32,17 @@ queued inputs that Stop removed. Withdrawn entries contribute no model text.
 
 The engine does not import the HTTP API package. Frontend `Item`, `Event`,
 `Retry`, and `History` types live in the engine and keep the HTTP JSON field
-names. JSON encoding occurs at the HTTP boundary.
+names. JSON encoding occurs at the HTTP boundary. The engine has no internal
+serialized protocol or backend subprocess. The plugin host uses PiG code mode
+only for plugin scripts.
+
+Dex pins PiG. When you change the version, check the model, tool,
+cancellation, and storage boundaries because provider and SDK behavior can change.
 
 ## Tool registration
 
 Business packages define the tool schemas, prompt sections, and handlers.
+Use native extension descriptors and the engine tool call context.
 `internal/app` supplies these extensions when the engine opens or reloads an
 bot. The engine registers them before PiG can resume work. The app selects
 optional extensions by name before native input admission. Keep the existing
