@@ -24,6 +24,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/recally-io/dex/internal/acpproc"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"
@@ -89,6 +90,8 @@ var (
 // AcpBinding records a CLI session on one host, OS account, and project path.
 type AcpBinding struct {
 	Workdir                                 AcpWorkdir
+	API, ProviderID                         string
+	Argv                                    []string
 	Command, Args, HostKey, Cwd, ExternalID string
 	AutoApprove                             bool
 	ModelID, ThinkingLevel, Mode, RunnerID  string
@@ -112,6 +115,7 @@ type AcpToolUpdate struct {
 
 // AcpStream receives updates in wire order on the prompt goroutine. Each callback is optional.
 type AcpStream struct {
+	OnUsage    func(ai.Usage)
 	OnText     func(delta string)
 	OnThinking func(delta string)
 	OnTool     func(update AcpToolUpdate)
@@ -134,6 +138,8 @@ type AcpPrompt struct {
 
 // AcpTurnHooks update the claimed turn's binding and revoke its tool grant.
 type AcpTurnHooks struct {
+	// ReleaseCreation clears a failed opening after Dex restores SeenInput.
+	ReleaseCreation func(context.Context) error
 	SetGroup        func(context.Context, int, int) error
 	ClaimCreation   func(context.Context) error
 	ConfirmCreation func(context.Context, string) error
@@ -182,6 +188,9 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 			return "", "ACP executable not found. Check the CLI path on the Dex host."
 		}
 		launcher = local
+	}
+	if binding.API == "oar" {
+		return a.promptOAR(ctx, launcher, binding, prompt, stream, hooks)
 	}
 	ctx, stopTurn := context.WithCancelCause(ctx)
 	defer stopTurn(nil)
@@ -417,13 +426,6 @@ func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
 		servers = []AcpMCPServer{}
 	}
 	params := map[string]any{"cwd": binding.Cwd, "mcpServers": servers}
-	note, shared := acpNoDexToolNote, ""
-	if len(servers) != 0 {
-		note, shared = binding.DexRouting, binding.DexPrompt
-	} else if binding.SystemEventGuidance != "" {
-		// No bridge means no shared session-rules section.
-		note += " " + SystemTurnTrustBoundary
-	}
 	switch filepath.Base(binding.Command) {
 	case "claude-agent-acp", "claude-code-acp":
 		disallowed := acpClaudeSchedules + " " + acpClaudeHostTools
@@ -437,10 +439,20 @@ func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
 			"options": map[string]any{"disallowedTools": strings.Fields(disallowed)},
 		}}
 	}
-	parts := []string{shared, strings.TrimSpace(binding.Instructions), note, binding.SystemEventGuidance}
-	instructions := strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "\n\n")
+	instructions := binding.cliInstructions(len(servers) > 0)
 	p.setSystemPrompt(params, instructions)
 	return params, instructions
+}
+
+func (binding AcpBinding) cliInstructions(connected bool) string {
+	note, shared := acpNoDexToolNote, ""
+	if connected {
+		note, shared = binding.DexRouting, binding.DexPrompt
+	} else if binding.SystemEventGuidance != "" {
+		note += " " + SystemTurnTrustBoundary
+	}
+	parts := []string{shared, strings.TrimSpace(binding.Instructions), note, binding.SystemEventGuidance}
+	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "\n\n")
 }
 
 func acpToolRouting(tools map[string]acpMCPTool) string {

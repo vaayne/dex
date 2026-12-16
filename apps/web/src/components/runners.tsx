@@ -430,7 +430,11 @@ function DeleteRunnerDialog({
   const names = users.map((bot) => bot.name).join(", ");
   const machine = env.kind === "runner";
   const settings = useQuery({ ...getSettingsOptions(), enabled: machine, staleTime: 0 });
-  const hasProviders = settings.data?.providers.some((p) => p.api === "acp" && p.runnerId === env.id);
+
+  const hasProviders = settings.data?.providers.some(
+    (p) => (p.api === "acp" || p.api === "oar") && p.runnerId === env.id,
+  );
+
   const canRemove = !machine || (settings.isSuccess && !settings.isFetching && !hasProviders);
 
   const remove = useMutation({

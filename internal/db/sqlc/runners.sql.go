@@ -149,7 +149,7 @@ WHERE runners.id = ?1
       SELECT 1 FROM bot_deletions WHERE bot_deletions.runner_id = runners.id AND runner_sandbox_id <> ''
   )
   AND NOT EXISTS (
-      SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api = 'acp'
+      SELECT 1 FROM providers WHERE providers.runner_id = runners.id AND providers.api IN ('acp', 'oar')
   )
 `
 
@@ -401,7 +401,7 @@ func (q *Queries) ListRunners(ctx context.Context) ([]Runner, error) {
 }
 
 const runnerHasAcpProviders = `-- name: RunnerHasAcpProviders :one
-SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api = 'acp')
+SELECT EXISTS(SELECT 1 FROM providers WHERE runner_id = ? AND api IN ('acp', 'oar'))
 `
 
 func (q *Queries) RunnerHasAcpProviders(ctx context.Context, runnerID string) (bool, error) {

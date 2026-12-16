@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -44,12 +45,16 @@ func (c *Catalog) acpPath(cwd string) []string {
 	return append(acpproc.ExecutablePath(login, cwd), acpproc.ExecutablePath(base, cwd)...)
 }
 
-// IsACP reports whether the catalog has an ACP provider with this ID.
-func (c *Catalog) IsACP(providerID string) bool {
+func IsCLIAPI(api string) bool { return api == "acp" || api == "oar" }
+
+// IsACP keeps existing CLI admission and recovery callers compatible.
+func (c *Catalog) IsACP(providerID string) bool { return c.IsCLI(providerID) }
+
+func (c *Catalog) IsCLI(providerID string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p := c.custom[providerID]
-	return p != nil && p.settings.API == "acp"
+	return p != nil && IsCLIAPI(p.settings.API)
 }
 
 // ACPMode is an execution mode listed by a CLI.
@@ -69,6 +74,9 @@ func (c *Catalog) acpRuntime(providerID string) acpDiscovery {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r := c.custom[providerID]; r != nil {
+		if r.settings.API == "oar" {
+			return acpDiscovery{modes: []ACPMode{{ID: "full-access", Name: "Full access"}}}
+		}
 		if state := r.acp.Load(); state != nil {
 			return *state
 		}
@@ -127,6 +135,9 @@ func streamACP(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.
 }
 
 func (c *Catalog) fetchACPModels(ctx context.Context, p ProviderSettings, registration *providerRegistration) ([]*ai.Model, error) {
+	if p.API == "oar" {
+		return c.fetchOARModels(ctx, p, registration)
+	}
 	session, err := c.probeACP(ctx, p)
 	if err != nil {
 		return nil, err
@@ -190,17 +201,21 @@ func (c *Catalog) probeACP(ctx context.Context, settings ProviderSettings) (acpP
 // withAcpProbe runs probe with a short-lived CLI binding in a temporary directory
 // on the provider's Runner. task names the work in the timeout message.
 func (c *Catalog) withAcpProbe(ctx context.Context, settings ProviderSettings, task string, probe func(context.Context, acpLauncher, AcpBinding, bool) error) error {
+	limit := 10 * time.Second
+	if settings.API == "oar" {
+		limit = 30 * time.Second
+	}
 	timeout := func(host string) error {
-		return fmt.Errorf("ACP %s timed out after 10 seconds; check the CLI and its login on %s", task, host)
+		return fmt.Errorf("%s %s timed out after %d seconds; check the CLI and its login on %s", strings.ToUpper(settings.API), task, int(limit.Seconds()), host)
 	}
 	if settings.remoteACP() {
 		launcher, err := c.remoteAcpLauncher(ctx, settings.RunnerID)
 		if err != nil {
 			return err
 		}
-		ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, timeout("the Runner"))
+		ctx, cancel := context.WithTimeoutCause(ctx, limit, timeout("the Runner"))
 		defer cancel()
-		cwd, cleanup, err := acpProbeTempDir(ctx, launcher)
+		cwd, cleanup, err := cliTempDir(ctx, launcher, "dex-acp-probe-")
 		if err != nil {
 			return err
 		}
@@ -209,7 +224,7 @@ func (c *Catalog) withAcpProbe(ctx context.Context, settings ProviderSettings, t
 		if err != nil {
 			return remoteAcpPathError(err, "The ACP probe directory is unavailable on the Runner.")
 		}
-		return probe(ctx, launcher, AcpBinding{Command: settings.Command, Args: settings.Args, Cwd: cwd}, true)
+		return probe(ctx, launcher, AcpBinding{API: settings.API, Command: settings.Command, Args: settings.Args, Cwd: cwd, remote: launcher}, true)
 	}
 
 	path := c.localAcpPath(ctx)
@@ -223,9 +238,9 @@ func (c *Catalog) withAcpProbe(ctx context.Context, settings ProviderSettings, t
 	}
 	defer os.RemoveAll(cwd)
 
-	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Second, timeout("the host"))
+	ctx, cancel := context.WithTimeoutCause(ctx, limit, timeout("the host"))
 	defer cancel()
-	return probe(ctx, localAcpLauncher{program: program, env: env, probe: true}, AcpBinding{Command: settings.Command, Args: settings.Args, Cwd: cwd}, false)
+	return probe(ctx, localAcpLauncher{program: program, env: env, probe: true}, AcpBinding{API: settings.API, Command: settings.Command, Args: settings.Args, Cwd: cwd}, false)
 }
 
 func probeAcpSession(ctx context.Context, launcher acpLauncher, binding AcpBinding, remote bool) (acpProbe, error) {

@@ -121,7 +121,7 @@ func providerView(p settings.Provider) api.Provider {
 		}
 		out.ModelConfigs = &cfgs
 	}
-	if p.API == "acp" {
+	if engine.IsCLIAPI(p.API) {
 		out.AutoApprove = new(p.AutoApprove)
 		out.AcpCanSteer = new(p.ACPCanSteer)
 		if len(p.ACPModes) != 0 {

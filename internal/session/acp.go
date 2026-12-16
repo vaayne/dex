@@ -27,7 +27,7 @@ var errAcpNotRun = errors.New("ACP turn not claimed")
 func (s *Service) admissionOptions(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, conv sqlc.Session) (engine.Options, error) {
 	options := sessionOptions(bot, conv)
 	p, err := q.GetProvider(ctx, options.Model.Provider)
-	options.ACP = p.Api == "acp"
+	options.ACP = engine.IsCLIAPI(p.Api)
 	if options.ACP {
 		options.AcpRunnerID = acpRunnerID(p)
 	}
@@ -206,6 +206,9 @@ func (s *Service) RunAcpTurn(ctx context.Context, request engine.AcpRequest, str
 	hooks.ClaimCreation = func(ctx context.Context) error {
 		return acpWrite(s.q.ClaimAcpCreation(ctx, sessionID))
 	}
+	hooks.ReleaseCreation = func(ctx context.Context) error {
+		return s.q.DeleteAcpBinding(ctx, sessionID)
+	}
 	hooks.ConfirmCreation = func(ctx context.Context, externalID string) error {
 		return acpWrite(s.q.ConfirmAcpCreation(ctx, sqlc.ConfirmAcpCreationParams{
 			SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
@@ -324,7 +327,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 	}
 	target := *request.Target
 	provider, err := s.q.GetProvider(ctx, target.Model.Provider)
-	if err != nil || provider.Api != "acp" {
+	if err != nil || !engine.IsCLIAPI(provider.Api) {
 		return turn, cmp.Or(err, errAcpNotRun)
 	}
 	// The owner can delete a provider and add its ID again on another Runner while input waits.
@@ -387,6 +390,7 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 			turn.report = acpBindingReport(binding)
 		}
 	}
+	pin.API, pin.ProviderID = provider.Api, provider.ID
 	pin.Command, pin.Args, pin.AutoApprove = provider.Command, provider.Args, provider.AutoApprove != 0
 	pin.ModelID, pin.ThinkingLevel, pin.Mode = target.Model.ModelID, target.ThinkingLevel, target.Mode
 	pin.Instructions = target.Instructions
@@ -439,11 +443,11 @@ func (s *Service) claimAcpTurn(ctx context.Context, request engine.AcpRequest) (
 // AcpDetails returns reports for the effective provider and predicts a handoff.
 // Claim checks the actual host and canonical directory before reusing a binding.
 func (s *Service) AcpDetails(ctx context.Context, c Session, botID string) (report engine.AcpMetadata, handoff bool) {
-	if !s.engine.Catalog.IsACP(c.effectiveProvider) {
+	if !s.engine.Catalog.IsCLI(c.effectiveProvider) {
 		return report, false
 	}
 	provider, err := s.q.GetProvider(ctx, c.effectiveProvider)
-	if err != nil || provider.Api != "acp" {
+	if err != nil || !engine.IsCLIAPI(provider.Api) {
 		return report, false
 	}
 	runnerID := acpRunnerID(provider)

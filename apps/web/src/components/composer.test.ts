@@ -19,17 +19,13 @@ function render(props: Partial<ComponentProps<typeof Composer>>) {
   );
 }
 
-test("the card holds primary controls and the settings follow it", () => {
-  // Given primary controls and session settings.
-  const controls = createElement("button", { type: "button" }, "Primary action");
-  const footer = createElement("div", null, "Session context");
+test("the card includes session controls and their compact toggle only when available", () => {
+  const controls = createElement("button", { type: "button" }, "Session location");
+  const markup = render({ controls });
 
-  // When the composer renders.
-  const markup = render({ controls, footer });
-
-  // Then only the primary controls are inside the form.
-  expect(markup).toMatch(/<form\b.*Primary action.*<\/form><div>Session context<\/div><p\b/);
-  expect(markup.slice(0, markup.indexOf("</form>"))).not.toContain("Session context");
+  expect(markup).toMatch(/<form\b.*Session location.*<\/form>/);
+  expect(markup).toContain('aria-label="Session settings"');
+  expect(render({})).not.toContain('aria-label="Session settings"');
 });
 
 test.each([

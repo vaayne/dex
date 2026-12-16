@@ -69,4 +69,17 @@ func TestRunnerSlugIDsAndProviderResolution(t *testing.T) {
 	if err != nil || saved.RunnerID != custom.ID {
 		t.Fatalf("SetProvider by name = %+v, %v", saved, err)
 	}
+
+	// A referenced Runner cannot be removed or changed for an OAR provider.
+	p := Provider{ID: "remote-oar", API: "oar", Args: "demo", RunnerID: r1.ID, Models: []string{"m1"}}
+	if _, err := svc.SetProvider(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteRunner(ctx, r1.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("delete OAR Runner: %v", err)
+	}
+	p.RunnerID = r2.ID
+	if _, err := svc.SetProvider(ctx, p); !errors.Is(err, ErrConflict) {
+		t.Fatalf("change OAR Runner: %v", err)
+	}
 }

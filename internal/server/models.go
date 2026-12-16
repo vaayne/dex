@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/settings"
 )
 
@@ -55,7 +56,7 @@ func (h *handler) ListProviderModels(ctx context.Context, req api.ListProviderMo
 	out := api.ListProviderModels200JSONResponse{Models: make([]api.ProviderModel, len(models))}
 	for i, m := range models {
 		item := api.ProviderModel{Id: m.ID, Name: m.Name}
-		if b.Api != "acp" && m.ContextWindow > 0 {
+		if !engine.IsCLIAPI(b.Api) && m.ContextWindow > 0 {
 			input := []api.ModelInput{api.Text}
 			if m.SupportsImages {
 				input = append(input, api.Image)

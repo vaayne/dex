@@ -35,6 +35,7 @@ import { sessionKind, sessionTime } from "../lib/sessions";
 import { SessionMonitors } from "../components/session-monitors";
 import {
   ContextRing,
+  ContextRingIcon,
   resolveContextUsage,
   SessionAcpMode,
   SessionLocationDialog,
@@ -383,7 +384,11 @@ function Session({
   );
 
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
-  const acpProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "acp");
+
+  const acpProvider = settings.providers.find(
+    (p) => p.id === effectiveModelProvider && (p.api === "acp" || p.api === "oar"),
+  );
+
   const isAcp = Boolean(acpProvider);
 
   const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";
@@ -844,40 +849,32 @@ function Session({
         <Composer
           controls={
             session.data ? (
-              <div className="flex min-w-0 items-center gap-1">
+              <>
                 <SessionModel session={session.data} settings={settings} />
-              </div>
-            ) : null
-          }
-          footer={
-            session.data ? (
-              <div className="mt-1.5 flex min-h-6 items-center justify-between gap-2 px-1">
-                <div className="flex min-w-0 flex-1 items-center overflow-hidden">
-                  <SessionLocationTrigger
-                    triggerRef={locationTriggerRef}
-                    session={session.data}
-                    runnerName={runnerName(effectiveRunner)}
-                    quiet={effectiveRunner === "local" && !session.data.cwd && !isAcp}
-                    open={locationOpen}
-                    onOpen={() => setLocationOpen(true)}
+                <SessionLocationTrigger
+                  triggerRef={locationTriggerRef}
+                  session={session.data}
+                  runnerName={runnerName(effectiveRunner)}
+                  quiet={effectiveRunner === "local" && !session.data.cwd && !isAcp}
+                  open={locationOpen}
+                  onOpen={() => setLocationOpen(true)}
+                />
+                <SessionAcpMode session={session.data} settings={settings} pending={settingsPending} />
+                {contextUsage ? (
+                  <ContextRing
+                    usage={contextUsage}
+                    onCompact={
+                      !isAcp && !empty && !running && !pending
+                        ? () => void compactCommand.run("").catch(() => {})
+                        : undefined
+                    }
                   />
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <SessionAcpMode session={session.data} settings={settings} pending={settingsPending} />
-                  {contextUsage ? (
-                    <ContextRing
-                      usage={contextUsage}
-                      onCompact={
-                        !isAcp && !empty && !running && !pending
-                          ? () => void compactCommand.run("").catch(() => {})
-                          : undefined
-                      }
-                    />
-                  ) : null}
-                </div>
-              </div>
+                ) : null}
+              </>
             ) : null
           }
+          controlsIndicator={contextUsage ? <ContextRingIcon pct={contextUsage.pct} /> : null}
+          controlsTitle={contextUsage ? `Session settings · Context ${contextUsage.pct}%` : undefined}
           commands={commands}
           cliCommands={cliCommands}
           fix={
