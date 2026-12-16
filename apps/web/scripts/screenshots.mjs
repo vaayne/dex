@@ -168,7 +168,6 @@ async function seed() {
     title: "Approve v0.24 release notes",
     assigneeBotId: bots[2].id,
     status: "in_progress",
-    reviewerKind: "owner",
   });
 
   await j("PATCH", `/api/tasks/${ownerReview.key}`, { status: "in_review" });

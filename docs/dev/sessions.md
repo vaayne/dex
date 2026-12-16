@@ -644,7 +644,7 @@ a question. Withdrawing the answer reopens the question. The answered input's
 settlement consumes it. Session cancellation and Clear dismiss open and answered
 questions in their writer transaction. A direct channel input can receive its
 question through the Outbox. Other questions stay in Web except when the
-[Task question route](tasks.md#sessions-and-questions) applies. When the
+[Task question route](tasks.md#session-admission-and-access) applies. When the
 platform confirms the question message, the sender stores the
 remote ID in `question_messages`. Its key contains the
 bot ID, peer, and remote message ID, because different bots can return equal
@@ -820,8 +820,8 @@ payload unchanged. The guidance says to verify the event, continue only
 with authorization, and respect Stop. After an interruption, check for side
 effects and withdrawn inputs before notifying the user when permitted. A report
 for an Automation parent stays with that parent. A Task wake does not authorize
-creating, canceling, or reopening a Task. The guidance does not grant access and
-is not included in ACP handoff history.
+creating or reopening a Task, and a delivery Session cannot set status to done.
+The guidance does not grant access and is not included in ACP handoff history.
 
 ## Cross-bot sessions
 

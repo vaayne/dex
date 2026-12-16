@@ -213,7 +213,8 @@ test("edits a Task and replies with its Assignee from the Task timeline", async 
   await screen.getByRole("button", "In Review", { exact: true }).tap();
   await status.tap();
   await screen.getByRole("button", "Done", { exact: true }).tap();
-  await expect(screen.getByText(/approved/i)).toBeVisible();
+  await expect(status).toContainText("Done");
+  await expect(screen.getByText(/You moved to Done/)).toBeVisible();
 
   await status.tap();
   await screen.getByRole("button", "In Progress", { exact: true }).tap();
@@ -270,7 +271,6 @@ test("opens a collaborator Session from a Board Task", async ({ app, browser, sc
       path: { botId: owner.id, sessionId },
       body: {
         id: randomUUID(),
-        taskId: task.key,
         text: `session_new ${JSON.stringify({ title, bot, message: "Check the change", provider: "faux", modelId: "echo" })}`,
       },
       throwOnError: true,
@@ -557,7 +557,7 @@ test("shows tasks while attention is still loading", async ({ app, browser, scre
   }
 });
 
-test("shows when recovery needs the Owner and resumes in a fresh delivery Session", async ({
+test("shows when delivery stops without finishing and restarts in a fresh delivery Session", async ({
   app,
   browser,
   screen,
@@ -590,13 +590,18 @@ test("shows when recovery needs the Owner and resumes in a fresh delivery Sessio
     await row.click();
     await expect(browser).toHaveURL(`/board/${task.key}`);
     await expect(screen.getByText("Needs attention", { exact: true })).toBeVisible();
-    await expect(screen.getByText(/The recovery check did not establish a next step/)).toHaveCount(1);
+    await expect(screen.getByText(/Task delivery stopped without finishing/)).toHaveCount(1);
 
-    await screen.getByRole("button", "Resume delivery", { exact: true }).tap();
+    await screen.getByRole("button", "Stop delivery", { exact: true }).tap();
+    const status = screen.getByRole("button", "Status", { exact: true });
+    await expect(status).toContainText("Ready");
+    await status.tap();
+    await screen.getByRole("button", "In Progress", { exact: true }).tap();
     const delivery = screen.getByRole("link", "Delivery session", { exact: true });
+    await expect(delivery).toBeVisible();
     await expect(delivery).not.toHaveAttribute("href", `/b/${bot.id}/s/${task.responsibleSessionId}`);
-    const { data: resumed } = await getTask({ client, path, throwOnError: true });
-    const replacement = resumed.task.responsibleSessionId;
+    const { data: restarted } = await getTask({ client, path, throwOnError: true });
+    const replacement = restarted.task.responsibleSessionId;
 
     expect(replacement).toBeTruthy();
     expect(replacement).not.toBe(task.responsibleSessionId);

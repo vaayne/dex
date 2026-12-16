@@ -463,9 +463,6 @@ func acpToolListTurn(t *testing.T, d *dex, kind string) func(provider, model, pr
 			args := taskJSON(t, map[string]string{"title": "Tool catalog child", "message": prompt, "provider": provider, "modelId": model, "cwd": project})
 			turn := uuid.NewV7().String()
 			body := map[string]string{"id": turn, "text": "session_new " + args}
-			if task.Id != "" {
-				body["taskId"] = task.Id
-			}
 			d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", parent), body, nil, http.StatusAccepted)
 			var child childRef
 			answer := waitAnswer(t, d, turn)

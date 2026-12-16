@@ -47,7 +47,7 @@ func TestUserDelegatesWorkWithoutGrantingChildBoardAccess(t *testing.T) {
 	path := tasks + "/" + task.Key
 	const note = "Child verified the release."
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", *task.ResponsibleSessionId), map[string]string{
-		"id": uuid.NewV7().String(), "taskId": task.Id,
+		"id": uuid.NewV7().String(),
 		"text": "session_new " + childJSON(t, map[string]any{
 			"title": "Verify", "provider": "faux", "modelId": "tool",
 			"message": "task_post " + childJSON(t, map[string]string{"id": task.Key, "content": note, "kind": "artifact"}),

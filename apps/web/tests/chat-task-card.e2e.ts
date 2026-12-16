@@ -151,7 +151,7 @@ test("renders live interactive TaskCard in chat with zero N+1, inline actions, t
           throwOnError: true,
         });
 
-        return deliverySession.items.some((item) => item.kind === "user" && item.text.includes(instruction));
+        return deliverySession.items.filter((item) => item.kind === "task_wake").length >= 2;
       },
       { timeout: 15_000 },
     )
