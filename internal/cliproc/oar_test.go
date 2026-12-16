@@ -49,7 +49,8 @@ func TestUserRunsDefaultOARWithoutInstallingIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve default OAR with an empty PATH: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	// The first launch under Rosetta can take longer while it translates OAR.
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	p, err := Start(ctx, Spec{Program: program, Args: []string{"--version"}, Cwd: t.TempDir(), Env: env})
 	if err != nil {
@@ -60,7 +61,7 @@ func TestUserRunsDefaultOARWithoutInstallingIt(t *testing.T) {
 
 	// Then the bundled OAR reports its version and remains available.
 	if err != nil || p.ExitCode() != 0 || !strings.Contains(string(output), "0.155.1") {
-		t.Fatalf("OAR version = %q, exit %d, stderr %q, read error %v", output, p.ExitCode(), p.Stderr(), err)
+		t.Fatalf("OAR version = %q, exit %d, stderr %q, read error %v, context error %v", output, p.ExitCode(), p.Stderr(), err, ctx.Err())
 	}
 	first, err := os.Stat(program)
 	if err != nil {
