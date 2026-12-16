@@ -532,7 +532,6 @@ function Session({
   );
 
   const runsIn = session.data?.runnerId || runnerList.find((env) => env.default)?.id;
-  const cliRunner = acpProvider?.runnerId || "local";
 
   const runnerName = (id: string) =>
     runnerList.find((env) => env.id === id)?.name ?? (id === "local" ? "Local" : id);
@@ -796,12 +795,6 @@ function Session({
           </div>
         ) : null}
         {clear.error ? <Failure title="Could not clear context" error={clear.error} /> : null}
-        {isAcp && cliRunner !== effectiveRunner ? (
-          <p className="px-2 text-xs text-muted-foreground">
-            This model runs on {runnerName(cliRunner)}, and this Session works on{" "}
-            {runnerName(effectiveRunner)}. Select a model on {runnerName(effectiveRunner)}.
-          </p>
-        ) : null}
         {isAcp && session.data?.acpHandoff ? (
           <p className="px-2 text-xs text-muted-foreground">
             The next message starts a new CLI session with this conversation as context.

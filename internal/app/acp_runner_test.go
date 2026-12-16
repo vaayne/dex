@@ -313,16 +313,27 @@ func TestUserRunsAcpOnItsMachineWithAttachments(t *testing.T) {
 	d.waitSettled(t, id)
 }
 
-func TestUserCannotSendAnAcpMessageFromAnotherRunner(t *testing.T) {
+func TestUserNeedsAnAcpBridgeForAnotherRunner(t *testing.T) {
 	t.Parallel()
-	// Given an ACP provider on a Machine and a Session on Local.
-	d, m := machineACP(t)
+	// Given a Machine that supports ACP but has no Dex bridge.
+	d, _ := machineACP(t)
 	id := newMachineACPSession(t, d, "local", "")
+	// When the user sends a message, the turn fails before the CLI receives a prompt.
+	waitACPFailure(t, d, d.send(t, id, "hello"), "This model needs the Dex MCP bridge to work on Runner local.")
+	if _, err := os.Stat(filepath.Join(readAcpBinding(t, d, id).Cwd, "acp-prompts")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected CLI prompt file: %v", err)
+	}
+}
 
-	// When the user sends a message, then Dex rejects it and names both Runners.
-	assertACPRequestError(t, d, http.MethodPost, sessionPath(id, "messages"),
-		map[string]string{"id": uuid.NewV7().String(), "text": "hello"}, http.StatusConflict,
-		fmt.Sprintf(`the CLI runs on Runner \"%s\", and this Session uses Runner \"local\"`, m.envID))
+func bridgedAcpMachine(t *testing.T, d *dex) (*machine, string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("dex-agent cannot run as root")
+	}
+	m := enrollMachine(t, d)
+	exe := startAcpDexAgent(t, m, d.srv.URL)
+	m.waitOnline(d, true)
+	return m, exe
 }
 
 func TestUserKeepsAnAcpProviderOnItsMachine(t *testing.T) {
@@ -552,42 +563,23 @@ func TestUserSeesQueuedAttachmentsWaitForTheAcpRunner(t *testing.T) {
 	t.Fatalf("Session %d does not show as offline in navigation: %+v", id, list.Sessions)
 }
 
-func TestUserSeesTelegramInputUnansweredFromAnotherAcpRunner(t *testing.T) {
+func TestUserReceivesTelegramRepliesFromAnotherAcpRunner(t *testing.T) {
 	t.Parallel()
-	// Given a Telegram bot whose main Session uses an ACP model on a Machine, while the Session uses Local.
+	// Given a Telegram Session on Local and a CLI on a Machine.
 	f := newFakeTelegram(t)
 	d := startTelegram(t, f, t.TempDir(), 42)
-	m := enrollMachine(t, d)
-	m.connect(d)
+	m, _ := bridgedAcpMachine(t, d)
 	saveMachineACP(t, d, m, machineACPInput(t, m))
 	d.must(t, http.MethodPut, sessionPath(d.mainSession(t), "settings"), map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
-
-	// When the user sends two messages.
+	// When the user sends two messages, the same CLI session answers both.
 	f.message(1, 42, 7, "first")
+	if got := f.next(t).Text; !strings.HasPrefix(got, "new: first") {
+		t.Fatalf("first reply: %q", got)
+	}
 	f.message(2, 42, 7, "second")
-
-	// Then both settle as unanswered with the Runner error, so the second update is still received.
-	conn := sessionDB(t, d)
-	eventually(t, "both Telegram inputs unanswered with the Runner error", func() (bool, any) {
-		rows, err := conn.QueryContext(t.Context(), "SELECT status, COALESCE(reason, '') FROM submissions WHERE origin = 'telegram:7' ORDER BY rowid")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		var got []string
-		for rows.Next() {
-			var status, reason string
-			if err := rows.Scan(&status, &reason); err != nil {
-				t.Fatal(err)
-			}
-			got = append(got, status+": "+reason)
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		want := fmt.Sprintf(`unanswered: the ACP model and the Session use different Runners: the CLI runs on Runner "%s", and this Session uses Runner "local". Select a model on this Runner`, m.envID)
-		return len(got) == 2 && got[0] == want && got[1] == want, got
-	})
+	if got := f.next(t).Text; !strings.HasPrefix(got, "loaded: second") {
+		t.Fatalf("second reply: %q", got)
+	}
 }
 
 func TestUserClearsASessionWhoseAcpModelIsOnAnotherRunner(t *testing.T) {
@@ -610,24 +602,45 @@ func TestUserClearsASessionWhoseAcpModelIsOnAnotherRunner(t *testing.T) {
 	})
 }
 
-func TestUserCannotCreateAChildSessionOnAnotherAcpRunner(t *testing.T) {
+func TestUserCreatesAndMessagesAChildSessionOnAnotherAcpRunner(t *testing.T) {
 	t.Parallel()
 	// Given an API Session on Local and an ACP provider on a Machine.
-	d, m := machineACP(t)
+	d := startDex(t, t.TempDir(), "")
+	m, _ := bridgedAcpMachine(t, d)
+	saveMachineACP(t, d, m, machineACPInput(t, m))
 	d.setModel(t, "echo")
 	parent := newParent(t, d)
-	before := len(d.sessions(t))
-
-	// When the Session asks for a child with the ACP model.
-	answer := callSessionTool(t, d, parent, "session_new", map[string]any{
-		"title": "Remote child", "message": "hi", "provider": acpProviderID, "modelId": "default",
-	})
-
-	// Then the tool returns the Runner error and no child Session exists.
-	if want := fmt.Sprintf(`the CLI runs on Runner "%s"`, m.envID); !strings.Contains(strings.ReplaceAll(answer, `\"`, `"`), want) {
-		t.Fatalf("session_new answer = %q; want the Runner error %q", answer, want)
+	// When the parent creates an ACP child and sends a follow-up.
+	var child, ref childRef
+	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "Remote child", "message": "hi", "provider": acpProviderID, "modelId": "default"}), &child)
+	id := child.conversation(t)
+	w := d.watch(t, id)
+	w.until(t, "first child answer", answeredWith("new: "))
+	toolJSON(t, callSessionTool(t, d, parent, "session_send", map[string]any{"id": child.ID, "message": "again"}), &ref)
+	// Then the same child resumes its CLI session.
+	if ref.ID != child.ID {
+		t.Fatalf("session_send returned %+v for %+v", ref, child)
 	}
-	if after := d.sessions(t); len(after) != before {
-		t.Fatalf("Sessions after the rejected session_new: %+v; want %d", after, before)
+	w.until(t, "second child answer", answeredWith("loaded: "))
+}
+
+func TestUserNeedsAnOnlineWorkdirForLocalAcp(t *testing.T) {
+	t.Parallel()
+	// Given a local CLI that works in the Bot workspace on a Machine.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	registerAcpProvider(t, d)
+	m := enrollMachine(t, d)
+	m.connect(d)
+	id := newMachineACPSession(t, d, m.envID, "")
+	d.send(t, id, "first")
+	d.watch(t, id).until(t, "reply from local CLI", answered("new: first"))
+	d.waitSettled(t, id)
+	if cwd := readAcpBinding(t, d, id).Cwd; filepath.Dir(cwd) != filepath.Join(dir, "agents", "default", "acp-sessions", fmt.Sprint(id)) {
+		t.Fatalf("local CLI directory: %q", cwd)
 	}
+	// When the Machine disconnects, the next turn fails before the prompt.
+	m.disconnect()
+	m.waitOnline(d, false)
+	waitACPFailure(t, d, d.send(t, id, "offline"), "Runner is offline")
 }

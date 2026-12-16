@@ -42,6 +42,7 @@ type ModelRef struct {
 	ModelID  string `json:"modelId"`
 }
 type Options struct {
+	AcpRunnerID   string
 	ACP           bool
 	Cwd           string
 	Model         ModelRef

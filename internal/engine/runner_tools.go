@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -44,6 +45,16 @@ func runnerCodingTools(acp AcpTools, envs *environments, base *durable.Extension
 				Tag: new(false),
 				Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
 					name, id := envs.currentRunner(ctx, int64(input.ConversationId))
+					if project, _ := AcpProjectForTool(ctx); project.Remote {
+						location := id
+						if name != "" && name != id {
+							location = name + " (" + id + ")"
+						}
+						return new(fmt.Sprintf("Your workdir is on Runner %s at %q. "+
+							"The CLI runs on another machine in an initially empty directory. Do not use its built-in file or shell tools. "+
+							"Use runner_read, runner_write, runner_edit, and runner_bash with runnerId %s for all file and shell work. "+
+							"Use absolute paths under the workdir. In runner_bash, change to the workdir first.", location, project.Cwd, id)), nil
+					}
 					return new(formatRunnerPrompt(name, id)), nil
 				},
 			}),

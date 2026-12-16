@@ -74,10 +74,10 @@ storage, and execution boundaries.
   `dex-agent`. A **Sandbox** uses E2B Cloud, Local Docker / VM, or a custom
   endpoint. Each Runner has a **Bot workspace**, the default directory of the
   Bot on that Runner.
-- **Location model**: A Session works in one place: its Runner and its
-  Project. The model selects only who does the work there: Dex with its file
-  and shell tools (API model), or a CLI that is installed on that Runner (ACP
-  model). To work on another Runner, use `runner_read`, `runner_write`,
+- **Location model**: The Session Runner and Project set the workdir. The
+  model can change without a change to the workdir. An ACP provider selects
+  the Runner for the CLI. If the CLI runs on a different Runner, it uses the
+  Dex MCP bridge to access the workdir. To select a Runner explicitly, use `runner_read`, `runner_write`,
   `runner_edit`, or `runner_bash`. A relative path in these tools starts in the
   Bot workspace of the target Runner.
 - **Secrets**: Shared or Bot-level Vault entries and 1Password configuration.

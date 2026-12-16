@@ -26,6 +26,7 @@ var ErrAcpTargetBusy = errors.New("the session is still using another execution 
 
 // AcpTarget is the configuration saved with an ACP input at native admission.
 type AcpTarget struct {
+	CliRunnerID   string   `json:"cliRunnerId,omitempty"` // Older inputs use RunnerID for both locations.
 	Model         ModelRef `json:"model"`
 	RunnerID      string   `json:"runnerId"`
 	Cwd           string   `json:"cwd"`

@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -66,7 +67,11 @@ func (a *Bots) localAcpLauncher(binding AcpBinding) (localAcpLauncher, error) {
 
 // PinAcpWorkspace prepares and pins the bot's workspace for a local CLI session.
 func (a *Bots) PinAcpWorkspace(ctx context.Context, botID string) (AcpBinding, error) {
-	cwd, err := filepath.Abs(filepath.Join(a.config.DataDir, "agents", botID, "workspace"))
+	return a.pinLocalAcpDir(ctx, botID, "workspace")
+}
+
+func (a *Bots) pinLocalAcpDir(ctx context.Context, botID, dir string) (AcpBinding, error) {
+	cwd, err := filepath.Abs(filepath.Join(a.config.DataDir, "agents", botID, dir))
 	if err != nil {
 		return AcpBinding{}, err
 	}
@@ -154,6 +159,44 @@ func (a *Bots) AcpProcessGone(ctx context.Context, runnerID, hostKey string, gro
 	return err == nil && !result.Exists
 }
 
+// AcpWorkdir identifies the project when the CLI runs on a different Runner.
+type AcpWorkdir struct {
+	RunnerID, Path string
+}
+
+func (a *Bots) AcpWorkdir(ctx context.Context, botID, runnerID, cwd string) (AcpWorkdir, error) {
+	envs := a.environments(botID)
+	if envs == nil {
+		return AcpWorkdir{}, ErrClosed
+	}
+	if envs.status(ctx, runnerID) == "offline" {
+		return AcpWorkdir{}, &privateError{message: acpRunnerOffline, cause: outbound.ErrOffline}
+	}
+	if cwd == "" {
+		target, err := envs.byID(ctx, runnerID)
+		if err != nil {
+			return AcpWorkdir{}, remoteAcpPathError(err, "The bot workspace is unavailable on the Runner.")
+		}
+		cwd = target.Handle.Workspace()
+	}
+	return AcpWorkdir{RunnerID: runnerID, Path: cwd}, nil
+}
+
+// PinAcpSessionDir gives each workdir a distinct CLI directory so a change forces a handoff.
+func (a *Bots) PinAcpSessionDir(ctx context.Context, runnerID, botID string, sessionID int64, workdir AcpWorkdir) (AcpBinding, error) {
+	hash := sha256.Sum256([]byte(workdir.RunnerID + "\n" + workdir.Path))
+	dir := fmt.Sprintf("%d/%x", sessionID, hash[:12])
+	var pin AcpBinding
+	var err error
+	if runnerID == runner.LocalID {
+		pin, err = a.pinLocalAcpDir(ctx, botID, filepath.Join("acp-sessions", dir))
+	} else {
+		pin, err = a.pinMachineAcpDir(ctx, runnerID, botID, "", dir)
+	}
+	pin.Workdir = workdir
+	return pin, err
+}
+
 // PinAcpTurn resolves the host and directory and keeps the verified connection for launch.
 func (a *Bots) PinAcpTurn(ctx context.Context, runnerID, botID, cwd string) (AcpBinding, error) {
 	if runnerID == runner.LocalID {
@@ -162,13 +205,22 @@ func (a *Bots) PinAcpTurn(ctx context.Context, runnerID, botID, cwd string) (Acp
 		}
 		return a.PinAcp(ctx, cwd)
 	}
+	return a.pinMachineAcpDir(ctx, runnerID, botID, cwd, "")
+}
+
+func (a *Bots) pinMachineAcpDir(ctx context.Context, runnerID, botID, cwd, sessionDir string) (AcpBinding, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	launcher, err := a.Catalog.remoteAcpLauncher(ctx, runnerID)
 	if err != nil {
 		return AcpBinding{}, err
 	}
-	if cwd == "" {
+	if sessionDir != "" {
+		cwd = path.Join(path.Dir(launcher.client.Info().Workspace), "acp-sessions", botID, sessionDir)
+		if err := launcher.client.Call(ctx, outbound.MethodMakeDir, &outbound.MakeDirParams{Path: cwd, Recursive: new(true)}, nil); err != nil {
+			return AcpBinding{}, remoteAcpPathError(err, "The ACP session directory is unavailable on the Runner.")
+		}
+	} else if cwd == "" {
 		cwd, err = runner.PrepareMachineBotWorkspace(ctx, launcher.client, botID)
 		if err != nil {
 			return AcpBinding{}, remoteAcpPathError(err, "The bot workspace is unavailable on the Runner.")

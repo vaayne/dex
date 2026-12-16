@@ -200,7 +200,7 @@ func (a *Bots) Submit(ctx context.Context, ref Ref, input Input) (*Submission, e
 			metadata := inputMetadata{RequestID: input.RequestID, Content: input.Content, HasTask: input.TaskContext != "", HasSuffix: input.ModelSuffix != "", Kind: input.Kind, Origin: input.Origin, Source: input.Source, Attachments: input.Attachments, Title: input.Title}
 			if input.ACP {
 				metadata.ACP = &AcpTarget{
-					Model: input.Model, RunnerID: input.RunnerID, Cwd: input.Cwd,
+					Model: input.Model, CliRunnerID: input.AcpRunnerID, RunnerID: input.RunnerID, Cwd: input.Cwd,
 					ThinkingLevel: input.ThinkingLevel, Mode: input.AcpMode, Instructions: input.Instructions,
 				}
 			}
@@ -250,7 +250,7 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 		}
 		var inputDirectory string
 		if len(input.Attachments) > 0 {
-			// The CLI reads the files on its own Runner, which can differ from the Session's.
+			// Stage files on the Session Runner, including when the CLI uses the bridge.
 			envs := a.environments(ref.BotID)
 			if envs == nil {
 				return "", ErrClosed

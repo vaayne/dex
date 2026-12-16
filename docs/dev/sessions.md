@@ -238,14 +238,19 @@ or `bun`.
 
 A Session works in one place, its Runner and its project. API and ACP models
 both work there. See the [location model](glossary.md#setup-and-connections).
-An ACP provider is bound to one Runner, so its models work only in Sessions on
-that Runner. Otherwise Dex rejects a Web or API message (HTTP 409) and names
-both Runners. `session_new` and `session_send` return the same error. Channel
-input gets the error as the reason of an unanswered result. A reset still
-clears the Session. Dex does not move the Session to fit the model. An existing
-Session on another Runner gets this error on its next message. An Automation
-checks its
-configured or bound Session Runner for availability before it submits input.
+The ACP provider selects the Runner that starts the CLI. The Session selects
+the Runner and project for file and shell work. You can select them
+independently. An Automation checks that its configured or bound Session
+Runner is available before it submits input.
+
+If both Runners are the same, the CLI starts in the project or Bot workspace.
+If they differ, the CLI starts in a separate, initially empty directory on
+the provider Runner. Dex uses one directory per Bot, Session, and workdir.
+The directory name includes a hash of the Session Runner ID and the absolute
+project or Bot workspace path. A workdir change starts a new CLI session with
+a handoff. Dex does not remove these directories when a Session ends.
+An offline workdir Runner or a missing [Dex MCP bridge](#dex-tools-from-an-acp-cli)
+stops the turn before Dex sends the prompt.
 
 A Dex Session keeps one CLI session at a time. Dex starts a new CLI process
 for each turn. With ACP v2, Dex calls `session/resume` before every prompt,
@@ -379,8 +384,9 @@ ACP accepts ordinary messages, Process and Monitor wakes, child results,
 and scoped Task decisions. Tool search and `call_tool` use the same Task
 binding, approval, and Stop checks as API execution. ACP-native tools keep
 the CLI's configured permissions; this gate only covers Dex tools.
-Dex stages attachments in the Bot workspace on the Session Runner. The CLI can
-read attachments that Dex sends as paths with its own tools. If that Runner
+Dex stages attachments in the Bot workspace on the Session Runner. If the CLI
+runs on a different Runner, use `runner_read` on the Session Runner for
+attachments that Dex sends as paths. If the Session Runner
 is offline before the copy, the message waits and later messages wait behind
 it. A Machine accepts files up to 16 MiB. A larger file fails the message. Each placed input starts one CLI turn. A pending system input waits
 for Main to become idle. A continuous wake or child result resumes the same
@@ -464,6 +470,13 @@ when the bridge is available. On ACP v2, the CLI must also advertise
 `capabilities.session.mcp.stdio`. A Machine needs a version of `dex-agent`
 that reports its bridge command and URL.
 
+For a workdir on another Runner, Dex gives the CLI the Session Runner ID
+and workdir path. Use the four `runner_*` tools with that ID. In
+`runner_bash`, change to the workdir first. Dex disables the built-in file
+and shell tools of Claude Code for these turns. Other CLIs keep their tool
+settings. If the CLI does not support a system prompt, Dex sends updated
+instructions only with ordinary user messages.
+
 The server lists three meta tools and the Runner tools. Claude adds the
 `mcp__dex__` prefix to their names.
 
@@ -538,7 +551,7 @@ The catalog includes these platform tools when the native selection permits them
   the file prefix for binary bytes before they decode text.
 - Skills: `skill_list`, `skill_read`, `skill_write`, `skill_edit`, `skill_delete`.
   Managed reads use the same text check as Memory. Managed skill lists, writes,
-  edits, and deletions sync to the Runner pinned to the CLI before the tool
+  edits, and deletions sync to the Session Runner before the tool
   returns. Reads under `builtin/<name>/` return embedded text without Runner file
   access.
   Dex commits changes to the Memory and Skill repositories in Git when the
@@ -594,7 +607,7 @@ The following tools are outside the ACP MCP catalog:
 - `skill_import`: it requires source file access in the native environment.
 - `mcp_server_*`: server management needs Bot reload and configuration masking support.
 - Plugin tools: permission checks require a native tool call to pin the plugin.
-- PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI uses its own tools. Use `runner_*` for an explicit Runner.
+- PiG file and shell tools (`read`, `write`, `edit`, `bash`): the CLI can use its own tools on the same Runner. Use `runner_*` for a workdir on another Runner.
 - PiG `codemode` and `tool_search`: they depend on the native tool runtime.
 
 ## Web notifications

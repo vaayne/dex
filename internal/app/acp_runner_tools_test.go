@@ -36,7 +36,7 @@ func TestUserCallsRunnerToolsFromAcp(t *testing.T) {
 	turn := d.send(t, id, "Use runner tools")
 	client := connectAcpMCP(t, awaitAcpMCP(t, project, "resume"))
 	setup := waitTaskFile(t, filepath.Join(project, "acp-mcp-resume"))
-	if !strings.Contains(setup, "You work on Runner local.") || !strings.Contains(setup, "runner_read") {
+	if strings.Contains(setup, "Your workdir is on Runner") || !strings.Contains(setup, "You work on Runner local.") || !strings.Contains(setup, "runner_read") {
 		t.Fatalf("ACP prompt missing runner guidance: %q", setup)
 	}
 

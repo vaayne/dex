@@ -88,6 +88,7 @@ var (
 
 // AcpBinding records a CLI session on one host, OS account, and project path.
 type AcpBinding struct {
+	Workdir                                 AcpWorkdir
 	Command, Args, HostKey, Cwd, ExternalID string
 	AutoApprove                             bool
 	ModelID, ThinkingLevel, Mode, RunnerID  string
@@ -266,6 +267,12 @@ func (a *Bots) PromptAcp(ctx context.Context, binding AcpBinding, prompt AcpProm
 	if err := p.initialize(); err != nil {
 		return "", acpSetupFailure(err, "The CLI did not initialize with ACP. Check the CLI and its login.", remote)
 	}
+	if !p.v1 && !p.mcpStdio {
+		binding.MCPServers = nil
+	}
+	if binding.Workdir.RunnerID != "" && len(binding.MCPServers) == 0 {
+		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", binding.Workdir.RunnerID)
+	}
 	params, instructions := p.sessionParams(binding)
 	id, nextID := binding.ExternalID, 2
 	p.sessionID, p.onMetadata, p.onRuntime = id, hooks.OnMetadata, hooks.OnRuntime
@@ -406,9 +413,6 @@ func isAcpCompactCommand(text string) bool {
 
 func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
 	servers := binding.MCPServers
-	if !p.v1 && !p.mcpStdio {
-		servers = nil
-	}
 	if servers == nil {
 		servers = []AcpMCPServer{}
 	}
@@ -425,6 +429,9 @@ func (p *acpRPC) sessionParams(binding AcpBinding) (map[string]any, string) {
 		disallowed := acpClaudeSchedules + " " + acpClaudeHostTools
 		if len(servers) != 0 {
 			disallowed = "Agent ListAgents SendMessage " + acpClaudeSchedules + " TaskStop " + acpClaudeHostTools
+		}
+		if binding.Workdir.RunnerID != "" {
+			disallowed += " Bash BashOutput KillShell Read Write Edit MultiEdit NotebookEdit Glob Grep LS"
 		}
 		params["_meta"] = map[string]any{"claudeCode": map[string]any{
 			"options": map[string]any{"disallowedTools": strings.Fields(disallowed)},

@@ -3,11 +3,15 @@ package app_test
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/recally-io/dex/internal/api"
 )
 
 func TestUserClaudeAcpAppendsBotInstructionsAndFiltersTools(t *testing.T) {
@@ -58,4 +62,87 @@ func TestUserClaudeAcpAppendsBotInstructionsAndFiltersTools(t *testing.T) {
 		}
 	}
 	finishAcpMCP(t, release, d, turn)
+}
+
+func TestUserWorksInAnotherRunnerWithClaudeAcp(t *testing.T) {
+	t.Parallel()
+	// Given a Claude CLI on a Machine and a non-default project on Local.
+	d := startDex(t, t.TempDir(), "")
+	m, exe := bridgedAcpMachine(t, d)
+	program := filepath.Join(m.state, "claude-agent-acp")
+	fixture := strings.Replace(acpSessionCLI, `[ "$*" = acp ]`, `[ "$#" = 0 ]`, 1)
+	if err := os.WriteFile(program, []byte(fixture), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saveMachineACP(t, d, m, map[string]string{"api": "acp", "command": program, "runnerId": m.envID})
+	project := t.TempDir()
+	file := filepath.Join(project, "note")
+	writeFile(t, file, "remote project note")
+	id := newMachineACPSession(t, d, "local", project)
+	w := d.watch(t, id)
+	d.send(t, id, "first")
+	w.until(t, "first reply", answered("new: first"))
+	d.waitSettled(t, id)
+	root := filepath.Join(m.state, "acp-sessions", "default", fmt.Sprint(id))
+	first := readAcpBinding(t, d, id)
+	cwd := first.Cwd
+	if filepath.Dir(cwd) != root || first.RunnerID != m.envID {
+		t.Fatalf("unexpected CLI location: %s %q", first.RunnerID, cwd)
+	}
+	var details api.Session
+	d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", id), nil, &details)
+	if details.AcpHandoff != nil && *details.AcpHandoff {
+		t.Fatal("unchanged workdir should resume the CLI session")
+	}
+
+	// When Claude resumes, its built-in tools cannot access the project.
+	release := holdAcpMCP(t, cwd)
+	turn := d.send(t, id, "read note")
+	client := connectAcpMCP(t, awaitAcpMCPFor(t, cwd, "resume", exe))
+	var wire struct {
+		Params struct {
+			Cwd          string         `json:"cwd"`
+			SystemPrompt jsontext.Value `json:"systemPrompt"`
+			Meta         struct {
+				ClaudeCode struct {
+					Options struct {
+						Disallowed []string `json:"disallowedTools"`
+					} `json:"options"`
+				} `json:"claudeCode"`
+			} `json:"_meta"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal([]byte(waitTaskFile(t, filepath.Join(cwd, "acp-mcp-resume"))), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire.Params.Cwd != cwd || cwd == project {
+		t.Fatalf("CLI cwd = %q, want %q", wire.Params.Cwd, cwd)
+	}
+	prompt := acpNativePromptText(t, wire.Params.SystemPrompt)
+	for _, want := range []string{"Your workdir is on Runner", project, "runnerId local", "runner_read", "runner_write", "runner_edit", "runner_bash"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("missing workdir guidance %q", want)
+		}
+	}
+	if strings.Contains(prompt, "Use your file and shell tools here") {
+		t.Error("conflicting local guidance")
+	}
+	for tool := range strings.FieldsSeq("Bash BashOutput KillShell Read Write Edit MultiEdit NotebookEdit Glob Grep LS") {
+		if !slices.Contains(wire.Params.Meta.ClaudeCode.Options.Disallowed, tool) {
+			t.Errorf("Claude still allows %s", tool)
+		}
+	}
+	// Then the bridge reads the project file on the Session Runner.
+	if got := requireAcpDirectText(t, client, "runner_read", map[string]any{"runnerId": "local", "path": file}); !strings.Contains(got, "remote project note") {
+		t.Fatalf("runner_read: %q", got)
+	}
+	finishAcpMCP(t, release, d, turn)
+	d.waitSettled(t, id)
+	// A project change starts a new CLI session with the previous history.
+	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": t.TempDir()}, nil)
+	d.send(t, id, "after switch")
+	w.until(t, "new CLI session with handoff", answeredWith("new: Context from earlier in this Dex session:"))
+	if next := readAcpBinding(t, d, id); next.Cwd == cwd || next.ExternalID == first.ExternalID {
+		t.Fatal("project change reused the previous CLI directory or session")
+	}
 }
