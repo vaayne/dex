@@ -7,7 +7,7 @@ Read this before you change code, dependencies, native execution, or stored data
 - A new dependency needs the user's approval. Prefer the standard library,
   then a dependency the repository already has.
 - Keep shared core packages independent of `apps/`. See the
-  [package index and import boundaries](../../docs/dev/architecture.md#runtime-modules).
+  [import boundaries](../../docs/dev/architecture.md#runtime-modules).
 - Call `internal/engine.Bots` through typed Go methods with
   `engine.Ref{BotID, ID}`. Keep execution in process. Only the engine opens
   execution SQLite or calls PiG bot execution and storage. Run one Dex process
