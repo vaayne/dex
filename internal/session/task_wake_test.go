@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
@@ -30,23 +31,10 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 	if n, err := r.q.LinkTaskObject(ctx, sqlc.LinkTaskObjectParams{BotID: "bot", TaskID: tsk.ID, Namespace: "test", ObjectType: object.Type, ObjectKey: object.Key}); err != nil || n != 1 {
 		t.Fatalf("link object: %d, %v", n, err)
 	}
-	create := func(i int) string {
-		t.Helper()
-		key := fmt.Sprintf("gate-%d", i)
-		if n, err := r.q.AddTaskWait(ctx, sqlc.AddTaskWaitParams{BotID: "bot", TaskID: tsk.ID, Namespace: "test", EventType: key, ObjectType: object.Type, ObjectKey: object.Key, AfterAt: 1, Alert: 1}); err != nil || n != 1 {
-			t.Fatalf("add wait: %d, %v", n, err)
-		}
-		e, err := events.Accept(ctx, event.Event{Namespace: "test", ReceiptKey: key, Type: key, Objects: []event.Object{event.Object(object)}, Content: "untrusted body", OccurredAt: int64(i), ResolveWait: true})
-		if err != nil || !e.Alerted {
-			t.Fatalf("event %+v: %v", e, err)
-		}
-		return "source:" + e.EventID
-	}
 	conv, err := r.q.GetSession(ctx, tsk.ResponsibleSessionID.Int64)
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	wake, err := r.q.GetUnadmittedTaskWake(ctx, conv.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +43,30 @@ func TestUserTaskWakeFreezesAtAdmissionAndQueuesLatePointers(t *testing.T) {
 	ref, err := r.service.createExecution(ctx, conv.ID, "bot", options)
 	if err != nil {
 		t.Fatal(err)
+	}
+	create := func(i int) string {
+		t.Helper()
+		key := fmt.Sprintf("gate-%d", i)
+		now := r.service.now()
+		info, err := r.service.ToolMonitorSet(ctx, engine.TaskContext{
+			BotID: "bot", ConversationID: ref.ID, SourceRequestID: wake.ID, Key: "op-" + key,
+		}, MonitorSetArgs{Event: &EventMonitorArgs{
+			Namespace: "test", ObjectType: object.Type, ObjectKey: object.Key, EventType: key, Revision: "r1",
+			DeadlineAt: now.Add(time.Hour).UnixMilli(),
+		}})
+		if err != nil {
+			t.Fatalf("create monitor %s: %v", key, err)
+		}
+		if _, err := events.Accept(ctx, event.Event{
+			Namespace: "test", ReceiptKey: key, Type: key, Objects: []event.Object{event.Object(object)},
+			Revision: "r1", Content: "untrusted body", OccurredAt: now.UnixMilli(), ResolveWait: true,
+		}); err != nil {
+			t.Fatalf("event %s: %v", key, err)
+		}
+		if err := r.service.FireDueMonitors(ctx); err != nil {
+			t.Fatalf("fire monitors %s: %v", key, err)
+		}
+		return "monitor:" + strings.TrimPrefix(info.ID, "schedule-") + ":1"
 	}
 	// The second event arrives after the first receipt read but before the native commit.
 	secondCause := create(2)

@@ -265,7 +265,6 @@ func removeBotTasks(ctx context.Context, tx *sql.Tx, id string) error {
 		`DELETE FROM task_inputs WHERE task_id IN `+botTasks+` OR submission_id IN `+botSubmissions,
 		`DELETE FROM task_sessions WHERE task_id IN `+botTasks,
 		`DELETE FROM task_objects WHERE task_id IN `+botTasks,
-		`DELETE FROM task_waits WHERE task_id IN `+botTasks,
 		`DELETE FROM tasks WHERE assignee_bot_id = ?1`,
 	)
 }

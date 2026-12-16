@@ -220,11 +220,3 @@ func (l *Ledger) Decide(ctx context.Context, actor Actor, source string, t sqlc.
 func (l *Ledger) clearProgress(ctx context.Context, t sqlc.Task) error {
 	return l.q.SupersedeTaskProgress(ctx, "task-progress:"+t.ID)
 }
-
-func (l *Ledger) verifiedMilestone(ctx context.Context, t sqlc.Task, now int64) (sqlc.Task, error) {
-	if err := l.clearProgress(ctx, t); err != nil {
-		return t, err
-	}
-	return l.q.TouchTaskMilestone(ctx, sqlc.TouchTaskMilestoneParams{ID: t.ID, Generation: t.Generation,
-		At: now, NextCheckAt: now + checkDelay.Milliseconds()})
-}

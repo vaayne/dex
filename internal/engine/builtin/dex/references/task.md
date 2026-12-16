@@ -21,10 +21,11 @@ Ready is not running work. Return the Task key and responsible Session ID.
   A result returns to the direct parent. Do not start a duplicate Worker.
 - Do the work in this Session or its children. Use `monitor_create`,
   `monitor_list`, and `monitor_stop` for reminders, checks, Processes, or
-  Source conditions. Outside delivery a top-level Session can watch trusted
-  events routed to its Bot without a Task. In delivery, a trusted Source condition needs a
-  linked Source object, event type, revision, and deadline. Stopping it does not satisfy
-  the condition. Do not send secrets in arguments. If a command outcome is
+  trusted Source events. A top-level Session (including a delivery Session) can
+  watch a trusted Source event by setting namespace, object, event type,
+  revision, and deadline without linking the object first. In delivery, active
+  event Monitors appear as wait blockers on the Task and wake the delivery
+  Session when matched. Do not send secrets in arguments. If a command outcome is
   unknown, inspect it or ask the Owner. Never replay an uncertain merge,
   deployment, or other external write. A PR-only request does not grant
   merge authority.

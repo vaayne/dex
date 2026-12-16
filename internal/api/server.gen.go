@@ -2845,12 +2845,12 @@ type SystemUpdateChannel string
 type TaskBlocker struct {
 	EventType  *string         `json:"eventType,omitempty"`
 	Kind       TaskBlockerKind `json:"kind"`
+	MonitorId  *string         `json:"monitorId,omitempty"`
 	Namespace  *string         `json:"namespace,omitempty"`
 	ObjectKey  *string         `json:"objectKey,omitempty"`
 	ObjectType *string         `json:"objectType,omitempty"`
 	Question   *string         `json:"question,omitempty"`
 	QuestionId *string         `json:"questionId,omitempty"`
-	WaitId     *int64          `json:"waitId,omitempty"`
 }
 
 // TaskBlockerKind defines model for TaskBlocker.Kind.
@@ -2914,10 +2914,9 @@ type TaskEntryCreateKind string
 
 // TaskLink An external object linked to the Task, such as a GitHub PR. The source that owns the namespace gives the meaning of type and key.
 type TaskLink struct {
-	Key       string     `json:"key"`
-	Namespace string     `json:"namespace"`
-	Type      string     `json:"type"`
-	Waits     []TaskWait `json:"waits"`
+	Key       string `json:"key"`
+	Namespace string `json:"namespace"`
+	Type      string `json:"type"`
 }
 
 // TaskList defines model for TaskList.
@@ -2998,24 +2997,6 @@ type TaskUpdate struct {
 
 // TaskUpdateDeliveryAction defines model for TaskUpdate.DeliveryAction.
 type TaskUpdateDeliveryAction string
-
-// TaskWait defines model for TaskWait.
-type TaskWait struct {
-	AfterAt int64 `json:"afterAt"`
-
-	// Alert The responsible Session receives a decision when the wait resolves.
-	Alert bool `json:"alert"`
-
-	// Closed Dex closed the wait without an Event.
-	Closed     *bool  `json:"closed,omitempty"`
-	DeadlineAt *int64 `json:"deadlineAt,omitempty"`
-
-	// Event The event type that resolves the wait.
-	Event    string `json:"event"`
-	Id       int64  `json:"id"`
-	Resolved bool   `json:"resolved"`
-	Revision string `json:"revision"`
-}
 
 // TaskWakeItem Marks a wake for one or more updates on the Board.
 type TaskWakeItem struct {

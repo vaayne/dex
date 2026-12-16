@@ -71,9 +71,10 @@ func (h *handler) GetTask(ctx context.Context, req api.GetTaskRequestObject) (ap
 	}
 	for i, b := range detail.Blockers {
 		out.Blockers[i] = api.TaskBlocker{
-			Kind: api.TaskBlockerKind(b.Kind), Namespace: optional(b.Namespace), ObjectType: optional(b.ObjectType),
-			ObjectKey: optional(b.ObjectKey), EventType: optional(b.EventType), QuestionId: optional(b.QuestionID),
-			Question: optional(b.Question), WaitId: nonzero(b.WaitID),
+			Kind: api.TaskBlockerKind(b.Kind), MonitorId: optional(b.MonitorID),
+			Namespace: optional(b.Namespace), ObjectType: optional(b.ObjectType),
+			ObjectKey: optional(b.ObjectKey), EventType: optional(b.EventType),
+			QuestionId: optional(b.QuestionID), Question: optional(b.Question),
 		}
 	}
 	for i, q := range detail.Questions {
@@ -206,25 +207,11 @@ func taskError(err error) error {
 	return err
 }
 
-// taskLinks groups the waits of a Task under the objects they watch.
+// taskLinks projects the external objects linked to a Task.
 func taskLinks(detail tasksvc.Detail) []api.TaskLink {
-	type key struct{ namespace, objectType, object string }
-	waits := make(map[key][]api.TaskWait)
-	for _, w := range detail.Waits {
-		k := key{w.Namespace, w.ObjectType, w.ObjectKey}
-		wait := api.TaskWait{Id: w.ID, Event: w.EventType, Revision: w.Revision, AfterAt: max(0, w.AfterAt), Resolved: w.ResolvedBy.Valid, Closed: new(w.ClosedAt.Valid), Alert: w.Alert == 1}
-		if w.DeadlineAt.Valid {
-			wait.DeadlineAt = new(w.DeadlineAt.Int64)
-		}
-		waits[k] = append(waits[k], wait)
-	}
 	links := make([]api.TaskLink, 0, len(detail.Objects))
 	for _, o := range detail.Objects {
-		link := api.TaskLink{Namespace: o.Namespace, Type: o.ObjectType, Key: o.ObjectKey, Waits: waits[key{o.Namespace, o.ObjectType, o.ObjectKey}]}
-		if link.Waits == nil {
-			link.Waits = []api.TaskWait{}
-		}
-		links = append(links, link)
+		links = append(links, api.TaskLink{Namespace: o.Namespace, Type: o.ObjectType, Key: o.ObjectKey})
 	}
 	return links
 }

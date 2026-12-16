@@ -107,7 +107,6 @@ type Detail struct {
 	Entries   []sqlc.TaskEntry
 	Questions []sqlc.Question
 	Objects   []sqlc.TaskObject
-	Waits     []sqlc.TaskWait
 }
 
 // Detail reads the Owner's full timeline by Task key or UUID.
@@ -134,11 +133,7 @@ func (s *Service) Detail(ctx context.Context, key string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	waits, err := q.ListTaskWaits(ctx, task.ID)
-	if err != nil {
-		return Detail{}, err
-	}
-	out := Detail{Entries: entries, Questions: questions, Objects: objects, Waits: waits}
+	out := Detail{Entries: entries, Questions: questions, Objects: objects}
 	if out.Summary, err = ReadTaskSummary(ctx, q, task, true); err != nil {
 		return Detail{}, err
 	}

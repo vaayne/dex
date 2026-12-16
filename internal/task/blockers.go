@@ -2,6 +2,7 @@ package task
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
@@ -9,7 +10,7 @@ import (
 // Blocker describes an unresolved wait or an open Task question.
 type Blocker struct {
 	Kind       string `json:"kind"`
-	WaitID     int64  `json:"waitId,omitzero"`
+	MonitorID  string `json:"monitorId,omitempty"`
 	Namespace  string `json:"namespace,omitempty"`
 	ObjectType string `json:"objectType,omitempty"`
 	ObjectKey  string `json:"objectKey,omitempty"`
@@ -24,7 +25,7 @@ func ComputeBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) ([]Bl
 	if !IsOpenStatus(task.Status) {
 		return nil, nil
 	}
-	waits, err := q.ListUnresolvedTaskWaits(ctx, task.ID)
+	monitors, err := q.ListTaskEventMonitors(ctx, task.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -32,9 +33,27 @@ func ComputeBlockers(ctx context.Context, q *sqlc.Queries, task sqlc.Task) ([]Bl
 	if err != nil {
 		return nil, err
 	}
-	blockers := make([]Blocker, 0, len(waits)+len(questions))
-	for _, w := range waits {
-		blockers = append(blockers, Blocker{Kind: "wait", WaitID: w.ID, Namespace: w.Namespace, ObjectType: w.ObjectType, ObjectKey: w.ObjectKey, EventType: w.EventType})
+	blockers := make([]Blocker, 0, len(monitors)+len(questions))
+	for _, m := range monitors {
+		var filter struct {
+			Namespace  string `json:"namespace"`
+			ObjectType string `json:"objectType"`
+			ObjectKey  string `json:"objectKey"`
+			EventType  string `json:"eventType"`
+		}
+		if m.EventFilter != "" {
+			if err := json.Unmarshal([]byte(m.EventFilter), &filter); err != nil {
+				return nil, err
+			}
+		}
+		blockers = append(blockers, Blocker{
+			Kind:       "wait",
+			MonitorID:  "schedule-" + m.ID,
+			Namespace:  filter.Namespace,
+			ObjectType: filter.ObjectType,
+			ObjectKey:  filter.ObjectKey,
+			EventType:  filter.EventType,
+		})
 	}
 	for _, q := range questions {
 		blockers = append(blockers, Blocker{Kind: "question", QuestionID: q.ID, Question: q.Text})

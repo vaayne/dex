@@ -91,13 +91,17 @@ A successful Process exit alone does not prove delivery.
 
 Use `monitor_create`, `monitor_list`, and `monitor_stop` for reminders,
 checks, Processes, and trusted Source events. One Monitor is one `monitors`
-row; the arguments select the kind. Outside delivery, a top-level Session can monitor an exact trusted event
-routed to its Bot without a Task. A match queues a normal Monitor wake, not a
-Board decision. A condition with no matching destination expires silently.
-The responsible Session can wait for a specific event on a linked Source object. Set the event type,
-revision and deadline. A matching observation can predate registration.
-A different revision does not satisfy the wait or change its target.
-Stopping or expiring a Monitor does not satisfy a condition.
+row; the arguments select the kind. A top-level Session (including a Task's
+responsible Session) can monitor an exact trusted Source event routed to its
+Bot by setting the namespace, object, event type, revision, and deadline; no
+prior `task_objects` link is required. A matching observation can predate
+registration, and a different revision does not satisfy the condition. Outside
+delivery, a match queues a normal Monitor wake, not a Board decision. In a
+Task's delivery Session, scheduled event Monitors also appear as `wait`
+blockers on the Task, and a match queues a scoped `monitor_ended` decision.
+Cancelling or expiring a delivery Session's Monitor clears the wait blocker
+and reconciles the Task immediately. Stopping delivery cancels all scheduled
+Monitors on the retired Session.
 
 A scoped reminder or check sends its saved prompt as bounded data in the
 Task decision. A Process with an exit wake needs one scoped decision; an
@@ -142,8 +146,9 @@ Owner post `note`, `decision`, or `artifact`. Dex writes `brief`, `status`
 (including review decisions), `assign`, `execution`, `external`, `update`,
 and `tombstone`. Existing `handoff` and `update` entries stay in the Timeline.
 The initial `brief` entry supplies the Task goal.
-Tasks have no subtasks or dependencies. Event Monitors use the existing
-`task_waits` and Source event tables; they do not add a polling loop. The
+Tasks have no subtasks or dependencies. Event Monitors live in the `monitors`
+table alongside timers and Processes and match against trusted `events` rows;
+they do not add a polling loop. The
 native store owns admission and results. See [Architecture](architecture.md).
 
 `/api/tasks` accepts Task keys or UUIDs. `If-Match` protects edits and review

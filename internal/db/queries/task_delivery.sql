@@ -62,14 +62,20 @@ FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c 
 WHERE i.task_id = @task_id AND i.generation = @generation AND s.status = 'pending' AND s.stop_requested = 0
     AND s.id <> @exclude_id;
 
+-- name: ListTaskEventMonitors :many
+SELECT m.* FROM monitors m
+JOIN task_inputs i ON i.submission_id = m.source_submission_id
+WHERE i.task_id = @task_id
+  AND i.generation = (SELECT generation FROM tasks WHERE id = @task_id)
+  AND m.kind = 'event' AND m.state = 'scheduled'
+ORDER BY m.id;
+
 -- name: ListDueTasks :many
 SELECT * FROM tasks WHERE next_check_at <= @at AND status = 'in_progress'
 ORDER BY next_check_at, id LIMIT 100;
 
 -- name: SetTaskCheck :exec
-UPDATE tasks SET next_check_at = CASE WHEN CAST(sqlc.narg(next_check_at) AS INTEGER) IS NULL THEN NULL ELSE min(CAST(sqlc.narg(next_check_at) AS INTEGER),
-    coalesce((SELECT min(w.deadline_at) FROM task_waits w WHERE w.task_id = tasks.id AND w.generation = tasks.generation
-      AND w.closed_at IS NULL AND w.resolved_by IS NULL), CAST(sqlc.narg(next_check_at) AS INTEGER))) END, attention_reason = @reason
+UPDATE tasks SET next_check_at = CAST(sqlc.narg(next_check_at) AS INTEGER), attention_reason = @reason
 WHERE tasks.id = @id AND tasks.generation = @generation;
 
 -- name: TaskRecoveryStatus :one
@@ -91,13 +97,6 @@ UPDATE tasks SET generation = generation + 1, responsible_session_id = NULL,
     next_check_at = NULL, attention_reason = '', acceptance_result = ''
 WHERE id = @id RETURNING *;
 
--- name: CloseScopedTaskWaits :exec
-UPDATE task_waits SET closed_at = @at WHERE task_id = @id AND generation = @generation AND closed_at IS NULL AND resolved_by IS NULL;
-
--- name: ExpiredTaskWaits :one
-SELECT count(*) FROM task_waits WHERE task_id = @id AND generation = @generation
-    AND deadline_at <= @at AND closed_at IS NULL AND resolved_by IS NULL;
-
 -- name: SetTaskAcceptance :one
 UPDATE tasks SET acceptance_result = @result,
     last_milestone_at = @at, next_check_at = NULL, attention_reason = ''
@@ -114,14 +113,9 @@ WHERE e.task_id = @task_id
 
 -- name: TouchTaskMilestone :one
 UPDATE tasks SET last_milestone_at = max(last_milestone_at + 1, CAST(@at AS INTEGER)), attention_reason = '',
-    next_check_at = min(CAST(@next_check_at AS INTEGER), coalesce((SELECT min(w.deadline_at) FROM task_waits w
-      WHERE w.task_id = tasks.id AND w.generation = tasks.generation AND w.closed_at IS NULL AND w.resolved_by IS NULL),
-      CAST(@next_check_at AS INTEGER)))
+    next_check_at = CAST(@next_check_at AS INTEGER)
 WHERE tasks.id = @id AND tasks.generation = @generation RETURNING *;
 
 -- name: SupersedeTaskProgress :exec
 UPDATE outbox_messages SET status = 'superseded'
 WHERE topic_key = @topic_key AND status = 'pending' AND rendered_message = '';
-
--- name: ScheduleTaskWaitCheck :exec
-UPDATE tasks SET next_check_at = min(coalesce(next_check_at, CAST(@deadline_at AS INTEGER)), CAST(@deadline_at AS INTEGER)) WHERE id = @id;

@@ -201,15 +201,6 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 		return nil
 	}
 	next := nullableTime(now + checkDelay.Milliseconds())
-	if due {
-		n, err := q.ExpiredTaskWaits(ctx, sqlc.ExpiredTaskWaitsParams{ID: t.ID, Generation: t.Generation, At: nullableTime(now)})
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return attention("wait_expired", "A Task wait expired without the required evidence.")
-		}
-	}
 	work, err := InspectWork(ctx, q, t, "")
 	if err != nil {
 		return err

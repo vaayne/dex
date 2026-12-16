@@ -70,21 +70,6 @@ func (q *Queries) BindTaskInput(ctx context.Context, arg BindTaskInputParams) (i
 	return result.RowsAffected()
 }
 
-const closeScopedTaskWaits = `-- name: CloseScopedTaskWaits :exec
-UPDATE task_waits SET closed_at = ?1 WHERE task_id = ?2 AND generation = ?3 AND closed_at IS NULL AND resolved_by IS NULL
-`
-
-type CloseScopedTaskWaitsParams struct {
-	At         sql.NullInt64 `json:"at"`
-	ID         string        `json:"id"`
-	Generation int64         `json:"generation"`
-}
-
-func (q *Queries) CloseScopedTaskWaits(ctx context.Context, arg CloseScopedTaskWaitsParams) error {
-	_, err := q.db.ExecContext(ctx, closeScopedTaskWaits, arg.At, arg.ID, arg.Generation)
-	return err
-}
-
 const countRecentAttentionResumes = `-- name: CountRecentAttentionResumes :one
 SELECT CAST(count(*) AS INTEGER) FROM task_entries e
 WHERE e.task_id = ?1
@@ -155,24 +140,6 @@ func (q *Queries) CountTaskWork(ctx context.Context, arg CountTaskWorkParams) (C
 		&i.Monitors,
 	)
 	return i, err
-}
-
-const expiredTaskWaits = `-- name: ExpiredTaskWaits :one
-SELECT count(*) FROM task_waits WHERE task_id = ?1 AND generation = ?2
-    AND deadline_at <= ?3 AND closed_at IS NULL AND resolved_by IS NULL
-`
-
-type ExpiredTaskWaitsParams struct {
-	ID         string        `json:"id"`
-	Generation int64         `json:"generation"`
-	At         sql.NullInt64 `json:"at"`
-}
-
-func (q *Queries) ExpiredTaskWaits(ctx context.Context, arg ExpiredTaskWaitsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, expiredTaskWaits, arg.ID, arg.Generation, arg.At)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
 }
 
 const fenceTaskScope = `-- name: FenceTaskScope :one
@@ -256,6 +223,80 @@ func (q *Queries) ListDueTasks(ctx context.Context, at sql.NullInt64) ([]Task, e
 	return items, nil
 }
 
+const listTaskEventMonitors = `-- name: ListTaskEventMonitors :many
+SELECT m.id, m.operation_key, m.bot_id, m.session_id, m.root_request_id, m.source_submission_id, m.chain_depth, m.due_at, m.time_zone, m.prompt, m.state, m.fire_submission_id, m.created_at, m.updated_at, m.command, m.interval_seconds, m.max_runs, m.runs, m.expires_at, m.target_execution_id, m.target_runner_id, m.target_runner_revision, m.target_cwd, m.output_hash, m.outcome, m.running, m.check_env, m.check_vault, m.event_filter, m.kind, m.label, m.cwd, m.output_path, m.pid, m.pgid, m.process_started_at, m.timeout_ms, m.exit_status, m.reason, m.wake, m.ended_at FROM monitors m
+JOIN task_inputs i ON i.submission_id = m.source_submission_id
+WHERE i.task_id = ?1
+  AND i.generation = (SELECT generation FROM tasks WHERE id = ?1)
+  AND m.kind = 'event' AND m.state = 'scheduled'
+ORDER BY m.id
+`
+
+func (q *Queries) ListTaskEventMonitors(ctx context.Context, taskID string) ([]Monitor, error) {
+	rows, err := q.db.QueryContext(ctx, listTaskEventMonitors, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Monitor{}
+	for rows.Next() {
+		var i Monitor
+		if err := rows.Scan(
+			&i.ID,
+			&i.OperationKey,
+			&i.BotID,
+			&i.SessionID,
+			&i.RootRequestID,
+			&i.SourceSubmissionID,
+			&i.ChainDepth,
+			&i.DueAt,
+			&i.TimeZone,
+			&i.Prompt,
+			&i.State,
+			&i.FireSubmissionID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Command,
+			&i.IntervalSeconds,
+			&i.MaxRuns,
+			&i.Runs,
+			&i.ExpiresAt,
+			&i.TargetExecutionID,
+			&i.TargetRunnerID,
+			&i.TargetRunnerRevision,
+			&i.TargetCwd,
+			&i.OutputHash,
+			&i.Outcome,
+			&i.Running,
+			&i.CheckEnv,
+			&i.CheckVault,
+			&i.EventFilter,
+			&i.Kind,
+			&i.Label,
+			&i.Cwd,
+			&i.OutputPath,
+			&i.Pid,
+			&i.Pgid,
+			&i.ProcessStartedAt,
+			&i.TimeoutMs,
+			&i.ExitStatus,
+			&i.Reason,
+			&i.Wake,
+			&i.EndedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskScopeSessions = `-- name: ListTaskScopeSessions :many
 WITH RECURSIVE tree(id) AS (
     SELECT t.responsible_session_id FROM tasks t WHERE t.id = ?1 AND t.responsible_session_id IS NOT NULL
@@ -287,20 +328,6 @@ func (q *Queries) ListTaskScopeSessions(ctx context.Context, taskID string) ([]i
 		return nil, err
 	}
 	return items, nil
-}
-
-const scheduleTaskWaitCheck = `-- name: ScheduleTaskWaitCheck :exec
-UPDATE tasks SET next_check_at = min(coalesce(next_check_at, CAST(?1 AS INTEGER)), CAST(?1 AS INTEGER)) WHERE id = ?2
-`
-
-type ScheduleTaskWaitCheckParams struct {
-	DeadlineAt int64  `json:"deadline_at"`
-	ID         string `json:"id"`
-}
-
-func (q *Queries) ScheduleTaskWaitCheck(ctx context.Context, arg ScheduleTaskWaitCheckParams) error {
-	_, err := q.db.ExecContext(ctx, scheduleTaskWaitCheck, arg.DeadlineAt, arg.ID)
-	return err
 }
 
 const sessionDeliveryTask = `-- name: SessionDeliveryTask :one
@@ -426,9 +453,7 @@ func (q *Queries) SetTaskBrief(ctx context.Context, arg SetTaskBriefParams) (Tas
 }
 
 const setTaskCheck = `-- name: SetTaskCheck :exec
-UPDATE tasks SET next_check_at = CASE WHEN CAST(?1 AS INTEGER) IS NULL THEN NULL ELSE min(CAST(?1 AS INTEGER),
-    coalesce((SELECT min(w.deadline_at) FROM task_waits w WHERE w.task_id = tasks.id AND w.generation = tasks.generation
-      AND w.closed_at IS NULL AND w.resolved_by IS NULL), CAST(?1 AS INTEGER))) END, attention_reason = ?2
+UPDATE tasks SET next_check_at = CAST(?1 AS INTEGER), attention_reason = ?2
 WHERE tasks.id = ?3 AND tasks.generation = ?4
 `
 
@@ -592,9 +617,7 @@ func (q *Queries) TaskRecoveryStatus(ctx context.Context, arg TaskRecoveryStatus
 
 const touchTaskMilestone = `-- name: TouchTaskMilestone :one
 UPDATE tasks SET last_milestone_at = max(last_milestone_at + 1, CAST(?1 AS INTEGER)), attention_reason = '',
-    next_check_at = min(CAST(?2 AS INTEGER), coalesce((SELECT min(w.deadline_at) FROM task_waits w
-      WHERE w.task_id = tasks.id AND w.generation = tasks.generation AND w.closed_at IS NULL AND w.resolved_by IS NULL),
-      CAST(?2 AS INTEGER)))
+    next_check_at = CAST(?2 AS INTEGER)
 WHERE tasks.id = ?3 AND tasks.generation = ?4 RETURNING id, assignee_bot_id, title, created_at, updated_at, number, status, creator_kind, creator_id, reviewer_kind, next_entry_seq, revision, responsible_session_id, generation, acceptance_criteria, last_milestone_at, next_check_at, attention_reason, acceptance_result
 `
 

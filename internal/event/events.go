@@ -44,7 +44,6 @@ type Event struct {
 type Receipt struct {
 	EventID, TaskID, Disposition string
 	Duplicate                    bool
-	ResolvedWaits                int64
 	// Alerted is true when the Event added a Task wake to the delivery Session.
 	Alerted bool
 	// Held is true when the Event waits for the Owner on Board.
@@ -186,7 +185,7 @@ func accept(ctx context.Context, q *sqlc.Queries, ledger *task.Ledger, event Eve
 	if err != nil {
 		return Receipt{}, err
 	}
-	receipt := Receipt{EventID: id, TaskID: route.TaskID, ResolvedWaits: route.ResolvedWaits, Alerted: route.Alerted}
+	receipt := Receipt{EventID: id, TaskID: route.TaskID, Alerted: route.Alerted}
 	switch {
 	case route.Conflict:
 		receipt.Disposition = "conflict"

@@ -528,22 +528,6 @@ type TaskSession struct {
 	LinkedAt  int64  `json:"linked_at"`
 }
 
-type TaskWait struct {
-	ID         int64          `json:"id"`
-	TaskID     string         `json:"task_id"`
-	Namespace  string         `json:"namespace"`
-	ObjectType string         `json:"object_type"`
-	ObjectKey  string         `json:"object_key"`
-	EventType  string         `json:"event_type"`
-	Revision   string         `json:"revision"`
-	AfterAt    int64          `json:"after_at"`
-	ResolvedBy sql.NullString `json:"resolved_by"`
-	Alert      int64          `json:"alert"`
-	ClosedAt   sql.NullInt64  `json:"closed_at"`
-	Generation int64          `json:"generation"`
-	DeadlineAt sql.NullInt64  `json:"deadline_at"`
-}
-
 type TelegramAlbumMember struct {
 	SourceKey   string `json:"source_key"`
 	BotID       string `json:"bot_id"`
