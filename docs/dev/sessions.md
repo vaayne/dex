@@ -471,8 +471,8 @@ when the bridge is available. On ACP v2, the CLI must also advertise
 that reports its bridge command and URL.
 
 For a workdir on another Runner, Dex gives the CLI the Session Runner ID
-and workdir path. Use the four `runner_*` tools with that ID. In
-`runner_bash`, change to the workdir first. Dex disables the built-in file
+and workdir path. Use the four `runner_*` tools without `runnerId`. They then
+work in the workdir. Dex disables the built-in file
 and shell tools of Claude Code for these turns. Other CLIs keep their tool
 settings. If the CLI does not support a system prompt, Dex sends updated
 instructions only with ordinary user messages.
@@ -491,16 +491,19 @@ The server lists three meta tools and the Runner tools. Claude adds the
   The `// @options:` header can set `timeout_ms`, up to 10 minutes. If no VM is
   available, use `call_tool`.
 - `runner_read`, `runner_write`, `runner_edit`, and `runner_bash` are direct
-  tools. The model does not need `tool_search` to find them. They work on the
-  Runner named by `runnerId`, and they also work through `call_tool` and
+  tools. The model does not need `tool_search` to find them. Without
+  `runnerId`, they work in the current workdir. With `runnerId`, they work on
+  that Runner. They also work through `call_tool` and
   `codemode`. `runner_read` is marked read-only. They use the same schema check,
   tool policy, and Owner approval as `call_tool`. They use the same PiG
   implementation as the native tools, so `runner_read` returns images and
   `runner_bash` applies the same environment, Vault, timeout, and output
   limits.
 
-A relative path in a Runner tool starts in the Bot workspace of the target
-Runner, also on the Session Runner. Use absolute paths for projects.
+Without `runnerId`, a relative path and the `runner_bash` directory start in
+the workdir, as with the native tools. With `runnerId`, they start in the Bot
+workspace of that Runner, also on the Session Runner. Use absolute paths for
+projects on another Runner.
 
 An ACP `runner_bash` returns its output when the command ends. The MCP bridge
 has no live output here. Use `monitor_create` for long work.

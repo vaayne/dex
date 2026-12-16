@@ -19,7 +19,7 @@ import (
 
 const runnerIDField = "runnerId"
 
-const runnerToolGuide = "Use your file and shell tools here. To work on another Runner, use runner_read, runner_write, runner_edit, or runner_bash with its runnerId (runner_list shows the IDs and names). A relative path there starts in that Runner's Bot workspace."
+const runnerToolGuide = "Use your file and shell tools here. To work on another Runner, use runner_read, runner_write, runner_edit, or runner_bash with its runnerId (runner_list shows the IDs and names). A relative path there starts in that Runner's Bot workspace. Without runnerId, these tools work in the current workdir, like your file and shell tools."
 
 func formatRunnerPrompt(name, id string) string {
 	if id == "" {
@@ -52,8 +52,8 @@ func runnerCodingTools(acp AcpTools, envs *environments, base *durable.Extension
 						}
 						return new(fmt.Sprintf("Your workdir is on Runner %s at %q. "+
 							"The CLI runs on another machine in an initially empty directory. Do not use its built-in file or shell tools. "+
-							"Use runner_read, runner_write, runner_edit, and runner_bash with runnerId %s for all file and shell work. "+
-							"Use absolute paths under the workdir. In runner_bash, change to the workdir first.", location, project.Cwd, id)), nil
+							"Use runner_read, runner_write, runner_edit, and runner_bash for all file and shell work. "+
+							"Omit runnerId: these tools then work in the workdir, and relative paths and runner_bash start there.", location, project.Cwd)), nil
 					}
 					return new(formatRunnerPrompt(name, id)), nil
 				},
@@ -70,7 +70,7 @@ func runnerCodingTools(acp AcpTools, envs *environments, base *durable.Extension
 
 func runnerTool(acp AcpTools, envs *environments, base *durable.ToolRegistration) *durable.ToolRegistration {
 	name := "runner_" + base.Name
-	description := "Run " + base.Name + " on the Runner named by runnerId. " + base.Description
+	description := "Run " + base.Name + " in the current workdir, or on the Runner named by runnerId. " + base.Description
 	schema := runnerToolSchema(base.Parameters)
 	reg := &durable.ToolRegistration{
 		Replay:                 base.Replay,
@@ -97,9 +97,10 @@ func runnerTool(acp AcpTools, envs *environments, base *durable.ToolRegistration
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			runnerID, args, err := splitRunnerArgs(args)
-			if err != nil {
-				return durable.ToolExecutionResult{}, err
+			runnerID, args := splitRunnerArgs(args)
+			if runnerID == "" {
+				// The Session environment already has the workdir, as for the native tools.
+				return base.Execute(ctx, args, api)
 			}
 			target, err := envs.byID(ctx, runnerID)
 			if err != nil {
@@ -131,15 +132,12 @@ type runnerEnvAPI struct {
 
 func (a runnerEnvAPI) Env() durableenv.ExecutionEnv { return a.env }
 
-func splitRunnerArgs(args map[string]any) (string, map[string]any, error) {
-	runnerID, ok := args[runnerIDField].(string)
-	runnerID = strings.TrimSpace(runnerID)
-	if !ok || runnerID == "" {
-		return "", nil, errors.New("runnerId is required")
-	}
+// splitRunnerArgs returns an empty Runner ID when the call targets the workdir.
+func splitRunnerArgs(args map[string]any) (string, map[string]any) {
+	runnerID, _ := args[runnerIDField].(string)
 	args = maps.Clone(args)
 	delete(args, runnerIDField)
-	return runnerID, args, nil
+	return strings.TrimSpace(runnerID), args
 }
 
 // prepareRunnerArgs applies the argument repair of the base tool to a copy.
@@ -158,18 +156,25 @@ func prepareRunnerArgs(base *durable.ToolRegistration, args map[string]any) (map
 // executeRunnerToolForAcp runs the base tool outside a Harness call. The result keeps images and
 // structured output. A bash call returns its output when the command ends.
 func executeRunnerToolForAcp(ctx context.Context, args map[string]any, envs *environments, base *durable.ToolRegistration) (durable.ToolExecutionResult, error) {
-	runnerID, args, err := splitRunnerArgs(args)
+	runnerID, args := splitRunnerArgs(args)
+	args, err := prepareRunnerArgs(base, args)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
-	if args, err = prepareRunnerArgs(base, args); err != nil {
-		return durable.ToolExecutionResult{}, err
+	// Without runnerId, use the workdir that the grant pinned. Relative paths then start there.
+	var cwd string
+	if runnerID == "" {
+		project, ok := AcpProjectForTool(ctx)
+		if !ok || project.RunnerID == "" {
+			return durable.ToolExecutionResult{}, errors.New("runnerId is required")
+		}
+		runnerID, cwd = project.RunnerID, project.Cwd
 	}
 	target, err := envs.byID(ctx, runnerID)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
-	targetEnv, err := target.executionEnv(ctx, "")
+	targetEnv, err := target.executionEnv(ctx, cwd)
 	if err != nil {
 		return durable.ToolExecutionResult{}, err
 	}
@@ -298,11 +303,9 @@ func runnerToolSchema(base map[string]any) map[string]any {
 	properties[runnerIDField] = map[string]any{
 		"type":        "string",
 		"minLength":   1,
-		"description": "local, a registered Runner ID, or a unique Runner name from runner_list.",
+		"description": "Omit it to work in the current workdir. Otherwise local, a registered Runner ID, or a unique Runner name from runner_list; relative paths then start in the Bot workspace of that Runner.",
 	}
 	schema["properties"] = properties
-	required, _ := schema["required"].([]any)
-	schema["required"] = append(slices.Clone(required), runnerIDField)
 	schema["additionalProperties"] = false
 	return schema
 }

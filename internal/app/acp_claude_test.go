@@ -119,7 +119,7 @@ func TestUserWorksInAnotherRunnerWithClaudeAcp(t *testing.T) {
 		t.Fatalf("CLI cwd = %q, want %q", wire.Params.Cwd, cwd)
 	}
 	prompt := acpNativePromptText(t, wire.Params.SystemPrompt)
-	for _, want := range []string{"Your workdir is on Runner", project, "runnerId local", "runner_read", "runner_write", "runner_edit", "runner_bash"} {
+	for _, want := range []string{"Your workdir is on Runner local", project, "Omit runnerId", "runner_read", "runner_write", "runner_edit", "runner_bash"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("missing workdir guidance %q", want)
 		}
@@ -133,8 +133,12 @@ func TestUserWorksInAnotherRunnerWithClaudeAcp(t *testing.T) {
 		}
 	}
 	// Then the bridge reads the project file on the Session Runner.
-	if got := requireAcpDirectText(t, client, "runner_read", map[string]any{"runnerId": "local", "path": file}); !strings.Contains(got, "remote project note") {
+	// Without runnerId, a relative path starts in the workdir.
+	if got := requireAcpDirectText(t, client, "runner_read", map[string]any{"path": "note"}); !strings.Contains(got, "remote project note") {
 		t.Fatalf("runner_read: %q", got)
+	}
+	if got := requireAcpDirectText(t, client, "runner_bash", map[string]any{"command": "pwd"}); !strings.Contains(got, project) {
+		t.Fatalf("runner_bash without runnerId did not start in the workdir %q: %q", project, got)
 	}
 	finishAcpMCP(t, release, d, turn)
 	d.waitSettled(t, id)

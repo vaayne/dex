@@ -44,4 +44,10 @@ func TestUserCallsRunnerToolsInAnApiSession(t *testing.T) {
 	if !strings.Contains(got, workspace) || strings.Contains(got, project) {
 		t.Fatalf("runner_bash did not start in the Bot workspace %q: %q", workspace, got)
 	}
+
+	// When the model omits runnerId, then runner_bash starts in the project, as the native bash does.
+	got = taskTurn(t, d, id, `runner_bash {"command":"pwd"}`)
+	if !strings.Contains(got, project) {
+		t.Fatalf("runner_bash without runnerId did not start in the project %q: %q", project, got)
+	}
 }

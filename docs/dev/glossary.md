@@ -77,9 +77,10 @@ storage, and execution boundaries.
 - **Location model**: The Session Runner and Project set the workdir. The
   model can change without a change to the workdir. An ACP provider selects
   the Runner for the CLI. If the CLI runs on a different Runner, it uses the
-  Dex MCP bridge to access the workdir. To select a Runner explicitly, use `runner_read`, `runner_write`,
-  `runner_edit`, or `runner_bash`. A relative path in these tools starts in the
-  Bot workspace of the target Runner.
+  Dex MCP bridge to access the workdir. `runner_read`, `runner_write`,
+  `runner_edit`, and `runner_bash` work in the workdir when `runnerId` is
+  omitted. With `runnerId`, they work on that Runner, and a relative path
+  starts in the Bot workspace of that Runner.
 - **Secrets**: Shared or Bot-level Vault entries and 1Password configuration.
   Dex decrypts Vault references on the control host. The Runner's `op` tool
   resolves 1Password references. See [Security](architecture.md#security).
