@@ -49,6 +49,7 @@ The server and native app share the root `go.mod`. The root
 | `apps/web`                   | React UI, built into `apps/web/dist` and embedded                                    |
 | `apps/native`                | Native app entry, theme, and workspace selection                                     |
 | `apps/native/internal/inapp` | Local workspace runtime and loopback listeners for desktop ACP and local OAuth       |
+| `packages/oar-acp`           | Standalone external CLI adapter (`oar-acp <runtime>`); not embedded in Go binaries   |
 
 In `apps/native`, `internal/webview` owns platform WebViews and navigation.
 `internal/bridge` serves local requests and streams SSE.

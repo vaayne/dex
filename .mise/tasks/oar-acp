@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#MISE description="Typecheck, build, and test packages/oar-acp: oar-acp [all|typecheck|build|test] (default: all)"
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root/packages/oar-acp"
+
+mode="${1:-all}"
+if [[ $# -gt 0 ]]; then
+  shift
+fi
+
+case "$mode" in
+  all)
+    bun run typecheck
+    bun run build
+    bun test "$@"
+    ;;
+  typecheck)
+    exec bun run typecheck "$@"
+    ;;
+  build)
+    exec bun run build "$@"
+    ;;
+  test)
+    exec bun test "$@"
+    ;;
+  *)
+    echo "Usage: mise run oar-acp [all|typecheck|build|test]" >&2
+    exit 2
+    ;;
+esac

@@ -2,6 +2,7 @@
 /bin/
 /dist/
 /apps/web/dist/
+/packages/oar-acp/dist/
 node_modules/
 .nsgo/
 

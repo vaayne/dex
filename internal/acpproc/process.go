@@ -63,12 +63,7 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 		defer unwatch()
 		if graceful && ctx.Err() == nil {
 			_ = stdin.Close()
-			grace := time.NewTimer(250 * time.Millisecond)
-			defer grace.Stop()
-			select {
-			case <-ctx.Done():
-			case <-grace.C:
-			}
+			waitGracefulExit(ctx, group, interrupt)
 		}
 		interrupt()
 		_ = cmd.Wait()

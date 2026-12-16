@@ -1,0 +1,20 @@
+{
+  "name": "oar-acp",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "oar-acp": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "bun build src/cli.ts --target=node --outfile=dist/cli.js --external=@botiverse/oar && chmod +x dist/cli.js",
+    "test": "bun test",
+    "typecheck": "bunx --no-install tsc --noEmit"
+  },
+  "dependencies": {
+    "@botiverse/oar": "0.155.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
+  }
+}
