@@ -137,6 +137,9 @@ func (a *Bots) promptOAR(ctx context.Context, l acpLauncher, b AcpBinding, p Acp
 	if err != nil {
 		return "", err.Error()
 	}
+	if b.Workdir.RunnerID != "" && len(caps.servers(b.MCPServers)) == 0 {
+		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.Workdir.RunnerID)
+	}
 	dir, cleanup, err := cliTempDir(ctx, b.remote, "dex-oar-")
 	if err != nil {
 		return "", "Could not create the OAR temporary directory."
