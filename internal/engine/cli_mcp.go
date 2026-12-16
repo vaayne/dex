@@ -305,7 +305,7 @@ func NewCLIMCP(lifetime context.Context, endpoint string, gate ToolGate) (*CLIMC
 func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source TaskContext, pin *CLIBinding) (func(), error) {
 	command, endpoint := a.executable, a.url
 	if pin.remote != nil {
-		info := pin.remote.client.Info()
+		info := pin.remote.Info()
 		command, endpoint = info.CLIMCPCommand, info.CLIMCPURL
 		if command == "" || endpoint == "" {
 			return nil, nil

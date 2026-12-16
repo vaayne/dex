@@ -13,6 +13,7 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
 // CLIUnknownOutcome warns that a sent prompt may have changed the project.
@@ -35,13 +36,13 @@ var errCLIIdleLimit = errors.New("CLI idle limit reached")
 // CLIBinding records a CLI session on one host, OS account, and project path.
 type CLIBinding struct {
 	project                                    CLIToolProject
-	ProviderID                                 string
 	Command, Runtime, HostKey, Cwd, ExternalID string
-	ModelID, ThinkingLevel, RunnerID           string
-	remote                                     *remoteCLILauncher
+	RunnerID                                   string
+	remote                                     *outbound.Client
+	local                                      localCLILauncher
 	ProcessGroup                               int
 	bridge                                     *cliBridge
-	Instructions, InstructionsHash             string
+	InstructionsHash                           string
 	SystemEventGuidance                        string
 }
 
@@ -77,12 +78,10 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 	if hooks.Revoke != nil {
 		defer hooks.Revoke()
 	}
-	var launcher cliLauncher
 	if remote {
 		if binding.remote == nil {
 			return "", "The CLI Runner must be pinned before launch."
 		}
-		launcher = binding.remote
 	} else {
 		pin, err := a.pinCLI(ctx, binding.Cwd)
 		if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
@@ -101,19 +100,19 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 		if err != nil {
 			return "", "CLI executable not found. Check the CLI path on the Dex host."
 		}
-		launcher = local
+		binding.local = local
 	}
-	return a.promptOAR(ctx, launcher, binding, prompt, stream, hooks)
+	return a.promptOAR(ctx, binding, prompt, stream, hooks)
 }
 
-func (binding CLIBinding) cliInstructions(connected bool) string {
+func (binding CLIBinding) cliInstructions(instructions string, connected bool) string {
 	note, shared := cliNoDexToolNote, ""
 	if connected {
 		note, shared = binding.bridge.routing, binding.bridge.prompt
 	} else if binding.SystemEventGuidance != "" {
 		note += " " + SystemTurnTrustBoundary
 	}
-	parts := []string{shared, strings.TrimSpace(binding.Instructions), note, binding.SystemEventGuidance}
+	parts := []string{shared, strings.TrimSpace(instructions), note, binding.SystemEventGuidance}
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "\n\n")
 }
 

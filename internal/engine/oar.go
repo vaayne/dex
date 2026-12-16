@@ -50,20 +50,21 @@ func (c oarCapabilities) server(b *cliBridge) map[string]any {
 	return nil
 }
 
-func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapabilities, dir string) (args []string, hash string, err error) {
+func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapabilities, server map[string]any, dir string) (args []string, hash string, err error) {
 	write := func(name string, data []byte) error {
 		if b.remote == nil {
 			return os.WriteFile(name, data, 0600)
 		}
-		return b.remote.client.Call(ctx, outbound.MethodWrite, &outbound.WriteParams{Path: name, Data: data, Private: true}, nil)
+		return b.remote.Call(ctx, outbound.MethodWrite, &outbound.WriteParams{Path: name, Data: data, Private: true}, nil)
 	}
 	args = []string{"run", "--json"}
-	if b.ModelID != "" {
-		args = append(args, "--model", b.ModelID)
+	target := p.Request.Target
+	if target.Model.ModelID != "" {
+		args = append(args, "--model", target.Model.ModelID)
 	}
-	effort := b.ThinkingLevel
+	effort := target.ThinkingLevel
 	if effort == "off" {
-		model := a.Catalog.Models.GetModel(b.ProviderID, b.ModelID)
+		model := a.Catalog.Models.GetModel(target.Model.Provider, target.Model.ModelID)
 		if model == nil || model.ThinkingLevelMap[ai.ThinkingOff] == nil {
 			effort = ""
 		}
@@ -76,7 +77,6 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		args = append(args, "--resume", b.ExternalID)
 		history = p.Missed
 	}
-	server := c.server(b.bridge)
 	if server != nil {
 		data, err := json.Marshal([]map[string]any{server})
 		if err != nil {
@@ -89,7 +89,7 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		args = append(args, "--mcp-config", file)
 	}
 	text := history.Prompt(p.Request)
-	instructions := b.cliInstructions(server != nil)
+	instructions := b.cliInstructions(target.Instructions, server != nil)
 	// The instructions always include either bridge routing or the no-tools note.
 	next := cliInstructionsHash(instructions)
 	if !c.refuses("appendSystemPrompt") {
@@ -123,17 +123,18 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 	return append(args, "--", b.Runtime, text), hash, nil
 }
 
-func (a *Bots) promptOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
-	caps, err := a.Catalog.oarCapabilities(ctx, l, b)
+func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
+	caps, err := a.Catalog.oarCapabilities(ctx, b, p.Request.Target.Model.Provider)
 	if err != nil {
 		return "", err.Error()
 	}
-	if b.project.Remote && caps.server(b.bridge) == nil {
+	server := caps.server(b.bridge)
+	if b.project.Remote && server == nil {
 		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.project.RunnerID)
 	}
 	if b.ExternalID != "" {
 		if caps.canResume(b.ExternalID) {
-			answer, failure = a.runOAR(ctx, l, b, p, stream, h, caps)
+			answer, failure = a.runOAR(ctx, b, p, stream, h, caps, server)
 			if failure != oarResumeRefused {
 				return answer, failure
 			}
@@ -144,7 +145,7 @@ func (a *Bots) promptOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLI
 		}
 		b.ExternalID, b.InstructionsHash = "", ""
 	}
-	return a.runOAR(ctx, l, b, p, stream, h, caps)
+	return a.runOAR(ctx, b, p, stream, h, caps, server)
 }
 
 // OAR rejects blank, flag-like and NUL-containing session IDs.
@@ -154,13 +155,13 @@ func (c oarCapabilities) canResume(id string) bool {
 
 const oarResumeRefused = "OAR refused to open the saved session."
 
-func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks, caps oarCapabilities) (answer, failure string) {
+func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks, caps oarCapabilities, server map[string]any) (answer, failure string) {
 	dir, cleanup, err := cliTempDir(ctx, b.remote, "dex-oar-")
 	if err != nil {
 		return "", "Could not create the OAR temporary directory."
 	}
 	defer cleanup()
-	args, hash, err := a.oarArgs(ctx, b, p, caps, dir)
+	args, hash, err := a.oarArgs(ctx, b, p, caps, server, dir)
 	if err != nil {
 		return "", "Could not prepare OAR input files."
 	}
@@ -184,7 +185,7 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 	limit := cmp.Or(a.config.CLITimeout, cliDefaultTimeout)
 	idle := time.AfterFunc(limit, func() { cancel(errCLIIdleLimit) })
 	defer idle.Stop()
-	proc, err := l.start(ctx, b, args)
+	proc, err := b.start(ctx, args)
 	if err != nil {
 		if errors.Is(err, syscall.E2BIG) {
 			return "", "The OAR prompt exceeds the system argument size limit."
@@ -219,9 +220,9 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 		}
 	}
 	idle.Stop()
-	gone := proc.stop(failure == "")
+	result := proc.stop(failure == "")
 	cleared := false
-	if gone {
+	if result.GroupGone {
 		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
 		cleared = h.SetGroup(clean, proc.pgid, 0) == nil
@@ -235,16 +236,16 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 	if failure != "" {
 		return "", failure
 	}
-	if !gone {
+	if !result.GroupGone {
 		return "", CLIPreviousProcess
 	}
 	// OAR emits this diagnostic before runOpenedSession submits the prompt.
 	// Never replay on a generic exit, a dropped stream or any protocol output.
-	if !fresh && !output && cleared && proc.exitCode() == 1 && refusedOAROpen(b.Runtime, proc.stderr()) {
+	if !fresh && !output && cleared && result.ExitCode == 1 && refusedOAROpen(b.Runtime, result.Stderr) {
 		return "", oarResumeRefused
 	}
-	if proc.exitCode() != 0 || run.rootSession == "" || !run.finished || run.failed != "" {
-		return "", oarError("OAR run failed", cmp.Or(run.failed, proc.stderr(), "Missing or invalid OAR outcome."), b)
+	if result.ExitCode != 0 || run.rootSession == "" || !run.finished || run.failed != "" {
+		return "", oarError("OAR run failed", cmp.Or(run.failed, result.Stderr, "Missing or invalid OAR outcome."), b)
 	}
 	return run.answer.String(), ""
 }

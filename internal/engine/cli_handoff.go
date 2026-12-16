@@ -88,36 +88,12 @@ func (h CLIHistory) LastProject() string {
 
 // HasContext reports whether a replacement can carry earlier messages.
 func (h CLIHistory) HasContext() bool {
-	for i, entry := range h.view.Entries {
-		for _, message := range h.view.Contributions[i] {
-			switch msg := message.(type) {
-			case ai.UserMessage:
-				if handoffUserText(entry, msg) != "" {
-					return true
-				}
-			case ai.AssistantMessage:
-				if h.missed && cliMessage(msg.API) {
-					continue
-				}
-				for _, block := range msg.Content {
-					switch content := block.(type) {
-					case ai.TextContent:
-						if content.Text != "" {
-							return true
-						}
-					case ai.ToolCall:
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
+	return len(h.lines(true)) != 0
 }
 
 // Prompt adds earlier context to a new input.
 func (h CLIHistory) Prompt(request CLIRequest) string {
-	lines := h.lines()
+	lines := h.lines(false)
 	if len(lines) == 0 {
 		return request.Text
 	}
@@ -229,7 +205,7 @@ func handoffUserText(entry durable.EntryRecord, msg ai.UserMessage) string {
 	return text
 }
 
-func (h CLIHistory) lines() []handoffLine {
+func (h CLIHistory) lines(firstOnly bool) []handoffLine {
 	var lines []handoffLine
 	turn := 0
 	for i, entry := range h.view.Entries {
@@ -237,16 +213,15 @@ func (h CLIHistory) lines() []handoffLine {
 			switch msg := message.(type) {
 			case ai.UserMessage:
 				text := handoffUserText(entry, msg)
+				if text == "" {
+					continue
+				}
 				switch entry.Kind {
 				case durable.CompactionEntry.Kind, durable.ResetEntry.Kind:
-					if text != "" {
-						lines = append(lines, handoffLine{text: text})
-					}
+					lines = append(lines, handoffLine{text: text})
 				default:
-					if text != "" {
-						turn++
-						lines = append(lines, handoffLine{text: cliInputLabel(entry.Kind) + text, turn: turn, user: true})
-					}
+					turn++
+					lines = append(lines, handoffLine{text: cliInputLabel(entry.Kind) + text, turn: turn, user: true})
 				}
 			case ai.AssistantMessage:
 				// Only the anchored turn can add an effective CLI answer to this binding.
@@ -265,10 +240,11 @@ func (h CLIHistory) lines() []handoffLine {
 				for _, block := range msg.Content {
 					if call, ok := block.(ai.ToolCall); ok {
 						var output string
-						if cliToolNamespaceMatches(call.Namespace) {
+						cliCall := cliToolNamespaceMatches(call.Namespace)
+						if cliCall {
 							output, _ = call.Arguments["output"].(string)
 						}
-						lines = append(lines, handoffLine{text: cliToolLine(call), output: handoffOutput(output), turn: turn, callID: call.ID, cliCall: cliToolNamespaceMatches(call.Namespace)})
+						lines = append(lines, handoffLine{text: cliToolLine(call), output: handoffOutput(output), turn: turn, callID: call.ID, cliCall: cliCall})
 					}
 				}
 			case ai.ToolResultMessage:
@@ -290,6 +266,9 @@ func (h CLIHistory) lines() []handoffLine {
 					lines[j].output = handoffOutput(output.String())
 					break
 				}
+			}
+			if firstOnly && len(lines) > 0 {
+				return lines
 			}
 		}
 	}

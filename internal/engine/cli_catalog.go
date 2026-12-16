@@ -49,28 +49,28 @@ func streamCLI(_ context.Context, model *ai.Model, _ ai.TranscriptContext, _ ai.
 
 // withCLIProbe runs probe with a short-lived CLI binding in a temporary directory
 // on the provider's Runner. task names the work in the timeout message.
-func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, task string, probe func(context.Context, cliLauncher, CLIBinding) error) error {
+func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, task string, probe func(context.Context, CLIBinding) error) error {
 	const limit = 30 * time.Second
 	timeout := func(host string) error {
 		return fmt.Errorf("%s %s timed out after %d seconds; check the CLI and its login on %s", strings.ToUpper(settings.API), task, int(limit.Seconds()), host)
 	}
 	if settings.remoteCLI() {
-		launcher, err := c.remoteCLILauncher(ctx, settings.RunnerID)
+		client, err := c.remoteCLILauncher(ctx, settings.RunnerID)
 		if err != nil {
 			return err
 		}
 		ctx, cancel := context.WithTimeoutCause(ctx, limit, timeout("the Runner"))
 		defer cancel()
-		cwd, cleanup, err := cliTempDir(ctx, launcher, "dex-cli-probe-")
+		cwd, cleanup, err := cliTempDir(ctx, client, "dex-cli-probe-")
 		if err != nil {
 			return err
 		}
 		defer cleanup()
-		cwd, err = launcher.directory(ctx, cwd)
+		cwd, err = remoteCLIDirectory(ctx, client, cwd)
 		if err != nil {
 			return remoteCLIPathError(err, "The CLI probe directory is unavailable on the Runner.")
 		}
-		return probe(ctx, launcher, CLIBinding{Command: settings.Command, Runtime: settings.Args, Cwd: cwd, remote: launcher})
+		return probe(ctx, CLIBinding{Command: settings.Command, Runtime: settings.Args, Cwd: cwd, remote: client})
 	}
 
 	path := c.localCLIPath(ctx)
@@ -86,5 +86,5 @@ func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, t
 
 	ctx, cancel := context.WithTimeoutCause(ctx, limit, timeout("the host"))
 	defer cancel()
-	return probe(ctx, localCLILauncher{program: program, env: env, probe: true}, CLIBinding{Command: settings.Command, Runtime: settings.Args, Cwd: cwd})
+	return probe(ctx, CLIBinding{local: localCLILauncher{program: program, env: env, probe: true}, Command: settings.Command, Runtime: settings.Args, Cwd: cwd})
 }

@@ -12,15 +12,6 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 )
 
-func runCLIFixture(t *testing.T, a *Bots, binding *CLIBinding, text string) (answer, failure string) {
-	t.Helper()
-	return runCLIFixtureStream(t.Context(), a, binding, text, CLIStream{})
-}
-
-func runCLIFixtureStream(ctx context.Context, a *Bots, binding *CLIBinding, text string, stream CLIStream) (answer, failure string) {
-	return a.PromptCLI(ctx, *binding, CLIPrompt{Request: CLIRequest{Text: text}}, stream, fixtureCLIHooks(binding))
-}
-
 func fixtureCLIHooks(binding *CLIBinding) CLITurnHooks {
 	return CLITurnHooks{
 		SetGroup: func(_ context.Context, old, next int) error {

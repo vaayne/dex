@@ -48,8 +48,8 @@ func (c *Catalog) CLIQuota(ctx context.Context, providerID string) (CLIQuota, er
 		return CLIQuota{}, ErrNoCLIProvider
 	}
 	quota := CLIQuota{Windows: []CLIQuotaWindow{}}
-	err := c.withCLIProbe(ctx, r.settings, "quota check", func(ctx context.Context, l cliLauncher, b CLIBinding) error {
-		row, err := oarProbe(ctx, l, b, "account", "usage", b.Runtime)
+	err := c.withCLIProbe(ctx, r.settings, "quota check", func(ctx context.Context, b CLIBinding) error {
+		row, err := oarProbe(ctx, b, "account", "usage", b.Runtime)
 		if err != nil {
 			return err
 		}

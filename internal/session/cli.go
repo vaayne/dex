@@ -232,10 +232,7 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	if (replace || failure != "") && binding.ProcessGroup != 0 && !s.engine.CLIProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
 		failure = engine.CLIPreviousProcess
 	}
-	pin.ProviderID = provider.ID
 	pin.Command, pin.Runtime = provider.Command, provider.Args
-	pin.ModelID, pin.ThinkingLevel = target.Model.ModelID, target.ThinkingLevel
-	pin.Instructions = target.Instructions
 	// Keep machine-readable CLI event bodies intact. Send guidance through the
 	// instructions path, including the initial user-turn fallback for older CLIs.
 	pin.SystemEventGuidance = systemTurnGuidance + " " + taskWakeGuidance

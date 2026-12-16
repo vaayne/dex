@@ -44,9 +44,9 @@ type oarReport struct {
 	Usage oarAccount `json:"accountUsage"`
 }
 
-func oarProbe(ctx context.Context, l cliLauncher, b CLIBinding, args ...string) (oarReport, error) {
+func oarProbe(ctx context.Context, b CLIBinding, args ...string) (oarReport, error) {
 	args = append(args, "--json")
-	proc, err := l.start(ctx, b, args)
+	proc, err := b.start(ctx, args)
 	if err != nil {
 		if ctx.Err() != nil {
 			return oarReport{}, context.Cause(ctx)
@@ -58,23 +58,23 @@ func oarProbe(ctx context.Context, l cliLauncher, b CLIBinding, args ...string) 
 		return oarReport{}, &privateError{message: message, cause: err}
 	}
 	raw, err := io.ReadAll(io.LimitReader(proc.stdout, 4<<20))
-	gone := proc.stop(true)
+	result := proc.stop(true)
 	if ctx.Err() != nil {
 		return oarReport{}, context.Cause(ctx)
 	}
-	if err != nil || !gone {
-		return oarReport{}, &privateError{message: oarError("OAR "+args[0]+" failed", proc.stderr(), b), cause: err}
+	if err != nil || !result.GroupGone {
+		return oarReport{}, &privateError{message: oarError("OAR "+args[0]+" failed", result.Stderr, b), cause: err}
 	}
 	var rows []oarReport
 	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) != 1 || rows[0].Runtime != b.Runtime {
-		if proc.exitCode() != 0 {
-			return oarReport{}, errors.New(oarError("OAR "+args[0]+" failed", proc.stderr(), b))
+		if result.ExitCode != 0 {
+			return oarReport{}, errors.New(oarError("OAR "+args[0]+" failed", result.Stderr, b))
 		}
 		return oarReport{}, &privateError{message: "Invalid OAR " + args[0] + " report.", cause: err}
 	}
 	row := rows[0]
-	if row.Error != "" || proc.exitCode() != 0 {
-		return row, errors.New(oarError("OAR "+args[0]+" failed", cmp.Or(row.Error, proc.stderr()), b))
+	if row.Error != "" || result.ExitCode != 0 {
+		return row, errors.New(oarError("OAR "+args[0]+" failed", cmp.Or(row.Error, result.Stderr), b))
 	}
 	if inst := row.Installation; inst != nil && inst.Kind != "available" {
 		return row, errors.New(oarError("OAR installation "+inst.Kind, inst.Reason, b))
@@ -82,10 +82,10 @@ func oarProbe(ctx context.Context, l cliLauncher, b CLIBinding, args ...string) 
 	return row, nil
 }
 
-func oarInstallation(ctx context.Context, l cliLauncher, b CLIBinding, r *providerRegistration) (oarCapabilities, error) {
+func oarInstallation(ctx context.Context, b CLIBinding, r *providerRegistration) (oarCapabilities, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	row, err := oarProbe(ctx, l, b, "installation", b.Runtime)
+	row, err := oarProbe(ctx, b, "installation", b.Runtime)
 	if err != nil {
 		return oarCapabilities{}, err
 	}
@@ -98,9 +98,9 @@ func oarInstallation(ctx context.Context, l cliLauncher, b CLIBinding, r *provid
 	return row.Capabilities, nil
 }
 
-func (c *Catalog) oarCapabilities(ctx context.Context, l cliLauncher, b CLIBinding) (oarCapabilities, error) {
+func (c *Catalog) oarCapabilities(ctx context.Context, b CLIBinding, providerID string) (oarCapabilities, error) {
 	c.mu.Lock()
-	r := c.custom[b.ProviderID]
+	r := c.custom[providerID]
 	c.mu.Unlock()
 	if r != nil {
 		p := r.settings
@@ -111,17 +111,17 @@ func (c *Catalog) oarCapabilities(ctx context.Context, l cliLauncher, b CLIBindi
 			return *caps, nil
 		}
 	}
-	return oarInstallation(ctx, l, b, r)
+	return oarInstallation(ctx, b, r)
 }
 
 func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *providerRegistration) ([]*ai.Model, error) {
 	var models []*ai.Model
-	err := c.withCLIProbe(ctx, p, "model discovery", func(ctx context.Context, l cliLauncher, b CLIBinding) error {
-		caps, err := oarInstallation(ctx, l, b, r)
+	err := c.withCLIProbe(ctx, p, "model discovery", func(ctx context.Context, b CLIBinding) error {
+		caps, err := oarInstallation(ctx, b, r)
 		if err != nil {
 			return err
 		}
-		row, err := oarProbe(ctx, l, b, "models", b.Runtime, "--cwd", b.Cwd, "--timeout", "30000")
+		row, err := oarProbe(ctx, b, "models", b.Runtime, "--cwd", b.Cwd, "--timeout", "30000")
 		if err != nil {
 			return err
 		}
