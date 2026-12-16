@@ -110,6 +110,7 @@ SELECT
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NULL) AS INTEGER) AS decisions,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NOT NULL) AS INTEGER) AS workers,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NULL AND s.id LIKE 'cli-resume:%') AS INTEGER) AS waiting_continuations,
   CAST(coalesce(min(s.created_at) FILTER (WHERE s.admitted_at IS NULL), 0) AS INTEGER) AS oldest_queued_at,
   CAST(coalesce(min(s.admitted_at) FILTER (WHERE s.admitted_at IS NOT NULL), 0) AS INTEGER) AS oldest_admitted_at,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors p ON p.source_submission_id = source.submission_id
@@ -130,13 +131,14 @@ type CountTaskWorkParams struct {
 }
 
 type CountTaskWorkRow struct {
-	Decisions        int64 `json:"decisions"`
-	Workers          int64 `json:"workers"`
-	Queued           int64 `json:"queued"`
-	OldestQueuedAt   int64 `json:"oldest_queued_at"`
-	OldestAdmittedAt int64 `json:"oldest_admitted_at"`
-	Processes        int64 `json:"processes"`
-	Monitors         int64 `json:"monitors"`
+	Decisions            int64 `json:"decisions"`
+	Workers              int64 `json:"workers"`
+	Queued               int64 `json:"queued"`
+	WaitingContinuations int64 `json:"waiting_continuations"`
+	OldestQueuedAt       int64 `json:"oldest_queued_at"`
+	OldestAdmittedAt     int64 `json:"oldest_admitted_at"`
+	Processes            int64 `json:"processes"`
+	Monitors             int64 `json:"monitors"`
 }
 
 // Independent scalar counts keep one snapshot without multiplying live work rows.
@@ -147,6 +149,7 @@ func (q *Queries) CountTaskWork(ctx context.Context, arg CountTaskWorkParams) (C
 		&i.Decisions,
 		&i.Workers,
 		&i.Queued,
+		&i.WaitingContinuations,
 		&i.OldestQueuedAt,
 		&i.OldestAdmittedAt,
 		&i.Processes,

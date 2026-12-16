@@ -137,7 +137,10 @@ INSERT INTO outbox_messages (
 SELECT s.id, 'reply:' || @bot_id || ':' || s.id, @bot_id, s.session_id, s.id,
     'reply', s.origin, s.channel_context, 'stopped', 'pending', @now
 FROM submissions s
-WHERE s.session_id = @session_id AND s.status = 'pending' AND s.source = 'user'
+WHERE s.session_id = @session_id AND s.source = 'user'
+  AND (s.status = 'pending' OR (s.status = 'unanswered' AND s.reason = @dropped_reason
+      AND EXISTS (SELECT 1 FROM submissions w WHERE w.id = 'cli-resume:' || s.id
+          AND w.session_id = s.session_id AND w.status = 'pending')))
   AND (s.origin LIKE 'telegram:%' OR s.origin LIKE 'feishu:%' OR s.origin LIKE 'wechat:%')
   AND s.channel_revoked = 0
 ON CONFLICT DO NOTHING;
@@ -166,9 +169,12 @@ WHERE id = @submission_id AND source = 'user'
 
 -- name: GetChannelReactionReceipt :one
 SELECT s.status, s.stop_requested, s.reason, s.exit_action, s.required_reply_id,
+       CAST((s.status = 'unanswered' AND coalesce(s.reason, '') = CAST(@dropped_reason AS TEXT)
+      AND EXISTS (SELECT 1 FROM submissions w WHERE w.id = 'cli-resume:' || s.id
+          AND w.session_id = s.session_id AND w.status = 'pending')) AS INTEGER) AS continuing,
        coalesce(o.status, '') AS reply_status
 FROM submissions s LEFT JOIN outbox_messages o ON o.id = s.required_reply_id
-WHERE s.id = ?;
+WHERE s.id = @id;
 
 -- name: GetOutboxMessageBody :one
 SELECT body FROM outbox_messages WHERE id = ?;

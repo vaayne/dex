@@ -244,6 +244,15 @@ func (a *Bots) prepareInput(ctx context.Context, ref Ref, conversation harness.C
 		if err := a.Catalog.ModelReady(input.Model.Provider); err != nil {
 			return "", err
 		}
+		if input.RequireRunner {
+			envs := a.environments(ref.BotID)
+			if envs == nil {
+				return "", ErrClosed
+			}
+			if envs.status(ctx, input.CLIRunnerID) == "offline" || envs.status(ctx, input.RunnerID) == "offline" {
+				return "", fmt.Errorf("%w: %w", runner.ErrUnavailable, outbound.ErrOffline)
+			}
+		}
 		var inputDirectory string
 		if len(input.Attachments) > 0 {
 			// Stage files on the Session Runner, including when the CLI uses the bridge.

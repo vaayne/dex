@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/recally-io/dex/internal/change"
@@ -163,10 +164,24 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 		receiptTrace(sessionID, id).WarnContext(ctx, "save CLI outcome", "err", err)
 		return "", engine.CLIUnknownOutcome
 	}
-	if failure == "" {
-		// Only a durable answer makes the remote context safe to reuse.
+	if failure == "" || failure == engine.CLIRunnerDropped && turn.prompt.ResumeAfterDrop {
+		// Restore the anchor only after the outcome is durable.
 		if err := cliWrite(s.q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{SessionID: sessionID, SeenInput: request.InputID})); err != nil {
 			log.WarnContext(ctx, "save CLI context anchor", "err", err)
+		} else if failure == engine.CLIRunnerDropped {
+			sub, err := s.q.GetSubmission(ctx, id)
+			var eligible bool
+			if err == nil && sub.Status == "pending" {
+				eligible, _, err = cliContinuationScope(ctx, s.q, turn.session, sub)
+			}
+			if err != nil {
+				log.WarnContext(ctx, "check CLI continuation", "err", err)
+			}
+			if !eligible {
+				if err := s.q.ClearCliBindingIfAnchor(ctx, sqlc.ClearCliBindingIfAnchorParams{SessionID: sessionID, SeenInput: request.InputID}); err != nil {
+					log.WarnContext(ctx, "clear CLI context anchor", "err", err)
+				}
+			}
 		}
 	}
 	return answer, failure
@@ -223,13 +238,17 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 		}
 		missed, resumable := history.Since(binding.SeenInput)
 		replace = !matchesCLIBinding(binding, target, pin, provider) || !resumable
-		turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed}
+		requireResume := isCLIContinuationID(id)
+		if requireResume && (replace || !history.AnchoredAt(binding.SeenInput, cliContinuationOriginal(id))) {
+			failure = engine.CLIResumeUnavailable
+		}
+		turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed, RequireResume: requireResume, ResumeAfterDrop: cliResumeSource(p)}
 		if !replace {
 			pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
 			pin.InstructionsHash = binding.InstructionsHash
 		}
 	}
-	if (replace || failure != "") && binding.ProcessGroup != 0 && !s.engine.CLIProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
+	if failure != engine.CLIResumeUnavailable && (replace || failure != "") && binding.ProcessGroup != 0 && !s.engine.CLIProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
 		failure = engine.CLIPreviousProcess
 	}
 	pin.Command, pin.Runtime = provider.Command, provider.Args
@@ -339,4 +358,43 @@ func (s *Service) cliTurnFailure(ctx context.Context, id string) (string, error)
 		return "Dex could not project the confirmed CLI answer.", nil
 	}
 	return cmp.Or(receipt.Failure.String, engine.CLIUnknownOutcome), nil
+}
+
+const cliResumePrefix = "cli-resume:"
+
+func isCLIContinuationID(id string) bool       { return strings.HasPrefix(id, cliResumePrefix) }
+func cliContinuationOriginal(id string) string { return strings.TrimPrefix(id, cliResumePrefix) }
+
+func cliResumeSource(sub sqlc.Submission) bool {
+	switch sub.Source {
+	case db.SourceUser, db.SourceParent, db.SourceChild, db.SourceTask:
+		return !isCLIContinuationID(sub.ID)
+	}
+	return false
+}
+
+// Check again at settlement because a Task fence can follow CLI cleanup.
+func cliContinuationScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sub sqlc.Submission) (eligible, scoped bool, err error) {
+	if !cliResumeSource(sub) || sub.ReportedFinal != 0 || sub.ExitAction != "" {
+		return false, false, nil
+	}
+	b, err := q.GetCliBinding(ctx, conv.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil || !b.ExternalID.Valid || b.SeenInput <= 0 {
+		return false, false, err
+	}
+	scoped, err = deliveryScope(ctx, q, conv, sub.ID)
+	if err != nil {
+		return false, false, err
+	}
+	if scoped {
+		if _, err = q.TaskForScopedReceipt(ctx, sub.ID); errors.Is(err, sql.ErrNoRows) {
+			return false, false, nil
+		} else if err != nil {
+			return false, false, err
+		}
+	}
+	return true, scoped, nil
 }

@@ -21,8 +21,9 @@ const (
 
 // CLIPrompt keeps both views of the same pre-claim snapshot in case OAR refuses a resume.
 type CLIPrompt struct {
-	Request         CLIRequest
-	History, Missed CLIHistory
+	Request                        CLIRequest
+	History, Missed                CLIHistory
+	ResumeAfterDrop, RequireResume bool
 }
 
 // CLIHistory is the effective context immediately before a CLI input.
@@ -72,6 +73,16 @@ func (h CLIHistory) Since(seenInput int64) (CLIHistory, bool) {
 		}
 	}
 	return CLIHistory{}, false
+}
+
+// AnchoredAt checks that no later CLI turn has replaced the interrupted input.
+func (h CLIHistory) AnchoredAt(seenInput int64, requestID string) bool {
+	for _, entry := range slices.Backward(h.view.Entries) {
+		if int64(entry.Id) == seenInput {
+			return metadata(entry.Data).RequestID == requestID
+		}
+	}
+	return false
 }
 
 // LastProject returns the last CLI project selection, before host canonicalization.

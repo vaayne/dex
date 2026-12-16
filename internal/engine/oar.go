@@ -123,10 +123,18 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 	return append(args, "--", b.Runtime, text), hash, nil
 }
 
+const (
+	CLIRunnerDropped     = "The Runner disconnected before the CLI turn finished."
+	CLIResumeUnavailable = "The interrupted CLI session could not be resumed."
+)
+
 func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
 	caps, err := a.Catalog.oarCapabilities(ctx, b, p.Request.Target.Model.Provider)
 	if err != nil {
 		return "", err.Error()
+	}
+	if p.RequireResume && !caps.canResume(b.ExternalID) {
+		return "", CLIResumeUnavailable
 	}
 	server := caps.server(b.bridge)
 	if b.project.Remote && server == nil {
@@ -137,6 +145,9 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 			answer, failure = a.runOAR(ctx, b, p, stream, h, caps, server)
 			if failure != oarResumeRefused {
 				return answer, failure
+			}
+			if p.RequireResume {
+				return "", CLIResumeUnavailable
 			}
 			b.ProcessGroup = 0
 		}
@@ -168,7 +179,7 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 	fresh := b.ExternalID == ""
 	run := oarRun{stream: stream, hooks: h, inputs: map[string]string{}}
 	defer func() {
-		if failure == "" || failure == oarResumeRefused {
+		if failure == "" || failure == oarResumeRefused || (failure == CLIRunnerDropped && p.ResumeAfterDrop) {
 			return
 		}
 		// Invalidate a possibly modified session, even on cancellation.
@@ -204,6 +215,14 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 	reader := bufio.NewReader(proc.stdout)
 	for {
 		line, readErr := reader.ReadBytes('\n')
+		// A broken Runner stream can end in the middle of a JSON record.
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			failure = CLIUnknownOutcome
+			if errors.Is(readErr, outbound.ErrUnknown) && ctx.Err() == nil && !run.finished && run.failed == "" {
+				failure = CLIRunnerDropped
+			}
+			break
+		}
 		if len(bytes.TrimSpace(line)) > 0 {
 			output = true
 			idle.Reset(limit)
@@ -213,9 +232,6 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 			}
 		}
 		if readErr != nil {
-			if !errors.Is(readErr, io.EOF) {
-				failure = CLIUnknownOutcome
-			}
 			break
 		}
 	}

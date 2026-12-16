@@ -157,7 +157,7 @@ func (q *Queries) GetChildWorkflowSource(ctx context.Context, childID int64) (Su
 const getTurn = `-- name: GetTurn :one
 SELECT s.id, s.session_id, s.content, s.origin, s.status, s.reason, s.answer, s.created_at, s.settled_at
 FROM submissions s
-WHERE s.id = ? AND (s.source IN ('user', 'parent', 'automation', 'dream') OR (s.source = 'wake' AND s.id LIKE 'background:%'))
+WHERE s.id = ? AND (s.source IN ('user', 'parent', 'automation', 'dream') OR (s.source = 'wake' AND (s.id LIKE 'background:%' OR s.id LIKE 'cli-resume:%')))
 `
 
 type GetTurnRow struct {

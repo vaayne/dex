@@ -162,6 +162,13 @@ automatic Task Outbox notices:
   work remains, and 2 hours have passed since `last_milestone_at` (records a
   System entry and sets `attention_reason = 'stalled'`).
 
+An [interrupted CLI turn](sessions.md#interrupted-oar-turns) can queue one
+continuation in the same Session and Task generation. If only unadmitted
+continuations remain, the Task stays queued during an offline wait. The
+two-hour check schedules another check without marking the Task as stalled.
+If continuation fails and no other work or blocker remains, delivery stops.
+A closed generation or a Task in review cannot start a continuation.
+
 Blocked Tasks never trigger `stopped` or `stalled`. Restart does not replay an
 uncertain command. A legacy active Task with ambiguous scope keeps
 `legacy_scope_unknown`.

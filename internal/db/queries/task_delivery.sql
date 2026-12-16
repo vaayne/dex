@@ -50,6 +50,7 @@ SELECT
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NULL) AS INTEGER) AS decisions,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NOT NULL) AS INTEGER) AS workers,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
+  CAST(count(*) FILTER (WHERE s.admitted_at IS NULL AND s.id LIKE 'cli-resume:%') AS INTEGER) AS waiting_continuations,
   CAST(coalesce(min(s.created_at) FILTER (WHERE s.admitted_at IS NULL), 0) AS INTEGER) AS oldest_queued_at,
   CAST(coalesce(min(s.admitted_at) FILTER (WHERE s.admitted_at IS NOT NULL), 0) AS INTEGER) AS oldest_admitted_at,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors p ON p.source_submission_id = source.submission_id

@@ -8,6 +8,7 @@ import (
 
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
 )
 
 func TestUserReceivesRequiredAndUrgentNoticesDuringQuietHours(t *testing.T) {
@@ -49,7 +50,7 @@ func TestUserReceivesRequiredAndUrgentNoticesDuringQuietHours(t *testing.T) {
 			t.Fatalf("%s: deliverAfter = %d, want %d; error = %v", tc.key, row.DeliverAfter, tc.want, err)
 		}
 	}
-	receipt, err := r.q.GetChannelReactionReceipt(ctx, "channel-input")
+	receipt, err := r.q.GetChannelReactionReceipt(ctx, sqlc.GetChannelReactionReceiptParams{ID: "channel-input", DroppedReason: engine.CLIRunnerDropped})
 	if err != nil || receipt.RequiredReplyID != "notify:required" {
 		t.Fatalf("required reply: %+v; error = %v", receipt, err)
 	}

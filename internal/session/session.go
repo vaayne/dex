@@ -880,6 +880,13 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	source := current.Source
 	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(source), nativeOrigin(current)
 	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
+	continuation := isCLIContinuationID(current.ID)
+	if continuation {
+		if !input.CLI {
+			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.CLIResumeUnavailable})
+		}
+		input.RequireRunner = true
+	}
 	taskWake := source == db.SourceTask
 	delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, s.q, conv.ID)
 	if err != nil {
@@ -959,7 +966,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 			return err
 		}
 		// Other busy inputs stay pending for settlement or the delivery backoff.
-		if !taskWake && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
+		if !taskWake && !continuation && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
 			// A rejected input is final. Retrying it would run it after the current run.
 			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: rejectedBusy})
 		}

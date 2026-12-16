@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/app"
 	"github.com/recally-io/dex/internal/db/sqlc"
 )
 
@@ -182,4 +184,233 @@ func TestUserNeedsAnOnlineWorkdirForLocalCLI(t *testing.T) {
 	m.disconnect()
 	m.waitOnline(d, false)
 	waitCLIFailure(t, d, d.send(t, id, "offline"), "Runner is offline")
+}
+
+func TestUserResumesInterruptedCLIOnReconnect(t *testing.T) {
+	for _, scenario := range []string{"resume", "stop", "refused", "drop again", "exit", "restart", "queue", "anchor", "ordinary failure", "running stop"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			// Given a remote CLI that saves a session and blocks mid-record.
+			dir, home := t.TempDir(), t.TempDir()
+			d := startDexHome(t, app.Config{DataDir: dir}, home)
+			m := enrollMachine(t, d)
+			m.connect(d)
+			input := machineCLIInput(t, m)
+			holdCLIMCP(t, m.state)
+			calls := filepath.Join(m.state, "calls")
+			script := strings.Replace(oarFixtureScript, "text=$3", fmt.Sprintf(`text=$3
+state='%s'
+echo "$phase $session" >> "$state/calls"
+if [ '%s' = 'ordinary failure' ]; then exit 1; fi
+if [ -f "$state/first" ]; then
+ rm "$state/first"
+elif [ "$phase" = loaded ] && [ "$text" != "unique original prompt" ]; then
+ if [ ! -f "$state/resumed" ]; then printf '%%s' "$text" > "$state/resumed"; fi
+ case '%s' in
+ refused) echo 'demo session did not open: missing' >&2; exit 1;;
+ exit) exit 1;;
+ 'drop again'|'running stop') read -r release < "$state/cli-release";;
+ esac
+else
+ printf '{"kind":"request","sessionId":"%%s"}\n{"kind":' "$session"
+ read -r release < "$state/cli-release"
+fi`, m.state, scenario, scenario), 1)
+			if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			saveMachineCLI(t, d, m, input)
+			id := newMachineCLISession(t, d, m.envID, "")
+			q := sqlc.New(sessionDB(t, d))
+			var prior int64
+			if scenario == "anchor" {
+				if err := os.WriteFile(filepath.Join(m.state, "first"), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				d.send(t, id, "earlier turn")
+				d.waitSettled(t, id)
+				prior = readCLIBinding(t, d, id).SeenInput
+			}
+			orig := d.send(t, id, "unique original prompt")
+
+			if scenario == "ordinary failure" {
+				d.waitSettled(t, id)
+				s, err := q.GetSubmission(t.Context(), orig)
+				if err != nil || s.Status != "unanswered" || !strings.Contains(s.Reason.String, "OAR run failed") {
+					t.Fatalf("ordinary failure %+v %v", s, err)
+				}
+				if _, err := q.GetSubmission(t.Context(), "cli-resume:"+orig); err == nil {
+					t.Fatal("retried ordinary failure")
+				}
+				return
+			}
+			var b sqlc.CliBinding
+			eventually(t, "saved CLI session", func() (bool, any) {
+				var err error
+				b, err = q.GetCliBinding(t.Context(), id)
+				return err == nil && b.ExternalID.Valid && b.ProcessGroup != 0 && b.SeenInput == 0, b
+			})
+			// When the Runner drops, the original receipt waits for one durable wake.
+			m.disconnect()
+			eventually(t, "interrupted turn", func() (bool, any) {
+				s, err := q.GetSubmission(t.Context(), orig)
+				return err == nil && s.Status == "unanswered", s
+			})
+			s, _ := q.GetSubmission(t.Context(), orig)
+			if s.Reason.String != "The Runner disconnected before the CLI turn finished." {
+				t.Fatalf("drop reason = %q", s.Reason.String)
+			}
+			wake := "cli-resume:" + orig
+			w, err := q.GetSubmission(t.Context(), wake)
+			if err != nil || w.SessionID != id || w.Status != "pending" || w.AdmittedAt.Valid || w.Source != "wake" {
+				t.Fatalf("wake %+v %v", w, err)
+			}
+			if current := readCLIBinding(t, d, id); current.ProcessGroup != b.ProcessGroup || current.SeenInput == 0 || current.ExternalID != b.ExternalID {
+				t.Fatalf("lost CLI context %+v", current)
+			}
+			var queued string
+			if scenario == "queue" {
+				queued = d.send(t, id, "later message")
+				next, err := q.GetSubmission(t.Context(), queued)
+				if err != nil || next.AdmittedAt.Valid || next.Status != "pending" {
+					t.Fatalf("queued %+v %v", next, err)
+				}
+			}
+			if scenario == "stop" {
+				d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
+				waitCLIFailure(t, d, orig, "stopped")
+				waitCLIFailure(t, d, wake, "stopped")
+				return
+			}
+			if scenario == "restart" {
+				d.stop()
+				d = startDexHome(t, app.Config{DataDir: dir}, home)
+				q = sqlc.New(sessionDB(t, d))
+			}
+			if scenario == "anchor" {
+				// Simulate another native turn replacing the anchor before admission.
+				if _, err := q.SetCliSeenInput(t.Context(), sqlc.SetCliSeenInputParams{SessionID: id, SeenInput: prior}); err != nil {
+					t.Fatal(err)
+				}
+				m.connect(d)
+				waitCLIFailure(t, d, orig, "The interrupted CLI session could not be resumed.")
+				if current := readCLIBinding(t, d, id); current.SeenInput != prior || current.ExternalID != b.ExternalID {
+					t.Fatal(current)
+				}
+				return
+			}
+			// Then only the saved CLI session can continue the work.
+			m.connect(d)
+			if scenario == "running stop" {
+				waitTaskFile(t, filepath.Join(m.state, "resumed"))
+				d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
+				waitCLIFailure(t, d, orig, "stopped")
+				waitCLIFailure(t, d, wake, "stopped")
+				return
+			}
+			if scenario == "drop again" {
+				waitTaskFile(t, filepath.Join(m.state, "resumed"))
+				m.disconnect()
+			}
+			eventually(t, "continued result", func() (bool, any) {
+				w, err = q.GetSubmission(t.Context(), wake)
+				return err == nil && w.Status != "pending", w
+			})
+			s, err = q.GetSubmission(t.Context(), orig)
+			if err != nil || s.Status != w.Status || s.Answer != w.Answer || s.Reason != w.Reason || (s.Status == "done") != (scenario == "resume" || scenario == "restart" || scenario == "queue") {
+				t.Fatalf("result %+v wake %+v %v", s, w, err)
+			}
+			if scenario == "resume" {
+				if current := readCLIBinding(t, d, id); current.ProcessGroup != 0 || current.ExternalID != b.ExternalID {
+					t.Fatal(current)
+				}
+			}
+			if scenario == "refused" && s.Reason.String != "The interrupted CLI session could not be resumed." {
+				t.Fatal(s.Reason)
+			}
+			if again, err := q.GetSubmission(t.Context(), "cli-resume:"+wake); err == nil {
+				t.Fatal(again)
+			}
+			wantCalls := "new " + b.ExternalID.String + "\nloaded " + b.ExternalID.String + "\n"
+			if queued != "" {
+				eventually(t, "queued follow-up", func() (bool, any) {
+					next, err := q.GetSubmission(t.Context(), queued)
+					return err == nil && next.Status == "done", next
+				})
+				wantCalls += "loaded " + b.ExternalID.String + "\n"
+			}
+			if got := waitTaskFile(t, calls); got != wantCalls {
+				t.Fatal(got)
+			}
+			if got := waitTaskFile(t, filepath.Join(m.state, "resumed")); strings.Contains(got, "unique original prompt") || !strings.Contains(got, "Runner disconnected") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestUserTelegramReactionWaitsForCLIContinuation(t *testing.T) {
+	for _, scenario := range []string{"success", "failure", "stop", "unpair"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			// Given a paired Telegram user and a remote CLI.
+			gate := &reactionGate{calls: make(chan reactionCall, 10)}
+			f := newFakeTelegram(t)
+			f.reactGate = gate
+			d := startTelegram(t, f, t.TempDir(), 42)
+			m := enrollMachine(t, d)
+			m.connect(d)
+			useMachine(t, d, m, "echo")
+			input := machineCLIInput(t, m)
+			holdCLIMCP(t, m.state)
+			script := strings.Replace(oarFixtureScript, "if [ -f cli-capture-mcp ]; then", fmt.Sprintf(`
+if [ "$phase" = new ]; then read -r release < '%s/cli-release'; fi
+if [ '%s' = failure ]; then exit 1; fi
+if [ -f cli-capture-mcp ]; then`, m.state, scenario), 1)
+			if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			saveMachineCLI(t, d, m, input)
+			id := d.mainSession(t)
+			d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+			f.message(1, 42, 42, "check the work")
+			gate.expect(t, "1", "👀")
+			gate.expect(t, "1", "🔥")
+			q := sqlc.New(sessionDB(t, d))
+			orig, err := q.GetSubmissionBySource(t.Context(), sql.NullString{String: "telegram:123:1", Valid: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "remote session", func() (bool, any) {
+				b, err := q.GetCliBinding(t.Context(), id)
+				return err == nil && b.ExternalID.Valid, b
+			})
+			// When the Runner disconnects, the terminal reaction still depends on the continuation.
+			m.disconnect()
+			waitCLIFailure(t, d, orig, "The Runner disconnected before the CLI turn finished.")
+			if scenario == "stop" {
+				f.message(2, 42, 42, "/stop")
+				gate.expect(t, "1", "💔")
+				return
+			}
+			if scenario == "unpair" {
+				d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{}}, nil)
+			}
+			m.connect(d)
+			// Then only a confirmed reply earns a success reaction.
+			switch scenario {
+			case "failure":
+				gate.expect(t, "1", "👎")
+			case "success":
+				if reply := f.next(t); !strings.HasPrefix(reply.Text, "loaded:") {
+					t.Fatal(reply.Text)
+				}
+				gate.expect(t, "1", "👍")
+			case "unpair":
+				eventually(t, "revoked reply", func() (bool, any) {
+					msg, err := q.GetOutboxMessage(t.Context(), orig)
+					return err == nil && msg.Status == "failed", msg.Status
+				})
+			}
+		})
+	}
 }

@@ -145,10 +145,18 @@ func (q *Queries) FreezeOutboxMessage(ctx context.Context, arg FreezeOutboxMessa
 
 const getChannelReactionReceipt = `-- name: GetChannelReactionReceipt :one
 SELECT s.status, s.stop_requested, s.reason, s.exit_action, s.required_reply_id,
+       CAST((s.status = 'unanswered' AND coalesce(s.reason, '') = CAST(?1 AS TEXT)
+      AND EXISTS (SELECT 1 FROM submissions w WHERE w.id = 'cli-resume:' || s.id
+          AND w.session_id = s.session_id AND w.status = 'pending')) AS INTEGER) AS continuing,
        coalesce(o.status, '') AS reply_status
 FROM submissions s LEFT JOIN outbox_messages o ON o.id = s.required_reply_id
-WHERE s.id = ?
+WHERE s.id = ?2
 `
+
+type GetChannelReactionReceiptParams struct {
+	DroppedReason string `json:"dropped_reason"`
+	ID            string `json:"id"`
+}
 
 type GetChannelReactionReceiptRow struct {
 	Status          string         `json:"status"`
@@ -156,11 +164,12 @@ type GetChannelReactionReceiptRow struct {
 	Reason          sql.NullString `json:"reason"`
 	ExitAction      string         `json:"exit_action"`
 	RequiredReplyID string         `json:"required_reply_id"`
+	Continuing      int64          `json:"continuing"`
 	ReplyStatus     string         `json:"reply_status"`
 }
 
-func (q *Queries) GetChannelReactionReceipt(ctx context.Context, id string) (GetChannelReactionReceiptRow, error) {
-	row := q.db.QueryRowContext(ctx, getChannelReactionReceipt, id)
+func (q *Queries) GetChannelReactionReceipt(ctx context.Context, arg GetChannelReactionReceiptParams) (GetChannelReactionReceiptRow, error) {
+	row := q.db.QueryRowContext(ctx, getChannelReactionReceipt, arg.DroppedReason, arg.ID)
 	var i GetChannelReactionReceiptRow
 	err := row.Scan(
 		&i.Status,
@@ -168,6 +177,7 @@ func (q *Queries) GetChannelReactionReceipt(ctx context.Context, id string) (Get
 		&i.Reason,
 		&i.ExitAction,
 		&i.RequiredReplyID,
+		&i.Continuing,
 		&i.ReplyStatus,
 	)
 	return i, err
@@ -358,20 +368,29 @@ INSERT INTO outbox_messages (
 SELECT s.id, 'reply:' || ?1 || ':' || s.id, ?1, s.session_id, s.id,
     'reply', s.origin, s.channel_context, 'stopped', 'pending', ?2
 FROM submissions s
-WHERE s.session_id = ?3 AND s.status = 'pending' AND s.source = 'user'
+WHERE s.session_id = ?3 AND s.source = 'user'
+  AND (s.status = 'pending' OR (s.status = 'unanswered' AND s.reason = ?4
+      AND EXISTS (SELECT 1 FROM submissions w WHERE w.id = 'cli-resume:' || s.id
+          AND w.session_id = s.session_id AND w.status = 'pending')))
   AND (s.origin LIKE 'telegram:%' OR s.origin LIKE 'feishu:%' OR s.origin LIKE 'wechat:%')
   AND s.channel_revoked = 0
 ON CONFLICT DO NOTHING
 `
 
 type InsertStoppedOutboxForSessionParams struct {
-	BotID     string `json:"bot_id"`
-	Now       int64  `json:"now"`
-	SessionID int64  `json:"session_id"`
+	BotID         string         `json:"bot_id"`
+	Now           int64          `json:"now"`
+	SessionID     int64          `json:"session_id"`
+	DroppedReason sql.NullString `json:"dropped_reason"`
 }
 
 func (q *Queries) InsertStoppedOutboxForSession(ctx context.Context, arg InsertStoppedOutboxForSessionParams) error {
-	_, err := q.db.ExecContext(ctx, insertStoppedOutboxForSession, arg.BotID, arg.Now, arg.SessionID)
+	_, err := q.db.ExecContext(ctx, insertStoppedOutboxForSession,
+		arg.BotID,
+		arg.Now,
+		arg.SessionID,
+		arg.DroppedReason,
+	)
 	return err
 }
 

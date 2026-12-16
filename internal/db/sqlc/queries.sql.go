@@ -1600,7 +1600,7 @@ SELECT
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(?1 AS INTEGER) = 0 OR s.session_id = ?1)
-ORDER BY (s.source = 'task'), s.rowid
+ORDER BY (s.id LIKE 'cli-resume:%') DESC, (s.source = 'task'), s.rowid
 `
 
 type ListPendingSubmissionsRow struct {
@@ -1613,7 +1613,7 @@ type ListPendingSubmissionsRow struct {
 	ChannelKey string        `json:"channel_key"`
 }
 
-// SQLite assigns rowids under the writer lock. Keep receipt order, with Task wakes last.
+// SQLite assigns rowids under the writer lock. Resume interrupted turns first and run Task wakes last.
 func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) ([]ListPendingSubmissionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPendingSubmissions, sessionID)
 	if err != nil {

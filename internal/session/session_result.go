@@ -46,16 +46,16 @@ func resultOutcome(event engine.Outcome) (string, bool) {
 
 // A delegation sends its outcome back to its parent. A child working on its
 // own only reports internal failures that have no user or Automation route.
-func sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sqlc.Submission, event engine.Outcome, withdrawn int) (int64, error) {
+func sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sqlc.Submission, event engine.Outcome, withdrawn int, continued bool) (int64, error) {
 	outcome, send := resultOutcome(event)
 	if !send {
 		return 0, nil
 	}
 	// A final report ends the turn and already carried its outcome to the parent. A completed
 	// settlement would only repeat it: what the run still holds as an answer is the text beside
-	// the tool call that reported, not an answer of its own. A failed or interrupted settlement
-	// still sends its result, because the report did not cover it.
-	if outcome == "done" && sub.ReportedFinal != 0 {
+	// the tool call that reported, not an answer of its own. A Runner drop or continuation
+	// must not send a second result after a final report.
+	if sub.ReportedFinal != 0 && (outcome == "done" || event.Reason == engine.CLIRunnerDropped || continued) {
 		return 0, nil
 	}
 	turn := sub.ID

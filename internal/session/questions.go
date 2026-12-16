@@ -163,20 +163,21 @@ func (s *Service) askIn(ctx context.Context, q *sqlc.Queries, r engine.TaskConte
 			return QuestionInfo{}, 0, err
 		}
 	}
+	businessID := cliContinuationOriginal(source.ID)
 	switch current, err := q.GetCurrentQuestion(ctx, conv.ID); {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
 		return QuestionInfo{}, 0, err
-	case current.Status == "answered" && current.AnswerSubmissionID.String == source.ID:
+	case current.Status == "answered" && current.AnswerSubmissionID.String == businessID:
 		// The turn that runs the answer may ask the next question. This also ends an unused tool approval.
-		if err := q.ConsumeQuestion(ctx, sqlc.ConsumeQuestionParams{SubmissionID: sql.NullString{String: source.ID, Valid: true}, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}}); err != nil {
+		if err := q.ConsumeQuestion(ctx, sqlc.ConsumeQuestionParams{SubmissionID: sql.NullString{String: businessID, Valid: true}, Now: sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}}); err != nil {
 			return QuestionInfo{}, 0, err
 		}
 	default:
 		return QuestionInfo{}, 0, errQuestionOpen
 	}
 	id := uuid.NewV7().String()
-	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: source.ID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
+	params := sqlc.CreateQuestionParams{ID: id, BotID: r.BotID, SessionID: conv.ID, SourceSubmissionID: businessID, ToolOperationKey: r.Key, Text: text, OptionsJson: encoded, CreatedAt: s.now().UnixMilli()}
 	action.store(&params)
 	if err := q.CreateQuestion(ctx, params); err != nil {
 		return QuestionInfo{}, 0, err
@@ -321,6 +322,7 @@ func renderQuestion(q sqlc.Question, options []string, botID, label string, main
 // withQuestion adds the question that this input asked to its answer. The channel reply outbox
 // sends the answer, so a channel user sees the question without a second delivery path.
 func (s *Service) withQuestion(ctx context.Context, id string, event engine.Outcome) (engine.Outcome, error) {
+	id = cliContinuationOriginal(id)
 	row, err := s.q.GetQuestionBySource(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && row.Status == "dismissed") || event.Status != "done" {
 		return event, nil

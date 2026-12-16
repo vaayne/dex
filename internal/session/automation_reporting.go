@@ -112,6 +112,40 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 		return settlement{}, err
 	}
 	result := settlement{sessionID: conv.ID, automation: sub.Source == db.SourceAutomation}
+	continued := isCLIContinuationID(id)
+	if continued {
+		// The wake owns execution. The original turn owns all business effects.
+		id = cliContinuationOriginal(id)
+		sub, err = q.CompleteContinuedSubmission(ctx, sqlc.CompleteContinuedSubmissionParams{
+			ID: id, SessionID: conv.ID, DroppedReason: sql.NullString{String: engine.CLIRunnerDropped, Valid: true},
+			Status: sub.Status, Answer: sub.Answer, Reason: sub.Reason, SettledAt: sub.SettledAt,
+			ExitAction: sub.ExitAction, ReportedFinal: sub.ReportedFinal,
+		})
+		if err != nil {
+			return settlement{}, err
+		}
+		event.RunInputIDs = []string{id}
+	} else if event.Status == "unanswered" && event.Reason == engine.CLIRunnerDropped {
+		eligible, scoped, err := cliContinuationScope(ctx, q, conv, sub)
+		if err != nil {
+			return settlement{}, err
+		}
+		if eligible {
+			wakeID := cliResumePrefix + id
+			if err := cliWrite(q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
+				ID: wakeID, SessionID: conv.ID, Source: db.SourceWake, WhenBusy: "reject", Attachments: "[]", CreatedAt: now,
+				Content: "The Runner disconnected during the previous turn. Check the workspace and external state before you continue. Do not repeat external writes with uncertain results. Continue the work in this session and reply normally.",
+			})); err != nil {
+				return settlement{}, err
+			}
+			if scoped {
+				if err := tasksvc.BindInput(ctx, q, wakeID); err != nil {
+					return settlement{}, err
+				}
+			}
+			return result, nil
+		}
+	}
 	// An answer that ran closes its question. One that never produced a reply opens it again.
 	if event.Status == "done" {
 		err = q.ConsumeQuestion(ctx, sqlc.ConsumeQuestionParams{SubmissionID: sql.NullString{String: id, Valid: true}, Now: sql.NullInt64{Int64: now, Valid: true}})
@@ -132,11 +166,11 @@ func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc
 			}
 		}
 	}
-	if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now); err != nil {
+	if result.outboxPeer, err = s.writeOutboxOnSettle(ctx, q, sub, conv, event, now, continued); err != nil {
 		return settlement{}, err
 	}
 	if conv.ParentID.Valid {
-		if result.parent, err = sendResult(ctx, q, conv, sub, event, withdrawn); err != nil {
+		if result.parent, err = sendResult(ctx, q, conv, sub, event, withdrawn, continued); err != nil {
 			return settlement{}, err
 		}
 	}

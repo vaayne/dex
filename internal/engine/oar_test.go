@@ -452,3 +452,20 @@ func TestUserGetsConfirmedAnswerAfterCLIProviderRemoval(t *testing.T) {
 		t.Fatalf("missing confirmed answer: %+v", got)
 	}
 }
+
+func TestUserCannotContinueWithoutOARResumeSupport(t *testing.T) {
+	t.Parallel()
+	// Given a runtime that cannot open saved sessions.
+	a, b, p := oarFixture(t, false, `{"refusedSessionOptions":{"resume":"unsupported"}}`, `touch launched; exit 1`)
+	b.ExternalID = "saved"
+	p.RequireResume = true
+	// When a continuation requires that session, keep the binding intact.
+	_, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, fixtureCLIHooks(b))
+	if failure != CLIResumeUnavailable || b.ExternalID != "saved" {
+		t.Fatalf("failure=%q session=%q", failure, b.ExternalID)
+	}
+	// Then OAR did not receive a new prompt.
+	if _, err := os.Stat(filepath.Join(b.Cwd, "launched")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected launch: %v", err)
+	}
+}

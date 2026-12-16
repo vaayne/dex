@@ -9,6 +9,7 @@ import (
 
 	"github.com/recally-io/dex/internal/channel"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
 )
 
@@ -135,7 +136,7 @@ func (p *Policy) waitQueueRetry(ctx context.Context, id string, nativeQueued fun
 // A missing native handle is not proof that the input has not started. Wait for
 // admission to publish the handle before retrying.
 func (p *Policy) queueState(ctx context.Context, id string, nativeQueued func(context.Context) (bool, bool)) (pending, queued bool) {
-	r, err := p.q.GetChannelReactionReceipt(ctx, id)
+	r, err := p.q.GetChannelReactionReceipt(ctx, sqlc.GetChannelReactionReceiptParams{ID: id, DroppedReason: engine.CLIRunnerDropped})
 	if err != nil || r.Status != "pending" || r.StopRequested != 0 {
 		return false, false
 	}

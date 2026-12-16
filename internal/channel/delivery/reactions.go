@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/channel"
+	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
 )
@@ -131,8 +132,11 @@ func (watch *reactionWatch) nativeQueued(ctx context.Context) (queued, published
 }
 
 func (m *Manager) reactionState(ctx context.Context, watch *reactionWatch, last channel.Reaction) channel.Reaction {
-	r, err := m.q.GetChannelReactionReceipt(ctx, watch.id)
+	r, err := m.q.GetChannelReactionReceipt(ctx, sqlc.GetChannelReactionReceiptParams{ID: watch.id, DroppedReason: engine.CLIRunnerDropped})
 	if err != nil {
+		return last
+	}
+	if r.Continuing != 0 {
 		return last
 	}
 	if r.Status == "pending" {
