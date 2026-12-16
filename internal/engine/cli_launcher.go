@@ -53,8 +53,8 @@ func (binding CLIBinding) start(ctx context.Context, args []string) (cliProcess,
 	}}, nil
 }
 
-func (a *Bots) localCLILauncher(binding CLIBinding) (localCLILauncher, error) {
-	program, env, err := cliproc.ResolveProgram(binding.Command, a.Catalog.cliPath(binding.Cwd), func(key string) (string, bool) {
+func (a *Bots) localCLILauncher(ctx context.Context, binding CLIBinding) (localCLILauncher, error) {
+	program, env, err := cliproc.ResolveProgram(ctx, binding.Command, a.Catalog.cliPath(binding.Cwd), func(key string) (string, bool) {
 		if key == "HOME" {
 			return a.config.Home, true
 		}

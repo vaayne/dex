@@ -3,12 +3,16 @@ package cliproc
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -19,7 +23,7 @@ var oarBundleHash = sync.OnceValue(func() string {
 	return fmt.Sprintf("%x", sha256.Sum256(oarbin.Bundle))
 })
 
-func bundledOAR() (string, error) {
+func bundledOAR(ctx context.Context) (string, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return "", fmt.Errorf("find bundled OAR cache: %w", err)
@@ -57,6 +61,13 @@ func bundledOAR() (string, error) {
 	_, copyErr := io.Copy(file, bundle) //nolint:gosec // The input is embedded at build time.
 	if err := errors.Join(copyErr, file.Chmod(0o700), file.Close()); err != nil {
 		return "", fmt.Errorf("write bundled OAR executable: %w", err)
+	}
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
+		// Bun compilation invalidates the Intel binary's original signature.
+		cmd := exec.CommandContext(ctx, "/usr/bin/codesign", "--force", "--sign", "-", file.Name()) //nolint:gosec // The path is from CreateTemp in the private cache.
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("sign bundled OAR executable: %w: %s", err, strings.TrimSpace(string(output)))
+		}
 	}
 	// Publish only after close. Concurrent launches can publish identical
 	// copies without changing the executable that an active process uses.

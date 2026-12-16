@@ -23,6 +23,12 @@ jobs:
         with:
           install: false
       - run: mise run install
+      - name: Run standalone OAR on Apple silicon and Intel
+        run: |
+          for arch in arm64 amd64; do
+            mise run build oar "darwin/$arch"
+            GOARCH="$arch" mise exec -- go test -v ./internal/cliproc -run "^TestUserRunsDefaultOARWithoutInstallingIt$"
+          done
       - run: mise run check apple
       # check apple already ran build web, the only prerequisite of build apple.
       - run: DEX_SKIP_WEB_BUILD=1 mise run build apple

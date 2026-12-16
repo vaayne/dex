@@ -24,13 +24,13 @@ func TestUserKeepsInstalledOrExplicitOAR(t *testing.T) {
 	}
 
 	// When the user selects the default command, use the installed executable.
-	if program, _, err := ResolveProgram("oar", []string{bin}, os.LookupEnv); err != nil || program != installed {
+	if program, _, err := ResolveProgram(t.Context(), "oar", []string{bin}, os.LookupEnv); err != nil || program != installed {
 		t.Fatalf("installed OAR resolved to %q, %v", program, err)
 	}
 
 	// When the user selects a missing absolute path, report the missing file.
 	missing := filepath.Join(t.TempDir(), "oar")
-	if _, _, err := ResolveProgram(missing, []string{bin}, os.LookupEnv); !errors.Is(err, os.ErrNotExist) {
+	if _, _, err := ResolveProgram(t.Context(), missing, []string{bin}, os.LookupEnv); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing explicit OAR path: %v", err)
 	}
 }
@@ -45,7 +45,7 @@ func TestUserRunsDefaultOARWithoutInstallingIt(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	// When the user runs the default OAR command.
-	program, env, err := ResolveProgram("oar", nil, os.LookupEnv)
+	program, env, err := ResolveProgram(t.Context(), "oar", nil, os.LookupEnv)
 	if err != nil {
 		t.Fatalf("resolve default OAR with an empty PATH: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestUserRunsDefaultOARWithoutInstallingIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, _, err := ResolveProgram("oar", nil, os.LookupEnv)
+	next, _, err := ResolveProgram(t.Context(), "oar", nil, os.LookupEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
