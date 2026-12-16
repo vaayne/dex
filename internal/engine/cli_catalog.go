@@ -70,7 +70,7 @@ func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, t
 		if err != nil {
 			return remoteCLIPathError(err, "The CLI probe directory is unavailable on the Runner.")
 		}
-		return probe(ctx, launcher, CLIBinding{Command: settings.Command, Args: settings.Args, Cwd: cwd, remote: launcher}, true)
+		return probe(ctx, launcher, CLIBinding{Command: settings.Command, Runtime: settings.Args, Cwd: cwd, remote: launcher}, true)
 	}
 
 	path := c.localCLIPath(ctx)
@@ -86,5 +86,5 @@ func (c *Catalog) withCLIProbe(ctx context.Context, settings ProviderSettings, t
 
 	ctx, cancel := context.WithTimeoutCause(ctx, limit, timeout("the host"))
 	defer cancel()
-	return probe(ctx, localCLILauncher{program: program, env: env, probe: true}, CLIBinding{Command: settings.Command, Args: settings.Args, Cwd: cwd}, false)
+	return probe(ctx, localCLILauncher{program: program, env: env, probe: true}, CLIBinding{Command: settings.Command, Runtime: settings.Args, Cwd: cwd}, false)
 }

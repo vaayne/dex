@@ -16,7 +16,7 @@ func runCLIFixture(t *testing.T, a *Bots, binding *CLIBinding, text string) (ans
 }
 
 func runCLIFixtureStream(ctx context.Context, a *Bots, binding *CLIBinding, text string, stream CLIStream) (answer, failure string) {
-	return a.PromptCLI(ctx, *binding, CLIPrompt{Text: text, Handoff: func() string { return text }}, stream, fixtureCLIHooks(binding))
+	return a.PromptCLI(ctx, *binding, CLIPrompt{Request: CLIRequest{Text: text}}, stream, fixtureCLIHooks(binding))
 }
 
 func fixtureCLIHooks(binding *CLIBinding) CLITurnHooks {

@@ -46,8 +46,7 @@ type oarReport struct {
 
 func oarProbe(ctx context.Context, l cliLauncher, b CLIBinding, args ...string) (oarReport, error) {
 	args = append(args, "--json")
-	b.Argv = args
-	proc, err := l.start(ctx, b)
+	proc, err := l.start(ctx, b, args)
 	if err != nil {
 		return oarReport{}, cliQuotaStartError(ctx, err, b.remote != nil)
 	}
@@ -60,7 +59,7 @@ func oarProbe(ctx context.Context, l cliLauncher, b CLIBinding, args ...string) 
 		return oarReport{}, &privateError{message: oarError("OAR "+args[0]+" failed", proc.stderr(), b), cause: err}
 	}
 	var rows []oarReport
-	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) != 1 || rows[0].Runtime != b.Args {
+	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) != 1 || rows[0].Runtime != b.Runtime {
 		if proc.exitCode() != 0 {
 			return oarReport{}, errors.New(oarError("OAR "+args[0]+" failed", proc.stderr(), b))
 		}
@@ -79,7 +78,7 @@ func oarProbe(ctx context.Context, l cliLauncher, b CLIBinding, args ...string) 
 func oarInstallation(ctx context.Context, l cliLauncher, b CLIBinding, r *providerRegistration) (oarCapabilities, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	row, err := oarProbe(ctx, l, b, "installation", b.Args)
+	row, err := oarProbe(ctx, l, b, "installation", b.Runtime)
 	if err != nil {
 		return oarCapabilities{}, err
 	}
@@ -98,7 +97,7 @@ func (c *Catalog) oarCapabilities(ctx context.Context, l cliLauncher, b CLIBindi
 	c.mu.Unlock()
 	if r != nil {
 		p := r.settings
-		if p.API != "oar" || p.Command != b.Command || p.Args != b.Args || cmp.Or(p.RunnerID, runner.LocalID) != cmp.Or(b.RunnerID, runner.LocalID) {
+		if p.API != "oar" || p.Command != b.Command || p.Args != b.Runtime || cmp.Or(p.RunnerID, runner.LocalID) != cmp.Or(b.RunnerID, runner.LocalID) {
 			return oarCapabilities{}, errors.New("the OAR provider changed before launch")
 		}
 		if caps := r.oar.Load(); caps != nil {
@@ -115,7 +114,7 @@ func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *pro
 		if err != nil {
 			return err
 		}
-		row, err := oarProbe(ctx, l, b, "models", b.Args, "--cwd", b.Cwd, "--timeout", "30000")
+		row, err := oarProbe(ctx, l, b, "models", b.Runtime, "--cwd", b.Cwd, "--timeout", "30000")
 		if err != nil {
 			return err
 		}

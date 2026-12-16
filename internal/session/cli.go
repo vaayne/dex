@@ -252,21 +252,18 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 		}
 		missed, resumable := history.Since(binding.SeenInput)
 		replace = !matchesCLIBinding(binding, target, pin, provider) || !resumable
-		turn.prompt = engine.CLIPrompt{BotID: ref.BotID, Attachments: request.Attachments,
-			InputText: request.Text, UserMessage: request.EntryKind == "dex.user",
-			Handoff: func() string { return history.Prompt(request) }}
+		turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed}
 		if replace {
 			if binding.ProcessGroup != 0 && !s.engine.CLIProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
 				failure = engine.CLIPreviousProcess
 			}
 		} else {
-			turn.prompt.Text = missed.Prompt(request)
 			pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
 			pin.InstructionsHash = binding.InstructionsHash
 		}
 	}
 	pin.ProviderID = provider.ID
-	pin.Command, pin.Args = provider.Command, provider.Args
+	pin.Command, pin.Runtime = provider.Command, provider.Args
 	pin.ModelID, pin.ThinkingLevel = target.Model.ModelID, target.ThinkingLevel
 	pin.Instructions = target.Instructions
 	// Keep machine-readable CLI event bodies intact. Send guidance through the

@@ -34,17 +34,16 @@ var errCLIIdleLimit = errors.New("CLI idle limit reached")
 
 // CLIBinding records a CLI session on one host, OS account, and project path.
 type CLIBinding struct {
-	Workdir                                 CLIWorkdir
-	ProviderID                              string
-	Argv                                    []string
-	Command, Args, HostKey, Cwd, ExternalID string
-	ModelID, ThinkingLevel, RunnerID        string
-	remote                                  *remoteCLILauncher
-	ProcessGroup                            int
-	MCPServers                              []CLIMCPServer
-	DexPrompt, DexRouting                   string
-	Instructions, InstructionsHash          string
-	SystemEventGuidance                     string
+	Workdir                                    CLIWorkdir
+	ProviderID                                 string
+	Command, Runtime, HostKey, Cwd, ExternalID string
+	ModelID, ThinkingLevel, RunnerID           string
+	remote                                     *remoteCLILauncher
+	ProcessGroup                               int
+	MCPServers                                 []CLIMCPServer
+	DexPrompt, DexRouting                      string
+	Instructions, InstructionsHash             string
+	SystemEventGuidance                        string
 }
 
 // CLIToolUpdate contains the tool fields supplied by one CLI notification.
@@ -60,16 +59,6 @@ type CLIStream struct {
 	OnText     func(delta string)
 	OnThinking func(delta string)
 	OnTool     func(update CLIToolUpdate)
-}
-
-// CLIPrompt carries the new input and the context to use with either CLI session.
-// Handoff is only called when Dex creates a new CLI session.
-type CLIPrompt struct {
-	BotID           string
-	Attachments     []Attachment
-	Text, InputText string
-	Handoff         func() string
-	UserMessage     bool
 }
 
 // CLITurnHooks update the claimed turn's binding and revoke its tool grant.

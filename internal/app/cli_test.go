@@ -52,7 +52,7 @@ echo '{"outcome":{"kind":"completed"}}'`,
 func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that records every invocation, including refused opens.
-	for _, scenario := range []string{"resume", "model", "refused", "unknown", "unsupported", "invalid-id", "ambiguous"} {
+	for _, scenario := range []string{"resume", "model", "refused", "unknown", "unsupported", "invalid-id", "ambiguous", "slash"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			d := startDex(t, t.TempDir(), "")
@@ -62,8 +62,13 @@ func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 				saved = "-bad"
 			}
 			caps := "{}"
-			if scenario == "unsupported" {
+			current := "current-input"
+			switch scenario {
+			case "unsupported":
 				caps = `{"refusedSessionOptions":{"resume":"unsupported"}}`
+			case "slash":
+				caps = `{"refusedSessionOptions":{"resume":"unsupported","appendSystemPrompt":"unsupported"}}`
+				current = "/status"
 			}
 			for name, script := range map[string]string{
 				"installation": `echo '[{"runtimeId":"demo","installation":{"kind":"available"},"capabilities":` + caps + `}]'`,
@@ -107,7 +112,7 @@ echo '{"outcome":{"kind":"completed"}}'`,
 			case "refused":
 				want += "saved\n"
 			}
-			d.send(t, id, "current-input")
+			d.send(t, id, current)
 			d.waitSettled(t, id)
 			// Then a handoff carries the history and each prompt has one current input.
 			if scenario == "resume" {
@@ -117,7 +122,10 @@ echo '{"outcome":{"kind":"completed"}}'`,
 			}
 			calls, _ := os.ReadFile(filepath.Join(project, "calls"))
 			prompt, _ := os.ReadFile(filepath.Join(project, "prompt"))
-			if string(calls) != want || strings.Count(string(prompt), "current-input") != 1 || strings.Contains(string(prompt), "old-answer") != (scenario != "resume") {
+			if scenario == "slash" && strings.Contains(string(prompt), "Bot Instructions]") {
+				t.Fatalf("slash command received inline instructions: %q", prompt)
+			}
+			if string(calls) != want || strings.Count(string(prompt), current) != 1 || strings.Contains(string(prompt), "old-answer") != (scenario != "resume") {
 				t.Fatalf("calls=%q want %q, prompt=%q", calls, want, prompt)
 			}
 		})

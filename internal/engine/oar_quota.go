@@ -22,7 +22,7 @@ type oarAccount struct {
 }
 
 func readOARQuota(ctx context.Context, l cliLauncher, b CLIBinding) (CLIQuota, error) {
-	row, err := oarProbe(ctx, l, b, "account", "usage", b.Args)
+	row, err := oarProbe(ctx, l, b, "account", "usage", b.Runtime)
 	if err != nil {
 		return CLIQuota{}, err
 	}

@@ -53,7 +53,7 @@ esac
 		if err != nil {
 			t.Fatal(err)
 		}
-		b.Command, b.Args, b.ProviderID = command, p.Args, p.ID
+		b.Command, b.Runtime, b.ProviderID = command, p.Args, p.ID
 		b.ExternalID, b.ThinkingLevel = "session", "off"
 		for _, id := range []string{"m", "other"} {
 			b.ModelID = id
@@ -68,6 +68,9 @@ func oarFixture(t *testing.T, remote bool, caps, script string) (*Bots, *CLIBind
 	t.Helper()
 	dir := t.TempDir()
 	a := coreEngine(t, Config{CLITimeout: 15 * time.Second, OpenUpload: func(_ string, id string) (io.ReadCloser, Attachment, error) {
+		if id == "notes" {
+			return io.NopCloser(strings.NewReader(id)), Attachment{MimeType: "text/plain"}, nil
+		}
 		return io.NopCloser(strings.NewReader(id)), Attachment{MimeType: "image/png"}, nil
 	}})
 	b, err := a.PinCLI(t.Context(), dir)
@@ -78,7 +81,7 @@ func oarFixture(t *testing.T, remote bool, caps, script string) (*Bots, *CLIBind
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command, b.Args, b.ProviderID = "/bin/sh", "demo", "demo-cli"
+	b.Command, b.Runtime, b.ProviderID = "/bin/sh", "demo", "demo-cli"
 	b.Instructions = "bot instructions"
 	b.DexRouting = "bridge enabled"
 	b.MCPServers = []CLIMCPServer{{Name: "dex", Command: "dex", Args: []string{"cli-mcp-bridge"}, Env: map[string]string{"DEX_MCP_URL": "http://example.invalid", "DEX_MCP_TOKEN": "test-value"}}}
@@ -98,7 +101,7 @@ shift
 			t.Fatal(err)
 		}
 	}
-	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{{ID: b.ProviderID, API: "oar", Command: b.Command, Args: b.Args, RunnerID: b.RunnerID, Models: []string{"m"}}})
+	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{{ID: b.ProviderID, API: "oar", Command: b.Command, Args: b.Runtime, RunnerID: b.RunnerID, Models: []string{"m"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +132,7 @@ if grep -q '"type"' "$2"; then exit 3; fi
 [ "$3" = --append-system-prompt-file ]
 grep -q 'bridge enabled' "$4"
 [ "$5" = --image ]
+[ "${6##*/} ${7##*/}" = "image-1.png image-2.png" ]
 [ "$(cat "$6")" = first ]
 [ "$(cat "$7")" = second ]
 [ "$8 $9" = "-- demo" ]
@@ -136,6 +140,9 @@ shift 9
 [ "$#" = 1 ]
 [ "$1" = '-hello world
 line two
+
+Attached files:
+- /notes.txt
 
 Attached images:
 - A
@@ -146,14 +153,18 @@ printf '%s\n' '[{"kind":"reasoning","content":{"kind":"text","text":"think"}},{"
 echo '{"outcome":{"kind":"completed"}}'
 `)
 	b.ModelID, b.ThinkingLevel = "m", "high"
-	prompt := CLIPrompt{Handoff: func() string { return "-hello world\nline two\n\nAttached files:\n- /a\n- /b" }, Attachments: []Attachment{{ID: "first", Name: "A", Path: "/a"}, {ID: "second", Name: "B", Path: "/b"}}}
+	request := CLIRequest{Text: "-hello world\nline two\n\nAttached files:\n- /a\n- /notes.txt\n- /b", Attachments: []Attachment{
+		{ID: "first", Name: "A", Path: "/a"},
+		{ID: "notes", Name: "notes.txt", Path: "/notes.txt"},
+		{ID: "second", Name: "B", Path: "/b"},
+	}}
 	var text, thinking string
 	var tools []CLIToolUpdate
 	var usage ai.Usage
 	var metadata CLIUsage
 	hooks := fixtureCLIHooks(b)
 	hooks.OnContextUsage = func(m CLIUsage) { metadata = m }
-	answer, failure := a.PromptCLI(t.Context(), *b, prompt, CLIStream{
+	answer, failure := a.PromptCLI(t.Context(), *b, CLIPrompt{Request: request}, CLIStream{
 		OnText: func(s string) {
 			if b.ExternalID != "session" {
 				t.Error("unconfirmed session")
@@ -216,7 +227,7 @@ echo '{"outcome":{"kind":"completed"}}'
 	hooks := fixtureCLIHooks(b)
 	released := false
 	hooks.ReleaseCreation = func(context.Context) error { released = true; return nil }
-	p := CLIPrompt{Text: "hello", UserMessage: true}
+	p := CLIPrompt{Request: CLIRequest{Text: "hello", EntryKind: "dex.user"}}
 	_, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, hooks)
 	if !strings.Contains(failure, "session did not open") || strings.ContainsAny(failure, "\r\n") || strings.Contains(failure, "test-value") || len(failure) > 360 || !released || b.ProcessGroup != 0 {
 		t.Fatalf("failure=%q", failure)

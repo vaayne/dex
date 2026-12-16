@@ -19,6 +19,12 @@ const (
 	cliHandoffBudget = (64 << 10) - len(cliHandoffHeader) - max(len(cliHandoffInput), len(cliHandoffSystem))
 )
 
+// CLIPrompt keeps both views of the same pre-claim snapshot in case OAR refuses a resume.
+type CLIPrompt struct {
+	Request         CLIRequest
+	History, Missed CLIHistory
+}
+
 // CLIHistory is the effective context immediately before a CLI input.
 type CLIHistory struct {
 	view   durable.ContextView

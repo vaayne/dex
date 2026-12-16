@@ -77,10 +77,10 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 	if effort != "" {
 		args = append(args, "--effort", effort)
 	}
+	history := p.History
 	if b.ExternalID != "" {
 		args = append(args, "--resume", b.ExternalID)
-	} else if p.Handoff != nil {
-		p.Text = p.Handoff()
+		history = p.Missed
 	}
 	servers := c.servers(b.MCPServers)
 	if len(servers) > 0 {
@@ -94,11 +94,12 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		}
 		args = append(args, "--mcp-config", file)
 	}
+	text := history.Prompt(p.Request)
 	instructions := b.cliInstructions(len(servers) > 0)
 	if c.refuses("appendSystemPrompt") {
-		if p.UserMessage && !strings.HasPrefix(strings.TrimSpace(p.InputText), "/") {
+		if p.Request.EntryKind == "dex.user" && !strings.HasPrefix(strings.TrimSpace(p.Request.Text), "/") {
 			prefix, h := cliInstructionPrefix(instructions, b.InstructionsHash)
-			p.Text, hash = prefix+p.Text, h
+			text, hash = prefix+text, h
 		}
 	} else if instructions != "" {
 		file := path.Join(dir, "instructions.txt")
@@ -108,23 +109,18 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		args = append(args, "--append-system-prompt-file", file)
 		hash = cliInstructionsHash(instructions)
 	}
-	blocks := a.cliPromptContent(p, c.Images)
-	for i, block := range blocks {
-		switch v := block.(type) {
-		case cliTextContent:
-			p.Text = v.Text
-		case cliImageContent:
-			file := path.Join(dir, fmt.Sprintf("image-%d.%s", i, strings.TrimPrefix(v.MimeType, "image/")))
-			if err := write(file, v.Data); err != nil {
-				return nil, "", err
-			}
-			if i == 1 {
-				args = append(args, "--image")
-			}
-			args = append(args, file)
-		}
+	text, images := a.cliPromptContent(text, p.Request, c.Images)
+	if len(images) > 0 {
+		args = append(args, "--image")
 	}
-	return append(args, "--", b.Args, p.Text), hash, nil
+	for i, image := range images {
+		file := path.Join(dir, fmt.Sprintf("image-%d.%s", i+1, strings.TrimPrefix(image.MimeType, "image/")))
+		if err := write(file, image.Data); err != nil {
+			return nil, "", err
+		}
+		args = append(args, file)
+	}
+	return append(args, "--", b.Runtime, text), hash, nil
 }
 
 func (a *Bots) promptOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
@@ -167,7 +163,6 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 	if err != nil {
 		return "", "Could not prepare OAR input files."
 	}
-	b.Argv = args
 	fresh := b.ExternalID == ""
 	if fresh {
 		if err := h.ClaimCreation(ctx); err != nil {
@@ -207,7 +202,7 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 	limit := cmp.Or(a.config.CLITimeout, cliDefaultTimeout)
 	idle := time.AfterFunc(limit, func() { cancel(errCLIIdleLimit) })
 	defer idle.Stop()
-	proc, err := l.start(ctx, b)
+	proc, err := l.start(ctx, b, args)
 	if err != nil {
 		if errors.Is(err, syscall.E2BIG) {
 			return "", "The OAR prompt exceeds the system argument size limit."
@@ -264,7 +259,7 @@ func (a *Bots) runOAR(ctx context.Context, l cliLauncher, b CLIBinding, p CLIPro
 	}
 	// OAR emits this diagnostic before runOpenedSession submits the prompt.
 	// Never replay on a generic exit, a dropped stream or any protocol output.
-	if !fresh && !output && rollback && proc.exitCode() == 1 && refusedOAROpen(b.Args, proc.stderr()) {
+	if !fresh && !output && rollback && proc.exitCode() == 1 && refusedOAROpen(b.Runtime, proc.stderr()) {
 		return "", oarResumeRefused
 	}
 	if proc.exitCode() != 0 || run.rootSession == "" || !run.finished || run.failed != "" {

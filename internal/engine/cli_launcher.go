@@ -33,7 +33,7 @@ type cliProcess struct {
 }
 
 type cliLauncher interface {
-	start(context.Context, CLIBinding) (cliProcess, error)
+	start(context.Context, CLIBinding, []string) (cliProcess, error)
 }
 
 type localCLILauncher struct {
@@ -42,9 +42,9 @@ type localCLILauncher struct {
 	probe   bool
 }
 
-func (l localCLILauncher) start(ctx context.Context, binding CLIBinding) (cliProcess, error) {
+func (l localCLILauncher) start(ctx context.Context, binding CLIBinding, args []string) (cliProcess, error) {
 	p, err := cliproc.Start(ctx, cliproc.Spec{
-		Program: l.program, Args: binding.Argv, Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
+		Program: l.program, Args: args, Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
 		GracefulTerm: true, CaptureStderr: true,
 	})
 	if err != nil {
@@ -263,8 +263,7 @@ func remoteCLIPathError(err error, message string) error {
 	return &privateError{message: message, cause: err}
 }
 
-func (l *remoteCLILauncher) start(ctx context.Context, binding CLIBinding) (cliProcess, error) {
-	args := binding.Argv
+func (l *remoteCLILauncher) start(ctx context.Context, binding CLIBinding, args []string) (cliProcess, error) {
 	if args == nil {
 		args = []string{}
 	}
