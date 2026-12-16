@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -48,7 +49,7 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 			return nil, err
 		}
 		spec.Args = append([]string{path}, spec.Args...)
-		cleanup = func() { _ = os.Remove(path) }
+		cleanup = func() { _ = os.RemoveAll(filepath.Dir(path)) }
 	}
 	// The watcher owns cancellation. WaitDelay only bounds inherited stderr after exit.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), spec.Program, spec.Args...) //nolint:gosec // The owner selects the host executable. No shell is used.

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { globSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 const read = (file) => readFileSync(file, "utf8");
@@ -11,6 +11,17 @@ for (const file of ["packages/cli/dist/index.js", "packages/cli/dist/runtimes.js
     () => JSON.stringify(read("packages/cli/package.json")),
   ));
 }
+
+// Pi falls back to in-process image resizing when its worker is absent.
+// Keep Photon's WASM in the bundle and leave pnpm's hard links intact.
+const [photon] = globSync("node_modules/.pnpm/*/node_modules/@silvia-odwyer/photon-node");
+const entry = photon + "/photon_rs.js";
+const wasm = readFileSync(photon + "/photon_rs_bg.wasm", "base64");
+const loader = "require('fs').readFileSync(path)";
+if (!read(entry).includes(loader)) throw new Error("Photon WASM loader changed");
+writeFileSync(entry + ".tmp", read(entry).replace(loader, `Buffer.from("${wasm}", "base64")`));
+renameSync(entry + ".tmp", entry);
+
 execFileSync("bun", [
   "build", "packages/cli/dist/index.js", "--target=node", "--minify",
   "--metafile=meta.json", "--outfile=../oar.mjs",

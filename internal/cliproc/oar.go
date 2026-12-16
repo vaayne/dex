@@ -42,19 +42,35 @@ func bundledOARNode(ctx context.Context, dirs, env []string) (string, error) {
 	return node, nil
 }
 
-func unpackOAR() (string, error) {
+func unpackOAR() (_ string, err error) {
 	bundle, err := gzip.NewReader(bytes.NewReader(oarBundle))
 	if err != nil {
 		return "", fmt.Errorf("open bundled OAR: %w", err)
 	}
 	defer bundle.Close()
-	file, err := os.CreateTemp("", "dex-oar-*.mjs")
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find bundled OAR cache directory: %w", err)
+	}
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return "", fmt.Errorf("create bundled OAR cache directory: %w", err)
+	}
+	// Node resolves sibling files from this private launch directory.
+	dir, err := os.MkdirTemp(cache, "dex-oar-*")
+	if err != nil {
+		return "", fmt.Errorf("create bundled OAR launch directory: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	file, err := os.CreateTemp(dir, "oar-*.mjs")
 	if err != nil {
 		return "", fmt.Errorf("create bundled OAR script: %w", err)
 	}
 	_, copyErr := io.Copy(file, bundle) //nolint:gosec // The input is embedded at build time.
 	if err := errors.Join(copyErr, file.Close()); err != nil {
-		_ = os.Remove(file.Name())
 		return "", fmt.Errorf("write bundled OAR script: %w", err)
 	}
 	return file.Name(), nil
