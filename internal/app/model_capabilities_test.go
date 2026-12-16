@@ -54,7 +54,7 @@ func TestUserConfiguresCustomProviderModelCapabilities(t *testing.T) {
 		"api": "openai-completions", "baseUrl": endpoint, "apiKey": "k1",
 	}, &listed)
 	if len(listed.Models) != 2 || !listed.Models[0].Matched || listed.Models[0].ContextWindow != 262144 ||
-		listed.Models[1].Matched || listed.Models[1].ContextWindow != 272000 || listed.Models[1].MaxOutputTokens != 32768 || !listed.Models[1].Reasoning {
+		listed.Models[1].Matched || listed.Models[1].ContextWindow != 272000 || listed.Models[1].MaxOutputTokens != 65536 || !listed.Models[1].Reasoning {
 		t.Fatalf("listed = %+v", listed.Models)
 	}
 

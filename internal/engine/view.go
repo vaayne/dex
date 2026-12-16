@@ -384,7 +384,12 @@ func (p projection) render() []Item {
 			seen[item.ID] = true
 		}
 		if n := len(rendered); n > 0 && rendered[n-1].Kind == "error" && e.Kind != "dex.withdrawn" {
-			runError = len(items) - 1
+			if len(e.Model) > 0 {
+				assistant, ok := e.Model[0].(ai.AssistantMessage)
+				if ok && (assistant.StopReason == ai.StopReasonError || assistant.StopReason == ai.StopReasonAborted) {
+					runError = len(items) - 1
+				}
+			}
 		}
 	}
 	if f := p.live.RunFailure; f != nil && p.live.Run == nil && failureCurrent(entries, f) {
@@ -543,7 +548,9 @@ func (p projection) assistantItems(m ai.AssistantMessage, key string, results ma
 		out = append(out, item)
 	case ai.StopReasonAborted:
 		out = append(out, Item{Kind: "error", ID: key + ":error", Reason: "Stopped.", Aborted: true})
-	case ai.StopReasonPending, ai.StopReasonStop, ai.StopReasonLength, ai.StopReasonToolUse, ai.StopReasonDeferred:
+	case ai.StopReasonLength:
+		out = append(out, Item{Kind: "error", ID: key + ":error", Reason: truncatedNotice(m)})
+	case ai.StopReasonPending, ai.StopReasonStop, ai.StopReasonToolUse, ai.StopReasonDeferred:
 	}
 	return out
 }

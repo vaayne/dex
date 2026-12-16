@@ -228,3 +228,53 @@ func TestUserTranscriptModelErrorsAndRetries(t *testing.T) {
 		t.Fatalf("items = %#v", e.Items)
 	}
 }
+
+func TestUserTranscriptLengthShowsTruncationNotice(t *testing.T) {
+	t.Parallel()
+	text := ai.TextContent{Text: "partial"}
+	call := ai.ToolCall{ID: "c1", Name: "bash"}
+	const plain = "Output reached the token limit and was truncated."
+	const oneCall = "Output reached the token limit and was truncated (1 tool call was not executed)."
+	for _, tc := range []struct {
+		name    string
+		content []ai.AssistantContentBlock
+		kinds   []string
+		want    string
+	}{
+		{"empty", nil, []string{"error"}, plain},
+		{"text", []ai.AssistantContentBlock{text}, []string{"assistant", "error"}, plain},
+		{"text and tool", []ai.AssistantContentBlock{text, call}, []string{"assistant", "tool", "error"}, oneCall},
+		{"tool", []ai.AssistantContentBlock{call}, []string{"tool", "error"}, oneCall},
+		{"two tools", []ai.AssistantContentBlock{call, ai.ToolCall{ID: "c2", Name: "read"}}, []string{"tool", "tool", "error"}, "Output reached the token limit and was truncated (2 tool calls were not executed)."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := transcriptAssistant("")
+			m.Content, m.StopReason = tc.content, ai.StopReasonLength
+			items := (projection{entries: []durable.EntryRecord{transcriptEntry(1, "pi.assistant", m, nil)}}).event().Items
+			var kinds []string
+			for _, item := range items {
+				kinds = append(kinds, item.Kind)
+			}
+			if !slices.Equal(kinds, tc.kinds) || items[len(items)-1].Reason != tc.want {
+				t.Fatalf("items = %#v, want %v ending in %q", items, tc.kinds, tc.want)
+			}
+		})
+	}
+}
+
+func TestUserTranscriptLengthAndRunFailureRemainIndependent(t *testing.T) {
+	t.Parallel()
+	// Given a truncated reply, a later run fails before it can add a reply.
+	length := ai.AssistantMessage{StopReason: ai.StopReasonLength}
+	entry := transcriptEntry(1, "pi.assistant", length, nil)
+	entry.ByTaskId = new(durable.TaskId(1))
+	p := projection{
+		entries: []durable.EntryRecord{entry},
+		live:    harness.LiveState{RunFailure: &harness.RunFailure{TaskId: 2, Reason: harness.RunNoModel}},
+	}
+	items := p.event().Items
+	if len(items) != 2 || items[0].Kind != "error" || items[0].Reason != "Output reached the token limit and was truncated." || items[0].Failure != "" ||
+		items[1].Kind != "error" || items[1].Failure != string(harness.RunNoModel) || items[1].Reason != "No model is available. Choose a model, then retry." {
+		t.Fatalf("items = %#v", items)
+	}
+}

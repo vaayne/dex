@@ -18,7 +18,7 @@ import { Input } from "./form";
 
 export const DEFAULT_CUSTOM_MODEL_CONFIG: ModelConfig = {
   contextWindow: 272000,
-  maxOutputTokens: 32768,
+  maxOutputTokens: 65536,
   reasoning: true,
   input: ["text"],
 };
