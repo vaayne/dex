@@ -226,7 +226,10 @@ test("shows running work in Activity instead of the sidebar and drawer", async (
       });
 
       await phone.goto(new URL(path, await browser.url()).href);
-      await phone.getByRole("textbox", { name: "Add to this run…", exact: true }).fill("Follow up");
+      const draft = phone.getByRole("textbox", { name: "Add to this run…", exact: true });
+      await draft.fill("Follow up");
+      expect((await draft.boundingBox())!.width).toBeGreaterThanOrEqual(80);
+      await phone.getByRole("button", { name: "Session settings", exact: true }).tap();
       const attach = phone.getByRole("button", { name: "Attach files", exact: true });
       const location = phone.getByRole("button", { name: "Session location", exact: true });
       const send = phone.getByRole("button", { name: "Steer this run", exact: true });

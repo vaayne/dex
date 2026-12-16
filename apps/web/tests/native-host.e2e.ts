@@ -490,6 +490,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   }, `/b/default/s/${createdSessionId}`);
   await expect(browser).toHaveURL(new RegExp(`/b/default/s/${createdSessionId}$`));
   await expectNav("none", true, true);
+  await screen.getByRole("button", "Session settings", { exact: true }).click();
   const locationTrigger = screen.getByRole("button", "Session location", { exact: true });
   await locationTrigger.click();
   const settings = screen.getByRole("dialog", "Session location", { exact: true });

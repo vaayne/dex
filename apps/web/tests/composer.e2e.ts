@@ -68,7 +68,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       // When the owner opens the Session and writes a draft.
       await page.goto(url);
       const textbox = page.getByRole("textbox", { name: `Message ${botName}`, exact: true });
-      await textbox.fill("A draft");
+      await textbox.waitFor();
       const button = (name: string) => page.getByRole("button", { name, exact: true });
       const model = button("Set model");
       const runner = page.getByRole("combobox", { name: "Runner", exact: true });
@@ -79,18 +79,33 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const send = button("Send message");
       const card = page.locator("form").filter({ has: textbox });
       const dialog = page.getByRole("dialog", { name: "Session location", exact: true });
-      await model.waitFor();
+      const toggle = button("Session settings");
+      const compact = width <= 520;
+      const settings = [model, location, mode];
       expect(await activity.count()).toBe(0);
-      await location.waitFor({ timeout: 5000 });
-      await mode.waitFor({ timeout: 5000 });
-      expect(await card.locator(location).count()).toBe(0);
-      expect(await card.locator(mode).count()).toBe(0);
 
-      const actions = await card
-        .locator("button[aria-label]")
-        .evaluateAll((buttons) => buttons.map((control) => control.getAttribute("aria-label")));
+      if (compact) {
+        expect((await card.boundingBox())!.height).toBeLessThanOrEqual(64);
+        expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(await Promise.all(settings.map((control) => control.isVisible()))).toEqual([
+          false,
+          false,
+          false,
+        ]);
 
-      expect(actions[actions.indexOf("Attach files") + 1]).toBe("Set model");
+        const idle = (await textbox.boundingBox())!;
+        await textbox.fill("One\nTwo\nThree\nFour");
+        await expect.poll(async () => (await textbox.boundingBox())!.height).toBeGreaterThan(idle.height);
+        const action = (await send.boundingBox())!;
+        expect(action.y + action.height).toBeLessThanOrEqual(height);
+        await toggle.click();
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+      } else {
+        expect(await toggle.isVisible()).toBe(false);
+      }
+
+      await textbox.fill("A draft");
+      await Promise.all(settings.map((control) => card.locator(control).waitFor({ timeout: 5000 })));
 
       // Then the touch targets and the model label fit without clipping.
       if (touch) {
@@ -113,10 +128,12 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         );
 
         const targets = await Promise.all(
-          [model, attach, send, remove, location, mode].map(async (control) => ({
-            box: (await control.boundingBox())!,
-            name: await control.getAttribute("aria-label"),
-          })),
+          [model, attach, send, remove, location, mode, ...(compact ? [toggle] : [])].map(
+            async (control) => ({
+              box: (await control.boundingBox())!,
+              name: await control.getAttribute("aria-label"),
+            }),
+          ),
         );
 
         for (const { box, name } of targets) {
@@ -140,7 +157,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       }
 
       // Then the primary controls share a row in the card at either width.
-      const primary = [attach, model, send];
+      const primary = compact ? [attach, textbox, toggle, send] : [attach, model, location, mode, send];
 
       const centers = await Promise.all(
         primary.map(async (control) => {
@@ -302,6 +319,7 @@ test("Main and a new Session use the same inline settings without sending a draf
     await app.open(path);
     const textbox = screen.getByRole("textbox", `Message ${bot.name}`, { exact: true });
     await textbox.fill("Keep this draft, do not send");
+    await screen.getByRole("button", "Session settings", { exact: true }).click();
     const location = screen.getByRole("button", "Session location", { exact: true });
     await expect(screen.getByRole("button", "Set ACP mode")).toHaveCount(0);
     await location.click();

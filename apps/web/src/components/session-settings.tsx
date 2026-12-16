@@ -151,7 +151,7 @@ export function SessionLocationTrigger({
       title={title}
       onClick={onOpen}
       className={cn(
-        "h-6 min-w-0 max-w-full justify-start gap-1 rounded-md px-1.5 text-xs hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11",
+        "h-6 min-w-11 max-w-full shrink justify-start @lg/composer:max-w-max @lg/composer:flex-1 gap-1 rounded-md px-1.5 text-xs hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11",
         quiet ? "text-muted-foreground/75" : "text-muted-foreground",
       )}
     >
@@ -253,7 +253,7 @@ export function SessionAcpMode({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 max-w-28 shrink-0 gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground sm:max-w-40 max-sm:min-h-11 pointer-coarse:min-h-11"
+            className="h-6 min-w-11 max-w-28 shrink-0 gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground sm:max-w-40 max-sm:min-h-11 pointer-coarse:min-h-11"
           />
         }
         aria-label="Set ACP mode"
@@ -315,6 +315,38 @@ export function resolveContextUsage(
   return null;
 }
 
+function contextTone(pct: number) {
+  if (pct >= 90) return { text: "text-red", bar: "bg-red" };
+
+  if (pct >= 75) return { text: "text-orange", bar: "bg-orange" };
+
+  return { text: "text-muted-foreground", bar: "bg-foreground" };
+}
+
+export function ContextRingIcon({ pct }: { pct: number }) {
+  return (
+    <svg
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      className={cn("size-4 -rotate-90", contextTone(pct).text)}
+      aria-hidden
+    >
+      <circle cx="9" cy="9" r="6.5" className="opacity-20" />
+      <circle
+        cx="9"
+        cy="9"
+        r="6.5"
+        pathLength={100}
+        strokeLinecap="round"
+        strokeDasharray={100}
+        strokeDashoffset={100 - pct}
+      />
+    </svg>
+  );
+}
+
 export function ContextRing({
   usage,
   onCompact,
@@ -326,8 +358,7 @@ export function ContextRing({
 
   useNativeBackOverlay(open, () => setOpen(false));
 
-  const tone = usage.pct >= 90 ? "text-red" : usage.pct >= 75 ? "text-orange" : "text-muted-foreground";
-  const barTone = usage.pct >= 90 ? "bg-red" : usage.pct >= 75 ? "bg-orange" : "bg-foreground";
+  const tone = contextTone(usage.pct);
   const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
   const summary = `${count(usage.used)} / ${count(usage.size)} tokens`;
 
@@ -347,34 +378,13 @@ export function ContextRing({
             type="button"
             variant="ghost"
             size="icon-xs"
-            className={cn(
-              "size-6 shrink-0 rounded-full hover:bg-accent max-sm:size-11 pointer-coarse:size-11",
-              tone,
-            )}
+            className="ml-auto size-6 shrink-0 rounded-full hover:bg-accent max-sm:size-11 pointer-coarse:size-11"
           />
         }
         aria-label={`Context usage: ${usage.pct}%`}
         title={`${summary} (${usage.pct}%)`}
       >
-        <svg
-          viewBox="0 0 18 18"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          className="size-4 -rotate-90"
-          aria-hidden
-        >
-          <circle cx="9" cy="9" r="6.5" className="opacity-20" />
-          <circle
-            cx="9"
-            cy="9"
-            r="6.5"
-            pathLength={100}
-            strokeLinecap="round"
-            strokeDasharray={100}
-            strokeDashoffset={100 - usage.pct}
-          />
-        </svg>
+        <ContextRingIcon pct={usage.pct} />
       </PopoverTrigger>
       <PopoverContent
         side="top"
@@ -385,11 +395,11 @@ export function ContextRing({
       >
         <div className="flex items-baseline justify-between gap-2 text-xs font-medium">
           <span className="text-foreground">Context</span>
-          <span className={cn("tabular-nums", tone)}>{usage.pct}%</span>
+          <span className={cn("tabular-nums", tone.text)}>{usage.pct}%</span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted">
           <div
-            className={cn("h-full rounded-full transition-all", barTone)}
+            className={cn("h-full rounded-full transition-all", tone.bar)}
             style={{ width: `${usage.pct}%` }}
           />
         </div>

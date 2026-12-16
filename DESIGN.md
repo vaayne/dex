@@ -148,21 +148,26 @@ sets the order of the shell and workspace changes.
   (`Maximize2` / `Minimize2`, Desktop only, synced with `dex-chat-width` and
   Settings → General under Appearance). Omit chat actions and the vertical
   divider on non-chat Bot sub-pages.
-  Use the same three-layer composer for all Sessions, including Main, Automations, and child Sessions.
-  Layer 1 sits above the card and stays empty when idle; it holds alerts,
+  Use one composer card for all Sessions, including Main, Automations, and child Sessions.
+  Keep the area above the card empty when idle. Use it for alerts,
   notices, the collapsible single-row Monitors strip (aggregating this
   Session's active or unconfirmed monitors and direct active sub-sessions,
   hidden when there are no active or unconfirmed monitors, active sub-sessions,
   or errors), and exclusive focus cards for bot
   questions and CLI permissions with a toggle to reveal the composer and a Stop
-  action when stoppable. Layer 2 is a single-bordered card with only `+`
-  (attachments) and a borderless model and thinking button on the left, and a
-  single primary action slot on the right (disabled send, terracotta send, ink
-  stop when running with no draft, or a terracotta split button for `Steer` /
-  `Queue` and `Stop` when running with a draft). Layer 3 is a 24px borderless
-  footer below the card with one Location trigger on the left (opening an
-  `AdaptiveOverlay` for Runner and inline project browsing) and ACP mode plus a
-  16px Context ring on the right. Show active sub-sessions and active or
+  action when stoppable. Inside the card, let the input grow with the draft.
+  At container widths of 32rem or more, put one row below the input. Start
+  with attachments (`+`), the model and thinking picker, Location, and ACP
+  mode. Put the 16px Context ring and the primary action on the right.
+  Location opens an `AdaptiveOverlay` for Runner selection and project browsing.
+  Below 32rem, place attachments, input, Session settings, and the primary
+  action on one row. Align the buttons with the bottom of the input.
+  Session settings shows the Context ring when usage is available. It
+  toggles a row above the input with the picker, Location, ACP mode, and
+  the full Context control. Use disabled or terracotta send when idle,
+  ink stop when running without a draft, and a terracotta split button for
+  `Steer` / `Queue` and `Stop` when running with a draft.
+  Show active sub-sessions and active or
   unconfirmed reminders, checks, and processes in Monitors, omit ended
   monitors, and keep Outbox out of this strip. Use tiered collapsed cues
   (red error, warm orange for needs-attention sub-sessions or unknown state,
