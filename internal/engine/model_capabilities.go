@@ -28,7 +28,7 @@ const (
 	// DefaultCustomContextWindow is the fallback context window for unmatched custom HTTP models.
 	DefaultCustomContextWindow = 272000
 	// DefaultCustomMaxOutputTokens is the fallback max output token limit for unmatched custom HTTP models.
-	DefaultCustomMaxOutputTokens = 32768
+	DefaultCustomMaxOutputTokens = 65536
 	// DefaultCustomReasoning is the fallback reasoning capability for unmatched custom HTTP models.
 	DefaultCustomReasoning = true
 
