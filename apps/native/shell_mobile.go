@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/url"
 	"strings"
 	"time"
 
@@ -24,21 +23,17 @@ func (d nativeDialog) Render(cx *core.Scope) core.Node {
 }
 
 // tabParent supplies the remaining parents after the shared breadcrumbs.
-func tabParent(r nativeRoute) *nativeRoute {
+func tabParent(r, listParent nativeRoute) *nativeRoute {
 	switch r.kind {
 	case routeChat:
 		return new(nativeRoute{kind: routeBots})
 	case routeWeb:
-		path, query, _ := strings.Cut(r.path(), "?")
+		path, _, _ := strings.Cut(r.path(), "?")
 		switch {
 		case strings.HasPrefix(path, "/settings/") && path != "/settings/general":
 			return new(workspaceWebRoute("/settings/general"))
 		case r.isArtifacts() || r.isAutomations():
-			q, _ := url.ParseQuery(query)
-			if bot := q.Get("bot"); notificationSegment(bot) {
-				return new(nativeRoute{kind: routeChat, botID: bot})
-			}
-			return new(nativeRoute{kind: routeBots})
+			return &listParent
 		}
 	case routeBots, routeBoard, routeTask, routeSessions, routeSettingsIndex:
 	}

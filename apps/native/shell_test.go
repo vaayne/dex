@@ -930,3 +930,33 @@ func TestUserDismissesLandscapeSheets(t *testing.T) {
 		app.SelectTab("id:tab-bar", 0)
 	}
 }
+
+func TestUserReturnsToListSourceAfterChangingBotFilter(t *testing.T) {
+	t.Parallel()
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:bot-default", 10*time.Second)
+	app.Press("id:bot-default")
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.Press("id:bot-header-menu")
+	app.Press("id:bot-menu-automations")
+	embeddedRoute(app, "/automations?bot=default")
+	embeddedRoute(app, "/automations?bot=ops")
+	before := webCommandCount(app, "dex-native-navigate", `"/b/default"`)
+	app.Press("id:mobile-back")
+	app.WaitUntil(time.Second, func() bool {
+		return webCommandCount(app, "dex-native-navigate", `"/b/default"`) > before
+	})
+	embeddedRoute(app, "/b/default")
+	app.Press("id:mobile-back")
+	app.WaitFor("id:bot-default", time.Second)
+
+	// A filter on the global list does not make the filtered Bot its parent.
+	app.SelectTab("id:tab-bar", 1)
+	embeddedRoute(app, "/board")
+	embeddedRoute(app, "/artifacts")
+	embeddedRoute(app, "/artifacts?bot=ops")
+	app.WaitFor("id:route-header >> text:Artifacts", time.Second)
+	app.Back()
+	app.WaitFor("id:bot-default", time.Second)
+}

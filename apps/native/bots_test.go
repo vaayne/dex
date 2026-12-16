@@ -340,8 +340,24 @@ func TestUserOpensAllSessionsFromTheOldBotLink(t *testing.T) {
 
 func TestUserRefreshesBotsWhileOffline(t *testing.T) {
 	t.Parallel()
-	// Given a list loaded from a server that then goes offline.
-	server := httptest.NewServer(startNativeDex(t, "").Handler())
+	handler := startNativeDex(t, "").Handler()
+	refresh := make(chan struct{}, 1)
+	fail := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/bots" {
+			select {
+			case <-refresh:
+				select {
+				case <-fail:
+					http.Error(w, "offline", http.StatusServiceUnavailable)
+				case <-r.Context().Done():
+				}
+				return
+			default:
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	t.Cleanup(server.Close)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		shell := workspaceShell{client: &workspaceClient{origin: server.URL}}
@@ -349,10 +365,13 @@ func TestUserRefreshesBotsWhileOffline(t *testing.T) {
 		return shell.bots(cx)
 	}, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}))
 	app.WaitFor("id:bot-default", 15*time.Second)
-	server.CloseClientConnections()
-	server.Close()
-	// When a refresh fails, the spinner stops and the last list stays available.
+	refresh <- struct{}{}
 	app.PullToRefresh("id:bots-view")
+	app.WaitUntil(5*time.Second, func() bool { return len(refresh) == 0 })
+	if !app.Find("id:bots-view").Scroll.Refreshing {
+		t.Fatal("spinner stopped before the refresh response")
+	}
+	close(fail)
 	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:bots-view").Scroll.Refreshing })
 	app.Find("id:bot-default")
 }

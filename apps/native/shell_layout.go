@@ -89,7 +89,7 @@ func routeTab(r nativeRoute) int {
 	return 0
 }
 
-func parentRoute(r nativeRoute, sessionParent *nativeRoute, artifactsParent nativeRoute, meta chatHeaderMeta) *nativeRoute {
+func parentRoute(r nativeRoute, sessionParent *nativeRoute, listParent nativeRoute, meta chatHeaderMeta) *nativeRoute {
 	switch r.kind {
 	case routeChat:
 		if r.sessionID > 0 {
@@ -109,8 +109,8 @@ func parentRoute(r nativeRoute, sessionParent *nativeRoute, artifactsParent nati
 		path := r.path()
 		switch {
 		case r.isArtifacts():
-			if artifactsParent.kind == routeChat {
-				return &artifactsParent
+			if listParent.kind == routeChat {
+				return &listParent
 			}
 		case strings.HasPrefix(path, "/board/"):
 			return new(nativeRoute{kind: routeBoard})
@@ -228,13 +228,13 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		return activityPopover
 	}).Get
-	artifactsParent := core.NewSignal(cx, nativeRoute{})
-	s.artifactsParent = artifactsParent.Get
+	listParent := core.NewSignal(cx, updateListParent(nativeRoute{}, nativeRoute{}, initial, false))
+	s.listParent = listParent.Get
 	s.activeRoute = active
-	setRoute := func(next nativeRoute, globalArtifactsEntry bool) {
+	setRoute := func(next nativeRoute, globalListEntry bool) {
 		previous := active()
 		openActivity.Set(false)
-		artifactsParent.Set(updateArtifactsParent(artifactsParent.GetUntracked(), previous, next, globalArtifactsEntry))
+		listParent.Set(updateListParent(listParent.GetUntracked(), previous, next, globalListEntry))
 		if next == previous {
 			return
 		}
@@ -259,7 +259,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			}
 		case routeChat, routeSessions, routeBoard, routeTask, routeWeb:
 		}
-		setRoute(next, next.path() == artifactsPath)
+		setRoute(next, next.path() == artifactsPath || next.path() == automationsPath)
 	}
 
 	// Only a removal from the Bot list invalidates an open pane. Opening a newly
@@ -288,11 +288,11 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	activeOverlay := func() bool { return active().isWeb() && s.webOverlayOpen.Get() }
 	parent := func() *nativeRoute {
 		r := active()
-		p := parentRoute(r, sessionParent, artifactsParent.Get(), s.chatSessionMeta.Get())
+		p := parentRoute(r, sessionParent, listParent.Get(), s.chatSessionMeta.Get())
 		if p != nil || !tabs() {
 			return p
 		}
-		return tabParent(r)
+		return tabParent(r, listParent.Get())
 	}
 	s.showTabBar = func() bool {
 		return tabs() && parent() == nil && !activeOverlay() && !s.search.Get() && !s.createBot.Get() && !openActivity.Get() && !s.switcherOpen.Get() && cx.Env().KeyboardHeight() == 0

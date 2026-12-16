@@ -71,7 +71,7 @@ type workspaceShell struct {
 	botsScroll                                         core.Ref
 	ctx                                                context.Context
 	openChatArtifacts                                  func(botID, artifactID string, sessionID int64)
-	artifactsParent                                    func() nativeRoute
+	listParent                                         func() nativeRoute
 	syncWebRoute                                       func(nativeRoute)
 	webOverlayOpen                                     *core.Signal[bool]
 	activeRoute                                        func() nativeRoute
@@ -573,8 +573,8 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, t
 	if r.kind == routeTask {
 		return s.breadcrumbHeader(cx, []breadcrumbCrumb{{label: locales.TabBoard(cx), route: nativeRoute{kind: routeBoard}}}, title)
 	}
-	if !tabs && r.isArtifacts() && s.artifactsParent != nil {
-		if parent := s.artifactsParent(); parent.kind == routeChat {
+	if !tabs && r.isArtifacts() && s.listParent != nil {
+		if parent := s.listParent(); parent.kind == routeChat {
 			return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
 				ui.IconButton{TestID: "artifacts-back-to-chat", Icon: lucide.ArrowLeft, Label: locales.Back(cx), Size: 44, IconSize: 16, OnPress: func() { s.open(parent) }},
 				core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
