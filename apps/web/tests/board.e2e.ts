@@ -634,6 +634,24 @@ test("shows when delivery stops without finishing and restarts in a fresh delive
     const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
     const row = needsYou.getByRole("link", new RegExp(`${task.title}.*Needs attention`));
     await expect(row).toBeVisible({ timeout: 15_000 });
+    // On a phone the action group must not squeeze the task title.
+    await browser.setViewport({ width: 390, height: 844 });
+    const stacked = await browser.evaluate((title) => {
+      const link = Array.from(document.querySelectorAll("[data-board-row]")).find((item) =>
+        item.textContent?.includes(title),
+      );
+      const heading = link?.querySelector("p");
+      const action = Array.from(link?.querySelectorAll("span") ?? []).find(
+        (item) => item.textContent === "Open task",
+      );
+
+      return (
+        !!heading && !!action && heading.getBoundingClientRect().bottom <= action.getBoundingClientRect().top
+      );
+    }, task.title);
+
+    expect(stacked).toBe(true);
+    await browser.setViewport({ width: 1280, height: 800 });
     await expect(
       screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
     ).toHaveCount(0);
