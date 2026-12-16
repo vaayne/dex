@@ -14,12 +14,15 @@ import (
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
+	tasktools "github.com/recally-io/dex/internal/task/tools"
 )
 
 func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {
 	t.Parallel()
 	// Given an Owner Task that requires review.
 	d := startDex(t, t.TempDir(), "")
+	d.setModel(t, "echo")
+	conn := sessionDB(t, d)
 	var task api.TaskSummary
 	const tasks = "/api/tasks"
 	d.must(t, http.MethodPost, tasks, map[string]string{
@@ -34,7 +37,7 @@ func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {
 		}
 	}
 
-	// When the Owner submits the Task and another tab still has the old revision.
+	// When the delivery submits the Task and the Owner's other tab still has the old revision.
 	old := task.Revision
 	withRevision := func(method, path string, revision int64, want int, body string) {
 		t.Helper()
@@ -54,7 +57,12 @@ func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {
 			t.Fatalf("%s %s: %d %s (%v)", method, path, res.StatusCode, raw, err)
 		}
 	}
-	withRevision(http.MethodPatch, keyPath, old, http.StatusOK, `{"status":"in_review"}`)
+	withRevision(http.MethodPatch, keyPath, old, http.StatusForbidden, `{"status":"in_review"}`)
+	waitQuiet(t, conn)
+	var submitted tasktools.TaskInfo
+	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]string{
+		"id": task.Key, "status": "in_review", "result": "Board checks passed",
+	}, &submitted)
 	withRevision(http.MethodPatch, keyPath, old, http.StatusPreconditionFailed, `{"title":"Stale title"}`)
 	withRevision(http.MethodPost, uuidPath+"/entries", old, http.StatusPreconditionFailed, `{"content":"Stale note"}`)
 	d.must(t, http.MethodPost, uuidPath+"/entries", map[string]string{"kind": "assign", "content": "Forged entry"}, nil, http.StatusBadRequest)
@@ -75,7 +83,10 @@ func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {
 	if task.Status != "in_progress" {
 		t.Fatalf("status = %s after Owner feedback entry", task.Status)
 	}
-	withRevision(http.MethodPatch, keyPath, task.Revision, http.StatusOK, `{"status":"in_review"}`)
+	waitQuiet(t, conn)
+	taskToolJSON(t, d, *task.ResponsibleSessionId, "task_update", map[string]string{
+		"id": task.Key, "status": "in_review", "result": "Board checks and tests passed",
+	}, &submitted)
 	withRevision(http.MethodPatch, keyPath, task.Revision, http.StatusPreconditionFailed, `{"status":"done"}`)
 	d.must(t, http.MethodGet, keyPath, nil, &revised)
 	withRevision(http.MethodPatch, keyPath, revised.Task.Revision, http.StatusOK, `{"status":"done"}`)

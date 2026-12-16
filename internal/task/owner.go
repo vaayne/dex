@@ -130,8 +130,8 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 	if p.AssigneeBotID != nil {
 		assignee = *p.AssigneeBotID
 	}
-	if task.Status == StatusInReview && assignee != task.AssigneeBotID && p.Status != nil && *p.Status == StatusInReview {
-		return task, ErrConflict
+	if p.Status != nil && *p.Status == "" {
+		return task, ErrInvalid
 	}
 	task, assigned, err := l.changeAssignee(ctx, Owner, task, assignee, "", now)
 	if err != nil {
@@ -149,8 +149,8 @@ func (l *Ledger) updateTask(ctx context.Context, task sqlc.Task, p UpdateParams,
 			}
 		}
 	}
-	if p.Status != nil && *p.Status != task.Status {
-		task, err = l.TransitionStatus(ctx, Owner, db.SourceUser, task, *p.Status, now)
+	if p.Status != nil && (*p.Status != task.Status || *p.Status == StatusInReview) {
+		task, err = l.TransitionStatus(ctx, Owner, db.SourceUser, task, *p.Status, "", now)
 		if err != nil {
 			return sqlc.Task{}, err
 		}

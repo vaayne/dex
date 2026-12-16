@@ -246,13 +246,17 @@ export type TaskCreate = {
 export type TaskUpdate = {
     deliveryAction?: 'stop';
     title?: string;
-    status?: TaskStatus;
+    status?: 'ready' | 'in_progress' | 'done' | 'cancelled';
     assigneeBotId?: string;
 };
 
 export type TaskEntryCreate = {
     kind?: 'note' | 'decision' | 'artifact';
     content: string;
+    /**
+     * ID of an open non-action question from this Task's current delivery.
+     */
+    answersQuestionId?: string;
 };
 
 export type TaskDetail = {

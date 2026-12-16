@@ -83,7 +83,7 @@ func TestUserSubmitForReviewWakesMainWithoutAutomaticOwnerOutbox(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = ledger.Submit(ctx, actor, db.SourceTask, cur, tasksvc.StatusInReview, "Ready for review", time.Now().UnixMilli())
+		_, err = ledger.TransitionStatus(ctx, actor, db.SourceTask, cur, tasksvc.StatusInReview, "Ready for review", time.Now().UnixMilli())
 		return err
 	}); err != nil {
 		t.Fatalf("Submit: %v", err)

@@ -3269,7 +3269,9 @@ components:
       properties:
         deliveryAction: { type: string, enum: [stop] }
         title: { type: string, minLength: 1, maxLength: 160 }
-        status: { $ref: "#/components/schemas/TaskStatus" }
+        status:
+          type: string
+          enum: [ready, in_progress, done, cancelled]
         assigneeBotId: { type: string }
     TaskEntryCreate:
       type: object
@@ -3280,6 +3282,10 @@ components:
           enum: [note, decision, artifact],
         }
         content: { type: string, maxLength: 32000 }
+        answersQuestionId:
+          type: string
+          minLength: 1
+          description: ID of an open non-action question from this Task's current delivery.
     TaskDetail:
       type: object
       required: [

@@ -183,10 +183,12 @@ func TestUserGetsTaskCreationGuidanceWhenSteeringAnAutomationRun(t *testing.T) {
 	} {
 		t.Run(call.name, func(t *testing.T) {
 			t.Parallel()
-			// Given an Automation running a gated tool step in a top-level Session.
+			// Given an Automation running a gated tool step in Main.
 			d := startDex(t, t.TempDir(), "")
 			d.setModel(t, "tool")
-			id := d.newSession(t).ID
+			var main sessionListItem
+			d.must(t, http.MethodGet, "/api/bots/default/sessions/main", nil, &main)
+			id := main.ID
 			gate := newGatedRun(t, "automation")
 			prompt := "bash " + taskJSON(t, map[string]string{"command": gate.command})
 			var routine automationInfo

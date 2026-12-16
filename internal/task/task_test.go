@@ -64,7 +64,7 @@ func TestUserTaskBoardAccessMatrix(t *testing.T) {
 		{"former-bot-reviewer", tasksvc.Bot("reviewer"), false, nil, nil},
 		{"unrelated-main", actorAt(2, "turn"), false, nil, nil},
 		{"linked-main", actorAt(7, "turn"), false, nil, nil},
-		{"assignee-standalone", actorAt(6, "turn"), true, []string{"user"}, nil},
+		{"assignee-standalone", actorAt(6, "turn"), true, nil, nil},
 		{"assignee-standalone-no-source", actorAt(6, ""), true, nil, nil},
 		{"linked-bot-session", actorAt(8, "turn"), false, nil, nil},
 		{"unlinked-assignee-child", actorAt(3, "turn"), false, nil, nil},
@@ -287,7 +287,7 @@ func TestUserTaskInReviewSendBackAndAcceptance(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = l.Submit(ctx, delivery, db.SourceTask, cur, tasksvc.StatusInReview, "Verified result", time.Now().UnixMilli())
+		_, err = l.TransitionStatus(ctx, delivery, db.SourceTask, cur, tasksvc.StatusInReview, "Verified result", time.Now().UnixMilli())
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -315,7 +315,7 @@ func TestUserTaskInReviewSendBackAndAcceptance(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = l.Submit(ctx, delivery, db.SourceTask, cur, tasksvc.StatusInReview, "All tests passed", time.Now().UnixMilli())
+		_, err = l.TransitionStatus(ctx, delivery, db.SourceTask, cur, tasksvc.StatusInReview, "All tests passed", time.Now().UnixMilli())
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -467,7 +467,7 @@ func transitionTaskWithLedger(t *testing.T, conn *sql.DB, svc *tasksvc.Service, 
 	var updated sqlc.Task
 	err := commitLedger(t.Context(), t, conn, svc, func(q *sqlc.Queries, ledger *tasksvc.Ledger) error {
 		var err error
-		updated, err = ledger.TransitionStatus(t.Context(), actor, db.SourceUser, storedTask(t, q, id), status, time.Now().UnixMilli())
+		updated, err = ledger.TransitionStatus(t.Context(), actor, db.SourceUser, storedTask(t, q, id), status, "", time.Now().UnixMilli())
 		return err
 	})
 	return updated, err
@@ -548,7 +548,7 @@ func TestUserAssigneeChangeClearsReviewAndRestartsDelivery(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = l.Submit(ctx, delivery, db.SourceTask, row, tasksvc.StatusInReview, "Verified", time.Now().UnixMilli())
+		_, err = l.TransitionStatus(ctx, delivery, db.SourceTask, row, tasksvc.StatusInReview, "Verified", time.Now().UnixMilli())
 		return err
 	}); err != nil {
 		t.Fatal(err)

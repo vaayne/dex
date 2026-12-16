@@ -120,7 +120,7 @@ describe("partitionBoardTasks", () => {
 
 describe("nextStatuses", () => {
   it("allows closing ready, in_progress, and in_review tasks directly to done", () => {
-    expect(nextStatuses("in_progress")).toContain("done");
+    expect(nextStatuses("in_progress")).toEqual(["ready", "done", "cancelled"]);
     expect(nextStatuses("ready")).toContain("done");
     expect(nextStatuses("in_review")).toEqual(["done", "cancelled"]);
   });

@@ -26,6 +26,7 @@ func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 		('child-message', 1, 'x', 'pending', 1, '', 'child', 'user'),
 		('main-wake', 1, 'x', 'pending', 1, '', 'wake', NULL),
 		('rev-user-live', 2, 'x', 'pending', 1, 'web', 'user', NULL),
+		('session-user-live', 5, 'x', 'pending', 1, 'web', 'user', NULL),
 		('session-wake', 5, 'x', 'pending', 1, '', 'wake', NULL),
 		('worker-turn', 7, 'x', 'pending', 1, '', 'parent', 'user')`); err != nil {
 		t.Fatal(err)
@@ -77,6 +78,16 @@ func TestUserTaskToolsFollowSingleACLRule(t *testing.T) {
 		}},
 		{"non-Main wake turn", tasksvc.ErrForbidden, func() error {
 			return update(toolCall("assignee", 5, "session-wake", "sess-wake-done"), TaskUpdateArgs{ID: active, Status: "done"})
+		}},
+		{"non-Main user turn cannot manage", tasksvc.ErrForbidden, func() error {
+			return update(toolCall("assignee", 5, "session-user-live", "sess-user-rename"), TaskUpdateArgs{ID: ready, Title: "Renamed"})
+		}},
+		{"non-Main user turn cannot create", tasksvc.ErrForbidden, func() error {
+			_, err := s.New(ctx, toolCall("assignee", 5, "session-user-live", "sess-user-new"), TaskNewArgs{Title: "New"})
+			return err
+		}},
+		{"Main cannot submit for review", tasksvc.ErrForbidden, func() error {
+			return update(main("user", "main-review"), TaskUpdateArgs{ID: active, Status: "in_review", Result: "Verified"})
 		}},
 		{"child Session cannot update", ErrInvalid, func() error {
 			return update(toolCall("assignee", 7, "worker-turn", "child-done"), TaskUpdateArgs{ID: active, Status: "done"})

@@ -45,7 +45,7 @@ export function nextStatuses(status: TaskStatus): TaskStatus[] {
     case "in_review":
       return ["done", "cancelled"];
     case "in_progress":
-      return ["ready", "in_review", "done", "cancelled"];
+      return ["ready", "done", "cancelled"];
     case "ready":
       return ["in_progress", "done", "cancelled"];
   }

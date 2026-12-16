@@ -25,16 +25,16 @@ goal and acceptance criteria. The initial decision and binding commit together.
 
 The Board displays four user-facing states mapped from the stored `workState`
 values: **In progress** (`working`, `deciding`, `queued`), **Blocked**
-(`needs_input` with question text, `waiting` with active Monitor), **In review**
+(`needs_input` with question text, `waiting` with an active event Monitor), **In review**
 (`review`), and **Needs attention** (`needs_attention`).
 
 Open a Task to see its Timeline, evidence, linked Sessions, blockers, and
 delivery result. The Timeline shows entries newest-first with the Composer
 pinned directly above it. The Composer has a single **Send** button that posts
 a Timeline entry (`POST /api/tasks/{taskKey}/entries`). Every Owner or Main
-writable entry (`note`, `decision`, `handoff`, `update`, `artifact`) steers the
-active Task Session without restarting it, consumes open non-action questions
-of the current generation, and advances the progress clock. If the Task is
+writable entry (`note`, `decision`, `artifact`) steers the
+active Task Session without restarting it and advances the progress clock.
+Only an explicit `answersQuestionId` resolves the specified ordinary question. If the Task is
 **In Review** with a responsible Session, posting a Manager entry returns it to
 **In Progress** on the same Session and generation (without fencing) and clears
 `acceptance_result`. System, External, and bookkeeping entries do not steer.
@@ -65,13 +65,10 @@ records in the Timeline.
 Each scoped input binds one Task generation and one Session before native
 admission. Access follows one rule:
 
-- **Manager**: The Owner over HTTP, or an Assignee Bot top-level non-child,
-  non-delivery Session on a trusted input (`user`, `wake`, or `child` on Main;
-  `user` on another top-level Session; `automation` and untrusted origins are
-  rejected). A Manager can perform all Task actions (`post`, `rename`, `start`,
-  `in_review`, `done`, `cancel`, `reopen`). Creating a Task still requires a
-  direct Owner user turn outside delivery. Reassignment, acceptance criteria
-  edits, and tool-action question approvals remain Owner-only.
+- **Manager**: The Owner over HTTP or the Assignee Bot’s Main Session on a
+  `user`, `wake`, or `child` turn can post, rename, start, accept, cancel, or
+  reopen a Task. Main can create a Task only on a direct Owner request. Only
+  the Owner can reassign a Task, edit acceptance criteria, or approve tool actions.
 - **Task Session**: The responsible Session bound to the current generation of
   an `in_progress` Task. It can `post`, `rename`, submit `in_review` (with
   verified `result`, no unresolved blockers, and no other live work), or
@@ -161,8 +158,8 @@ uncertain command. A legacy active Task with ambiguous scope keeps
 records linked history, not authority. The append-only `task_entries` Timeline
 records provenance and evidence. It does not copy Session history: a plain
 Session link stays in `task_sessions`. Each entry has one `kind`. Bots and the
-Owner post `note`, `decision`, or `artifact`. Dex writes `brief`, `status`,
-`assign`, `execution`, `external`, `update`, and `tombstone`. Existing
+Owner post `note`, `decision`, or `artifact`. Dex writes `update`,
+`brief`, `status`, `assign`, `execution`, `external`, and `tombstone`. Existing
 `handoff` and `update` entries stay in the Timeline. The initial `brief` entry
 supplies the Task goal. Tasks have no subtasks or dependencies. Event Monitors
 live in the `monitors` table alongside timers and Processes and match against

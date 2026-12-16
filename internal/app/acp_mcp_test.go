@@ -229,14 +229,16 @@ func TestUserGetsASafeAcpErrorWhenMaskingBreaksPlatformJSON(t *testing.T) {
 
 func TestUserApprovesOneAcpTaskWrite(t *testing.T) {
 	t.Parallel()
-	// Given an ACP Session whose Task policy asks the Owner.
+	// Given Main with an ACP Session whose Task policy asks the Owner.
 	d := startDex(t, t.TempDir(), "")
 	manifest := strings.Replace(guardManifest, `["notes_file","bash"]`, `["task_new"]`, 1)
 	installAcpPolicy(t, d, manifest, guardScript)
 	registerAcpProvider(t, d)
 	project := t.TempDir()
 	release := holdAcpMCP(t, project)
-	id := newMachineACPSession(t, d, "", project)
+	id := d.mainSession(t)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": acpProviderID, "modelId": "default"}, nil)
+	d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
 	const title = "Approval fixture"
 	args := map[string]any{"title": title}
 	assertCount := func(want int) {

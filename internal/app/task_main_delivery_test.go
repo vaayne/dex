@@ -163,7 +163,7 @@ func TestUserTaskSessionOwnUpdateDoesNotSteerOrWakeMain(t *testing.T) {
 	}
 
 	var posted tasktools.TaskEntryInfo
-	taskToolJSON(t, d, sid, "task_post", map[string]string{"id": task.Key, "kind": "update", "content": "Progress checkpoint"}, &posted)
+	taskToolJSON(t, d, sid, "task_post", map[string]string{"id": task.Key, "kind": "note", "content": "Progress checkpoint"}, &posted)
 
 	var steerWakes int
 	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions WHERE session_id = ? AND source = 'task' AND instr(content, 'timeline_entry') > 0`, sid).Scan(&steerWakes); err != nil || steerWakes != 0 {
@@ -341,7 +341,6 @@ func TestUserTaskQuestionBlocksAndWakesMainOnce(t *testing.T) {
 	_ = stoppedOrStalled
 }
 
-// S6: Answering a normal Task question via Timeline consumes the open question and unblocks the Task Session.
 func TestUserTimelineAnswerUnblocksTaskSession(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -349,6 +348,7 @@ func TestUserTimelineAnswerUnblocksTaskSession(t *testing.T) {
 	d.setModel(t, "echo")
 	conn := controlWriteDB(t, dir)
 
+	// Given a Task Session waiting for an answer.
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
 		"title": "Answer via Timeline", "assigneeBotId": "default", "status": "in_progress",
@@ -361,21 +361,81 @@ func TestUserTimelineAnswerUnblocksTaskSession(t *testing.T) {
 	q := d.awaitQuestion(t, sid, "open")
 	d.awaitIdle(t, sid)
 
-	// Post the answer on the Timeline.
-	d.setModel(t, "echo")
-	d.must(t, http.MethodPost, "/api/tasks/"+task.Key+"/entries", map[string]string{"content": "Yes, use v2"}, nil, http.StatusCreated)
-
-	// Question is marked consumed, blocker clears, and Task Session wakes with the answer.
-	var qStatus string
-	if err := conn.QueryRowContext(t.Context(), `SELECT status FROM questions WHERE id = ?`, q.ID).Scan(&qStatus); err != nil || qStatus != "consumed" {
-		t.Fatalf("question status = %q, %v; want consumed", qStatus, err)
+	// When the delivery Session tries to answer its own question, the tool rejects it.
+	if got := taskTool(t, d, sid, "task_post", map[string]string{
+		"id": task.Key, "content": "Self answer", "answersQuestionId": q.ID,
+	}); !strings.HasPrefix(got, "tool error:") {
+		t.Fatalf("Task Session answered its own question: %s", got)
 	}
+
+	// When the owner posts a note, the Task Session receives it and keeps waiting.
+	d.setModel(t, "echo")
+	entriesPath := "/api/tasks/" + task.Key + "/entries"
+	d.must(t, http.MethodPost, entriesPath, map[string]string{"content": "The docs are ready"}, nil, http.StatusCreated)
+	d.watch(t, sid).until(t, "Task Session receives Timeline note", answeredWith("The docs are ready"))
 	var detail api.TaskDetail
+	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
+	if !detail.Task.Blocked || len(detail.Questions) != 1 || detail.Questions[0].Id != q.ID {
+		t.Fatalf("Timeline note consumed the open question: %+v", detail)
+	}
+
+	// Then only a post that names this Task's open question unblocks the Task.
+	answer := map[string]string{"content": "Yes, use v2", "answersQuestionId": q.ID}
+	var other api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Another Task", "assigneeBotId": "default", "status": "in_progress",
+	}, &other, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/tasks/"+other.Key+"/entries", answer, nil, http.StatusBadRequest)
+	d.must(t, http.MethodPost, entriesPath, answer, nil, http.StatusCreated)
+	d.must(t, http.MethodPost, entriesPath, answer, nil, http.StatusBadRequest)
 	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
 	if detail.Task.Blocked || len(detail.Questions) != 0 {
 		t.Fatalf("Task still blocked after Timeline answer: %+v", detail)
 	}
-	d.watch(t, sid).until(t, "Task Session wakes with Timeline answer", answeredWith("Yes, use v2"))
+	d.watch(t, sid).until(t, "Task Session receives Timeline answer", answeredWith("Yes, use v2"))
+}
+
+func TestUserMainAnswersTaskQuestionFromTaskRead(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	d.setModel(t, "echo")
+	conn := controlWriteDB(t, dir)
+	mainID := d.mainSession(t)
+
+	// Given a Task that asks a question.
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Main answer", "assigneeBotId": "default", "status": "in_progress",
+	}, &task, http.StatusCreated)
+	sid := *task.ResponsibleSessionId
+	waitQuiet(t, conn)
+	d.setModel(t, "tool")
+	d.send(t, sid, "ask_user "+taskJSON(t, map[string]any{"question": "Which version?", "options": []string{"1", "2"}}))
+	q := d.awaitQuestion(t, sid, "open")
+	d.awaitIdle(t, sid)
+	d.must(t, http.MethodPatch, fmt.Sprintf("/api/bots/default/sessions/%d/settings", sid), map[string]string{
+		"provider": "faux", "modelId": "echo",
+	}, nil)
+
+	// When Main uses the question ID from task_read to answer with task_post.
+	var read tasktools.TaskDetail
+	taskToolJSON(t, d, mainID, "task_read", map[string]string{"id": task.Key}, &read)
+	if len(read.Blockers) != 1 || read.Blockers[0].QuestionID != q.ID {
+		t.Fatalf("task_read blockers = %+v, want open question %q", read.Blockers, q.ID)
+	}
+	var posted tasktools.TaskEntryInfo
+	taskToolJSON(t, d, mainID, "task_post", map[string]string{
+		"id": task.Key, "content": "Use version 2", "answersQuestionId": read.Blockers[0].QuestionID,
+	}, &posted)
+
+	// Then the delivery Session receives the answer and the question closes.
+	d.watch(t, sid).until(t, "Task Session receives Main's answer", answeredWith("Use version 2"))
+	var detail api.TaskDetail
+	d.must(t, http.MethodGet, "/api/tasks/"+task.Key, nil, &detail)
+	if detail.Task.Blocked || len(detail.Questions) != 0 {
+		t.Fatalf("Task still blocked after Main answered: %+v", detail)
+	}
 }
 
 // S7a: Crashed / idle Task Session with no blockers or live work marks stopped and wakes Main.
@@ -519,7 +579,7 @@ func TestUserRestartedTaskSessionContinuesFromTimeline(t *testing.T) {
 	waitQuiet(t, conn)
 
 	var firstNote tasktools.TaskEntryInfo
-	taskToolJSON(t, d, oldSID, "task_post", map[string]string{"id": task.Key, "kind": "handoff", "content": "Saved progress before stop"}, &firstNote)
+	taskToolJSON(t, d, oldSID, "task_post", map[string]string{"id": task.Key, "kind": "note", "content": "Saved progress before stop"}, &firstNote)
 	var stopped api.TaskSummary
 	d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"deliveryAction": "stop"}, &stopped)
 	if stopped.Status != api.TaskStatusReady || stopped.ResponsibleSessionId != nil {
@@ -628,6 +688,10 @@ func TestUserOwnerApprovesTaskSessionToolAction(t *testing.T) {
 		t.Fatalf("expected action question on Task detail, got %+v", detail.Questions)
 	}
 
+	d.must(t, http.MethodPost, "/api/tasks/"+task.Key+"/entries", map[string]string{
+		"content": "Allow bash once", "answersQuestionId": q.ID,
+	}, nil, http.StatusBadRequest)
+
 	// Owner approves directly with answersQuestionId -> stays bound in task_inputs and bash runs!
 	answerID := uuid.NewV7().String()
 	d.must(t, http.MethodPost, fmt.Sprintf("/api/bots/default/sessions/%d/messages", sid), map[string]string{
@@ -670,6 +734,11 @@ func TestUserMainCannotAnswerActionQuestion(t *testing.T) {
 	}, nil)
 	var posted tasktools.TaskEntryInfo
 	taskToolJSON(t, d, mainID, "task_post", map[string]string{"id": task.Key, "content": "Allow bash once"}, &posted)
+	if got := taskTool(t, d, mainID, "task_post", map[string]string{
+		"id": task.Key, "content": "Allow bash once", "answersQuestionId": q.ID,
+	}); !strings.HasPrefix(got, "tool error:") {
+		t.Fatalf("Main answered an action question: %s", got)
+	}
 	waitQuiet(t, conn)
 
 	if cur := d.question(t, sid); cur == nil || cur.ID != q.ID || cur.Status != "open" {

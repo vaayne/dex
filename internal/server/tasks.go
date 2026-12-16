@@ -114,7 +114,7 @@ func (h *handler) CreateTaskEntry(ctx context.Context, req api.CreateTaskEntryRe
 		return nil, errInvalid
 	}
 	entry, err := h.Tasks.PostEntry(ctx, tasksvc.Owner, db.SourceUser, req.TaskKey, tasksvc.PostEntryParams{
-		Kind: stringValue(b.Kind), Content: b.Content,
+		Kind: stringValue(b.Kind), Content: b.Content, AnswersQuestionID: b.AnswersQuestionId,
 	}, rev)
 	if err != nil {
 		return nil, taskError(err)

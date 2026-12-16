@@ -68,24 +68,33 @@ func (q *Queries) AllocateTaskNumber(ctx context.Context) (int64, error) {
 	return number, err
 }
 
-const consumeTaskQuestions = `-- name: ConsumeTaskQuestions :exec
+const consumeTaskQuestion = `-- name: ConsumeTaskQuestion :execrows
 UPDATE questions SET status = 'consumed', settled_at = ?1
-WHERE status = 'open' AND action IS NULL
+WHERE id = ?2 AND status = 'open' AND action IS NULL
   AND source_submission_id IN (
     SELECT submission_id FROM task_inputs
-    WHERE task_id = ?2 AND generation = ?3
+    WHERE task_id = ?3 AND generation = ?4
   )
 `
 
-type ConsumeTaskQuestionsParams struct {
+type ConsumeTaskQuestionParams struct {
 	Now        sql.NullInt64 `json:"now"`
+	ID         string        `json:"id"`
 	TaskID     string        `json:"task_id"`
 	Generation int64         `json:"generation"`
 }
 
-func (q *Queries) ConsumeTaskQuestions(ctx context.Context, arg ConsumeTaskQuestionsParams) error {
-	_, err := q.db.ExecContext(ctx, consumeTaskQuestions, arg.Now, arg.TaskID, arg.Generation)
-	return err
+func (q *Queries) ConsumeTaskQuestion(ctx context.Context, arg ConsumeTaskQuestionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, consumeTaskQuestion,
+		arg.Now,
+		arg.ID,
+		arg.TaskID,
+		arg.Generation,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const createTask = `-- name: CreateTask :one

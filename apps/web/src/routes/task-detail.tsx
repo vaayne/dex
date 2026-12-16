@@ -280,7 +280,7 @@ function TaskPropertyStrip({
 
                   setConfirmForceClose(false);
 
-                  if (option !== task.status) onPatch({ status: option });
+                  if (option !== task.status && option !== "in_review") onPatch({ status: option });
                 }}
                 className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
@@ -481,7 +481,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
 
       await createTaskEntry({
         path: { taskKey: detail.task.key },
-        body: { content: text },
+        body: { content: text, answersQuestionId: question.id },
         throwOnError: true,
       });
     },

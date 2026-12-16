@@ -40,8 +40,8 @@ var (
 func Bot(botID string) Actor { return Actor{kind: ActorBot, botID: botID} }
 
 // BotForInput preserves the exact source for transaction-local authorization.
-// Main and ordinary top-level conversations manage the Bot's Tasks. A Session
-// in an active Task delivery (in_progress or in_review) stays scoped to that delivery.
+// Main manages the Bot's Tasks. A Session in an active Task delivery
+// (in_progress or in_review) stays scoped to that delivery.
 func BotForInput(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, src sqlc.Submission, runInputs ...string) (Actor, error) {
 	inputs := runInputs
 	if len(inputs) == 0 && src.ID != "" {
@@ -88,8 +88,7 @@ func CanRead(ctx context.Context, q *sqlc.Queries, actor Actor, task sqlc.Task) 
 }
 
 // CanCreate reports whether actor on source can create a new Task.
-// Task creation requires an Owner HTTP request or a top-level non-child,
-// non-delivery Bot Session on a direct user turn.
+// Task creation requires an Owner HTTP request or a direct user turn in Main.
 func CanCreate(actor Actor, source string) bool {
 	if source != db.SourceUser {
 		return false
@@ -97,32 +96,30 @@ func CanCreate(actor Actor, source string) bool {
 	if actor.kind == ActorOwner {
 		return true
 	}
-	return actor.isBot() && !actor.child && !actor.scoped && actor.sourceID != ""
+	return actor.isMainInput()
+}
+
+func (a Actor) isMainInput() bool {
+	return a.isBot() && a.main && !a.child && !a.scoped && a.sourceID != ""
 }
 
 func isManager(actor Actor, source string, task sqlc.Task) bool {
 	if actor.kind == ActorOwner {
 		return source == db.SourceUser
 	}
-	if !actor.isBot() || actor.child || actor.scoped || actor.sourceID == "" {
-		return false
-	}
-	if task.ID != "" && !actor.isAssignee(task) {
+	if !actor.isMainInput() || !actor.isAssignee(task) {
 		return false
 	}
 	switch source {
-	case db.SourceUser:
+	case db.SourceUser, db.SourceWake, db.SourceChild:
 		return true
-	case db.SourceWake, db.SourceChild:
-		return actor.main
 	default:
 		return false
 	}
 }
 
 // CanAct returns the actor's role on task:
-//   - RoleManager: Owner HTTP, or Assignee Bot top-level non-child non-delivery
-//     Session with trusted input (Main on user/wake/child, or non-Main on user).
+//   - RoleManager: Owner HTTP, or Assignee Main on user, wake, or child input.
 //   - RoleDelivery: responsible Session bound to the current generation of an
 //     in_progress Task.
 //   - RoleNone: forbidden.

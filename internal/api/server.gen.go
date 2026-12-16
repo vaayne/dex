@@ -1060,6 +1060,30 @@ func (e TaskUpdateDeliveryAction) Valid() bool {
 	}
 }
 
+// Defines values for TaskUpdateStatus.
+const (
+	TaskUpdateStatusCancelled  TaskUpdateStatus = "cancelled"
+	TaskUpdateStatusDone       TaskUpdateStatus = "done"
+	TaskUpdateStatusInProgress TaskUpdateStatus = "in_progress"
+	TaskUpdateStatusReady      TaskUpdateStatus = "ready"
+)
+
+// Valid indicates whether the value is a known member of the TaskUpdateStatus enum.
+func (e TaskUpdateStatus) Valid() bool {
+	switch e {
+	case TaskUpdateStatusCancelled:
+		return true
+	case TaskUpdateStatusDone:
+		return true
+	case TaskUpdateStatusInProgress:
+		return true
+	case TaskUpdateStatusReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TaskWakeItemKind.
 const (
 	TaskWakeItemKindTaskWake TaskWakeItemKind = "task_wake"
@@ -2861,8 +2885,10 @@ type TaskEntryTrust string
 
 // TaskEntryCreate defines model for TaskEntryCreate.
 type TaskEntryCreate struct {
-	Content string               `json:"content"`
-	Kind    *TaskEntryCreateKind `json:"kind,omitempty"`
+	// AnswersQuestionId ID of an open non-action question from this Task's current delivery.
+	AnswersQuestionId *string              `json:"answersQuestionId,omitempty"`
+	Content           string               `json:"content"`
+	Kind              *TaskEntryCreateKind `json:"kind,omitempty"`
 }
 
 // TaskEntryCreateKind defines model for TaskEntryCreate.Kind.
@@ -2934,12 +2960,15 @@ type TaskSummary struct {
 type TaskUpdate struct {
 	AssigneeBotId  *string                   `json:"assigneeBotId,omitempty"`
 	DeliveryAction *TaskUpdateDeliveryAction `json:"deliveryAction,omitempty"`
-	Status         *TaskStatus               `json:"status,omitempty"`
+	Status         *TaskUpdateStatus         `json:"status,omitempty"`
 	Title          *string                   `json:"title,omitempty"`
 }
 
 // TaskUpdateDeliveryAction defines model for TaskUpdate.DeliveryAction.
 type TaskUpdateDeliveryAction string
+
+// TaskUpdateStatus defines model for TaskUpdate.Status.
+type TaskUpdateStatus string
 
 // TaskWakeItem Marks a wake for one or more updates on the Board.
 type TaskWakeItem struct {

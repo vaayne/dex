@@ -52,9 +52,9 @@ WHERE i.task_id = @task_id AND i.generation = (SELECT generation FROM tasks WHER
     AND q.status = 'open' AND s.status = 'done'
 ORDER BY q.rowid;
 
--- name: ConsumeTaskQuestions :exec
+-- name: ConsumeTaskQuestion :execrows
 UPDATE questions SET status = 'consumed', settled_at = @now
-WHERE status = 'open' AND action IS NULL
+WHERE id = @id AND status = 'open' AND action IS NULL
   AND source_submission_id IN (
     SELECT submission_id FROM task_inputs
     WHERE task_id = @task_id AND generation = @generation

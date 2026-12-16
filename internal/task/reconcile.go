@@ -238,14 +238,14 @@ func mainWakeBody(t sqlc.Task, reason, detail string) string {
 	case "question":
 		guidance = fmt.Sprintf(
 			"The Task Session asked a question on %s. Read the Task with task_read. "+
-				"If you can answer it within existing authorization, reply via task_post on %s (every task_post steers the Task Session and closes its open question). "+
+				"If you can answer it within existing authorization, use task_post on %s with answersQuestionId set to the matching questionId from task_read. "+
 				"If the answer needs an Owner decision or more authorization (merge, deploy, scope change, credentials, or action approval), ask the Owner in your own channel instead of posting to the Timeline.",
 			key, key,
 		)
 	default:
 		guidance = fmt.Sprintf(
 			"Task %s needs attention (%s). Read the Task with task_read and inspect delivery Session #%d with session_read. "+
-				"You can nudge the Task Session via task_post (every task_post steers the Task Session, closes open questions, and returns in_review to in_progress) or restart it by setting status=\"ready\" then \"in_progress\". "+
+				"You can nudge the Task Session via task_post (every task_post steers the Task Session and returns in_review to in_progress) or restart it by setting status=\"ready\" then \"in_progress\". "+
 				"Escalate to the Owner in your own channel after 2 failed recovery attempts or whenever more authorization is needed (merge, deploy, scope, credentials).",
 			key, reason, t.ResponsibleSessionID.Int64,
 		)

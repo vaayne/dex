@@ -145,8 +145,9 @@ func (l *Ledger) createProjection(ctx context.Context, p sqlc.CreateTaskParams) 
 func statusMeta(status string) string { return `{"status":"` + status + `"}` }
 
 type PostEntryParams struct {
-	Kind    string
-	Content string
+	Kind              string
+	Content           string
+	AnswersQuestionID *string
 }
 
 const maxAgentSteerRunes = 4000
@@ -186,6 +187,23 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 	if err != nil {
 		return sqlc.TaskEntry{}, err
 	}
+	if p.AnswersQuestionID != nil {
+		if role != RoleManager {
+			return sqlc.TaskEntry{}, ErrForbidden
+		}
+		if !task.ResponsibleSessionID.Valid || (task.Status != StatusInProgress && task.Status != StatusInReview) {
+			return sqlc.TaskEntry{}, fmt.Errorf("%w: the Task has no active delivery", ErrInvalid)
+		}
+		n, err := l.q.ConsumeTaskQuestion(ctx, sqlc.ConsumeTaskQuestionParams{
+			ID: *p.AnswersQuestionID, TaskID: task.ID, Generation: task.Generation, Now: sql.NullInt64{Int64: now, Valid: true},
+		})
+		if err != nil {
+			return sqlc.TaskEntry{}, err
+		}
+		if n == 0 {
+			return sqlc.TaskEntry{}, fmt.Errorf("%w: choose an open, non-action question from the current Task delivery", ErrInvalid)
+		}
+	}
 	updated, entry, err := l.append(ctx, actor, task, task.Status, task.Title, sqlc.InsertTaskEntryParams{Kind: p.Kind, Content: content, CreatedAt: now})
 	if err != nil {
 		return sqlc.TaskEntry{}, err
@@ -206,11 +224,6 @@ func (l *Ledger) PostEntry(ctx context.Context, actor Actor, source string, task
 		}
 	}
 	if updated.Status == StatusInProgress && updated.ResponsibleSessionID.Valid {
-		if err := l.q.ConsumeTaskQuestions(ctx, sqlc.ConsumeTaskQuestionsParams{
-			TaskID: updated.ID, Generation: updated.Generation, Now: sql.NullInt64{Int64: now, Valid: true},
-		}); err != nil {
-			return sqlc.TaskEntry{}, err
-		}
 		if _, err := l.queueDecision(ctx, updated.AssigneeBotID, updated, WakeItem{
 			Reason:  WakeTimelineEntry,
 			CauseID: fmt.Sprintf("entry:%d", entry.ID),

@@ -144,7 +144,7 @@ func (s *Service) New(ctx context.Context, c engine.TaskContext, a TaskNewArgs) 
 			AssigneeBotID: c.BotID, Title: a.Title, Note: strings.TrimSpace(a.Note), Status: a.Status, AcceptanceCriteria: a.AcceptanceCriteria,
 		}, now)
 		if errors.Is(err, tasksvc.ErrForbidden) {
-			return TaskInfo{}, fmt.Errorf("%w: ask to create the Task in a user message in Main or a top-level Session; if a reply is running, use Queue instead of Steer", err)
+			return TaskInfo{}, fmt.Errorf("%w: ask to create the Task in a user message in Main. If a reply is running, use Queue instead of Steer", err)
 		}
 		info := summary(task)
 		info.Goal = strings.TrimSpace(a.Note)
@@ -158,7 +158,7 @@ func (s *Service) Post(ctx context.Context, c engine.TaskContext, a TaskPostArgs
 		if err != nil {
 			return TaskEntryInfo{}, err
 		}
-		entry, err := l.PostEntry(ctx, actor, source, task, tasksvc.PostEntryParams{Kind: a.Kind, Content: a.Content}, now)
+		entry, err := l.PostEntry(ctx, actor, source, task, tasksvc.PostEntryParams{Kind: a.Kind, Content: a.Content, AnswersQuestionID: a.AnswersQuestionID}, now)
 		return TaskEntryInfo{ID: entry.ID, Seq: entry.Seq, Kind: entry.Kind, Trust: entry.Trust, CreatedAt: entry.CreatedAt}, err
 	})
 }
@@ -179,44 +179,12 @@ func (s *Service) Update(ctx context.Context, c engine.TaskContext, a TaskUpdate
 		if err != nil {
 			return TaskInfo{}, err
 		}
-		role, err := tasksvc.CanAct(ctx, q, actor, source, task)
+		if title != "" && (a.Status == tasksvc.StatusDone || a.Status == tasksvc.StatusInReview) {
+			return TaskInfo{}, invalid("acceptance is a separate decision")
+		}
+		task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, a.Result, now)
 		if err != nil {
 			return TaskInfo{}, err
-		}
-		if role == tasksvc.RoleNone {
-			return TaskInfo{}, tasksvc.ErrForbidden
-		}
-		if a.Status == tasksvc.StatusDone || a.Status == tasksvc.StatusInReview {
-			if title != "" {
-				return TaskInfo{}, invalid("acceptance is a separate decision")
-			}
-			switch {
-			case role == tasksvc.RoleManager && a.Status == tasksvc.StatusDone:
-				task, err = l.Close(ctx, actor, source, task, a.Result, now)
-			case role == tasksvc.RoleManager && a.Status == tasksvc.StatusInReview:
-				task, err = l.TransitionStatus(ctx, actor, source, task, tasksvc.StatusInReview, now)
-			default:
-				task, err = l.Submit(ctx, actor, source, task, a.Status, a.Result, now)
-			}
-			if err != nil {
-				return TaskInfo{}, err
-			}
-			return taskInfo(ctx, q, task)
-		}
-
-		if a.Status != "" && a.Status != task.Status {
-			if a.Status == tasksvc.StatusCancelled {
-				if role == tasksvc.RoleManager {
-					task, err = l.Cancel(ctx, actor, source, task, a.Result, now)
-				} else {
-					task, err = l.Submit(ctx, actor, source, task, tasksvc.StatusCancelled, a.Result, now)
-				}
-			} else {
-				task, err = l.TransitionStatus(ctx, actor, source, task, a.Status, now)
-			}
-			if err != nil {
-				return TaskInfo{}, err
-			}
 		}
 		if title != "" && title != task.Title {
 			if task, err = l.Rename(ctx, actor, source, task, title, now); err != nil {
