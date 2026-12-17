@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.27.0] - 2026-12-17
+
+### Upgrade notes
+
+- Dex keeps existing Bot instructions in Shared. Main and Work start empty. Dex also keeps each Bot's Runner and thinking level. The new project path starts empty and uses the Bot workspace (#692, #700).
+- If you use the Bot API, read and update the Runner and project with `workdir.runnerId` and `workdir.path`. Send both fields together. Dex ignores the old top-level `runnerId` on update. New Bots copy the default Bot's workdir and any models you omit (#692).
+- If an OAR runtime accepts MCP servers over stdio but rejects credentials in the server configuration, update `dex-agent` on the CLI Machine to use Dex tools in this mode. Dex passes the bridge a private token file. Use a trusted account because other processes under that account can read the file during the turn (#701).
+
+### Added
+
+- Add instructions for Main and for other Sessions (Work). Dex combines Shared with the instructions for each role. Work applies to child Sessions, Task Sessions and separate Automation Sessions (#700).
+- Install CLI runtimes and sign in from Settings > Providers on the selected Runner. [Install OAR](https://github.com/vaayne/dex/blob/v0.27.0/docs/oar.md) separately on that Runner. If a command needs terminal input, run it there and refresh the list (#683).
+- View CLI quota windows in the sidebar. The sidebar and Providers share refreshes for the same account registration (#695).
+
+### Changed
+
+- Choose a model and thinking level independently of the Runner and project. Preview and confirm the Session Runner and project together in the Web composer. If the project change fails, the Session stays on its original Runner (#692, #696).
+- Track Session activity in a compact view and open Activity in a side panel on desktop. Needs you now includes all Tasks in review. Unread results and failed runs alone no longer increase the count (#690, #691, #693, #694).
+- Use tabs and larger touch controls in the mobile apps. On iPhone, swipe from the leading edge to go back (#688, #689).
+- Dex distinguishes Owner input from child reports and automatic events in CLI Sessions. Only the Session responsible for a Task receives its decision brief (#699, #700).
+- Dex guides Bots to use interactive controls in Web chat and Markdown in external messaging apps. Bots can look up how to share a specific Artifact version in the built-in skills (#697).
+
 ## [v0.26.0] - 2026-12-16
 
 ### Upgrade notes
@@ -325,7 +347,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.27.0...HEAD
+[v0.27.0]: https://github.com/vaayne/dex/compare/v0.26.0...v0.27.0
 [v0.26.0]: https://github.com/vaayne/dex/compare/v0.25.0...v0.26.0
 [v0.25.0]: https://github.com/vaayne/dex/compare/v0.24.0...v0.25.0
 [v0.24.0]: https://github.com/vaayne/dex/compare/v0.23.0...v0.24.0
