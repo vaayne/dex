@@ -62,7 +62,7 @@ func TestUserManagesE2BSandboxResetsAndSwitchesRunners(t *testing.T) {
 	defBot.Provider = "faux"
 	defBot.ModelID = "bash"
 	defBot.ThinkingLevel = "off"
-	defBot.RunnerID = envID
+	defBot.Workdir.RunnerID = envID
 	d.must(t, http.MethodPut, "/api/bots/default", defBot, &defBot)
 	d.must(t, http.MethodPost, "/api/bots/default/integrations/reload", nil, nil)
 
@@ -112,7 +112,7 @@ func TestUserManagesE2BSandboxResetsAndSwitchesRunners(t *testing.T) {
 	})
 	killsBeforeSwitch := fake.Counts().Killed
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &defBot)
-	defBot.RunnerID = ""
+	defBot.Workdir.RunnerID = ""
 	d.must(t, http.MethodPut, "/api/bots/default", defBot, &defBot)
 	if fake.Counts().Killed <= killsBeforeSwitch {
 		t.Fatalf("expected sandbox cleanup on environment switch, counts=%+v", fake.Counts())
@@ -175,7 +175,7 @@ func TestUserManagesCustomE2BEndpointWithoutKeyOverHTTP(t *testing.T) {
 	defBot.Provider = "faux"
 	defBot.ModelID = "bash"
 	defBot.ThinkingLevel = "off"
-	defBot.RunnerID = created.ID
+	defBot.Workdir.RunnerID = created.ID
 	d.must(t, http.MethodPut, "/api/bots/default", defBot, &defBot)
 	d.must(t, http.MethodPost, "/api/bots/default/integrations/reload", nil, nil)
 

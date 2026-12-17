@@ -46,7 +46,7 @@ func TestUserTaskDeliveryRunsOneStartDecisionWhenTheRunnerReturns(t *testing.T) 
 	}
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.RunnerID = machine.ID
+	bot.Workdir.RunnerID = machine.ID
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Resume after reconnect", "status": "in_progress"}, &task, http.StatusCreated)

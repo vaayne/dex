@@ -25,6 +25,7 @@ export default {
           cwd: "../..",
           env: {
             DEX_FAKE_MODEL: "1",
+            DEX_E2E_SSH_STATE_DIR: "apps/web/.e2e/ssh",
           },
           startupTimeout: 60000,
           log: ".e2e/logs/app.log",

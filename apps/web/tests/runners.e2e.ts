@@ -115,3 +115,78 @@ test("a new session can select a sandbox and shows a disconnected runner", async
   await expect(picker).toHaveValue(sandboxId);
   await expect(settings.getByRole("option", "Disconnected runner (offline)")).toBeDisabled();
 });
+
+test("a new Session inherits the Bot model level and SSH workdir", async ({ app, browser, screen }) => {
+  await app.open("/settings/general");
+  const base = new URL(await browser.url()).origin;
+  const bots = base + "/api/bots";
+  const runners = base + "/api/settings/runners";
+  const headers = { "content-type": "application/json" };
+  const name = "Workdir SSH";
+
+  const remote = await fetch(runners, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ name, kind: "ssh", config: { host: "workdir.example.test", user: "dev" } }),
+  });
+
+  const { id } = await remote.json();
+
+  try {
+    expect((await fetch(runners + "/" + id + "/test", { method: "POST" })).ok).toBe(true);
+    await app.open("/settings/general");
+    await expect(screen.getByText("Default Runner", { exact: true })).toHaveCount(0);
+    await expect(screen.getByRole("link", "Manage Runners")).toHaveCount(0);
+    await expect(screen.getByRole("button", "Change thinking")).toHaveCount(0);
+    await screen.getByRole("button", "Default model", { exact: true }).tap();
+    await screen.getByRole("option", /think/i).tap();
+    await expect(screen.getByRole("button", "High", { exact: true })).toBeVisible();
+    await app.open("/b/default");
+    await screen.getByRole("navigation", "Bots", { exact: true }).getByRole("button", "New bot").tap();
+    const create = screen.getByRole("dialog", "Create bot");
+    await create.getByLabel("Name", { exact: true }).fill("Workdir copy");
+    await create.getByLabel("Model", { exact: true }).tap();
+    await screen.getByRole("option", /think/i).tap();
+    await screen.getByRole("button", "High", { exact: true }).tap();
+    await create.getByRole("button", "Create bot", { exact: true }).tap();
+    await expect(browser).toHaveURL(/\/b\/(?!default$)[^/]+$/);
+    const path = new URL(await browser.url()).pathname;
+    await app.open(path + "/bot");
+    await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+    await screen.getByRole("button", "Change workdir").tap();
+    const dialog = screen.getByRole("dialog", "Workdir");
+    await dialog.getByLabel("Runner", { exact: true }).selectOption({ value: id });
+    await dialog.getByRole("button", "Use this folder").tap();
+    await expect(dialog).not.toBeVisible();
+    await app.open(path + "/bot");
+    await expect(screen.getByText(/Workdir SSH · .*\/home/)).toBeVisible();
+
+    const copy = await (await fetch(bots + path.slice(2))).json();
+    expect(copy.workdir.runnerId).toBe(id);
+    expect(copy.thinkingLevel).toBe("high");
+    const session = await (await fetch(bots + "/" + copy.id + "/sessions", { method: "POST" })).json();
+    await app.open(`/b/${copy.id}/s/${session.id}`);
+    await expect(screen.getByRole("button", "Session location", { exact: true })).toHaveAttribute(
+      "title",
+      name + " / " + copy.workdir.path,
+    );
+    await app.open("/b/" + copy.id + "/bot");
+    await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+    await expect(screen.getByRole("button", "Reset sandbox")).toHaveCount(0);
+    await expect(screen.getByRole("link", "Manage Runners")).toHaveCount(0);
+    await screen.getByRole("button", "Change model").tap();
+    await screen.getByRole("option", /think/i).tap();
+    await screen.getByRole("button", "Default", { exact: true }).tap();
+    await expect(screen.getByText(/faux\/think · Default/)).toBeVisible();
+    await app.open("/settings/runners");
+    await screen.getByRole("button", "Remove " + name, { exact: true }).tap();
+    await screen.getByRole("button", "Reassign bots and remove").tap();
+    await expect(screen.getByRole("dialog", "Remove " + name + "?", { exact: true })).not.toBeVisible();
+    await expect(screen.getByRole("heading", name, { exact: true })).toHaveCount(0);
+    const moved = await (await fetch(bots + "/" + copy.id)).json();
+    expect(moved.workdir).toEqual({ runnerId: "", path: "" });
+    expect(moved.thinkingLevel).toBe("");
+  } finally {
+    await fetch(runners + "/" + id, { method: "DELETE" });
+  }
+});

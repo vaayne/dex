@@ -550,7 +550,7 @@ against them:
   and `session_fork`. A conversation that is not the parent, in any bot, gets
   "not found".
 - `session_new` with `bot` creates the conversation under the target bot. The
-  child takes the model, thinking level and workspace defaults of that bot, not
+  child takes the model, thinking level and workdir defaults of that bot, not
   the settings of the parent. Admission reads the bot of the child, so the
   child runs with the instructions, memory section, skills, MCP servers, and
   vault of that bot.
@@ -836,6 +836,13 @@ See [background command recovery](execution.md#session-processes) after restart.
 
 ## Session Runners
 
+The Bot workdir pairs `bots.runner_id` and `bots.cwd`. If both Session fields
+are empty, the Session follows that pair. An explicit Session project takes
+precedence. Clear project restores the Bot directory. If the Session pins a
+Runner, even the current Bot Runner, an empty project uses the Bot workspace
+on that Runner. A change to the inherited directory applies at the next input.
+A Monitor command pinned to the old directory is cancelled at its next check.
+
 Each session runs its command and file tools on one Runner.
 `sessions.runner_id` in `control.sqlite` is the source of truth. An empty
 value follows the bot's Runner (`bots.runner_id`). `local` or a registered
@@ -921,7 +928,7 @@ attachments when native execution has no record of them. Each message keeps
 its Session, request ID, receipt, source key, and order. After the change,
 dex retries admission on the new Runner. It does not copy files or change
 explicit Runner selections. Following Sessions and Automations clear their
-cwd and use the new workspace. The backend releases the earlier Runner as
+cwd and use the new workdir. The backend releases the earlier Runner as
 before. A Session that pinned the earlier default E2B Runner uses a separate
 sandbox after the change.
 

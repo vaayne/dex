@@ -161,8 +161,10 @@ func TestUserGetsAWakeUpWithTheExitStatusWhenABackgroundCommandEnds(t *testing.T
 	d := startDex(t, dir, "")
 	conn := taskResultDB(t, dir)
 	session := bgSession(t, d)
+	project := t.TempDir()
+	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "spawn", Workdir: botWorkdir{Path: project}}, nil)
 	script := filepath.Join(dir, "build.sh")
-	if err := os.WriteFile(script, []byte("printf 'compiling %s\\n' \"$DEX_DATA_DIR\"\nwhile ! test -f "+filepath.Join(dir, "build.done")+"; do sleep 0.05; done\necho 'build failed: 2 errors' >&2\nexit 3\n"), 0o700); err != nil {
+	if err := os.WriteFile(script, []byte("pwd\nprintf 'compiling %s\\n' \"$DEX_DATA_DIR\"\nwhile ! test -f "+filepath.Join(dir, "build.done")+"; do sleep 0.05; done\necho 'build failed: 2 errors' >&2\nexit 3\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// When the bot starts it.
@@ -183,7 +185,7 @@ func TestUserGetsAWakeUpWithTheExitStatusWhenABackgroundCommandEnds(t *testing.T
 	if wake.result.ID != strings.TrimPrefix(info.ID, "command-") || wake.result.Event != "exited" || wake.result.ExitStatus == nil || *wake.result.ExitStatus != 3 {
 		t.Fatalf("wake-up: %+v", wake.result)
 	}
-	if !strings.Contains(wake.result.Output, "compiling review fixture") || !strings.Contains(wake.result.Output, "build failed: 2 errors") {
+	if !strings.Contains(wake.result.Output, project) || !strings.Contains(wake.result.Output, "compiling review fixture") || !strings.Contains(wake.result.Output, "build failed: 2 errors") {
 		t.Fatalf("the wake-up lacks the output: %q", wake.result.Output)
 	}
 	if !strings.HasPrefix(html.UnescapeString(wake.answer), "background-result:") {
@@ -197,7 +199,7 @@ func TestUserGetsAWakeUpWithTheExitStatusWhenABackgroundCommandEnds(t *testing.T
 	})
 	// And the output file has the whole output, and the list shows the end.
 	data, err := os.ReadFile(info.OutputFile)
-	if err != nil || string(data) != "compiling review fixture\nbuild failed: 2 errors\n" {
+	if err != nil || string(data) != project+"\ncompiling review fixture\nbuild failed: 2 errors\n" {
 		t.Fatalf("output file %q: %v", data, err)
 	}
 	if got := bgList(t, d, session); got[0].State != "exited" || got[0].ExitStatus == nil || *got[0].ExitStatus != 3 {

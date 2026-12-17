@@ -7,23 +7,19 @@ import { Blocks, ChevronRight, KeyRound } from "lucide-react";
 import {
   getBotIntegrationsOptions,
   listBotPluginsOptions,
-  listRunnersOptions,
   listModelsOptions,
   listVaultOptions,
-  resetBotRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
-import { errorText, refreshRunners } from "../lib/queries";
 
 import { findModel, saveBot, thinkingNames, useBotModel } from "../lib/bot";
 import { useApp } from "../lib/app-state";
-import { runnerBotHint, runnerOptionLabel } from "../lib/runners";
 import { ContextWindowRow } from "../components/context-window";
 import { ModelPicker } from "../components/model-picker";
-import { ThinkingPicker } from "../components/thinking-picker";
-import { Failure, Loading, Spinner } from "../components/feedback";
+import { Failure, Loading } from "../components/feedback";
 import { FramedPage, Note, Panel, Section } from "../components/page";
-import { Input, Select } from "../components/form";
+import { Input } from "../components/form";
 import { InstructionsEditor } from "../components/instructions-editor";
+import { WorkdirRow } from "../components/workdir";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { cn } from "../lib/utils";
@@ -100,6 +96,7 @@ function Bot({ settings }: { settings: Settings }) {
               {settings.bot.modelId ? (
                 <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                   {settings.bot.provider}/{settings.bot.modelId}
+                  {model?.model?.reasoning ? ` · ${thinkingNames[settings.bot.thinkingLevel]}` : ""}
                 </p>
               ) : (
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -128,54 +125,6 @@ function Bot({ settings }: { settings: Settings }) {
                 </Button>
               }
             />
-          </div>
-          <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3.5">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-foreground">
-                Thinking: {thinkingNames[settings.bot.thinkingLevel]}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {!model?.model
-                  ? "Choose an available model to set the thinking level."
-                  : model.model.reasoning
-                    ? "The provider uses the nearest level that the model supports."
-                    : `${model.model.name} does not support thinking.`}
-              </p>
-            </div>
-            {model?.model?.reasoning ? (
-              <ThinkingPicker
-                value={settings.bot.thinkingLevel}
-                levels={model.model.thinkingLevels}
-                save={async (level) => {
-                  if (!level) return;
-                  await saveBot(botId, (bot) => ({ ...bot, thinkingLevel: level }));
-                  notify(`Thinking is now ${thinkingNames[level]}. It applies from the next message.`);
-                }}
-                trigger={
-                  <Button variant="secondary">
-                    Change thinking
-                    <svg
-                      width="11"
-                      height="11"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden
-                      className="text-muted-foreground"
-                    >
-                      <path d="M6 9l6 6 6-6" />
-                    </svg>
-                  </Button>
-                }
-              />
-            ) : (
-              <Button variant="secondary" disabled>
-                Change thinking
-              </Button>
-            )}
           </div>
           {!model?.ok && settings.bot.modelId ? (
             <div className="border-t border-border px-4 py-3">
@@ -275,7 +224,7 @@ function Bot({ settings }: { settings: Settings }) {
             hint="Cap the model window in tokens for this bot. Leave blank to follow the global setting."
             save={(contextWindow) => saveBot(botId, (bot) => ({ ...bot, contextWindow }))}
           />
-          <RunnerRow runnerId={settings.bot.runnerId} />
+          <WorkdirRow botId={botId} workdir={settings.bot.workdir} />
         </Panel>
       </Section>
       <div id="instructions">
@@ -429,105 +378,6 @@ function NameRow({ name }: { name: string }) {
       {save.isError ? (
         <div className="mt-3">
           <Failure title="Could not save name" error={save.error} />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function RunnerRow({ runnerId }: { runnerId: string }) {
-  const botId = useBotId();
-  const { notify } = useApp();
-  const runners = useQuery(listRunnersOptions());
-  const list = runners.data?.runners ?? [];
-  const current = list.find((env) => env.id === runnerId);
-  const isE2B = current?.kind === "e2b";
-
-  const save = useMutation({
-    mutationFn: (nextId: string) => saveBot(botId, (bot) => ({ ...bot, runnerId: nextId })),
-    onSuccess: async (_, nextId) => {
-      const target = list.find((env) => env.id === nextId);
-      await refreshRunners();
-
-      notify(
-        target
-          ? `Runner is now ${target.name}. Open sessions reload when idle.`
-          : "Runner is now Local. Open sessions reload when idle.",
-      );
-    },
-  });
-
-  const resetSandbox = useMutation({
-    ...resetBotRunnerMutation(),
-    onSuccess: () => notify("Sandbox reset. The next message starts a fresh sandbox."),
-    onError: (err) => notify(errorText(err)),
-  });
-
-  const missingSelection = !!runnerId && !runners.isPending && !current;
-
-  return (
-    <div className="border-t border-border px-4 py-3.5">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <label htmlFor="bot-runner" className="text-sm font-medium text-foreground">
-            Default Runner
-          </label>
-          <p id="bot-runner-hint" className="mt-0.5 text-xs text-muted-foreground">
-            {current
-              ? runnerBotHint(current)
-              : missingSelection
-                ? `Configured Runner (${runnerId}) is missing.`
-                : "Runs tools and workspaces on this computer."}{" "}
-            <Link className="font-medium text-primary underline" to="/settings/runners">
-              Manage Runners
-            </Link>
-          </p>
-        </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          {isE2B ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={resetSandbox.isPending}
-              onClick={() => resetSandbox.mutate({ path: { botId } })}
-            >
-              {resetSandbox.isPending ? <Spinner /> : null}
-              {resetSandbox.isPending ? "Resetting…" : "Reset sandbox"}
-            </Button>
-          ) : null}
-          <Select
-            id="bot-runner"
-            aria-label="Default Runner"
-            aria-describedby="bot-runner-hint"
-            aria-invalid={save.isError || missingSelection}
-            className="w-full sm:w-[220px]"
-            value={runnerId}
-            disabled={save.isPending || runners.isPending}
-            onChange={(event) => save.mutate(event.target.value)}
-          >
-            <option value="">Local</option>
-            {missingSelection ? <option value={runnerId}>Missing ({runnerId})</option> : null}
-            {list.map((env) => (
-              <option key={env.id} value={env.id}>
-                {runnerOptionLabel(env)}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
-      {runners.isError ? (
-        <div className="mt-3">
-          <Failure title="Could not load Runners" error={runners.error} />
-        </div>
-      ) : null}
-      {save.isError ? (
-        <div className="mt-3">
-          <Failure title="Could not save Runner" error={save.error} />
-        </div>
-      ) : null}
-      {resetSandbox.isError ? (
-        <div className="mt-3">
-          <Failure title="Could not reset sandbox" error={resetSandbox.error} />
         </div>
       ) : null}
     </div>

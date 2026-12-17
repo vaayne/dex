@@ -43,6 +43,8 @@ counts as overlap across all modes. Stop and Clear work on the session as usual.
 
 The Automation API and tools select a Runner with `runnerId`. An empty value
 follows the bot. `local` or an SSH Machine ID from `runner_list` pins the Runner.
+If both `runnerId` and `cwd` are empty, each run uses the Bot workdir. A pinned
+Runner with no project uses its Bot workspace.
 The owner cannot select
 a Sandbox or Outbound Machine as an explicit override. A run never falls back to
 another machine. Before a run, outside any transaction, preflight resolves the

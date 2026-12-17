@@ -332,6 +332,10 @@ func (a *Bots) stageAttachments(ctx context.Context, botID string, h runner.Hand
 // configureAPI applies the API configuration. An action keeps the saved tool
 // selection unless it switches from CLI, which has no API tool selection.
 func (a *Bots) configureAPI(ctx context.Context, ref Ref, conversation harness.Conversation, input Input, admitting bool) error {
+	// A missing model resolves directly to the fallback before streaming.
+	if input.ThinkingLevel != "" && a.Catalog.Models.GetModel(input.Model.Provider, input.Model.ModelID) == nil {
+		input.ThinkingLevel = ""
+	}
 	var change harness.AgentChange
 	var edit ExtensionEdit
 	if admitting {

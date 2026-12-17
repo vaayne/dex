@@ -697,3 +697,22 @@ func TestUserChildSessionInheritsTheParentProject(t *testing.T) {
 		t.Fatalf("shell cwd: %q", got)
 	}
 }
+
+func TestUserChangesModelForChildWithoutCopyingParentLevel(t *testing.T) {
+	t.Parallel()
+	// Given a parent with a saved level and a Bot workdir.
+	dir, project := t.TempDir(), t.TempDir()
+	d := startDex(t, dir, "")
+	parent := newParent(t, d)
+	conn := taskResultDB(t, dir)
+	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "spawn", Workdir: botWorkdir{Path: project}}, nil)
+	d.must(t, http.MethodPut, sessionPath(parent, "settings"), map[string]string{"provider": "faux", "modelId": "spawn", "thinkingLevel": "high"}, nil)
+	// When children select other models, they inherit the workdir only.
+	for i, tc := range []struct{ model, input, want string }{{"think", "level", "think off: level"}, {"bash", "pwd", "bash: " + project}} {
+		spawnChild(t, d, parent, tc.model, tc.input, tc.model)
+		row := waitResults(t, conn, parent, i+1)[i]
+		if got := resultBody(t, row.content)["answer"]; got != tc.want {
+			t.Fatalf("%s: got %v, want %s", tc.model, got, tc.want)
+		}
+	}
+}

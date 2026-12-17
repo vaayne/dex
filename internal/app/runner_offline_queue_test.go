@@ -16,7 +16,7 @@ func putRunner(t *testing.T, d *dex, runnerID string) (int, string) {
 	t.Helper()
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.RunnerID = runnerID
+	bot.Workdir.RunnerID = runnerID
 	return d.call(t, http.MethodPut, "/api/bots/default", bot)
 }
 
@@ -212,8 +212,8 @@ func TestUserCannotMoveInputThatNativeExecutionHas(t *testing.T) {
 	}
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	if status, _, _ := receiptState(t, write, secondID); bot.RunnerID != "" || status != "pending" {
-		t.Fatalf("a refused move changed the bot %q or the receipt %s", bot.RunnerID, status)
+	if status, _, _ := receiptState(t, write, secondID); bot.Workdir.RunnerID != "" || status != "pending" {
+		t.Fatalf("a refused move changed the bot %q or the receipt %s", bot.Workdir.RunnerID, status)
 	}
 
 	// When the marker can be written, the receipt settles, the move succeeds, and the message ran once.

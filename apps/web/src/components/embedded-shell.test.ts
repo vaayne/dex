@@ -61,7 +61,7 @@ test.each(["/b/default", "/b/default/bot"])(
       fallbackProvider: "",
       fallbackModelId: "",
       instructions: "",
-      runnerId: "",
+      workdir: { runnerId: "", path: "" },
     };
 
     const session: Session = {
@@ -155,7 +155,7 @@ test.each(["Android", "iOS"])(
       fallbackProvider: "",
       fallbackModelId: "",
       instructions: "",
-      runnerId: "",
+      workdir: { runnerId: "", path: "" },
     };
 
     client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, bot);

@@ -336,7 +336,7 @@ func TestUserBoundAutomationUsesTheSessionRunnerAndProject(t *testing.T) {
 	}, &remote, http.StatusCreated)
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.RunnerID = remote.ID
+	bot.Workdir.RunnerID = remote.ID
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	ssh.Refuse(t, "fixture.internal")
 	id := d.newSession(t).ID

@@ -6,7 +6,6 @@ import {
   getSettingsOptions,
   getSettingsQueryKey,
   listBotsQueryKey,
-  listRunnersOptions,
   listModelsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { setContextWindow } from "../api/generated/sdk.gen";
@@ -15,16 +14,14 @@ import { findModel, saveBot, thinkingNames } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { isEmbeddedNativeWeb } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
-import { runnerOptionLabel } from "../lib/runners";
 import { queryClient } from "../lib/queries";
 import { ContextWindowRow } from "../components/context-window";
 import { Failure, Loading } from "../components/feedback";
-import { Select } from "../components/form";
 import { ModelPicker } from "../components/model-picker";
 import { Note, Panel, Section, ShellContext } from "../components/page";
 import { SettingsPage } from "../components/settings-switcher";
 import { AppearanceSegments } from "../components/theme";
-import { ThinkingPicker } from "../components/thinking-picker";
+import { WorkdirRow } from "../components/workdir";
 import { WorkspaceSettings } from "../components/workspace-settings";
 import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
@@ -57,7 +54,6 @@ export function GeneralSettingsPage() {
   // New bots copy these fields from the built-in default bot.
   const template = useQuery(getBotOptions({ path: { botId: "default" } }));
   const models = useQuery(listModelsOptions());
-  const runners = useQuery(listRunnersOptions());
 
   const save = useMutation({
     mutationFn: (patch: Partial<Bot>) => saveBot("default", (saved) => ({ ...saved, ...patch })),
@@ -65,17 +61,12 @@ export function GeneralSettingsPage() {
   });
 
   const defaults = template.data;
-  const envList = runners.data?.runners ?? [];
 
   const primary = defaults ? findModel(defaults.provider, defaults.modelId, models.data?.models) : undefined;
 
   const fallback = defaults
     ? findModel(defaults.fallbackProvider, defaults.fallbackModelId, models.data?.models)
     : undefined;
-
-  const currentEnv = defaults?.runnerId ? envList.find((env) => env.id === defaults.runnerId) : undefined;
-
-  const missingEnv = Boolean(defaults?.runnerId && !runners.isPending && !runners.isError && !currentEnv);
 
   async function updateDefaults(patch: Partial<Bot>, message: string) {
     await save.mutateAsync(patch);
@@ -135,6 +126,7 @@ export function GeneralSettingsPage() {
                 {defaults.modelId ? (
                   <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                     {defaults.provider}/{defaults.modelId}
+                    {primary?.model?.reasoning ? ` · ${thinkingNames[defaults.thinkingLevel]}` : ""}
                   </p>
                 ) : (
                   <p className="mt-0.5 text-xs text-muted-foreground">
@@ -147,11 +139,18 @@ export function GeneralSettingsPage() {
                   value: defaults.modelId ? { provider: defaults.provider, modelId: defaults.modelId } : null,
                   defaultName: "None",
                   clearLabel: "No default model",
-                  save: async (selected) => {
+                  thinkingLevel: defaults.thinkingLevel,
+                  save: async (selected, thinkingLevel) => {
                     await updateDefaults(
                       selected
-                        ? { provider: selected.provider, modelId: selected.id }
-                        : { provider: "", modelId: "", fallbackProvider: "", fallbackModelId: "" },
+                        ? { provider: selected.provider, modelId: selected.id, thinkingLevel }
+                        : {
+                            provider: "",
+                            modelId: "",
+                            thinkingLevel: "",
+                            fallbackProvider: "",
+                            fallbackModelId: "",
+                          },
                       selected ? `Default model is now ${selected.name}.` : "Cleared the default model.",
                     );
                   },
@@ -163,44 +162,6 @@ export function GeneralSettingsPage() {
                   </Button>
                 }
               />
-            </div>
-
-            <div className="flex flex-col items-stretch gap-3 border-t border-border px-4 py-3.5 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">
-                  Thinking: {thinkingNames[defaults.thinkingLevel]}
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {!primary?.model
-                    ? "Choose an available default model to set the thinking level."
-                    : primary.model.reasoning
-                      ? "New bots start with this reasoning level."
-                      : `${primary.model.name} does not support thinking.`}
-                </p>
-              </div>
-              {primary?.model?.reasoning ? (
-                <ThinkingPicker
-                  value={defaults.thinkingLevel}
-                  levels={primary.model.thinkingLevels}
-                  save={async (level) => {
-                    if (!level) return;
-                    await updateDefaults(
-                      { thinkingLevel: level },
-                      `Default thinking is now ${thinkingNames[level]}.`,
-                    );
-                  }}
-                  trigger={
-                    <Button variant="secondary" aria-label="Default thinking">
-                      Change thinking
-                      <Chevron />
-                    </Button>
-                  }
-                />
-              ) : (
-                <Button variant="secondary" disabled aria-label="Default thinking">
-                  Change thinking
-                </Button>
-              )}
             </div>
 
             <div className="flex flex-col items-stretch gap-3 border-t border-border px-4 py-3.5 sm:flex-row sm:items-center">
@@ -250,64 +211,13 @@ export function GeneralSettingsPage() {
               />
             </div>
 
-            <div className="border-t border-border px-4 py-3.5">
-              <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-                <div className="min-w-0 flex-1">
-                  <label htmlFor="default-runner" className="text-sm font-medium text-foreground">
-                    Default Runner
-                  </label>
-                  <p id="default-runner-hint" className="mt-0.5 text-xs text-muted-foreground">
-                    {currentEnv
-                      ? `${runnerOptionLabel(currentEnv)}.`
-                      : missingEnv
-                        ? `Configured Runner (${defaults.runnerId}) is missing.`
-                        : "Runs tools and workspaces on this computer."}{" "}
-                    <Link className="font-medium text-primary underline" to="/settings/runners">
-                      Manage Runners
-                    </Link>
-                  </p>
-                </div>
-                <Select
-                  id="default-runner"
-                  aria-label="Default Runner"
-                  aria-describedby="default-runner-hint"
-                  aria-invalid={save.isError || missingEnv}
-                  className="w-full rounded-md sm:w-[220px]"
-                  value={defaults.runnerId}
-                  disabled={save.isPending || runners.isPending}
-                  onChange={(event) => {
-                    const nextId = event.target.value;
-                    const target = envList.find((env) => env.id === nextId);
-                    void updateDefaults(
-                      { runnerId: nextId },
-                      target
-                        ? `Default Runner is now ${target.name}.`
-                        : "Default Runner is now this computer.",
-                    ).catch(() => {});
-                  }}
-                >
-                  <option value="">Local</option>
-                  {missingEnv ? (
-                    <option value={defaults.runnerId}>Missing ({defaults.runnerId})</option>
-                  ) : null}
-                  {envList.map((env) => (
-                    <option key={env.id} value={env.id}>
-                      {runnerOptionLabel(env)}
-                    </option>
-                  ))}
-                </Select>
+            <WorkdirRow botId="default" workdir={defaults.workdir} />
+
+            {save.isError ? (
+              <div className="border-t border-border px-4 py-3">
+                <Failure title="Could not save bot defaults" error={save.error} />
               </div>
-              {runners.isError ? (
-                <div className="mt-3">
-                  <Failure title="Could not load Runners" error={runners.error} />
-                </div>
-              ) : null}
-              {save.isError ? (
-                <div className="mt-3">
-                  <Failure title="Could not save bot defaults" error={save.error} />
-                </div>
-              ) : null}
-            </div>
+            ) : null}
 
             {!settings.data.providers.length ? (
               <div className="border-t border-border px-4 py-3">

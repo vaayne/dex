@@ -29,7 +29,7 @@ test("a background native pane opened on Automations delivers live Main notices"
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Native Main notice fixture", provider: "faux", modelId: "tool", runnerId: "local" },
+    body: { name: "Native Main notice fixture", provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
 
@@ -106,7 +106,7 @@ test("embedded Markdown links open Web routes in place and hand native routes to
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Markdown Bot", provider: "faux", modelId: "echo", runnerId: "local" },
+    body: { name: "Markdown Bot", provider: "faux", modelId: "echo" },
     throwOnError: true,
   });
 
@@ -247,6 +247,16 @@ test("Android Settings centers its cards without widening them in landscape", as
   await general.click();
   await expect(browser).toHaveURL("/settings/general");
   await expect(screen.getByRole("heading", "General", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", "Change workdir")).toBeVisible();
+  await expect(screen.getByRole("button", "Change thinking")).toHaveCount(0);
+  await screen.getByRole("button", "Default model", { exact: true }).click();
+  await screen.getByRole("option", /think/i).click();
+  await expect(screen.getByRole("button", "High", { exact: true })).toBeVisible();
+  await screen.getByRole("button", "Default", { exact: true }).press("Escape");
+  await screen.getByRole("button", "Change workdir").click();
+  const workdir = screen.getByRole("dialog", "Workdir");
+  await expect(workdir.getByLabel("Runner", { exact: true })).toBeVisible();
+  await workdir.getByRole("button", "Close", { exact: true }).first().click();
   await screen.getByRole("link", "Back to Settings").click();
   await expect(browser).toHaveURL("/settings");
   await expect(general).toBeVisible();
@@ -1107,7 +1117,7 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Share Bot", provider: "faux", modelId: "echo", runnerId: "local" },
+    body: { name: "Share Bot", provider: "faux", modelId: "echo" },
     throwOnError: true,
   });
 

@@ -13,6 +13,7 @@ UPDATE bots SET
     fallback_model_id = @fallback_model_id,
     instructions = @instructions,
     context_window = @context_window,
+    cwd = @cwd,
     runner_sandbox_id = CASE WHEN runner_id = @runner_id THEN runner_sandbox_id ELSE '' END,
     runner_id = @runner_id
 WHERE id = @id;
@@ -32,8 +33,8 @@ WHERE s.status = 'pending'
 GROUP BY c.bot_id;
 
 -- name: CreateBot :one
-INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, runner_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, runner_id, cwd, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: EnsureSession :one

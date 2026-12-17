@@ -29,7 +29,6 @@ test("renders live interactive TaskCard in chat with zero N+1, inline actions, t
       name: `TaskCard ${randomUUID().slice(0, 6)}`,
       provider: "faux",
       modelId: "tool",
-      runnerId: "local",
     },
     throwOnError: true,
   });

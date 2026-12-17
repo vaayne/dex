@@ -13,3 +13,4 @@ func testCatalogAPI() (string, func()) { return "", func() {} }
 func configureHostEnv(cfg *app.Config, environ []string) {
 	app.ApplyHostEnv(cfg, environ)
 }
+func dispatchTestRunner() {}

@@ -31,6 +31,7 @@ Dex 将 HTTP、渠道适配器、业务服务与模型执行全部运行在单�
 1. **控制面 vs 执行面（双 SQLite 分治）**：业务服务只读写 `control.sqlite`，绝不直接打开每个 Bot 的 `agents/<id>/state.sqlite`；跨边界只通过强类型 Go 接口 + 稳定 `request_id` 通信。
 2. **投递与执行解耦**：Web 实时流由 `live.Hub` 直连引擎投影推送；渠道回复经持久化 Outbox 按 peer 保序重试，慢客户端或平台抖动绝不阻塞模型运行。
 3. **控制主机 vs Session Runner**：记忆、Vault 解密与 MCP 留在控制主机；bash 和文件工具在 Session 选定的 Runner（Local / SSH / `dex-agent` / E2B）上执行，绝不静默降级。
+   Session 默认沿用 Bot 的 Runner 和目录，可以单独指定项目或固定 Runner。模型与可选推理等级一起选择，与工作目录相互独立。
 
 ## 3. Trigger → Inbox → Outbox 路由与双库可靠性
 

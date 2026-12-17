@@ -157,7 +157,6 @@ test("edits a Task and answers a delivery question from its Timeline", async ({ 
       name: `Task composer Bot ${randomUUID().slice(0, 8)}`,
       provider: "faux",
       modelId: "tool",
-      runnerId: "local",
     },
     throwOnError: true,
   });
@@ -356,13 +355,13 @@ test("answers questions and resolves automation updates directly from Board", as
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Board fixture", provider: "faux", modelId: "tool", runnerId: "local" },
+    body: { name: "Board fixture", provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
 
   const { data: unconfigured } = await createBot({
     client,
-    body: { name: "Board setup fixture", provider: "", modelId: "", runnerId: "local" },
+    body: { name: "Board setup fixture", provider: "", modelId: "" },
     throwOnError: true,
   });
 
@@ -420,7 +419,7 @@ test("answers questions and resolves automation updates directly from Board", as
   await updateBot({
     client,
     path: { botId: bot.id },
-    body: { name: bot.name, provider: "faux", modelId: "echo", thinkingLevel: "off", runnerId: "local" },
+    body: { name: bot.name, provider: "faux", modelId: "echo", thinkingLevel: "off" },
     throwOnError: true,
   });
   const setup = screen.getByRole("listitem").filter({ hasText: setupName });
@@ -617,7 +616,7 @@ test("shows when delivery stops without finishing and restarts in a fresh delive
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Recovery fixture", provider: "faux", modelId: "echo", runnerId: "local" },
+    body: { name: "Recovery fixture", provider: "faux", modelId: "echo" },
     throwOnError: true,
   });
 
@@ -688,7 +687,7 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Lane fixture", provider: "faux", modelId: "tool", runnerId: "local" },
+    body: { name: "Lane fixture", provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
 

@@ -60,7 +60,9 @@ func TestUserRunnerEditReloadsOnlyItsIdleBot(t *testing.T) {
 	m.connect(d)
 	useMachine(t, d, m, "tool")
 	var other apiBot
-	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Local", "provider": "faux", "modelId": "echo", "runnerId": ""}, &other, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Local", "provider": "faux", "modelId": "echo"}, &other, http.StatusCreated)
+	other.Workdir.RunnerID = ""
+	d.must(t, http.MethodPut, "/api/bots/"+other.ID, other, nil)
 	otherSession := (&bots{t: t, d: d}).echoSession(other.ID, "before the edit")
 	otherWatch := otherSession.watch()
 

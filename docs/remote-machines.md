@@ -62,7 +62,7 @@ The command does four things:
   `device.json` in the state directory with mode `0600`.
 - It starts the service. The machine comes online in Dex within a few seconds.
 
-4. In Dex, select **Test**. Then select the Runner in the settings of one Bot, and send a
+4. In Dex, select **Test**. Then select the Runner and directory in **Change workdir** for one Bot, and send a
    request that runs `uname -sm`.
 
 If the service does not start, run `dex-agent status` as that account, then

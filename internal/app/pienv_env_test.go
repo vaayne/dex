@@ -84,7 +84,7 @@ func TestUserManagesSSHRunnerAndExecutesBotRemotely(t *testing.T) {
 	defBot.Provider = "faux"
 	defBot.ModelID = "bash"
 	defBot.ThinkingLevel = "off"
-	defBot.RunnerID = created.ID
+	defBot.Workdir.RunnerID = created.ID
 	d.must(t, http.MethodPut, "/api/bots/default", defBot, &defBot)
 	d.must(t, http.MethodPost, "/api/bots/default/integrations/reload", nil, nil)
 
@@ -143,7 +143,7 @@ func TestUserManagesSSHRunnerAndExecutesBotRemotely(t *testing.T) {
 		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", sessionID), nil, &info)
 		return !info.Busy, info.Busy
 	})
-	defBot.RunnerID = ""
+	defBot.Workdir.RunnerID = ""
 	d.must(t, http.MethodPut, "/api/bots/default", defBot, &defBot)
 	d.must(t, http.MethodDelete, "/api/settings/runners/"+created.ID, nil, nil, http.StatusOK)
 }

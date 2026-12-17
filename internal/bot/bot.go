@@ -2,6 +2,7 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -32,6 +33,20 @@ var ErrNotFound = errors.New("bot not found")
 
 var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 
+// Workdir is the Runner and working directory of a Bot. An empty RunnerID is the built-in Local
+// Runner, and an empty Path uses the Bot workspace of that Runner.
+type Workdir struct {
+	RunnerID string `json:"runnerId"`
+	Path     string `json:"path"`
+}
+
+// SaveOptions selects the optional settings that a put request supplied.
+type SaveOptions struct {
+	SetContextWindow bool
+	KeepModelLevel   bool
+	SetWorkdir       bool
+}
+
 // Service owns bot settings and activity.
 type Service struct {
 	q                   *sqlc.Queries
@@ -39,7 +54,9 @@ type Service struct {
 	db                  *sql.DB
 	Changes             *change.Broker // Set before use.
 	RunningChannelCount func(string) int64
-	OnRunnerChanged     func(ctx context.Context, botID, oldEnvID, oldSandboxID string)
+	// ResolvePath validates and normalizes a workdir path on the Runner of the bot. Set before use.
+	ResolvePath     func(ctx context.Context, botID, runnerID, path string) (string, error)
+	OnRunnerChanged func(ctx context.Context, botID, oldEnvID, oldSandboxID string)
 	// ChangeRunner runs commit, the change of the default Runner of botID, with the
 	// native work of the bot fenced. commit gets the pending input that may move, or nil.
 	ChangeRunner func(ctx context.Context, botID string, commit func(movable map[string]bool) error) error
@@ -70,7 +87,7 @@ type Bot struct {
 	FallbackProvider string    `json:"fallbackProvider"`
 	FallbackModelID  string    `json:"fallbackModelId"`
 	Instructions     string    `json:"instructions"`
-	RunnerID         string    `json:"runnerId"`
+	Workdir          Workdir   `json:"workdir"`
 	ContextWindow    *int      `json:"contextWindow,omitzero"`
 }
 
@@ -92,7 +109,7 @@ func botView(row sqlc.Bot) Bot {
 		ContextWindow: window,
 		ID:            row.ID, Name: row.Name, Provider: row.ModelProvider, ModelID: row.ModelID,
 		ThinkingLevel: row.ThinkingLevel, FallbackProvider: row.FallbackProvider, FallbackModelID: row.FallbackModelID,
-		Instructions: row.Instructions, RunnerID: row.RunnerID,
+		Instructions: row.Instructions, Workdir: Workdir{RunnerID: row.RunnerID, Path: row.Cwd},
 	}
 }
 
@@ -114,8 +131,8 @@ func (s *Service) ListBots(ctx context.Context) ([]Bot, error) {
 	return bots, nil
 }
 
-// SaveBot changes one bot. An omitted window keeps the saved override.
-func (s *Service) SaveBot(ctx context.Context, id string, a Bot, setContextWindow bool) error {
+// SaveBot changes one bot. An omitted window or workdir keeps the saved value.
+func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) error {
 	var oldRow sqlc.Bot
 	err := func() error {
 		s.mu.Lock()
@@ -128,13 +145,19 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, setContextWindo
 		if getErr != nil {
 			return getErr
 		}
+		if o.KeepModelLevel && a.Provider == oldRow.ModelProvider && a.ModelID == oldRow.ModelID {
+			a.ThinkingLevel = oldRow.ThinkingLevel
+		}
+		if !o.SetWorkdir {
+			a.Workdir = Workdir{RunnerID: oldRow.RunnerID, Path: oldRow.Cwd}
+		}
 		var cleanErr error
-		a, cleanErr = s.cleanBot(ctx, a)
+		a, cleanErr = s.cleanBot(ctx, id, &oldRow, a)
 		if cleanErr != nil {
 			return cleanErr
 		}
 		window := oldRow.ContextWindow
-		if setContextWindow {
+		if o.SetContextWindow {
 			window = sql.NullInt64{}
 			if a.ContextWindow != nil {
 				window = sql.NullInt64{Int64: int64(*a.ContextWindow), Valid: true}
@@ -144,7 +167,7 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, setContextWindo
 			ContextWindow: window,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-			Instructions: a.Instructions, RunnerID: a.RunnerID, ID: id, Name: a.Name,
+			Instructions: a.Instructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
 		}); err != nil {
 			return err
 		}
@@ -153,7 +176,7 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, setContextWindo
 	if err != nil {
 		return err
 	}
-	if oldRow.RunnerID != a.RunnerID && s.OnRunnerChanged != nil {
+	if oldRow.RunnerID != a.Workdir.RunnerID && s.OnRunnerChanged != nil {
 		s.OnRunnerChanged(ctx, id, oldRow.RunnerID, oldRow.RunnerSandboxID)
 	}
 	return nil
@@ -167,15 +190,16 @@ func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
 	if err != nil {
 		return Bot{}, err
 	}
-	a := Bot{ThinkingLevel: "off"}
+	a := Bot{}
 	applyPatch(&a, p)
-	if a, err = s.cleanBot(ctx, a); err != nil {
+	id := uuid.NewV7().String()
+	if a, err = s.cleanBot(ctx, id, nil, a); err != nil {
 		return Bot{}, err
 	}
 	row, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{
-		ID: uuid.NewV7().String(), Name: a.Name, ModelProvider: a.Provider, ModelID: a.ModelID,
+		ID: id, Name: a.Name, ModelProvider: a.Provider, ModelID: a.ModelID,
 		ThinkingLevel: a.ThinkingLevel, FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-		Instructions: a.Instructions, RunnerID: a.RunnerID, CreatedAt: time.Now().UnixMilli(),
+		Instructions: a.Instructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, CreatedAt: time.Now().UnixMilli(),
 	})
 	if err == nil {
 		s.Changes.Publish(change.TopicBots, change.TopicBoard)
@@ -184,7 +208,7 @@ func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
 }
 
 // withDefaults fills the fields that p omits from the built-in default bot, so a new bot starts
-// with its model, thinking level, fallback model, and execution environment. A saved model that
+// with its model, thinking level, fallback model, and workdir. A saved model that
 // is no longer available is not copied.
 func (s *Service) withDefaults(ctx context.Context, p Patch) (Patch, error) {
 	row, err := s.q.GetBot(ctx, "default")
@@ -212,6 +236,9 @@ func (s *Service) withDefaults(ctx context.Context, p Patch) (Patch, error) {
 		}
 		if ok {
 			p.Provider, p.ModelID = &d.Provider, &d.ModelID
+			if p.ThinkingLevel == nil {
+				p.ThinkingLevel = &d.ThinkingLevel
+			}
 		}
 	}
 	if p.FallbackProvider == nil && p.FallbackModelID == nil && p.ModelID != nil && *p.ModelID != "" {
@@ -223,34 +250,29 @@ func (s *Service) withDefaults(ctx context.Context, p Patch) (Patch, error) {
 			p.FallbackProvider, p.FallbackModelID = &d.FallbackProvider, &d.FallbackModelID
 		}
 	}
-	if p.ThinkingLevel == nil {
-		p.ThinkingLevel = &d.ThinkingLevel
-	}
-	if p.RunnerID == nil {
-		p.RunnerID = &d.RunnerID
+	if p.Workdir == nil {
+		workdir := d.Workdir
+		p.Workdir = &workdir
 	}
 	return p, nil
 }
 
-func (s *Service) cleanBot(ctx context.Context, a Bot) (Bot, error) {
+// cleanBot validates a bot. old is the saved row, or nil for a new bot, whose workdir is copied
+// from the default bot and is not resolved on its Runner.
+func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a Bot) (Bot, error) {
 	a.Name = strings.TrimSpace(a.Name)
 	if n := utf8.RuneCountInString(a.Name); n < 1 || n > 40 {
 		return a, fmt.Errorf("%w: name must have 1 to 40 characters", ErrInvalid)
 	}
-	if !slices.Contains(thinkingLevels, a.ThinkingLevel) {
+	if a.ThinkingLevel != "" && !slices.Contains(thinkingLevels, a.ThinkingLevel) {
 		return a, fmt.Errorf("%w: unknown thinking level %q", ErrInvalid, a.ThinkingLevel)
 	}
-	resolved, err := runner.ResolveRunner(ctx, s.q, a.RunnerID)
-	if err != nil {
-		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
-			return a, fmt.Errorf("%w: %w", ErrInvalid, err)
+	if old != nil {
+		workdir, err := s.cleanWorkdir(ctx, botID, *old, a.Workdir)
+		if err != nil {
+			return a, err
 		}
-		return a, err
-	}
-	if resolved.Kind == runner.KindLocal {
-		a.RunnerID = ""
-	} else {
-		a.RunnerID = resolved.ID
+		a.Workdir = workdir
 	}
 	a.Provider = strings.TrimSpace(a.Provider)
 	a.ModelID = strings.TrimSpace(a.ModelID)
@@ -260,6 +282,7 @@ func (s *Service) cleanBot(ctx context.Context, a Bot) (Bot, error) {
 		}
 	} else {
 		a.Provider = ""
+		a.ThinkingLevel = ""
 	}
 	a.FallbackProvider = strings.TrimSpace(a.FallbackProvider)
 	a.FallbackModelID = strings.TrimSpace(a.FallbackModelID)
@@ -274,6 +297,57 @@ func (s *Service) cleanBot(ctx context.Context, a Bot) (Bot, error) {
 		return a, fmt.Errorf("%w: choose a model before a fallback model", ErrInvalid)
 	}
 	return a, nil
+}
+
+// cleanWorkdir validates a changed workdir. A workdir equal to the saved one is kept as stored,
+// without resolving its Runner or opening it. A changed Runner must be registered; a changed path
+// must exist on that Runner.
+func (s *Service) cleanWorkdir(ctx context.Context, botID string, old sqlc.Bot, w Workdir) (Workdir, error) {
+	inputRunner := normalizeWorkdirRunner(w.RunnerID)
+	path := strings.TrimSpace(w.Path)
+	if inputRunner == old.RunnerID && path == old.Cwd {
+		return Workdir{RunnerID: old.RunnerID, Path: old.Cwd}, nil
+	}
+	resolved, err := runner.ResolveRunner(ctx, s.q, inputRunner)
+	if err != nil {
+		if errors.Is(err, runner.ErrNotFound) || errors.Is(err, runner.ErrAmbiguous) {
+			return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+		return Workdir{}, err
+	}
+	runnerID := ""
+	switch {
+	case resolved.ID == "" || resolved.Kind == runner.KindLocal:
+	case !runner.IsRegisteredKind(resolved.Kind):
+		return Workdir{}, fmt.Errorf("%w: %s has unsupported Runner kind %s", ErrInvalid, resolved.Name, resolved.Kind)
+	default:
+		runnerID = resolved.ID
+	}
+	if path == "" {
+		return Workdir{RunnerID: runnerID}, nil
+	}
+	if s.ResolvePath != nil {
+		// The engine reads an empty Runner as the saved Runner of the bot, so Local is explicit.
+		explicit := cmp.Or(runnerID, runner.LocalID)
+		resolvedPath, err := s.ResolvePath(ctx, botID, explicit, path)
+		if err != nil {
+			if errors.Is(err, runner.ErrInvalidPath) || errors.Is(err, runner.ErrUnavailable) {
+				return Workdir{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+			}
+			return Workdir{}, err
+		}
+		path = resolvedPath
+	}
+	return Workdir{RunnerID: runnerID, Path: path}, nil
+}
+
+// normalizeWorkdirRunner trims a workdir Runner reference, where "local" names the empty Runner.
+func normalizeWorkdirRunner(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if strings.EqualFold(ref, runner.LocalID) {
+		return ""
+	}
+	return ref
 }
 
 // Home returns the storage root for a bot in the resolved data directory.

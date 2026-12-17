@@ -178,7 +178,6 @@ test("shows running work in Activity instead of the sidebar and drawer", async (
       name: `Sidebar ${randomUUID().slice(0, 8)}`,
       provider: "faux",
       modelId: "tool",
-      runnerId: "local",
     },
     throwOnError: true,
   });
@@ -286,7 +285,7 @@ test("keeps visit order while work finishes in the background and the page reloa
 
   const { data: bot } = await createBot({
     client,
-    body: { name: `Work ${randomUUID().slice(0, 8)}`, provider: "faux", modelId: "tool", runnerId: "local" },
+    body: { name: `Work ${randomUUID().slice(0, 8)}`, provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
 
@@ -425,7 +424,6 @@ test("reads finished work on open or by dismissal and keeps the history", async 
       name: `Results ${randomUUID().slice(0, 8)}`,
       provider: "faux",
       modelId: "echo",
-      runnerId: "local",
     },
     throwOnError: true,
   });

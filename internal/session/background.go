@@ -40,7 +40,12 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 	env := make(map[string]string, len(a.BaseEnv)+len(a.Env))
 	maps.Copy(env, a.BaseEnv)
 	maps.Copy(env, a.Env)
-	defaultCwd := cmp.Or(conv.Cwd, a.Workspace)
+	bot, err := s.q.GetBot(ctx, conv.BotID)
+	if err != nil {
+		return MonitorInfo{}, err
+	}
+	wantRunner, wantCwd := effectiveRunner(bot, conv.RunnerID), effectiveCwd(bot, conv.RunnerID, conv.Cwd)
+	defaultCwd := cmp.Or(wantCwd, a.Workspace)
 	if project, ok := engine.CLIProjectForTool(ctx); ok {
 		defaultCwd = project.Cwd
 	}
@@ -60,7 +65,14 @@ func (s *Service) ToolProcessStart(ctx context.Context, r engine.TaskContext, a 
 		if err != nil {
 			return err
 		}
-		if replay != nil || current.ID != conv.ID || current.Cwd != conv.Cwd || current.RunnerID != conv.RunnerID {
+		if replay != nil || current.ID != conv.ID {
+			return errMonitorTarget
+		}
+		currentBot, err := q.GetBot(ctx, current.BotID)
+		if err != nil {
+			return err
+		}
+		if effectiveRunner(currentBot, current.RunnerID) != wantRunner || effectiveCwd(currentBot, current.RunnerID, current.Cwd) != wantCwd {
 			return errMonitorTarget
 		}
 		if _, _, err := s.monitorChain(ctx, q, source); err != nil {

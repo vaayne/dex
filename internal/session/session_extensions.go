@@ -236,7 +236,7 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 				}{Runners: list}, err
 			}).CLINative(botID, cli, true),
 	}
-	const description = "Set the project directory for the next input of this conversation. Use an absolute path, or an empty path to restore the bot workspace. The working directory of a running CLI turn does not change."
+	const description = "Set the project directory for the next input of this conversation. Use an absolute path, or an empty path to restore the Bot workdir (the workspace on a pinned Runner). The working directory of a running CLI turn does not change."
 	parameters := engine.ObjectSchema([]string{"path"}, map[string]any{"path": map[string]any{"type": "string"}})
 	type projectArgs struct {
 		Path string `json:"path"`

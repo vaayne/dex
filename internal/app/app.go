@@ -447,6 +447,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 	botsService = bot.New(q, conn, channelMu, prefs.CheckModel)
 	botsService.Changes = changes
 	botsService.RunningChannelCount = bots.RunningCount
+	botsService.ResolvePath = native.ResolveProjectPath
 	botsService.ChangeRunner = sessions.ChangeDefaultRunner
 	botsService.OnRunnerChanged = func(changeCtx context.Context, botID, oldEnvID, oldSandboxID string) {
 		if err := native.CloseBot(changeCtx, botID); err != nil {

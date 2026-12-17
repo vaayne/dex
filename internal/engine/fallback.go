@@ -254,7 +254,7 @@ func (m *botModels) streamWithFallback(
 	if failover {
 		// The original request was already prepared for the primary model.
 		fallbackModel = m.limitContextWindow(ctx, fallbackModel)
-		forward(ctx, out, m.Models.StreamSimple(ctx, fallbackModel, request, fallbackStreamOptions(fallbackModel, options)...), fallbackModel)
+		forward(ctx, out, m.Models.StreamSimple(ctx, fallbackModel, request, fallbackStreamOptions(options)...), fallbackModel)
 		return
 	}
 	flush()
@@ -300,13 +300,11 @@ func shouldFailover(ctx context.Context, emitted bool, errEv ai.ErrorEvent) bool
 	return errEv.Error == nil || !ai.IsContextOverflow(*errEv.Error, 0)
 }
 
-func fallbackStreamOptions(fbModel *ai.Model, options []ai.StreamOptions) []ai.StreamOptions {
+func fallbackStreamOptions(options []ai.StreamOptions) []ai.StreamOptions {
 	fbOpts := slices.Clone(options)
 	if len(fbOpts) > 0 {
 		fbOpts[0].APIKey = ""
-		if !fbModel.ProviderMeta.Reasoning {
-			fbOpts[0].Thinking = ""
-		}
+		fbOpts[0].Thinking = ""
 	}
 	return fbOpts
 }

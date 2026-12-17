@@ -31,6 +31,7 @@ import { botModel, findModel } from "../lib/bot";
 import { useApp } from "../lib/app-state";
 import { useAttachments } from "../lib/attachments";
 import { sessionKind, sessionTime } from "../lib/sessions";
+import { effectiveSessionCwd, effectiveSessionRunner } from "../lib/workdir";
 import { SessionMonitors } from "../components/session-monitors";
 import {
   ContextRing,
@@ -386,7 +387,11 @@ function Session({
 
   const isCli = Boolean(cliProvider);
 
-  const effectiveRunner = session.data?.runnerId || settings.bot.runnerId || "local";
+  const effectiveRunner = session.data
+    ? effectiveSessionRunner(session.data, settings.bot)
+    : settings.bot.workdir.runnerId || "local";
+
+  const effectiveCwd = session.data ? effectiveSessionCwd(session.data, settings.bot) : "";
   const modelReady = model.ok || (!isCli && fallback.ok);
 
   // Withdrawing an answer opens its question again.
@@ -811,8 +816,9 @@ function Session({
                 <SessionLocationTrigger
                   triggerRef={locationTriggerRef}
                   session={session.data}
+                  cwd={effectiveCwd}
                   runnerName={runnerName(effectiveRunner)}
-                  quiet={effectiveRunner === "local" && !session.data.cwd && !isCli}
+                  quiet={effectiveRunner === "local" && !effectiveCwd && !isCli}
                   open={locationOpen}
                   onOpen={() => setLocationOpen(true)}
                 />

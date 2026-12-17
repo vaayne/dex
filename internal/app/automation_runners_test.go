@@ -77,10 +77,16 @@ func TestUserRunsAutomationsInSelectedRunners(t *testing.T) {
 		t.Helper()
 		var bot apiBot
 		d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-		bot.RunnerID = id
+		bot.Workdir = botWorkdir{RunnerID: id}
 		d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	}
 	setBotRunner(remoteEnv.ID)
+	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "bash", Workdir: botWorkdir{RunnerID: remoteEnv.ID, Path: sshFix.RemoteHome}}, nil)
+	inherited := routine("Inherited", "")
+	inherited["prompt"] = "pwd"
+	var follow routineRunner
+	d.must(t, http.MethodPost, "/api/bots/default/automations", inherited, &follow, http.StatusCreated)
+	runIn(follow.ID, "bash: "+sshFix.RemoteHome)
 	followed := runIn(local.ID, "bash: ssh-fake-ok")
 	if followed.SessionID == firstLocal.SessionID {
 		t.Fatalf("the following routine reused session %d after the bot moved", followed.SessionID)

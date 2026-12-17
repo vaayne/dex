@@ -26,6 +26,7 @@ import (
 )
 
 func main() {
+	dispatchTestRunner()
 	if err := dispatch(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return

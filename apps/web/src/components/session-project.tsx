@@ -13,23 +13,37 @@ import { Input } from "./ui/input";
 
 export const sessionProjectSaveKey = (sessionId: number) => ["setSessionProject", sessionId];
 
-export function ProjectBrowser({
-  sessionId,
-  cwd,
+// DirectoryBrowser lists directories of a Runner of the bot and saves one directory. The parent owns
+// the save: a Session project and a Bot workdir write different settings.
+export function DirectoryBrowser({
+  botId,
+  label = "Project directory",
+  hint,
   runnerId,
-  pending,
-  onSaved,
+  cwd,
+  disabled,
+  saving,
+  error,
+  saveLabel = "Use this folder",
+  clearLabel,
+  onSave,
 }: {
-  sessionId: number;
-  cwd: string;
+  botId: string;
+  label?: string;
+  hint?: string;
   runnerId?: string;
-  pending: boolean;
-  onSaved: () => void;
+  cwd: string;
+  disabled?: boolean;
+  saving: boolean;
+  error?: unknown;
+  saveLabel?: string;
+  clearLabel?: string;
+  onSave: (directory: string) => void;
 }) {
-  const botId = useBotId();
   const pathInput = useRef<HTMLInputElement>(null);
   const [path, setPath] = useState(cwd || "~");
   const [draft, setDraft] = useState(cwd || "~");
+  const busy = Boolean(disabled) || saving;
 
   const listing = useQuery({
     ...listDirectoriesOptions({ query: { path, botId, runnerId } }),
@@ -40,19 +54,6 @@ export function ProjectBrowser({
     ...listRecentProjectsOptions({ path: { botId }, query: { runnerId } }),
   });
 
-  const save = useMutation({
-    ...setSessionProjectMutation(),
-    mutationKey: sessionProjectSaveKey(sessionId),
-    onSuccess: async () => {
-      await refreshSessions(botId);
-      onSaved();
-    },
-  });
-
-  function submit(directory: string) {
-    save.mutate({ path: { botId, sessionId }, body: { cwd: directory } });
-  }
-
   function navigate(directory: string) {
     setPath(directory);
     setDraft(directory);
@@ -60,11 +61,8 @@ export function ProjectBrowser({
   }
 
   return (
-    <section
-      aria-label="Project directory"
-      className="space-y-2 rounded-md border border-border bg-background p-2"
-    >
-      <p className="text-xs text-muted-foreground">Changes apply from the next message.</p>
+    <section aria-label={label} className="space-y-2 rounded-md border border-border bg-background p-2">
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       <div className="space-y-2">
         <section
           aria-label="Recent projects"
@@ -89,8 +87,8 @@ export function ProjectBrowser({
               type="button"
               size="sm"
               className="min-w-0 justify-start text-xs"
-              disabled={pending || save.isPending}
-              onClick={() => submit(project)}
+              disabled={busy}
+              onClick={() => onSave(project)}
               title={project}
             >
               <Folder aria-hidden="true" />
@@ -179,31 +177,66 @@ export function ProjectBrowser({
           ) : null}
         </div>
       </div>
-      {save.isError ? (
+      {error ? (
         <p role="alert" className="text-sm text-destructive">
-          {errorText(save.error)}
+          {errorText(error)}
         </p>
       ) : null}
       <div className="flex flex-wrap justify-end gap-1">
+        {clearLabel ? (
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onSave("")}>
+            {clearLabel}
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="sm"
-          variant="ghost"
-          disabled={pending || save.isPending}
-          onClick={() => submit("")}
+          disabled={busy || listing.isFetching || listing.isError || !listing.data}
+          onClick={() => onSave(listing.data!.path)}
         >
-          Clear project
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={pending || save.isPending || listing.isFetching || listing.isError || !listing.data}
-          onClick={() => submit(listing.data!.path)}
-        >
-          {save.isPending ? "Saving…" : "Use this folder"}
+          {saving ? "Saving…" : saveLabel}
         </Button>
       </div>
     </section>
+  );
+}
+
+export function ProjectBrowser({
+  sessionId,
+  cwd,
+  runnerId,
+  pending,
+  onSaved,
+}: {
+  sessionId: number;
+  cwd: string;
+  runnerId?: string;
+  pending: boolean;
+  onSaved: () => void;
+}) {
+  const botId = useBotId();
+
+  const save = useMutation({
+    ...setSessionProjectMutation(),
+    mutationKey: sessionProjectSaveKey(sessionId),
+    onSuccess: async () => {
+      await refreshSessions(botId);
+      onSaved();
+    },
+  });
+
+  return (
+    <DirectoryBrowser
+      botId={botId}
+      runnerId={runnerId}
+      cwd={cwd}
+      disabled={pending}
+      saving={save.isPending}
+      error={save.isError ? save.error : undefined}
+      hint="Changes apply from the next message."
+      clearLabel="Clear project"
+      onSave={(directory) => save.mutate({ path: { botId, sessionId }, body: { cwd: directory } })}
+    />
   );
 }
 
