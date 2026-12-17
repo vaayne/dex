@@ -76,7 +76,7 @@ if [[ -n $(digest "$manifest") ]]; then
     # every archive already in the published manifest must be present in this
     # build with identical extracted contents, and the uploaded manifest keeps
     # the published lines verbatim plus the new darwin lines.
-    new_manifest=published-plus.txt
+    new_manifest=checksums.txt.new
     cat previous/checksums.txt > "$new_manifest"
     while read -r digest file; do
       [[ $file == *_darwin_* ]] || continue
@@ -110,8 +110,10 @@ for file in "${files[@]}"; do
 done
 
 # gh deletes the previous asset before a replacement upload. Restore it on failure.
-if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber; then
-  if [[ $manifest == published-plus.txt && -f previous/checksums.txt ]]; then
+manifest_name=$manifest
+[[ $manifest == checksums.txt.new ]] && manifest_name=checksums.txt
+if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber --name "$manifest_name"; then
+  if [[ $manifest == checksums.txt.new && -f previous/checksums.txt ]]; then
     gh release upload "$tag" --repo "$repo" "previous/checksums.txt" 2>/dev/null || true
   elif [[ -f previous/$manifest ]]; then
     gh release upload "$tag" --repo "$repo" "previous/$manifest" 2>/dev/null || true
