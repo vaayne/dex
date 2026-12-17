@@ -383,11 +383,12 @@ func TestUserKeepsTheDrawerInANarrowMacWindow(t *testing.T) {
 	app.WaitFor(`label:"Sessions: 1 unread"`, 15*time.Second)
 	app.Press("id:open-activity")
 	app.WaitFor("id:activity-sheet", 10*time.Second)
-	app.Resize(900, 852)
-	app.WaitFor("id:pad-rail", 10*time.Second)
-	app.WaitFor("id:activity-sheet", 10*time.Second)
+	for _, width := range []core.Points{900, 1023, 1024, 1279} {
+		app.Resize(width, 852)
+		app.WaitFor("id:activity-overlay", 5*time.Second)
+	}
 	app.Back()
-	app.WaitForGone("id:activity-sheet", 10*time.Second)
+	app.WaitForGone("id:activity-overlay", 5*time.Second)
 }
 
 func TestUserKeepsActivityDockedAcrossNavigation(t *testing.T) {
@@ -400,9 +401,9 @@ func TestUserKeepsActivityDockedAcrossNavigation(t *testing.T) {
 	app.WaitFor("id:sessions-view", 5*time.Second)
 	app.WaitFor("id:right-panel", 5*time.Second)
 	app.Resize(1279, 800)
-	app.WaitFor("id:activity-sheet", 5*time.Second)
+	app.WaitFor("id:activity-overlay", 5*time.Second)
 	app.Press("id:all-sessions")
-	app.WaitForGone("id:activity-sheet", 5*time.Second)
+	app.WaitForGone("id:activity-overlay", 5*time.Second)
 }
 
 func TestActivityCountsOnlyOwnerActions(t *testing.T) {

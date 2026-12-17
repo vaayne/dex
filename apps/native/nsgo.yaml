@@ -42,6 +42,7 @@ i18n:
   source: en
 
 apple:
+  requires_full_screen: false
   share_types: [public.url, public.plain-text, public.image, com.adobe.pdf]
   info:
     LSMinimumSystemVersion: "14.0"

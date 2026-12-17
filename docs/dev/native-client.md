@@ -223,8 +223,11 @@ for the server contract.
   Integrations. Bot rows show `[BotAvatar] [name] [status dot]` with a desktop
   context menu and no inline action buttons. The sidebar and drawer do not
   embed a Sessions section. The header always shows the compact live status
-  pill at the far right across Desktop, Pad, and Mobile (`360pt` popover on
-  Desktop and Pad, bottom sheet on Mobile). The list uses the cross-Bot
+  pill at the far right across Desktop, Pad, and Mobile. Below 640pt wide or 500pt high,
+  Activity opens a bottom sheet. Otherwise, a 300pt panel overlays the right
+  edge below 1280pt and docks at 1280pt or wider. Navigation closes a sheet
+  or overlay and keeps a docked panel open. On macOS, Command-period toggles
+  Activity and the app remembers the open state. The list uses the cross-Bot
   [Activity rules](sessions.md#activity-entry). Only a title report for the
   current, loaded non-Main Session records a native visit.
 - **All sessions:** Open `/sessions` from Activity (**All sessions**) or the

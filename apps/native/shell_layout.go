@@ -34,6 +34,14 @@ const (
 	sidebarWidthKey             = "dex.sidebar.width"
 )
 
+type activityMode uint8
+
+const (
+	activityBottom activityMode = iota
+	activityOverlay
+	activityDocked
+)
+
 func windowLayoutTier(size core.Size) layoutTier {
 	if size.Width <= 0 {
 		return tierDesktop
@@ -218,7 +226,16 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	}
 	var sessionParent *nativeRoute
 	openActivity := core.NewSignal(cx, savedActivity == "true")
-	dockedActivity := func() bool { return mac && cx.Env().Window().Width >= 1280 }
+	mode := core.NewMemo(cx, func() activityMode {
+		if tier() == tierMobile {
+			return activityBottom
+		}
+		if cx.Env().Window().Width >= 1280 {
+			return activityDocked
+		}
+		return activityOverlay
+	}).Get
+	anchor := new(core.Ref)
 	setActivity := func(open bool) {
 		openActivity.Set(open)
 		if mac {
@@ -227,14 +244,14 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	}
 	s.toggleActivity = func() { setActivity(!openActivity.GetUntracked()) }
 	s.recents = newRecentVisits(cx, workspace)
-	liveSessions := newLiveSessionsState(cx, s, active)
+	liveSessions := newLiveSessionsState(cx, s, active, mode)
 
 	listParent := core.NewSignal(cx, updateListParent(nativeRoute{}, nativeRoute{}, initial, false))
 	s.listParent = listParent.Get
 	s.activeRoute = active
 	setRoute := func(next nativeRoute, globalListEntry bool) {
 		previous := active()
-		if openActivity.GetUntracked() && !dockedActivity() {
+		if openActivity.GetUntracked() && mode() != activityDocked {
 			setActivity(false)
 		}
 		listParent.Set(updateListParent(listParent.GetUntracked(), previous, next, globalListEntry))
@@ -830,7 +847,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: append(controls, divider)}
 					}),
 					core.Dynamic(func(cx *core.Scope) core.Node {
-						return s.activityControl(cx, openActivity, tier() == tierMobile, active, liveSessions)
+						return s.activityControl(cx, openActivity.Get, anchor, mode() == activityBottom, liveSessions)
 					}),
 				},
 			},
@@ -853,30 +870,39 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		},
 	}
 
+	const panelWidth = 300
+	header := []core.Node{core.Text{Content: "Activity", Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FontWeight: ui.Medium}), StyleFunc: ui.Colored(colors.Text)}}
 	if mac {
-		const panelWidth = 300
-		closePanel := func() { setActivity(false) }
-		header := []core.Node{
-			core.Text{Content: "Activity", Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FontWeight: ui.Medium}), StyleFunc: ui.Colored(colors.Text)},
-			core.Text{Content: "⌘.", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-			ui.IconButton{TestID: "close-activity", Label: "Close Activity", Icon: lucide.X, Size: 32, IconSize: 16, OnPress: closePanel},
-		}
-		layout.RightHeader = header
-		layout.RightOpen = func() bool { return dockedActivity() && openActivity.Get() }
-		layout.RightWidth = func() core.Points { return panelWidth }
-		layout.Right = []core.Node{s.activityContent(cx, false, true, active, liveSessions)}
-		layout.Content = append(layout.Content, base.Sheet{
-			TestID: "activity-sheet", Label: "Activity", Side: core.PlaceRight,
-			Open:           func() bool { return !dockedActivity() && openActivity.Get() },
-			OnOpenChange:   func(open bool, _ base.Reason) { setActivity(open) },
-			BackdropStyle:  core.Style{Background: ui.Alpha(colors.Text(), .2)},
-			PopupStyle:     core.Style{Width: core.Pt(panelWidth)},
-			PopupStyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface} },
-			Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), Gap: 6}, Children: header},
-				s.activityContent(cx, false, false, active, liveSessions),
-			},
-		})
+		header = append(header, core.Text{Content: "⌘.", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)})
 	}
+	header = append(header, ui.IconButton{TestID: "close-activity", Label: "Close Activity", Icon: lucide.X, Size: sizes.Target, IconSize: 16, OnPress: func() { setActivity(false) }})
+	layout.RightHeader = header
+	layout.RightOpen = func() bool { return mode() == activityDocked && openActivity.Get() }
+	layout.RightWidth = func() core.Points { return panelWidth }
+	layout.Right = []core.Node{s.activityContent(cx, activityDocked, active, liveSessions)}
+	change := func(open bool, _ base.Reason) { setActivity(open) }
+	layout.Content = append(layout.Content, base.Sheet{
+		TestID: "activity-overlay", Label: "Activity", Side: core.PlaceRight,
+		Open:          func() bool { return mode() == activityOverlay && openActivity.Get() },
+		OnOpenChange:  change,
+		BackdropStyle: core.Style{Background: ui.Alpha(colors.Text(), .2)},
+		PopupStyle:    core.Style{Width: core.Pt(panelWidth)},
+		PopupStyleFunc: func() core.Style {
+			safe := cx.Env().SafeArea()
+			return core.Style{Background: cx.Palette().Surface, Padding: core.Edges{Top: safe.Top, Right: safe.Right, Bottom: safe.Bottom}}
+		},
+		Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), Gap: 6}, Children: header},
+			s.activityContent(cx, activityOverlay, active, liveSessions),
+		},
+	}, base.Sheet{
+		TestID: "activity-sheet", Label: "Live sessions", CloseOnSwipe: true, OnClose: anchor.Focus,
+		Open: func() bool { return mode() == activityBottom && openActivity.Get() }, OnOpenChange: change,
+		BackdropStyle: core.Style{Background: ui.Alpha(colors.Text(), .3)},
+		PopupStyleFunc: func() core.Style {
+			return core.Style{Background: cx.Palette().Surface, CornerRadius: ui.RadiusCard, Padding: core.Edges{Bottom: cx.Env().SafeArea().Bottom}}
+		},
+		Children: []core.Node{s.activityContent(cx, activityBottom, active, liveSessions)},
+	})
 	return layout
 }

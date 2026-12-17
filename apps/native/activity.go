@@ -366,10 +366,10 @@ type liveSessionsState struct {
 	markAction    viewAction
 }
 
-func newLiveSessionsState(cx *core.Scope, s *workspaceShell, active func() nativeRoute) *liveSessionsState {
+func newLiveSessionsState(cx *core.Scope, s *workspaceShell, active func() nativeRoute, mode func() activityMode) *liveSessionsState {
 	model := core.NewMemoFunc(cx, func() sessionActivityView {
 		var current sessionKey
-		if cx.Env().OS() != core.OSMacOS {
+		if mode() == activityBottom {
 			r := active()
 			current = sessionKey{r.botID, r.sessionID}
 		}
@@ -435,7 +435,6 @@ func (n *liveSessionsNav) register(cx *core.Scope) (ref *core.Ref, autoFocus boo
 
 func (s *workspaceShell) liveSessionsList(
 	cx *core.Scope,
-	touch bool,
 	state *liveSessionsState,
 	active func() nativeRoute,
 	nav *liveSessionsNav,
@@ -445,11 +444,10 @@ func (s *workspaceShell) liveSessionsList(
 	model := state.model
 	prefs := state.prefs.Get
 
-	actionSize := core.Points(32)
+	sizes := shellSizes(cx)
+	actionSize, rowMinHeight := sizes.Target, sizes.RowMin
 	actionIcon := core.Points(14)
-	rowMinHeight := core.Points(44)
-	if touch {
-		actionSize = 44
+	if touchPlatform(cx) {
 		actionIcon = 16
 	}
 
@@ -464,8 +462,8 @@ func (s *workspaceShell) liveSessionsList(
 		CornerRadius: 6,
 		Cursor:       core.CursorDefault,
 	}
-	if touch {
-		groupBtnStyle.MinHeight = core.Pt(36)
+	if touchPlatform(cx) {
+		groupBtnStyle.MinHeight = core.Pt(actionSize)
 	}
 	hoverLook := func() core.Style {
 		return core.Style{Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2)}
@@ -848,6 +846,7 @@ func (s *workspaceShell) liveSessionsList(
 									return ui.Button{
 										TestID:   prefix + "-mark-read",
 										Text:     "Mark read",
+										Style:    core.Style{MinHeight: core.Pt(actionSize)},
 										Variant:  ui.ButtonGhost,
 										Disabled: state.markAction.busy.Get,
 										OnPress: func() {
@@ -898,14 +897,14 @@ func (s *workspaceShell) liveSessionsList(
 	}
 }
 
-func (s *workspaceShell) activityContent(cx *core.Scope, phone, docked bool, active func() nativeRoute, state *liveSessionsState) core.Node {
+func (s *workspaceShell) activityContent(cx *core.Scope, mode activityMode, active func() nativeRoute, state *liveSessionsState) core.Node {
 	colors := ui.ColorsOf(cx)
 	model := state.model
 	return core.Dynamic(func(overlayCx *core.Scope) core.Node {
 		var footer *core.Ref
 		var nav *liveSessionsNav
 		focusFooter := false
-		if !docked {
+		if mode != activityDocked {
 			footer = new(core.Ref)
 			initial := core.Untracked(overlayCx, model)
 			focusFooter = initial.need == 0 && len(initial.status) == 0 && len(initial.recent) == 0
@@ -935,13 +934,13 @@ func (s *workspaceShell) activityContent(cx *core.Scope, phone, docked bool, act
 			overlayCx.OnKey("up", func() { move(-1) })
 		}
 		style := core.Style{}
-		if cx.Env().OS() == core.OSMacOS {
+		if mode != activityBottom {
 			style = ui.FillRest
 		}
 		return core.View{Style: style, Children: []core.Node{
 			core.Scroll{
 				StyleFunc: func() core.Style {
-					if cx.Env().OS() == core.OSMacOS {
+					if mode != activityBottom {
 						return ui.FillRest
 					}
 					return core.Style{MaxHeight: core.Pt(min(424, overlayCx.Env().Window().Height*0.65)), FlexShrink: core.Shrink(1)}
@@ -949,7 +948,7 @@ func (s *workspaceShell) activityContent(cx *core.Scope, phone, docked bool, act
 				Children: []core.Node{
 					core.View{
 						Style:    core.Style{Padding: core.Symmetric(6, 8)},
-						Children: []core.Node{s.liveSessionsList(overlayCx, phone, state, active, nav)},
+						Children: []core.Node{s.liveSessionsList(overlayCx, state, active, nav)},
 					},
 				},
 			},
@@ -965,7 +964,7 @@ func (s *workspaceShell) activityContent(cx *core.Scope, phone, docked bool, act
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifySpaceBetween,
-					MinHeight:      core.Pt(44),
+					MinHeight:      core.Pt(shellSizes(cx).RowMin),
 					Padding:        core.Symmetric(4, 12),
 					Borders:        core.Edges{Top: 1},
 					Cursor:         core.CursorDefault,
@@ -982,16 +981,15 @@ func (s *workspaceShell) activityContent(cx *core.Scope, phone, docked bool, act
 	})
 }
 
-func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[bool], phone bool, active func() nativeRoute, state *liveSessionsState) core.Node {
+func (s *workspaceShell) activityControl(cx *core.Scope, opened func() bool, anchor *core.Ref, compact bool, state *liveSessionsState) core.Node {
 	colors := ui.ColorsOf(cx)
 	model := state.model
-	change := func(open bool, _ base.Reason) { opened.Set(open) }
 	idleSize := core.Points(32)
 	iconSize := core.Points(16)
 	if touchPlatform(cx) {
 		iconSize = shellSizes(cx).HeaderIcon
 		idleSize = shellSizes(cx).Target
-	} else if phone {
+	} else if compact {
 		idleSize = 44
 	}
 	face := core.Dynamic(func(*core.Scope) core.Node {
@@ -1024,7 +1022,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 			toneText = "Unread"
 		}
 		pillHeight := core.Points(28)
-		if phone {
+		if compact {
 			pillHeight = 32
 		}
 		children := []core.Node{
@@ -1038,7 +1036,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 				StyleFunc: ui.Colored(textTint),
 			},
 		}
-		if !phone {
+		if !compact {
 			children = append(children, core.Text{
 				Content:   toneText,
 				Style:     ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
@@ -1071,26 +1069,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 		style.MinWidth, style.MinHeight = core.Pt(idleSize), core.Pt(idleSize)
 		style.AlignItems, style.JustifyContent = core.AlignCenter, core.JustifyCenter
 	}
-	if cx.Env().OS() == core.OSMacOS {
-		return base.Button{TestID: "open-activity", LabelFunc: label, Tooltip: tooltip, Children: []core.Node{face}, Style: style, StyleFunc: look, Selected: opened.Get, OnPress: func(core.PressEvent) { s.toggleActivity() }}
-	}
-	content := s.activityContent(cx, phone, false, active, state)
-	if phone {
-		anchor := new(core.Ref)
-		return core.Group{
-			base.Button{TestID: "open-activity", Ref: anchor, LabelFunc: label, Tooltip: tooltip, Children: []core.Node{face}, Style: style, StyleFunc: look, OnPress: func(core.PressEvent) { opened.Set(true) }},
-			base.Sheet{TestID: "activity-sheet", Open: opened.Get, OnOpenChange: change, OnClose: anchor.Focus, CloseOnSwipe: true, Label: "Live sessions",
-				BackdropStyle: core.Style{Background: ui.Alpha(colors.Text(), .3)}, PopupStyleFunc: func() core.Style {
-					return core.Style{Background: cx.Palette().Surface, CornerRadius: ui.RadiusCard, Padding: core.Edges{Bottom: cx.Env().SafeArea().Bottom}}
-				}, Children: []core.Node{content}},
-		}
-	}
-	return base.Popover{TestID: "open-activity", Open: opened.Get, OnOpenChange: change, Placement: core.PlaceBottom, Align: core.AlignEnd, Offset: 4, Margin: 8,
-		LabelFunc: label, Tooltip: tooltip, Style: style, StyleFunc: look, Trigger: face,
-		PopupStyle: core.Style{Padding: core.All(0), Width: core.Pt(360)}, PopupStyleFunc: func() core.Style {
-			return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1})
-		},
-		Children: []core.Node{content}}
+	return base.Button{TestID: "open-activity", Ref: anchor, LabelFunc: label, Tooltip: tooltip, Children: []core.Node{face}, Style: style, StyleFunc: look, Selected: opened, OnPress: func(core.PressEvent) { s.toggleActivity() }}
 }
 
 func activityUnread(state api.SessionActivityState) bool {

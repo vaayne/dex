@@ -606,6 +606,29 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		if got := app.Exists("id:activity-sheet"); got != (width == 393) {
 			t.Fatalf("width %v: Activity sheet = %v", width, got)
 		}
+		if width == 1120 {
+			for _, w := range []core.Points{1120, 834, 1210, 640} {
+				app.Resize(w, 852)
+				closeBtn := app.WaitFor("id:activity-overlay >> id:close-activity", 5*time.Second)
+				if closeBtn.Frame.Size.Width < 44 || closeBtn.Frame.Size.Height < 44 {
+					t.Fatalf("close target %v", closeBtn.Frame)
+				}
+				if f := app.Find("id:all-sessions").Frame; f.Size.Width != 300 || f.Size.Height < 52 {
+					t.Fatalf("overlay footer %v", f)
+				}
+			}
+			app.Resize(639, 852)
+			app.WaitFor("id:activity-sheet", 5*time.Second)
+			app.Resize(1280, 499)
+			app.WaitFor("id:activity-sheet", 5*time.Second)
+			app.Resize(1280, 852)
+			app.WaitFor("id:right-panel >> id:all-sessions", 5*time.Second)
+			app.Back()
+			app.WaitForGone("id:all-sessions", 5*time.Second)
+			app.Resize(width, 852)
+			app.Press("id:open-activity")
+			app.WaitFor("id:activity-overlay", 5*time.Second)
+		}
 		app.Back()
 		app.WaitForGone("id:all-sessions", 10*time.Second)
 		embeddedRoute(app, "/board")
