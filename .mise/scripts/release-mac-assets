@@ -77,8 +77,10 @@ if [[ -n $(digest "$manifest") ]]; then
     # every archive already in the published manifest must be present in this
     # build with identical extracted contents, and the uploaded manifest keeps
     # the published lines verbatim plus the new darwin lines.
-    new_manifest=checksums.txt
-    rm -f "$new_manifest"
+    # Build the merged manifest under a distinct name, then move it over
+    # checksums.txt only after the content compare passes. Writing it directly
+    # to checksums.txt would truncate the build's own manifest before reading it.
+    new_manifest=checksums.txt.new
     cat previous/checksums.txt > "$new_manifest"
     while read -r digest file; do
       [[ $file == *_darwin_* ]] || continue
@@ -100,6 +102,8 @@ if [[ -n $(digest "$manifest") ]]; then
       fi
       rm -rf "$build/pub"/* "$build/pubx"/* "$build/builtx"/*
     done < previous/checksums.txt
+    mv "$new_manifest" checksums.txt
+    manifest=checksums.txt
   fi
 fi
 
@@ -107,7 +111,7 @@ for file in "${files[@]}"; do
   existing=$(digest "$file")
   if [[ -n $existing ]]; then
     [[ $existing == "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]] && continue
-    if [[ $manifest == checksums.txt && -n $merged ]]; then
+    if [[ -n $merged ]]; then
       # A published darwin archive from an earlier resume stays published. The merged
       # manifest keeps its published line, so skip re-uploading the rebuilt copy.
       echo "keeping published $file" >&2
@@ -123,6 +127,8 @@ done
 if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber 2>&1 | sed 's/^/[upload] /'; then
   if [[ -f previous/$manifest ]]; then
     gh release upload "$tag" --repo "$repo" "previous/$manifest" 2>/dev/null || true
+  elif [[ $manifest == checksums.txt && -f previous/checksums.txt ]]; then
+    gh release upload "$tag" --repo "$repo" "previous/checksums.txt" 2>/dev/null || true
   fi
   exit 1
 fi
