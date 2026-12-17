@@ -41,6 +41,9 @@ does not resume the child.
 
 ## Handle the result and deliver updates
 
+For a file handoff, include the Artifact ID, version and link in the child's
+result. Read that exact version with `artifact_get` on the receiving Runner.
+
 A result goes to the direct parent, which can be an Automation session. It
 is a saved child turn answer or an explicit `session_report`, not user input.
 If the parent is an Automation session, keep the report there. Do not redirect

@@ -190,24 +190,56 @@ export const genUICatalog = defineCatalog(schema, {
       params: z.object({
         url: z.string(),
       }),
-      description: "Open an https:// link or a safe internal Dex route such as /board.",
+      description: "Open an HTTP or HTTPS link or a safe internal Dex route such as /board.",
     },
   },
 });
 
-export const genUICustomRules = [
-  "Use plain Markdown for ordinary answers, explanations, lists, and code snippets.",
-  "Use a ```spec fenced block only when structured UI genuinely helps: interactive forms, decision cards, KPI dashboards, tabbed summaries, or rich comparison tables.",
-  "When publishing a reusable or persistent interactive view as an Artifact, write the JSON spec to a *.ui.json file and publish it with artifact_publish.",
-  "For free-form custom pages, bespoke visualizations, Canvas/SVG demos, or standalone apps outside this component catalog, publish an *.html file with artifact_publish instead.",
-  "Keep specs compact and focused: prefer one clear Card or Stack root, initialize bound form fields under /state, and bind submit Buttons to the reply action with includeState: true.",
-];
-
 export function buildGenUIPrompt(): string {
-  return genUICatalog.prompt({
+  const catalog = genUICatalog.prompt({
     mode: "inline",
-    system:
-      "Dex Generative UI catalog reference. Emit a ```spec fenced JSONL block in your reply only when structured interactive UI helps the user.",
-    customRules: genUICustomRules,
+    system: "Use JSON Patch for inline UI in a Dex chat.",
+    customRules: [
+      "Use one compact Card or Stack root. Initialize form fields under /state.",
+      "For feedback in a writable chat, bind submit to reply with includeState: true.",
+    ],
   });
+
+  // json-render assumes a prototype. Replace its sample requirements for factual answers.
+  const reference = catalog
+    // Only Button emits press. Dex has no loadCities action for the cascading Select example.
+    .replace(
+      /^  \{"type":"Card","props":\{\},"on":\{"press":.*$/m,
+      '  {"type":"Button","props":{"label":"Send feedback"},"on":{"press":{"action":"reply","params":{"message":"Feedback","includeState":true}}},"children":[]}',
+    )
+    .replace('Example: A Card with on: { "press"', 'Example: A Button with on: { "press"')
+    .replace(/^Example \(cascading select .*\n.*loadCities.*\n\n/m, "")
+    .replace(/^Include realistic sample data.*$/m, "Use only data supported by the sources.")
+    .replace(/When the user asks for a UI that displays data.*$/m, "Report an empty result in Markdown.")
+    .replace(
+      /Always include realistic, professional-looking sample data.*$/m,
+      "Report a failed query or missing metric as unavailable, never as zero. Use labeled examples only on explicit request.",
+    );
+
+  return [
+    "# Generative UI",
+    "",
+    "In Dex chat, use `spec` when it makes comparisons, metrics, multi-field lists or forms clearer.",
+    "Use Markdown for simple answers and code. Never send `spec` to external messaging apps.",
+    "Use `ask_user` when available for a decision that blocks work. Read the catalog before writing a spec.",
+    "",
+    "## Inline and saved views",
+    "",
+    "Use the inline format below in chat. For a saved view, publish a complete JSON object",
+    "with root, elements and optional state as `*.ui.json`. Do not save patch lines.",
+    "For a custom page outside this catalog, publish a self-contained HTML Artifact.",
+    "",
+    "Only an active writable chat can send a reply after streaming ends. Artifact previews",
+    "cannot submit replies. Copy needs clipboard access. Use open_url for HTTP(S) or",
+    "internal routes such as /board. Use Markdown links for Artifact URLs.",
+    "",
+    "````text",
+    reference,
+    "````",
+  ].join("\n");
 }

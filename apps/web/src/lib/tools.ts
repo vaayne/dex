@@ -308,7 +308,6 @@ const nativeActions = new Map<string, Action>([
   ["artifact_publish", ["Publishing artifact", "Published artifact", "publish artifact", "path"]],
   ["artifact_list", ["Listing artifacts", "Listed artifacts", "list artifacts"]],
   ["artifact_get", ["Reading artifact", "Read artifact", "read artifact", "id"]],
-  ["genui_catalog", ["Reading UI catalog", "Read UI catalog", "read UI catalog"]],
   ["ask_user", ["Asking user", "Asked user", "ask user", "question"]],
   ["tool_search", ["Searching tools", "Searched tools", "search tools", "query"]],
   ["codemode", ["Running code", "Ran code", "run code"]],

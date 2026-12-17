@@ -1,7 +1,18 @@
 import { describe, expect, test } from "vitest";
+import { buildGenUIPrompt } from "./catalog";
 import { formatReplyPayload, parseGenUISpec, safeGenUIUrl } from "./parse";
 
 describe("parseGenUISpec", () => {
+  test("opens the short spec from the generated Dex reference", () => {
+    const example = buildGenUIPrompt().match(/^ *```spec\n([\s\S]*?)```/m);
+    const result = parseGenUISpec(example?.[1]?.trim() ?? "", false);
+    expect(result.error).toBeUndefined();
+    expect(result.spec?.elements[result.spec.root]).toMatchObject({
+      type: "Card",
+      props: { title: "Hello" },
+    });
+  });
+
   test("compiles progressive JSONL SpecStream patches", () => {
     const partial = [
       '{"op":"add","path":"/root","value":"card"}',

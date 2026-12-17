@@ -42,7 +42,7 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			finish()
 			// Then only applicable introductions, paths, and essential context are sent up front.
 			// All non-dream sessions share the interactive toolset (tasks excluded on Child).
-			assertDexSkillIntroductions(t, text, !strings.HasPrefix(kind, "Child"), true, true, true, kind == "Main")
+			assertDexSkillIntroductions(t, text, !strings.HasPrefix(kind, "Child"), true, kind == "Main")
 			for marker, present := range map[string]bool{
 				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
 				"This is a child session": strings.HasPrefix(kind, "Child"), "You are the front desk": kind == "Main",
@@ -53,12 +53,12 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 					t.Errorf("system prompt contains %q = %t; want %t", marker, !present, present)
 				}
 			}
-			for _, name := range []string{"tool_search", "codemode", "skill_read"} {
+			for _, name := range []string{"tool_search", "codemode", "skill_read", "artifact_publish"} {
 				if !slices.Contains(names, name) {
 					t.Errorf("no initial %s tool", name)
 				}
 			}
-			for _, name := range []string{"skill_list", "task_list", "memory_read", "memory_source_read", "genui_catalog"} {
+			for _, name := range []string{"skill_list", "task_list", "memory_read", "memory_source_read", "artifact_get", "genui_catalog"} {
 				if slices.Contains(names, name) {
 					t.Errorf("unexpected initial %s tool", name)
 				}
@@ -69,8 +69,13 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 
 // Check the rendered payload against the authored Markdown, not a second copy
 // of the introductions. The shipped files use blank lines between blocks.
-func assertDexSkillIntroductions(t *testing.T, prompt string, task, automation, genui, reader, logExamples bool) {
+func assertDexSkillIntroductions(t *testing.T, prompt string, task, automation, logExamples bool) {
 	t.Helper()
+	for _, marker := range []string{"comparisons", "metrics", "multi-field lists", "forms", "external messaging apps", "ask_user", "artifact_publish", "artifactId", "local-only", "source changes", "temporary files", "sensitive content", "version", "url"} {
+		if !strings.Contains(prompt, marker) {
+			t.Errorf("missing delivery rule for %q", marker)
+		}
+	}
 	if strings.Contains(prompt, "builtin/dex/refs/") {
 		t.Error("prompt contains the old built-in reference path")
 	}
@@ -78,8 +83,8 @@ func assertDexSkillIntroductions(t *testing.T, prompt string, task, automation, 
 		name    string
 		visible bool
 	}{
-		{"memory", reader}, {"extensions", reader}, {"session", reader},
-		{"task", reader && task}, {"automation", reader && automation}, {"genui", reader && genui},
+		{"memory", true}, {"extensions", true}, {"session", true},
+		{"task", task}, {"automation", automation}, {"genui", true}, {"artifacts", true},
 	} {
 		path := "builtin/dex/references/" + topic.name + ".md"
 		body, err := os.ReadFile(filepath.Join("..", "engine", path))
@@ -165,6 +170,7 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 		{"skill_read", `{"path":"` + memoryRef + `"}`},
 		{"tool_search", `{"query":"skill_write","limit":1}`},
 		{"skill_write", `{"path":"` + memoryRef + `","content":"overwrite"}`},
+		{"skill_read", `{"path":"` + genUIRef + `"}`},
 	}
 	requests := make(chan string, 6)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -191,11 +197,16 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 	d.must(t, http.MethodPut, "/api/settings/providers/dex-skill-fixture", map[string]any{"api": "openai-completions", "baseUrl": upstream.URL, "models": []string{"fixture"}}, nil)
 	d.must(t, http.MethodPut, path+"/settings", map[string]string{"provider": "dex-skill-fixture", "modelId": "fixture"}, nil)
 	// When the model reads the reference, then discovers a direct write tool and tries to overwrite it.
-	turn := d.send(t, id, "Read Dex memory guidance and check that it is read-only.")
+	turn := d.send(t, id, "Check that Dex memory guidance is read-only, then read the UI catalog.")
 	_, _, _ = dexSkillRequest(t, requests)
 	_, _, first := dexSkillRequest(t, requests)
 	_, nextNames, _ := dexSkillRequest(t, requests)
 	_, _, last := dexSkillRequest(t, requests)
+	_, _, results := dexSkillRequest(t, requests)
+	if len(results) != len(calls) {
+		t.Fatalf("got %d tool results, want %d", len(results), len(calls))
+	}
+	assertGenUIReference(t, results[len(results)-1])
 	if !slices.Contains(nextNames, "skill_write") || len(last) != 3 || !strings.Contains(last[2], "read-only") {
 		t.Errorf("expected a discovered direct write and read-only error: %v", last)
 	}
@@ -215,7 +226,7 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 		t.Fatalf("CLI skill_list did not discover the embedded skill: %q", listed)
 	}
 	index := requireCLIToolText(t, client, "skill_read", map[string]any{"path": "builtin/dex/SKILL.md"})
-	for _, topic := range []string{"memory", "extensions", "session", "task", "automation", "genui"} {
+	for _, topic := range []string{"memory", "extensions", "session", "task", "automation", "genui", "artifacts"} {
 		if !strings.Contains(index, "references/"+topic+".md") {
 			t.Errorf("skill index does not link %s", topic)
 		}
