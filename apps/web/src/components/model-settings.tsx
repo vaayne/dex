@@ -176,7 +176,7 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
           await queryClient.invalidateQueries({ queryKey: getSettingsQueryKey() });
         }}
       />
-      <WorkdirRow botId={botId} workdir={bot.workdir} />
+      <WorkdirRow providerId={bot.provider} botId={botId} workdir={bot.workdir} />
     </>
   );
 }

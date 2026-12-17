@@ -101,6 +101,35 @@ func scheduledProject(ctx context.Context, q *sqlc.Queries, bot sqlc.Bot, runner
 // runnerID makes the session follow its bot. The selection clears the project of the session,
 // because a path of one environment means nothing in another.
 func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerID string) (Session, error) {
+	return s.SetRunnerProject(ctx, botID, id, runnerID, "")
+}
+
+// SetRunnerProject resolves the project on the target before taking the writer.
+// The admission fence keeps the Bot default stable during resolution.
+func (s *Service) SetRunnerProject(ctx context.Context, botID string, id int64, runnerID, path string) (Session, error) {
+	release, err := s.enterNative(botID)
+	if err != nil {
+		return Session{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
+	}
+	defer release()
+	var target ScheduledProject
+	if path != "" {
+		if _, err := s.nonDreamSession(ctx, botID, id); err != nil {
+			return Session{}, err
+		}
+		runnerID, err = checkRunner(ctx, s.q, runnerID)
+		if err != nil {
+			return Session{}, err
+		}
+		target, err = projectTarget(ctx, s.q, botID, runnerID)
+		if err != nil {
+			return Session{}, err
+		}
+		path, err = s.engine.ResolveProjectPath(ctx, botID, runnerID, path)
+		if err != nil {
+			return Session{}, err
+		}
+	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, q, err := s.writeTransaction(ctx)
@@ -123,8 +152,13 @@ func (s *Service) SetRunner(ctx context.Context, botID string, id int64, runnerI
 	if err != nil {
 		return Session{}, err
 	}
-	if n == 0 && conv.RunnerID != runnerID {
+	if n == 0 && (conv.RunnerID != runnerID || path != "") {
 		return Session{}, ErrRunnerLocked
+	}
+	if path != "" {
+		if err := saveProject(ctx, q, botID, id, runnerID, path, target); err != nil {
+			return Session{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Session{}, err

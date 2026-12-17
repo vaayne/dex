@@ -4954,6 +4954,10 @@ export type ListRecentProjectsResponse = ListRecentProjectsResponses[keyof ListR
 export type SetSessionRunnerData = {
     body: {
         runnerId: string;
+        /**
+         * Optional project on the selected Runner.
+         */
+        cwd?: string;
     };
     path: {
         botId: string;

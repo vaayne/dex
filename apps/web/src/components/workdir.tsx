@@ -1,11 +1,12 @@
+import { Copy } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { Workdir } from "../api/generated/types.gen";
-import { listBotRunnersOptions } from "../api/generated/@tanstack/react-query.gen";
+import { getSettingsOptions, listBotRunnersOptions } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
 import { saveBot } from "../lib/bot";
-import { refreshRunners } from "../lib/queries";
-import { workdirStartPath, workdirSummary } from "../lib/workdir";
+import { errorText, refreshRunners } from "../lib/queries";
+import { workdirSummary } from "../lib/workdir";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure } from "./feedback";
 import { Select } from "./form";
@@ -22,7 +23,15 @@ function runnerName(id: string, list: RunnerChoice[]): string {
 
 // WorkdirRow shows the Runner and directory of a Bot and opens the editor. The default Bot and each
 // Bot use the same editor.
-export function WorkdirRow({ botId, workdir }: { botId: string; workdir: Workdir }) {
+export function WorkdirRow({
+  botId,
+  workdir,
+  providerId,
+}: {
+  botId: string;
+  workdir: Workdir;
+  providerId: string;
+}) {
   const { notify } = useApp();
   const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const [open, setOpen] = useState(false);
@@ -59,8 +68,11 @@ export function WorkdirRow({ botId, workdir }: { botId: string; workdir: Workdir
           botId={botId}
           workdir={workdir}
           onClose={() => setOpen(false)}
-          onSaved={(saved) => {
-            setOpen(false);
+          mode="bot"
+          providerId={providerId}
+          onSave={async (saved) => {
+            await saveBot(botId, (bot) => ({ ...bot, workdir: saved }));
+            await refreshRunners();
             notify(
               `Workdir is now ${workdirSummary(saved, runnerName(saved.runnerId, list))}. It applies from the next message.`,
             );
@@ -74,86 +86,163 @@ export function WorkdirRow({ botId, workdir }: { botId: string; workdir: Workdir
 export function WorkdirDialog({
   botId,
   workdir,
+  mode,
+  botWorkdir,
+  locked,
+  providerId,
+  mutationKey,
+  onSave,
   onClose,
-  onSaved,
+  finalFocus,
 }: {
   botId: string;
   workdir: Workdir;
+  mode: "bot" | "session" | "automation";
+  botWorkdir?: Workdir;
+  locked?: boolean;
+  providerId: string;
+  mutationKey?: readonly unknown[];
+  onSave: (next: Workdir) => Promise<void>;
   onClose: () => void;
-  onSaved: (saved: Workdir) => void;
+  finalFocus?: () => HTMLElement | null;
 }) {
   const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
   const list = runners.data?.runners ?? [];
-  const [runnerId, setRunnerId] = useState(workdir.runnerId);
+  const { notify } = useApp();
+  const settings = useQuery(getSettingsOptions());
+  const cli = settings.data?.providers.find((p) => p.id === providerId && p.api === "oar");
+  const cliRunnerId = cli ? cli.runnerId || "local" : undefined;
+  const [choice, setChoice] = useState(workdir.runnerId);
+  const [paths, setPaths] = useState(() => new Map([[workdir.runnerId, workdir.path]]));
+  const runnerId = locked ? workdir.runnerId : choice;
+  const path = paths.get(runnerId) ?? (locked ? workdir.path : "");
+  const follow = mode !== "bot";
+  const own = botWorkdir?.runnerId || "local";
+  const effective = runnerId || (follow ? own : "local");
+  const inherited = follow && !runnerId ? (botWorkdir?.path ?? "") : "";
+  const preview = path.trim() || inherited;
+  const target = list.find((env) => env.id === effective);
 
-  const missing =
-    Boolean(runnerId) && !runners.isPending && !runners.isError && !list.some((env) => env.id === runnerId);
+  const choices = list.filter((env) =>
+    mode === "bot"
+      ? env.id !== "local"
+      : mode === "session" || (!env.default && (env.kind === "local" || env.kind === "ssh")),
+  );
 
-  const save = useMutation({
-    mutationFn: async (next: Workdir) => {
-      await saveBot(botId, (bot) => ({ ...bot, workdir: next }));
-      await refreshRunners();
-
-      return next;
-    },
-    onSuccess: (saved) => onSaved(saved),
-  });
-
-  const others = list.filter((env) => env.id !== "local");
-  const startCwd = workdirStartPath(workdir, runnerId);
+  const unavailable = !target || target.status !== "available";
+  const save = useMutation({ mutationKey, mutationFn: onSave, onSuccess: onClose });
+  const busy = save.isPending;
 
   return (
     <AdaptiveOverlay
-      title="Workdir"
-      description="Choose the Runner and the working directory that this Bot uses."
-      pending={save.isPending}
+      title={mode === "session" ? "Session location" : mode === "bot" ? "Workdir" : "Automation location"}
+      pending={busy}
       onClose={onClose}
+      finalFocus={finalFocus}
       footer={
-        <Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={onClose}>
-          Close
-        </Button>
+        <>
+          <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={busy || unavailable}
+            onClick={() => save.mutate({ runnerId, path: path.trim() })}
+          >
+            {busy ? "Saving…" : "Apply"}
+          </Button>
+        </>
       }
     >
       <div className="space-y-1.5">
         <label htmlFor="workdir-runner" className="text-xs font-medium">
           Runner
         </label>
-        <Select
-          id="workdir-runner"
-          aria-label="Runner"
-          aria-invalid={save.isError || missing}
-          className="w-full"
-          value={runnerId}
-          disabled={save.isPending || runners.isPending}
-          onChange={(event) => setRunnerId(event.target.value)}
-        >
-          <option value="">Local</option>
-          {missing ? <option value={runnerId}>Missing ({runnerId})</option> : null}
-          {others.map((env) => (
-            <option key={env.id} value={env.id} disabled={env.status !== "available"}>
-              {env.name}
-              {env.status === "available" ? "" : ` (${env.status})`}
+        {locked ? (
+          <>
+            <p className="truncate text-sm">{runnerName(effective, list)}</p>
+            <p className="text-xs text-muted-foreground">
+              The Runner is locked after a session starts or is forked.
+            </p>
+          </>
+        ) : (
+          <Select
+            id="workdir-runner"
+            className="w-full max-sm:h-11 pointer-coarse:h-11"
+            value={runnerId}
+            disabled={busy || !runners.data}
+            onChange={(event) => setChoice(event.target.value)}
+          >
+            <option value="" disabled={follow && list.find((env) => env.id === own)?.status !== "available"}>
+              {follow ? `Follow bot (${runnerName(own, list)})` : "Local"}
             </option>
-          ))}
-        </Select>
+            {runnerId && !choices.some((env) => env.id === runnerId) ? (
+              <option value={runnerId} disabled>
+                {target?.name ?? `Missing (${runnerId})`}
+              </option>
+            ) : null}
+            {choices.map((env) => (
+              <option key={env.id} value={env.id} disabled={env.status !== "available"}>
+                {env.name}
+                {env.status === "available" ? "" : ` (${env.status})`}
+              </option>
+            ))}
+          </Select>
+        )}
+        {runners.isError ? <Failure title="Could not load Runners" error={runners.error} /> : null}
       </div>
-      {runners.isError ? <Failure title="Could not load Runners" error={runners.error} /> : null}
-      <div className="space-y-1.5 border-t border-border pt-3">
-        <span className="text-xs font-medium">Directory</span>
+      <div className="space-y-1 rounded-lg bg-muted p-3 text-xs [overflow-wrap:anywhere]">
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 select-text font-medium">
+            {runnerName(effective, list)} · {preview || "Bot workspace"}
+          </p>
+          {preview ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="shrink-0 max-sm:size-11 pointer-coarse:size-11"
+              aria-label="Copy path"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(preview);
+                  notify("Path copied.");
+                } catch {
+                  notify("Select the path and copy it manually.");
+                }
+              }}
+            >
+              <Copy />
+            </Button>
+          ) : null}
+        </div>
+        {unavailable && runners.data ? (
+          <p role="alert">Runner unavailable. Choose an available Runner.</p>
+        ) : null}
+        {cliRunnerId ? (
+          <p className="text-muted-foreground">
+            {cliRunnerId === effective
+              ? "The CLI runs in this directory."
+              : `The CLI stays on ${runnerName(cliRunnerId, list)} in a separate session directory. Its tools run there. Use Dex MCP runner_* tools to access this project.`}
+          </p>
+        ) : null}
+      </div>
+      <section aria-label={mode === "bot" ? "Workdir directory" : "Project directory"} className="min-w-0">
         <DirectoryBrowser
-          key={runnerId}
+          key={effective + ":" + runnerId}
           botId={botId}
-          label="Workdir directory"
-          runnerId={runnerId || "local"}
-          cwd={startCwd}
-          disabled={save.isPending}
-          saving={save.isPending}
-          error={save.isError ? save.error : undefined}
-          hint="A Session that follows this Bot uses this directory."
-          clearLabel="Use bot workspace"
-          onSave={(path) => save.mutate({ runnerId, path })}
+          runnerId={effective}
+          value={path}
+          inherited={inherited}
+          disabled={busy || unavailable}
+          onChange={(next) => setPaths(new Map(paths).set(runnerId, next))}
         />
-      </div>
+        {save.isError ? (
+          <p role="alert" className="my-2 text-sm text-destructive [overflow-wrap:anywhere]">
+            {errorText(save.error)}
+          </p>
+        ) : null}
+      </section>
     </AdaptiveOverlay>
   );
 }

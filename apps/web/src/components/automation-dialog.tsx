@@ -1,3 +1,4 @@
+import { WorkdirDialog } from "./workdir";
 import { useBotId } from "../lib/bot-scope";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -5,7 +6,7 @@ import type { Automation, AutomationInput, Bot, Schedule, ScheduleInput } from "
 import {
   createAutomationMutation,
   getNotificationTargetsOptions,
-  listBotRunnersOptions,
+  getBotOptions,
   listAutomationTargetsOptions,
   updateAutomationMutation,
 } from "../api/generated/@tanstack/react-query.gen";
@@ -82,17 +83,8 @@ export function AutomationDialog({
 
   const targetsForRoutine = sessions.data?.targets ?? [];
   const validTarget = !bound || targetsForRoutine.some((target) => target.id === targetId);
-  const runners = useQuery({ ...listBotRunnersOptions({ path: { botId } }), enabled: !bound });
-  const runnerList = runners.data?.runners ?? [];
-  const own = runnerList.find((env) => env.default);
-
-  // An automation can select only Local or an SSH Machine. Keep a saved Runner in the list
-  // even if it is no longer a choice, so a schedule edit does not move the automation.
-  const choices = runnerList.filter((env) => !env.default && (env.kind === "local" || env.kind === "ssh"));
-
-  const kept = runnerId !== "" && !choices.some((env) => env.id === runnerId);
-
-  const keptName = runnerList.find((env) => env.id === runnerId)?.name ?? `${runnerId} (removed)`;
+  const [editingLocation, setEditingLocation] = useState(false);
+  const owner = useQuery({ ...getBotOptions({ path: { botId } }), enabled: !bound });
 
   const schedule = useMemo<Schedule>(() => {
     switch (kind) {
@@ -258,47 +250,37 @@ export function AutomationDialog({
               />
             )}
           </Field>
-          {!bound && (choices.length > 0 || runnerId) ? (
-            <Field
-              label="Runner"
-              hint="Runs use only this Runner. A run is skipped when it is removed or unreachable. Changing it clears the project directory."
-            >
-              {({ id, describedBy }) => (
-                <Select
-                  id={id}
-                  aria-describedby={describedBy}
-                  value={runnerId}
-                  onChange={(event) => {
-                    // A project path belongs to one machine, so another environment starts without one.
-                    if (event.target.value !== runnerId) setCwd("");
-                    setRunnerId(event.target.value);
-                  }}
-                >
-                  <option value="">Follow bot ({own?.name ?? "default"})</option>
-                  {choices.map((env) => (
-                    <option key={env.id} value={env.id}>
-                      {env.name}
-                    </option>
-                  ))}
-                  {kept ? <option value={runnerId}>{keptName}</option> : null}
-                </Select>
-              )}
-            </Field>
-          ) : null}
           {!bound ? (
-            <Field
-              label="Project directory"
-              hint="Use an absolute directory on the automation's Runner. Leave empty to use its workspace."
-            >
-              {({ id, describedBy }) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  value={cwd}
-                  onChange={(e) => setCwd(e.target.value)}
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-medium">Workdir</p>
+              <Button
+                type="button"
+                className="w-full justify-start"
+                variant="outline"
+                disabled={!owner.data}
+                aria-label="Automation location"
+                onClick={() => setEditingLocation(true)}
+              >
+                <span className="truncate">
+                  {runnerId || "Follow bot"} ·{" "}
+                  {cwd || (!runnerId && owner.data?.workdir.path) || "Bot workspace"}
+                </span>
+              </Button>
+              {editingLocation && owner.data ? (
+                <WorkdirDialog
+                  mode="automation"
+                  providerId={owner.data.provider}
+                  botId={botId}
+                  workdir={{ runnerId, path: cwd }}
+                  botWorkdir={owner.data.workdir}
+                  onSave={async (next) => {
+                    setRunnerId(next.runnerId);
+                    setCwd(next.path);
+                  }}
+                  onClose={() => setEditingLocation(false)}
                 />
-              )}
-            </Field>
+              ) : null}
+            </div>
           ) : null}
           <Field
             label="Send result to"

@@ -7,6 +7,7 @@ import (
 
 	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
 )
 
@@ -49,6 +50,13 @@ func (s *Service) saveRunner(ctx context.Context, old sqlc.Bot, p sqlc.UpdateBot
 		return err
 	}
 	q := s.q.WithTx(tx)
+	current, err := q.GetBot(ctx, old.ID)
+	if err != nil {
+		return err
+	}
+	if current.RunnerSandboxID != "" {
+		return engine.ErrSandboxLoss
+	}
 	unknown, err := q.CountDefaultSessionUnknownProcesses(ctx, old.ID)
 	if err != nil {
 		return err

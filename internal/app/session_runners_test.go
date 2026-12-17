@@ -148,6 +148,13 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 		t.Fatalf("sessions of the same bot created %d sandboxes", n)
 	}
 
+	taskTurn(t, d, fresh, "echo protected > marker; cat marker")
+	eventually(t, "idle sandbox", func() (bool, any) {
+		var info sessionListItem
+		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", fresh), nil, &info)
+		return !info.Busy, info.Busy
+	})
+	assertSandboxProtected(t, d, fresh, remoteEnv.ID, false, fake)
 	// After a restart the session still runs on remote-box.
 	d.stop()
 	if n := fake.Counts().Killed; n != 1 {
@@ -560,5 +567,48 @@ func TestUserPairsBotModelWithRemoteWorkdir(t *testing.T) {
 	d.must(t, http.MethodGet, url, nil, &saved)
 	if saved.Workdir != (botWorkdir{}) {
 		t.Fatal(saved.Workdir)
+	}
+}
+
+func TestUserSavesSessionLocation(t *testing.T) {
+	t.Parallel()
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	var remote apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{"name": "Remote", "kind": "ssh", "config": map[string]string{"host": "remote.internal", "user": "dev"}}, &remote, http.StatusCreated)
+	d.setModel(t, "bash")
+	id := d.newSession(t).ID
+	dir := filepath.Join(ssh.RemoteHome, "project")
+	writeFile(t, filepath.Join(dir, "note"), "hello")
+	url := sessionPath(id, "runner")
+	set := func(machine, path string, status int) {
+		d.must(t, http.MethodPut, url, map[string]string{"runnerId": machine, "cwd": path}, nil, status)
+	}
+	set(remote.ID, dir, http.StatusOK)
+	assertProject(t, d, id, dir)
+	set("local", filepath.Join(t.TempDir(), "missing"), http.StatusBadRequest)
+	assertProject(t, d, id, dir)
+	if got := taskTurn(t, d, id, "cat note"); got != "bash: hello" {
+		t.Fatal(got)
+	}
+	set("local", t.TempDir(), http.StatusConflict)
+	assertProject(t, d, id, dir)
+	eventually(t, "settled before Bot change", func() (bool, any) {
+		var info sessionListItem
+		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", id), nil, &info)
+		return !info.Busy, info.Busy
+	})
+	var bot apiBot
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	bot.Workdir = botWorkdir{RunnerID: remote.ID, Path: dir}
+	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+	follow := d.newSession(t).ID
+	if got := taskTurn(t, d, follow, "cat note"); got != "bash: hello" {
+		t.Fatal(got)
+	}
+	explicit := d.newSession(t).ID
+	d.must(t, http.MethodPut, sessionPath(explicit, "runner"), map[string]string{"runnerId": remote.ID}, nil)
+	if got := taskTurn(t, d, explicit, "pwd"); got == "bash: "+dir || !strings.Contains(got, "workspace") {
+		t.Fatal(got)
 	}
 }

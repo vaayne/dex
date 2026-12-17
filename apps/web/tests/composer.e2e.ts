@@ -81,7 +81,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       expect(await activity.count()).toBe(0);
 
       if (compact) {
-        expect((await card.boundingBox())!.height).toBeLessThanOrEqual(64);
+        expect((await card.boundingBox())!.height).toBe(54);
         expect(await toggle.getAttribute("aria-expanded")).toBe("false");
         expect(await Promise.all(settings.map((control) => control.isVisible()))).toEqual([false, false]);
 
@@ -344,7 +344,7 @@ test("Main and a new Session use the same inline settings without sending a draf
         }),
       )
       .toBe(true);
-    await project.getByRole("button", "Use this folder").click();
+    await panel.getByRole("button", "Apply").click();
     await expect(panel).toHaveCount(0);
     await expect(location).toHaveAttribute("title", new RegExp(cwd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     await expect(textbox).toHaveValue("Keep this draft, do not send");
@@ -408,8 +408,9 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
   const settings = screen.getByRole("dialog", "Session location");
   const runner = settings.getByRole("combobox", "Runner");
   await runner.selectOption({ value: "local" });
+  await settings.getByRole("button", "Apply").click();
   await expect(settings.getByRole("alert")).toContainText("Try again");
-  await settings.getByRole("button", "Close", { exact: true }).click();
+  await settings.getByRole("button", "Cancel", { exact: true }).click();
   await expect(screen.getByRole("button", "Send message")).toBeDisabled();
   await screen.getByRole("button", "Open Runner settings", { exact: true }).click();
   const retriedSettings = screen.getByRole("dialog", "Session location");
@@ -418,10 +419,14 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
   await expect(retriedRunner).toHaveValue("local");
   await expect(retriedSettings.getByRole("alert")).toHaveCount(0);
 
+  await retriedSettings.getByRole("button", "Apply").click();
+  await expect(retriedSettings).toHaveCount(0);
+  await location.click();
   const project = retriedSettings.getByRole("region", "Project directory");
-  await project.getByRole("button", "Clear project").click();
+  await project.getByLabel("Directory path").fill("/tmp");
+  await retriedSettings.getByRole("button", "Apply").click();
   await expect(project.getByRole("alert").filter({ hasText: "Try again" })).toBeVisible();
-  await project.getByRole("button", "Clear project").click();
+  await retriedSettings.getByRole("button", "Apply").click();
   await expect(retriedSettings).toHaveCount(0);
 
   await location.click();
@@ -431,8 +436,9 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
   try {
     holdRunner = true;
     await reopenedRunner.selectOption({ value: "" });
+    await reopened.getByRole("button", "Apply").click();
     await expect.poll(() => runnerHeld).toBe(true);
-    await expect(reopened.getByRole("button", "Close", { exact: true })).toBeDisabled();
+    await expect(reopened.getByRole("button", "Cancel", { exact: true })).toBeDisabled();
 
     // Another client sends before the pending Runner save reaches the server.
     const response = await fetch(`${api}/messages`, {
@@ -448,8 +454,48 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
 
   await expect(reopened.getByText(/The Runner is locked/)).toBeVisible();
   await expect(reopened.getByText(/^local$/i)).toBeVisible();
-  await reopened.getByRole("button", "Close", { exact: true }).click();
+  await reopened.getByRole("button", "Apply").click();
   await expect(screen.getByText("echo: First message from the other client")).toBeVisible();
   await expect(draft).toHaveValue("Draft after the race");
   await expect(screen.getByRole("button", "Send message")).toBeEnabled();
+});
+
+test("selects the model and level together and clears both overrides", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Level selection", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const url = origin + "/api/bots/" + bot.id + "/sessions/" + session.id;
+  const settings = async () => (await (await fetch(url)).json()).settings;
+  await app.open("/b/" + bot.id + "/s/" + session.id);
+  await screen.getByRole("button", "Session settings", { exact: true }).click();
+  const trigger = screen.getByRole("button", "Set model", { exact: true });
+  await trigger.click();
+  const panel = screen.getByRole("dialog", "Session model");
+  const search = panel.getByLabel("Search models");
+  await search.fill("think");
+  await search.press("Enter");
+  await panel.getByRole("button", "Back", { exact: true }).click();
+  await expect(search).toHaveValue("think");
+  await search.press("Enter");
+  await panel.getByRole("button", "High", { exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  expect(await settings()).toMatchObject({ modelId: "think", thinkingLevel: "high" });
+  await trigger.click();
+  await panel.getByRole("option", /think/i).click();
+  await panel.getByRole("button", "Default", { exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  expect((await settings()).thinkingLevel).toBeFalsy();
+  await trigger.click();
+  await panel.getByRole("option", /Use default/).click();
+  await expect(panel).toHaveCount(0);
+  expect((await settings()).modelId).toBeFalsy();
 });

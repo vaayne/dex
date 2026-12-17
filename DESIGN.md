@@ -176,9 +176,10 @@ sets the order of the shell and workspace changes.
   Location opens an `AdaptiveOverlay` for Runner selection and project browsing.
   Below 32rem, place attachments, input, Session settings, and the primary
   action on one row. Align the buttons with the bottom of the input.
-  Session settings shows the Context ring when usage is available. It
-  toggles a row above the input with the picker, Location, and
-  the full Context control. Use disabled or terracotta send when idle,
+  The sliders button toggles the settings row above the input.
+  Show the Context ring only in this row when usage is available.
+  The ring opens usage details. A single line without attachments takes
+  about 54px with settings closed and 98px with settings open. Use disabled or terracotta send when idle,
   ink stop when running without a draft, and a terracotta split button for
   `Steer` / `Queue` and `Stop` when running with a draft.
   Center the island in the reading column. Limit it to 490px when collapsed

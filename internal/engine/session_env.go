@@ -60,6 +60,7 @@ type environments struct {
 	leases     map[string]sessionEnv
 	opening    map[string]chan struct{}
 	closed     bool
+	retired    bool // Do not open new leases between a default change and reload.
 }
 
 func (e *environments) vars(h runner.Handle) (map[string]string, bool) {
@@ -191,6 +192,10 @@ func (e *environments) byID(ctx context.Context, id string) (sessionEnv, error) 
 				return previous, nil
 			}
 			delete(e.leases, id)
+		}
+		if e.retired {
+			e.mu.Unlock()
+			return sessionEnv{}, ErrRunnerResetting
 		}
 		done := make(chan struct{})
 		if e.opening == nil {

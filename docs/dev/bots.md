@@ -74,6 +74,8 @@ An empty Runner ID selects Local. An empty path selects the Bot workspace.
 On update, Dex ignores the legacy top-level `runnerId` and keeps an omitted workdir.
 It checks a changed directory on the selected Runner. A save with an unchanged
 workdir does not need a connection to that Runner. Existing Bots keep their copies.
+A change to the default Runner cannot delete an existing E2B sandbox.
+See [Session Runners](sessions.md#session-runners) for the limits.
 See [Channels](channels.md) for pairing and runtime status.
 
 ## Settings

@@ -1,245 +1,195 @@
-import { useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Folder, GitBranch, House } from "lucide-react";
 import {
   listDirectoriesOptions,
   listRecentProjectsOptions,
-  setSessionProjectMutation,
 } from "../api/generated/@tanstack/react-query.gen";
-import { useBotId } from "../lib/bot-scope";
-import { errorText, refreshSessions } from "../lib/queries";
+import { errorText } from "../lib/queries";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
-export const sessionProjectSaveKey = (sessionId: number) => ["setSessionProject", sessionId];
+export function folderName(path: string) {
+  return path.split("/").filter(Boolean).pop() || "/";
+}
 
-// DirectoryBrowser lists directories of a Runner of the bot and saves one directory. The parent owns
-// the save: a Session project and a Bot workdir write different settings.
+// Listing a directory can start a sandbox. Only open it on request.
 export function DirectoryBrowser({
   botId,
-  label = "Project directory",
-  hint,
   runnerId,
-  cwd,
+  value,
+  onChange,
   disabled,
-  saving,
-  error,
-  saveLabel = "Use this folder",
-  clearLabel,
-  onSave,
+  inherited,
 }: {
   botId: string;
-  label?: string;
-  hint?: string;
-  runnerId?: string;
-  cwd: string;
-  disabled?: boolean;
-  saving: boolean;
-  error?: unknown;
-  saveLabel?: string;
-  clearLabel?: string;
-  onSave: (directory: string) => void;
+  runnerId: string;
+  value: string;
+  onChange: (path: string) => void;
+  disabled: boolean;
+  inherited: string;
 }) {
-  const pathInput = useRef<HTMLInputElement>(null);
-  const [path, setPath] = useState(cwd || "~");
-  const [draft, setDraft] = useState(cwd || "~");
-  const busy = Boolean(disabled) || saving;
-
-  const listing = useQuery({
-    ...listDirectoriesOptions({ query: { path, botId, runnerId } }),
-    retry: false,
-  });
+  const [view, setView] = useState<"recent" | "browse">();
+  const [path, setPath] = useState("");
 
   const recent = useQuery({
     ...listRecentProjectsOptions({ path: { botId }, query: { runnerId } }),
+    enabled: view === "recent",
+    staleTime: 0,
+    retry: false,
   });
 
-  function navigate(directory: string) {
-    setPath(directory);
-    setDraft(directory);
-    pathInput.current?.focus();
+  const listing = useQuery({
+    ...listDirectoriesOptions({ query: { path, botId, runnerId } }),
+    enabled: view === "browse",
+    staleTime: 0,
+    retry: false,
+  });
+
+  function browse(next: string) {
+    setView("browse");
+    setPath(next || "~");
+    onChange(next || "~");
   }
 
+  const active = view === "browse" ? listing : recent;
+
   return (
-    <section aria-label={label} className="space-y-2 rounded-md border border-border bg-background p-2">
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-      <div className="space-y-2">
-        <section
-          aria-label="Recent projects"
-          className="grid max-h-24 min-w-0 shrink-0 gap-1 overflow-y-auto"
-        >
-          <h3 className="text-xs font-medium">Recent</h3>
-          {recent.isPending ? (
-            <p className="text-sm text-muted-foreground">Loading recent projects…</p>
-          ) : null}
-          {recent.isError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {errorText(recent.error)}
-            </p>
-          ) : null}
-          {recent.data?.projects.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No recent projects</p>
-          ) : null}
-          {recent.data?.projects.map((project) => (
-            <Button
-              key={project}
-              variant="ghost"
-              type="button"
-              size="sm"
-              className="min-w-0 justify-start text-xs"
-              disabled={busy}
-              onClick={() => onSave(project)}
-              title={project}
-            >
-              <Folder aria-hidden="true" />
-              <span className="shrink-0">{folderName(project)}</span>
-              {/* The start of a long path matters least, so the path is cut from the left. */}
-              <span className="min-w-0 truncate text-muted-foreground [direction:rtl]">
-                <bdi dir="ltr">{project}</bdi>
-              </span>
-            </Button>
-          ))}
-        </section>
-        <form
-          className="flex shrink-0 gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            navigate(draft);
-          }}
-        >
-          <Input
-            ref={pathInput}
-            aria-label="Directory path"
-            value={draft === path && listing.data ? listing.data.path : draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <Button type="submit" variant="outline" size="sm">
-            Browse
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label="Up"
-            disabled={!listing.data?.parent || listing.isFetching}
-            onClick={() => navigate(listing.data!.parent)}
-          >
-            <ArrowUp />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label="Home"
-            onClick={() => navigate(listing.data?.home || "~")}
-          >
-            <House />
-          </Button>
-        </form>
-        <div
-          className="grid max-h-36 content-start gap-1 overflow-y-auto"
-          aria-label="Subdirectories"
-          aria-busy={listing.isFetching}
-        >
-          {listing.isFetching ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Loading directories…
-            </p>
-          ) : null}
-          {listing.isError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {errorText(listing.error)}
-            </p>
-          ) : null}
-          {!listing.isFetching && !listing.isError
-            ? listing.data?.entries.map((entry) => (
-                <Button
-                  key={entry.path}
-                  variant="ghost"
-                  type="button"
-                  size="sm"
-                  className="min-w-0 justify-start text-xs"
-                  onClick={() => navigate(entry.path)}
-                >
-                  {entry.git ? <GitBranch aria-label="Git repository" /> : <Folder aria-hidden="true" />}
-                  <span className="truncate">{entry.name}</span>
-                </Button>
-              ))
-            : null}
-          {!listing.isFetching && listing.data?.entries.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No subdirectories</p>
-          ) : null}
-          {listing.data?.truncated ? (
-            <p className="text-sm text-muted-foreground">
-              Showing the first 500 folders. Enter a path to open another folder.
-            </p>
-          ) : null}
-        </div>
-      </div>
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {errorText(error)}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap justify-end gap-1">
-        {clearLabel ? (
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onSave("")}>
-            {clearLabel}
-          </Button>
-        ) : null}
+    <fieldset
+      disabled={disabled}
+      className="min-w-0 space-y-2 [&_button]:max-sm:min-h-11 [&_button]:pointer-coarse:min-h-11"
+    >
+      <legend className="mb-1 text-xs font-medium">Project directory</legend>
+      <Input
+        aria-label="Directory path"
+        placeholder={inherited || "Bot workspace"}
+        value={value}
+        className="max-sm:h-11 max-sm:text-base"
+        onChange={(e) => {
+          setView(undefined);
+          onChange(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            browse(value || inherited);
+          }
+        }}
+      />
+      <div className="flex flex-wrap gap-1">
         <Button
           type="button"
           size="sm"
-          disabled={draft !== path || busy || listing.isFetching || listing.isError || !listing.data}
-          onClick={() => onSave(listing.data!.path)}
+          variant="outline"
+          aria-pressed={view === "recent"}
+          onClick={() => setView("recent")}
         >
-          {saving ? "Saving…" : saveLabel}
+          Recent
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-pressed={view === "browse"}
+          onClick={() => browse(value || inherited)}
+        >
+          Browse
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setView(undefined);
+            onChange("");
+          }}
+        >
+          {inherited ? "Use Bot default" : "Use Bot workspace"}
         </Button>
       </div>
-    </section>
+      {view ? (
+        <div
+          className="grid max-h-56 content-start gap-1 overflow-y-auto rounded-md border border-border p-1 text-xs text-muted-foreground"
+          aria-busy={active.isFetching}
+        >
+          {view === "browse" ? (
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="icon"
+                className="min-w-11"
+                variant="ghost"
+                aria-label="Home"
+                onClick={() => browse(listing.data?.home || "~")}
+              >
+                <House />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                className="min-w-11"
+                variant="ghost"
+                aria-label="Up"
+                disabled={!listing.data?.parent || listing.isFetching}
+                onClick={() => browse(listing.data!.parent)}
+              >
+                <ArrowUp />
+              </Button>
+              <span className="min-w-0 truncate" title={listing.data?.path}>
+                {listing.data?.path}
+              </span>
+            </div>
+          ) : null}
+          {active.isFetching ? (
+            <p role="status">Loading directories…</p>
+          ) : active.isError ? (
+            <p role="alert">{errorText(active.error)}</p>
+          ) : view === "recent" ? (
+            <>
+              {recent.data?.projects.length === 0 ? <p>No recent projects</p> : null}
+              {recent.data?.projects.map((project) => (
+                <Button
+                  type="button"
+                  key={project}
+                  size="sm"
+                  variant="ghost"
+                  className="min-w-0 justify-start"
+                  title={project}
+                  onClick={() => {
+                    onChange(project);
+                    setView(undefined);
+                  }}
+                >
+                  <Folder />
+                  <span className="truncate [direction:rtl]">
+                    <bdi dir="ltr">{project}</bdi>
+                  </span>
+                </Button>
+              ))}
+            </>
+          ) : (
+            <>
+              {listing.data?.entries.map((entry) => (
+                <Button
+                  key={entry.path}
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="min-w-0 justify-start"
+                  onClick={() => browse(entry.path)}
+                >
+                  {entry.git ? <GitBranch aria-label="Git repository" /> : <Folder />}
+                  <span className="truncate">{entry.name}</span>
+                </Button>
+              ))}
+              {listing.data?.entries.length === 0 ? <p>No subdirectories</p> : null}
+              {listing.data?.truncated ? (
+                <p>Showing the first 500 folders. Enter a path to open another folder.</p>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+    </fieldset>
   );
-}
-
-export function ProjectBrowser({
-  sessionId,
-  cwd,
-  runnerId,
-  pending,
-  onSaved,
-}: {
-  sessionId: number;
-  cwd: string;
-  runnerId?: string;
-  pending: boolean;
-  onSaved: () => void;
-}) {
-  const botId = useBotId();
-
-  const save = useMutation({
-    ...setSessionProjectMutation(),
-    mutationKey: sessionProjectSaveKey(sessionId),
-    onSuccess: async () => {
-      await refreshSessions(botId);
-      onSaved();
-    },
-  });
-
-  return (
-    <DirectoryBrowser
-      botId={botId}
-      runnerId={runnerId}
-      cwd={cwd}
-      disabled={pending}
-      saving={save.isPending}
-      error={save.isError ? save.error : undefined}
-      hint="Changes apply from the next message."
-      clearLabel="Clear project"
-      onSave={(directory) => save.mutate({ path: { botId, sessionId }, body: { cwd: directory } })}
-    />
-  );
-}
-
-export function folderName(path: string) {
-  return path.split("/").filter(Boolean).pop() || "/";
 }

@@ -3336,7 +3336,9 @@ type SetSessionProjectJSONBody struct {
 
 // SetSessionRunnerJSONBody defines body for SetSessionRunner for application/json ContentType.
 type SetSessionRunnerJSONBody struct {
-	RunnerId string `json:"runnerId"`
+	// Cwd Optional project on the selected Runner.
+	Cwd      *string `json:"cwd,omitempty"`
+	RunnerId string  `json:"runnerId"`
 }
 
 // CreateUploadMultipartBody defines body for CreateUpload for multipart/form-data ContentType.

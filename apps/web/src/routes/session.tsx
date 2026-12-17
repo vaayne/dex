@@ -35,7 +35,6 @@ import { effectiveSessionCwd, effectiveSessionRunner } from "../lib/workdir";
 import { SessionMonitors } from "../components/session-monitors";
 import {
   ContextRing,
-  ContextRingIcon,
   resolveContextUsage,
   SessionLocationDialog,
   SessionLocationTrigger,
@@ -43,7 +42,6 @@ import {
   sessionSettingsSaveKey,
 } from "../components/session-settings";
 import { sessionRunnerSaveKey, useRunnerSendBlock } from "../components/session-runner";
-import { sessionProjectSaveKey } from "../components/session-project";
 import {
   sessionDraftEvent,
   putSessionDraft,
@@ -490,17 +488,15 @@ function Session({
 
   const runnerBlock = useRunnerSendBlock(session.data);
   const savingModel = useIsMutating({ mutationKey: sessionSettingsSaveKey(sessionId) }) > 0;
-  const savingProject = useIsMutating({ mutationKey: sessionProjectSaveKey(sessionId) }) > 0;
-  const savingSettings = savingModel || savingProject;
-  const savingRunner = useIsMutating({ mutationKey: sessionRunnerSaveKey(sessionId) }) > 0;
-  const locationPending = savingRunner || savingProject;
+
+  const locationPending = useIsMutating({ mutationKey: sessionRunnerSaveKey(sessionId) }) > 0;
   const settingsPending = locationPending || savingModel;
 
   const reason = !modelReady
     ? "Choose an available model before you send."
     : connection !== "ready"
       ? "dex is reconnecting to the bot…"
-      : savingSettings
+      : savingModel
         ? "Saving the Session settings…"
         : runnerBlock;
 
@@ -623,6 +619,7 @@ function Session({
     answersQuestionId?: string,
     mode: MessageInput["mode"] = "followUp",
   ) {
+    if (runnerBlock || settingsPending) throw new Error(reason ?? "Saving session settings");
     abort.reset();
     continueRun.reset();
     compact.reset();
@@ -796,7 +793,7 @@ function Session({
             key={openQuestion.id}
             question={openQuestion}
             botName={settings.bot.name}
-            pending={send.isPending}
+            pending={send.isPending || !!runnerBlock || settingsPending}
             autoFocus={visible}
             stoppable={stoppable}
             stopPending={pending}
@@ -815,7 +812,6 @@ function Session({
                 <SessionModel session={session.data} settings={settings} />
                 <SessionLocationTrigger
                   triggerRef={locationTriggerRef}
-                  session={session.data}
                   cwd={effectiveCwd}
                   runnerName={runnerName(effectiveRunner)}
                   quiet={effectiveRunner === "local" && !effectiveCwd && !isCli}
@@ -835,8 +831,6 @@ function Session({
               </>
             ) : null
           }
-          controlsIndicator={contextUsage ? <ContextRingIcon pct={contextUsage.pct} /> : null}
-          controlsTitle={contextUsage ? `Session settings · Context ${contextUsage.pct}%` : undefined}
           commands={commands}
           fix={
             modelReady ? (
@@ -887,7 +881,6 @@ function Session({
         <SessionLocationDialog
           session={session.data}
           settings={settings}
-          pending={locationPending}
           triggerRef={locationTriggerRef}
           onClose={() => setLocationOpen(false)}
         />

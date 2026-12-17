@@ -16,6 +16,19 @@ and history.
 - Main can stay mounted while hidden. Browser tests must skip inert subtrees.
   Hidden Main and Board cards must not load [Artifact previews](files.md#artifacts-and-file-delivery).
 
+## Session controls
+
+Select a model and its thinking level in one operation. Default clears the
+level override. Use default clears both Session overrides.
+
+The location editor keeps a separate draft path for each Runner until it
+closes. Only Follow bot inherits a custom Bot path. A new explicit selection
+starts in the Bot workspace. Recent and Browse can open a sandbox, so the
+editor loads them only on request. Apply saves a Session or Bot location.
+For an Automation it updates the form until the Owner saves the Automation.
+If a Session write fails, read the location back. Block input until Dex can
+confirm the selection or the Owner confirms the saved location.
+
 ## Embedded pane contract
 
 With `DexEmbedded/1`, the native shell owns navigation around the Web pane.

@@ -1,102 +1,55 @@
-import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
-import { listBotRunnersOptions, setSessionRunnerMutation } from "../api/generated/@tanstack/react-query.gen";
-import type { Session } from "../api/generated/types.gen";
-import { useBotId } from "../lib/bot-scope";
-import { errorText, refreshSessions } from "../lib/queries";
-import { Select } from "./form";
+import { useMutationState } from "@tanstack/react-query";
+import { getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { getSession, setSessionProject, setSessionRunner } from "../api/generated/sdk.gen";
+import type { Session, Workdir } from "../api/generated/types.gen";
+import { queryClient, refreshSessions } from "../lib/queries";
 
 export const sessionRunnerSaveKey = (sessionId: number | undefined) => ["setSessionRunner", sessionId];
 
-// The first message must not start in the old environment while the new Runner is saving.
-export function useRunnerSendBlock(session?: Session): string | undefined {
-  const latest = useRunnerSave(session?.id);
+export function useRunnerSendBlock(session?: Session) {
+  const latest = useMutationState({
+    filters: { mutationKey: sessionRunnerSaveKey(session?.id), exact: true },
+    select: (m) => m.state.status,
+  }).at(-1);
 
-  if (latest?.status === "pending") return "Saving the Runner…";
+  if (latest === "pending") return "Saving the location…";
 
-  if (session?.runnerEditable && latest?.status === "error")
-    return "The Runner was not saved. Choose it again before you send.";
+  if (latest === "error") return "Confirm the session location before you send.";
 
   return undefined;
 }
 
-function useRunnerSave(sessionId: number | undefined) {
-  return useMutationState({
-    filters: { mutationKey: sessionRunnerSaveKey(sessionId), exact: true },
-    select: (m) => m.state,
-  }).at(-1);
-}
+export async function saveSessionLocation(botId: string, session: Session, next: Workdir) {
+  const path = { botId, sessionId: session.id };
+  const key = getSessionQueryKey({ path });
+  const { runnerId, path: cwd } = next;
+  const matches = (actual: Session) => (actual.runnerId ?? "") === runnerId && (actual.cwd ?? "") === cwd;
 
-export function SessionRunner({
-  session,
-  botRunnerId,
-  pending,
-}: {
-  session: Session;
-  botRunnerId: string;
-  pending: boolean;
-}) {
-  const botId = useBotId();
-  const runners = useQuery(listBotRunnersOptions({ path: { botId } }));
-  const list = runners.data?.runners ?? [];
-  const own = list.find((env) => env.default)?.name ?? (botRunnerId || "Local");
-  const selected = session.runnerId ?? "";
-  const effective = list.find((env) => env.id === selected)?.name ?? (selected || own);
+  async function read() {
+    const { data } = await getSession({ path, throwOnError: true });
+    queryClient.setQueryData(key, data);
 
-  const save = useMutation({
-    ...setSessionRunnerMutation(),
-    mutationKey: sessionRunnerSaveKey(session.id),
-    // A first message or fork may lock the Runner while a selection is in flight.
-    onSettled: () => refreshSessions(botId),
-  });
+    return data;
+  }
 
-  const latest = useRunnerSave(session.id);
+  // A retry can follow a lost response. Verify the current selection even
+  // when the user confirms the original location without a write.
+  if (matches(session)) {
+    if (!matches(await read())) throw new Error("The location changed. Check it and try again.");
 
-  return (
-    <div className="space-y-1">
-      <div className="flex min-w-0 items-center justify-between gap-3">
-        <span className="text-xs font-medium">Runner</span>
-        {session.runnerEditable ? (
-          <Select
-            aria-label="Runner"
-            className="h-7 w-auto max-w-56 min-w-0 truncate border border-border bg-background px-2 text-xs shadow-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:min-w-11"
-            value={selected}
-            disabled={pending || !runners.data}
-            onChange={(event) =>
-              save.mutate({ path: { botId, sessionId: session.id }, body: { runnerId: event.target.value } })
-            }
-          >
-            <option value="">Follow bot ({own})</option>
-            {selected && !list.some((env) => env.id === selected) ? (
-              <option value={selected} disabled>
-                {effective}
-              </option>
-            ) : null}
-            {list.map((env) => (
-              <option key={env.id} value={env.id} disabled={env.status !== "available"}>
-                {env.name}
-                {env.status === "available" ? "" : ` (${env.status})`}
-              </option>
-            ))}
-          </Select>
-        ) : (
-          <span className="min-w-0 truncate text-xs text-muted-foreground" title={effective}>
-            {effective}
-          </span>
-        )}
-      </div>
-      {!session.runnerEditable ? (
-        <p className="text-xs text-muted-foreground">
-          The Runner is locked after a session starts or is forked.
-        </p>
-      ) : latest?.status === "error" ? (
-        <p role="alert" className="text-xs text-destructive">
-          {errorText(latest.error)}
-        </p>
-      ) : runners.isError ? (
-        <p role="alert" className="text-xs text-destructive">
-          {errorText(runners.error)}
-        </p>
-      ) : null}
-    </div>
-  );
+    return;
+  }
+
+  try {
+    const { data } =
+      runnerId === (session.runnerId ?? "")
+        ? await setSessionProject({ path, body: { cwd }, throwOnError: true })
+        : await setSessionRunner({ path, body: { runnerId, cwd }, throwOnError: true });
+
+    queryClient.setQueryData(key, data);
+  } catch (error) {
+    if (!matches(await read())) throw error;
+  } finally {
+    await refreshSessions(botId);
+  }
 }

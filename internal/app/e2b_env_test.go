@@ -62,6 +62,11 @@ func TestUserManagesE2BSandboxResetsAndSwitchesRunners(t *testing.T) {
 	defBot.Provider = "faux"
 	defBot.ModelID = "bash"
 	defBot.ThinkingLevel = "off"
+	beforePreview := fake.Counts().Created
+	d.must(t, http.MethodGet, "/api/bots/default/runners", nil, nil)
+	if fake.Counts().Created != beforePreview {
+		t.Fatal("preview opened a sandbox")
+	}
 	defBot.Workdir.RunnerID = envID
 	d.must(t, http.MethodPut, "/api/bots/default", defBot, &defBot)
 	d.must(t, http.MethodPost, "/api/bots/default/integrations/reload", nil, nil)
@@ -103,19 +108,49 @@ func TestUserManagesE2BSandboxResetsAndSwitchesRunners(t *testing.T) {
 		t.Fatalf("expected fresh sandbox without old report.md, got %q", missingRead)
 	}
 
-	// Switching bot back to local cleans up the E2B sandbox automatically.
+	d.setModel(t, "bash")
+	if got := taskTurn(t, d, sessionID, "echo protected > marker; cat marker"); got != "bash: protected" {
+		t.Fatal(got)
+	}
 	// The turn returns its answer before the session settles, and a busy session blocks the switch.
 	eventually(t, "session settled before switch", func() (bool, any) {
 		var info sessionListItem
 		d.must(t, http.MethodGet, fmt.Sprintf("/api/bots/default/sessions/%d", sessionID), nil, &info)
 		return !info.Busy, info.Busy
 	})
-	killsBeforeSwitch := fake.Counts().Killed
-	d.must(t, http.MethodGet, "/api/bots/default", nil, &defBot)
-	defBot.Workdir.RunnerID = ""
-	d.must(t, http.MethodPut, "/api/bots/default", defBot, &defBot)
-	if fake.Counts().Killed <= killsBeforeSwitch {
-		t.Fatalf("expected sandbox cleanup on environment switch, counts=%+v", fake.Counts())
+	assertSandboxProtected(t, d, sessionID, "", true, fake)
+}
+
+func assertSandboxProtected(t *testing.T, d *dex, id int64, target string, bound bool, fake *runnertest.FakeE2BServer) {
+	t.Helper()
+	conn := sessionDB(t, d)
+	binding := func() string {
+		var sandbox string
+		if err := conn.QueryRowContext(t.Context(), "SELECT runner_sandbox_id FROM bots WHERE id = 'default'").Scan(&sandbox); err != nil {
+			t.Fatal(err)
+		}
+		return sandbox
+	}
+	before := binding()
+	if (before != "") != bound {
+		t.Fatalf("unexpected binding %q", before)
+	}
+	var original, actual apiBot
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &original)
+	next := original
+	next.Workdir = botWorkdir{RunnerID: target}
+	next.Instructions = "must not change"
+	n := fake.Counts().Killed
+	status, body := d.call(t, http.MethodPut, "/api/bots/default", next)
+	if status != http.StatusConflict || !strings.Contains(body, "E2B sandbox") || fake.Counts().Killed != n {
+		t.Fatalf("expected sandbox protection, got %d %s, kills %d -> %d", status, body, n, fake.Counts().Killed)
+	}
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &actual)
+	if actual != original || binding() != before {
+		t.Fatal("Bot settings or sandbox binding changed")
+	}
+	if got := taskTurn(t, d, id, "cat marker"); got != "bash: protected" {
+		t.Fatalf("marker: %q", got)
 	}
 }
 
