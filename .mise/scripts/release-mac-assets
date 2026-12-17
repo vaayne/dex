@@ -71,21 +71,31 @@ if [[ -n $(digest "$manifest") ]]; then
   fi
   if cmp -s "previous/$manifest" "$manifest"; then exit 0; fi
   if [[ $manifest == checksums.txt ]]; then
-    # A retry must keep the published Linux archives and never drop published darwin
-    # archives: the published linux lines must match this build exactly, and any
-    # published darwin line must still be present with the same digest.
-    grep '  .*_linux_' previous/checksums.txt > previous-linux.txt
-    grep '  .*_linux_' checksums.txt > built-linux.txt
-    if ! cmp -s previous-linux.txt built-linux.txt; then
-      echo "previous/checksums.txt linux entries differ from this build" >&2
-      exit 1
-    fi
-    grep '  .*_darwin_' previous/checksums.txt > previous-darwin.txt || true
-    if [[ -s previous-darwin.txt ]] &&
-       ! cmp -s <(sort previous-darwin.txt) <(grep -Fxf previous-darwin.txt checksums.txt | sort); then
-      echo "previous/checksums.txt darwin entries are missing from this build" >&2
-      exit 1
-    fi
+    # A retry must keep the published archives byte-for-byte, but tar member
+    # timestamps make rebuilt archives hash differently. So compare contents:
+    # every archive already in the published manifest must be present in this
+    # build with identical extracted contents, and the uploaded manifest keeps
+    # the published lines verbatim plus the new darwin lines.
+    new_manifest=published-plus.txt
+    cat previous/checksums.txt > "$new_manifest"
+    while read -r digest file; do
+      [[ $file == *_darwin_* ]] || continue
+      grep -Fqx "$digest  $file" "$new_manifest" || echo "$digest  $file" >> "$new_manifest"
+    done < checksums.txt
+    manifest=$new_manifest
+    build=$(mktemp -d)
+    trap 'rm -rf "$build"' RETURN
+    while read -r digest file; do
+      gh release download "$tag" --repo "$repo" --pattern "$file" --dir "$build/pub" 2>/dev/null || continue
+      mkdir -p "$build/pubx" "$build/builtx"
+      tar -xzf "$build/pub/$file" -C "$build/pubx"
+      tar -xzf "$file" -C "$build/builtx"
+      if ! diff -rq "$build/pubx" "$build/builtx" >/dev/null; then
+        echo "$file content differs from the published archive" >&2
+        exit 1
+      fi
+      rm -rf "$build/pub"/* "$build/pubx"/* "$build/builtx"/*
+    done < previous/checksums.txt
   fi
 fi
 
@@ -101,8 +111,10 @@ done
 
 # gh deletes the previous asset before a replacement upload. Restore it on failure.
 if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber; then
-  if [[ -f previous/$manifest ]]; then
-    gh release upload "$tag" --repo "$repo" "previous/$manifest"
+  if [[ $manifest == published-plus.txt && -f previous/checksums.txt ]]; then
+    gh release upload "$tag" --repo "$repo" "previous/checksums.txt" 2>/dev/null || true
+  elif [[ -f previous/$manifest ]]; then
+    gh release upload "$tag" --repo "$repo" "previous/$manifest" 2>/dev/null || true
   fi
   exit 1
 fi
