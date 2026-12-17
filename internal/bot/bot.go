@@ -42,9 +42,10 @@ type Workdir struct {
 
 // SaveOptions selects the optional settings that a put request supplied.
 type SaveOptions struct {
-	SetContextWindow bool
-	KeepModelLevel   bool
-	SetWorkdir       bool
+	SetMainInstructions, SetWorkInstructions bool
+	SetContextWindow                         bool
+	KeepModelLevel                           bool
+	SetWorkdir                               bool
 }
 
 // Service owns bot settings and activity.
@@ -87,6 +88,8 @@ type Bot struct {
 	FallbackProvider string    `json:"fallbackProvider"`
 	FallbackModelID  string    `json:"fallbackModelId"`
 	Instructions     string    `json:"instructions"`
+	MainInstructions string    `json:"mainInstructions"`
+	WorkInstructions string    `json:"workInstructions"`
 	Workdir          Workdir   `json:"workdir"`
 	ContextWindow    *int      `json:"contextWindow,omitzero"`
 }
@@ -109,7 +112,7 @@ func botView(row sqlc.Bot) Bot {
 		ContextWindow: window,
 		ID:            row.ID, Name: row.Name, Provider: row.ModelProvider, ModelID: row.ModelID,
 		ThinkingLevel: row.ThinkingLevel, FallbackProvider: row.FallbackProvider, FallbackModelID: row.FallbackModelID,
-		Instructions: row.Instructions, Workdir: Workdir{RunnerID: row.RunnerID, Path: row.Cwd},
+		Instructions: row.Instructions, MainInstructions: row.MainInstructions, WorkInstructions: row.WorkInstructions, Workdir: Workdir{RunnerID: row.RunnerID, Path: row.Cwd},
 	}
 }
 
@@ -148,6 +151,12 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 		if o.KeepModelLevel && a.Provider == oldRow.ModelProvider && a.ModelID == oldRow.ModelID {
 			a.ThinkingLevel = oldRow.ThinkingLevel
 		}
+		if !o.SetMainInstructions {
+			a.MainInstructions = oldRow.MainInstructions
+		}
+		if !o.SetWorkInstructions {
+			a.WorkInstructions = oldRow.WorkInstructions
+		}
 		if !o.SetWorkdir {
 			a.Workdir = Workdir{RunnerID: oldRow.RunnerID, Path: oldRow.Cwd}
 		}
@@ -167,7 +176,7 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 			ContextWindow: window,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-			Instructions: a.Instructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
+			Instructions: a.Instructions, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
 		}); err != nil {
 			return err
 		}
@@ -199,7 +208,7 @@ func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
 	row, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{
 		ID: id, Name: a.Name, ModelProvider: a.Provider, ModelID: a.ModelID,
 		ThinkingLevel: a.ThinkingLevel, FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-		Instructions: a.Instructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, CreatedAt: time.Now().UnixMilli(),
+		Instructions: a.Instructions, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, CreatedAt: time.Now().UnixMilli(),
 	})
 	if err == nil {
 		s.Changes.Publish(change.TopicBots, change.TopicBoard)

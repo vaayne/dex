@@ -11,7 +11,7 @@ at the narrower level. It does not search the user's home for skills.
 Dex saves each Session's `cwd` in `control.sqlite`. If empty, the Session
 uses the Bot workspace on its Runner. A child can inherit its parent's directory only
 on the same Runner. At admission, Dex adds the directory's `AGENTS.md` after
-the Bot's instructions. The `project` section names the execution directory.
+the Bot's Shared and role instructions for API models. The `project` section names the execution directory. CLI hosts read project rules from their workdir.
 
 `GET /api/directories` lists visible host directories with the same path validation
 as project changes. It follows directory symlinks, marks Git repositories, sorts

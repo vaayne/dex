@@ -21,13 +21,15 @@ type botWorkdir struct {
 }
 
 type apiBot struct {
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	Provider      string     `json:"provider"`
-	ModelID       string     `json:"modelId"`
-	ThinkingLevel string     `json:"thinkingLevel"`
-	Instructions  string     `json:"instructions"`
-	Workdir       botWorkdir `json:"workdir"`
+	MainInstructions string     `json:"mainInstructions,omitempty"`
+	WorkInstructions string     `json:"workInstructions,omitempty"`
+	ID               string     `json:"id"`
+	Name             string     `json:"name"`
+	Provider         string     `json:"provider"`
+	ModelID          string     `json:"modelId"`
+	ThinkingLevel    string     `json:"thinkingLevel"`
+	Instructions     string     `json:"instructions"`
+	Workdir          botWorkdir `json:"workdir"`
 }
 
 func TestUserCreatesAndValidatesBots(t *testing.T) {
@@ -306,5 +308,38 @@ func TestUserGetsNotFoundForUnknownBots(t *testing.T) {
 		{http.MethodDelete, "/automations/missing", nil}, {http.MethodPost, "/automations/missing/run", nil}, {http.MethodGet, "/automations/missing/runs", nil},
 	} {
 		d.must(t, tc.method, base+tc.path, tc.body, nil, http.StatusNotFound)
+	}
+}
+
+func TestUserKeepsRoleInstructionsAcrossLegacyUpdates(t *testing.T) {
+	t.Parallel()
+	// Given a Bot with shared and role instructions.
+	dir := t.TempDir()
+	d := startDex(t, dir, "")
+	input := map[string]string{"name": "Layers", "provider": "faux", "modelId": "echo", "instructions": "shared", "mainInstructions": "front", "workInstructions": "worker"}
+	var created apiBot
+	d.must(t, http.MethodPost, "/api/bots", input, &created, http.StatusCreated)
+	path := "/api/bots/" + created.ID
+	// When an older client saves the model and Dex restarts.
+	delete(input, "mainInstructions")
+	delete(input, "workInstructions")
+	input["modelId"] = "section"
+	d.must(t, http.MethodPut, path, input, nil)
+	d.stop()
+	d = startDex(t, dir, "")
+	// Then both additions survive and the Owner can clear just one.
+	var got struct {
+		Instructions     string `json:"instructions"`
+		MainInstructions string `json:"mainInstructions"`
+		WorkInstructions string `json:"workInstructions"`
+	}
+	d.must(t, http.MethodGet, path, nil, &got)
+	if got.Instructions != "shared" || got.MainInstructions != "front" || got.WorkInstructions != "worker" {
+		t.Fatalf("after restart: %+v", got)
+	}
+	input["workInstructions"] = ""
+	d.must(t, http.MethodPut, path, input, &got)
+	if got.MainInstructions != "front" || got.WorkInstructions != "" {
+		t.Fatalf("after clear: %+v", got)
 	}
 }

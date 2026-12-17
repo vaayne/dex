@@ -1499,6 +1499,14 @@ export type Bot = {
     fallbackModelId: string;
     instructions: string;
     /**
+     * Additional instructions for Main. Omit to keep the value.
+     */
+    mainInstructions?: string;
+    /**
+     * Additional instructions for work sessions. Omit to keep the value.
+     */
+    workInstructions?: string;
+    /**
      * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
      */
     workdir: Workdir;
@@ -1526,6 +1534,14 @@ export type BotInput = {
     fallbackModelId?: string;
     instructions?: string;
     /**
+     * Additional instructions for Main. Omit to keep the value.
+     */
+    mainInstructions?: string;
+    /**
+     * Additional instructions for work sessions. Omit to keep the value.
+     */
+    workInstructions?: string;
+    /**
      * The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
      */
     workdir?: Workdir;
@@ -1552,6 +1568,14 @@ export type CreateBotInput = {
      */
     fallbackModelId?: string;
     instructions?: string;
+    /**
+     * Additional instructions for Main. Omit to keep the value.
+     */
+    mainInstructions?: string;
+    /**
+     * Additional instructions for work sessions. Omit to keep the value.
+     */
+    workInstructions?: string;
 };
 
 /**
@@ -2192,6 +2216,14 @@ export type BotWritable = {
      */
     fallbackModelId: string;
     instructions: string;
+    /**
+     * Additional instructions for Main. Omit to keep the value.
+     */
+    mainInstructions?: string;
+    /**
+     * Additional instructions for work sessions. Omit to keep the value.
+     */
+    workInstructions?: string;
     /**
      * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
      */

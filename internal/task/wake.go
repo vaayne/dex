@@ -57,7 +57,7 @@ func FilterDecision(ctx context.Context, q *sqlc.Queries, wake sqlc.Submission) 
 func (l *Ledger) queueWake(ctx context.Context, botID string, task sqlc.Task, reason string, now int64) (bool, error) {
 	item := WakeItem{Reason: reason}
 	if reason == WakeAssigned {
-		item.Output = "Start delivery for this Task. Read the Timeline with task_read first. You cannot set status to done; when verified, call task_update with status=\"in_review\" and concrete evidence in result. If blocked on missing prerequisites or an Owner decision, call ask_user naming the missing prerequisites."
+		item.Output = "Start delivery for this Task. Check the Timeline first when available."
 	}
 	return l.queueDecision(ctx, botID, task, item, "reject", now)
 }

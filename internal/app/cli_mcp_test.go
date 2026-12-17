@@ -262,6 +262,10 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			project := t.TempDir()
 			release := holdCLIMCP(t, project)
 			start := cliToolListTurn(t, d, kind)
+			var bot apiBot
+			d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+			bot.MainInstructions, bot.WorkInstructions = "front-only-fixture", "work-only-fixture"
+			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 
 			// Given all tools callable by a native model for this Session kind (eager + deferred).
 			native := start("faux", "all-tools", t.TempDir())()
@@ -331,7 +335,8 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
 				"You are the front desk": kind == "Main", "Continue until the work is complete or blocked": kind != "Main",
-				"This is a child session":                                        child,
+				"This is a child session": child,
+				"front-only-fixture":      kind == "Main", "work-only-fixture": kind != "Main",
 				"accept Tasks assigned to this Bot":                              kind == "Main",
 				"You cannot set status to done":                                  false,
 				"Never create or reopen a Task":                                  false,

@@ -1,25 +1,22 @@
+import type { InstructionDraft } from "./app-state";
 import { useBotId } from "./bot-scope";
 import { useMutation } from "@tanstack/react-query";
 import { saveBot } from "./bot";
-import { useApp } from "./app-state";
+import { instructionChanges, useApp } from "./app-state";
 
 export const instructionsLimit = 32000;
 
 /** The unsaved draft differs from what the bot runs with. */
-export function instructionsDirty(draft: string | null, saved: string | undefined) {
-  return draft !== null && draft !== saved;
+export function instructionsDirty(draft: InstructionDraft | null, saved: InstructionDraft | undefined) {
+  return Object.keys(instructionChanges(draft, saved)).length > 0;
 }
 
-/**
- * The instructions draft and its save. The draft lives in app state, so the editor keeps it when
- * the page changes or the side panel closes.
- */
-export function useInstructions(saved: string) {
+export function useInstructions(saved: InstructionDraft) {
   const botId = useBotId();
   const { draft, setDraft, settleDraft, notify } = useApp();
 
   const save = useMutation({
-    mutationFn: (instructions: string) => saveBot(botId, (bot) => ({ ...bot, instructions })),
+    mutationFn: (value: InstructionDraft) => saveBot(botId, (bot) => ({ ...bot, ...value })),
     onSuccess: (_, value) => {
       // Edits typed during the save stay as a new draft, also when they were typed on a new visit
       // to this page.
@@ -33,5 +30,24 @@ export function useInstructions(saved: string) {
     },
   });
 
-  return { text: draft ?? saved, dirty: instructionsDirty(draft, saved), setDraft, save };
+  function edit(key: keyof InstructionDraft, value: string) {
+    const next = { ...draft, [key]: value };
+
+    // A pending write can turn a return to the old value into a new edit.
+    const writing = save.isPending && save.variables[key] !== undefined;
+
+    if (!writing && value === (saved[key] ?? "")) delete next[key];
+    setDraft(next);
+  }
+
+  const changes = instructionChanges(draft, saved);
+
+  return {
+    text: { ...saved, ...draft },
+    changes,
+    dirty: Object.keys(changes).length > 0,
+    edit,
+    setDraft,
+    save,
+  };
 }

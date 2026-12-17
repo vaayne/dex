@@ -25,7 +25,7 @@ type QuestionInfo struct {
 	Options []string `json:"options"`
 }
 
-const askUserRules = `Use ask_user when you need the user to decide between 2 to 4 options before you can go on. Call it alone, with no other tool call in the same message, and write no text after it: the call ends your turn. The user answers in a later input that starts with "Answer to:". Do not use ask_user to get approval for side effects.`
+const askUserRules = "Use ask_user when you need the user to decide between 2 to 4 options and this input permits questions. Never for Automation or side-effect approval. Call alone and end the turn without text. Replies start with \"Answer to:\"."
 
 // AskUserExtension adds the question tool. Only Main and top-level Web sessions have it. The question is
 // saved in control; the engine only ends the turn.

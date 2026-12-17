@@ -60,7 +60,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	if created.ModelID != defaults.ModelID || created.ThinkingLevel != defaults.ThinkingLevel || created.Workdir != defaults.Workdir {
 		t.Fatalf("new Bot did not copy model and workdir: %+v", created)
 	}
-	if created.ID == "" || created.Instructions != "Write concise notes." {
+	if created.ID == "" || created.Instructions != "Write concise notes." || created.MainInstructions != "" || created.WorkInstructions != "" {
 		t.Fatalf("created Bot = %q, instructions = %q", created.ID, created.Instructions)
 	}
 	var extra api.Session

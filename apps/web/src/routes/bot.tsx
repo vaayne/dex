@@ -86,10 +86,10 @@ function Bot({ settings }: { settings: Settings }) {
       <div id="instructions">
         <Section
           title="Instructions"
-          caption="Adds to this bot's system prompt. Changes apply from the next message."
+          caption="Changes apply from the next message. Leave Main or Work empty to use Shared alone."
         >
           <Panel className="p-1">
-            <InstructionsEditor saved={settings.bot.instructions} rows={10} />
+            <InstructionsEditor saved={settings.bot} />
           </Panel>
         </Section>
       </div>

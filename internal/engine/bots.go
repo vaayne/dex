@@ -485,7 +485,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 		cliTools.tools[tool] = cliMCPTool{native: tool}
 	}
 	code := durablecode.CreateExtension(durablecode.ToolOptions{Sandbox: a.codeSandbox, Models: new(false), InlineBudget: new(0)})
-	code.Tools[0].Description += "\n\nUse tool_search and call tools directly for Owner approval or to end a turn."
+	code.Tools[0].Description = "Run JavaScript that calls other tools. Supply a raw async function body. No Node, filesystem, network or timers. Use await searchTools(query), await describeTool(name), then return await tools.name(args). Catch errors and check object results for failures. Pending calls cancel on exit. Use text(value), image(dataUrl), store(key,value), load(key). Use tool_search and call tools directly for Owner approval or to end a turn."
 	coding := codingTools(session, a.config.BashTimeout, loaded.Vault)
 	runnerCoding := runnerCodingTools(cliTools, envs, coding)
 	skills := files.skillExtension(cliTools, envs, builtinSkills)

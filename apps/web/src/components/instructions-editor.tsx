@@ -1,33 +1,49 @@
+import type { InstructionDraft } from "../lib/app-state";
 import { useId } from "react";
 import { instructionsLimit, useInstructions } from "../lib/instructions";
 import { Textarea } from "./form";
 import { Button } from "./ui/button";
 import { Failure, Spinner } from "./feedback";
 
-/**
- * The instructions textarea with its save row. The settings page frames it in a section;
- * the timeline frames it in a side panel. Both share one draft, so the text follows the user.
- */
-export function InstructionsEditor({ saved, rows }: { saved: string; rows?: number }) {
+const fields = [
+  ["instructions", "Shared", "All sessions. Dreams use only privacy and language preferences."],
+  ["mainInstructions", "Main", "Added to Shared in Main, including scheduled runs in Main."],
+  [
+    "workInstructions",
+    "Work",
+    "Added to Shared in other sessions, including children, Tasks and separate Automation sessions.",
+  ],
+] as const;
+
+export function InstructionsEditor({ saved }: { saved: InstructionDraft }) {
   const status = useId();
-  const { text, dirty, setDraft, save } = useInstructions(saved);
+  const { text, changes, dirty, edit, setDraft, save } = useInstructions(saved);
 
   return (
     <>
-      <Textarea
-        aria-label="Bot instructions"
-        aria-describedby={status}
-        rows={rows}
-        value={text}
-        maxLength={instructionsLimit}
-        placeholder="For example: Reply in the language I write in."
-        onChange={(e) => setDraft(e.target.value)}
-        className="rounded-lg font-sans text-sm leading-relaxed shadow-none focus:shadow-none"
-      />
+      {fields.map(([key, label, hint]) => (
+        <label key={key} className="block space-y-1 p-2 text-sm dex-touch:text-dex-body">
+          <span className="flex items-center justify-between gap-2 font-medium">
+            {label}
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+              {(text[key] ?? "").length.toLocaleString()} / {instructionsLimit.toLocaleString()}
+            </span>
+          </span>
+          <span id={status + key} className="block text-xs text-muted-foreground">
+            {hint}
+          </span>
+          <Textarea
+            aria-label={label + " instructions"}
+            aria-describedby={status + key + " " + status}
+            rows={key === "instructions" ? 5 : 3}
+            value={text[key] ?? ""}
+            maxLength={instructionsLimit}
+            onChange={(e) => edit(key, e.target.value)}
+            className="rounded-lg font-sans text-sm leading-relaxed shadow-none focus:shadow-none"
+          />
+        </label>
+      ))}
       <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2">
-        <span className="font-mono text-xs text-muted-foreground tabular-nums">
-          {text.length.toLocaleString()} / {instructionsLimit.toLocaleString()}
-        </span>
         <span id={status} aria-live="polite" className="min-w-0 text-xs text-muted-foreground">
           {dirty ? "Unsaved draft. Runs use the saved instructions until you save." : null}
         </span>
@@ -49,7 +65,7 @@ export function InstructionsEditor({ saved, rows }: { saved: string; rows?: numb
           variant="default"
           aria-label="Save instructions"
           disabled={!dirty || save.isPending}
-          onClick={() => save.mutate(text)}
+          onClick={() => save.mutate(changes)}
         >
           {save.isPending ? (
             <Spinner className="border-primary-foreground/30 border-t-primary-foreground" />

@@ -235,7 +235,20 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	pin.Command, pin.Runtime = provider.Command, provider.Args
 	// Keep machine-readable CLI event bodies intact. Send guidance through the
 	// instructions path, including the initial user-turn fallback for older CLIs.
-	pin.SystemEventGuidance = systemTurnGuidance
+	if p.Source != db.SourceDream {
+		pin.SystemEventGuidance = systemTurnGuidance
+		pin.OfflineRole = workRole
+		if conv.ChannelKey == MainKey {
+			pin.OfflineRole = mainRole
+		}
+		if conv.ParentID.Valid {
+			pin.OfflineRole += " " + childRules
+		}
+	}
+	if p.Source == db.SourceAutomation {
+		turn.prompt.ToolSuffix = BoundRoutineCheckSuffix
+		turn.prompt.OfflineSuffix = "\n\nAutomation reporting instructions (for this input only): " + automationLimits + " Reporting is unavailable. This run will fail."
+	}
 	turn.pin = pin
 
 	s.writeMu.Lock()

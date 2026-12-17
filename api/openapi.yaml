@@ -4916,6 +4916,14 @@ components:
           description: Empty when no fallback model is chosen. Needs a model.,
         }
         instructions: { type: string }
+        mainInstructions: {
+          type: string,
+          description: Additional instructions for Main. Omit to keep the value.,
+        }
+        workInstructions: {
+          type: string,
+          description: Additional instructions for work sessions. Omit to keep the value.,
+        }
         workdir:
           allOf:
             - $ref: "#/components/schemas/Workdir"
@@ -4945,6 +4953,14 @@ components:
           description: Empty when no fallback model is chosen. Needs a model.,
         }
         instructions: { type: string }
+        mainInstructions: {
+          type: string,
+          description: Additional instructions for Main. Omit to keep the value.,
+        }
+        workInstructions: {
+          type: string,
+          description: Additional instructions for work sessions. Omit to keep the value.,
+        }
         workdir:
           allOf:
             - $ref: "#/components/schemas/Workdir"
@@ -4986,6 +5002,14 @@ components:
           description: Omitted copies the default bot's fallback model. Empty chooses none.,
         }
         instructions: { type: string }
+        mainInstructions: {
+          type: string,
+          description: Additional instructions for Main. Omit to keep the value.,
+        }
+        workInstructions: {
+          type: string,
+          description: Additional instructions for work sessions. Omit to keep the value.,
+        }
 
     ThinkingLevel:
       type: string

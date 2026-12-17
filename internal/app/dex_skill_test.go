@@ -30,6 +30,7 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			var bot apiBot
 			d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
 			bot.Instructions = "owner-instruction-fixture"
+			bot.MainInstructions, bot.WorkInstructions = "front-only-fixture", "work-only-fixture"
 			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture")
 			writeFile(t, filepath.Join(dir, "memory", "agents", "default", "MEMORY.md"), "bot-memory-fixture")
@@ -46,6 +47,7 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			for marker, present := range map[string]bool{
 				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
 				"This is a child session": strings.HasPrefix(kind, "Child"), "You are the front desk": kind == "Main",
+				"front-only-fixture": kind == "Main", "work-only-fixture": kind != "Main",
 				"accept Tasks assigned to this Bot": kind == "Main",
 				"You cannot set status to done":     false,
 				"Never create or reopen a Task":     false,
@@ -265,6 +267,50 @@ func TestUserReadsTheSameReadOnlyDexReferenceOnBothBackends(t *testing.T) {
 			return err
 		}); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestUserKeepsMainPromptAcrossInputSources(t *testing.T) {
+	t.Parallel()
+	// Given a Main that never searches for more tools.
+	d := startDex(t, t.TempDir(), "")
+	requests := registerCLITestAPI(t, d, nil)
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{"name": "Dex", "provider": "cli-test-api", "modelId": "test-api", "mainInstructions": "MAIN_ONLY", "workInstructions": "WORK_ONLY"}, nil)
+	id := d.mainSession(t)
+	// When an Automation runs between Owner messages.
+	waitAnswer(t, d, d.send(t, id, "first"))
+	var routine automationInfo
+	d.must(t, http.MethodPost, routinesPath, boundRoutine(id, "scheduled"), &routine, http.StatusCreated)
+	run := d.runNow(t, routine.ID)
+	settledRoutine(t, d, routine.ID, run.ID)
+	waitAnswer(t, d, d.send(t, id, "last"))
+	// Then the system and tools stay the same. Only the scheduled input asks for a report.
+	var system, tools string
+	for i := range 3 {
+		var req struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+			Tools jsontext.Value `json:"tools"`
+		}
+		select {
+		case raw := <-requests:
+			if err := json.Unmarshal([]byte(raw), &req); err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("missing model request")
+		}
+		if i == 0 {
+			system, tools = req.Messages[0].Content, string(req.Tools)
+		}
+		if !strings.Contains(system, "MAIN_ONLY") || strings.Contains(system, "WORK_ONLY") || strings.Contains(system, "Automation reporting instructions") || system != req.Messages[0].Content || tools != string(req.Tools) {
+			t.Fatalf("Main prompt or tools changed on input %d", i)
+		}
+		current := req.Messages[len(req.Messages)-1].Content
+		if strings.Contains(current, "Automation reporting instructions") != (i == 1) {
+			t.Fatalf("input %d: %s", i, current)
 		}
 	}
 }

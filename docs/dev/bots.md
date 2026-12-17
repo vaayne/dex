@@ -80,6 +80,23 @@ See [Channels](channels.md) for pairing and runtime status.
 
 ## Settings
 
+Bot Settings keeps one draft per Bot. The sidebar shows which Bots have a draft.
+Each field accepts
+up to 32,000 UTF-16 code units in the editor. The HTTP request limit is
+256 KiB for the entire encoded body. A failed save keeps the draft.
+An OAR input that exceeds the host limit fails without truncation.
+
+- Shared (`instructions`) keeps the existing text. New Bots start with
+  empty instructions unless the caller supplies them.
+- Main (`mainInstructions`) adds text for Main.
+- Work (`workInstructions`) adds text for other Sessions, including
+  children, Task delivery and separate Automation Sessions.
+
+Dex joins the nonblank parts with a blank line. Dreams use only the privacy
+and language rules in Shared. Omitting either role field on update preserves
+its value. An empty string clears it. `bot_list` shows only the first line
+of Shared. Use `bot_get` for the full text.
+
 The web UI edits all settings.
 [`settings.Service`](../../internal/settings/settings.go) owns providers, model
 checks, and the access token. [`bot.Service`](../../internal/bot/bot.go)

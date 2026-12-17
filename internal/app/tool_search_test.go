@@ -15,6 +15,13 @@ func TestUserFindsBuiltInToolsWithoutMCP(t *testing.T) {
 	watch := d.watch(t, d.newSessionWithMessage(t, `tool_search {"query":"memory_search"}`))
 
 	// Then it finds that tool without exposing retired tools.
+	for query, name := range map[string]string{"create child session": "session_new", "interrupt child session": "session_stop", "compact context": "session_compact"} {
+		w := d.watch(t, d.newSessionWithMessage(t, `tool_search {"query":"`+query+`"}`))
+		w.until(t, "natural language search", answeredWith("tool: "))
+		if got := w.tr.items[len(w.tr.items)-1].Text; !strings.Contains(got, name+":") {
+			t.Errorf("%s missing from %s", name, got)
+		}
+	}
 	watch.until(t, "built-in tool search", answeredWith("memory_search:"))
 	for _, name := range []string{"telegram_message", "stay_silent"} {
 		watch := d.watch(t, d.newSessionWithMessage(t, `tool_search {"query":"`+name+`"}`))

@@ -27,8 +27,8 @@ func TestUserKeepsBotModelSettingsAfterUpgrade(t *testing.T) {
 	if _, err = p.UpTo(ctx, 20261216120000); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = conn.ExecContext(ctx, `INSERT INTO bots(id,name,model_provider,model_id,thinking_level,runner_id,created_at)
- VALUES ('a','A','p','m','off','remote',1),('b','B','p','m','high','',2)`); err != nil {
+	if _, err = conn.ExecContext(ctx, `INSERT INTO bots(id,name,model_provider,model_id,thinking_level,runner_id,instructions,created_at)
+ VALUES ('a','A','p','m','off','remote','shared',1),('b','B','p','m','high','','',2)`); err != nil {
 		t.Fatal(err)
 	}
 	if err = conn.Close(); err != nil {
@@ -53,6 +53,10 @@ func TestUserKeepsBotModelSettingsAfterUpgrade(t *testing.T) {
 		if level != want || cwd != "" || id == "a" && runner != "remote" {
 			t.Fatalf("%s: level=%q runner=%q cwd=%q", id, level, runner, cwd)
 		}
+	}
+	a, err := q.GetBot(ctx, "a")
+	if err != nil || a.Instructions != "shared" || a.MainInstructions != "" || a.WorkInstructions != "" {
+		t.Fatalf("instructions after upgrade: %+v %v", a, err)
 	}
 	var result string
 	if err = upgraded.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&result); err != nil || result != "ok" {

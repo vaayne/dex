@@ -336,7 +336,7 @@ function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path:
   const botId = bot.id!;
   const navigate = useNavigate();
   const { draft } = useApp();
-  const dirty = instructionsDirty(draft, bot.instructions);
+  const dirty = instructionsDirty(draft, bot);
   const automationFailed = Boolean(bot.activity?.automationFailed);
   const [open, setOpen] = useState(false);
   const [menuPath, setMenuPath] = useState(path);

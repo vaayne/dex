@@ -33,7 +33,7 @@ func (h *handler) CreateBot(ctx context.Context, req api.CreateBotRequestObject)
 		ThinkingLevel:    thinking,
 		FallbackProvider: b.FallbackProvider,
 		FallbackModelID:  b.FallbackModelId,
-		Instructions:     b.Instructions,
+		Instructions:     b.Instructions, MainInstructions: b.MainInstructions, WorkInstructions: b.WorkInstructions,
 	})
 	if err != nil {
 		return nil, err
@@ -62,11 +62,11 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 			return nil, err
 		}
 	}
-	options := bot.SaveOptions{SetContextWindow: len(b.ContextWindow) != 0}
+	options := bot.SaveOptions{SetMainInstructions: b.MainInstructions != nil, SetWorkInstructions: b.WorkInstructions != nil, SetContextWindow: len(b.ContextWindow) != 0}
 	a := bot.Bot{
 		Name: b.Name, Provider: b.Provider, ModelID: b.ModelId,
 		FallbackProvider: deref(b.FallbackProvider), FallbackModelID: deref(b.FallbackModelId),
-		Instructions: deref(b.Instructions), ContextWindow: window,
+		Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions), ContextWindow: window,
 	}
 	if b.ThinkingLevel != nil {
 		a.ThinkingLevel = string(*b.ThinkingLevel)

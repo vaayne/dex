@@ -66,6 +66,8 @@ type Bot struct {
 	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
 	Cwd                       string         `json:"cwd"`
 	ThinkingLevel             string         `json:"thinking_level"`
+	MainInstructions          string         `json:"main_instructions"`
+	WorkInstructions          string         `json:"work_instructions"`
 }
 
 type BotDeletion struct {

@@ -493,7 +493,7 @@ function BotGroup({
 }) {
   const botId = bot.id!;
   const { draft } = useApp();
-  const dirty = instructionsDirty(draft, bot.instructions);
+  const dirty = instructionsDirty(draft, bot);
 
   const label = [bot.name, dirty ? "instructions draft" : "", status ? statusLabel[status] : ""]
     .filter(Boolean)
