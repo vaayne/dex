@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Keep the signed app feed and archive checksums behind their downloads.
-set -euo pipefail
+set -euxo pipefail
 
 feed=appcast-macos_arm64.xml
 repo=${GITHUB_REPOSITORY:?}
@@ -62,8 +62,8 @@ else
   files=(*_darwin_*.tar.gz)
 fi
 
-mkdir previous
 if [[ -n $(digest "$manifest") ]]; then
+  mkdir -p previous
   gh release download "$tag" --repo "$repo" --pattern "$manifest" --dir previous
   # Re-running the failed smoke test can produce a different signed DMG.
   if [[ $manifest == "$feed" ]] && grep -Fq "url=\"$base/$tag/$dmg\"" "previous/$feed"; then
@@ -86,7 +86,8 @@ if [[ -n $(digest "$manifest") ]]; then
     build=$(mktemp -d)
     trap 'rm -rf "$build"' RETURN
     while read -r digest file; do
-      gh release download "$tag" --repo "$repo" --pattern "$file" --dir "$build/pub" 2>/dev/null || continue
+      [[ -f $file ]] || { echo "published archive $file is not in this build" >&2; exit 1; }
+      gh release download "$tag" --repo "$repo" --pattern "$file" --dir "$build/pub"
       mkdir -p "$build/pubx" "$build/builtx"
       tar -xzf "$build/pub/$file" -C "$build/pubx"
       tar -xzf "$file" -C "$build/builtx"
@@ -112,7 +113,7 @@ done
 # gh deletes the previous asset before a replacement upload. Restore it on failure.
 manifest_name=$manifest
 [[ $manifest == checksums.txt.new ]] && manifest_name=checksums.txt
-if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber --name "$manifest_name"; then
+if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber --name "$manifest_name" 2>&1 | sed 's/^/[upload] /'; then
   if [[ $manifest == checksums.txt.new && -f previous/checksums.txt ]]; then
     gh release upload "$tag" --repo "$repo" "previous/checksums.txt" 2>/dev/null || true
   elif [[ -f previous/$manifest ]]; then
