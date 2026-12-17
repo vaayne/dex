@@ -40,6 +40,8 @@ jobs:
         env:
           SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
           INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$SELF_HOSTED_MAC" == true ]]; then
             if [[ ! $GITHUB_REF =~ ^refs/heads/release/[^/]+$ || -n "$INPUT_TAG" ]]; then
