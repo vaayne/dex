@@ -7,6 +7,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      self_hosted_mac:
+        description: "Use the dedicated dex-release Mac on a trusted release/* branch. Leave tag empty."
+        type: boolean
+        default: false
       tag:
         description: "Optional tag to release (defaults to v<VERSION>)"
         required: false
@@ -25,6 +29,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
+      mac_runner: ${{ steps.resolve.outputs.mac_runner }}
       should_release: ${{ steps.resolve.outputs.should_release }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -32,8 +37,19 @@ jobs:
           fetch-depth: 0
       - id: resolve
         env:
+          SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
           INPUT_TAG: ${{ inputs.tag }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$SELF_HOSTED_MAC" == true ]]; then
+            if [[ ! $GITHUB_REF =~ ^refs/heads/release/[^/]+$ || -n "$INPUT_TAG" ]]; then
+              echo 'Select a trusted release/* branch and leave tag empty for a self-hosted Mac.' >&2
+              exit 1
+            fi
+            echo 'mac_runner=["self-hosted","macOS","ARM64","dex-release"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mac_runner=["macos-26"]' >> "$GITHUB_OUTPUT"
+          fi
+
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" ]]; then
             tag="$INPUT_TAG"
           elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
@@ -63,29 +79,37 @@ jobs:
     uses: ./.github/workflows/check.yml
 
   mac-app:
-    name: Package Mac app
-    needs: prepare
+    name: Package Mac app and smoke-test darwin_arm64
+    needs: [prepare, server]
     if: needs.prepare.outputs.should_release == 'true'
-    runs-on: macos-26
-    timeout-minutes: 15
+    runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      app_ready: ${{ steps.upload.outcome == 'success' }}
+      server_ready: ${{ steps.smoke.outcome == 'success' }}
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      TARGET: darwin_arm64
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # .mise/scripts/release-notes reads origin/main for a stable release.
       - uses: jdx/mise-action@v5.6.0
         with:
-          install: false
+          install: true
+          cache: false
       - run: mise run install
       - run: mise run check apple
       - run: DEX_SKIP_WEB_BUILD=1 .mise/scripts/release-mac-app "$RELEASE_TAG"
         env:
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
       # Verify here, not in a later job that can wait for another macOS runner.
       - name: Verify the Mac app and write its checksum
         working-directory: .local/release/${{ needs.prepare.outputs.tag }}
-        env:
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           version=${RELEASE_TAG#v}
           version=${version%%-*}
@@ -102,7 +126,8 @@ jobs:
           plutil -extract SUFeedURL raw "$app/Contents/Info.plist" | grep -q '/releases/latest/download/appcast-macos_arm64.xml$'
           plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist"
           shasum -a 256 "$archive" > "$archive.sha256"
-      - uses: actions/upload-artifact@v7.0.2
+      - id: upload
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: mac-app
           path: |
@@ -112,6 +137,42 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
+      # Run the server checks even if the app build failed.
+      - &download-server
+        name: Download and verify server archives
+        id: download
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/smoke"
+          cd "$RUNNER_TEMP/smoke"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name server
+          grep " dex_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
+          grep " dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
+          tar -xzf "dex_${RELEASE_TAG}_${TARGET}.tar.gz" dex
+          tar -xzf "dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz" dex-agent
+      - &smoke-server
+        name: Smoke test
+        id: smoke
+        if: ${{ !cancelled() && steps.download.outcome == 'success' }}
+        working-directory: ${{ runner.temp }}/smoke
+        run: |
+          test "$(./dex-agent version)" = "dex-agent $RELEASE_TAG"
+          data="$(mktemp -d)"
+          DEX_ADDR=127.0.0.1:18787 DEX_DATA_DIR="$data" ./dex &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          for _ in $(seq 100); do
+            health="$(curl -fsS http://127.0.0.1:18787/api/health 2>/dev/null)" && break
+            sleep 0.2
+          done
+          echo "$health"
+          test "$(jq -r .version <<<"$health")" = "$RELEASE_TAG"
+          # The model list comes from the native agent runtime.
+          curl -fsS http://127.0.0.1:18787/api/models | jq -e .models
+          page="$(curl -fsS http://127.0.0.1:18787/)"
+          grep -q '<div id="root">' <<<"$page"
 
   android-app:
     name: Package Android app
@@ -207,54 +268,16 @@ jobs:
     permissions:
       actions: read
     env:
-      GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       TARGET: ${{ matrix.target }}
-    steps: &smoke
-      - name: Download
-        run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name server
-          grep " dex_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
-          grep " dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
-          tar -xzf "dex_${RELEASE_TAG}_${TARGET}.tar.gz" dex
-          tar -xzf "dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz" dex-agent
-      - name: Smoke test
-        run: |
-          test "$(./dex-agent version)" = "dex-agent $RELEASE_TAG"
-          data="$(mktemp -d)"
-          DEX_ADDR=127.0.0.1:18787 DEX_DATA_DIR="$data" ./dex &
-          pid=$!
-          trap 'kill "$pid"' EXIT
-          for _ in $(seq 100); do
-            health="$(curl -fsS http://127.0.0.1:18787/api/health 2>/dev/null)" && break
-            sleep 0.2
-          done
-          echo "$health"
-          test "$(jq -r .version <<<"$health")" = "$RELEASE_TAG"
-          # The model list comes from the native agent runtime.
-          curl -fsS http://127.0.0.1:18787/api/models | jq -e .models
-          page="$(curl -fsS http://127.0.0.1:18787/)"
-          grep -q '<div id="root">' <<<"$page"
+    steps:
+      - *download-server
+      - *smoke-server
 
-  # A separate job, so that a candidate does not wait for a macOS runner.
-  smoke-mac:
-    name: Smoke darwin_arm64
-    needs: [prepare, server]
-    runs-on: macos-26
-    timeout-minutes: 10
-    permissions:
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      TARGET: darwin_arm64
-    steps: *smoke
-
-  # A stable release becomes the latest release, and the installed apps read their appcasts from
-  # it. Publish it only when every file is ready.
   publish-stable:
-    name: Publish stable release
-    needs: [prepare, check, smoke-linux, smoke-mac, mac-app, android-app]
+    name: Publish stable Linux and Android release
+    concurrency: release-latest
+    needs: [prepare, check, smoke-linux, android-app]
     if: "!contains(needs.prepare.outputs.tag, '-')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -272,11 +295,14 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          names=(--name server)
-          [[ $RELEASE_TAG == *-* ]] || names+=(--name mac-app --name android-app)
           files="$RUNNER_TEMP/release"
-          gh run download "$GITHUB_RUN_ID" "${names[@]}" --dir "$files"
-          find "$files" -type f -print0 | xargs -0 bash .mise/scripts/release-publish "$RELEASE_TAG"
+          gh run download "$GITHUB_RUN_ID" --name server --dir "$files"
+          extra=()
+          if [[ $RELEASE_TAG != *-* ]]; then
+            gh run download "$GITHUB_RUN_ID" --name android-app --dir "$files/android"
+            extra=("$files"/android/*)
+          fi
+          bash .mise/scripts/release-publish "$RELEASE_TAG" "$files" "${extra[@]}"
 
   # A candidate is never the latest release. Publish its server first and add each app when ready.
   publish-candidate:
@@ -299,19 +325,30 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       APP: android-app
-    steps: &add-app
+    steps:
       - run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$APP" --dir app
           gh release upload "$RELEASE_TAG" app/* --repo "$GITHUB_REPOSITORY" --clobber
 
-  candidate-mac:
-    name: Add Mac app to candidate
-    needs: [prepare, publish-candidate, mac-app]
+  add-mac:
+    name: Add verified Mac files
+    needs: [prepare, publish-stable, publish-candidate, mac-app]
+    if: >-
+      !cancelled() &&
+      (needs.publish-stable.result == 'success' || needs.publish-candidate.result == 'success') &&
+      (needs.mac-app.outputs.app_ready == 'true' || needs.mac-app.outputs.server_ready == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions: *publish-permissions
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      APP: mac-app
-    steps: *add-app
+    env: *publish-env
+    steps:
+      - uses: actions/checkout@v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+      - name: Add Mac app
+        if: needs.mac-app.outputs.app_ready == 'true'
+        run: bash .mise/scripts/release-mac-assets app
+      - name: Add macOS server and agent
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.mac-app.outputs.server_ready == 'true' }}
+        run: bash .mise/scripts/release-mac-assets server

@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Keep the signed app feed and archive checksums behind their downloads.
+set -euo pipefail
+
+feed=appcast-macos_arm64.xml
+repo=${GITHUB_REPOSITORY:?}
+base="https://github.com/$repo/releases/download"
+api="repos/$repo/releases"
+
+root=$PWD
+verify_signature() {
+  local key
+  key=$(awk '/^  key:/ {print $2}' "$root/apps/native/nsgo.yaml")
+  sed -n 's/.* sparkle:edSignature="\([^"]*\)".*/\1/p' <<< "$enclosure" | base64 -d > signature
+  # The DER header identifies a raw Ed25519 public key.
+  { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; echo "$key" | base64 -d; } > public.der
+  openssl pkeyutl -verify -pubin -inkey public.der -keyform DER -rawin -in "$dmg" -sigfile signature
+}
+
+if [[ $1 == carry ]]; then
+  cd "$3"
+  gh release download "$2" --repo "$repo" --pattern "$feed"
+  enclosure=$(grep '<enclosure ' "$feed")
+  url=$(sed -n 's/.* url="\([^"]*\)".*/\1/p' <<< "$enclosure")
+  digest=$(sed -n 's/.* sparkle:sha256="\([a-f0-9]\{64\}\)".*/\1/p' <<< "$enclosure")
+  old=${url#"$base/"}
+  old=${old%%/*}
+  [[ $old =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $url == "$base/$old/dex-${old#v}-macos-arm64.dmg" ]]
+  dmg=$(basename "$url")
+  gh release download "$old" --repo "$repo" --pattern "$dmg"
+  echo "$digest  $dmg" | sha256sum -c -
+  verify_signature
+  exit
+fi
+
+tag=${RELEASE_TAG:?}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+assets=$(gh api "$api/tags/$tag" | jq -c '.assets')
+digest() {
+  jq -r --arg name "$1" '.[] | select(.name == $name and .state == "uploaded") | .digest' <<< "$assets"
+}
+
+if [[ $1 == app ]]; then
+  manifest=$feed
+  gh run download "$GITHUB_RUN_ID" --repo "$repo" --name mac-app
+  version=${tag#v}
+  dmg="dex-${version%%-*}-macos-arm64.dmg"
+  sha256sum -c "$dmg.sha256"
+  # NSGo signs the DMG bytes and uses the numeric Apple version for its URL.
+  sed -i "/<enclosure /s|/download/v${version%%-*}/|/download/$tag/|g" "$feed"
+  enclosure=$(grep '<enclosure ' "$feed")
+  grep -Fq "url=\"$base/$tag/$dmg\"" <<< "$enclosure"
+  grep -Fq "sparkle:sha256=\"$(cut -d' ' -f1 "$dmg.sha256")\"" <<< "$enclosure"
+  verify_signature
+  files=("$dmg" "$dmg.sha256")
+else
+  manifest=checksums.txt
+  gh run download "$GITHUB_RUN_ID" --repo "$repo" --name server
+  sha256sum -c checksums.txt
+  files=(*_darwin_*.tar.gz)
+fi
+
+mkdir previous
+if [[ -n $(digest "$manifest") ]]; then
+  gh release download "$tag" --repo "$repo" --pattern "$manifest" --dir previous
+  # Re-running the failed smoke test can produce a different signed DMG.
+  if [[ $manifest == "$feed" ]] && grep -Fq "url=\"$base/$tag/$dmg\"" "previous/$feed"; then
+    exit 0
+  fi
+  if cmp -s "previous/$manifest" "$manifest"; then exit 0; fi
+  if [[ $manifest == checksums.txt ]]; then
+    # A retry must keep the checksums of the published Linux archives.
+    grep '  .*_linux_' checksums.txt | cmp - previous/checksums.txt
+  fi
+fi
+
+for file in "${files[@]}"; do
+  existing=$(digest "$file")
+  if [[ -n $existing ]]; then
+    [[ $existing == "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]] && continue
+    # Only an unfinished app can change on a retry.
+    [[ $manifest == "$feed" ]] || exit 1
+  fi
+  gh release upload "$tag" --repo "$repo" "$file" --clobber
+done
+
+# gh deletes the previous asset before a replacement upload. Restore it on failure.
+if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber; then
+  if [[ -f previous/$manifest ]]; then
+    gh release upload "$tag" --repo "$repo" "previous/$manifest"
+  fi
+  exit 1
+fi
