@@ -117,7 +117,6 @@ export function IntegrationsPage({
       tabRoot
       headerTitle="Integrations"
       title="Integrations"
-      description="Manage MCP servers, skills, and plugins for all Bots or for one Bot."
       wide
       toolbar={
         <div

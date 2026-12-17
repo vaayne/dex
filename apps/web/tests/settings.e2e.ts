@@ -51,12 +51,13 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   expect(
     await browser.evaluate(() => {
       const nav = document.querySelector('nav[aria-label="Settings pages"]')!.getBoundingClientRect();
-      const title = document.getElementById("page-title")!.getBoundingClientRect();
+      const heading = [...document.querySelectorAll("h2")].find((item) => item.textContent === "Appearance")!;
+      const title = heading.getBoundingClientRect();
 
       return nav.right <= title.left && nav.bottom > title.top;
     }),
   ).toBe(true);
-  await expect(screen.getByRole("button", "System mode")).toBeVisible();
+  await expect(screen.getByRole("combobox", "Theme")).toHaveValue("system");
   await pages.getByRole("link", "Providers", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/providers");
   await screen.getByRole("heading", "Connections", { exact: true }).waitFor();
@@ -160,7 +161,8 @@ test("sets an API model context window and clears a Bot override back to inherit
   await expect(window).toHaveAttribute("placeholder", "Model default");
   await window.fill("64000");
   await save.click();
-  await expect(save).toBeDisabled();
+  // Save shows only while the field differs from the stored value.
+  await expect(save).toBeHidden();
 
   await app.open("/b/default/bot");
   await expect(window).toHaveValue("");
@@ -168,12 +170,14 @@ test("sets an API model context window and clears a Bot override back to inherit
   await expect(screen.getByText(/Local CLIs manage their own context/)).toBeVisible();
   await window.fill("48000");
   await save.click();
-  await expect(save).toBeDisabled();
+  // Save shows only while the field differs from the stored value.
+  await expect(save).toBeHidden();
   await app.open("/b/default/bot");
   await expect(window).toHaveValue("48000");
   await window.fill("");
   await save.click();
-  await expect(save).toBeDisabled();
+  // Save shows only while the field differs from the stored value.
+  await expect(save).toBeHidden();
 
   await app.open("/b/default/bot");
   await expect(window).toHaveValue("");
@@ -182,5 +186,6 @@ test("sets an API model context window and clears a Bot override back to inherit
   await expect(window).toHaveValue("64000");
   await window.fill("");
   await save.click();
-  await expect(save).toBeDisabled();
+  // Save shows only while the field differs from the stored value.
+  await expect(save).toBeHidden();
 });

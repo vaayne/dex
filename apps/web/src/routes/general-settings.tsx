@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +16,7 @@ import { useApp } from "../lib/app-state";
 import { isEmbeddedNativeWeb } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { runnerOptionLabel } from "../lib/runners";
+import { cn } from "../lib/utils";
 import { queryClient } from "../lib/queries";
 import { ContextWindowRow } from "../components/context-window";
 import { Failure, Loading } from "../components/feedback";
@@ -23,10 +24,9 @@ import { Select } from "../components/form";
 import { ModelPicker } from "../components/model-picker";
 import { Note, Panel, Section, ShellContext } from "../components/page";
 import { SettingsPage } from "../components/settings-switcher";
-import { AppearanceSegments } from "../components/theme";
+import { ThemeSelect } from "../components/theme";
 import { ThinkingPicker } from "../components/thinking-picker";
 import { WorkspaceSettings } from "../components/workspace-settings";
-import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
 
 function Chevron() {
@@ -47,6 +47,54 @@ function Chevron() {
     </svg>
   );
 }
+
+/** One settings row: the label and help on the left, one control on the right. */
+function SettingRow({
+  label,
+  htmlFor,
+  hint,
+  hintId,
+  first = false,
+  children,
+}: {
+  label: ReactNode;
+  htmlFor?: string;
+  hint?: ReactNode;
+  hintId?: string;
+  first?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-stretch gap-3 px-4 py-3 sm:min-h-14 sm:flex-row sm:items-center",
+        !first && "border-t border-border",
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="text-sm font-medium text-foreground">
+            {label}
+          </label>
+        ) : (
+          <p className="text-sm font-medium text-foreground">{label}</p>
+        )}
+        {hint ? (
+          <p id={hintId} className="mt-0.5 text-xs text-muted-foreground">
+            {hint}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center sm:justify-end">{children}</div>
+    </div>
+  );
+}
+
+// Pickers open a popover, but they look like the Selects in the same form.
+const pickerClass =
+  "flex h-9 w-full items-center justify-between gap-2 rounded-md bg-card px-3 text-left text-sm text-foreground shadow-card outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring sm:w-[220px]";
+
+const controlClass = "w-full rounded-md sm:w-[220px]";
 
 export function GeneralSettingsPage() {
   const { notify } = useApp();
@@ -83,34 +131,34 @@ export function GeneralSettingsPage() {
   }
 
   return (
-    <SettingsPage
-      page="/settings/general"
-      title="General"
-      description="Manage workspace preferences and defaults for bots."
-    >
+    <SettingsPage page="/settings/general" title="General">
       {!nativeMobileTabs ? (
         <Section title="Appearance">
-          <div className="flex flex-col items-start gap-4">
-            <AppearanceSegments />
-            <Panel className="hidden w-full lg:block">
-              <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div className="min-w-0 flex-1">
-                  <label htmlFor="wide-reading-width" className="text-sm font-medium text-foreground">
-                    Wide reading width
-                  </label>
-                  <p id="wide-reading-width-hint" className="mt-0.5 text-xs text-muted-foreground">
-                    Expand the desktop chat column from 760px to 1280px.
-                  </p>
-                </div>
+          <Panel>
+            <SettingRow
+              first
+              label="Theme"
+              htmlFor="theme"
+              hint="Follow the system, or always use light or dark."
+            >
+              <ThemeSelect id="theme" className={controlClass} />
+            </SettingRow>
+            <div className="hidden lg:block">
+              <SettingRow
+                label="Wide reading width"
+                htmlFor="wide-reading-width"
+                hintId="wide-reading-width-hint"
+                hint="Expand the desktop chat column from 760px to 1280px."
+              >
                 <Switch
                   id="wide-reading-width"
                   aria-describedby="wide-reading-width-hint"
                   checked={wide}
                   onCheckedChange={toggleChatWidth}
                 />
-              </div>
-            </Panel>
-          </div>
+              </SettingRow>
+            </div>
+          </Panel>
         </Section>
       ) : null}
       {isEmbeddedNativeWeb() ? <WorkspaceSettings /> : null}
@@ -127,21 +175,19 @@ export function GeneralSettingsPage() {
       ) : defaults && settings.data ? (
         <Section title="Bot defaults" caption="The default bot uses them, and a new bot starts with a copy.">
           <Panel>
-            <div className="flex flex-col items-stretch gap-3 px-4 py-3.5 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">
-                  {defaults.modelId ? `Default model: ${primary?.label}` : "No default model"}
-                </p>
-                {defaults.modelId ? (
-                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+            <SettingRow
+              first
+              label="Default model"
+              hint={
+                defaults.modelId ? (
+                  <span className="font-mono">
                     {defaults.provider}/{defaults.modelId}
-                  </p>
+                  </span>
                 ) : (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    New bots start without a primary model unless you choose one.
-                  </p>
-                )}
-              </div>
+                  "New bots start without a primary model unless you choose one."
+                )
+              }
+            >
               <ModelPicker
                 override={{
                   value: defaults.modelId ? { provider: defaults.provider, modelId: defaults.modelId } : null,
@@ -157,27 +203,24 @@ export function GeneralSettingsPage() {
                   },
                 }}
                 trigger={
-                  <Button variant="secondary" aria-label="Default model">
-                    {defaults.modelId ? "Change model" : "Choose model"}
+                  <button type="button" className={pickerClass} aria-label="Default model">
+                    <span className="truncate">{defaults.modelId ? primary?.label : "None"}</span>
                     <Chevron />
-                  </Button>
+                  </button>
                 }
               />
-            </div>
+            </SettingRow>
 
-            <div className="flex flex-col items-stretch gap-3 border-t border-border px-4 py-3.5 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">
-                  Thinking: {thinkingNames[defaults.thinkingLevel]}
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {!primary?.model
-                    ? "Choose an available default model to set the thinking level."
-                    : primary.model.reasoning
-                      ? "New bots start with this reasoning level."
-                      : `${primary.model.name} does not support thinking.`}
-                </p>
-              </div>
+            <SettingRow
+              label="Thinking"
+              hint={
+                !primary?.model
+                  ? "Choose an available default model to set the thinking level."
+                  : primary.model.reasoning
+                    ? "New bots start with this reasoning level."
+                    : `${primary.model.name} does not support thinking.`
+              }
+            >
               {primary?.model?.reasoning ? (
                 <ThinkingPicker
                   value={defaults.thinkingLevel}
@@ -190,68 +233,62 @@ export function GeneralSettingsPage() {
                     );
                   }}
                   trigger={
-                    <Button variant="secondary" aria-label="Default thinking">
-                      Change thinking
+                    <button type="button" className={pickerClass} aria-label="Default thinking">
+                      <span className="truncate">{thinkingNames[defaults.thinkingLevel]}</span>
                       <Chevron />
-                    </Button>
+                    </button>
                   }
                 />
               ) : (
-                <Button variant="secondary" disabled aria-label="Default thinking">
-                  Change thinking
-                </Button>
+                <span className="text-sm text-muted-foreground">Not supported</span>
               )}
-            </div>
+            </SettingRow>
 
-            <div className="flex flex-col items-stretch gap-3 border-t border-border px-4 py-3.5 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">
-                  {defaults.fallbackModelId ? `Fallback model: ${fallback?.label}` : "No fallback model"}
-                </p>
-                {defaults.fallbackModelId ? (
-                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+            <SettingRow
+              label="Fallback model"
+              hint={
+                defaults.fallbackModelId ? (
+                  <span className="font-mono">
                     {defaults.fallbackProvider}/{defaults.fallbackModelId}
-                  </p>
+                  </span>
                 ) : (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Used automatically when a bot&apos;s primary model is unavailable or fails before
-                    answering.
-                  </p>
-                )}
-              </div>
-              <ModelPicker
-                override={{
-                  value: defaults.fallbackModelId
-                    ? { provider: defaults.fallbackProvider, modelId: defaults.fallbackModelId }
-                    : null,
-                  defaultName: "None",
-                  clearLabel: "No fallback model",
-                  save: async (selected) => {
-                    await updateDefaults(
-                      selected
-                        ? { fallbackProvider: selected.provider, fallbackModelId: selected.id }
-                        : { fallbackProvider: "", fallbackModelId: "" },
-                      selected
-                        ? `Default fallback model is now ${selected.name}.`
-                        : "Cleared the default fallback model.",
-                    );
-                  },
-                }}
-                trigger={
-                  <Button
-                    variant="secondary"
-                    aria-label="Default fallback model"
-                    disabled={!defaults.modelId}
-                  >
-                    {defaults.fallbackModelId ? "Change fallback" : "Choose fallback"}
-                    <Chevron />
-                  </Button>
-                }
-              />
-            </div>
+                  "Used automatically when a bot's primary model is unavailable or fails before answering."
+                )
+              }
+            >
+              {defaults.modelId ? (
+                <ModelPicker
+                  override={{
+                    value: defaults.fallbackModelId
+                      ? { provider: defaults.fallbackProvider, modelId: defaults.fallbackModelId }
+                      : null,
+                    defaultName: "None",
+                    clearLabel: "No fallback model",
+                    save: async (selected) => {
+                      await updateDefaults(
+                        selected
+                          ? { fallbackProvider: selected.provider, fallbackModelId: selected.id }
+                          : { fallbackProvider: "", fallbackModelId: "" },
+                        selected
+                          ? `Default fallback model is now ${selected.name}.`
+                          : "Cleared the default fallback model.",
+                      );
+                    },
+                  }}
+                  trigger={
+                    <button type="button" className={pickerClass} aria-label="Default fallback model">
+                      <span className="truncate">{defaults.fallbackModelId ? fallback?.label : "None"}</span>
+                      <Chevron />
+                    </button>
+                  }
+                />
+              ) : (
+                <span className="text-sm text-muted-foreground">Choose a default model first</span>
+              )}
+            </SettingRow>
 
-            <div className="border-t border-border px-4 py-3.5">
-              <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+            <div className="border-t border-border px-4 py-3">
+              <div className="flex flex-col items-stretch gap-3 sm:min-h-8 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
                   <label htmlFor="default-runner" className="text-sm font-medium text-foreground">
                     Default Runner
@@ -272,7 +309,7 @@ export function GeneralSettingsPage() {
                   aria-label="Default Runner"
                   aria-describedby="default-runner-hint"
                   aria-invalid={save.isError || missingEnv}
-                  className="w-full rounded-md sm:w-[220px]"
+                  className={controlClass}
                   value={defaults.runnerId}
                   disabled={save.isPending || runners.isPending}
                   onChange={(event) => {

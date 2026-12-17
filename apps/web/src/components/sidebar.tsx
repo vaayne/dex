@@ -519,7 +519,7 @@ function BotGroup({
             title={statusLabel[status]}
             className={cn(
               "absolute top-1 right-1 size-2 shrink-0 rounded-full",
-              status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-primary",
+              status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-green",
             )}
           />
         ) : null}
@@ -551,7 +551,7 @@ function BotGroup({
           title={statusLabel[status]}
           className={cn(
             "size-2 shrink-0 rounded-full",
-            status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-primary",
+            status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-green",
           )}
         />
       ) : null}

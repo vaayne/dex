@@ -1,6 +1,5 @@
 import { expect, test } from "vite-plus/test";
 import type { BoardAttention, HeldEvent } from "../api/generated/types.gen";
-import { boardNeedsYouTotal } from "../routes/board";
 import { attentionItems, botStatus, compactAgo, sidebarStatus } from "./board-attention";
 
 const empty: BoardAttention = { sessions: [], recent: [], automations: [], results: [] };
@@ -47,13 +46,13 @@ test("Board and the sidebar count each Owner action, with held events only acros
 
   const heldPage = { events: [held], total: 2 };
   const items = attentionItems(board, heldPage);
-  expect(items.count).toBe(6);
-  expect(items.needsYouCount).toBe(4);
+  // Unread results are Board Updates, not Owner actions.
+  expect(items.count).toBe(4);
   expect(items.questions.map(({ session }) => session.id)).toEqual([1]);
   expect(items.results.map(({ runId }) => runId)).toEqual(["run", "other"]);
   expect(items.setup.map(({ id }) => id)).toEqual(["auto"]);
-  expect(attentionItems(board, heldPage, "a").count).toBe(3);
-  expect(attentionItems(board, heldPage, "b").count).toBe(1);
+  expect(attentionItems(board, heldPage, "a").count).toBe(2);
+  expect(attentionItems(board, heldPage, "b").count).toBe(0);
   expect(attentionItems(board, heldPage, "c").count).toBe(0);
 });
 
@@ -114,7 +113,7 @@ test("Owner actions take priority over work on the Bot that owns them", () => {
   expect(botStatus("b", { ...working, taskAttention: [attention] }, undefined)).toBeUndefined();
 });
 
-test("In-progress taskAttention items count toward needsYouCount and botStatus without double-counting on Board", () => {
+test("Tasks that wait for the Owner count once, and unread results do not count", () => {
   const attentionTask = { key: "T-9", title: "Stalled work", assigneeBotId: "a" };
 
   const board: BoardAttention = {
@@ -124,16 +123,12 @@ test("In-progress taskAttention items count toward needsYouCount and botStatus w
 
   const all = attentionItems(board);
   expect(all.taskAttention).toHaveLength(2);
-  expect(all.needsYouCount).toBe(2);
   expect(all.count).toBe(2);
 
   const botA = attentionItems(board, undefined, "a");
   expect(botA.taskAttention).toEqual([attentionTask]);
-  expect(botA.needsYouCount).toBe(1);
+  expect(botA.count).toBe(1);
   expect(botStatus("a", board, undefined)).toBe("needs");
   expect(botStatus("b", board, undefined)).toBe("needs");
   expect(botStatus("c", board, undefined)).toBeUndefined();
-
-  // Board renders groups.needsAttention instead of taskAttention directly, so total must not double-count.
-  expect(boardNeedsYouTotal(all.needsYouCount, all.taskAttention.length, 1, 2)).toBe(3);
 });

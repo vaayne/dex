@@ -277,9 +277,9 @@ test("matches the browser theme color to the effective appearance", async ({ app
   const dark = { scheme: "dark", canvas: "oklch(0.21 0.008 75)", themeColorMatches: true };
 
   await expect.poll(appearance).toEqual(dark);
-  await screen.getByRole("button", "Light mode").click();
+  await screen.getByRole("combobox", "Theme").selectOption({ value: "light" });
   await expect.poll(appearance).toEqual(light);
-  await screen.getByRole("button", "System mode").click();
+  await screen.getByRole("combobox", "Theme").selectOption({ value: "system" });
   await browser.emulateMedia({ colorScheme: "dark" });
   await expect.poll(appearance).toEqual(dark);
   await browser.emulateMedia({ colorScheme: "light" });
@@ -821,9 +821,9 @@ test("uses macOS menu commands and keeps browser shortcuts until the host takes 
   await command("settings");
   await expect(browser).toHaveURL("/settings/general");
   await expect(search).toBeHidden();
-  await screen.getByRole("button", "Light mode").click();
+  await screen.getByRole("combobox", "Theme").selectOption({ value: "light" });
   await expect.poll(hostOps).toContain('{"op":"appearance","value":"light"}');
-  await screen.getByRole("button", "System mode").click();
+  await screen.getByRole("combobox", "Theme").selectOption({ value: "system" });
   await expect.poll(hostOps).toContain('{"op":"appearance","value":"system"}');
 });
 

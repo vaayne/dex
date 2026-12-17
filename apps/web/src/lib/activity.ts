@@ -19,13 +19,15 @@ export type ActivityPill =
   | { tone: "unread"; count: number; text: string }
   | { tone: "idle"; count: 0; text: "" };
 
-const needsStates = new Set<SessionState>(["attention", "failed", "stalled", "offline"]);
+const runningStates = new Set<SessionState>(["running", "queued", "stalled", "offline"]);
 
 export function activity(
   board: BoardAttention | undefined,
   now: number,
   visits: RecentSession[],
   current?: string,
+  /** The shared Needs you count from attentionItems. Sessions are only part of it. */
+  needsYou?: number,
 ) {
   const eligible = new Map(board?.recent.map((row) => [sessionKey(row), row.title]));
   const sessions = board?.sessions ?? [];
@@ -38,8 +40,9 @@ export function activity(
     now,
   ).map((row) => ({ ...row, ...sidebarStatus(row, now) }));
 
-  // Needs you: ask_user/approval, unread failed, stalled, offline — including penetrated child sessions.
-  const needs = projected.filter((row) => needsStates.has(row.state));
+  // Needs you: open questions and approvals, including penetrated child sessions.
+  // Stalled and offline Sessions are still running; failed results are unread.
+  const needs = projected.filter((row) => row.state === "attention");
   const needsKeys = new Set(needs.map(sessionKey));
 
   // Running: active work, queued work, or sessions holding active Monitors.
@@ -48,16 +51,17 @@ export function activity(
     (row) =>
       !needsKeys.has(sessionKey(row)) &&
       (!row.main || (row.activeMonitors ?? 0) > 0) &&
-      (row.state === "running" || row.state === "queued" || (row.activeMonitors ?? 0) > 0),
+      (runningStates.has(row.state) || (row.activeMonitors ?? 0) > 0),
   );
 
-  // Unread completions live at the top of Recent with a green dot and one-click mark-read.
+  // Unread results live at the top of Recent with a green or red dot and one-click mark-read.
   // A done Session that still holds active Monitors stays only in Running.
   const runningKeys = new Set(running.map(sessionKey));
 
   const unreadDone = projected.filter(
     (row) =>
-      !row.main && row.state === "done" && eligible.has(sessionKey(row)) && !runningKeys.has(sessionKey(row)),
+      !runningKeys.has(sessionKey(row)) &&
+      (row.state === "failed" || (!row.main && row.state === "done" && eligible.has(sessionKey(row)))),
   );
 
   const status = [...needs, ...running, ...unreadDone];
@@ -100,11 +104,11 @@ export function activity(
     duplicated(row.botId, row.title) ? { ...row, disambiguator: `#${row.id}` } : row,
   );
 
-  const need = needs.length;
+  const need = needsYou ?? needs.length;
 
   const pill: ActivityPill =
-    needs.length > 0
-      ? { tone: "needs", count: needs.length, text: `${needs.length} needs you` }
+    need > 0
+      ? { tone: "needs", count: need, text: `${need} needs you` }
       : running.length > 0
         ? { tone: "running", count: running.length, text: `${running.length} running` }
         : unreadDone.length > 0
@@ -112,7 +116,7 @@ export function activity(
           : { tone: "idle", count: 0, text: "" };
 
   const counts = [
-    needs.length && `${needs.length} needs you`,
+    need && `${need} needs you`,
     running.length && `${running.length} running`,
     unreadDone.length && `${unreadDone.length} unread`,
   ].filter(Boolean);

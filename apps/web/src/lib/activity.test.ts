@@ -7,7 +7,7 @@ function session(id: number, state: BoardAttentionSession["state"], extra = {}):
   return { id, botId: "ops", title: `Work ${id}`, main: false, busy: false, state, since: id, ...extra };
 }
 
-test("the Owner sees Needs you, Running, and unread Recent buckets with penetrated child sessions", () => {
+test("the Owner sees questions in Needs you, stalled work in Running, and failures in unread Recent", () => {
   // Given a Main wait, a running child session, a stalled session, a queued session, an unread done session, and an unread failure.
   const sessions = [
     session(1, "running", { parentId: 2, parentTitle: "Main", busy: true }),
@@ -29,15 +29,18 @@ test("the Owner sees Needs you, Running, and unread Recent buckets with penetrat
 
   // When the Owner checks live Sessions.
   const view = activity(board, 2, [], undefined);
-  // Then Needs you contains attention, stalled, and failed (including penetrated child sessions).
-  expect(view.needs.map(({ id }) => id)).toEqual([7, 2, 5, 3]);
-  // Running contains active running/queued sessions and Main when it holds active Monitors.
-  expect(view.running.map(({ id }) => id)).toEqual([8, 1, 6]);
-  expect(view.running[0]?.text).toBe("2 monitors");
-  // Unread done goes to Recent.
-  expect(view.unreadDone.map(({ id }) => id)).toEqual([4]);
-  expect(view.pill).toEqual({ tone: "needs", count: 4, text: "4 needs you" });
-  expect(view.label).toBe("Sessions: 4 needs you, 3 running, 1 unread");
+  // Then Needs you contains only open questions (including penetrated child sessions).
+  expect(view.needs.map(({ id }) => id)).toEqual([7, 2]);
+  // Running contains stalled, running and queued sessions, and Main when it holds active Monitors.
+  expect(view.running.map(({ id }) => id)).toEqual([5, 8, 1, 6]);
+  expect(view.running[1]?.text).toBe("2 monitors");
+  // Unread failed and done results go to Recent.
+  expect(view.unreadDone.map(({ id }) => id)).toEqual([4, 3]);
+  expect(view.pill).toEqual({ tone: "needs", count: 2, text: "2 needs you" });
+  expect(view.label).toBe("Sessions: 2 needs you, 4 running, 2 unread");
+
+  // The pill shows the shared Needs you count, which also has Tasks and setup.
+  expect(activity(board, 2, [], undefined, 5).pill).toEqual({ tone: "needs", count: 5, text: "5 needs you" });
 
   // When Needs you clears, the pill falls back to Running, then Unread, then Idle.
   const runningOnly = activity(

@@ -4037,7 +4037,7 @@ components:
           items: { $ref: "#/components/schemas/AutomationResultSummary" }
         taskAttention:
           type: array
-          description: In-progress Tasks whose work state is needs_attention.
+          description: Tasks that wait for the Owner. Includes every Task in review and in-progress Tasks whose work state is needs_attention.
           items: { $ref: "#/components/schemas/BoardAttentionTaskReview" }
     BoardRecentSession:
       type: object

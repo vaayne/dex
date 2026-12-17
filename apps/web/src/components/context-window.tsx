@@ -58,14 +58,17 @@ export function ContextWindowRow({
             className="w-full sm:w-48"
             onChange={(event) => setDraft(event.target.value)}
           />
-          <Button
-            type="submit"
-            variant="secondary"
-            aria-label="Save context window"
-            disabled={mutation.isPending || text === stored}
-          >
-            {mutation.isPending ? "Saving…" : "Save"}
-          </Button>
+          {/* Show Save only for an unsaved change, so the row never holds a disabled button. */}
+          {mutation.isPending || text !== stored ? (
+            <Button
+              type="submit"
+              variant="secondary"
+              aria-label="Save context window"
+              disabled={mutation.isPending}
+            >
+              {mutation.isPending ? "Saving…" : "Save"}
+            </Button>
+          ) : null}
         </div>
       </div>
       {mutation.isError ? (
