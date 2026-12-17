@@ -72,16 +72,21 @@ jobs:
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$SELF_HOSTED_MAC" == true ]]; then
               # Resume a stable release whose Mac files are still missing. The checks and
               # uploads of linux and android are idempotent, so only the Mac remains.
-              if [[ $(git rev-parse "refs/tags/$tag^{commit}") != $(git rev-parse HEAD) ]]; then
-                echo "Tag $tag does not point to this commit; refusing to resume." >&2
+              # The branch carries the release workflow on top of the tagged commit, so
+              # HEAD itself must not be compared with the tag. The tagged tree is
+              # verified instead: only the workflow, its scripts and its docs may differ.
+              if ! git diff --quiet "refs/tags/$tag^{commit}" HEAD -- ':!.github/workflows' ':!.mise/scripts' ':!docs/dev/releasing.md'; then
+                echo "Refusing to resume $tag: this branch changes release inputs other than the workflow." >&2
                 exit 1
               fi
-              if ! gh release view "$tag" --json assets --jq -e '.assets | all(.name != "appcast-macos_arm64.xml")' >/dev/null; then
-                echo "Refusing to resume $tag: Mac files are already published. Use " >&2
-                echo "'Re-run failed jobs' on the original run to retry a failed upload." >&2
+              manifest="$(mktemp)"
+              gh release download "$tag" --pattern appcast-macos_arm64.xml --output "$manifest"
+              if grep -Fq "/download/$tag/" "$manifest"; then
+                echo "Refusing to resume $tag: its Mac appcast already points to this release." >&2
+                echo "Use 'Re-run failed jobs' on the original run to retry a failed upload." >&2
                 exit 1
               fi
-              echo "Resuming $tag: only the Mac files are missing."
+              echo "Resuming $tag: the Mac files are missing."
               echo "should_release=true" >> "$GITHUB_OUTPUT"
               echo "mac_only=true" >> "$GITHUB_OUTPUT"
             else
