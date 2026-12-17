@@ -9,7 +9,7 @@ import { playHaptic } from "../lib/native-host";
 import { refreshBoardAttention, refreshSessions } from "../lib/queries";
 import { useContinueResult, useDismissResults, useReadResults } from "../lib/automation-results";
 import { newId } from "../lib/utils";
-import { BotAvatar } from "./bot-avatar";
+import { BotAvatar, BotMeta } from "./bot-avatar";
 import { MarkdownBody } from "./markdown-body";
 import { Failure } from "./feedback";
 import { Button, buttonVariants } from "./ui/button";
@@ -72,12 +72,14 @@ function shortTime(timestamp: number) {
 export function QuestionRow({
   bot,
   session,
+  onNavigate,
   questionId,
   text,
   options,
 }: {
   bot: { id: string; name: string };
   session: BoardAttentionSession;
+  onNavigate?: () => void;
   questionId: string;
   text: string;
   options: string[];
@@ -98,18 +100,49 @@ export function QuestionRow({
 
   const uniqueOptions = Array.from(new Set(options));
 
-  return (
-    <li className="space-y-2.5 px-2 py-3">
-      <div className="flex items-start gap-2.5">
-        <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
-        <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
-        <div className="min-w-0 flex-1">
-          <p className="whitespace-pre-wrap break-words text-sm font-medium text-foreground">{text}</p>
+  const summary = (
+    <div className="flex items-start gap-2.5">
+      {!onNavigate && (
+        <>
+          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
+          <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
+        </>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="whitespace-pre-wrap break-words text-sm font-medium text-foreground">{text}</p>
+        {onNavigate ? (
+          <BotMeta bot={bot} suffix={session.main ? "Main" : session.title || "Session"} />
+        ) : (
           <p className="mt-0.5 text-xs text-muted-foreground">
             {bot.name} · {session.main ? "Main" : session.title || "Session"}
           </p>
-        </div>
+        )}
       </div>
+    </div>
+  );
+
+  const target = session.main
+    ? { to: "/b/$botId" as const, params: { botId: bot.id } }
+    : { to: "/b/$botId/s/$sessionId" as const, params: { botId: bot.id, sessionId: String(session.id) } };
+
+  if (onNavigate)
+    return (
+      <li>
+        <Link
+          {...target}
+          activeOptions={{ exact: true, includeSearch: false }}
+          onClick={onNavigate}
+          data-activity-row
+          className="block rounded-md px-2 py-2 hover:bg-accent aria-[current=page]:bg-card aria-[current=page]:ring-1 aria-[current=page]:ring-border"
+        >
+          {summary}
+        </Link>
+      </li>
+    );
+
+  return (
+    <li className="space-y-2.5 px-2 py-3">
+      {summary}
       <div className="flex flex-wrap items-center gap-2 pl-9">
         {uniqueOptions.map((choice) => (
           <Button
@@ -123,23 +156,9 @@ export function QuestionRow({
             {choice}
           </Button>
         ))}
-        {session.main ? (
-          <Link
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-            to="/b/$botId"
-            params={{ botId: bot.id }}
-          >
-            Open session
-          </Link>
-        ) : (
-          <Link
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-            to="/b/$botId/s/$sessionId"
-            params={{ botId: bot.id, sessionId: String(session.id) }}
-          >
-            Open session
-          </Link>
-        )}
+        <Link {...target} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          Open session
+        </Link>
       </div>
       {answer.error ? (
         <div className="pl-9">

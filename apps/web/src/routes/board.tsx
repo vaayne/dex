@@ -5,17 +5,15 @@ import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
-import { BotAvatar } from "../components/bot-avatar";
-import { QuestionRow, ResultGroupRow, groupResults } from "../components/board-results";
+import { NeedsYouRows, ReasonTag, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
+import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Spinner } from "../components/feedback";
-import { HeldEventRows } from "../components/held-events";
 import { FramedPage } from "../components/page";
-import { Button, buttonVariants } from "../components/ui/button";
+import { Button } from "../components/ui/button";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
-import { attentionItems, boardAttentionOptions, compactAgo, heldEventsOptions } from "../lib/board-attention";
+import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
-import { useNow } from "../lib/clock";
 import { cn } from "../lib/utils";
 import { boardState, isClosed, partitionBoardTasks, statusLabel } from "../lib/tasks";
 
@@ -69,7 +67,8 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
 
   const botOf = (id: string) => ({ id, name: botById.get(id)?.name ?? id });
 
-  const { questions, results, setup, held: heldEvents } = attentionItems(summary.data, held.data, bot);
+  const items = attentionItems(summary.data, held.data, bot);
+  const { questions, results, setup, held: heldEvents } = items;
 
   const groups = partitionBoardTasks(tasks.data?.tasks ?? []);
 
@@ -140,53 +139,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
         {boardNeedsYouCount > 0 ? (
           <BoardSection title="Needs you" count={boardNeedsYouCount} emphasis="needs">
             <ul className={groupClass}>
-              {questions.map(({ session, question }) => (
-                <QuestionRow
-                  key={`${session.botId}:${session.id}:${question.id}`}
-                  bot={botOf(session.botId)}
-                  session={session}
-                  questionId={question.id}
-                  text={question.text}
-                  options={question.options}
-                />
-              ))}
-              {groups.inReview.map((task) => (
-                <NeedsYouTaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} kind="review" />
-              ))}
-              {groups.needsAttention.map((task) => (
-                <NeedsYouTaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} kind="attention" />
-              ))}
-              {setup.map(({ botId, id, name, targetSessionId }) => (
-                <li key={id} className={rowClass}>
-                  <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                    {name}
-                    <span className="ml-2 font-normal text-muted-foreground">No available model</span>
-                  </span>
-                  <ReasonTag>Setup</ReasonTag>
-                  <RowBot bot={botOf(botId)} />
-                  {targetSessionId ? (
-                    <Link
-                      className={buttonVariants({ variant: "secondary", size: "xs" })}
-                      to="/b/$botId/s/$sessionId"
-                      params={{ botId, sessionId: String(targetSessionId) }}
-                      aria-label="Configure session model"
-                    >
-                      Configure
-                    </Link>
-                  ) : (
-                    <Link
-                      className={buttonVariants({ variant: "secondary", size: "xs" })}
-                      to="/b/$botId/bot"
-                      params={{ botId }}
-                      aria-label="Configure model"
-                    >
-                      Configure
-                    </Link>
-                  )}
-                </li>
-              ))}
-              {heldEvents ? <HeldEventRows {...heldEvents} /> : null}
+              <NeedsYouRows items={items} groups={groups} botOf={botOf} />
             </ul>
           </BoardSection>
         ) : null}
@@ -512,77 +465,6 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
 
 /** Every Board row shares this shape: status, key, title, tag, Bot, time, then hover actions. */
 const groupClass = "dex-group divide-y divide-border rounded-lg bg-card px-1.5 shadow-card dex-touch:px-3";
-
-const rowClass = "flex min-h-11 items-center gap-3 px-2 py-1.5";
-
-const rowLinkClass = cn(
-  rowClass,
-  "-mx-1.5 rounded-md px-3.5 transition-colors outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring active:bg-accent/70",
-);
-
-function ReasonTag({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
-  return (
-    <span
-      className={
-        muted
-          ? "shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-          : "shrink-0 rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
-      }
-    >
-      {children}
-    </span>
-  );
-}
-
-function RowBot({ bot }: { bot: Pick<Bot, "id" | "name"> }) {
-  return (
-    <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-sm:w-auto">
-      <BotAvatar bot={bot} className="size-4 text-xs" />
-      <span className="truncate max-sm:hidden">{bot.name}</span>
-    </span>
-  );
-}
-
-function RowTime({ at }: { at: number }) {
-  const now = useNow();
-
-  return (
-    <span className="hidden w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums md:inline">
-      {compactAgo(at, now)}
-    </span>
-  );
-}
-
-function NeedsYouTaskRow({
-  task,
-  bot,
-  kind,
-}: {
-  task: TaskSummary;
-  bot: Pick<Bot, "id" | "name">;
-  kind: "review" | "attention";
-}) {
-  const reason =
-    kind === "attention" && task.attentionReason && task.attentionReason !== "delayed"
-      ? task.attentionReason.replaceAll("_", " ")
-      : "";
-
-  const tag =
-    kind === "review" ? "Review" : reason ? reason[0]!.toUpperCase() + reason.slice(1) : "Check delivery";
-
-  return (
-    <li>
-      <Link to="/board/$taskKey" params={{ taskKey: task.key }} data-board-row className={rowLinkClass}>
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
-        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{task.title}</span>
-        <ReasonTag>{tag}</ReasonTag>
-        <RowBot bot={bot} />
-        <RowTime at={task.updatedAt} />
-      </Link>
-    </li>
-  );
-}
 
 function TaskRow({
   task,

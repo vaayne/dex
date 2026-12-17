@@ -1,21 +1,24 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity as Pulse, Check, ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
-import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { listTasksOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { markSessionSeen } from "../api/generated/sdk.gen";
 import { activity, type LiveSessionRow, type RecentRow } from "../lib/activity";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
-import { useNativeBackOverlay } from "../lib/native-host";
+import { isEditableTarget } from "../lib/board-keyboard";
+import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
+import { isNativeMobile, useNativeBackOverlay } from "../lib/native-host";
 import { sessionKey, updateRecents, useRecentSessions } from "../lib/recent-sessions";
 import { sessionStateName } from "../lib/sessions";
 import { cn } from "../lib/utils";
-import { BotAvatar } from "./bot-avatar";
+import { BotMeta } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { Button } from "./ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { NeedsYouRows } from "./board-rows";
+import { partitionBoardTasks } from "../lib/tasks";
 import { queryClient } from "../lib/queries";
 
 type ExpandPrefs = { running: boolean; recent: boolean };
@@ -24,7 +27,7 @@ const rowClass = "group/row relative flex items-center rounded-md transition-col
 
 const activeRowClass = "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]";
 
-export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
+function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel: boolean }) {
   const board = useQuery(boardAttentionOptions());
   const held = useQuery(heldEventsOptions());
   const bots = useQuery(listBotsOptions());
@@ -33,15 +36,23 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
   const path = useRouterState({ select: (state) => state.location.pathname });
   const match = /^\/b\/([^/]+)\/s\/(\d+)\/?$/.exec(path);
 
+  const items = attentionItems(board.data, held.data);
+
+  // The attention summary lacks the task state and reason shown on Board.
+  const tasks = useQuery({
+    ...listTasksOptions({ query: { includeClosed: true } }),
+    enabled: panel && items.taskAttention.length > 0,
+  });
+
   const { needs, need, running, unreadDone, recent } = activity(
     board.data,
     now,
     visits,
-    (match && `${match[1]}:${match[2]}`) || undefined,
-    attentionItems(board.data, held.data).count,
+    (!panel && match && `${match[1]}:${match[2]}`) || undefined,
+    items.count,
   );
 
-  // Tasks, setup, and held events count in Needs you but are not Sessions. Board lists them.
+  // The mobile sheet links to Board for non-Session items.
   const elsewhere = need - needs.length;
 
   const [needsExpanded, setNeedsExpanded] = useState(true);
@@ -75,6 +86,8 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
 
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+
+    if (isEditableTarget(event.target)) return;
     const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-activity-row]"));
 
     if (!rows.length) return;
@@ -95,22 +108,7 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
   function botMeta(botId: string, suffix?: string) {
     const bot = bots.data?.bots.find((item) => item.id === botId);
 
-    return (
-      <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-        <BotAvatar bot={bot ?? { id: botId, name: botId }} className="size-3.5 shrink-0 rounded-sm text-xs" />
-        <span className={cn("truncate", suffix ? "max-w-1/2 shrink-0" : "min-w-0")}>
-          {bot?.name ?? botId}
-        </span>
-        {suffix ? (
-          <>
-            <span className="shrink-0" aria-hidden>
-              ·
-            </span>
-            <span className="min-w-0 flex-1 truncate">{suffix}</span>
-          </>
-        ) : null}
-      </span>
-    );
+    return <BotMeta bot={bot ?? { id: botId, name: botId }} suffix={suffix} />;
   }
 
   function renderSessionRow(
@@ -262,13 +260,23 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden />
             )}
-            <span className="size-1.5 shrink-0 rounded-full bg-orange" aria-hidden />
-            <span className="text-foreground">Needs you</span>
+            {!panel && <span className="size-1.5 shrink-0 rounded-full bg-orange" aria-hidden />}
+            <span className={cn("text-foreground", panel && "order-first")}>Needs you</span>
             <span className="ml-auto rounded-full bg-orange-tint px-1.5 font-mono text-xs text-orange tabular-nums">
               {need}
             </span>
           </button>
-          {needsExpanded ? (
+          {needsExpanded && panel ? (
+            <ul>
+              {tasks.isError && <Failure title="Could not load tasks" error={tasks.error} />}
+              <NeedsYouRows
+                items={items}
+                groups={partitionBoardTasks(items.taskAttention.length ? (tasks.data?.tasks ?? []) : [])}
+                botOf={(id) => ({ id, name: botName(id) })}
+                onNavigate={onNavigate}
+              />
+            </ul>
+          ) : needsExpanded ? (
             <div className="flex flex-col gap-0.5">
               {needs.map((row) => renderSessionRow(row, { group: "needs", showMarkRead: true }))}
               {elsewhere > 0 ? (
@@ -303,9 +311,19 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden />
             )}
-            <span className="size-1.5 shrink-0 rounded-full bg-green motion-safe:animate-pulse" aria-hidden />
-            <span>Running</span>
-            <span className="ml-auto rounded-full bg-muted px-1.5 font-mono text-xs text-muted-foreground tabular-nums">
+            {!panel && (
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-green motion-safe:animate-pulse"
+                aria-hidden
+              />
+            )}
+            <span className={panel ? "order-first" : undefined}>Running</span>
+            <span
+              className={cn(
+                "ml-auto rounded-full px-1.5 font-mono text-xs tabular-nums",
+                panel ? "bg-green-tint text-green" : "bg-muted text-muted-foreground",
+              )}
+            >
               {running.length}
             </span>
           </button>
@@ -331,7 +349,7 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden />
             )}
-            <span>Recent</span>
+            <span className={panel ? "order-first" : undefined}>Recent</span>
             {unreadDone.length > 0 ? (
               <span className="rounded-full bg-green-tint px-1.5 font-mono text-xs text-green tabular-nums">
                 {unreadDone.length}
@@ -344,7 +362,7 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
               variant="ghost"
               disabled={seen.isPending}
               onClick={() => seen.mutate(unreadDone)}
-              className="h-6 shrink-0 px-1.5 text-xs"
+              className={cn("h-6 shrink-0 text-xs", panel ? "border-0 px-2" : "px-1.5")}
               title="Mark all unread done sessions as read"
             >
               Mark read
@@ -371,41 +389,98 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/**
- * Compact status pill shown at the far right of the top bar across all viewports.
- * Opens the Live Sessions list in a popover (sm+) or bottom sheet (< sm).
- */
-export function Activity({ className }: { className?: string }) {
-  const board = useQuery(boardAttentionOptions());
-  const held = useQuery(heldEventsOptions());
-  const now = useNow();
-  const visits = useRecentSessions();
-  const path = useRouterState({ select: (state) => state.location.pathname });
-  const match = /^\/b\/([^/]+)\/s\/(\d+)\/?$/.exec(path);
+const panelKey = "dex-activity-open";
+const overlayQuery = "(width < 1280px)";
 
-  const { pill, label } = activity(
-    board.data,
-    now,
-    visits,
-    (match && `${match[1]}:${match[2]}`) || undefined,
-    attentionItems(board.data, held.data).count,
+export function useActivityPanel() {
+  const [desktop, setDesktop] = useState(() => matchMedia("(min-width: 40rem)").matches);
+  const [open, setOpen] = useState(() => localStorage.getItem(panelKey) === "true");
+  const enabled = desktop && !isNativeMobile();
+
+  const toggle = useCallback(() => {
+    const next = !open;
+    localStorage.setItem(panelKey, String(next));
+    setOpen(next);
+
+    if (next) {
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>("#activity [data-activity-row]")?.focus(),
+      );
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const query = matchMedia("(min-width: 40rem)");
+    const update = () => setDesktop(query.matches);
+    query.addEventListener("change", update);
+
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+
+    function keydown(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented) return;
+
+      if ((event.metaKey || event.ctrlKey) && event.key === ".") {
+        event.preventDefault();
+        toggle();
+      } else if (open && event.key === "Escape" && matchMedia(overlayQuery).matches) {
+        toggle();
+        document.querySelector<HTMLElement>('[aria-controls="activity"]')?.focus();
+      }
+    }
+
+    document.addEventListener("keydown", keydown);
+
+    return () => document.removeEventListener("keydown", keydown);
+  }, [enabled, open, toggle]);
+
+  return { open: enabled && open, toggle: enabled ? toggle : undefined };
+}
+
+export function ActivityPanel({ close }: { close: () => void }) {
+  function navigate() {
+    if (matchMedia(overlayQuery).matches) close();
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Dismiss Activity"
+        tabIndex={-1}
+        className="fixed inset-0 z-30 min-[1280px]:hidden"
+        onClick={close}
+      />
+      <aside
+        id="activity"
+        aria-label="Activity"
+        className="fixed inset-y-0 right-0 z-40 flex w-[300px] shrink-0 flex-col border-l bg-sidebar shadow-xl min-[1280px]:static min-[1280px]:z-auto min-[1280px]:shadow-none"
+      >
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
+          <h2 className="flex-1 text-sm font-semibold">Activity</h2>
+          <kbd className="text-xs text-muted-foreground">
+            {navigator.platform.includes("Mac") ? "⌘." : "Ctrl+."}
+          </kbd>
+          <Button variant="ghost" size="icon-sm" aria-label="Close Activity" onClick={close}>
+            <X />
+          </Button>
+        </div>
+        <ActivityBody panel close={navigate} />
+      </aside>
+    </>
   );
+}
 
-  const [overlay, setOverlay] = useState<"popover" | "sheet" | null>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const firstRow = () => content.current?.querySelector<HTMLElement>("[data-activity-row]") ?? true;
-
-  const close = () => setOverlay(null);
-
-  useNativeBackOverlay(overlay !== null, close);
-
-  const body = (
-    <div ref={content} className="flex min-h-0 flex-col">
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-2 py-2">
-        <LiveSessionsList onNavigate={close} />
+function ActivityBody({ panel = false, close }: { panel?: boolean; close: () => void }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
+        <LiveSessionsList panel={panel} onNavigate={close} />
       </div>
-      <div className="shrink-0 border-t border-border bg-sidebar px-3 py-1">
+      <div className={cn("shrink-0 border-t border-border bg-sidebar py-1", panel ? "px-2" : "px-3")}>
         <Link
           to="/sessions"
           search={{}}
@@ -418,6 +493,29 @@ export function Activity({ className }: { className?: string }) {
       </div>
     </div>
   );
+}
+
+export function Activity({ open, toggle }: ReturnType<typeof useActivityPanel>) {
+  const board = useQuery(boardAttentionOptions());
+  const held = useQuery(heldEventsOptions());
+  const now = useNow();
+  const visits = useRecentSessions();
+  const path = useRouterState({ select: (state) => state.location.pathname });
+  const match = /^\/b\/([^/]+)\/s\/(\d+)\/?$/.exec(path);
+
+  const { pill, label, running } = activity(
+    board.data,
+    now,
+    visits,
+    (match && `${match[1]}:${match[2]}`) || undefined,
+    attentionItems(board.data, held.data).count,
+  );
+
+  const [overlay, setOverlay] = useState<"popover" | "sheet" | null>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = () => setOverlay(null);
+  useNativeBackOverlay(overlay !== null, close);
 
   const pillContent =
     pill.tone === "idle" ? (
@@ -439,62 +537,72 @@ export function Activity({ className }: { className?: string }) {
         <span className="hidden sm:inline">
           {pill.tone === "needs" ? "Needs you" : pill.tone === "running" ? "Running" : "Unread"}
         </span>
+        {toggle && pill.tone === "needs" && running.length > 0 && (
+          <span className="flex items-center gap-1 text-foreground">
+            <span className="size-2 rounded-full bg-green" />
+            {running.length}
+          </span>
+        )}
       </span>
     );
 
+  const button = (
+    <Button
+      ref={trigger}
+      variant={pill.tone === "idle" ? "ghost" : "secondary"}
+      size={pill.tone === "idle" ? "icon-sm" : "sm"}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "shrink-0",
+        pill.tone === "idle" ? "size-11 text-muted-foreground sm:size-8" : "h-8 rounded-full px-2 sm:h-7",
+        pill.tone === "needs" && "bg-orange-tint text-orange hover:bg-orange-tint",
+        pill.tone === "unread" && "bg-green-tint text-green hover:bg-green-tint",
+      )}
+
+      aria-controls={toggle ? "activity" : undefined}
+      aria-pressed={toggle ? open : undefined}
+      onClick={toggle}
+    >
+      {pillContent}
+    </Button>
+  );
+
+  if (toggle) return <div>{button}</div>;
+
   return (
-    <div className={className}>
+    <div>
       <Popover
         open={overlay === "popover"}
-        onOpenChange={(open) => {
-          if (open) setOverlay(matchMedia("(width < 40rem)").matches ? "sheet" : "popover");
-          else close();
-        }}
+        onOpenChange={(next) =>
+          setOverlay(next ? (matchMedia("(width < 40rem)").matches ? "sheet" : "popover") : null)
+        }
       >
-        <PopoverTrigger
-          render={
-            <Button
-              ref={trigger}
-              variant={pill.tone === "idle" ? "ghost" : "secondary"}
-              size={pill.tone === "idle" ? "icon-sm" : "sm"}
-              aria-label={label}
-              title={label}
-              className={cn(
-                "shrink-0",
-                pill.tone === "idle"
-                  ? "size-11 text-muted-foreground sm:size-8"
-                  : "h-8 rounded-full px-2 sm:h-7",
-                pill.tone === "needs" && "bg-orange-tint text-orange hover:bg-orange-tint",
-                pill.tone === "unread" && "bg-green-tint text-green hover:bg-green-tint",
-              )}
-            />
-          }
-        >
-          {pillContent}
-        </PopoverTrigger>
+        <PopoverTrigger render={button} />
         <PopoverContent
+          ref={popup}
           align="end"
           aria-label="Live sessions"
-          initialFocus={firstRow}
+          initialFocus={() => popup.current?.querySelector<HTMLElement>("[data-activity-row]") ?? true}
           finalFocus={trigger}
           className="flex max-h-[min(30rem,var(--available-height))] w-90 max-w-full flex-col gap-0 overflow-hidden p-0"
         >
-          {overlay === "popover" ? body : null}
+          {overlay === "popover" && <ActivityBody close={close} />}
         </PopoverContent>
       </Popover>
-      {overlay === "sheet" ? (
+      {overlay === "sheet" && (
         <Drawer
           open
-          onOpenChange={(open) => {
-            if (!open) close();
+          onOpenChange={(next) => {
+            if (!next) close();
           }}
         >
           <DrawerContent finalFocus={trigger}>
             <DrawerTitle className="sr-only">Live sessions</DrawerTitle>
-            {body}
+            <ActivityBody close={close} />
           </DrawerContent>
         </Drawer>
-      ) : null}
+      )}
     </div>
   );
 }
