@@ -31,6 +31,7 @@ jobs:
       tag: ${{ steps.resolve.outputs.tag }}
       mac_runner: ${{ steps.resolve.outputs.mac_runner }}
       should_release: ${{ steps.resolve.outputs.should_release }}
+      mac_only: ${{ steps.resolve.outputs.mac_only }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -67,15 +68,35 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
           if [[ "${{ github.ref_type }}" != "tag" ]] && git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            echo "Tag $tag already exists; skipping release."
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "Tag $tag already exists."
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$SELF_HOSTED_MAC" == true ]]; then
+              # Resume a stable release whose Mac files are still missing. The checks and
+              # uploads of linux and android are idempotent, so only the Mac remains.
+              if [[ $(git rev-parse "refs/tags/$tag^{commit}") != $(git rev-parse HEAD) ]]; then
+                echo "Tag $tag does not point to this commit; refusing to resume." >&2
+                exit 1
+              fi
+              if ! gh release view "$tag" --json assets --jq -e '.assets | all(.name != "appcast-macos_arm64.xml")' >/dev/null; then
+                echo "Refusing to resume $tag: Mac files are already published. Use " >&2
+                echo "'Re-run failed jobs' on the original run to retry a failed upload." >&2
+                exit 1
+              fi
+              echo "Resuming $tag: only the Mac files are missing."
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+              echo "mac_only=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Skipping release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              echo "mac_only=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "mac_only=false" >> "$GITHUB_OUTPUT"
           fi
 
   check:
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
+    if: needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.mac_only != 'true'
     uses: ./.github/workflows/check.yml
 
   mac-app:
@@ -177,7 +198,7 @@ jobs:
   android-app:
     name: Package Android app
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
+    if: needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.mac_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -278,7 +299,7 @@ jobs:
     name: Publish stable Linux and Android release
     concurrency: release-latest
     needs: [prepare, check, smoke-linux, android-app]
-    if: "!contains(needs.prepare.outputs.tag, '-')"
+    if: "needs.prepare.outputs.mac_only != 'true' && !contains(needs.prepare.outputs.tag, '-')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: &publish-permissions
@@ -308,7 +329,7 @@ jobs:
   publish-candidate:
     name: Publish candidate server
     needs: [prepare, check, smoke-linux]
-    if: contains(needs.prepare.outputs.tag, '-')
+    if: needs.prepare.outputs.mac_only != 'true' && contains(needs.prepare.outputs.tag, '-')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: *publish-permissions
@@ -318,6 +339,7 @@ jobs:
   candidate-android:
     name: Add Android app to candidate
     needs: [prepare, publish-candidate, android-app]
+    if: needs.prepare.outputs.mac_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: *publish-permissions
@@ -335,7 +357,8 @@ jobs:
     needs: [prepare, publish-stable, publish-candidate, mac-app]
     if: >-
       !cancelled() &&
-      (needs.publish-stable.result == 'success' || needs.publish-candidate.result == 'success') &&
+      (needs.prepare.outputs.mac_only == 'true' ||
+       needs.publish-stable.result == 'success' || needs.publish-candidate.result == 'success') &&
       (needs.mac-app.outputs.app_ready == 'true' || needs.mac-app.outputs.server_ready == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
