@@ -82,8 +82,16 @@ if [[ -n $(digest "$manifest") ]]; then
     # to checksums.txt would truncate the build's own manifest before reading it.
     new_manifest=checksums.txt.new
     cat previous/checksums.txt > "$new_manifest"
+    # Append a darwin line only when its digest matches the published asset (or the
+    # file is not yet published). Rebuilt hashes differ by tar timestamps, so a
+    # mismatched rebuild must not overwrite the published line.
     while read -r digest file; do
       [[ $file == *_darwin_* ]] || continue
+      published_digest=$(digest "$file")
+      if [[ -n $published_digest && $published_digest != "sha256:$digest" ]]; then
+        echo "keeping published digest for $file" >&2
+        continue
+      fi
       grep -Fqx "$digest  $file" "$new_manifest" || echo "$digest  $file" >> "$new_manifest"
     done < checksums.txt
     manifest=$new_manifest
