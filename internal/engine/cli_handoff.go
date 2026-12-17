@@ -22,8 +22,9 @@ const (
 
 // CLIPrompt keeps both views of the same pre-claim snapshot in case OAR refuses a resume.
 type CLIPrompt struct {
-	Request         CLIRequest
-	History, Missed CLIHistory
+	Request                   CLIRequest
+	ToolSuffix, OfflineSuffix string
+	History, Missed           CLIHistory
 }
 
 // CLIHistory is the effective context immediately before a CLI input.
@@ -99,6 +100,9 @@ func (r CLIRequest) slashCommand() bool {
 func (r CLIRequest) inputHeader() string {
 	if r.EntryKind != "dex.user" {
 		return cliHandoffSystem
+	}
+	if r.Origin == "dream" {
+		return "\nDream records:\n"
 	}
 	if r.Origin == "automation" {
 		return cliHandoffAutomation

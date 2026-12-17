@@ -146,7 +146,7 @@ func DecisionContext(ctx context.Context, q *sqlc.Queries, t sqlc.Task) (string,
 		Revision                                       int64
 		Blockers                                       []Blocker
 	}{title, FormatKey(t.Number), t.ID, goal, t.AcceptanceCriteria,
-		"Delivery Session for this Task. You cannot set status to done or ready. When the work is verified, call task_update with status=\"in_review\" and concrete evidence in result so Main or the Owner can accept it. If blocked on missing prerequisites or an Owner decision, call ask_user naming the missing prerequisites. No implied authorization for external effects.",
+		"Delivery Session. You cannot set status to done or ready. With Task tools, verify then call task_update for in_review with concrete evidence in result. If questions are available and permitted, use ask_user for missing prerequisites or Owner decisions. No implied authorization for external effects.",
 		t.AcceptanceResult, t.Revision, blockers[:min(len(blockers), 16)]}
 	for _, text := range []*string{&brief.Goal, &brief.Criteria, &brief.Result} {
 		r := []rune(*text)

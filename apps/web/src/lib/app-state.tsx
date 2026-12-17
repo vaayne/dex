@@ -1,3 +1,4 @@
+import type { Bot } from "../api/generated/types.gen";
 import { X } from "lucide-react";
 import type { DraftFile, Uploads } from "./attachments";
 import { useBotId } from "./bot-scope";
@@ -14,6 +15,8 @@ import {
   type ReactNode,
 } from "react";
 
+export type InstructionDraft = Pick<Bot, "instructions" | "mainInstructions" | "workInstructions">;
+
 type Notice = { id: number; text: string };
 
 type ComposerDraft = { text: string; files: DraftFile[] };
@@ -26,11 +29,11 @@ type AppState = {
   composerUploads: { current: Uploads };
 
   // The unsaved instructions. It lives above the routes, so it survives navigation.
-  drafts: Record<string, string | null>;
-  setDraft: (botId: string, draft: string | null) => void;
+  drafts: Record<string, InstructionDraft | null>;
+  setDraft: (botId: string, draft: InstructionDraft | null) => void;
   // Clears the draft after a save of `saved`, unless the draft changed since. Returns true when
   // the draft is kept. It reads the current draft, so a callback from an old page is safe.
-  settleDraft: (botId: string, saved: string) => boolean;
+  settleDraft: (botId: string, saved: InstructionDraft) => boolean;
   notify: (text: string) => void;
 };
 
@@ -65,8 +68,8 @@ export function useApp() {
     setComposerText,
     setComposerFiles,
     draft: state.drafts[botId] ?? null,
-    setDraft: (value: string | null) => state.setDraft(botId, value),
-    settleDraft: (saved: string) => state.settleDraft(botId, saved),
+    setDraft: (value: InstructionDraft | null) => state.setDraft(botId, value),
+    settleDraft: (saved: InstructionDraft) => state.settleDraft(botId, saved),
   };
 }
 
@@ -90,18 +93,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const [drafts, setDraftState] = useState<Record<string, string | null>>({});
-  const current = useRef<Record<string, string | null>>({});
+  const [drafts, setDraftState] = useState<Record<string, InstructionDraft | null>>({});
+  const current = useRef<Record<string, InstructionDraft | null>>({});
   const [notices, setNotices] = useState<Notice[]>([]);
   const next = useRef(0);
 
-  const setDraft = useCallback((botId: string, value: string | null) => {
+  const setDraft = useCallback((botId: string, value: InstructionDraft | null) => {
     current.current = { ...current.current, [botId]: value };
     setDraftState(current.current);
   }, []);
 
   const settleDraft = useCallback(
-    (botId: string, saved: string) => {
+    (botId: string, saved: InstructionDraft) => {
       const kept = current.current[botId] != null && current.current[botId] !== saved;
 
       if (!kept) setDraft(botId, null);

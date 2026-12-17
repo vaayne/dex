@@ -8,6 +8,9 @@ A Dex Bot feels always on, but it spends most of its time asleep at zero token
 cost. Durable inputs wake a Session for one bounded run, persist new state,
 settle outputs, and return the Bot to sleep.
 
+The target Bot and Session determine [instructions](bots.md#settings) and tool access.
+The input receipt determines [delivery and authority](sessions.md#sessions) for each turn.
+
 ![The always-on cycle in Dex](../assets/always-on-cycle.png)
 
 Source: [always-on-cycle.html](../assets/src/always-on-cycle.html).

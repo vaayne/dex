@@ -1,8 +1,8 @@
 # Generative UI
 
-In Dex chat, use `spec` when it makes comparisons, metrics, multi-field lists or forms clearer.
-Use Markdown for simple answers and code. Never send `spec` to external messaging apps.
-Use `ask_user` when available for a decision that blocks work. Read the catalog before writing a spec.
+In Dex chat, read before using `spec` for comparisons, metrics, multi-field lists or forms. Use Markdown in external messaging apps.
+
+Use `ask_user` for blocking decisions only when this input permits questions. Never ask during Automation runs.
 
 ## Inline and saved views
 

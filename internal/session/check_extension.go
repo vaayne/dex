@@ -18,8 +18,9 @@ type CheckReport struct {
 	ChangeKey string `json:"changeKey,omitempty"`
 }
 
-const routineCheckRules = "Before this automation run ends, call automation_report once with changed, unchanged, or failed, a short summary, and an optional stable change key. Report unchanged only after the required checks succeeded and found no change. Missing reports and execution errors fail the run. A repeated change key marks a duplicate; it does not undo or prevent actions."
-const BoundRoutineCheckSuffix = "\n\nAutomation reporting instructions (for this input only): " + routineCheckRules + " Use artifact_publish to publish a file; Dex automatically attaches the last file published in this run to the automation notification. You cannot send a notification directly."
+const routineCheckRules = "Before this automation run ends, call automation_report once with changed, unchanged or failed and a short summary. Use failed for missing prerequisites. Use unchanged only after successful checks. An optional stable change key marks duplicates without preventing actions. Errors or missing reports fail the run."
+const automationLimits = "Do not ask questions or send notifications directly."
+const BoundRoutineCheckSuffix = "\n\nAutomation reporting instructions (for this input only): " + automationLimits + " " + routineCheckRules + " Dex attaches the last file from artifact_publish."
 
 // Keep the existing section and extension name for dedicated Automation sessions.
 func RoutineCheckInstructions() *engine.Extension {

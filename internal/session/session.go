@@ -835,7 +835,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		return s.admissionError(ctx, p.ID, err)
 	}
 	if p.Source == db.SourceDream {
-		options.Instructions = dream.Instructions(p.BotID, options.Instructions)
+		options.Instructions = dream.Instructions(p.BotID, bot.Instructions)
 	}
 	ref := engine.Ref{BotID: conv.BotID, ID: conv.ExecutionID.Int64}
 	if !conv.ExecutionID.Valid {
@@ -912,7 +912,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	switch {
 	case !input.CLI && (taskWake || source == db.SourceChild || source == db.SourceWake):
 		input.ModelSuffix = systemTurnSuffix
-	case source == db.SourceAutomation:
+	case !input.CLI && source == db.SourceAutomation:
 		input.ModelSuffix = BoundRoutineCheckSuffix
 	case source == db.SourceUser && isChannelOrigin(current.Origin):
 		input.ModelSuffix = ChannelReplySuffix
@@ -1038,10 +1038,24 @@ func checkAdmission(ctx context.Context, q *sqlc.Queries, id string) error {
 	return nil
 }
 
+func sessionInstructions(bot sqlc.Bot, conv sqlc.Session) string {
+	extra := bot.WorkInstructions
+	if conv.ChannelKey == MainKey {
+		extra = bot.MainInstructions
+	}
+	if strings.TrimSpace(extra) == "" {
+		return bot.Instructions
+	}
+	if strings.TrimSpace(bot.Instructions) == "" {
+		return extra
+	}
+	return bot.Instructions + "\n\n" + extra
+}
+
 // sessionOptions are the run settings of a session: its own model, thinking level, and project,
 // else the bot's. A session that follows its bot also inherits the workdir path of the bot.
 func sessionOptions(bot sqlc.Bot, conv sqlc.Session) engine.Options {
-	options := engine.Options{Cwd: effectiveCwd(bot, conv.RunnerID, conv.Cwd), Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: bot.Instructions, RunnerID: effectiveRunner(bot, conv.RunnerID)}
+	options := engine.Options{Cwd: effectiveCwd(bot, conv.RunnerID, conv.Cwd), Model: engine.ModelRef{Provider: bot.ModelProvider, ModelID: bot.ModelID}, ThinkingLevel: cmp.Or(conv.ThinkingLevel, bot.ThinkingLevel), Instructions: sessionInstructions(bot, conv), RunnerID: effectiveRunner(bot, conv.RunnerID)}
 	if conv.ModelID != "" {
 		options.Model = engine.ModelRef{Provider: conv.ModelProvider, ModelID: conv.ModelID}
 		options.ThinkingLevel = conv.ThinkingLevel

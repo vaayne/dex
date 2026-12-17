@@ -215,3 +215,92 @@ func TestUserStopsOARAndRevokesTheGrant(t *testing.T) {
 	})
 	grant.requireUnauthorized(t, grant.URL, http.MethodPost)
 }
+
+func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"legacy", "offline", "offline-inline"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			// Given a Main that can resume without changing its tool catalog.
+			d := startDex(t, t.TempDir(), "")
+			project := t.TempDir()
+			caps := ""
+			if mode != "offline" {
+				caps = `"refusedSessionOptions":{"appendSystemPrompt":"unsupported"},`
+			}
+			if mode == "legacy" {
+				caps += `"mcpTransports":["stdio"]`
+			} else {
+				caps += `"mcpTransports":[]`
+			}
+			script := strings.Replace(oarFixtureScript, `"mcpTransports":["stdio"]`, caps, 1)
+			program := filepath.Join(t.TempDir(), "oar")
+			if err := os.WriteFile(program, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{Api: "oar", Command: new(program), Args: new("demo"), Models: &[]string{"default"}}, nil)
+			bot := apiBot{Name: "Dex", Provider: cliProviderID, ModelID: "default", Instructions: "shared-marker", MainInstructions: "main-marker", WorkInstructions: "work-marker"}
+			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+			id := d.mainSession(t)
+			d.must(t, http.MethodPut, sessionPath(id, "project"), map[string]string{"cwd": project}, nil)
+			read := func() string {
+				current := waitTaskFile(t, filepath.Join(project, "cli-prompts"))
+				if err := os.Remove(filepath.Join(project, "cli-prompts")); err != nil {
+					t.Fatal(err)
+				}
+				return current
+			}
+			send := func(text string) string { d.send(t, id, text); d.waitSettled(t, id); return read() }
+			// When an Automation runs between two Owner inputs.
+			first := send("first")
+			var routine automationInfo
+			d.must(t, http.MethodPost, routinesPath, boundRoutine(id, "scheduled"), &routine, http.StatusCreated)
+			run := d.runNow(t, routine.ID)
+			result := settledRoutine(t, d, routine.ID, run.ID)
+			middle := read()
+			last := send("last")
+			// Then the same Main role applies and only the scheduled input has report guidance.
+			if mode == "offline" {
+				first += cliSystemPrompt(t, project)
+			}
+			if !strings.Contains(first, "shared-marker\n\nmain-marker") || strings.Contains(first, "work-marker") || !strings.Contains(first, "front desk") || !strings.Contains(first, engine.SystemTurnTrustBoundary) || strings.Contains(first, "Automation reporting instructions") || !strings.Contains(middle, "Automation reporting instructions") || strings.Contains(middle, "Bot Instructions]") || strings.TrimSpace(last) != "last" || result.Outcome != "failed" {
+				t.Fatalf("first %q middle %q last %q result %+v", first, middle, last, result)
+			}
+			if mode != "legacy" {
+				childDir := t.TempDir()
+				cliToolListTurn(t, d, "Child")(cliProviderID, "default", childDir)()
+				child := waitTaskFile(t, filepath.Join(childDir, "cli-prompts"))
+				if mode == "offline" {
+					child += cliSystemPrompt(t, childDir)
+				}
+				if !strings.Contains(child, "direct parent") || !strings.Contains(child, "work-marker") || strings.Contains(child, "main-marker") {
+					t.Errorf("offline child: %q", child)
+				}
+				for _, tool := range []string{"ask_user", "automation_report", "artifact_publish", "skill_read", "task_update", "session_new"} {
+					if strings.Contains(first+middle+child, tool) {
+						t.Errorf("offline prompt asks for %s", tool)
+					}
+				}
+				return
+			}
+			if !strings.Contains(middle, "automation_report") || !strings.Contains(middle, "Do not ask questions") {
+				t.Fatalf("missing automation limits: %s", middle)
+			}
+			// A slash command must not consume changed instructions.
+			bot.MainInstructions = "new-main"
+			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
+			if got := send("/status"); strings.TrimSpace(got) != "/status" {
+				t.Fatal(got)
+			}
+			if got := send("next"); !strings.Contains(got, "[Updated Bot Instructions]") || !strings.Contains(got, "new-main") {
+				t.Fatal(got)
+			}
+			if _, err := sessionDB(t, d).ExecContext(t.Context(), `INSERT INTO outbox_messages (id,event_id,bot_id,session_id,kind,peer,body,status,created_at,delivered_at) VALUES ('notice','notice','default',?,'proactive','telegram:fixture','Delivered marker','sent',1,1)`, id); err != nil {
+				t.Fatal(err)
+			}
+			if got := send("after notice"); !strings.Contains(got, "[Updated Bot Instructions]") || !strings.Contains(got, "Delivered marker") {
+				t.Fatal(got)
+			}
+		})
+	}
+}

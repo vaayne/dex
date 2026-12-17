@@ -1,6 +1,6 @@
 # Task delivery
 
-Use the Task Timeline for instructions, decisions, and results.
+Read before using the Task Timeline for instructions, decisions or results.
 
 - **Manager (Owner or Main)**: Main can post, rename, start, accept (`done`),
   cancel, or reopen a Task on a user, wake, or child turn. Only create a Task

@@ -43,7 +43,7 @@ func startBots(t *testing.T) *bots {
 	saveVault(t, d, "default", "agent", "CROSS_MARKER", "from-a-private")
 	d.setModel(t, "echo")
 	var b apiBot
-	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Coder", "provider": "faux", "modelId": "section", "thinkingLevel": "off", "instructions": "Instruction marker of Coder"}, &b, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Coder", "provider": "faux", "modelId": "section", "thinkingLevel": "off", "instructions": "Instruction marker of Coder", "workInstructions": "WORK_ONLY", "mainInstructions": "MAIN_ONLY"}, &b, http.StatusCreated)
 	saveVault(t, d, b.ID, "agent", "CROSS_MARKER", "from-b-private")
 	if status, body := d.reload(t); status != http.StatusOK {
 		t.Fatalf("reload: %d %s", status, body)
@@ -165,7 +165,7 @@ func TestUserBotCreatesChildSessionInAnotherBot(t *testing.T) {
 	// And a child in B by ID, with no model, takes the defaults of B and the instructions of B.
 	second := parent.newChild(map[string]any{"bot": s.b.ID, "title": "Instructions", "message": "instructions"})
 	rows = waitResults(t, s.conn, parent.id, 2)
-	if got, _ := resultBody(t, rows[1].content)["answer"].(string); !strings.Contains(got, "Instruction marker of Coder") {
+	if got, _ := resultBody(t, rows[1].content)["answer"].(string); !strings.Contains(got, "Instruction marker of Coder\n\nWORK_ONLY") || strings.Contains(got, "MAIN_ONLY") {
 		t.Fatalf("child instructions: %v", got)
 	}
 	if conv = s.conversation(second.conversation(t)); conv.bot != s.b.ID || conv.model != "section" || conv.cwd != "" {

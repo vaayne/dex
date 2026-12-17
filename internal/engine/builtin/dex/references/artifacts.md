@@ -1,11 +1,8 @@
 # File delivery
 
-For plans, reviews, reports, screenshots, prototypes and other files to view or
-pass between Runners, default to `artifact_publish` with the file path. Respect
-local-only and original-file requests. Never auto-publish source changes,
-temporary files or sensitive content. For updates, reuse `artifactId`. In Dex,
-link the returned `url` in Markdown with the actual `version` in the label.
-For handoffs, pass the ID, version and link. Read the details for exceptions.
+For plans and file delivery, read about artifact_publish. Respect local-only requests. Never auto-publish source changes, temporary files or sensitive content. Reuse artifactId and link the version and url.
+
+For plans, reviews, reports, screenshots and prototypes, publish by default unless the Owner requests local files or originals. Pass the ID, version and link for handoffs.
 
 ## Delivery and handoff
 

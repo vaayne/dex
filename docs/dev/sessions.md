@@ -11,6 +11,15 @@ submission through the same queue. The producer, kind and parent reference
 identify the source. A wake can inherit a Web or channel route without becoming
 a user request. A tool must still check the route and the live receipt where required.
 
+Main keeps its role for each source. A child uses its destination Bot's Work
+instructions and reports to its direct parent. Only the responsible Task
+Session receives the current decision brief. Each Automation input carries
+its own reporting rules. It cannot ask questions or notify the Owner directly.
+A local CLI without a Dex bridge keeps the role and trust rules. It cannot
+submit a report, so the run fails. A remote project requires a bridge.
+An older CLI receives changed instructions on the next eligible input.
+A direct slash command leaves that update pending.
+
 Automation and Monitor scans dispatch independent due items in order and stop
 starting work on cancellation. They retain separate deadlines and replay rules.
 After commit, scheduled inputs and Process results signal the same Session queue.

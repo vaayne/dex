@@ -1,8 +1,6 @@
 # Session delegation, continuation, and delivery
 
-Before delegating, continuing an existing child, or deciding what to do or
-report after a child result, read the Session workflow. Updating a Board card
-does not resume the child.
+Before delegation, child continuation or acting on results, read the Session workflow. Board updates do not resume children.
 
 ## Choose and continue the work
 

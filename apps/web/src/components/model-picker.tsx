@@ -1,3 +1,4 @@
+import { instructionsDirty } from "../lib/instructions";
 import { useBotId } from "../lib/bot-scope";
 import { AdaptiveOverlay } from "./dialog";
 import { useState, type ReactElement } from "react";
@@ -209,7 +210,7 @@ function ModelList({
   const chosen = override ? override.value : bot?.modelId ? bot : null;
   const current = chosen ? `${chosen.provider}/${chosen.modelId}` : "";
   const all = models.data?.models ?? [];
-  const dirty = !override && draft !== null && draft !== bot?.instructions;
+  const dirty = !override && instructionsDirty(draft, bot);
   const busy = pending !== undefined;
 
   if (settings.isPending || models.isPending || (!override && botQuery.isPending))

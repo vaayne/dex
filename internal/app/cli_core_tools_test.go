@@ -231,6 +231,7 @@ func TestUserDreamReadsItsSourceThroughCLI(t *testing.T) {
 	release := holdCLIMCP(t, workspace)
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
+	bot.Instructions, bot.MainInstructions, bot.WorkInstructions = "shared-dream", "no-main", "no-work"
 	bot.Provider, bot.ModelID = cliProviderID, "default"
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 
@@ -242,7 +243,7 @@ func TestUserDreamReadsItsSourceThroughCLI(t *testing.T) {
 	client := connectCLIMCP(t, awaitCLIMCP(t, workspace))
 
 	// Then the Dream reads the original message, and an unrelated message stays hidden.
-	if strings.Contains(cliSystemPrompt(t, workspace), "You cannot set status to done") {
+	if prompt := cliSystemPrompt(t, workspace); !strings.Contains(prompt, "shared-dream") || strings.Contains(prompt, "no-main") || strings.Contains(prompt, "no-work") || strings.Contains(prompt, "For System Turns") || strings.Contains(prompt, "You cannot set status to done") {
 		t.Fatal("Dream received delivery instructions")
 	}
 	got := requireCLIToolText(t, client, "memory_source_read", map[string]any{"messageId": message, "field": "user", "offset": 0})

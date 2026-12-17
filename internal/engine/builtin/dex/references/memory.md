@@ -1,8 +1,6 @@
 # Memory
 
-Before looking up an earlier agreement not in context or saving a lasting
-preference or project fact, read the memory workflow. A one-off edit is not a
-memory update.
+Read before recalling earlier agreements or saving lasting facts.
 
 Dex keeps long-term memory on the control host in the Agent Memory Repo
 format. It survives context clear. Use `memory_search`, `memory_read`,
