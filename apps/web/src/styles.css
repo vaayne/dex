@@ -577,3 +577,28 @@ p:has(+ .stream-caret) {
     @apply font-sans;
   }
 }
+
+.activity-island {
+  interpolate-size: allow-keywords;
+  transition:
+    width 240ms ease-out,
+    max-width 240ms ease-out,
+    border-radius 200ms ease-out;
+}
+
+.activity-details {
+  transition:
+    max-height 220ms ease-out,
+    opacity 160ms ease-out;
+
+  @starting-style {
+    max-height: 0;
+    opacity: 0;
+  }
+}
+
+@media (width < 640px), (height < 500px) {
+  body:has(textarea:focus, [contenteditable]:focus) .activity-counts {
+    display: none;
+  }
+}
