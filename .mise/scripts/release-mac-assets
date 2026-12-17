@@ -42,6 +42,7 @@ digest() {
   jq -r --arg name "$1" '.[] | select(.name == $name and .state == "uploaded") | .digest' <<< "$assets"
 }
 
+merged=
 if [[ $1 == app ]]; then
   manifest=$feed
   gh run download "$GITHUB_RUN_ID" --repo "$repo" --name mac-app
@@ -76,13 +77,15 @@ if [[ -n $(digest "$manifest") ]]; then
     # every archive already in the published manifest must be present in this
     # build with identical extracted contents, and the uploaded manifest keeps
     # the published lines verbatim plus the new darwin lines.
-    new_manifest=checksums.txt.new
+    new_manifest=checksums.txt
+    rm -f "$new_manifest"
     cat previous/checksums.txt > "$new_manifest"
     while read -r digest file; do
       [[ $file == *_darwin_* ]] || continue
       grep -Fqx "$digest  $file" "$new_manifest" || echo "$digest  $file" >> "$new_manifest"
     done < checksums.txt
     manifest=$new_manifest
+    merged=1
     build=$(mktemp -d)
     trap 'rm -rf "$build"' RETURN
     while read -r digest file; do
@@ -104,7 +107,7 @@ for file in "${files[@]}"; do
   existing=$(digest "$file")
   if [[ -n $existing ]]; then
     [[ $existing == "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]] && continue
-    if [[ $manifest == checksums.txt.new ]]; then
+    if [[ $manifest == checksums.txt && -n $merged ]]; then
       # A published darwin archive from an earlier resume stays published. The merged
       # manifest keeps its published line, so skip re-uploading the rebuilt copy.
       echo "keeping published $file" >&2
@@ -117,12 +120,8 @@ for file in "${files[@]}"; do
 done
 
 # gh deletes the previous asset before a replacement upload. Restore it on failure.
-manifest_name=$manifest
-[[ $manifest == checksums.txt.new ]] && manifest_name=checksums.txt
-if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber --name "$manifest_name" 2>&1 | sed 's/^/[upload] /'; then
-  if [[ $manifest == checksums.txt.new && -f previous/checksums.txt ]]; then
-    gh release upload "$tag" --repo "$repo" "previous/checksums.txt" 2>/dev/null || true
-  elif [[ -f previous/$manifest ]]; then
+if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber 2>&1 | sed 's/^/[upload] /'; then
+  if [[ -f previous/$manifest ]]; then
     gh release upload "$tag" --repo "$repo" "previous/$manifest" 2>/dev/null || true
   fi
   exit 1
