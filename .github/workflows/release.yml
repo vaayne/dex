@@ -81,15 +81,22 @@ jobs:
                 echo "Refusing to resume $tag: this branch changes release inputs other than the workflow." >&2
                 exit 1
               fi
+              # A previous resume may have uploaded the Mac app but not the darwin
+              # archives. Resume while either is missing; re-uploading what is
+              # already there is idempotent. Refuse only when both are published.
               manifest="$(mktemp)"
               rm "$manifest"
               gh release download "$tag" --pattern appcast-macos_arm64.xml --output "$manifest"
-              if grep -Fq "/download/$tag/" "$manifest"; then
-                echo "Refusing to resume $tag: its Mac appcast already points to this release." >&2
-                echo "Use 'Re-run failed jobs' on the original run to retry a failed upload." >&2
+              app_missing=true
+              if grep -Fq "/download/$tag/" "$manifest"; then app_missing=false; fi
+              server_missing=true
+              gh release download "$tag" --pattern checksums.txt --output "$manifest"
+              if grep -q 'dex-agent_.*_darwin_arm64[.]tar[.]gz' "$manifest"; then server_missing=false; fi
+              if [[ $app_missing == false && $server_missing == false ]]; then
+                echo "Refusing to resume $tag: its Mac files are already published." >&2
                 exit 1
               fi
-              echo "Resuming $tag: the Mac files are missing."
+              echo "Resuming $tag: Mac files are still missing."
               echo "should_release=true" >> "$GITHUB_OUTPUT"
               echo "mac_only=true" >> "$GITHUB_OUTPUT"
             else
@@ -282,10 +289,11 @@ jobs:
         with:
           fetch-depth: 0
       # This tag stays on the runner. The publish job pushes the real tag after the checks pass.
-      # On a mac-only resume the tag already exists on the tagged commit, so point the
-      # local tag at HEAD instead: GoReleaser only checks that the tag matches HEAD.
+      # On a mac-only resume the tag already exists on the tagged commit, so build
+      # that tree: Go embeds the commit (vcs.revision), and only the tagged tree
+      # reproduces the published archives byte-for-byte.
       - if: needs.prepare.outputs.mac_only == 'true'
-        run: git tag -f "$RELEASE_TAG" HEAD
+        run: git checkout --detach "refs/tags/$RELEASE_TAG^{commit}"
       - if: needs.prepare.outputs.mac_only != 'true'
         run: git rev-parse -q --verify "refs/tags/$RELEASE_TAG" || git tag "$RELEASE_TAG"
       - uses: jdx/mise-action@v5.6.0
