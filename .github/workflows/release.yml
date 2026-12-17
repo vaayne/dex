@@ -73,6 +73,7 @@ jobs:
       actions: read
     outputs:
       app_ready: ${{ steps.upload.outcome == 'success' }}
+      server_ready: ${{ steps.smoke.outcome == 'success' }}
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       TARGET: darwin_arm64
@@ -135,6 +136,7 @@ jobs:
           tar -xzf "dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz" dex-agent
       - &smoke-server
         name: Smoke test
+        id: smoke
         if: ${{ !cancelled() && steps.download.outcome == 'success' }}
         working-directory: ${{ runner.temp }}/smoke
         run: |
@@ -254,11 +256,10 @@ jobs:
       - *download-server
       - *smoke-server
 
-  # A stable release becomes the latest release, and the installed apps read their appcasts from
-  # it. Publish it only when every file is ready.
   publish-stable:
-    name: Publish stable release
-    needs: [prepare, check, smoke-linux, mac-app, android-app]
+    name: Publish stable Linux and Android release
+    concurrency: release-latest
+    needs: [prepare, check, smoke-linux, android-app]
     if: "!contains(needs.prepare.outputs.tag, '-')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -276,11 +277,14 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          names=(--name server)
-          [[ $RELEASE_TAG == *-* ]] || names+=(--name mac-app --name android-app)
           files="$RUNNER_TEMP/release"
-          gh run download "$GITHUB_RUN_ID" "${names[@]}" --dir "$files"
-          find "$files" -type f -print0 | xargs -0 bash .mise/scripts/release-publish "$RELEASE_TAG"
+          gh run download "$GITHUB_RUN_ID" --name server --dir "$files"
+          extra=()
+          if [[ $RELEASE_TAG != *-* ]]; then
+            gh run download "$GITHUB_RUN_ID" --name android-app --dir "$files/android"
+            extra=("$files"/android/*)
+          fi
+          bash .mise/scripts/release-publish "$RELEASE_TAG" "$files" "${extra[@]}"
 
   # A candidate is never the latest release. Publish its server first and add each app when ready.
   publish-candidate:
@@ -303,21 +307,30 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       APP: android-app
-    steps: &add-app
+    steps:
       - run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$APP" --dir app
           gh release upload "$RELEASE_TAG" app/* --repo "$GITHUB_REPOSITORY" --clobber
 
-  candidate-mac:
-    name: Add Mac app to candidate
-    needs: [prepare, publish-candidate, mac-app]
-    # A failed server smoke test does not invalidate the verified app.
-    if: ${{ !cancelled() && needs.publish-candidate.result == 'success' && needs.mac-app.outputs.app_ready == 'true' }}
+  add-mac:
+    name: Add verified Mac files
+    needs: [prepare, publish-stable, publish-candidate, mac-app]
+    if: >-
+      !cancelled() &&
+      (needs.publish-stable.result == 'success' || needs.publish-candidate.result == 'success') &&
+      (needs.mac-app.outputs.app_ready == 'true' || needs.mac-app.outputs.server_ready == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions: *publish-permissions
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      APP: mac-app
-    steps: *add-app
+    env: *publish-env
+    steps:
+      - uses: actions/checkout@v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+      - name: Add Mac app
+        if: needs.mac-app.outputs.app_ready == 'true'
+        run: bash .mise/scripts/release-mac-assets app
+      - name: Add macOS server and agent
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.mac-app.outputs.server_ready == 'true' }}
+        run: bash .mise/scripts/release-mac-assets server

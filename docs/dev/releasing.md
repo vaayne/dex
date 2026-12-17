@@ -95,8 +95,12 @@ Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks th
 
 [`.mise/scripts/release-publish`](../../.mise/scripts/release-publish) pushes the `v<VERSION>` tag on the tested commit and creates the GitHub release.
 
-- **Stable release**: the workflow publishes all files together after Full Check, all smoke tests, and both app jobs pass. If one fails, there is no tag and no release.
-- **Release candidate**: the workflow publishes the server after Full Check and the Linux smoke tests pass. The server does not wait for either app or the macOS smoke test. One macOS runner packages the Mac app and then tests the server. After that job ends, the workflow adds the verified Mac app even if the smoke test failed. A failed smoke test marks the workflow as failed. The candidate stays public. For a temporary failure, use **Re-run failed jobs**. For a code fix, publish the next candidate.
+- **Stable release**: Full Check, both Linux smoke tests and Android verification gate the Linux server, Linux agent and Android app. The workflow serializes stable publication. Only the newest version becomes latest. It keeps the previous signed Mac feed at `releases/latest/download/appcast-macos_arm64.xml` after it checks the versioned download URL, SHA-256 and Ed25519 signature of the previous disk image. If that check fails, Mac updates wait for the new app.
+- **Release candidate**: Full Check and both Linux smoke tests gate Linux publication. Android follows when ready. Candidates never become latest.
+
+One macOS runner packages the app and tests the arm64 server and agent. After the job ends, each successful check permits a separate upload to the original tag. The disk image and its checksum precede the new feed. The macOS archives follow a successful smoke test. The workflow then replaces the Linux-only `checksums.txt` with the full list. GitHub briefly removes each old manifest during replacement. If the upload fails, the workflow tries to restore the previous file. A Mac failure leaves the initial release public and marks the run as failed. Use **Re-run failed jobs** for temporary failures. Publish a new version for code changes.
+
+Until the macOS archives appear in `checksums.txt`, Mac installation and server updates can fail before they replace the executable. Retry later or set `DEX_VERSION` to a complete release for a fresh server install. A Mac agent checks for the matching version on reconnect. An incompatible agent cannot connect until that version is available. If the server cached the Linux-only list, the first checksum failure clears that cache. Reconnect again after the update backoff.
 
 ### Release artifacts
 
