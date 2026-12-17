@@ -261,6 +261,23 @@ test("saves Shared, Main and Work together and discards later edits", async ({ a
     await field("Main").fill("draft");
     await screen.getByRole("button", "Discard draft").click();
     await expect(field("Main")).toHaveValue("Main marker");
+
+    await field("Main").fill("New Main");
+    const url = dex + "/api/bots/" + id;
+    const bot = await (await fetch(url)).json();
+
+    const update = await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...bot, workInstructions: "External Work" }),
+    });
+
+    expect(update.ok).toBe(true);
+    await screen.getByRole("button", "Save instructions").click();
+    await expect(screen.getByText("Instructions saved. They apply from the next message.")).toBeVisible();
+    await browser.reload();
+    await expect(field("Main")).toHaveValue("New Main");
+    await expect(field("Work")).toHaveValue("External Work");
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
   }

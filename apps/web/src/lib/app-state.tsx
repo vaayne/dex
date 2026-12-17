@@ -15,7 +15,21 @@ import {
   type ReactNode,
 } from "react";
 
-export type InstructionDraft = Pick<Bot, "instructions" | "mainInstructions" | "workInstructions">;
+export type InstructionDraft = Partial<Pick<Bot, "instructions" | "mainInstructions" | "workInstructions">>;
+
+const instructionKeys = ["instructions", "mainInstructions", "workInstructions"] as const;
+
+export function instructionChanges(draft: InstructionDraft | null, saved: InstructionDraft | undefined) {
+  const changes: InstructionDraft = {};
+
+  for (const key of instructionKeys) {
+    const value = draft?.[key];
+
+    if (value !== undefined && value !== (saved?.[key] ?? "")) changes[key] = value;
+  }
+
+  return changes;
+}
 
 type Notice = { id: number; text: string };
 
@@ -105,9 +119,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const settleDraft = useCallback(
     (botId: string, saved: InstructionDraft) => {
-      const kept = current.current[botId] != null && current.current[botId] !== saved;
+      const remaining = { ...current.current[botId] };
 
-      if (!kept) setDraft(botId, null);
+      for (const key of instructionKeys) {
+        if (remaining[key] === saved[key]) delete remaining[key];
+      }
+
+      const kept = Object.keys(remaining).length > 0;
+      setDraft(botId, kept ? remaining : null);
 
       return kept;
     },

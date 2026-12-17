@@ -2,26 +2,16 @@ import type { InstructionDraft } from "./app-state";
 import { useBotId } from "./bot-scope";
 import { useMutation } from "@tanstack/react-query";
 import { saveBot } from "./bot";
-import { useApp } from "./app-state";
+import { instructionChanges, useApp } from "./app-state";
 
 export const instructionsLimit = 32000;
 
 /** The unsaved draft differs from what the bot runs with. */
 export function instructionsDirty(draft: InstructionDraft | null, saved: InstructionDraft | undefined) {
-  return (
-    draft !== null &&
-    (draft.instructions !== saved?.instructions ||
-      (draft.mainInstructions ?? "") !== (saved?.mainInstructions ?? "") ||
-      (draft.workInstructions ?? "") !== (saved?.workInstructions ?? ""))
-  );
+  return Object.keys(instructionChanges(draft, saved)).length > 0;
 }
 
-/**
- * The instructions draft and its save. The draft lives in app state, so the editor keeps it when
- * the page changes or the side panel closes.
- */
-export function useInstructions({ instructions, mainInstructions, workInstructions }: InstructionDraft) {
-  const saved = { instructions, mainInstructions, workInstructions };
+export function useInstructions(saved: InstructionDraft) {
   const botId = useBotId();
   const { draft, setDraft, settleDraft, notify } = useApp();
 
@@ -40,5 +30,7 @@ export function useInstructions({ instructions, mainInstructions, workInstructio
     },
   });
 
-  return { text: draft ?? saved, dirty: instructionsDirty(draft, saved), setDraft, save };
+  const changes = instructionChanges(draft, saved);
+
+  return { text: { ...saved, ...draft }, changes, dirty: Object.keys(changes).length > 0, setDraft, save };
 }

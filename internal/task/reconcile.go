@@ -250,5 +250,5 @@ func mainWakeBody(t sqlc.Task, reason, detail string) string {
 			key, reason, t.ResponsibleSessionID.Int64,
 		)
 	}
-	return header + "\n" + guidance
+	return header + "\nIf Task tools are available, follow these steps. Otherwise leave the Task unchanged.\n" + guidance
 }

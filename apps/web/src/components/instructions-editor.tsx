@@ -17,7 +17,7 @@ const fields = [
 
 export function InstructionsEditor({ saved }: { saved: InstructionDraft }) {
   const status = useId();
-  const { text, dirty, setDraft, save } = useInstructions(saved);
+  const { text, changes, dirty, setDraft, save } = useInstructions(saved);
 
   return (
     <>
@@ -38,7 +38,7 @@ export function InstructionsEditor({ saved }: { saved: InstructionDraft }) {
             rows={key === "instructions" ? 5 : 3}
             value={text[key] ?? ""}
             maxLength={instructionsLimit}
-            onChange={(e) => setDraft({ ...text, [key]: e.target.value })}
+            onChange={(e) => setDraft({ ...changes, [key]: e.target.value })}
             className="rounded-lg font-sans text-sm leading-relaxed shadow-none focus:shadow-none"
           />
         </label>
@@ -65,7 +65,7 @@ export function InstructionsEditor({ saved }: { saved: InstructionDraft }) {
           variant="default"
           aria-label="Save instructions"
           disabled={!dirty || save.isPending}
-          onClick={() => save.mutate(text)}
+          onClick={() => save.mutate(changes)}
         >
           {save.isPending ? (
             <Spinner className="border-primary-foreground/30 border-t-primary-foreground" />

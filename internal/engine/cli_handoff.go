@@ -15,9 +15,10 @@ import (
 const (
 	cliHandoffHeader     = "Context from earlier in this Dex session:\n"
 	cliHandoffInput      = "\nUser message:\n"
+	cliHandoffParent     = "\nParent message:\n"
 	cliHandoffSystem     = "\nCurrent input:\n"
 	cliHandoffAutomation = "\nAutomation input:\n"
-	cliHandoffBudget     = (64 << 10) - len(cliHandoffHeader) - max(len(cliHandoffInput), len(cliHandoffSystem), len(cliHandoffAutomation))
+	cliHandoffBudget     = (64 << 10) - len(cliHandoffHeader) - max(len(cliHandoffInput), len(cliHandoffParent), len(cliHandoffSystem), len(cliHandoffAutomation))
 )
 
 // CLIPrompt keeps both views of the same pre-claim snapshot in case OAR refuses a resume.
@@ -94,12 +95,15 @@ func (h CLIHistory) HasContext() bool {
 }
 
 func (r CLIRequest) slashCommand() bool {
-	return r.EntryKind == "dex.user" && r.Origin != "automation" && strings.HasPrefix(strings.TrimSpace(r.Text), "/")
+	return r.EntryKind == "dex.user" && r.Origin != "automation" && r.Origin != "parent" && strings.HasPrefix(strings.TrimSpace(r.Text), "/")
 }
 
 func (r CLIRequest) inputHeader() string {
 	if r.EntryKind != "dex.user" {
 		return cliHandoffSystem
+	}
+	if r.Origin == "parent" {
+		return cliHandoffParent
 	}
 	if r.Origin == "dream" {
 		return "\nDream records:\n"
@@ -286,6 +290,9 @@ func (h CLIHistory) lines(firstOnly bool) []handoffLine {
 }
 
 func cliInputLabel(kind, origin string) string {
+	if kind == "dex.user" && origin == "parent" {
+		return "Parent: "
+	}
 	if kind == "dex.user" && origin == "automation" {
 		return "Automation: "
 	}

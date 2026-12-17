@@ -80,7 +80,8 @@ See [Channels](channels.md) for pairing and runtime status.
 
 ## Settings
 
-Bot Settings and the side panel share one draft per Bot. Each field accepts
+Bot Settings keeps one draft per Bot. The sidebar shows which Bots have a draft.
+Each field accepts
 up to 32,000 UTF-16 code units in the editor. The HTTP request limit is
 256 KiB for the entire encoded body. A failed save keeps the draft.
 An OAR input that exceeds the host limit fails without truncation.

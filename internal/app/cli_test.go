@@ -52,7 +52,7 @@ echo '{"outcome":{"kind":"completed"}}'`,
 func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that records every invocation, including refused opens.
-	for _, scenario := range []string{"resume", "model", "refused", "unknown", "unsupported", "invalid-id", "ambiguous", "automation", "slash"} {
+	for _, scenario := range []string{"resume", "model", "refused", "unknown", "unsupported", "invalid-id", "ambiguous", "automation", "slash", "parent"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			d := startDex(t, t.TempDir(), "")
@@ -66,7 +66,7 @@ func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 			switch scenario {
 			case "unsupported":
 				caps = `{"refusedSessionOptions":{"resume":"unsupported"}}`
-			case "slash", "automation":
+			case "slash", "automation", "parent":
 				caps = `{"refusedSessionOptions":{"resume":"unsupported","appendSystemPrompt":"unsupported"}}`
 				if scenario == "slash" {
 					current = "/status"
@@ -97,6 +97,23 @@ echo '{"outcome":{"kind":"completed"}}'`,
 				}
 			}
 			d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{Api: "oar", Command: new("/bin/sh"), Args: new("demo"), Models: &[]string{"default", "other"}}, nil)
+			if scenario == "parent" {
+				parent := newParent(t, d)
+				var child, ref childRef
+				toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "Inspect", "cwd": project, "message": "/home/project inspect", "provider": cliProviderID, "modelId": "default"}), &child)
+				waitDoneChildTurns(t, sessionDB(t, d), child.conversation(t), 1)
+				first := waitTaskFile(t, filepath.Join(project, "prompt"))
+				if !strings.Contains(first, "direct parent") || !strings.Contains(first, "Parent message:\n/home/project inspect") {
+					t.Errorf("wrong delegation: %q", first)
+				}
+				toolJSON(t, callSessionTool(t, d, parent, "session_send", map[string]any{"id": child.ID, "message": "again"}), &ref)
+				waitDoneChildTurns(t, sessionDB(t, d), child.conversation(t), 2)
+				next := waitTaskFile(t, filepath.Join(project, "prompt"))
+				if !strings.Contains(next, "Parent: /home/project inspect") || !strings.HasSuffix(next, "Parent message:\nagain") {
+					t.Errorf("wrong parent history: %q", next)
+				}
+				return
+			}
 			id := newMachineCLISession(t, d, "", project)
 			d.send(t, id, "old-input")
 			d.waitSettled(t, id)
@@ -280,6 +297,19 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 					if strings.Contains(first+middle+child, tool) {
 						t.Errorf("offline prompt asks for %s", tool)
 					}
+				}
+
+				// Pin Main to the offline CLI while the delivery Session uses the Task tools.
+				d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
+				d.setModel(t, "echo")
+				var task api.TaskSummary
+				d.must(t, http.MethodPost, "/api/tasks", map[string]string{"title": "Check offline review", "assigneeBotId": "default", "status": "in_progress"}, &task, http.StatusCreated)
+				waitQuiet(t, sessionDB(t, d))
+				taskTool(t, d, *task.ResponsibleSessionId, "task_update", map[string]string{"id": task.Key, "status": "in_review", "result": "Verified offline case"})
+				waitQuiet(t, sessionDB(t, d))
+				wake := read()
+				if !strings.Contains(wake, "System wake for Task "+task.Key+" (review)") || !strings.Contains(wake, "not new user authorization") || !strings.Contains(wake, "Verified offline case") || !strings.Contains(wake, "If Task tools are available") {
+					t.Errorf("offline review: %q", wake)
 				}
 				return
 			}
