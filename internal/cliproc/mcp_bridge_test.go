@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,33 +21,87 @@ import (
 	"github.com/recally-io/dex/internal/cliproc"
 )
 
-func TestUserCannotMixBridgeCredentials(t *testing.T) {
-	// Given an invalid file, the bridge must not fall back to the environment.
+func TestUserSelectsBridgeCredentials(t *testing.T) {
+	// Given a legacy environment and a private grant for another endpoint.
+	const legacy = cliproc.CLIMCPTokenPrefix + "legacy"
+	const current = cliproc.CLIMCPTokenPrefix + "current"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		if r.URL.Path == "/legacy" && auth == "Bearer "+legacy || r.URL.Path == "/current" && auth == "Bearer "+current {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	t.Setenv("DEX_MCP_URL", server.URL+"/legacy")
+	t.Setenv("DEX_MCP_TOKEN", legacy)
 	path := filepath.Join(t.TempDir(), "private")
-	if err := os.WriteFile(path, []byte(cliproc.CLIMCPTokenPrefix+"invalid"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(current), 0600); err != nil {
 		t.Fatal(err)
 	}
-	const endpoint = "http://example.invalid"
-	t.Setenv("DEX_MCP_URL", "")
-	t.Setenv("DEX_MCP_TOKEN", "")
+	endpoint := server.URL + "/current"
 	args := []string{"--url", endpoint, "--token-file", path}
+	run := func(args []string) error {
+		return cliproc.RunCLIMCPCommand(t.Context(), strings.NewReader("{}\n"), io.Discard, args)
+	}
+	// When arguments are present, only the file grant can use the current endpoint.
+	if err := run(nil); err != nil {
+		t.Fatal("legacy environment failed")
+	}
+	t.Setenv("DEX_MCP_TOKEN", cliproc.CLIMCPTokenPrefix+"stale")
+	if err := run(args); err != nil {
+		t.Error("stale environment affected explicit launch")
+	}
+	// Then invalid inputs fail even when the legacy endpoint is usable.
+	t.Setenv("DEX_MCP_TOKEN", legacy)
 	reject := func(args []string) {
 		t.Helper()
-		err := cliproc.RunCLIMCPCommand(t.Context(), strings.NewReader(""), io.Discard, args)
+		err := run(args)
 		if err == nil || err.Error() != "invalid Dex MCP bridge configuration" {
 			t.Fatal("expected a fixed configuration error")
 		}
 	}
-	// When arguments are missing, ambiguous or unreadable, no input values appear in the error.
 	reject(args[:3])
 	reject([]string{"--url", endpoint, "--url", endpoint})
 	reject([]string{"--url", endpoint, "--token-file", path + ".missing"})
-	reject(args)
-	if err := os.WriteFile(path, []byte(cliproc.CLIMCPTokenPrefix+strings.Repeat("A", 43)), 0600); err != nil {
+	reject([]string{"--url", endpoint + "?value=" + current, "--token-file", path})
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", 4097)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("DEX_MCP_TOKEN", cliproc.CLIMCPTokenPrefix+"other")
 	reject(args)
+}
+
+func TestUserDiagnosesFileBridgeFailures(t *testing.T) {
+	// Given a private turn grant and a server that rejects it.
+	t.Setenv("DEX_MCP_URL", "")
+	t.Setenv("DEX_MCP_TOKEN", "")
+	token := cliproc.CLIMCPTokenPrefix + strings.Repeat("A", 43)
+	path := filepath.Join(t.TempDir(), "private")
+	if err := os.WriteFile(path, []byte(token), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "private response", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	run := func() error {
+		args := []string{"--url", server.URL + "/private-path", "--token-file", path}
+		err := cliproc.RunCLIMCPCommand(t.Context(), strings.NewReader("{}\n"), io.Discard, args)
+		if err == nil || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "private") {
+			t.Fatal("missing or unsafe diagnostic")
+		}
+		return err
+	}
+	// When the server refuses authorization, the status is visible.
+	if !strings.Contains(run().Error(), "HTTP 401") {
+		t.Error("missing HTTP status")
+	}
+	// Then a closed listener produces a distinct transport error.
+	server.Close()
+	if _, ok := errors.AsType[*net.OpError](run()); !ok {
+		t.Error("missing connection error")
+	}
 }
 
 func TestCLIMCPBridgeFallsBackFromDiscoverProbeAndListsTools(t *testing.T) {

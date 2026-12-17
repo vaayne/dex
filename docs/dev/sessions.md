@@ -203,6 +203,8 @@ Dex prefers stdio and can use HTTP when the runtime accepts credentials.
 If a runtime accepts stdio servers but refuses credentials in the server
 configuration, Dex passes the bridge a private file path. Update dex-agent
 on the CLI Machine to use this mode.
+The bridge reads the environment only when it receives no arguments.
+If the file or arguments are invalid, the bridge stops.
 
 Dex writes the turn token to a new file for each launch (mode 0600 in a
 0700 directory). Processes under the same account can read it during the

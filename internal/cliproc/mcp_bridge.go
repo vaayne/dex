@@ -20,19 +20,17 @@ import (
 
 const (
 	CLIMCPBridge       = "cli-mcp-bridge"
-	CLIMCPTokenBytes   = 32
 	CLIMCPTokenPrefix  = "dex_at_"
 	CLIMCPMessageLimit = 4 << 20
 )
 
 // RunCLIMCPCommand accepts either the legacy environment or a private file for this launch.
 func RunCLIMCPCommand(ctx context.Context, in io.Reader, out io.Writer, args []string) error {
-	endpoint, token := os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN")
 	if len(args) == 0 {
-		return RunCLIMCPBridge(ctx, in, out, endpoint, token)
+		return RunCLIMCPBridge(ctx, in, out, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
 	}
 	invalid := errors.New("invalid Dex MCP bridge configuration")
-	if endpoint != "" || token != "" || len(args) != 4 || args[0] != "--url" || args[2] != "--token-file" || !filepath.IsAbs(args[3]) {
+	if len(args) != 4 || args[0] != "--url" || args[2] != "--token-file" || !filepath.IsAbs(args[3]) {
 		return invalid
 	}
 	u, err := url.Parse(args[1])
@@ -40,21 +38,19 @@ func RunCLIMCPCommand(ctx context.Context, in io.Reader, out io.Writer, args []s
 		return invalid
 	}
 	info, err := os.Lstat(args[3])
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() != int64(len(CLIMCPTokenPrefix)+base64.RawURLEncoding.EncodedLen(CLIMCPTokenBytes)) {
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 4096 {
 		return invalid
 	}
 	data, err := os.ReadFile(args[3])
-	if err != nil || !bytes.HasPrefix(data, []byte(CLIMCPTokenPrefix)) {
+	if err != nil {
 		return invalid
 	}
-	secret, err := base64.RawURLEncoding.DecodeString(string(data[len(CLIMCPTokenPrefix):]))
-	if err != nil || len(secret) != CLIMCPTokenBytes {
-		return invalid
+	err = RunCLIMCPBridge(ctx, in, out, u.String(), string(data))
+	// Keep the transport error without the launch URL.
+	if request, ok := errors.AsType[*url.Error](err); ok {
+		return request.Err
 	}
-	if err := RunCLIMCPBridge(ctx, in, out, u.String(), string(data)); err != nil {
-		return errors.New("the Dex MCP bridge failed")
-	}
-	return nil
+	return err
 }
 
 // RunCLIMCPBridge relays stdio MCP messages to the HTTP endpoint for this turn.

@@ -364,7 +364,7 @@ func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source 
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
 	cliMetaTools{tools: tools, source: source, secrets: secrets, gate: a.gate, dataDir: dataDir}.register(ctx, server)
-	random := make([]byte, cliproc.CLIMCPTokenBytes)
+	random := make([]byte, 32)
 	_, _ = rand.Read(random)
 	token := cliproc.CLIMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
 	hash := sha256.Sum256([]byte(token))
