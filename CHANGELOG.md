@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Dex keeps existing Bot instructions in Shared. Main and Work start empty. Dex also keeps each Bot's Runner and thinking level. The new project path starts empty and uses the Bot workspace (#692, #700).
 - If you use the Bot API, read and update the Runner and project with `workdir.runnerId` and `workdir.path`. Send both fields together. Dex ignores the old top-level `runnerId` on update. New Bots copy the default Bot's workdir and any models you omit (#692).
 - If an OAR runtime accepts MCP servers over stdio but rejects credentials in the server configuration, update `dex-agent` on the CLI Machine to use Dex tools in this mode. Dex passes the bridge a private token file. Use a trusted account because other processes under that account can read the file during the turn (#701).
+- If your Bot instructions or skills call `genui_catalog`, replace that call with `skill_read` and set `path` to `builtin/dex/references/genui.md` (#697).
 
 ### Added
 
