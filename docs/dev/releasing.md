@@ -91,6 +91,18 @@ Prepare and tag releases on a `release/*` branch. On `main`, `VERSION` tracks th
    cherry-pick the fix commits with `git cherry-pick -x`, and open a pull request
    to `main`. Reconcile the notes in step 4 so that these fixes do not appear twice.
 
+### Optional self-hosted Mac
+
+Tag pushes and manual runs use GitHub-hosted `macos-26` by default. To use a dedicated Mac for one release:
+
+1. Verify the commit and workflow on the trusted `release/*` branch. Restrict who can change and run that code.
+2. In **Actions > Release > Run workflow**, select that branch, leave **tag** empty and select **Use the dedicated dex-release Mac**. Or run `gh workflow run release.yml --ref <release-branch> -f self_hosted_mac=true`.
+3. Supply a runner with all four labels `self-hosted`, `macOS`, `ARM64` and `dex-release`. The Mac job waits for a match. Linux and Android can publish while it waits.
+
+Use an isolated, disposable Apple silicon macOS 26 VM with the [official ephemeral runner](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#ephemeral-runners-for-autoscaling). Run the agent in a graphical login session for the WebKit tests. Provide Xcode with its license accepted and developer tools selected, Git, GitHub CLI, jq, curl and the standard macOS command-line tools. The workflow installs mise and the pinned tools. Destroy the VM after one job.
+
+This is a [public repository](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners). Labels route jobs. Other workflows can request the same labels. Never expose a persistent personal Mac to pull request jobs. Keep host files, credentials and private networks out of the VM. If you cannot restrict the runner to trusted release code, use the GitHub-hosted default.
+
 ### Publication order
 
 [`.mise/scripts/release-publish`](../../.mise/scripts/release-publish) pushes the `v<VERSION>` tag on the tested commit and creates the GitHub release.

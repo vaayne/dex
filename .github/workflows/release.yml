@@ -7,6 +7,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      self_hosted_mac:
+        description: "Use the dedicated dex-release Mac on a trusted release/* branch. Leave tag empty."
+        type: boolean
+        default: false
       tag:
         description: "Optional tag to release (defaults to v<VERSION>)"
         required: false
@@ -25,6 +29,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
+      mac_runner: ${{ steps.resolve.outputs.mac_runner }}
       should_release: ${{ steps.resolve.outputs.should_release }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -32,8 +37,19 @@ jobs:
           fetch-depth: 0
       - id: resolve
         env:
+          SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
           INPUT_TAG: ${{ inputs.tag }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$SELF_HOSTED_MAC" == true ]]; then
+            if [[ ! $GITHUB_REF =~ ^refs/heads/release/[^/]+$ || -n "$INPUT_TAG" ]]; then
+              echo 'Select a trusted release/* branch and leave tag empty for a self-hosted Mac.' >&2
+              exit 1
+            fi
+            echo 'mac_runner=["self-hosted","macOS","ARM64","dex-release"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mac_runner=["macos-26"]' >> "$GITHUB_OUTPUT"
+          fi
+
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" ]]; then
             tag="$INPUT_TAG"
           elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
@@ -66,7 +82,7 @@ jobs:
     name: Package Mac app and smoke-test darwin_arm64
     needs: [prepare, server]
     if: needs.prepare.outputs.should_release == 'true'
-    runs-on: macos-26
+    runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -80,10 +96,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # .mise/scripts/release-notes reads origin/main for a stable release.
       - uses: jdx/mise-action@v5.6.0
         with:
-          install: false
+          install: true
+          cache: false
       - run: mise run install
       - run: mise run check apple
       - run: DEX_SKIP_WEB_BUILD=1 .mise/scripts/release-mac-app "$RELEASE_TAG"
