@@ -1,3 +1,4 @@
+import { QuotaButton } from "../components/provider-quota";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { FramedPage, Panel, Section } from "../components/page";
@@ -8,6 +9,7 @@ import { getWorkspaceInfo, WorkspaceSwitcher } from "../components/workspace-set
 export function SettingsIndexPage() {
   return (
     <FramedPage headerTitle="Settings" title="Settings" contentClassName="mx-auto">
+      <QuotaButton />
       {getWorkspaceInfo() ? (
         <Section title="Workspace">
           <Panel>

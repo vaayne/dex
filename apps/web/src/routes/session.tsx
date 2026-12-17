@@ -1,3 +1,4 @@
+import { useCurrentCLI } from "../components/provider-quota";
 import { BotAvatar } from "../components/bot-avatar";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotSettings, useBotId } from "../lib/bot-scope";
@@ -382,6 +383,7 @@ function Session({
   );
 
   const effectiveModelProvider = own?.modelId ? own.provider : settings.bot.provider;
+  useCurrentCLI(visible, hasSession ? effectiveModelProvider : undefined);
 
   const cliProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "oar");
 

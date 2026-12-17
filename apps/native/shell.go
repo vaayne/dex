@@ -68,6 +68,10 @@ func (m chatHeaderMeta) parentRoute(currentBotID string) nativeRoute {
 
 type workspaceShell struct {
 	toggleActivity                                     func()
+	quota                                              *core.Signal[*quotaSummary]
+	quotaVisibility                                    func() any
+	quotaPending                                       bool
+	quotaFocus                                         *core.Ref
 	showTabBar, showBack                               func() bool
 	botsScroll                                         core.Ref
 	ctx                                                context.Context

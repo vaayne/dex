@@ -1,3 +1,4 @@
+import { QuotaScope } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
 import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
@@ -78,7 +79,13 @@ function useSidebarLayout() {
 }
 
 export function Shell() {
-  return isEmbeddedNativeWeb() ? <EmbeddedShell /> : <FullShell />;
+  return isEmbeddedNativeWeb() ? (
+    <EmbeddedShell />
+  ) : (
+    <QuotaScope>
+      <FullShell />
+    </QuotaScope>
+  );
 }
 
 function EmbeddedShell() {
@@ -90,6 +97,7 @@ function EmbeddedShell() {
   const overlayOpen = useNativeOverlayCount() > 0;
   // Older embedded hosts do not report canvas visibility.
   const [previewVisible, setPreviewVisible] = useState(true);
+  const [quotaCanvas, setQuotaCanvas] = useState(false);
 
   const reportReadyState = useEffectEvent(() => {
     postNativeHost({ op: "embeddedRoute", route: location.href });
@@ -112,6 +120,8 @@ function EmbeddedShell() {
       onBack: closeTopNativeOverlay,
       onReady: reportReadyState,
       onCanvasVisible: (visible) => {
+        setQuotaCanvas(visible);
+
         if (visible) setPreviewVisible(true);
         else flushSync(() => setPreviewVisible(false));
       },
@@ -134,7 +144,9 @@ function EmbeddedShell() {
       <InPaneContext.Provider value={true}>
         <BotContext.Provider value="default">
           <ArtifactPreviewVisibility.Provider value={previewVisible}>
-            <Outlet />
+            <QuotaScope canvas={quotaCanvas}>
+              <Outlet />
+            </QuotaScope>
           </ArtifactPreviewVisibility.Provider>
         </BotContext.Provider>
       </InPaneContext.Provider>

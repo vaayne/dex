@@ -1,18 +1,27 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { readings, quotaStatus, dueAt } from "../lib/quota";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vite-plus/test";
-import { getProviderQuotaOptions } from "../api/generated/@tanstack/react-query.gen";
 import type { ProviderQuota as Quota } from "../api/generated/types.gen";
-import { ProviderQuota } from "./provider-quota";
+import { QuotaRow } from "./provider-quota";
 
 function renderQuota(quota: Quota) {
-  const client = new QueryClient();
-  client.setQueryData(getProviderQuotaOptions({ path: { providerId: "demo" } }).queryKey, quota);
+  const now = Date.now();
+  const p = { id: "demo", name: "Demo", api: "oar", baseUrl: "", models: [], keySet: false };
 
   return renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <ProviderQuota providerId="demo" name="Demo" />
-    </QueryClientProvider>,
+    <QuotaRow
+      now={now}
+      mode="used"
+      item={{
+        p,
+        busy: false,
+        current: true,
+        data: quota,
+        windows: readings(quota, false, now),
+        warning: false,
+        status: quotaStatus(p, { checkedAt: now, ...quota }, true, now),
+      }}
+    />,
   );
 }
 
@@ -36,7 +45,7 @@ test("account limits and window usage are independent", () => {
   });
 
   expect(full).not.toContain("Rate limited");
-  expect(full).toContain("5 h");
+  expect(full).toContain("5h");
   expect(full).toContain("100% used");
 });
 
@@ -45,4 +54,30 @@ test("an empty account differs from an unsupported runtime", () => {
   expect(renderQuota({ supported: false, rateLimited: false, windows: [] })).toContain(
     "does not report quota",
   );
+});
+
+test("remaining preserves the raw warning boundary and only hides reset windows", () => {
+  const now = Date.now();
+
+  const quota = {
+    supported: true,
+    rateLimited: false,
+    checkedAt: now,
+    windows: [
+      { label: "Daily", usedPercent: 117 },
+      { durationMs: 604800000, usedPercent: 80 },
+      { label: "5h", usedPercent: 79.999, resetsAt: new Date(now + 40000).toISOString() },
+      { label: "Extra", usedPercent: -1 },
+    ],
+  };
+
+  expect(readings(quota, true, now).map((w) => [w.label, w.text, w.low])).toEqual([
+    ["5h", "20%", false],
+    ["Weekly", "20%", true],
+    ["Daily", "0%", true],
+    ["Extra", "100%", false],
+  ]);
+  expect(dueAt(quota, false)).toBe(now + 40000);
+  expect(readings(quota, false, now + 40000).map((w) => w.text)).toEqual(["Expired", "80%", "100%", "0%"]);
+  expect(dueAt({ ...quota, checkedAt: now + 40000 }, true)).toBe(now + 640000);
 });

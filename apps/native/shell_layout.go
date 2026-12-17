@@ -163,6 +163,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	dockedOpen := core.NewSignal(cx, touch || savedOpen != "false")
 	setDockedOpen := func(next bool) { dockedOpen.Set(next); _ = storage.SetItem(sidebarOpenKey, strconv.FormatBool(next)) }
 	drawerOpen := core.NewSignal(cx, false)
+	var drawerTrigger *core.Ref
 
 	cx.Effect(func() {
 		if tier() == tierDesktop {
@@ -176,6 +177,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		next := !drawerOpen.GetUntracked()
 		if next {
+			drawerTrigger = core.FocusedRef(cx)
 			cx.DismissKeyboard()
 		}
 		drawerOpen.Set(next)
@@ -186,6 +188,13 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		onOpenChange = func(bool) { toggle() }
 	}
 	tabs := func() bool { return touch && tier() == tierMobile }
+	s.quota = core.NewSignal(cx, (*quotaSummary)(nil))
+	s.quotaVisibility = func() any {
+		if tabs() {
+			return "phone"
+		}
+		return tier() == tierPad || tier() == tierDesktop && dockedOpen.Get() || drawerOpen.Get()
+	}
 	workspace := cmp.Or(s.client.origin, localWorkspaceTarget)
 	key := "dex-last-route:" + workspace
 	initial := nativeRoute{kind: routeChat}
@@ -262,6 +271,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		if next.kind == routeSessions && previous.kind != routeSessions {
 			sessionParent = &previous
 		}
+		s.quota.Set(nil)
 		route.Set(next)
 	}
 	s.syncWebRoute = func(next nativeRoute) { setRoute(next, false) }
@@ -559,7 +569,20 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				}},
 			},
 		}
-		return []core.Node{workspaceButton, settingsButton}
+		var dismiss func() *core.Ref
+		if closeDrawer {
+			dismiss = func() *core.Ref {
+				drawerOpen.Set(false)
+				return drawerTrigger
+			}
+		}
+		return []core.Node{core.View{
+			Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Children: []core.Node{
+				s.quotaButton(prefix, func() bool { return closeDrawer || width.Get() > 225 }, footerSize, dismiss),
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{workspaceButton, settingsButton}},
+			},
+		}}
 	}
 
 	dockedSide := ui.Sidebar{
@@ -694,6 +717,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			},
 			railDivider(),
 			railButton("rail-workspace", locales.SwitchWorkspace(cx), nil, s.switchWorkspace, ui.Icon(wsIcon, 16, colors.Muted)),
+			s.quotaButton("rail", nil, railTarget, nil),
 			railButton("rail-settings", locales.TabSettings(cx), func() bool { return routeTab(active()) == 3 }, func() { s.open(nativeRoute{kind: routeSettingsIndex}) },
 				ui.Icon(lucide.Settings, 16, colors.Muted),
 				core.Show{When: func() bool { return s.store.providerErrors.Get() > 0 }, Then: func(*core.Scope) core.Node {

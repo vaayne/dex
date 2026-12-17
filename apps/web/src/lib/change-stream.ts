@@ -3,8 +3,8 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { checkSession } from "./session";
 
 const queries = new Map([
-  ["bots", ["listBots"]],
-  ["settings", ["getSettings"]],
+  ["bots", ["listBots", "getBot"]],
+  ["settings", ["getSettings", "listModels"]],
   // Live CLI requests can change while the session stays active.
   ["sessions", ["listSessions", "getMainSession", "getSession"]],
   ["board", ["getBoardAttention", "listHeldEvents", "listTasks", "getTask"]],
@@ -18,6 +18,10 @@ async function invalidateTopics(client: QueryClient, dirty: Iterable<string>) {
   await Promise.all(
     ids.map(async (_id) => {
       const queryKey = [{ _id }];
+
+      // Activity also publishes bots. Let an initial Bot read finish its own retries.
+      if (_id === "getBot")
+        return client.invalidateQueries({ queryKey, predicate: (q) => q.state.data !== undefined });
 
       // Invalidation does not restart an initial fetch. Its result can predate the change.
       await client.cancelQueries({

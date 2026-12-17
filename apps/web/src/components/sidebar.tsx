@@ -1,3 +1,4 @@
+import { QuotaButton } from "./provider-quota";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -453,6 +454,7 @@ function Footer({ area, compact }: { area: string | undefined; compact: boolean 
           : "border-t border-border p-2",
       )}
     >
+      <QuotaButton compact={compact} />
       <Link
         to="/settings"
         aria-current={area === "settings" ? "page" : undefined}

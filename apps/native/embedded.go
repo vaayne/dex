@@ -146,6 +146,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		}
 		warning.Set(false)
 		ready.Set(false)
+		s.quota.Set(nil)
 		sentAppInfo = false
 		lastAppInfo = nativeAppInfo{}
 		confirmedPath, pendingPath = "", ""
@@ -217,6 +218,18 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			} else if current.isWeb() && current.path() != confirmedPath {
 				clearSessionTitle()
 				s.syncWebRoute(r)
+			}
+			if s.quotaPending && pendingPath == "" && active().path() == confirmedPath {
+				s.quotaPending = false
+				controller.Send("dex-native-quota-open", true)
+			}
+		case "embeddedQuota":
+			if r := active(); ready.GetUntracked() && r.isWeb() && pendingPath == "" && confirmedPath == r.path() && msg.Route == r.path() {
+				s.quota.Set(msg.Quota)
+			}
+		case "quotaClosed":
+			if s.quotaFocus != nil && active().isWeb() {
+				s.quotaFocus.Focus()
 			}
 		case "embeddedTitle":
 			if r := active(); ready.GetUntracked() && r.kind == routeChat && pendingPath == "" && msg.Route == r.path() {
@@ -294,6 +307,11 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		if ready.Get() {
 			navigate(r)
 			controller.Send("dex-native-canvas-visible", r.isWeb())
+			controller.Send("dex-native-quota-visible", s.quotaVisibility())
+			if r.isWeb() && s.quotaPending && pendingPath == "" {
+				controller.Send("dex-native-quota-open", true)
+				s.quotaPending = false
+			}
 		}
 	})
 	cx.Effect(func() {

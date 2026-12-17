@@ -1345,6 +1345,30 @@ func (e SetupOarJSONBodyLine) Valid() bool {
 	}
 }
 
+// Defines values for GetProviderQuotaParamsMode.
+const (
+	Cached  GetProviderQuotaParamsMode = "cached"
+	Current GetProviderQuotaParamsMode = "current"
+	Other   GetProviderQuotaParamsMode = "other"
+	Refresh GetProviderQuotaParamsMode = "refresh"
+)
+
+// Valid indicates whether the value is a known member of the GetProviderQuotaParamsMode enum.
+func (e GetProviderQuotaParamsMode) Valid() bool {
+	switch e {
+	case Cached:
+		return true
+	case Current:
+		return true
+	case Other:
+		return true
+	case Refresh:
+		return true
+	default:
+		return false
+	}
+}
+
 // AppendEvent Appends text to the text of the item with this ID.
 type AppendEvent struct {
 	Id   string          `json:"id"`
@@ -2258,9 +2282,12 @@ type Provider struct {
 	Command *string `json:"command,omitempty"`
 
 	// Error Why the engine could not list this provider's models.
-	Error  *string `json:"error,omitempty"`
-	Id     string  `json:"id"`
-	KeySet bool    `json:"keySet"`
+	Error *string `json:"error,omitempty"`
+
+	// Generation Opaque CLI registration ID.
+	Generation *string `json:"generation,omitempty"`
+	Id         string  `json:"id"`
+	KeySet     bool    `json:"keySet"`
 
 	// ModelConfigs Per-model capability overrides for custom HTTP providers, keyed by model ID.
 	ModelConfigs *map[string]ModelConfig `json:"modelConfigs,omitempty"`
@@ -3439,6 +3466,15 @@ type SetPluginSourceSecretJSONBody struct {
 	Value *string `json:"value,omitempty"`
 }
 
+// GetProviderQuotaParams defines parameters for GetProviderQuota.
+type GetProviderQuotaParams struct {
+	Mode       *GetProviderQuotaParamsMode `form:"mode,omitempty" json:"mode,omitempty"`
+	Generation *string                     `form:"generation,omitempty" json:"generation,omitempty"`
+}
+
+// GetProviderQuotaParamsMode defines parameters for GetProviderQuota.
+type GetProviderQuotaParamsMode string
+
 // GetSystemLogsParams defines parameters for GetSystemLogs.
 type GetSystemLogsParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
@@ -4595,7 +4631,7 @@ type ServerInterface interface {
 	SetProvider(w http.ResponseWriter, r *http.Request, providerId string)
 
 	// (GET /api/settings/providers/{providerId}/quota)
-	GetProviderQuota(w http.ResponseWriter, r *http.Request, providerId string)
+	GetProviderQuota(w http.ResponseWriter, r *http.Request, providerId string, params GetProviderQuotaParams)
 
 	// (PUT /api/settings/quiet-hours)
 	SetQuietHours(w http.ResponseWriter, r *http.Request)
@@ -8004,8 +8040,37 @@ func (siw *ServerInterfaceWrapper) GetProviderQuota(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetProviderQuotaParams
+
+	// ------------- Optional query parameter "mode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "mode", r.URL.Query(), &params.Mode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "generation" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "generation", r.URL.Query(), &params.Generation, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "generation"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "generation", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetProviderQuota(w, r, providerId)
+		siw.Handler.GetProviderQuota(w, r, providerId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15220,6 +15285,7 @@ func (response SetProviderdefaultJSONResponse) VisitSetProviderResponse(w http.R
 
 type GetProviderQuotaRequestObject struct {
 	ProviderId string `json:"providerId"`
+	Params     GetProviderQuotaParams
 }
 
 type GetProviderQuotaResponseObject interface {
@@ -20266,10 +20332,11 @@ func (sh *strictHandler) SetProvider(w http.ResponseWriter, r *http.Request, pro
 }
 
 // GetProviderQuota operation middleware
-func (sh *strictHandler) GetProviderQuota(w http.ResponseWriter, r *http.Request, providerId string) {
+func (sh *strictHandler) GetProviderQuota(w http.ResponseWriter, r *http.Request, providerId string, params GetProviderQuotaParams) {
 	var request GetProviderQuotaRequestObject
 
 	request.ProviderId = providerId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetProviderQuota(ctx, request.(GetProviderQuotaRequestObject))

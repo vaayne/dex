@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"github.com/MichaelKinsy/PiG/ai"
 	_ "github.com/MichaelKinsy/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
@@ -48,6 +49,8 @@ type ModelInfo struct {
 	MaxOutputTokens int                     `json:"maxOutputTokens,omitzero"`
 }
 type Catalog struct {
+	quotaQueue      []*quotaJob
+	quotaBusy       map[string]bool
 	Models          *ai.Models
 	credentials     *ai.InMemoryCredentialStore
 	hostEnv         *toolEnv
@@ -73,10 +76,12 @@ func newCatalog(fake bool, fakeInputSuffixes ...string) *Catalog {
 var ErrModelsPending = errors.New("model discovery is pending")
 
 type providerRegistration struct {
-	settings  ProviderSettings
-	discovery *Discovery
-	cancel    context.CancelFunc
-	oar       atomic.Pointer[oarCapabilities]
+	generation string
+	quota      quotaCache
+	settings   ProviderSettings
+	discovery  *Discovery
+	cancel     context.CancelFunc
+	oar        atomic.Pointer[oarCapabilities]
 }
 
 // Discovery is the completion of one configuration operation.
@@ -179,6 +184,9 @@ func (c *Catalog) ConfigureAsync(ctx context.Context, providers []ProviderSettin
 		discovery := &Discovery{done: make(chan struct{}), failures: map[string]string{}}
 		refreshCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		registration := &providerRegistration{settings: p, discovery: discovery, cancel: cancel}
+		if IsCLIAPI(p.API) {
+			registration.generation = uuid.NewV4().String()
+		}
 		c.custom[p.ID] = registration
 		c.Models.SetProvider(c.configuredProvider(registration)) //nolint:contextcheck // Refresh callbacks use PiG's operation context.
 		if p.staticModels() {

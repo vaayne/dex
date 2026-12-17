@@ -1584,6 +1584,18 @@ export type OarEvent = {
  * OAR account usage. An unsupported runtime returns supported=false and no windows.
  */
 export type ProviderQuota = {
+    /**
+     * Last success in Unix milliseconds.
+     */
+    checkedAt?: number;
+    /**
+     * Last failure in Unix milliseconds.
+     */
+    failedAt?: number;
+    /**
+     * Next automatic retry in Unix milliseconds.
+     */
+    retryAt?: number;
     supported: boolean;
     plan?: string;
     /**
@@ -1608,6 +1620,10 @@ export type ProviderQuotaWindow = {
 
 export type Provider = {
     id: string;
+    /**
+     * Opaque CLI registration ID.
+     */
+    generation?: string;
     name: string;
     /**
      * Empty for a built-in provider.
@@ -3984,7 +4000,10 @@ export type GetProviderQuotaData = {
     path: {
         providerId: string;
     };
-    query?: never;
+    query?: {
+        mode?: 'cached' | 'current' | 'other' | 'refresh';
+        generation?: string;
+    };
     url: '/api/settings/providers/{providerId}/quota';
 };
 
