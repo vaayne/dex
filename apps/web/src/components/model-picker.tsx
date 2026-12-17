@@ -84,12 +84,14 @@ export type ModelOverride = {
 // For a reasoning model, choose its level before saving the Bot. The list stays open
 // with the error when the save fails. Without override, the list sets the bot's model.
 export function ModelPicker({
+  label,
   trigger,
   override,
   side,
   thinking,
 }: {
   trigger: ReactElement;
+  label?: string;
   override?: ModelOverride;
   side?: "top" | "bottom";
   thinking?: ThinkingOptions;
@@ -139,7 +141,7 @@ export function ModelPicker({
         align={anchor ? "end" : "start"}
         side={side}
         sideOffset={6}
-        aria-label={override ? "Session model" : "Bot model"}
+        aria-label={label ?? (override ? "Session model" : "Bot model")}
         className="z-[60] flex max-h-[min(320px,var(--available-height))] w-[560px] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 shadow-raised outline-none"
       >
         <ModelList

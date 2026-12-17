@@ -138,7 +138,7 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     await expect(screen.getByText("Default Runner", { exact: true })).toHaveCount(0);
     await expect(screen.getByRole("link", "Manage Runners")).toHaveCount(0);
     await expect(screen.getByRole("button", "Change thinking")).toHaveCount(0);
-    await screen.getByRole("button", "Default model", { exact: true }).tap();
+    await screen.getByRole("button", /^(Choose|Change) model$/).tap();
     await screen.getByRole("option", /think/i).tap();
     const dialog = screen.getByRole("dialog", "Workdir");
     const useFolder = dialog.getByRole("button", "Use this folder");

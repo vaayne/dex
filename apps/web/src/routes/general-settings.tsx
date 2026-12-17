@@ -1,77 +1,20 @@
 import { useContext } from "react";
-import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  getBotOptions,
-  getSettingsOptions,
-  getSettingsQueryKey,
-  listBotsQueryKey,
-  listModelsOptions,
-} from "../api/generated/@tanstack/react-query.gen";
-import { setContextWindow } from "../api/generated/sdk.gen";
-import type { Bot } from "../api/generated/types.gen";
-import { findModel, saveBot, thinkingNames } from "../lib/bot";
-import { useApp } from "../lib/app-state";
+import { useBotSettings } from "../lib/bot-scope";
 import { isEmbeddedNativeWeb } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
-import { queryClient } from "../lib/queries";
-import { ContextWindowRow } from "../components/context-window";
 import { Failure, Loading } from "../components/feedback";
-import { ModelPicker } from "../components/model-picker";
-import { Note, Panel, Section, ShellContext } from "../components/page";
+import { ModelSettings } from "../components/model-settings";
+import { Panel, Section, ShellContext } from "../components/page";
 import { SettingsPage } from "../components/settings-switcher";
 import { AppearanceSegments } from "../components/theme";
-import { WorkdirRow } from "../components/workdir";
 import { WorkspaceSettings } from "../components/workspace-settings";
-import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
 
-function Chevron() {
-  return (
-    <svg
-      width="11"
-      height="11"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-      className="text-muted-foreground"
-    >
-      <path d="M6 9l6 6 6-6" />
-    </svg>
-  );
-}
-
 export function GeneralSettingsPage() {
-  const { notify } = useApp();
+  const settings = useBotSettings("default");
   const { nativeMobileTabs } = useContext(ShellContext);
   const chatWidth = useChatWidth();
   const wide = chatWidth === "wide";
-  const settings = useQuery(getSettingsOptions());
-  // New bots copy these fields from the built-in default bot.
-  const template = useQuery(getBotOptions({ path: { botId: "default" } }));
-  const models = useQuery(listModelsOptions());
-
-  const save = useMutation({
-    mutationFn: (patch: Partial<Bot>) => saveBot("default", (saved) => ({ ...saved, ...patch })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: listBotsQueryKey() }),
-  });
-
-  const defaults = template.data;
-
-  const primary = defaults ? findModel(defaults.provider, defaults.modelId, models.data?.models) : undefined;
-
-  const fallback = defaults
-    ? findModel(defaults.fallbackProvider, defaults.fallbackModelId, models.data?.models)
-    : undefined;
-
-  async function updateDefaults(patch: Partial<Bot>, message: string) {
-    await save.mutateAsync(patch);
-    notify(message);
-  }
 
   return (
     <SettingsPage
@@ -105,148 +48,24 @@ export function GeneralSettingsPage() {
         </Section>
       ) : null}
       {isEmbeddedNativeWeb() ? <WorkspaceSettings /> : null}
-      {settings.isPending || template.isPending ? (
+      {settings.isPending ? (
         <Loading />
-      ) : settings.isError || template.isError ? (
-        <div className="px-5 py-8 sm:px-8">
-          <Failure
-            title="Could not load settings"
-            error={settings.error ?? template.error}
-            retry={() => void Promise.all([settings.refetch(), template.refetch()])}
-          />
-        </div>
-      ) : defaults && settings.data ? (
-        <Section title="Bot defaults" caption="The default bot uses them, and a new bot starts with a copy.">
+      ) : settings.isError ? (
+        <Failure
+          title="Could not load settings"
+          error={settings.error}
+          retry={() => void settings.refetch()}
+        />
+      ) : (
+        <Section
+          title="Bot defaults"
+          caption="New bots copy the default bot’s models and workdir. Existing bots keep their own settings."
+        >
           <Panel>
-            <div className="flex flex-col items-stretch gap-3 px-4 py-3.5 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">
-                  {defaults.modelId ? `Default model: ${primary?.label}` : "No default model"}
-                </p>
-                {defaults.modelId ? (
-                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                    {defaults.provider}/{defaults.modelId}
-                    {primary?.model?.reasoning ? ` · ${thinkingNames[defaults.thinkingLevel]}` : ""}
-                  </p>
-                ) : (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    New bots start without a primary model unless you choose one.
-                  </p>
-                )}
-              </div>
-              <ModelPicker
-                override={{
-                  value: defaults.modelId ? { provider: defaults.provider, modelId: defaults.modelId } : null,
-                  defaultName: "None",
-                  clearLabel: "No default model",
-                  thinkingLevel: defaults.thinkingLevel,
-                  save: async (selected, thinkingLevel) => {
-                    await updateDefaults(
-                      selected
-                        ? { provider: selected.provider, modelId: selected.id, thinkingLevel }
-                        : {
-                            provider: "",
-                            modelId: "",
-                            thinkingLevel: "",
-                            fallbackProvider: "",
-                            fallbackModelId: "",
-                          },
-                      selected ? `Default model is now ${selected.name}.` : "Cleared the default model.",
-                    );
-                  },
-                }}
-                trigger={
-                  <Button variant="secondary" aria-label="Default model">
-                    {defaults.modelId ? "Change model" : "Choose model"}
-                    <Chevron />
-                  </Button>
-                }
-              />
-            </div>
-
-            <div className="flex flex-col items-stretch gap-3 border-t border-border px-4 py-3.5 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">
-                  {defaults.fallbackModelId ? `Fallback model: ${fallback?.label}` : "No fallback model"}
-                </p>
-                {defaults.fallbackModelId ? (
-                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                    {defaults.fallbackProvider}/{defaults.fallbackModelId}
-                  </p>
-                ) : (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Used automatically when a bot&apos;s primary model is unavailable or fails before
-                    answering.
-                  </p>
-                )}
-              </div>
-              <ModelPicker
-                override={{
-                  value: defaults.fallbackModelId
-                    ? { provider: defaults.fallbackProvider, modelId: defaults.fallbackModelId }
-                    : null,
-                  defaultName: "None",
-                  clearLabel: "No fallback model",
-                  save: async (selected) => {
-                    await updateDefaults(
-                      selected
-                        ? { fallbackProvider: selected.provider, fallbackModelId: selected.id }
-                        : { fallbackProvider: "", fallbackModelId: "" },
-                      selected
-                        ? `Default fallback model is now ${selected.name}.`
-                        : "Cleared the default fallback model.",
-                    );
-                  },
-                }}
-                trigger={
-                  <Button
-                    variant="secondary"
-                    aria-label="Default fallback model"
-                    disabled={!defaults.modelId}
-                  >
-                    {defaults.fallbackModelId ? "Change fallback" : "Choose fallback"}
-                    <Chevron />
-                  </Button>
-                }
-              />
-            </div>
-
-            <WorkdirRow botId="default" workdir={defaults.workdir} />
-
-            {save.isError ? (
-              <div className="border-t border-border px-4 py-3">
-                <Failure title="Could not save bot defaults" error={save.error} />
-              </div>
-            ) : null}
-
-            {!settings.data.providers.length ? (
-              <div className="border-t border-border px-4 py-3">
-                <Note>
-                  Add a provider first.{" "}
-                  <Link className="font-medium text-primary underline" to="/settings/providers">
-                    Go to Providers
-                  </Link>
-                </Note>
-              </div>
-            ) : null}
+            <ModelSettings settings={settings.data} global />
           </Panel>
         </Section>
-      ) : null}
-      {settings.data ? (
-        <Section title="Context management">
-          <Panel>
-            <ContextWindowRow
-              value={settings.data.contextWindow}
-              placeholder="Model default"
-              hint="Cap the model window in tokens for bots without an override. Leave blank to use the model default."
-              save={async (contextWindow) => {
-                await setContextWindow({ body: { contextWindow }, throwOnError: true });
-                await queryClient.invalidateQueries({ queryKey: getSettingsQueryKey() });
-              }}
-            />
-          </Panel>
-        </Section>
-      ) : null}
+      )}
     </SettingsPage>
   );
 }

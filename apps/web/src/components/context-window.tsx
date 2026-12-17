@@ -1,78 +1,134 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Failure } from "./feedback";
 import { Input } from "./form";
 import { Button } from "./ui/button";
-import { cn } from "../lib/utils";
+
+function tokens(count: number) {
+  return count.toLocaleString() + " tokens";
+}
 
 export function ContextWindowRow({
   value,
-  placeholder,
-  hint,
+  global,
+  globalLimit,
+  capacity,
+  cli,
   save,
-  className,
 }: {
   value?: number;
-  placeholder: string;
-  hint: string;
+  global: boolean;
+  globalLimit?: number;
+  capacity?: number;
+  cli: boolean;
   save: (value: number | null) => Promise<void>;
-  className?: string;
 }) {
   const id = useId();
+  const edit = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
-  const stored = value?.toString() ?? "";
-  const text = draft ?? stored;
-  const mutation = useMutation({ mutationFn: save, onSuccess: () => setDraft(null) });
+  const limit = value ?? globalLimit;
+  const source = !global && value !== undefined ? "Bot override" : "Global limit";
+  const effective = capacity && !cli ? Math.min(limit ?? capacity, capacity) : undefined;
+
+  function close() {
+    setDraft(null);
+    requestAnimationFrame(() => edit.current?.focus());
+  }
+
+  const mutation = useMutation({ mutationFn: save, onSuccess: close });
 
   return (
-    <form
-      className={cn("px-4 py-3.5", className)}
-      onSubmit={(event) => {
-        event.preventDefault();
-
-        if (text !== stored && !mutation.isPending) mutation.mutate(text ? Number(text) : null);
-      }}
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <label htmlFor={id} className="text-sm font-medium text-foreground">
-            API model context window
-          </label>
-          <p id={`${id}-hint`} className="mt-0.5 text-xs text-muted-foreground">
-            {hint} Local CLIs manage their own context.
-          </p>
+    <div className="border-t border-border px-4 py-3.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
+        <p className="text-sm font-medium text-foreground">API context window</p>
+        <div
+          id={id}
+          className="col-span-2 mt-0.5 space-y-0.5 sm:col-span-1 sm:row-start-2 text-xs text-muted-foreground"
+          aria-live="polite"
+        >
+          <p>{limit === undefined ? "Model default" : source + " · " + tokens(limit)}</p>
+          {global ? <p>Applies to bots without an override.</p> : null}
+          {cli ? (
+            <p>The primary CLI manages its own context. This limit still applies to API models.</p>
+          ) : effective ? (
+            <p>
+              {global ? "With default model" : "Effective"} · {tokens(effective)}
+              {limit && limit > effective ? " (model capacity)" : ""}
+            </p>
+          ) : null}
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <Input
-            id={id}
-            type="number"
-            min={1}
-            max={2147483647}
-            step={1}
-            inputMode="numeric"
-            value={text}
-            placeholder={placeholder}
-            aria-describedby={`${id}-hint`}
-            aria-invalid={mutation.isError}
-            disabled={mutation.isPending}
-            className="w-full sm:w-48"
-            onChange={(event) => setDraft(event.target.value)}
-          />
+        {draft === null ? (
+          <Button
+            ref={edit}
+            className="col-start-2 row-start-1 sm:row-span-2"
+            variant="secondary"
+            onClick={() => {
+              mutation.reset();
+              setDraft(value?.toString() ?? "");
+            }}
+          >
+            Edit context
+          </Button>
+        ) : null}
+      </div>
+      {draft !== null ? (
+        <form
+          className="mt-3 flex flex-wrap items-center gap-2"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !mutation.isPending) {
+              event.preventDefault();
+              event.stopPropagation();
+              close();
+            }
+          }}
+          onSubmit={(event) => {
+            event.preventDefault();
+
+            if (!mutation.isPending && draft) mutation.mutate(Number(draft));
+          }}
+        >
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Input
+              autoFocus
+              required
+              aria-label="API model context window"
+              type="number"
+              min={1}
+              max={2147483647}
+              step={1}
+              inputMode="numeric"
+              value={draft}
+              aria-describedby={id}
+              aria-invalid={mutation.isError}
+              disabled={mutation.isPending}
+              className="w-36"
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            tokens
+          </label>
           <Button
             type="submit"
-            variant="secondary"
             aria-label="Save context window"
-            disabled={mutation.isPending || text === stored}
+            disabled={mutation.isPending || !draft || Number(draft) === value}
           >
             {mutation.isPending ? "Saving…" : "Save"}
           </Button>
-        </div>
-      </div>
-      {mutation.isError ? (
-        <div className="mt-3">
-          <Failure title="Could not save context window" error={mutation.error} />
-        </div>
+          <Button type="button" variant="secondary" disabled={mutation.isPending} onClick={close}>
+            Cancel
+          </Button>
+          {value !== undefined ? (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={mutation.isPending}
+              onClick={() => mutation.mutate(null)}
+            >
+              {global ? "Use model default" : "Follow global"}
+            </Button>
+          ) : null}
+          {mutation.isError ? <Failure title="Could not save context window" error={mutation.error} /> : null}
+        </form>
       ) : null}
-    </form>
+    </div>
   );
 }

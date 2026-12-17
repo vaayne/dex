@@ -249,7 +249,7 @@ test("Android Settings centers its cards without widening them in landscape", as
   await expect(screen.getByRole("heading", "General", { exact: true })).toBeVisible();
   await expect(screen.getByRole("button", "Change workdir")).toBeVisible();
   await expect(screen.getByRole("button", "Change thinking")).toHaveCount(0);
-  await screen.getByRole("button", "Default model", { exact: true }).click();
+  await screen.getByRole("button", /^(Choose|Change) model$/).click();
   await screen.getByRole("option", /think/i).click();
   await expect(screen.getByRole("button", "High", { exact: true })).toBeVisible();
   await screen.getByRole("button", "Default", { exact: true }).press("Escape");

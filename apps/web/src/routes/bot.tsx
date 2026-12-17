@@ -11,18 +11,14 @@ import {
   listVaultOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 
-import { findModel, saveBot, thinkingNames, useBotModel } from "../lib/bot";
-import { useApp } from "../lib/app-state";
-import { ContextWindowRow } from "../components/context-window";
-import { ModelPicker } from "../components/model-picker";
+import { findModel, saveBot, useBotModel } from "../lib/bot";
+import { ModelSettings } from "../components/model-settings";
 import { Failure, Loading } from "../components/feedback";
-import { FramedPage, Note, Panel, Section } from "../components/page";
+import { FramedPage, Panel, Section } from "../components/page";
 import { Input } from "../components/form";
 import { InstructionsEditor } from "../components/instructions-editor";
-import { WorkdirRow } from "../components/workdir";
-import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
-import { cn } from "../lib/utils";
+
 import { BotChannelsSection } from "./channels";
 
 function WithSettings({ children }: { children: (settings: Settings) => React.ReactNode }) {
@@ -69,162 +65,22 @@ export function BotPage() {
 
 function Bot({ settings }: { settings: Settings }) {
   const botId = useBotId();
-  const { notify } = useApp();
-  const models = useQuery(listModelsOptions());
-  const model = useBotModel(settings);
-
-  const fallback = findModel(
-    settings.bot.fallbackProvider,
-    settings.bot.fallbackModelId,
-    models.data?.models,
-  );
-
-  const provider = settings.providers.find((p) => p.id === settings.bot.provider);
 
   return (
     <>
-      <Section title="Profile" caption="A change applies from the next message.">
+      <Section
+        title="Profile"
+        caption={
+          botId === "default"
+            ? "General shares this bot’s models and workdir. Its context override applies only to this bot."
+            : "These settings apply to this bot from the next message."
+        }
+      >
         <Panel>
           <NameRow name={settings.bot.name} />
-          <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3.5">
-            <div className="min-w-0 flex-1">
-              <p
-                className={cn("truncate text-sm font-medium", model?.ok ? "text-foreground" : "text-orange")}
-              >
-                {settings.bot.modelId ? model?.label : "No model chosen"}
-              </p>
-              {settings.bot.modelId ? (
-                <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                  {settings.bot.provider}/{settings.bot.modelId}
-                  {model?.model?.reasoning ? ` · ${thinkingNames[settings.bot.thinkingLevel]}` : ""}
-                </p>
-              ) : (
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  dex cannot answer until you choose one.
-                </p>
-              )}
-            </div>
-            <ModelPicker
-              trigger={
-                <Button variant="secondary">
-                  {settings.bot.modelId ? "Change model" : "Choose model"}
-                  <svg
-                    width="11"
-                    height="11"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden
-                    className="text-muted-foreground"
-                  >
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
-                </Button>
-              }
-            />
+          <div className="border-t border-border">
+            <ModelSettings key={botId} settings={settings} />
           </div>
-          {!model?.ok && settings.bot.modelId ? (
-            <div className="border-t border-border px-4 py-3">
-              <Note tone="warn">
-                {provider
-                  ? `${provider.name} does not list this model now.`
-                  : "The provider of this model is removed."}{" "}
-                {fallback.ok
-                  ? `Messages use the fallback model (${fallback.label}) until you choose an available primary model.`
-                  : "New messages stay off until you choose an available model. Stop still works."}
-              </Note>
-            </div>
-          ) : null}
-          {!settings.providers.length ? (
-            <div className="border-t border-border px-4 py-3">
-              <Note>
-                Add a provider first.{" "}
-                <Link className="font-medium text-primary underline" to="/settings/providers">
-                  Go to Providers
-                </Link>
-              </Note>
-            </div>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3.5">
-            <div className="min-w-0 flex-1">
-              <p
-                className={cn(
-                  "truncate text-sm font-medium",
-                  settings.bot.fallbackModelId && !fallback.ok ? "text-orange" : "text-foreground",
-                )}
-              >
-                {settings.bot.fallbackModelId ? `Fallback: ${fallback.label}` : "No fallback model"}
-              </p>
-              {settings.bot.fallbackModelId ? (
-                <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                  {settings.bot.fallbackProvider}/{settings.bot.fallbackModelId}
-                </p>
-              ) : (
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Used automatically when the primary model is unavailable or fails before answering.
-                </p>
-              )}
-            </div>
-            <ModelPicker
-              override={{
-                value: settings.bot.fallbackModelId
-                  ? {
-                      provider: settings.bot.fallbackProvider,
-                      modelId: settings.bot.fallbackModelId,
-                    }
-                  : null,
-                defaultName: "None",
-                clearLabel: "No fallback model",
-                save: async (selected) => {
-                  await saveBot(botId, (bot) => ({
-                    ...bot,
-                    fallbackProvider: selected?.provider ?? "",
-                    fallbackModelId: selected?.id ?? "",
-                  }));
-                  notify(
-                    selected
-                      ? `Fallback model is now ${selected.name}. It applies from the next message.`
-                      : "Cleared the fallback model.",
-                  );
-                },
-              }}
-              trigger={
-                <Button variant="secondary" aria-label="Fallback model" disabled={!settings.bot.modelId}>
-                  {settings.bot.fallbackModelId ? "Change fallback" : "Choose fallback"}
-                  <svg
-                    width="11"
-                    height="11"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden
-                    className="text-muted-foreground"
-                  >
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
-                </Button>
-              }
-            />
-          </div>
-          <ContextWindowRow
-            key={botId}
-            className="border-t border-border"
-            value={settings.bot.contextWindow}
-            placeholder={
-              settings.contextWindow === undefined
-                ? "Model default (global)"
-                : `${settings.contextWindow.toLocaleString()} tokens (global)`
-            }
-            hint="Cap the model window in tokens for this bot. Leave blank to follow the global setting."
-            save={(contextWindow) => saveBot(botId, (bot) => ({ ...bot, contextWindow }))}
-          />
-          <WorkdirRow botId={botId} workdir={settings.bot.workdir} />
         </Panel>
       </Section>
       <div id="instructions">
