@@ -7,6 +7,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      self_hosted_mac:
+        description: "Use the dedicated dex-release Mac on a trusted release/* branch. Leave tag empty."
+        type: boolean
+        default: false
       tag:
         description: "Optional tag to release (defaults to v<VERSION>)"
         required: false
@@ -25,15 +29,30 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
+      mac_runner: ${{ steps.resolve.outputs.mac_runner }}
       should_release: ${{ steps.resolve.outputs.should_release }}
+      mac_only: ${{ steps.resolve.outputs.mac_only }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - id: resolve
         env:
+          SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
           INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$SELF_HOSTED_MAC" == true ]]; then
+            if [[ ! $GITHUB_REF =~ ^refs/heads/release/[^/]+$ || -n "$INPUT_TAG" ]]; then
+              echo 'Select a trusted release/* branch and leave tag empty for a self-hosted Mac.' >&2
+              exit 1
+            fi
+            echo 'mac_runner=["self-hosted","macOS","ARM64","dex-release"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mac_runner=["macos-26"]' >> "$GITHUB_OUTPUT"
+          fi
+
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" ]]; then
             tag="$INPUT_TAG"
           elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
@@ -51,22 +70,48 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
           if [[ "${{ github.ref_type }}" != "tag" ]] && git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            echo "Tag $tag already exists; skipping release."
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "Tag $tag already exists."
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$SELF_HOSTED_MAC" == true ]]; then
+              # Resume a stable release whose Mac files are still missing. The checks and
+              # uploads of linux and android are idempotent, so only the Mac remains.
+              # The branch carries the release workflow on top of the tagged commit, so
+              # HEAD itself must not be compared with the tag. The tagged tree is
+              # verified instead: only the workflow, its scripts and its docs may differ.
+              if ! git diff --quiet "refs/tags/$tag^{commit}" HEAD -- ':!.github/workflows' ':!.mise/scripts' ':!docs/dev/releasing.md'; then
+                echo "Refusing to resume $tag: this branch changes release inputs other than the workflow." >&2
+                exit 1
+              fi
+              manifest="$(mktemp)"
+              rm "$manifest"
+              gh release download "$tag" --pattern appcast-macos_arm64.xml --output "$manifest"
+              if grep -Fq "/download/$tag/" "$manifest"; then
+                echo "Refusing to resume $tag: its Mac appcast already points to this release." >&2
+                echo "Use 'Re-run failed jobs' on the original run to retry a failed upload." >&2
+                exit 1
+              fi
+              echo "Resuming $tag: the Mac files are missing."
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+              echo "mac_only=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Skipping release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              echo "mac_only=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "mac_only=false" >> "$GITHUB_OUTPUT"
           fi
 
   check:
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
+    if: needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.mac_only != 'true'
     uses: ./.github/workflows/check.yml
 
   mac-app:
     name: Package Mac app and smoke-test darwin_arm64
     needs: [prepare, server]
     if: needs.prepare.outputs.should_release == 'true'
-    runs-on: macos-26
+    runs-on: ${{ fromJSON(needs.prepare.outputs.mac_runner) }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -80,10 +125,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0 # .mise/scripts/release-notes reads origin/main for a stable release.
       - uses: jdx/mise-action@v5.6.0
         with:
-          install: false
+          install: true
+          cache: false
       - run: mise run install
       - run: mise run check apple
       - run: DEX_SKIP_WEB_BUILD=1 .mise/scripts/release-mac-app "$RELEASE_TAG"
@@ -159,7 +206,7 @@ jobs:
   android-app:
     name: Package Android app
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
+    if: needs.prepare.outputs.should_release == 'true' && needs.prepare.outputs.mac_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -219,7 +266,12 @@ jobs:
         with:
           fetch-depth: 0
       # This tag stays on the runner. The publish job pushes the real tag after the checks pass.
-      - run: git rev-parse -q --verify "refs/tags/$RELEASE_TAG" || git tag "$RELEASE_TAG"
+      # On a mac-only resume the tag already exists on the tagged commit, so point the
+      # local tag at HEAD instead: GoReleaser only checks that the tag matches HEAD.
+      - if: needs.prepare.outputs.mac_only == 'true'
+        run: git tag -f "$RELEASE_TAG" HEAD
+      - if: needs.prepare.outputs.mac_only != 'true'
+        run: git rev-parse -q --verify "refs/tags/$RELEASE_TAG" || git tag "$RELEASE_TAG"
       - uses: jdx/mise-action@v5.6.0
         with:
           install: true
@@ -260,7 +312,7 @@ jobs:
     name: Publish stable Linux and Android release
     concurrency: release-latest
     needs: [prepare, check, smoke-linux, android-app]
-    if: "!contains(needs.prepare.outputs.tag, '-')"
+    if: "needs.prepare.outputs.mac_only != 'true' && !contains(needs.prepare.outputs.tag, '-')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: &publish-permissions
@@ -290,7 +342,7 @@ jobs:
   publish-candidate:
     name: Publish candidate server
     needs: [prepare, check, smoke-linux]
-    if: contains(needs.prepare.outputs.tag, '-')
+    if: needs.prepare.outputs.mac_only != 'true' && contains(needs.prepare.outputs.tag, '-')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: *publish-permissions
@@ -300,6 +352,7 @@ jobs:
   candidate-android:
     name: Add Android app to candidate
     needs: [prepare, publish-candidate, android-app]
+    if: needs.prepare.outputs.mac_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: *publish-permissions
@@ -317,7 +370,8 @@ jobs:
     needs: [prepare, publish-stable, publish-candidate, mac-app]
     if: >-
       !cancelled() &&
-      (needs.publish-stable.result == 'success' || needs.publish-candidate.result == 'success') &&
+      (needs.prepare.outputs.mac_only == 'true' ||
+       needs.publish-stable.result == 'success' || needs.publish-candidate.result == 'success') &&
       (needs.mac-app.outputs.app_ready == 'true' || needs.mac-app.outputs.server_ready == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
