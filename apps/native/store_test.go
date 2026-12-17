@@ -70,7 +70,7 @@ func TestUserKeepsVisitOrderAndSeparatesWorkspaces(t *testing.T) {
 		visits.remove(sessionKey{"dex", 19})
 		// Then reload preserves visit order and current and removed entries are not shown.
 		reloaded := newRecentVisits(cx, "local").rows.Get()
-		view := sessionActivity(board, 25, reloaded, sessionKey{"dex", 6})
+		view := sessionActivity(board, nil, 25, reloaded, sessionKey{"dex", 6})
 		if len(reloaded) != 19 || len(view.recent) != 5 || view.recent[0].ID != 22 || view.recent[1].Title != "Renamed" || view.recent[2].Title != "Live title" || view.recent[3].ID != 18 {
 			t.Errorf("visible visits = %+v; persisted count = %d", view.recent, len(reloaded))
 		}

@@ -25,13 +25,6 @@ const (
 	tierDesktop
 )
 
-type activityDisplayMode uint8
-
-const (
-	activityPopover activityDisplayMode = iota
-	activitySheet
-)
-
 const (
 	padMinWidth     core.Points = 640
 	desktopMinWidth core.Points = 1024
@@ -39,6 +32,14 @@ const (
 	padRailWidth    core.Points = 56
 	sidebarOpenKey              = "dex.sidebar.open"
 	sidebarWidthKey             = "dex.sidebar.width"
+)
+
+type activityMode uint8
+
+const (
+	activityBottom activityMode = iota
+	activityOverlay
+	activityDocked
 )
 
 func windowLayoutTier(size core.Size) layoutTier {
@@ -143,8 +144,12 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	// Read the saved sidebar state once. A tracked Storage read subscribes
 	// the whole workspace render, so each drag step or toggle would rebuild
 	// the shell, drop the active resize drag, and reload the Web canvas.
-	var savedOpen, savedWidth string
+	tier := core.NewMemo(cx, func() layoutTier { return windowLayoutTier(cx.Env().Window()) }).Get
+	var savedOpen, savedWidth, savedActivity string
 	cx.Untrack(func() {
+		if tier() != tierMobile {
+			savedActivity, _ = storage.GetItem("dex.activity.open")
+		}
 		savedOpen, _ = storage.GetItem(sidebarOpenKey)
 		savedWidth, _ = storage.GetItem(sidebarWidthKey)
 	})
@@ -158,7 +163,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	dockedOpen := core.NewSignal(cx, touch || savedOpen != "false")
 	setDockedOpen := func(next bool) { dockedOpen.Set(next); _ = storage.SetItem(sidebarOpenKey, strconv.FormatBool(next)) }
 	drawerOpen := core.NewSignal(cx, false)
-	tier := core.NewMemo(cx, func() layoutTier { return windowLayoutTier(cx.Env().Window()) }).Get
+
 	cx.Effect(func() {
 		if tier() == tierDesktop {
 			drawerOpen.Set(false)
@@ -220,21 +225,35 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		})
 	}
 	var sessionParent *nativeRoute
-	openActivity := core.NewSignal(cx, false)
-	s.recents = newRecentVisits(cx, workspace)
-	liveSessions := newLiveSessionsState(cx, s, active)
-	activityMode := core.NewMemo(cx, func() activityDisplayMode {
+	openActivity := core.NewSignal(cx, savedActivity == "true")
+	mode := core.NewMemo(cx, func() activityMode {
 		if tier() == tierMobile {
-			return activitySheet
+			return activityBottom
 		}
-		return activityPopover
+		if cx.Env().Window().Width >= 1280 {
+			return activityDocked
+		}
+		return activityOverlay
 	}).Get
+	anchor := new(core.Ref)
+	setActivity := func(open bool) {
+		openActivity.Set(open)
+		if mode() != activityBottom {
+			_ = storage.SetItem("dex.activity.open", strconv.FormatBool(open))
+		}
+	}
+	s.toggleActivity = func() { setActivity(!openActivity.GetUntracked()) }
+	s.recents = newRecentVisits(cx, workspace)
+	liveSessions := newLiveSessionsState(cx, s, active, mode)
+
 	listParent := core.NewSignal(cx, updateListParent(nativeRoute{}, nativeRoute{}, initial, false))
 	s.listParent = listParent.Get
 	s.activeRoute = active
 	setRoute := func(next nativeRoute, globalListEntry bool) {
 		previous := active()
-		openActivity.Set(false)
+		if openActivity.GetUntracked() && mode() != activityDocked {
+			setActivity(false)
+		}
 		listParent.Set(updateListParent(listParent.GetUntracked(), previous, next, globalListEntry))
 		if next == previous {
 			return
@@ -309,7 +328,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		case s.search.Get():
 			s.search.Set(false)
 		case openActivity.Get():
-			openActivity.Set(false)
+			setActivity(false)
 		case drawerOpen.Get():
 			drawerOpen.Set(false)
 		case activeOverlay():
@@ -764,7 +783,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		path, _, _ := strings.Cut(r.path(), "?")
 		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings/general"
 	}
-	return ui.SidebarShell{
+	layout := ui.SidebarShell{
 		Variant:      ui.SidebarShellPlain,
 		TestID:       "workspace-shell",
 		ToggleLabel:  locales.MenuToggleSidebar(cx),
@@ -828,13 +847,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: append(controls, divider)}
 					}),
 					core.Dynamic(func(cx *core.Scope) core.Node {
-						switch activityMode() {
-						case activityPopover:
-							return s.activityControl(cx, openActivity, false, active, liveSessions)
-						case activitySheet:
-							return s.activityControl(cx, openActivity, true, active, liveSessions)
-						}
-						return nil
+						return s.activityControl(cx, openActivity.Get, anchor, mode() == activityBottom, liveSessions)
 					}),
 				},
 			},
@@ -856,4 +869,40 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			s.artifactViewer.dialog(cx),
 		},
 	}
+
+	const panelWidth = 300
+	header := []core.Node{core.Text{Content: "Activity", Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FontWeight: ui.Medium}), StyleFunc: ui.Colored(colors.Text)}}
+	if cx.Env().OS() == core.OSMacOS {
+		header = append(header, core.Text{Content: "⌘.", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)})
+	}
+	header = append(header, ui.IconButton{TestID: "close-activity", Label: "Close Activity", Icon: lucide.X, Size: sizes.Target, IconSize: 16, OnPress: func() { setActivity(false) }})
+	layout.RightHeader = header
+	layout.RightOpen = func() bool { return mode() == activityDocked && openActivity.Get() }
+	layout.RightWidth = func() core.Points { return panelWidth }
+	layout.Right = []core.Node{s.activityContent(cx, activityDocked, active, liveSessions)}
+	change := func(open bool, _ base.Reason) { setActivity(open) }
+	layout.Content = append(layout.Content, base.Sheet{
+		TestID: "activity-overlay", Label: "Activity", Side: core.PlaceRight,
+		Open:          func() bool { return mode() == activityOverlay && openActivity.Get() },
+		OnOpenChange:  change,
+		BackdropStyle: core.Style{Background: ui.Alpha(colors.Text(), .2)},
+		PopupStyle:    core.Style{Width: core.Pt(panelWidth)},
+		PopupStyleFunc: func() core.Style {
+			safe := cx.Env().SafeArea()
+			return core.Style{Background: cx.Palette().Surface, Padding: core.Edges{Top: safe.Top, Right: safe.Right, Bottom: safe.Bottom}}
+		},
+		Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), Gap: 6}, Children: header},
+			s.activityContent(cx, activityOverlay, active, liveSessions),
+		},
+	}, base.Sheet{
+		TestID: "activity-sheet", Label: "Live sessions", CloseOnSwipe: true, OnClose: anchor.Focus,
+		Open: func() bool { return mode() == activityBottom && openActivity.Get() }, OnOpenChange: change,
+		BackdropStyle: core.Style{Background: ui.Alpha(colors.Text(), .3)},
+		PopupStyleFunc: func() core.Style {
+			return core.Style{Background: cx.Palette().Surface, CornerRadius: ui.RadiusCard, Padding: core.Edges{Bottom: cx.Env().SafeArea().Bottom}}
+		},
+		Children: []core.Node{s.activityContent(cx, activityBottom, active, liveSessions)},
+	})
+	return layout
 }

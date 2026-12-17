@@ -67,6 +67,7 @@ func (m chatHeaderMeta) parentRoute(currentBotID string) nativeRoute {
 }
 
 type workspaceShell struct {
+	toggleActivity                                     func()
 	showTabBar, showBack                               func() bool
 	botsScroll                                         core.Ref
 	ctx                                                context.Context

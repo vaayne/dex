@@ -76,13 +76,13 @@ The Session list can also show `idle`, which does not add to Board attention. `d
 A stop, a withdrawal, or a rejection while busy does not make an unread result.
 Child Sessions report to their parent.
 
-Live Sessions aggregate Session state across all Bots from `GET /api/board/attention` into three collapsible groups:
+Activity groups work across Bots. It uses the Board attention snapshot and held events.
 
-- **Needs you** (shown only when `> 0`, auto-expanded): every Session in `attention`, unread `failed`, `stalled`, or `offline`, including Main and penetrated child Sessions (with `parentTitle` when available).
-- **Running** (shown only when `> 0`, expanded by default with count): non-Main Sessions in `running` or `queued`, plus any Session (including Main) with `activeMonitors > 0`. Each Task delivery Session appears once.
-- **Recent** (always present, expanded by default): unread `done` top-level Sessions (with a green dot and one-click mark-read) followed by up to five local visits on this device (newest visit first, excluding the current Session and rows already in Needs you / Running / unread), plus the **All sessions** footer link.
+- **Needs you** lists open questions and approvals, Tasks that need attention, automation setup, and held events. The unfiltered count includes the full held total. Open Board to decide on a held event. Automation results stay in Updates.
+- **Running** lists running, queued, stalled, and offline Sessions, plus Sessions with active Monitors. Main appears here only with an active Monitor. Sessions in Needs you do not repeat here.
+- **Recent** lists unread failures (red) and eligible completions (green) with a mark-read action. Local visits fill the remaining slots up to five rows. The footer opens **All sessions**.
 
-Across Web and Native on Desktop, Pad, and Mobile, the header always shows one compact status pill (`Needs you` → `Running` → `Unread` → `Idle`) at the far right. It opens the Live Sessions list in a `360px` popover on Desktop and Pad, or a bottom sheet on Mobile. Neither the sidebar nor the mobile drawer embeds a Sessions section.
+The native header pill opens a bottom sheet on Mobile. Other native windows show a 300pt right panel. It overlays content below 1280pt and docks at 1280pt or wider. See [the native client](native-client.md) for sizing and navigation.
 
 Recently opened keeps up to twenty visits on this device, newest visit first.
 Only opening a loaded non-Main Session records a visit. A title change
