@@ -31,21 +31,21 @@ func TestUserCreatesReadyBotsFromTheDefaultBot(t *testing.T) {
 	}, &env, http.StatusCreated)
 
 	// When the owner configures the default bot.
-	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]any{
 		"name":             "Dex",
 		"provider":         "faux",
 		"modelId":          "echo",
 		"thinkingLevel":    "off",
 		"fallbackProvider": "faux",
 		"fallbackModelId":  "shout",
-		"runnerId":         env.ID,
+		"workdir":          map[string]string{"runnerId": env.ID, "path": ""},
 	}, nil)
 
-	// Then a bot with only a name copies its model, fallback, and environment and answers at once.
+	// Then a bot with only a name copies its model, fallback, and workdir and answers at once.
 	var quick api.Bot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Quick Bot"}, &quick, http.StatusCreated)
 	if quick.Provider != "faux" || quick.ModelID != "echo" || quick.ThinkingLevel != "off" ||
-		quick.FallbackProvider != "faux" || quick.FallbackModelID != "shout" || quick.RunnerID != env.ID {
+		quick.FallbackProvider != "faux" || quick.FallbackModelID != "shout" || quick.Workdir.RunnerID != env.ID {
 		t.Fatalf("quick bot did not copy the default bot: %+v", quick)
 	}
 	var quickMain sessionListItem
@@ -55,13 +55,14 @@ func TestUserCreatesReadyBotsFromTheDefaultBot(t *testing.T) {
 		map[string]string{"id": uuid.NewV7().String(), "text": "ready out of the box"}, nil, http.StatusAccepted)
 	quickWatch.until(t, "quick bot answers with the copied model", answered("echo: ready out of the box"))
 
-	// Explicit fields win over the copy.
+	// Explicit fields win over the copy. An old client that still sends runnerId is ignored, and
+	// the new bot copies the default workdir.
 	var local api.Bot
-	d.must(t, http.MethodPost, "/api/bots", map[string]string{
+	d.must(t, http.MethodPost, "/api/bots", map[string]any{
 		"name": "Local Bot", "modelId": "tool", "provider": "faux", "runnerId": "",
 	}, &local, http.StatusCreated)
-	if local.ModelID != "tool" || local.RunnerID != "" || local.FallbackModelID != "shout" {
-		t.Fatalf("explicit fields = %+v, want faux/tool on this computer with the copied fallback", local)
+	if local.ModelID != "tool" || local.Workdir.RunnerID != env.ID || local.FallbackModelID != "shout" {
+		t.Fatalf("explicit fields = %+v, want faux/tool with the copied workdir and fallback", local)
 	}
 
 	// bot_create without model fields copies the default bot too. The tool session sets its own
@@ -82,14 +83,14 @@ func TestUserCreatesReadyBotsFromTheDefaultBot(t *testing.T) {
 	var template api.Bot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &template)
 	if foundToolBot == nil || foundToolBot.ModelID == "" || foundToolBot.ModelID != template.ModelID ||
-		foundToolBot.FallbackModelID != template.FallbackModelID || foundToolBot.RunnerID != env.ID {
+		foundToolBot.FallbackModelID != template.FallbackModelID || foundToolBot.Workdir.RunnerID != env.ID {
 		t.Fatalf("bot_create did not copy the default bot: %+v", listed.Bots)
 	}
 
-	// Keep the environment unchanged so the PUT tests only a model change.
-	d.must(t, http.MethodPut, "/api/bots/default", map[string]string{
+	// Keep the workdir unchanged so the PUT tests only a model change.
+	d.must(t, http.MethodPut, "/api/bots/default", map[string]any{
 		"name": "Dex", "provider": "faux", "modelId": "shout", "thinkingLevel": "off",
-		"runnerId": template.RunnerID,
+		"workdir": map[string]string{"runnerId": template.Workdir.RunnerID, "path": template.Workdir.Path},
 	}, nil)
 	d.must(t, http.MethodGet, "/api/bots/"+quick.ID, nil, &quick)
 	if quick.ModelID != "echo" {
@@ -104,6 +105,15 @@ func TestUserCreatesReadyBotsFromTheDefaultBot(t *testing.T) {
 
 func TestUserFallsBackWhenPrimaryModelFailsOrDisappears(t *testing.T) {
 	t.Parallel()
+	t.Run("context window", func(t *testing.T) {
+		checkFallback(t, "window", "failover check: 64000", "missing provider check: 64000")
+	})
+	t.Run("model level", func(t *testing.T) {
+		checkFallback(t, "think", "think off: failover check", "think off: missing provider check")
+	})
+}
+
+func checkFallback(t *testing.T, model, failed, missing string) {
 	// Given a custom provider endpoint whose models list succeeds but completions fail with 503.
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -132,9 +142,9 @@ func TestUserFallsBackWhenPrimaryModelFailsOrDisappears(t *testing.T) {
 		"name":             "Dex",
 		"provider":         "flaky",
 		"modelId":          "broken-primary",
-		"thinkingLevel":    "off",
+		"thinkingLevel":    "high",
 		"fallbackProvider": "faux",
-		"fallbackModelId":  "window",
+		"fallbackModelId":  model,
 	}, nil)
 
 	// An active automation counts fallback as usable on /api/board/attention.
@@ -150,10 +160,10 @@ func TestUserFallsBackWhenPrimaryModelFailsOrDisappears(t *testing.T) {
 	// When the primary model returns 503 before emitting content, the engine fails over to fallback.
 	failoverSession := d.newSessionWithMessage(t, "failover check")
 	w := d.watch(t, failoverSession)
-	w.until(t, "fallback answer after HTTP 503", answered("failover check: 64000"))
+	w.until(t, "fallback answer after HTTP 503", answered(failed))
 	last := w.tr.items[len(w.tr.items)-1]
-	if last.Model != "faux/window" {
-		t.Fatalf("assistant model = %q, want faux/window", last.Model)
+	if last.Model != "faux/"+model {
+		t.Fatalf("assistant model = %q, want faux/%s", last.Model, model)
 	}
 
 	// When the primary provider is deleted, work remains usable and sessions still answer via fallback.
@@ -171,7 +181,7 @@ func TestUserFallsBackWhenPrimaryModelFailsOrDisappears(t *testing.T) {
 	}
 
 	missingSession := d.newSessionWithMessage(t, "missing provider check")
-	d.watch(t, missingSession).until(t, "fallback answer when primary missing", answered("missing provider check: 64000"))
+	d.watch(t, missingSession).until(t, "fallback answer when primary missing", answered(missing))
 
 	// A new bot does not copy the default bot's removed model, and so no fallback model either.
 	var fresh api.Bot

@@ -58,13 +58,14 @@ type Bot struct {
 	ModelID                   string         `json:"model_id"`
 	Instructions              string         `json:"instructions"`
 	CreatedAt                 int64          `json:"created_at"`
-	ThinkingLevel             string         `json:"thinking_level"`
 	RunnerID                  string         `json:"runner_id"`
 	RunnerSandboxID           string         `json:"runner_sandbox_id"`
 	FallbackProvider          string         `json:"fallback_provider"`
 	FallbackModelID           string         `json:"fallback_model_id"`
 	ContextWindow             sql.NullInt64  `json:"context_window"`
 	PrimaryNotificationTarget sql.NullString `json:"primary_notification_target"`
+	Cwd                       string         `json:"cwd"`
+	ThinkingLevel             string         `json:"thinking_level"`
 }
 
 type BotDeletion struct {

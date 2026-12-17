@@ -474,3 +474,45 @@ export function Note({ children, tone = "neutral" }: { children: ReactNode; tone
 export function Mono({ children, className }: { children: ReactNode; className?: string }) {
   return <span className={cn("font-mono text-xs text-muted-foreground", className)}>{children}</span>;
 }
+
+/** One settings row: the label and help on the left, one control on the right. */
+export function SettingRow({
+  label,
+  htmlFor,
+  hint,
+  hintId,
+  first = false,
+  children,
+}: {
+  label: ReactNode;
+  htmlFor?: string;
+  hint?: ReactNode;
+  hintId?: string;
+  first?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-stretch gap-3 px-4 py-3 sm:min-h-14 sm:flex-row sm:items-center",
+        !first && "border-t border-border",
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="text-sm font-medium text-foreground">
+            {label}
+          </label>
+        ) : (
+          <p className="text-sm font-medium text-foreground">{label}</p>
+        )}
+        {hint ? (
+          <p id={hintId} className="mt-0.5 text-xs text-muted-foreground">
+            {hint}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center sm:justify-end">{children}</div>
+    </div>
+  );
+}

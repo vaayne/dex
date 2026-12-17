@@ -32,36 +32,52 @@ type FakeSSHFixture struct {
 // NewFakeSSH sets up a simulated SSH endpoint backed by the current test executable.
 func NewFakeSSH(t *testing.T) *FakeSSHFixture {
 	t.Helper()
-	exe, err := os.Executable()
+	f, err := PrepareFakeSSH(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	stateDir := t.TempDir()
+	allowSkillMirrorCleanup(t, f.RemoteHome)
+	return f
+}
+
+// PrepareFakeSSH installs the test wrapper for Go tests and the browser test server.
+func PrepareFakeSSH(stateDir string) (*FakeSSHFixture, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
 	remoteHome := filepath.Join(stateDir, "home")
-	allowSkillMirrorCleanup(t, remoteHome)
 	if err := os.MkdirAll(remoteHome, 0o700); err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	f := &FakeSSHFixture{
 		stateDir:   stateDir,
 		RemoteHome: remoteHome,
 		SSHProgram: filepath.Join(stateDir, "fake-ssh"),
 	}
-	f.RotateHostKey(t)
+	if err := f.rotateHostKey(); err != nil {
+		return nil, err
+	}
 
 	sshScript := fmt.Sprintf("#!/bin/sh\nexec %q --dex-fake-ssh %q \"$@\"\n", exe, stateDir)
 	if err := os.WriteFile(f.SSHProgram, []byte(sshScript), 0o700); err != nil { //nolint:gosec // test wrapper script.
-		t.Fatal(err)
+		return nil, err
 	}
-	return f
+	return f, nil
 }
 
 // RotateHostKey generates a fresh simulated SSH host public key.
 func (f *FakeSSHFixture) RotateHostKey(t *testing.T) {
 	t.Helper()
+	if err := f.rotateHostKey(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *FakeSSHFixture) rotateHostKey() error {
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	// OpenSSH wire format for ssh-ed25519: string("ssh-ed25519") + string(32-byte key).
 	wire := append([]byte{0, 0, 0, 11}, []byte("ssh-ed25519")...)
@@ -69,8 +85,9 @@ func (f *FakeSSHFixture) RotateHostKey(t *testing.T) {
 	wire = append(wire, pub...)
 	line := "ssh-ed25519 " + base64.StdEncoding.EncodeToString(wire) + "\n"
 	if err := os.WriteFile(filepath.Join(f.stateDir, "pubkey"), []byte(line), 0o600); err != nil {
-		t.Fatal(err)
+		return err
 	}
+	return nil
 }
 
 // Invocations returns how many times dex ran the fake ssh program.

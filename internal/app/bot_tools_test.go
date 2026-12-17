@@ -231,15 +231,21 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	if names := d.botNames(t); !slices.Equal(names, []string{"Dex", "Writer"}) {
 		t.Fatalf("bots: %v", names)
 	}
-	// The tools accept a registered Runner and report its ID on the saved bot.
+	// A new bot copies the default workdir, and bot_update moves the workdir to a Runner.
 	var runner apiRunner
 	d.must(t, http.MethodPost, "/api/settings/runners", map[string]string{"name": "Machine", "kind": "runner"}, &runner, http.StatusCreated)
-	got = taskTool(t, d, session, "bot_create", map[string]string{"name": "Remote writer", "runnerId": runner.ID})
+	got = taskTool(t, d, session, "bot_create", map[string]string{"name": "Remote writer"})
 	var remote struct {
-		RunnerID string `json:"runnerId"`
+		Workdir botWorkdir `json:"workdir"`
 	}
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(got, "tool: ")), &remote); err != nil || remote.RunnerID != runner.ID {
-		t.Fatalf("bot_create runner: %s: %v", got, err)
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(got, "tool: ")), &remote); err != nil || remote.Workdir.RunnerID != "" {
+		t.Fatalf("bot_create workdir: %s: %v", got, err)
+	}
+	got = taskTool(t, d, session, "bot_update", map[string]any{
+		"bot": "Remote writer", "workdir": map[string]string{"runnerId": runner.ID, "path": ""},
+	})
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(got, "tool: ")), &remote); err != nil || remote.Workdir.RunnerID != runner.ID {
+		t.Fatalf("bot_update workdir: %s: %v", got, err)
 	}
 }
 

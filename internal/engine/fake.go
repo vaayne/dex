@@ -16,7 +16,7 @@ import (
 
 func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 	defs := []ai.FauxModelDefinition{}
-	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {
+	for _, id := range []string{"echo", "context", "prompt", "direct", "direct-content", "shout", "clear-project", "bash", "memory", "section", "tool", "tool-report-fail", "spawn", "spawn-notify", "spawn-monitor", "spawn-quiet", "report-series", "think", "mixed", "files", "tool-retry", "tool-names", "all-tools"} {
 		defs = append(defs, ai.FauxModelDefinition{ID: id, Reasoning: id == "think"})
 	}
 	defs = append(defs, ai.FauxModelDefinition{ID: "section-small", ContextWindow: 36000},
@@ -92,6 +92,14 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 				level = "off"
 			}
 			return fakeText("think " + level + ": " + text), nil
+		case "clear-project":
+			if result, ok := last.(ai.ToolResultMessage); ok {
+				if result.ToolName == "session_set_cwd" {
+					return fakeCall("bash", map[string]any{"command": "pwd"}), nil
+				}
+				return fakeText(strings.TrimSpace(ai.ContentText(result.Content, ""))), nil
+			}
+			return fakeCall("session_set_cwd", map[string]any{"path": ""}), nil
 		case "bash":
 			if result, ok := last.(ai.ToolResultMessage); ok {
 				return fakeText("bash: " + strings.TrimSpace(ai.ContentText(result.Content, ""))), nil

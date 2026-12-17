@@ -18,7 +18,7 @@ test("keeps live child progress in one card through reload and a narrow-screen r
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Progress fixture", provider: "faux", modelId: "spawn-quiet", runnerId: "local" },
+    body: { name: "Progress fixture", provider: "faux", modelId: "spawn-quiet" },
     throwOnError: true,
   });
 

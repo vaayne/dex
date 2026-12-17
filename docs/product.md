@@ -11,8 +11,8 @@ Bots can use external model providers and run commands on other machines.
 - Run the server in the foreground or as a per-user macOS or Linux service.
   The [native app](../apps/native/README.md) can also open an in-process local
   workspace or connect to a server.
-- Give each [Bot](dev/bots.md) its own models, instructions, tools, default
-  Runner, and workspace. The Owner manages providers and Runners centrally.
+- Give each [Bot](dev/bots.md) its own models, instructions, tools and
+  default workdir (Runner and directory). The Owner manages providers and Runners centrally.
 - Talk to a Bot in [Main](dev/sessions.md#sessions) from Web or a paired
   [Channel](dev/channels.md). Open a separate Session for work that needs its
   own context. A Bot can delegate work to a child Session, including one in

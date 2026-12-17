@@ -157,3 +157,23 @@ func TestUserSessionProjectKeepsUploadedFilesAccessible(t *testing.T) {
 		t.Fatalf("attachment: %q %v", content, err)
 	}
 }
+
+func TestUserClearsProjectWithinTurn(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	project, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "clear-project", Workdir: botWorkdir{Path: project}}, nil)
+	id := d.newSession(t).ID
+	d.must(t, http.MethodPut, projectURL(id), map[string]string{"cwd": t.TempDir()}, nil)
+	if got := taskTurn(t, d, id, "clear and run pwd"); got != project {
+		t.Errorf("same turn pwd = %q, want %q", got, project)
+	}
+	assertProject(t, d, id, "")
+	d.setModel(t, "bash")
+	if got := taskTurn(t, d, id, "pwd"); got != "bash: "+project {
+		t.Fatal(got)
+	}
+}

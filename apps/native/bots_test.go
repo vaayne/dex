@@ -34,7 +34,11 @@ func desktopTestWorkspace(t *testing.T, client *workspaceClient) *nsgotest.App {
 func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	t.Parallel()
 	client := startNativeTestHTTP(t)
-	setNativeTestModel(t, client, "echo")
+	defaults := api.Bot{Name: "Dex", Provider: "faux", ModelID: "think", ThinkingLevel: "high"}
+	defaults.Workdir.Path = t.TempDir()
+	if err := client.doJSON(t.Context(), http.MethodPut, "/api/bots/default", defaults, nil); err != nil {
+		t.Fatal(err)
+	}
 	app := desktopTestWorkspace(t, client)
 	app.WaitFor("id:desktop-sidebar >> text:Dex", 15*time.Second)
 	app.AccessibilityAction("id:create-bot", core.ActionActivate)
@@ -52,6 +56,9 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 		if bot.Name == "Native Workshop" {
 			created = bot
 		}
+	}
+	if created.ModelID != defaults.ModelID || created.ThinkingLevel != defaults.ThinkingLevel || created.Workdir != defaults.Workdir {
+		t.Fatalf("new Bot did not copy model and workdir: %+v", created)
 	}
 	if created.ID == "" || created.Instructions != "Write concise notes." {
 		t.Fatalf("created Bot = %q, instructions = %q", created.ID, created.Instructions)

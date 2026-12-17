@@ -117,12 +117,12 @@ func TestUserSetsBotThinkingLevel(t *testing.T) {
 		t.Fatalf("faux/echo = %+v", echo)
 	}
 
-	// And a new bot's thinking level is off, as pi-durable runs a conversation without one
+	// A fresh Bot has no selected level.
 	var s struct {
 		ThinkingLevel string `json:"thinkingLevel"`
 	}
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &s)
-	if s.ThinkingLevel != "off" {
+	if s.ThinkingLevel != "" {
 		t.Fatalf("default thinking level = %q", s.ThinkingLevel)
 	}
 
@@ -143,6 +143,17 @@ func TestUserSetsBotThinkingLevel(t *testing.T) {
 	d.send(t, sessionID, "again")
 	w.until(t, "answer at low", answered("think low: again"))
 
+	// Switching away and back without a level uses the model default, even with a Bot level.
+	path := fmt.Sprintf("/api/bots/default/sessions/%d/settings", sessionID)
+	d.must(t, http.MethodPut, path, map[string]string{"provider": "faux", "modelId": "echo", "thinkingLevel": "high"}, nil)
+	d.must(t, http.MethodPut, path, map[string]string{"provider": "faux", "modelId": "think"}, nil)
+	d.send(t, sessionID, "default")
+	w.until(t, "model default", answered("think off: default"))
+	d.setThinking(t, "")
+	d.must(t, http.MethodGet, "/api/bots/default", nil, &s)
+	if s.ThinkingLevel != "" {
+		t.Fatalf("reset thinking level = %q", s.ThinkingLevel)
+	}
 	// And an unknown level is refused
 	status, raw := d.call(t, http.MethodPut, "/api/bots/default",
 		map[string]string{"name": "Dex", "provider": "faux", "modelId": "think", "thinkingLevel": "huge", "instructions": ""})

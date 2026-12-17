@@ -15,15 +15,21 @@ var (
 	ErrProjectInvalid = runner.ErrInvalidPath
 )
 
-// SetProject saves control state first. API changes apply on the next submit.
-func (s *Service) SetProject(ctx context.Context, botID string, id int64, path string) (string, error) {
-	return s.setProject(ctx, botID, id, path, nil)
+type ProjectSelection struct {
+	Path string // Saved override, empty to inherit.
+	Cwd  string // Directory for subsequent tools in this turn.
 }
 
-func (s *Service) setProject(ctx context.Context, botID string, id int64, path string, caller *engine.TaskContext) (string, error) {
+// SetProject saves control state first. API changes apply on the next submit.
+func (s *Service) SetProject(ctx context.Context, botID string, id int64, path string) (string, error) {
+	selection, err := s.setProject(ctx, botID, id, path, nil)
+	return selection.Path, err
+}
+
+func (s *Service) setProject(ctx context.Context, botID string, id int64, path string, caller *engine.TaskContext) (ProjectSelection, error) {
 	release, err := s.enterNative(botID)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", engine.ErrBusy, err)
+		return ProjectSelection{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
 	}
 	defer release()
 	var conv sqlc.Session
@@ -34,42 +40,50 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 		id = conv.ID
 	}
 	if err != nil {
-		return "", err
+		return ProjectSelection{}, err
 	}
 	if dreaming, err := InDream(ctx, s.q, conv); err != nil || dreaming {
-		return "", cmp.Or(err, ErrNotFound)
+		return ProjectSelection{}, cmp.Or(err, ErrNotFound)
 	}
 	path, err = s.engine.ResolveProjectPath(ctx, botID, conv.RunnerID, path)
 	if err != nil {
-		return "", err
+		return ProjectSelection{}, err
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, q, err := s.writeTransaction(ctx)
 	if err != nil {
-		return "", err
+		return ProjectSelection{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	cwd := path
 	if caller != nil {
 		current, _, err := liveToolSource(ctx, q, *caller)
 		if err != nil {
-			return "", err
+			return ProjectSelection{}, err
 		}
 		if current.ID != id {
-			return "", errSessionInvalid
+			return ProjectSelection{}, errSessionInvalid
+		}
+		if path == "" && current.RunnerID == "" {
+			bot, err := q.GetBot(ctx, botID)
+			if err != nil {
+				return ProjectSelection{}, err
+			}
+			cwd = effectiveCwd(bot, current.RunnerID, path)
 		}
 	}
 	if err := q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{Cwd: path, ID: id, BotID: botID}); err != nil {
-		return "", err
+		return ProjectSelection{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return "", err
+		return ProjectSelection{}, err
 	}
 	s.Changes.Publish(change.TopicSessions)
-	return path, nil
+	return ProjectSelection{Path: path, Cwd: cwd}, nil
 }
 
-func (s *Service) ToolSetProject(ctx context.Context, source engine.TaskContext, path string) (string, error) {
+func (s *Service) ToolSetProject(ctx context.Context, source engine.TaskContext, path string) (ProjectSelection, error) {
 	return s.setProject(ctx, source.BotID, 0, path, &source)
 }
 

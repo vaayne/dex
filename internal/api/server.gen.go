@@ -1209,6 +1209,7 @@ func (e ThinkingItemKind) Valid() bool {
 
 // Defines values for ThinkingLevel.
 const (
+	ThinkingLevelEmpty   ThinkingLevel = ""
 	ThinkingLevelHigh    ThinkingLevel = "high"
 	ThinkingLevelLow     ThinkingLevel = "low"
 	ThinkingLevelMax     ThinkingLevel = "max"
@@ -1221,6 +1222,8 @@ const (
 // Valid indicates whether the value is a known member of the ThinkingLevel enum.
 func (e ThinkingLevel) Valid() bool {
 	switch e {
+	case ThinkingLevelEmpty:
+		return true
 	case ThinkingLevelHigh:
 		return true
 	case ThinkingLevelLow:
@@ -1580,11 +1583,11 @@ type BotInput struct {
 	Name     string `json:"name"`
 	Provider string `json:"provider"`
 
-	// RunnerId Empty or "local" selects the built-in Local Runner.
-	RunnerId *string `json:"runnerId,omitempty"`
+	// ThinkingLevel An empty value uses the model default. Off explicitly disables thinking when supported.
+	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
 
-	// ThinkingLevel pi-ai's ModelThinkingLevel. pi-ai sends the nearest level that the model supports.
-	ThinkingLevel ThinkingLevel `json:"thinkingLevel"`
+	// Workdir The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
+	Workdir jsontext.Value `json:"workdir,omitempty"`
 }
 
 // BotIntegrations defines model for BotIntegrations.
@@ -1708,10 +1711,7 @@ type CreateBotInput struct {
 	Name     string  `json:"name"`
 	Provider *string `json:"provider,omitempty"`
 
-	// RunnerId Omitted copies the default bot's Runner. Empty or "local" selects the built-in Local Runner.
-	RunnerId *string `json:"runnerId,omitempty"`
-
-	// ThinkingLevel pi-ai's ModelThinkingLevel. pi-ai sends the nearest level that the model supports.
+	// ThinkingLevel An empty value uses the model default. Off explicitly disables thinking when supported.
 	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
 }
 
@@ -2537,7 +2537,7 @@ type Session struct {
 	CliUsage   *CLIUsage `json:"cliUsage,omitempty"`
 	CreatedAt  int64     `json:"createdAt"`
 
-	// Cwd The saved project directory. Empty means the workspace of the Runner.
+	// Cwd The saved project directory. Empty uses the Bot workdir or the workspace on a pinned Runner.
 	Cwd string `json:"cwd"`
 
 	// ForkedFrom The session that a Session was forked from. Only on a single session.
@@ -3079,7 +3079,7 @@ type ThinkingItem struct {
 // ThinkingItemKind defines model for ThinkingItem.Kind.
 type ThinkingItemKind string
 
-// ThinkingLevel pi-ai's ModelThinkingLevel. pi-ai sends the nearest level that the model supports.
+// ThinkingLevel An empty value uses the model default. Off explicitly disables thinking when supported.
 type ThinkingLevel string
 
 // TimelineNotification A Web-origin notification read from the Outbox. It is not a delivery receipt.
@@ -3193,6 +3193,9 @@ type WithdrawnMessage struct {
 	Text        string       `json:"text"`
 }
 
+// Workdir defines model for Workdir.
+type Workdir = bot.Workdir
+
 // AutomationId defines model for AutomationId.
 type AutomationId = string
 
@@ -3266,7 +3269,7 @@ type SetPrimaryNotificationTargetJSONBody struct {
 
 // ListRecentProjectsParams defines parameters for ListRecentProjects.
 type ListRecentProjectsParams struct {
-	// RunnerId A Runner ID. Omit to use the default Runner of the bot.
+	// RunnerId A Runner ID. Omit to use the Runner of the bot workdir.
 	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
 }
 
@@ -3361,7 +3364,7 @@ type ListDirectoriesParams struct {
 	Path  *string `form:"path,omitempty" json:"path,omitempty"`
 	BotId *string `form:"botId,omitempty" json:"botId,omitempty"`
 
-	// RunnerId A Runner ID. Omit to use the default Runner of the bot.
+	// RunnerId A Runner ID. Omit to use the Runner of the bot workdir.
 	RunnerId *string `form:"runnerId,omitempty" json:"runnerId,omitempty"`
 }
 

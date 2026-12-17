@@ -22,7 +22,7 @@ set -eu
 case "$*" in
 "installation demo --json") echo '[{"runtimeId":"demo","installation":{"kind":"available"},"capabilities":{"images":true}}]';;
 "models demo --cwd $PWD --timeout 30000 --json") echo '[{"runtimeId":"demo","models":{"kind":"ok","models":[{"id":"other"},{"id":"m","default":true,"displayName":"Model","effortLevels":["off","high"]},{"id":"old","disabled":{"reason":"gone"}}]}}]';;
-"run --json --model m --effort off --resume session "*|"run --json --model other --resume session "*)
+"run --json --model m --effort off --resume session-off "*|"run --json --model m --resume session "*|"run --json --model other --resume session "*)
  echo '{"kind":"request","sessionId":"session"}'
  echo '{"outcome":{"kind":"completed"}}';;
 "account usage demo --json") echo '[{"runtimeId":"demo","accountUsage":{"kind":"available","plan":"Pro","rateLimited":true,"windows":[{"label":"Daily","durationMs":86400000,"usedRatio":0.25,"resetsAt":"2026-01-01T00:00:00Z"}]}}]';;
@@ -58,9 +58,11 @@ esac
 		if err != nil {
 			t.Fatal(err)
 		}
-		b.Command, b.Runtime, b.ExternalID = command, p.Args, "session"
-		for _, id := range []string{"m", "other"} {
-			target := &CLITarget{Model: ModelRef{Provider: p.ID, ModelID: id}, ThinkingLevel: "off"}
+		b.Command, b.Runtime = command, p.Args
+		for _, tc := range []struct{ id, level, session string }{{"m", "off", "session-off"}, {"m", "", "session"}, {"other", "off", "session"}} {
+			id := tc.id
+			b.ExternalID = tc.session
+			target := &CLITarget{Model: ModelRef{Provider: p.ID, ModelID: id}, ThinkingLevel: tc.level}
 			prompt := CLIPrompt{Request: CLIRequest{Target: target, Text: "next"}}
 			if _, failure := a.PromptCLI(t.Context(), b, prompt, CLIStream{}, fixtureCLIHooks(&b)); failure != "" {
 				t.Fatalf("resume %s: %s", id, failure)

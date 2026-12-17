@@ -5,36 +5,27 @@ import {
   createBotMutation,
   getBotOptions,
   listBotsQueryKey,
-  listRunnersOptions,
   listModelsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import { findModel } from "../lib/bot";
-import { runnerOptionLabel } from "../lib/runners";
+import { findModel, thinkingNames } from "../lib/bot";
 import { queryClient } from "../lib/queries";
 import { AdaptiveOverlay } from "./dialog";
-import { Field, Input, Select } from "./form";
+import { Field, Input } from "./form";
 import { Button } from "./ui/button";
 import { Failure, Loading } from "./feedback";
 import { ModelPicker } from "./model-picker";
-import type { Bot, Runner, Model } from "../api/generated/types.gen";
+import type { Bot, Model } from "../api/generated/types.gen";
 
 export function BotCreateDialog({ onClose }: { onClose: () => void }) {
-  // A new bot starts with a copy of the default bot's model, fallback, and environment.
+  // A new bot starts with a copy of the default bot's model, fallback, and workdir.
   const template = useQuery(getBotOptions({ path: { botId: "default" } }));
   const models = useQuery(listModelsOptions());
-  const runners = useQuery(listRunnersOptions());
-  const error = template.error ?? runners.error;
 
-  return template.data && runners.data ? (
-    <CreateForm
-      defaults={template.data}
-      models={models.data?.models}
-      runners={runners.data.runners}
-      onClose={onClose}
-    />
+  return template.data ? (
+    <CreateForm defaults={template.data} models={models.data?.models} onClose={onClose} />
   ) : (
     <AdaptiveOverlay title="Create bot" onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
-      {error ? <Failure error={error} /> : <Loading />}
+      {template.error ? <Failure error={template.error} /> : <Loading />}
     </AdaptiveOverlay>
   );
 }
@@ -42,16 +33,20 @@ export function BotCreateDialog({ onClose }: { onClose: () => void }) {
 function CreateForm({
   defaults,
   models,
-  runners,
   onClose,
 }: {
   defaults: Bot;
   models: Model[] | undefined;
-  runners: Runner[];
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
-  const [model, setModel] = useState({ provider: defaults.provider, modelId: defaults.modelId });
+
+  const [model, setModel] = useState({
+    provider: defaults.provider,
+    modelId: defaults.modelId,
+    thinkingLevel: defaults.thinkingLevel,
+  });
+
   const [modelName, setModelName] = useState<string | null>(null);
 
   const [fallback, setFallback] = useState({
@@ -60,10 +55,6 @@ function CreateForm({
   });
 
   const [fallbackName, setFallbackName] = useState<string | null>(null);
-
-  const [runnerId, setRunnerId] = useState(
-    runners.some((env) => env.id === defaults.runnerId) ? defaults.runnerId : "",
-  );
 
   const navigate = useNavigate();
 
@@ -118,10 +109,9 @@ function CreateForm({
                 name: trimmed,
                 provider: model.provider,
                 modelId: model.modelId,
-                thinkingLevel: defaults.thinkingLevel,
+                thinkingLevel: model.thinkingLevel,
                 fallbackProvider: fallback.provider,
                 fallbackModelId: fallback.modelId,
-                runnerId,
               },
             });
         }}
@@ -145,12 +135,13 @@ function CreateForm({
                 value: model.modelId ? model : null,
                 defaultName: "None",
                 clearLabel: "No primary model",
-                save: async (selected: Model | null) => {
+                thinkingLevel: model.thinkingLevel,
+                save: async (selected, thinkingLevel) => {
                   if (selected) {
-                    setModel({ provider: selected.provider, modelId: selected.id });
+                    setModel({ provider: selected.provider, modelId: selected.id, thinkingLevel });
                     setModelName(selected.name);
                   } else {
-                    setModel({ provider: "", modelId: "" });
+                    setModel({ provider: "", modelId: "", thinkingLevel: "" });
                     setModelName(null);
                   }
                 },
@@ -158,6 +149,7 @@ function CreateForm({
               trigger={
                 <Button id={id} variant="secondary" className="w-fit max-w-full self-start truncate">
                   {primaryLabel}
+                  {model.thinkingLevel ? ` · ${thinkingNames[model.thinkingLevel]}` : ""}
                 </Button>
               }
             />
@@ -189,20 +181,6 @@ function CreateForm({
             />
           )}
         </Field>
-        {runners.length > 0 ? (
-          <Field label="Default Runner">
-            {({ id }) => (
-              <Select id={id} value={runnerId} onChange={(event) => setRunnerId(event.target.value)}>
-                <option value="">Local</option>
-                {runners.map((env) => (
-                  <option key={env.id} value={env.id}>
-                    {runnerOptionLabel(env)}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        ) : null}
         {create.isError ? <Failure title="Could not create bot" error={create.error} /> : null}
       </form>
     </AdaptiveOverlay>

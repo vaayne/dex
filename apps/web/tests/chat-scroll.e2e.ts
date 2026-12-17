@@ -69,7 +69,7 @@ describe("Chat scroll pinning", () => {
 
     const { data: bot } = await createBot({
       client,
-      body: { name: botName, provider: "faux", modelId: "echo", runnerId: "local" },
+      body: { name: botName, provider: "faux", modelId: "echo" },
       throwOnError: true,
     });
 
@@ -135,13 +135,13 @@ describe("Chat scroll pinning", () => {
 
     const { data: botA } = await createBot({
       client,
-      body: { name: `Switch A ${stamp}`, provider: "faux", modelId: "echo", runnerId: "local" },
+      body: { name: `Switch A ${stamp}`, provider: "faux", modelId: "echo" },
       throwOnError: true,
     });
 
     const { data: botB } = await createBot({
       client,
-      body: { name: `Switch B ${stamp}`, provider: "faux", modelId: "echo", runnerId: "local" },
+      body: { name: `Switch B ${stamp}`, provider: "faux", modelId: "echo" },
       throwOnError: true,
     });
 
@@ -223,7 +223,7 @@ describe("Chat scroll pinning", () => {
 
     const { data: bot } = await createBot({
       client,
-      body: { name: botName, provider: "faux", modelId: "echo", runnerId: "local" },
+      body: { name: botName, provider: "faux", modelId: "echo" },
       throwOnError: true,
     });
 
@@ -308,7 +308,7 @@ describe("Chat scroll pinning", () => {
 
     const { data: bot } = await createBot({
       client,
-      body: { name: botName, provider: "faux", modelId: "echo", runnerId: "local" },
+      body: { name: botName, provider: "faux", modelId: "echo" },
       throwOnError: true,
     });
 

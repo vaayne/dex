@@ -53,7 +53,7 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "OAR test Bot", provider: "", modelId: "", runnerId: "local" },
+    body: { name: "OAR test Bot", provider: "", modelId: "" },
     throwOnError: true,
   });
 

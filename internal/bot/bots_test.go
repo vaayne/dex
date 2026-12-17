@@ -30,7 +30,7 @@ func TestUserSavesSettingsForEachBot(t *testing.T) {
 		t.Fatalf("bots=%+v err=%v", rows, err)
 	}
 	// When the owner changes the second bot.
-	if err := s.SaveBot(t.Context(), rows[1].ID, bot.Bot{Name: " Changed ", ThinkingLevel: "high", Instructions: "Second only"}, false); err != nil {
+	if err := s.SaveBot(t.Context(), rows[1].ID, bot.Bot{Name: " Changed ", ThinkingLevel: "high", Instructions: "Second only"}, bot.SaveOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	// Then the first bot keeps its settings.
@@ -39,7 +39,7 @@ func TestUserSavesSettingsForEachBot(t *testing.T) {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
 	second, err := s.Bot(t.Context(), rows[1].ID)
-	if err != nil || second.Name != "Changed" || second.Instructions != "Second only" || second.ThinkingLevel != "high" {
+	if err != nil || second.Name != "Changed" || second.Instructions != "Second only" || second.ThinkingLevel != "" {
 		t.Fatalf("second=%+v err=%v", second, err)
 	}
 	if _, err := s.CreateBot(t.Context(), bot.Patch{Name: new(" ")}); !errors.Is(err, bot.ErrInvalid) {

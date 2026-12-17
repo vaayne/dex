@@ -112,7 +112,7 @@ func TestUserSeesLiveChildStateWhenOnlyItsReportIsInTheSnapshot(t *testing.T) {
 	parent := newParent(t, d)
 	var bot apiBot
 	d.must(t, http.MethodPost, "/api/bots", map[string]string{
-		"name": "Build worker", "provider": "faux", "modelId": "report-series", "runnerId": "local",
+		"name": "Build worker", "provider": "faux", "modelId": "report-series",
 	}, &bot, http.StatusCreated)
 	var ref childRef
 	toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{

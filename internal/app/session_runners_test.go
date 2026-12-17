@@ -366,7 +366,7 @@ func TestUserChangesBotRunnerForFollowingSessions(t *testing.T) {
 	// When a background command runs in a following session, then the change fails.
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.RunnerID = created.ID
+	bot.Workdir.RunnerID = created.ID
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil, http.StatusConflict)
 
 	pinned := d.newSession(t).ID
@@ -430,7 +430,7 @@ func TestUserRecoversBotDefaultRunnerAfterDialFailure(t *testing.T) {
 	ssh.Refuse(t, host)
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.Provider, bot.ModelID, bot.RunnerID = "faux", "bash", saved.ID
+	bot.Provider, bot.ModelID, bot.Workdir.RunnerID = "faux", "bash", saved.ID
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	local := d.newSession(t).ID
 	d.must(t, http.MethodPut, sessionPath(local, "runner"), map[string]string{"runnerId": "local"}, nil)
@@ -480,5 +480,85 @@ func TestUserRecoversAnExpiredSandboxOverride(t *testing.T) {
 	d.stop()
 	if counts := fake.Counts(); counts.Killed != 1 {
 		t.Fatalf("closing Dex must delete the replacement sandbox: %+v", counts)
+	}
+}
+
+func TestUserPairsBotModelWithRemoteWorkdir(t *testing.T) {
+	// Given a local model and an SSH workdir.
+	ssh := runnertest.NewFakeSSH(t)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), SSHProgram: ssh.SSHProgram})
+	var remote apiRunner
+	d.must(t, http.MethodPost, "/api/settings/runners", map[string]any{"name": "Remote", "kind": "ssh", "config": map[string]string{"host": "remote.internal", "user": "dev"}}, &remote, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/settings/runners/"+remote.ID+"/test", nil, nil)
+	const url = "/api/bots/default"
+	input := map[string]any{"name": "Dex", "provider": "faux", "modelId": "bash", "thinkingLevel": "high"}
+	for _, w := range []botWorkdir{{RunnerID: "missing"}, {RunnerID: remote.ID, Path: filepath.Join(ssh.RemoteHome, "missing")}} {
+		input["workdir"] = w
+		d.must(t, http.MethodPut, url, input, nil, http.StatusBadRequest)
+	}
+	dir := filepath.Join(ssh.RemoteHome, "project")
+	writeFile(t, filepath.Join(dir, "note"), "hello")
+	work := botWorkdir{RunnerID: remote.ID, Path: dir}
+	input["workdir"] = work
+	d.must(t, http.MethodPut, url, input, nil)
+	for _, partial := range []any{
+		map[string]string{"path": t.TempDir()},
+		map[string]string{"runnerId": remote.ID},
+		map[string]string{}, nil,
+		map[string]any{"runnerId": nil, "path": ""},
+		map[string]any{"runnerId": remote.ID, "path": 1},
+	} {
+		input["workdir"] = partial
+		d.must(t, http.MethodPut, url, input, nil, http.StatusBadRequest)
+		var unchanged apiBot
+		d.must(t, http.MethodGet, url, nil, &unchanged)
+		if unchanged.Workdir != work {
+			t.Fatal(unchanged.Workdir)
+		}
+	}
+	// When a legacy client updates another field, it cannot move the directory.
+	before := ssh.Invocations(t)
+	delete(input, "workdir")
+	delete(input, "thinkingLevel")
+	input["runnerId"] = "local"
+	d.must(t, http.MethodPut, url, input, nil)
+	var saved apiBot
+	d.must(t, http.MethodGet, url, nil, &saved)
+	if saved.Workdir != work || saved.ThinkingLevel != "high" {
+		t.Fatal(saved)
+	}
+	var child apiBot
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Copy", "provider": "faux", "modelId": "echo"}, &child, http.StatusCreated)
+	if child.Workdir != work || child.ThinkingLevel != "" || ssh.Invocations(t) != before {
+		t.Fatal(child)
+	}
+	// Then Default survives a reload. The same Session uses each new directory.
+	input["thinkingLevel"] = ""
+	d.must(t, http.MethodPut, url, input, nil)
+	d.must(t, http.MethodGet, url, nil, &saved)
+	if saved.ThinkingLevel != "" {
+		t.Fatal(saved)
+	}
+	id := d.newSession(t).ID
+	const cmd = `printf "%s:%s" "$REMOTE_SSH_MARKER" "$PWD"`
+	if got := taskTurn(t, d, id, cmd); got != "bash: ssh-fake-ok:"+dir {
+		t.Fatal(got)
+	}
+	work.Path = ssh.RemoteHome
+	input["workdir"] = work
+	d.must(t, http.MethodPut, url, input, nil)
+	if got := taskTurn(t, d, id, cmd); got != "bash: ssh-fake-ok:"+ssh.RemoteHome {
+		t.Fatal(got)
+	}
+	id = d.newSession(t).ID
+	d.must(t, http.MethodPut, fmt.Sprintf("%s/sessions/%d/runner", url, id), map[string]string{"runnerId": remote.ID}, nil)
+	if got := taskTurn(t, d, id, cmd); !strings.HasPrefix(got, "bash: ssh-fake-ok:") || got == "bash: ssh-fake-ok:"+ssh.RemoteHome {
+		t.Fatal(got)
+	}
+	input["workdir"] = botWorkdir{}
+	d.must(t, http.MethodPut, url, input, nil)
+	d.must(t, http.MethodGet, url, nil, &saved)
+	if saved.Workdir != (botWorkdir{}) {
+		t.Fatal(saved.Workdir)
 	}
 }

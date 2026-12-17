@@ -11,7 +11,7 @@ test("creates, renames, and permanently deletes a Bot after approval", async ({ 
 
   const { data: manager } = await createBot({
     client,
-    body: { name: "Delete helper", provider: "faux", modelId: "tool", runnerId: "local" },
+    body: { name: "Delete helper", provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
 

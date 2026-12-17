@@ -1348,7 +1348,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createBot
-      description: Create a bot without changing global providers or channels.
+      description: Create a Bot. Copy the default workdir and omitted models. Only an inherited model copies the default thinking level.
       requestBody:
         required: true
         content:
@@ -1381,7 +1381,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     put:
       operationId: updateBot
-      description: Save this bot's settings. Its next message uses them.
+      description: Save this bot's settings. Its next message uses them. A changed workdir Runner reloads open sessions when idle and resets the project of sessions and automations that follow the bot.
       requestBody:
         required: true
         content:
@@ -1406,8 +1406,8 @@ paths:
     get:
       operationId: listBotRunners
       description: >
-        Lists the Runners that the bot's sessions can use. The default comes first,
-        followed by Local and the other registered Runners. Each entry
+        Lists the Runners that the bot's sessions can use. The Runner of the bot workdir
+        comes first, followed by Local and the other registered Runners. Each entry
         has a status, but no configuration or secrets. Registration does not guarantee connectivity.
       responses:
         "200":
@@ -1527,7 +1527,7 @@ paths:
           schema: { type: string }
         - in: query
           name: runnerId
-          description: A Runner ID. Omit to use the default Runner of the bot.
+          description: A Runner ID. Omit to use the Runner of the bot workdir.
           schema: { type: string }
       responses:
         "200":
@@ -1571,7 +1571,7 @@ paths:
       parameters:
         - in: query
           name: runnerId
-          description: A Runner ID. Omit to use the default Runner of the bot.
+          description: A Runner ID. Omit to use the Runner of the bot workdir.
           schema: { type: string }
       responses:
         "200":
@@ -1635,7 +1635,7 @@ paths:
       description: >
         Sets the project directory of a session from the next message. Main, separate Web sessions,
         and child sessions accept the change. Read-only sessions return 403.
-        Empty cwd restores the bot workspace.
+        Empty cwd restores the Bot workdir or the workspace on a pinned Runner.
         The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
       requestBody:
         required: true
@@ -3604,7 +3604,7 @@ components:
           description: The automation that created the session.
         cwd:
           type: string
-          description: The saved project directory. Empty means the workspace of the Runner.
+          description: The saved project directory. Empty uses the Bot workdir or the workspace on a pinned Runner.
         runnerId:
           type: string
           description: >-
@@ -3961,7 +3961,7 @@ components:
           type: string
           description: >-
             Existing absolute project directory on the Runner of the automation. "~" is the home
-            of that Runner. Empty uses the bot workspace.
+            of that Runner. Empty uses the Bot workdir or the workspace on a pinned Runner.
         schedule: { $ref: "#/components/schemas/Schedule" }
         timeZone: { type: string }
         session:
@@ -4838,6 +4838,22 @@ components:
         runningChannels: { type: integer, format: int64 }
         enabledAutomations: { type: integer, format: int64 }
 
+    Workdir:
+      x-go-type: bot.Workdir
+      x-go-type-import:
+        path: github.com/recally-io/dex/internal/bot
+      type: object
+      required: [runnerId, path]
+      properties:
+        runnerId: {
+          type: string,
+          description: Registered Runner ID. Empty or "local" is the built-in Local Runner.,
+        }
+        path: {
+          type: string,
+          description: Existing directory on that Runner. Empty uses the Bot workspace of the Runner.,
+        }
+
     Bot:
       x-go-type: bot.Bot
       x-go-type-import:
@@ -4851,7 +4867,7 @@ components:
         fallbackProvider,
         fallbackModelId,
         instructions,
-        runnerId,
+        workdir,
       ]
       properties:
         id: { type: string, readOnly: true, description: The bot ID. }
@@ -4875,10 +4891,10 @@ components:
           description: Empty when no fallback model is chosen. Needs a model.,
         }
         instructions: { type: string }
-        runnerId: {
-          type: string,
-          description: Empty means the built-in Local Runner.,
-        }
+        workdir:
+          allOf:
+            - $ref: "#/components/schemas/Workdir"
+          description: The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
         contextWindow:
           type: integer
           minimum: 1
@@ -4887,7 +4903,7 @@ components:
 
     BotInput:
       type: object
-      required: [name, provider, modelId, thinkingLevel]
+      required: [name, provider, modelId]
       properties:
         name: {
           type: string,
@@ -4904,10 +4920,14 @@ components:
           description: Empty when no fallback model is chosen. Needs a model.,
         }
         instructions: { type: string }
-        runnerId: {
-          type: string,
-          description: Empty or "local" selects the built-in Local Runner.,
-        }
+        workdir:
+          allOf:
+            - $ref: "#/components/schemas/Workdir"
+          description: The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
+          x-go-type: jsontext.Value
+          x-go-type-skip-optional-pointer: true
+          x-go-type-import:
+            path: encoding/json/jsontext
         contextWindow:
           type: integer
           nullable: true
@@ -4941,17 +4961,12 @@ components:
           description: Omitted copies the default bot's fallback model. Empty chooses none.,
         }
         instructions: { type: string }
-        runnerId: {
-          type: string,
-          description: Omitted copies the default bot's Runner. Empty or "local" selects the built-in Local Runner.,
-        }
 
     ThinkingLevel:
       type: string
       description: >
-        pi-ai's ModelThinkingLevel. pi-ai sends the nearest level that the
-        model supports.
-      enum: [off, minimal, low, medium, high, xhigh, max]
+        An empty value uses the model default. Off explicitly disables thinking when supported.
+      enum: ["", off, minimal, low, medium, high, xhigh, max]
 
     CLIUsage:
       x-go-type: engine.CLIUsage

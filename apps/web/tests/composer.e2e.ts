@@ -46,7 +46,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
 
     const { data: bot } = await createBot({
       client,
-      body: { name: botName, provider: "faux", modelId: "echo", runnerId: "local" },
+      body: { name: botName, provider: "faux", modelId: "echo" },
       throwOnError: true,
     });
 
@@ -237,7 +237,7 @@ test("the composer lines up with a scrolled transcript beside a classic scrollba
 
   const { data: bot } = await createBot({
     client,
-    body: { name: botName, provider: "faux", modelId: "echo", runnerId: "local" },
+    body: { name: botName, provider: "faux", modelId: "echo" },
     throwOnError: true,
   });
 
@@ -307,7 +307,7 @@ test("Main and a new Session use the same inline settings without sending a draf
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Settings consistency", provider: "faux", modelId: "echo", runnerId: "local" },
+    body: { name: "Settings consistency", provider: "faux", modelId: "echo" },
     throwOnError: true,
   });
 
@@ -370,7 +370,7 @@ test("recovers from failed Runner and Project saves and unlocks send after a Run
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Settings recovery", provider: "faux", modelId: "echo", runnerId: "local" },
+    body: { name: "Settings recovery", provider: "faux", modelId: "echo" },
     throwOnError: true,
   });
 

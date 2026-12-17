@@ -202,6 +202,9 @@ type SettingsInput struct {
 // PatchSession updates the supplied overrides for the next message of the session.
 func (s *Service) PatchSession(ctx context.Context, botID string, sessionID int64, input SettingsInput) error {
 	return s.setSession(ctx, botID, sessionID, func(c Settings) Settings {
+		if input.Provider != nil && *input.Provider != c.Provider || input.ModelID != nil && *input.ModelID != c.ModelID {
+			c.ThinkingLevel = ""
+		}
 		if input.Provider != nil {
 			c.Provider = *input.Provider
 			if c.Provider == "" && input.ModelID == nil {

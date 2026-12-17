@@ -15,14 +15,19 @@ import (
 	"uuid"
 )
 
+type botWorkdir struct {
+	RunnerID string `json:"runnerId"`
+	Path     string `json:"path"`
+}
+
 type apiBot struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Provider      string `json:"provider"`
-	ModelID       string `json:"modelId"`
-	ThinkingLevel string `json:"thinkingLevel"`
-	Instructions  string `json:"instructions"`
-	RunnerID      string `json:"runnerId"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Provider      string     `json:"provider"`
+	ModelID       string     `json:"modelId"`
+	ThinkingLevel string     `json:"thinkingLevel"`
+	Instructions  string     `json:"instructions"`
+	Workdir       botWorkdir `json:"workdir"`
 }
 
 func TestUserCreatesAndValidatesBots(t *testing.T) {
@@ -33,7 +38,7 @@ func TestUserCreatesAndValidatesBots(t *testing.T) {
 		Bots []apiBot `json:"bots"`
 	}
 	d.must(t, http.MethodGet, "/api/bots", nil, &listed)
-	if len(listed.Bots) != 1 || listed.Bots[0].ID != "default" {
+	if len(listed.Bots) != 1 || listed.Bots[0].ThinkingLevel != "" || listed.Bots[0].ID != "default" {
 		t.Fatalf("initial bots=%+v", listed)
 	}
 	// When the owner creates a second bot without instructions.

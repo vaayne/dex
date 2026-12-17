@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/bot"
@@ -33,7 +34,6 @@ func (h *handler) CreateBot(ctx context.Context, req api.CreateBotRequestObject)
 		FallbackProvider: b.FallbackProvider,
 		FallbackModelID:  b.FallbackModelId,
 		Instructions:     b.Instructions,
-		RunnerID:         b.RunnerId,
 	})
 	if err != nil {
 		return nil, err
@@ -62,11 +62,29 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 			return nil, err
 		}
 	}
-	if err := h.Bots.SaveBot(ctx, req.BotId, bot.Bot{
-		Name: b.Name, Provider: b.Provider, ModelID: b.ModelId, ThinkingLevel: string(b.ThinkingLevel),
+	options := bot.SaveOptions{SetContextWindow: len(b.ContextWindow) != 0}
+	a := bot.Bot{
+		Name: b.Name, Provider: b.Provider, ModelID: b.ModelId,
 		FallbackProvider: deref(b.FallbackProvider), FallbackModelID: deref(b.FallbackModelId),
-		Instructions: deref(b.Instructions), RunnerID: deref(b.RunnerId), ContextWindow: window,
-	}, len(b.ContextWindow) != 0); err != nil {
+		Instructions: deref(b.Instructions), ContextWindow: window,
+	}
+	if b.ThinkingLevel != nil {
+		a.ThinkingLevel = string(*b.ThinkingLevel)
+	} else {
+		options.KeepModelLevel = true
+	}
+	if len(b.Workdir) != 0 {
+		var workdir struct {
+			RunnerID *string `json:"runnerId"`
+			Path     *string `json:"path"`
+		}
+		if err := json.Unmarshal(b.Workdir, &workdir); err != nil || workdir.RunnerID == nil || workdir.Path == nil {
+			return nil, errInvalid
+		}
+		a.Workdir = bot.Workdir{RunnerID: *workdir.RunnerID, Path: *workdir.Path}
+		options.SetWorkdir = true
+	}
+	if err := h.Bots.SaveBot(ctx, req.BotId, a, options); err != nil {
 		return nil, err
 	}
 	bot, err := h.Bots.Bot(ctx, req.BotId)

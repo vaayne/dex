@@ -192,7 +192,9 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. Dex reads models
 from OAR on the provider Runner. The Session Runner owns the
-workdir. If the provider uses a different Runner, the CLI starts in a
+workdir. A Session inherits its Bot workdir unless it selects a Runner or
+project. The model and its optional thinking level are independent of this
+location. If the provider uses a different Runner, the CLI starts in a
 separate directory and uses the Dex MCP bridge to access the workdir through
 `runner_*` tools. Dex starts a new CLI process for each turn and adds its reply to the native transcript.
 On a Machine, Dex checks the host key, project path, and `spawn-once` capability

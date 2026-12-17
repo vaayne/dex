@@ -1112,7 +1112,7 @@ export const listBots = <ThrowOnError extends boolean = false>(options?: Options
 });
 
 /**
- * Create a bot without changing global providers or channels.
+ * Create a Bot. Copy the default workdir and omitted models. Only an inherited model copies the default thinking level.
  */
 export const createBot = <ThrowOnError extends boolean = false>(options: Options<CreateBotData, ThrowOnError>): RequestResult<CreateBotResponses, CreateBotErrors, ThrowOnError> => (options.client ?? client).post<CreateBotResponses, CreateBotErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -1139,7 +1139,7 @@ export const getBot = <ThrowOnError extends boolean = false>(options: Options<Ge
 });
 
 /**
- * Save this bot's settings. Its next message uses them.
+ * Save this bot's settings. Its next message uses them. A changed workdir Runner reloads open sessions when idle and resets the project of sessions and automations that follow the bot.
  */
 export const updateBot = <ThrowOnError extends boolean = false>(options: Options<UpdateBotData, ThrowOnError>): RequestResult<UpdateBotResponses, UpdateBotErrors, ThrowOnError> => (options.client ?? client).put<UpdateBotResponses, UpdateBotErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -1156,7 +1156,7 @@ export const updateBot = <ThrowOnError extends boolean = false>(options: Options
 });
 
 /**
- * Lists the Runners that the bot's sessions can use. The default comes first, followed by Local and the other registered Runners. Each entry has a status, but no configuration or secrets. Registration does not guarantee connectivity.
+ * Lists the Runners that the bot's sessions can use. The Runner of the bot workdir comes first, followed by Local and the other registered Runners. Each entry has a status, but no configuration or secrets. Registration does not guarantee connectivity.
  *
  */
 export const listBotRunners = <ThrowOnError extends boolean = false>(options: Options<ListBotRunnersData, ThrowOnError>): RequestResult<ListBotRunnersResponses, ListBotRunnersErrors, ThrowOnError> => (options.client ?? client).get<ListBotRunnersResponses, ListBotRunnersErrors, ThrowOnError>({
@@ -1281,7 +1281,7 @@ export const setSessionRunner = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the bot workspace. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
+ * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the Bot workdir or the workspace on a pinned Runner. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
  *
  */
 export const setSessionProject = <ThrowOnError extends boolean = false>(options: Options<SetSessionProjectData, ThrowOnError>): RequestResult<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError> => (options.client ?? client).put<SetSessionProjectResponses, SetSessionProjectErrors, ThrowOnError>({

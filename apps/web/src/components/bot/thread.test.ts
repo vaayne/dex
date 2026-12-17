@@ -81,7 +81,7 @@ function seeded(ids = ["default", "coder", "ops"]) {
       fallbackProvider: "",
       fallbackModelId: "",
       instructions: "",
-      runnerId: "",
+      workdir: { runnerId: "", path: "" },
     })),
   });
 

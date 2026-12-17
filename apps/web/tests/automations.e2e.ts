@@ -15,7 +15,7 @@ describe("Automation run history", () => {
 
     const { data: bot } = await createBot({
       client,
-      body: { name: "Update follow-up Bot", provider: "faux", modelId: "tool", runnerId: "local" },
+      body: { name: "Update follow-up Bot", provider: "faux", modelId: "tool" },
       throwOnError: true,
     });
 
@@ -76,7 +76,7 @@ describe("Automation run history", () => {
 
     const { data: bot } = await createBot({
       client,
-      body: { name: "Failed run Bot", provider: "faux", modelId: "tool", runnerId: "local" },
+      body: { name: "Failed run Bot", provider: "faux", modelId: "tool" },
       throwOnError: true,
     });
 
@@ -175,7 +175,7 @@ describe("Automation run history", () => {
     // Empty fields prevent the fixture from inheriting a model or a runner.
     const { data: bot } = await createBot({
       client,
-      body: { name: "Routine fixture", provider: "", modelId: "", runnerId: "local" },
+      body: { name: "Routine fixture", provider: "", modelId: "" },
       throwOnError: true,
     });
 

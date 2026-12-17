@@ -13,11 +13,12 @@ counts once. Channel counts come from the app registry. The web polls this
 list every three seconds and shares its cache across bot pages. The same
 response includes per-bot `automationFailed`.
 These fields come from the activity SQL query. `POST /api/bots` accepts a name
-and optional primary model, thinking level, fallback model, instructions, and
-Runner (`runnerId`). If omitted, the model choices, thinking level, and
-Runner use the built-in `default` Bot's settings. Dex skips unavailable models.
-Instructions do not inherit. Empty strings choose no model or the
-Local Runner. `POST /api/bots` returns the created bot with a UUID v7
+and optional primary model, model thinking level, fallback model and instructions.
+A new Bot copies the workdir and omitted models from the built-in `default` Bot.
+Dex skips unavailable models. An inherited model includes its thinking level.
+An explicit model starts with its own default unless the caller specifies a level.
+Instructions do not inherit. Empty strings clear a model.
+`POST /api/bots` returns the created Bot with a UUID v7
 ID (`201`). The ID is read-only. `GET` and `PUT` on `/api/bots/{botId}` read
 and save one bot. Names and models use the same validation for creation and
 updates. A fallback model needs a primary model. `botModels` wraps the runtime model catalog for each bot: if a
@@ -68,6 +69,11 @@ with the saved bot ID. See [Skills and Integrations](skills-and-integrations.md)
 
 `GET /api/settings` returns global providers, built-ins, and APIs.
 **Settings → General** edits the `default` Bot with `PUT /api/bots/default`.
+The model and workdir are independent. A workdir pairs `runnerId` and `path`.
+An empty Runner ID selects Local. An empty path selects the Bot workspace.
+On update, Dex ignores the legacy top-level `runnerId` and keeps an omitted workdir.
+It checks a changed directory on the selected Runner. A save with an unchanged
+workdir does not need a connection to that Runner. Existing Bots keep their copies.
 See [Channels](channels.md) for pairing and runtime status.
 
 ## Settings
@@ -94,7 +100,10 @@ The settings tables apply changes as follows:
 The API trims spaces, then accepts 1 to 40 Unicode characters. The web uses the saved name in
 the sidebar, the timeline header, and the composer.
 
-Sessions default to the Bot's model and thinking level. A saved Session
+Select the thinking level with the primary model. Default stores an empty string.
+Explicit `off` requests no thinking when the model supports it. A model change
+clears the previous level. A fallback uses its own default. Sessions inherit
+the Bot model and level together. An explicit Session model uses its own level. A saved Session
 override applies at the next admission, including channel input on Main. The
 Main Web page has no Session model control. The API accepts settings on
 writable Sessions and Automation transcripts. An Automation that reuses its

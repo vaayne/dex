@@ -221,7 +221,7 @@ func TestUserEnrollsRemoteMachine(t *testing.T) {
 	// Changing the bot default still connects to the machine and survives an extension reload.
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.RunnerID = m.envID
+	bot.Workdir.RunnerID = m.envID
 	d.must(t, http.MethodPut, "/api/bots/default", bot, &bot)
 	for range 2 {
 		reloadBot(t, d)
@@ -296,7 +296,7 @@ func useMachine(t *testing.T, d *dex, m *machine, model string) {
 	t.Helper()
 	var bot apiBot
 	d.must(t, http.MethodGet, "/api/bots/default", nil, &bot)
-	bot.Provider, bot.ModelID, bot.ThinkingLevel, bot.RunnerID = "faux", model, "off", m.envID
+	bot.Provider, bot.ModelID, bot.ThinkingLevel, bot.Workdir.RunnerID = "faux", model, "off", m.envID
 	d.must(t, http.MethodPut, "/api/bots/default", bot, &bot)
 	reloadBot(t, d)
 }
@@ -314,7 +314,9 @@ func TestUserBotKeepsItsMachineAcrossAReconnect(t *testing.T) {
 		t.Fatalf("turn before the reconnect: %q", got)
 	}
 	var other apiBot
-	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Busy", "provider": "faux", "modelId": "bash", "thinkingLevel": "off", "runnerId": "local"}, &other, http.StatusCreated)
+	d.must(t, http.MethodPost, "/api/bots", map[string]string{"name": "Busy", "provider": "faux", "modelId": "bash", "thinkingLevel": "off"}, &other, http.StatusCreated)
+	other.Workdir.RunnerID = ""
+	d.must(t, http.MethodPut, "/api/bots/"+other.ID, other, nil)
 	var opened sessionInfo
 	d.must(t, http.MethodPost, "/api/bots/"+other.ID+"/sessions", nil, &opened, http.StatusCreated)
 	busy := botSession{bots: &bots{t: t, d: d}, bot: other.ID, id: opened.ID}

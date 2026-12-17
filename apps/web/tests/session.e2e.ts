@@ -267,7 +267,7 @@ describe("Sessions", () => {
 
       const { data: bot } = await createBot({
         client,
-        body: { name, provider: "faux", modelId: "tool", runnerId: "local" },
+        body: { name, provider: "faux", modelId: "tool" },
         throwOnError: true,
       });
 
@@ -360,7 +360,7 @@ describe("Sessions", () => {
 
     const { data: bot } = await createBot({
       client,
-      body: { name, provider: "faux", modelId: "tool", runnerId: "local" },
+      body: { name, provider: "faux", modelId: "tool" },
       throwOnError: true,
     });
 
@@ -383,7 +383,7 @@ describe("Sessions", () => {
     await updateBot({
       client,
       path: { botId: bot.id },
-      body: { name: bot.name, provider: "faux", modelId: "echo", thinkingLevel: "off", runnerId: "local" },
+      body: { name: bot.name, provider: "faux", modelId: "echo", thinkingLevel: "off" },
       throwOnError: true,
     });
 

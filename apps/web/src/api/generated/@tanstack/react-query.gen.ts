@@ -1331,7 +1331,7 @@ export const listBotsOptions = (options?: Options<ListBotsData>) => queryOptions
 });
 
 /**
- * Create a bot without changing global providers or channels.
+ * Create a Bot. Copy the default workdir and omitted models. Only an inherited model copies the default thinking level.
  */
 export const createBotMutation = (options?: Partial<Options<CreateBotData>>): UseMutationOptions<CreateBotResponse, CreateBotError, Options<CreateBotData>> => {
     const mutationOptions: UseMutationOptions<CreateBotResponse, CreateBotError, Options<CreateBotData>> = {
@@ -1363,7 +1363,7 @@ export const getBotOptions = (options: Options<GetBotData>) => queryOptions<GetB
 });
 
 /**
- * Save this bot's settings. Its next message uses them.
+ * Save this bot's settings. Its next message uses them. A changed workdir Runner reloads open sessions when idle and resets the project of sessions and automations that follow the bot.
  */
 export const updateBotMutation = (options?: Partial<Options<UpdateBotData>>): UseMutationOptions<UpdateBotResponse, UpdateBotError, Options<UpdateBotData>> => {
     const mutationOptions: UseMutationOptions<UpdateBotResponse, UpdateBotError, Options<UpdateBotData>> = {
@@ -1382,7 +1382,7 @@ export const updateBotMutation = (options?: Partial<Options<UpdateBotData>>): Us
 export const listBotRunnersQueryKey = (options: Options<ListBotRunnersData>) => createQueryKey('listBotRunners', options);
 
 /**
- * Lists the Runners that the bot's sessions can use. The default comes first, followed by Local and the other registered Runners. Each entry has a status, but no configuration or secrets. Registration does not guarantee connectivity.
+ * Lists the Runners that the bot's sessions can use. The Runner of the bot workdir comes first, followed by Local and the other registered Runners. Each entry has a status, but no configuration or secrets. Registration does not guarantee connectivity.
  *
  */
 export const listBotRunnersOptions = (options: Options<ListBotRunnersData>) => queryOptions<ListBotRunnersResponse, ListBotRunnersError, ListBotRunnersResponse, ReturnType<typeof listBotRunnersQueryKey>>({
@@ -1543,7 +1543,7 @@ export const setSessionRunnerMutation = (options?: Partial<Options<SetSessionRun
 };
 
 /**
- * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the bot workspace. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
+ * Sets the project directory of a session from the next message. Main, separate Web sessions, and child sessions accept the change. Read-only sessions return 403. Empty cwd restores the Bot workdir or the workspace on a pinned Runner. The path must be an existing absolute directory; ~ and ~/ expand to the home directory.
  *
  */
 export const setSessionProjectMutation = (options?: Partial<Options<SetSessionProjectData>>): UseMutationOptions<SetSessionProjectResponse, SetSessionProjectError, Options<SetSessionProjectData>> => {

@@ -222,15 +222,19 @@ func (s *Service) ToolSessionNew(ctx context.Context, r engine.TaskContext, a Ne
 		}
 	}
 	// A child in the same bot starts from the settings and the project of its parent. A child in
-	// another bot starts from the defaults and the workspace of that bot.
+	// another bot starts from the model and workdir of that bot.
 	inherited := parent
 	if target.ID != r.BotID {
 		inherited = sqlc.Session{}
 	}
-	settings := Settings{Provider: cmp.Or(inherited.ModelProvider, target.ModelProvider), ModelID: cmp.Or(inherited.ModelID, target.ModelID), ThinkingLevel: cmp.Or(a.ThinkingLevel, inherited.ThinkingLevel, target.ThinkingLevel)}
+	inheritedOptions := sessionOptions(target, inherited)
+	settings := Settings{Provider: inheritedOptions.Model.Provider, ModelID: inheritedOptions.Model.ModelID, ThinkingLevel: cmp.Or(a.ThinkingLevel, inheritedOptions.ThinkingLevel)}
 	if a.Provider != "" || a.ModelID != "" {
 		if a.Provider == "" || a.ModelID == "" {
 			return Ref{}, fmt.Errorf("%w: give provider and modelId together", errSessionInvalid)
+		}
+		if settings.Provider != a.Provider || settings.ModelID != a.ModelID {
+			settings.ThinkingLevel = a.ThinkingLevel
 		}
 		settings.Provider, settings.ModelID = a.Provider, a.ModelID
 	}

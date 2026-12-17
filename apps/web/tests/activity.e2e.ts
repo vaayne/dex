@@ -19,7 +19,7 @@ function fixture(url: string) {
     (
       await createBot({
         client,
-        body: { name, provider: "faux", modelId, runnerId: "local" },
+        body: { name, provider: "faux", modelId },
         throwOnError: true,
       })
     ).data;

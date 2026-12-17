@@ -8,6 +8,7 @@ import { patchSessionSettings } from "../api/generated/sdk.gen";
 import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
 import { refreshSessions } from "../lib/queries";
+import { effectiveSessionCwd } from "../lib/workdir";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { AdaptiveOverlay } from "./dialog";
@@ -56,14 +57,14 @@ export function SessionModel({ session, settings }: { session: Session; settings
   const provider = own.modelId ? (own.provider ?? "") : settings.bot.provider;
   const bot = findModel(settings.bot.provider, settings.bot.modelId, models.data?.models);
   const effective = own.modelId ? findModel(provider, own.modelId, models.data?.models) : bot;
-  const thinking = thinkingNames[own.thinkingLevel ?? settings.bot.thinkingLevel];
+  const thinking = thinkingNames[own.thinkingLevel ?? (own.modelId ? "" : settings.bot.thinkingLevel)];
 
   return (
     <ModelPicker
       side="top"
       thinking={{
         value: own.thinkingLevel ?? null,
-        defaultValue: settings.bot.thinkingLevel,
+        defaultValue: own.modelId ? undefined : settings.bot.thinkingLevel,
         levels: effective.model?.reasoning ? effective.model.thinkingLevels : [],
         pending,
         save: (level) => change({ thinkingLevel: level ?? "" }),
@@ -100,6 +101,7 @@ export function SessionModel({ session, settings }: { session: Session; settings
 export function SessionLocationTrigger({
   triggerRef,
   session,
+  cwd,
   runnerName,
   quiet,
   open,
@@ -107,12 +109,12 @@ export function SessionLocationTrigger({
 }: {
   triggerRef: RefObject<HTMLButtonElement | null>;
   session: Session;
+  cwd: string;
   runnerName: string;
   quiet: boolean;
   open: boolean;
   onOpen: () => void;
 }) {
-  const cwd = session.cwd;
   const title = cwd ? `${runnerName} / ${cwd}` : runnerName;
 
   return (
@@ -175,13 +177,13 @@ export function SessionLocationDialog({
         </Button>
       }
     >
-      <SessionRunner session={session} botRunnerId={settings.bot.runnerId} pending={pending} />
+      <SessionRunner session={session} botRunnerId={settings.bot.workdir.runnerId} pending={pending} />
       <div className="space-y-1.5 border-t border-border pt-3">
         <span className="text-xs font-medium">Project directory</span>
         <ProjectBrowser
           key={session.runnerId}
           sessionId={session.id}
-          cwd={session.cwd}
+          cwd={effectiveSessionCwd(session, settings.bot)}
           runnerId={session.runnerId}
           pending={pending}
           onSaved={onClose}

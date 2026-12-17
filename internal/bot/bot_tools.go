@@ -14,10 +14,14 @@ import (
 
 // Patch changes the fields that are not nil.
 type Patch struct {
-	Name, Instructions, Provider, ModelID, ThinkingLevel, FallbackProvider, FallbackModelID, RunnerID *string
+	Name, Instructions, Provider, ModelID, ThinkingLevel, FallbackProvider, FallbackModelID *string
+	Workdir                                                                                 *Workdir
 }
 
 func applyPatch(a *Bot, p Patch) {
+	if p.Provider != nil && *p.Provider != a.Provider || p.ModelID != nil && *p.ModelID != a.ModelID {
+		a.ThinkingLevel = ""
+	}
 	for _, f := range []struct {
 		dst *string
 		src *string
@@ -29,11 +33,13 @@ func applyPatch(a *Bot, p Patch) {
 		{&a.ThinkingLevel, p.ThinkingLevel},
 		{&a.FallbackProvider, p.FallbackProvider},
 		{&a.FallbackModelID, p.FallbackModelID},
-		{&a.RunnerID, p.RunnerID},
 	} {
 		if f.src != nil {
 			*f.dst = *f.src
 		}
+	}
+	if p.Workdir != nil {
+		a.Workdir = *p.Workdir
 	}
 }
 
@@ -58,7 +64,7 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 		a := botView(oldRow)
 		applyPatch(&a, p)
 		var cleanErr error
-		a, cleanErr = s.cleanBot(ctx, a)
+		a, cleanErr = s.cleanBot(ctx, id, &oldRow, a)
 		if cleanErr != nil {
 			return cleanErr
 		}
@@ -66,7 +72,7 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 			ContextWindow: oldRow.ContextWindow,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-			Instructions: a.Instructions, RunnerID: a.RunnerID, ID: id, Name: a.Name,
+			Instructions: a.Instructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
 		}); err != nil {
 			return err
 		}
@@ -76,7 +82,7 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 	if err != nil {
 		return Bot{}, err
 	}
-	if oldRow.RunnerID != out.RunnerID && s.OnRunnerChanged != nil {
+	if oldRow.RunnerID != out.Workdir.RunnerID && s.OnRunnerChanged != nil {
 		s.OnRunnerChanged(ctx, id, oldRow.RunnerID, oldRow.RunnerSandboxID)
 	}
 	return out, nil
@@ -121,7 +127,7 @@ func botInfo(a Bot) Info {
 	return Info{
 		ID: a.ID, Name: a.Name, Provider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 		FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-		Instructions: a.Instructions, RunnerID: a.RunnerID,
+		Instructions: a.Instructions, Workdir: a.Workdir,
 	}
 }
 
@@ -187,7 +193,6 @@ func (t *Tools) create(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 	created, err := t.Bots.CreateBot(ctx, Patch{
 		Name: p.Name, Instructions: p.Instructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
-		RunnerID: p.RunnerID,
 	})
 	return botInfo(created), err
 }
@@ -203,7 +208,7 @@ func (t *Tools) update(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 	updated, err := t.Bots.patchBot(ctx, target.ID, Patch{
 		Name: p.Name, Instructions: p.Instructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
-		RunnerID: p.RunnerID,
+		Workdir: p.Workdir,
 	})
 	return botInfo(updated), err
 }

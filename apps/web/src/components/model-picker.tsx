@@ -21,7 +21,7 @@ type Group = { id: string; name: string; error?: string; models: Model[] };
 
 type ThinkingOptions = {
   value: ThinkingLevel | null;
-  defaultValue: ThinkingLevel;
+  defaultValue?: ThinkingLevel;
   levels: ThinkingLevel[];
   pending: boolean;
   save: (level: ThinkingLevel | null) => Promise<void>;
@@ -77,18 +77,21 @@ export type ModelOverride = {
   defaultName: string;
   clearLabel?: string;
   allowDefault?: boolean;
-  save: (model: Model | null) => Promise<void>;
+  thinkingLevel?: ThinkingLevel;
+  save: (model: Model | null, thinkingLevel: ThinkingLevel) => Promise<void>;
 };
 
-// An anchored, non-modal model list. A click on a model saves it at once; the list stays open
+// For a reasoning model, choose its level before saving the Bot. The list stays open
 // with the error when the save fails. Without override, the list sets the bot's model.
 export function ModelPicker({
+  label,
   trigger,
   override,
   side,
   thinking,
 }: {
   trigger: ReactElement;
+  label?: string;
   override?: ModelOverride;
   side?: "top" | "bottom";
   thinking?: ThinkingOptions;
@@ -99,13 +102,13 @@ export function ModelPicker({
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
 
   const save = useMutation({
-    mutationFn: (model: Model | null) =>
+    mutationFn: ({ model, level }: { model: Model | null; level: ThinkingLevel }) =>
       override
-        ? override.save(model)
+        ? override.save(model, level)
         : model
-          ? saveModel(botId, model.provider, model.id)
+          ? saveModel(botId, model.provider, model.id, level)
           : Promise.resolve(),
-    onSuccess: (_, model) => {
+    onSuccess: (_, { model }) => {
       setOpen(false);
 
       if (!override && model) notify(`The bot model is now ${model.name}. It applies from the next message.`);
@@ -138,16 +141,16 @@ export function ModelPicker({
         align={anchor ? "end" : "start"}
         side={side}
         sideOffset={6}
-        aria-label={override ? "Session model" : "Bot model"}
+        aria-label={label ?? (override ? "Session model" : "Bot model")}
         className="z-[60] flex max-h-[min(320px,var(--available-height))] w-[560px] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 shadow-raised outline-none"
       >
         <ModelList
           override={override}
           thinking={thinking}
-          pending={save.isPending ? save.variables : undefined}
+          pending={save.isPending ? save.variables?.model : undefined}
           error={save.isError ? save.error : undefined}
-          onPick={(model, current) => {
-            if (!current) save.mutate(model);
+          onPick={(model, current, level = "") => {
+            if (!current) save.mutate({ model, level });
             else setOpen(false);
           }}
           onLeave={() => setOpen(false)}
@@ -170,7 +173,7 @@ function ModelList({
   // undefined: no save runs; null: the save of "Use default" runs.
   pending?: Model | null;
   error?: unknown;
-  onPick: (model: Model | null, current: boolean) => void;
+  onPick: (model: Model | null, current: boolean, level?: ThinkingLevel) => void;
   onLeave: () => void;
 }) {
   const botId = useBotId();
@@ -184,6 +187,7 @@ function ModelList({
   const models = useQuery({ ...listModelsOptions(), refetchOnMount: "always" });
   const { draft } = useApp();
   const [query, setQuery] = useState("");
+  const [candidate, setCandidate] = useState<Model | null>(null);
   const [provider, setProvider] = useState("");
   const bot = override ? undefined : botQuery.data;
   const chosen = override ? override.value : bot?.modelId ? bot : null;
@@ -226,6 +230,30 @@ function ModelList({
       </p>
     );
 
+  if (candidate)
+    return (
+      <>
+        <div className="flex items-center gap-2 p-2">
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setCandidate(null)}>
+            Back
+          </Button>
+          <span className="truncate">{candidate.name}</span>
+        </div>
+        <ThinkingControls
+          busy={busy}
+          thinking={{
+            value:
+              current === `${candidate.provider}/${candidate.id}`
+                ? override?.thinkingLevel || bot?.thinkingLevel || null
+                : null,
+            levels: candidate.thinkingLevels,
+            pending: busy,
+            save: async (level) => onPick(candidate, false, level ?? ""),
+          }}
+        />
+        {error ? <Failure title="The model did not change" error={error} /> : null}
+      </>
+    );
   const providers = groups(settings.data, all);
   const allowDefault = override && override.allowDefault !== false;
 
@@ -342,7 +370,13 @@ function ModelList({
                             value={value}
                             data-checked={checked}
                             disabled={busy}
-                            onSelect={() => onPick(m, checked)}
+                            onSelect={() =>
+                              m.reasoning &&
+                              m.thinkingLevels.length &&
+                              (!override || override.thinkingLevel !== undefined)
+                                ? setCandidate(m)
+                                : onPick(m, checked)
+                            }
                             className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
                           >
                             <span
@@ -391,11 +425,15 @@ function ThinkingControls({ thinking, busy }: { thinking: ThinkingOptions; busy:
           data-value="default"
           aria-pressed={thinking.value === null}
           disabled={busy}
-          title={`Bot default: ${thinkingNames[thinking.defaultValue]}`}
+          title={
+            thinking.defaultValue === undefined
+              ? undefined
+              : `Bot default: ${thinkingNames[thinking.defaultValue]}`
+          }
           onClick={() => mutation.mutate(null)}
           className="aria-pressed:bg-accent"
         >
-          Bot default
+          {thinking.defaultValue === undefined ? "Default" : "Bot default"}
         </Button>
         {thinking.levels.map((level) => (
           <Button

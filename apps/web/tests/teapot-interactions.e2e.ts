@@ -24,7 +24,7 @@ test("selected Board updates affect only those runs and keep a failed run select
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Batch fixture", provider: "faux", modelId: "tool", runnerId: "local" },
+    body: { name: "Batch fixture", provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
 
@@ -131,7 +131,7 @@ test("the Automation sheet keeps its draft, blocks dismissal while saving, and s
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Drawer fixture", provider: "faux", modelId: "echo", runnerId: "local" },
+    body: { name: "Drawer fixture", provider: "faux", modelId: "echo" },
     throwOnError: true,
   });
 
@@ -263,7 +263,7 @@ test("a long user message expands without tabbing into clipped content and opens
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Long message fixture", provider: "faux", modelId: "echo", runnerId: "local" },
+    body: { name: "Long message fixture", provider: "faux", modelId: "echo" },
     throwOnError: true,
   });
 
@@ -340,7 +340,7 @@ test("the transcript shows compact command summaries and keeps full output in th
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Trace fixture", provider: "faux", modelId: "bash", runnerId: "local" },
+    body: { name: "Trace fixture", provider: "faux", modelId: "bash" },
     throwOnError: true,
   });
 

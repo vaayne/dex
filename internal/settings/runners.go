@@ -511,7 +511,7 @@ func runnerView(row sqlc.Runner) (Runner, error) {
 }
 
 // SessionRunners lists the execution environments for the sessions of botID: the
-// environment of the bot first, then local and the other registered environments.
+// Runner of the bot workdir first, then local and the other registered environments.
 // It has no configuration and no secrets.
 func (s *Service) SessionRunners(ctx context.Context, botID string) ([]engine.RunnerInfo, error) {
 	bot, err := s.q.GetBot(ctx, botID)

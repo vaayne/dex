@@ -452,7 +452,7 @@ export type Session = {
      */
     automationId?: string;
     /**
-     * The saved project directory. Empty means the workspace of the Runner.
+     * The saved project directory. Empty uses the Bot workdir or the workspace on a pinned Runner.
      */
     cwd: string;
     /**
@@ -728,7 +728,7 @@ export type AutomationInput = {
     name: string;
     prompt: string;
     /**
-     * Existing absolute project directory on the Runner of the automation. "~" is the home of that Runner. Empty uses the bot workspace.
+     * Existing absolute project directory on the Runner of the automation. "~" is the home of that Runner. Empty uses the Bot workdir or the workspace on a pinned Runner.
      */
     cwd?: string;
     schedule: Schedule;
@@ -1462,6 +1462,17 @@ export type BotActivity = {
     enabledAutomations: number;
 };
 
+export type Workdir = {
+    /**
+     * Registered Runner ID. Empty or "local" is the built-in Local Runner.
+     */
+    runnerId: string;
+    /**
+     * Existing directory on that Runner. Empty uses the Bot workspace of the Runner.
+     */
+    path: string;
+};
+
 export type Bot = {
     /**
      * The bot ID.
@@ -1488,9 +1499,9 @@ export type Bot = {
     fallbackModelId: string;
     instructions: string;
     /**
-     * Empty means the built-in Local Runner.
+     * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
      */
-    runnerId: string;
+    workdir: Workdir;
     /**
      * Bot override in tokens for API models. Absent to follow the global setting.
      */
@@ -1507,7 +1518,7 @@ export type BotInput = {
      * Empty when no model is chosen.
      */
     modelId: string;
-    thinkingLevel: ThinkingLevel;
+    thinkingLevel?: ThinkingLevel;
     fallbackProvider?: string;
     /**
      * Empty when no fallback model is chosen. Needs a model.
@@ -1515,9 +1526,9 @@ export type BotInput = {
     fallbackModelId?: string;
     instructions?: string;
     /**
-     * Empty or "local" selects the built-in Local Runner.
+     * The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
      */
-    runnerId?: string;
+    workdir?: Workdir;
     /**
      * Cap in tokens. Null restores inheritance and omission keeps the saved override.
      */
@@ -1541,17 +1552,13 @@ export type CreateBotInput = {
      */
     fallbackModelId?: string;
     instructions?: string;
-    /**
-     * Omitted copies the default bot's Runner. Empty or "local" selects the built-in Local Runner.
-     */
-    runnerId?: string;
 };
 
 /**
- * pi-ai's ModelThinkingLevel. pi-ai sends the nearest level that the model supports.
+ * An empty value uses the model default. Off explicitly disables thinking when supported.
  *
  */
-export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ThinkingLevel = '' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type CliUsage = {
     used: number;
@@ -2170,9 +2177,9 @@ export type BotWritable = {
     fallbackModelId: string;
     instructions: string;
     /**
-     * Empty means the built-in Local Runner.
+     * The Runner and working directory of the Bot. An empty path uses the Bot workspace of the Runner.
      */
-    runnerId: string;
+    workdir: Workdir;
     /**
      * Bot override in tokens for API models. Absent to follow the global setting.
      */
@@ -4867,7 +4874,7 @@ export type ListDirectoriesData = {
         path?: string;
         botId?: string;
         /**
-         * A Runner ID. Omit to use the default Runner of the bot.
+         * A Runner ID. Omit to use the Runner of the bot workdir.
          */
         runnerId?: string;
     };
@@ -4913,7 +4920,7 @@ export type ListRecentProjectsData = {
     };
     query?: {
         /**
-         * A Runner ID. Omit to use the default Runner of the bot.
+         * A Runner ID. Omit to use the Runner of the bot workdir.
          */
         runnerId?: string;
     };

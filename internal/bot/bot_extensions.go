@@ -24,7 +24,7 @@ type Info struct {
 	FallbackModelID  string `json:"fallbackModelId,omitempty"`
 	// Instructions is the first line in bot_list and the full text in bot_get.
 	Instructions    string   `json:"instructions"`
-	RunnerID        string   `json:"runnerId,omitempty"`
+	Workdir         Workdir  `json:"workdir"`
 	Skills          []string `json:"skills,omitempty"`
 	McpServers      []string `json:"mcpServers,omitempty"`
 	RunningSessions *int64   `json:"runningSessions,omitempty"`
@@ -32,15 +32,15 @@ type Info struct {
 
 // ToolPatch is the input of bot_create and bot_update. Omitted fields stay as they are.
 type ToolPatch struct {
-	Bot              string  `json:"bot,omitempty"`
-	Name             *string `json:"name,omitempty"`
-	Instructions     *string `json:"instructions,omitempty"`
-	Provider         *string `json:"provider,omitempty"`
-	ModelID          *string `json:"modelId,omitempty"`
-	ThinkingLevel    *string `json:"thinkingLevel,omitempty"`
-	FallbackProvider *string `json:"fallbackProvider,omitempty"`
-	FallbackModelID  *string `json:"fallbackModelId,omitempty"`
-	RunnerID         *string `json:"runnerId,omitempty"`
+	Bot              string   `json:"bot,omitempty"`
+	Name             *string  `json:"name,omitempty"`
+	Instructions     *string  `json:"instructions,omitempty"`
+	Provider         *string  `json:"provider,omitempty"`
+	ModelID          *string  `json:"modelId,omitempty"`
+	ThinkingLevel    *string  `json:"thinkingLevel,omitempty"`
+	FallbackProvider *string  `json:"fallbackProvider,omitempty"`
+	FallbackModelID  *string  `json:"fallbackModelId,omitempty"`
+	Workdir          *Workdir `json:"workdir,omitempty"`
 }
 
 // DeleteArgs is the input of bot_delete.
@@ -78,7 +78,7 @@ func ReadExtension(botID string, cli engine.CLITools, h Handlers) *engine.Extens
 					Bots []Info `json:"bots"`
 				}{bots}, err
 			}),
-		botTool(botID, cli, true, "bot_get", "Read one bot by ID or name: model, thinking level, instructions, skill names, and MCP server names.", botIDSchema("bot"),
+		botTool(botID, cli, true, "bot_get", "Read one bot by ID or name: model, thinking level, workdir, instructions, skill names, and MCP server names.", botIDSchema("bot"),
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Get == nil {
 					return nil, errBotsUnavailable
@@ -97,16 +97,25 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 			"name": str, "instructions": str,
 			"provider":         map[string]any{"type": "string", "description": "Provider of the model. Empty with an empty modelId means no model."},
 			"modelId":          str,
-			"thinkingLevel":    map[string]any{"type": "string", "enum": []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}},
+			"thinkingLevel":    map[string]any{"type": "string", "description": "Choose with the model. Empty uses the model default.", "enum": []string{"", "off", "minimal", "low", "medium", "high", "xhigh", "max"}},
 			"fallbackProvider": map[string]any{"type": "string", "description": "Provider of the fallback model. Empty with an empty fallbackModelId means no fallback."},
 			"fallbackModelId":  str,
-			"runnerId":         map[string]any{"type": "string", "description": "Registered Runner ID or unique Runner name. Empty or \"local\" selects this computer."},
 		}
 	}
 	update := fields()
 	update["bot"] = map[string]any{"type": "string", "description": "Bot ID or name."}
+	update["workdir"] = map[string]any{
+		"required":    []string{"runnerId", "path"},
+		"type":        "object",
+		"description": "Working directory of the Bot. A changed path must exist on that Runner and an empty path uses the Bot workspace.",
+		"properties": map[string]any{
+			"runnerId": map[string]any{"type": "string", "description": "Registered Runner ID or unique Runner name. Empty or \"local\" selects this computer."},
+			"path":     map[string]any{"type": "string", "description": "Existing directory on that Runner. Empty uses the Bot workspace."},
+		},
+		"additionalProperties": false,
+	}
 	tools := []*durable.ToolRegistration{
-		botTool(botID, cli, false, "bot_create", "Create a bot with the same checks as the web create dialog. Omitted model, thinking, fallback, and Runner fields use global bot defaults. It gets no bot-level channels, skills, MCP servers, or vault values.",
+		botTool(botID, cli, false, "bot_create", "Create a bot with the same checks as the web create dialog. The workdir and omitted models come from the default Bot. Only an inherited model copies its thinking level. It gets no bot-level channels, skills, MCP servers, or vault values.",
 			map[string]any{"type": "object", "properties": fields(), "required": []string{"name"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Create == nil {
@@ -114,7 +123,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 				}
 				return h.Create(ctx, c, a)
 			}),
-		botTool(botID, cli, false, "bot_update", "Change a bot with the same checks as its settings page. Fields that you omit stay unchanged.",
+		botTool(botID, cli, false, "bot_update", "Change a bot with the same checks as its settings page. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
 			map[string]any{"type": "object", "properties": update, "required": []string{"bot"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Update == nil {

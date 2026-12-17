@@ -15,7 +15,7 @@ async function fixture(origin: string) {
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Background test", provider: "faux", modelId: "tool", runnerId: "local" },
+    body: { name: "Background test", provider: "faux", modelId: "tool" },
     throwOnError: true,
   });
 

@@ -13,7 +13,7 @@ import {
   testRunnerMutation,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useApp } from "../lib/app-state";
-import { saveBot } from "../lib/bot";
+import { reassignedBot, saveBot } from "../lib/bot";
 import {
   detectSandboxPreset,
   runnerKindBadge,
@@ -58,11 +58,13 @@ export function Runners() {
   const usersByEnv = new Map<string, Bot[]>();
 
   for (const bot of botsQuery.data?.bots ?? []) {
-    if (!bot.runnerId) continue;
+    const envId = bot.workdir.runnerId;
 
-    const current = usersByEnv.get(bot.runnerId) ?? [];
+    if (!envId || envId === "local") continue;
+
+    const current = usersByEnv.get(envId) ?? [];
     current.push(bot);
-    usersByEnv.set(bot.runnerId, current);
+    usersByEnv.set(envId, current);
   }
 
   return (
@@ -443,9 +445,7 @@ function DeleteRunnerDialog({
   const reassign = useMutation({
     mutationFn: async () => {
       await Promise.all(
-        users.map((user) =>
-          saveBot(user.id!, (bot) => (bot.runnerId === env.id ? { ...bot, runnerId: targetEnvId } : bot)),
-        ),
+        users.map((user) => saveBot(user.id!, (bot) => reassignedBot(bot, env.id, targetEnvId))),
       );
     },
   });
@@ -485,6 +485,7 @@ function DeleteRunnerDialog({
           </p>
           <Field
             label={users.length === 1 ? "Before removal, move the bot to" : "Before removal, move bots to"}
+            hint="Each moved Bot keeps its model and uses the Bot workspace of that Runner."
           >
             {({ id }) => (
               <Select

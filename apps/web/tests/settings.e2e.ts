@@ -153,39 +153,89 @@ test("uses the single-page Bot settings profile and unified Secrets", async ({ a
 
 test("sets an API model context window and clears a Bot override back to inheritance", async ({
   app,
+  browser,
   screen,
 }) => {
   await app.open("/settings/general");
-  const window = screen.getByLabel("API model context window");
+  const base = new URL(await browser.url()).origin;
+  const bot = await (await fetch(base + "/api/bots/default")).json();
+  const settings = await (await fetch(base + "/api/settings")).json();
+  const edit = screen.getByRole("button", "Edit context");
+  const input = screen.getByLabel("API model context window");
   const save = screen.getByRole("button", "Save context window");
-  await expect(window).toHaveAttribute("placeholder", "Model default");
-  await window.fill("64000");
-  await save.click();
-  // Save shows only while the field differs from the stored value.
-  await expect(save).toBeHidden();
+  const global = screen.getByText("Global limit · 64,000 tokens");
+  const capped = screen.getByText("Effective · 36,000 tokens (model capacity)");
 
-  await app.open("/b/default/bot");
-  await expect(window).toHaveValue("");
-  await expect(window).toHaveAttribute("placeholder", "64,000 tokens (global)");
-  await expect(screen.getByText(/Local CLIs manage their own context/)).toBeVisible();
-  await window.fill("48000");
-  await save.click();
-  // Save shows only while the field differs from the stored value.
-  await expect(save).toBeHidden();
-  await app.open("/b/default/bot");
-  await expect(window).toHaveValue("48000");
-  await window.fill("");
-  await save.click();
-  // Save shows only while the field differs from the stored value.
-  await expect(save).toBeHidden();
+  try {
+    await screen.getByRole("button", /^(Choose|Change) model$/).click();
+    await screen.getByRole("option", /window-small/i).click();
+    await expect(screen.getByText("faux/window-small")).toBeVisible();
+    await screen.getByRole("button", /^(Choose|Change) fallback$/).click();
+    await screen.getByRole("option", /^echo$/i).click();
+    await expect(screen.getByText("faux/echo", { exact: true })).toBeVisible();
+    await edit.click();
+    await expect(save).toBeHidden();
+    await input.fill("64000");
+    await expect(save).toBeVisible();
+    await input.press("Enter");
+    await expect(save).toBeHidden();
+    await expect(global).toBeVisible();
+    await expect(screen.getByText("With default model · 36,000 tokens (model capacity)")).toBeVisible();
 
-  await app.open("/b/default/bot");
-  await expect(window).toHaveValue("");
-  await expect(window).toHaveAttribute("placeholder", "64,000 tokens (global)");
-  await app.open("/settings/general");
-  await expect(window).toHaveValue("64000");
-  await window.fill("");
-  await save.click();
-  // Save shows only while the field differs from the stored value.
-  await expect(save).toBeHidden();
+    await app.open("/b/default/bot");
+    await expect(global).toBeVisible();
+    await expect(capped).toBeVisible();
+    await edit.click();
+    await input.fill("24000");
+    await save.click();
+    await expect(screen.getByText("Effective · 24,000 tokens")).toBeVisible();
+
+    await app.open("/settings/general");
+    await expect(global).toBeVisible();
+    await edit.click();
+    await expect(input).toHaveValue("64000");
+    await expect(save).toBeHidden();
+    await input.fill("2000");
+    await expect(save).toBeVisible();
+    await input.fill("64000");
+    await expect(save).toBeHidden();
+    await input.fill("2000");
+    await input.press("Escape");
+    await expect(edit).toBeVisible();
+
+    await app.open("/b/default/bot");
+    await expect(screen.getByText("Bot override · 24,000 tokens")).toBeVisible();
+    await screen.getByRole("button", "Change fallback").click();
+    await screen.getByRole("option", "No fallback model").click();
+    await expect(screen.getByRole("button", "Choose fallback")).toBeVisible();
+    await edit.click();
+    await expect(input).toHaveValue("24000");
+    await screen.getByRole("button", "Follow global").click();
+    await expect(global).toBeVisible();
+    await expect(capped).toBeVisible();
+
+    await app.open("/settings/general");
+    await edit.click();
+    await screen.getByRole("button", "Use model default").click();
+    await expect(screen.getByText("Model default", { exact: true })).toBeVisible();
+    await app.open("/b/default/bot");
+    await expect(screen.getByText("Model default", { exact: true })).toBeVisible();
+    await expect(screen.getByText("Effective · 36,000 tokens", { exact: true })).toBeVisible();
+  } finally {
+    const headers = { "content-type": "application/json" };
+
+    const restored = await fetch(base + "/api/bots/default", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ ...bot, contextWindow: bot.contextWindow ?? null }),
+    });
+
+    const reset = await fetch(base + "/api/settings/context-window", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ contextWindow: settings.contextWindow ?? null }),
+    });
+
+    expect(restored.ok && reset.ok).toBe(true);
+  }
 });

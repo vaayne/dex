@@ -2,7 +2,15 @@
 
 package main
 
-import "github.com/recally-io/dex/internal/app"
+import (
+	"os"
+	"path/filepath"
+
+	"github.com/recally-io/dex/internal/app"
+	"github.com/recally-io/dex/internal/runner/runnertest"
+)
+
+func dispatchTestRunner() { runnertest.DispatchHelperMain() }
 
 // Test builds use the native runtime with its faux provider.
 func testFakeModel() bool { return true }
@@ -10,4 +18,15 @@ func testFakeModel() bool { return true }
 // Test builds keep the explicit tool environment, so a developer's shell cannot change a test.
 func configureHostEnv(cfg *app.Config, environ []string) {
 	cfg.ToolEnv = app.ToolEnv(environ)
+	if dir := os.Getenv("DEX_E2E_SSH_STATE_DIR"); dir != "" {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			panic(err)
+		}
+		ssh, err := runnertest.PrepareFakeSSH(abs)
+		if err != nil {
+			panic(err)
+		}
+		cfg.SSHProgram = ssh.SSHProgram
+	}
 }
