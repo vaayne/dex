@@ -49,3 +49,20 @@ export function BotAvatar({ bot, className }: { bot: Pick<Bot, "id" | "name">; c
     <img aria-hidden alt="" src={src} className={cn("size-6 shrink-0 rounded-md object-cover", className)} />
   );
 }
+
+export function BotMeta({ bot, suffix }: { bot: Pick<Bot, "id" | "name">; suffix?: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+      <BotAvatar bot={bot} className="size-3.5 shrink-0 rounded-sm text-xs" />
+      <span className={cn("truncate", suffix ? "max-w-1/2 shrink-0" : "min-w-0")}>{bot.name}</span>
+      {suffix ? (
+        <>
+          <span className="shrink-0" aria-hidden>
+            ·
+          </span>
+          <span className="min-w-0 flex-1 truncate">{suffix}</span>
+        </>
+      ) : null}
+    </span>
+  );
+}

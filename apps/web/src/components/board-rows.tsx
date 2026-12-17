@@ -4,7 +4,7 @@ import { type attentionItems, compactAgo } from "../lib/board-attention";
 import type { partitionBoardTasks } from "../lib/tasks";
 import { useNow } from "../lib/clock";
 import { cn } from "../lib/utils";
-import { BotAvatar } from "./bot-avatar";
+import { BotAvatar, BotMeta } from "./bot-avatar";
 import { QuestionRow } from "./board-results";
 import { HeldEventRows } from "./held-events";
 import { buttonVariants } from "./ui/button";
@@ -67,7 +67,7 @@ export function NeedsYouRows({
             aria-label={onNavigate ? name : targetSessionId ? "Configure session model" : "Configure model"}
             className={onNavigate ? panelRow : rowClass}
           >
-            <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
+            {!onNavigate && <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />}
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
               {name}
               {!onNavigate && (
@@ -161,9 +161,16 @@ function NeedsYouTaskRow({
         data-board-row={!onNavigate || undefined}
         className={onNavigate ? panelRow : rowLinkClass}
       >
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
-        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{task.title}</span>
+        {!onNavigate && (
+          <>
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
+            <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
+          </>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{task.title}</span>
+          {onNavigate && <BotMeta bot={bot} suffix={task.key} />}
+        </span>
         <ReasonTag>{tag}</ReasonTag>
         {!onNavigate && (
           <>

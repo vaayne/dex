@@ -9,7 +9,7 @@ import { playHaptic } from "../lib/native-host";
 import { refreshBoardAttention, refreshSessions } from "../lib/queries";
 import { useContinueResult, useDismissResults, useReadResults } from "../lib/automation-results";
 import { newId } from "../lib/utils";
-import { BotAvatar } from "./bot-avatar";
+import { BotAvatar, BotMeta } from "./bot-avatar";
 import { MarkdownBody } from "./markdown-body";
 import { Failure } from "./feedback";
 import { Button, buttonVariants } from "./ui/button";
@@ -102,13 +102,21 @@ export function QuestionRow({
 
   const summary = (
     <div className="flex items-start gap-2.5">
-      <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
-      <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
+      {!onNavigate && (
+        <>
+          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
+          <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
+        </>
+      )}
       <div className="min-w-0 flex-1">
         <p className="whitespace-pre-wrap break-words text-sm font-medium text-foreground">{text}</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {bot.name} · {session.main ? "Main" : session.title || "Session"}
-        </p>
+        {onNavigate ? (
+          <BotMeta bot={bot} suffix={session.main ? "Main" : session.title || "Session"} />
+        ) : (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {bot.name} · {session.main ? "Main" : session.title || "Session"}
+          </p>
+        )}
       </div>
     </div>
   );

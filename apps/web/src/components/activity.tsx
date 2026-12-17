@@ -11,7 +11,7 @@ import { useNativeBackOverlay } from "../lib/native-host";
 import { sessionKey, updateRecents, useRecentSessions } from "../lib/recent-sessions";
 import { sessionStateName } from "../lib/sessions";
 import { cn } from "../lib/utils";
-import { BotAvatar } from "./bot-avatar";
+import { BotMeta } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { Button } from "./ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
@@ -104,22 +104,7 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
   function botMeta(botId: string, suffix?: string) {
     const bot = bots.data?.bots.find((item) => item.id === botId);
 
-    return (
-      <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-        <BotAvatar bot={bot ?? { id: botId, name: botId }} className="size-3.5 shrink-0 rounded-sm text-xs" />
-        <span className={cn("truncate", suffix ? "max-w-1/2 shrink-0" : "min-w-0")}>
-          {bot?.name ?? botId}
-        </span>
-        {suffix ? (
-          <>
-            <span className="shrink-0" aria-hidden>
-              ·
-            </span>
-            <span className="min-w-0 flex-1 truncate">{suffix}</span>
-          </>
-        ) : null}
-      </span>
-    );
+    return <BotMeta bot={bot ?? { id: botId, name: botId }} suffix={suffix} />;
   }
 
   function renderSessionRow(
@@ -271,8 +256,8 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden />
             )}
-            <span className="size-1.5 shrink-0 rounded-full bg-orange" aria-hidden />
-            <span className="text-foreground">Needs you</span>
+            {!panel && <span className="size-1.5 shrink-0 rounded-full bg-orange" aria-hidden />}
+            <span className={cn("text-foreground", panel && "order-first")}>Needs you</span>
             <span className="ml-auto rounded-full bg-orange-tint px-1.5 font-mono text-xs text-orange tabular-nums">
               {need}
             </span>
@@ -322,9 +307,19 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden />
             )}
-            <span className="size-1.5 shrink-0 rounded-full bg-green motion-safe:animate-pulse" aria-hidden />
-            <span>Running</span>
-            <span className="ml-auto rounded-full bg-muted px-1.5 font-mono text-xs text-muted-foreground tabular-nums">
+            {!panel && (
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-green motion-safe:animate-pulse"
+                aria-hidden
+              />
+            )}
+            <span className={panel ? "order-first" : undefined}>Running</span>
+            <span
+              className={cn(
+                "ml-auto rounded-full px-1.5 font-mono text-xs tabular-nums",
+                panel ? "bg-green-tint text-green" : "bg-muted text-muted-foreground",
+              )}
+            >
               {running.length}
             </span>
           </button>
@@ -350,7 +345,7 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden />
             )}
-            <span>Recent</span>
+            <span className={panel ? "order-first" : undefined}>Recent</span>
             {unreadDone.length > 0 ? (
               <span className="rounded-full bg-green-tint px-1.5 font-mono text-xs text-green tabular-nums">
                 {unreadDone.length}
@@ -363,7 +358,7 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
               variant="ghost"
               disabled={seen.isPending}
               onClick={() => seen.mutate(unreadDone)}
-              className="h-6 shrink-0 px-1.5 text-xs"
+              className={cn("h-6 shrink-0 text-xs", panel ? "border-0 px-2" : "px-1.5")}
               title="Mark all unread done sessions as read"
             >
               Mark read
@@ -458,7 +453,7 @@ export function ActivityPanel({ close }: { close: () => void }) {
       <aside
         id="activity"
         aria-label="Activity"
-        className="fixed inset-y-0 right-0 z-40 flex w-[300px] shrink-0 flex-col border-l bg-sidebar shadow-raised min-[1280px]:static min-[1280px]:z-auto min-[1280px]:shadow-none"
+        className="fixed inset-y-0 right-0 z-40 flex w-[300px] shrink-0 flex-col border-l bg-sidebar shadow-xl min-[1280px]:static min-[1280px]:z-auto min-[1280px]:shadow-none"
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
           <h2 className="flex-1 text-sm font-semibold">Activity</h2>
@@ -481,7 +476,7 @@ function ActivityBody({ panel = false, close }: { panel?: boolean; close: () => 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
         <LiveSessionsList panel={panel} onNavigate={close} />
       </div>
-      <div className="shrink-0 border-t border-border bg-sidebar px-3 py-1">
+      <div className={cn("shrink-0 border-t border-border bg-sidebar py-1", panel ? "px-2" : "px-3")}>
         <Link
           to="/sessions"
           search={{}}
