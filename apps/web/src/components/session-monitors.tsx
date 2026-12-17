@@ -1,3 +1,6 @@
+import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
+import { BotAvatar } from "./bot-avatar";
+import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -34,6 +37,7 @@ export interface ActiveChildEntry {
 export interface ActivityPreview {
   title: string;
   mono: boolean;
+  child?: BoardAttentionSession;
   meta: string;
 }
 
@@ -221,6 +225,7 @@ export function deriveMonitorStripView(
   if (!hasError) {
     if (attentionChild) {
       preview = {
+        child: attentionChild.session,
         title: attentionChild.session.title || "Sub-session",
         mono: false,
         meta: attentionChild.meta,
@@ -241,6 +246,7 @@ export function deriveMonitorStripView(
       };
     } else if (runningChild) {
       preview = {
+        child: runningChild.session,
         title: runningChild.session.title || "Sub-session",
         mono: false,
         meta: runningChild.meta,
@@ -260,6 +266,7 @@ export function deriveMonitorStripView(
       };
     } else if (queuedChild) {
       preview = {
+        child: queuedChild.session,
         title: queuedChild.session.title || "Sub-session",
         mono: false,
         meta: sessionStateName.queued,
@@ -329,7 +336,10 @@ export function SessionMonitors({
 }
 
 function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<{ sheet: boolean; command?: string } | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = () => setOpen(null);
+  useNativeBackOverlay(Boolean(open?.sheet), close);
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -378,98 +388,260 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
 
   const view = deriveMonitorStripView(monitors, board.data, scope.sessionId, now, Boolean(query.error));
 
-  if (view.tier === "hidden") return null;
+  if (view.tier === "hidden") {
+    if (open) setOpen(null);
 
-  const label = `Monitors: ${view.totalActive} active`;
+    return null;
+  }
 
-  return (
-    <section
-      aria-label="Monitors"
-      className={cn(
-        "overflow-hidden rounded-xl border bg-card text-xs",
-        view.tier === "attention" ? "border-orange/40" : "border-border",
-      )}
-    >
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={label}
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
+  const { active, activeChildren, unconfirmed, preview, tier } = view;
+  const count = active.length + unconfirmed.length;
+  const multiple = count + activeChildren.length > 1;
+  const inline = open && !open.sheet;
 
-          if (next && ready) void query.refetch();
-        }}
-        className="flex min-h-8 w-full items-center gap-2 px-3 text-left transition-colors hover:bg-accent/50 max-sm:min-h-11 pointer-coarse:min-h-11"
-      >
-        <TierIndicator tier={view.tier} />
-        <span className="shrink-0 font-medium text-foreground tabular-nums">{view.summary}</span>
-        <span
-          className={cn("min-w-0 flex-1 truncate text-muted-foreground", view.preview?.mono && "font-mono")}
-        >
-          {view.preview?.title ?? null}
-        </span>
-        {view.preview?.meta ? (
-          <span
-            className={cn(
-              "shrink-0 tabular-nums",
-              view.tier === "attention" ? "font-medium text-orange" : "text-muted-foreground",
-            )}
-          >
-            {view.preview.meta}
-          </span>
-        ) : null}
-        <ChevronDown
-          aria-hidden
-          className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
-        />
-      </button>
-      {open ? (
-        <div className="max-h-72 divide-y divide-border overflow-y-auto overscroll-contain border-t border-border">
-          {query.error ? (
-            <p role="alert" className="p-3 text-xs text-destructive">
-              Could not load monitors: {errorText(query.error)}
-            </p>
-          ) : null}
-          {view.activeChildren.length > 0 ? (
-            <section className="px-3 py-2">
-              <h3 className="text-xs font-medium text-muted-foreground">Active sub-sessions</h3>
-              <ul aria-label="Active sub-sessions" className="divide-y divide-border">
-                {view.activeChildren.map((entry) => (
-                  <ChildSessionItem key={`${entry.session.botId}:${entry.session.id}`} entry={entry} />
+  const label = [
+    "Monitors: " + view.totalActive + " active",
+    tier === "error" && view.summary,
+    activeChildren.length &&
+      activeChildren.length + (activeChildren.length === 1 ? " sub-session" : " sub-sessions"),
+    active.length && active.length + (active.length === 1 ? " active monitor" : " active monitors"),
+    unconfirmed.length &&
+      unconfirmed.length + (unconfirmed.length === 1 ? " unconfirmed monitor" : " unconfirmed monitors"),
+    preview?.title,
+    tier === "attention" && preview?.meta,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const MonitorIcon = active.some(isRunningProcess) || unconfirmed.length ? Terminal : Clock;
+  const quickProcess = active[0]?.type === "process" && active[0].state === "running" ? active[0] : null;
+
+  function expand(command?: string) {
+    const sheet = matchMedia("(width < 640px), (height < 500px)").matches;
+
+    if (sheet && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    playHaptic("selection");
+    setOpen({ sheet, command });
+
+    if (ready) void query.refetch();
+  }
+
+  const details = open && (
+    <div className="min-h-0 divide-y divide-border overflow-y-auto overscroll-contain border-t border-border">
+      {query.error ? (
+        <p role="alert" className="p-3 text-xs text-destructive">
+          Could not load monitors: {errorText(query.error)}{" "}
+          <Button variant="ghost" className="min-h-11" onClick={() => void query.refetch()}>
+            Retry
+          </Button>
+        </p>
+      ) : null}
+      {view.activeChildren.length > 0 ? (
+        <section className="px-3 py-2">
+          <h3 className="text-xs font-medium text-muted-foreground">Active sub-sessions</h3>
+          <ul aria-label="Active sub-sessions" className="divide-y divide-border">
+            {view.activeChildren.map((entry) => (
+              <ChildSessionItem key={`${entry.session.botId}:${entry.session.id}`} entry={entry} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {(
+        [
+          ["Active", view.active],
+          ["Unconfirmed", view.unconfirmed],
+        ] as const
+      ).map(
+        ([title, items]) =>
+          items.length > 0 && (
+            <section key={title} className="px-3 py-2">
+              <h3 className="text-xs font-medium text-muted-foreground">
+                {title} monitors · {items.length}
+              </h3>
+              <ul aria-label={title} className="divide-y divide-border">
+                {items.map((m) => (
+                  <MonitorItem
+                    key={m.id}
+                    item={m}
+                    scope={scope}
+                    now={now}
+                    showCommand={open.command === m.id}
+                  />
                 ))}
               </ul>
             </section>
-          ) : null}
-          {(
-            [
-              ["Active", view.active],
-              ["Unconfirmed", view.unconfirmed],
-            ] as const
-          ).map(
-            ([title, items]) =>
-              items.length > 0 && (
-                <section key={title} className="px-3 py-2">
-                  <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-                  <ul aria-label={title} className="divide-y divide-border">
-                    {items.map((m) => (
-                      <MonitorItem key={m.id} item={m} scope={scope} now={now} />
-                    ))}
-                  </ul>
-                </section>
-              ),
+          ),
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      <section
+        aria-label="Monitors"
+        onKeyDown={(event) => {
+          if (!inline || event.key !== "Escape" || event.defaultPrevented) return;
+
+          event.stopPropagation();
+          close();
+          trigger.current?.focus();
+        }}
+        className={cn(
+          "activity-island relative mx-auto flex flex-col border bg-card text-xs dex-touch:text-dex-detail tabular-nums",
+          inline
+            ? "min-h-24 w-full max-w-[760px] overflow-hidden rounded-xl dex-touch:rounded-dex-group shadow-raised"
+            : "w-fit max-w-[min(100%,490px)] rounded-full shadow-card",
+          tier === "attention" && "border-orange/40",
+          tier === "error" && "border-destructive/50",
+        )}
+      >
+        <div className={cn("flex shrink-0 items-center rounded-[inherit]", inline && "bg-sidebar")}>
+          <button
+            ref={trigger}
+            type="button"
+            aria-expanded={Boolean(open)}
+            aria-label={label}
+            onClick={() => (open ? close() : expand())}
+            className="flex min-h-9 min-w-0 flex-auto rounded-[inherit] items-center gap-2 px-3 text-left hover:bg-accent/50 focus-visible:inset-ring-2 focus-visible:inset-ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+          >
+            {tier !== "scheduled" && <TierIndicator tier={tier} />}
+            {preview?.child ? (
+              <ChildAvatar session={preview.child} />
+            ) : (
+              preview &&
+              (preview.mono ? (
+                <Terminal aria-hidden className="size-4 shrink-0" />
+              ) : (
+                <Clock aria-hidden className="size-4 shrink-0" />
+              ))
+            )}
+            <span
+              className={cn(
+                "min-w-0 flex-auto truncate font-medium",
+                preview?.mono && "font-mono",
+                tier === "error" && "text-destructive",
+              )}
+            >
+              {preview?.title ?? view.summary}
+            </span>
+            {preview?.meta && (
+              <span
+                className={cn(
+                  "shrink-0 whitespace-nowrap text-muted-foreground",
+                  tier === "attention" && "font-medium text-orange",
+                )}
+              >
+                {preview.meta}
+              </span>
+            )}
+            {multiple && (
+              <span aria-hidden className="activity-counts flex shrink-0 gap-1">
+                {activeChildren.length > 0 && (
+                  <span
+                    className={cn(
+                      "flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5",
+                      activeChildren.some((c) => isAttentionChildState(c.state)) &&
+                        "bg-orange-tint text-orange",
+                    )}
+                  >
+                    <span className="flex -space-x-1">
+                      {activeChildren.slice(0, 2).map(({ session }) => (
+                        <ChildAvatar key={session.id} session={session} />
+                      ))}
+                    </span>
+                    {activeChildren.length}
+                  </span>
+                )}
+                {count > 0 && (
+                  <span
+                    className={cn(
+                      "flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5",
+                      MonitorIcon === Clock && "text-muted-foreground",
+                      unconfirmed.length > 0 && "bg-orange-tint text-orange",
+                    )}
+                  >
+                    <MonitorIcon className="size-3.5" />
+                    {count}
+                  </span>
+                )}
+              </span>
+            )}
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                !inline && "rotate-180",
+              )}
+            />
+          </button>
+          {!open && !multiple && preview && (preview.child || quickProcess) && (
+            <div className="activity-shortcut absolute left-full hidden pl-2 whitespace-nowrap">
+              {preview.child ? (
+                <Link
+                  className="block rounded-full border bg-card px-2 py-1 hover:bg-accent"
+                  to="/b/$botId/s/$sessionId"
+                  params={{ botId: preview.child.botId, sessionId: String(preview.child.id) }}
+                >
+                  Open
+                </Link>
+              ) : (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    trigger.current?.focus();
+                    expand(quickProcess?.id);
+                  }}
+                >
+                  Show command
+                </Button>
+              )}
+            </div>
           )}
         </div>
-      ) : null}
-    </section>
+        {inline && (
+          <div className="activity-details max-h-[min(38dvh,22rem)] overflow-y-auto overscroll-contain">
+            {details}
+          </div>
+        )}
+      </section>
+      {open?.sheet && (
+        <Drawer
+          open
+          onOpenChange={(next) => {
+            if (!next) close();
+          }}
+        >
+          <DrawerContent finalFocus={trigger}>
+            <section
+              aria-label="Monitors"
+              className="flex min-h-0 flex-col pb-[env(safe-area-inset-bottom)] text-xs dex-touch:text-dex-detail tabular-nums"
+            >
+              <div className="flex shrink-0 items-center justify-between px-3">
+                <DrawerTitle className="text-sm font-semibold">Background activity</DrawerTitle>
+                <Button className="min-h-11 min-w-11" variant="ghost" onClick={close}>
+                  Close
+                </Button>
+              </div>
+              {details}
+            </section>
+          </DrawerContent>
+        </Drawer>
+      )}
+    </>
+  );
+}
+
+function ChildAvatar({ session }: { session: BoardAttentionSession }) {
+  return (
+    <BotAvatar
+      bot={{ id: session.botId, name: session.title }}
+      className="size-4 rounded-full ring-1 ring-card"
+    />
   );
 }
 
 function TierIndicator({ tier }: { tier: ActivityTier }) {
-  if (tier === "scheduled") {
-    return <Clock aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
-  }
-
   return (
     <span
       aria-hidden
@@ -508,8 +680,18 @@ function ChildSessionItem({ entry }: { entry: ActiveChildEntry }) {
   );
 }
 
-function MonitorItem({ item, scope, now }: { item: Monitor; scope: SessionScope; now: number }) {
-  const [commandOpen, setCommandOpen] = useState(false);
+function MonitorItem({
+  item,
+  scope,
+  now,
+  showCommand,
+}: {
+  showCommand: boolean;
+  item: Monitor;
+  scope: SessionScope;
+  now: number;
+}) {
+  const [commandOpen, setCommandOpen] = useState(showCommand);
   const [confirming, setConfirming] = useState(false);
   const client = useQueryClient();
 
@@ -627,7 +809,7 @@ function MonitorItem({ item, scope, now }: { item: Monitor; scope: SessionScope;
                 onClick={() => (process ? setConfirming(true) : stopMonitor())}
                 className="max-sm:min-h-11 pointer-coarse:min-h-11"
               >
-                Stop
+                {process ? "Stop" : "Cancel"}
               </Button>
             ))}
         </div>

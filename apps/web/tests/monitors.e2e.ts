@@ -1,3 +1,4 @@
+import { chromium } from "playwright-core";
 import { describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
@@ -23,13 +24,13 @@ async function fixture(origin: string) {
 
   return {
     path: `/b/${bot.id}`,
-    create: (args: Record<string, string | number>) =>
+    create: (args: Record<string, string | number | string[]>, tool = "monitor_create") =>
       sendMessage({
         client,
         path,
         body: {
           id: crypto.randomUUID(),
-          text: `monitor_create ${JSON.stringify(args)}`,
+          text: `${tool} ${JSON.stringify(args)}`,
         },
         throwOnError: true,
       }),
@@ -88,6 +89,7 @@ describe("Monitors", () => {
     await app.open(work.path);
     const trigger = screen.getByRole("button", /^Monitors: 1 active/);
     await trigger.click();
+    await expect(screen.getByRole("dialog", "Background activity")).toBeVisible();
     const panel = screen.getByRole("region", "Monitors");
     const show = panel.getByRole("button", "Show command", { exact: true });
     await expect(show).toBeVisible();
@@ -99,7 +101,7 @@ describe("Monitors", () => {
         .poll(() => browser.evaluate(() => document.documentElement.dataset.commandHeld))
         .toBe("yes");
       await expect(panel.getByText("Loading command…")).toBeVisible();
-      await trigger.click();
+      await panel.getByRole("button", "Close").click();
       await expect(show).toBeHidden();
     } finally {
       await browser.evaluate(() => window.dispatchEvent(new Event("release-command")));
@@ -132,6 +134,9 @@ describe("Monitors", () => {
     await expect(screen.getByRole("region", "Monitors")).toHaveCount(0);
     await expect.poll(async () => (await work.monitors())[0]?.state, { timeout: 10000 }).toBe("stopped");
     expect(outboxRequests).toBe(0);
+    await work.create({ delaySeconds: 300, prompt: "Check again" });
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(trigger).toContainText("Check again");
   });
 
   test("shows only active monitors and omits completed or cancelled ones", async ({
@@ -229,7 +234,7 @@ describe("Monitors", () => {
     await expect(monitor.getByText("printf ready", { exact: true })).toBeVisible();
     await monitor.getByRole("button", "Hide command").click();
     await expect(monitor.getByText("printf ready", { exact: true })).toHaveCount(0);
-    const cancel = monitor.getByRole("button", "Stop", { exact: true });
+    const cancel = monitor.getByRole("button", "Cancel", { exact: true });
     await cancel.click();
     await expect(panel.getByRole("alert")).toContainText("Could not stop monitor: Retry fixture");
     await cancel.click();
@@ -265,18 +270,145 @@ describe("Monitors", () => {
     await app.open(work.path);
     const trigger = screen.getByRole("button", /^Monitors: 1 active/);
     await expect(trigger).toContainText("Build pipeline");
+    let requests = 0;
+
+    await browser.route("**/sessions/*/monitors/*", async (route) => {
+      requests++;
+      await route.continue();
+    });
+
+    const point = await browser.evaluate(() => {
+      const arrow = document
+        .querySelector('button[aria-label^="Monitors:"] > svg:last-child')!
+        .getBoundingClientRect();
+
+      return { x: arrow.x + arrow.width / 2, y: arrow.y + arrow.height / 2 };
+    });
+
+    await browser.mouse.move(point.x, point.y);
+    await expect(screen.getByRole("button", "Show command", { exact: true })).toBeVisible();
+    await browser.mouse.down();
+    await browser.mouse.up();
+    await expect(screen.getByRole("list", "Active")).toBeVisible();
+    await expect(screen.getByRole("button", "Show command", { exact: true })).toBeVisible();
+    expect(requests).toBe(0);
     await trigger.click();
+
+    await browser.evaluate(() =>
+      document.querySelector<HTMLButtonElement>('button[aria-label^="Monitors:"]')?.focus(),
+    );
+    await screen.getByRole("button", "Show command", { exact: true }).click();
 
     const panel = screen.getByRole("region", "Monitors");
     await expect(panel.getByRole("list", "Active").getByText("Build pipeline")).toBeVisible();
-    await panel.getByRole("button", "Show command", { exact: true }).click();
     await expect(panel.getByText("Live output")).toBeVisible();
     await expect(panel.getByText(/live-step-1/)).toBeVisible();
     await expect(panel.getByText(/live-step-2/)).toBeVisible({ timeout: 8000 });
+    expect(requests).toBeGreaterThan(0);
+    await panel.getByRole("button", "Hide command").press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(await browser.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toMatch(
+      /^Monitors:/,
+    );
+    await expect(panel.getByText("Live output")).toHaveCount(0);
+    await trigger.click();
+    await expect(panel.getByRole("button", "Show command", { exact: true })).toBeVisible();
 
     await panel.getByRole("button", "Stop", { exact: true }).click();
     await panel.getByRole("button", "Confirm stop", { exact: true }).click();
     await expect(screen.getByRole("region", "Monitors")).toHaveCount(0);
     await expect.poll(async () => (await work.monitors())[0]?.state, { timeout: 10000 }).toBe("stopped");
   });
+});
+
+test("opens a child that needs an answer alongside a scheduled monitor", async ({ app, browser, screen }) => {
+  await app.open("/");
+  const work = await fixture(new URL(await browser.url()).origin);
+  await work.create(
+    {
+      title: "Review the release",
+      provider: "faux",
+      modelId: "tool",
+      message: 'ask_user {"question":"Publish the notes?","options":["Publish","Revise"]}',
+    },
+    "session_new",
+  );
+  await app.open(work.path);
+
+  const child = screen.getByRole(
+    "button",
+    /^Monitors: 1 active, 1 sub-session, Review the release, Needs you/,
+  );
+
+  await expect(child).toBeVisible();
+  await work.create({ delaySeconds: 300, prompt: "Check the preview" });
+  await screen.getByRole("button", /^Monitors: 2 active, 1 sub-session, 1 active monitor/).click();
+  await expect(screen.getByRole("list", "Active")).toContainText("Check the preview");
+  await screen
+    .getByRole("list", "Active sub-sessions")
+    .getByRole("link", /Review the release/)
+    .click();
+  await expect(screen.getByRole("heading", "Review the release", { exact: true })).toBeVisible();
+});
+
+test("keeps all question controls reachable with details open on a short tablet", async ({
+  app,
+  browser,
+}) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const work = await fixture(origin);
+
+  for (const count of [1, 2, 3]) {
+    // Wait for each reminder before sending the next tool turn.
+    // eslint-disable-next-line no-await-in-loop
+    await work.create({ delaySeconds: 300, prompt: "Reminder " + count });
+    // eslint-disable-next-line no-await-in-loop
+    await expect.poll(async () => (await work.monitors()).length, { timeout: 10000 }).toBe(count);
+  }
+
+  await work.create({ question: "Choose a color", options: ["Green", "Blue", "Red", "White"] }, "ask_user");
+
+  const chromiumBrowser = await chromium.launch();
+
+  try {
+    const page = await chromiumBrowser.newPage({
+      viewport: { width: 820, height: 600 },
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+
+    await page.goto(origin + work.path);
+    const other = page.getByRole("textbox", { name: "Other answer" });
+    const toggle = page.getByRole("button", { name: "Message Background test instead" });
+
+    await other.waitFor();
+    await page.getByRole("button", { name: /^Monitors: 3 active/ }).tap();
+    await page.getByRole("list", { name: "Active", exact: true }).waitFor();
+    expect(await page.getByRole("dialog").count()).toBe(0);
+
+    // Check both targets before Playwright scrolls them into view.
+    const hits = await Promise.all(
+      [other, toggle].map((control) =>
+        control.evaluate((e) => {
+          const r = e.getBoundingClientRect();
+
+          return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }),
+      ),
+    );
+
+    expect(hits).toEqual([true, true]);
+    await toggle.tap();
+    await page.getByRole("button", { name: "Hide composer" }).waitFor();
+    const input = page.getByRole("textbox", { name: "Message Background test" });
+
+    await input.tap();
+
+    const card = (await page.getByRole("region", { name: "Question from the bot" }).boundingBox())!;
+
+    expect((await input.boundingBox())!.y).toBeGreaterThanOrEqual(card.y + card.height);
+  } finally {
+    await chromiumBrowser.close();
+  }
 });
