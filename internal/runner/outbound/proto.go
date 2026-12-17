@@ -26,6 +26,8 @@ const (
 	// MethodCancel stops the call with the same tag.
 	MethodCancel = "cancel"
 
+	CapCLIMCPFile = "cli-mcp-file"
+
 	MethodCLIGroupExists = "cli-group-exists"
 
 	MethodSpawn   = "spawn-once"

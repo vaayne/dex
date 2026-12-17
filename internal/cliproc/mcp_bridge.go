@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 )
@@ -20,6 +23,35 @@ const (
 	CLIMCPTokenPrefix  = "dex_at_"
 	CLIMCPMessageLimit = 4 << 20
 )
+
+// RunCLIMCPCommand accepts either the legacy environment or a private file for this launch.
+func RunCLIMCPCommand(ctx context.Context, in io.Reader, out io.Writer, args []string) error {
+	if len(args) == 0 {
+		return RunCLIMCPBridge(ctx, in, out, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
+	}
+	invalid := errors.New("invalid Dex MCP bridge configuration")
+	if len(args) != 4 || args[0] != "--url" || args[2] != "--token-file" || !filepath.IsAbs(args[3]) {
+		return invalid
+	}
+	u, err := url.Parse(args[1])
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return invalid
+	}
+	info, err := os.Lstat(args[3])
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 4096 {
+		return invalid
+	}
+	data, err := os.ReadFile(args[3])
+	if err != nil {
+		return invalid
+	}
+	err = RunCLIMCPBridge(ctx, in, out, u.String(), string(data))
+	// Keep the transport error without the launch URL.
+	if request, ok := errors.AsType[*url.Error](err); ok {
+		return request.Err
+	}
+	return err
+}
 
 // RunCLIMCPBridge relays stdio MCP messages to the HTTP endpoint for this turn.
 func RunCLIMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint, token string) error {
@@ -64,6 +96,7 @@ func RunCLIMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 	// Each message runs on its own goroutine, so a slow tool call does not delay other calls.
 	send := func(line []byte) {
 		defer wg.Done()
+		//nolint:gosec // G704: the trusted CLI launcher selects the endpoint before any MCP input.
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(line))
 		if err != nil {
 			fail(err)
@@ -93,6 +126,7 @@ func RunCLIMCPBridge(ctx context.Context, in io.Reader, out io.Writer, endpoint,
 			// x-mcp-header. Add them if a Dex tool starts to declare one.
 			req.Header.Set("Mcp-Name", headerValue(name))
 		}
+		//nolint:gosec // G704: only the launch endpoint is used. Redirects and proxies are disabled.
 		resp, err := client.Do(req)
 		if err != nil {
 			fail(err)

@@ -54,7 +54,7 @@ func main() {
 func runCLIMCPBridge() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return cliproc.RunCLIMCPBridge(ctx, os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
+	return cliproc.RunCLIMCPCommand(ctx, os.Stdin, os.Stdout, os.Args[2:])
 }
 
 func root(cx *core.Scope) core.Node {

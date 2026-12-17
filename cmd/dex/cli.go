@@ -99,7 +99,7 @@ func dispatch(args []string) error {
 	case "service":
 		return serviceCommand(ctx, args)
 	case cliproc.CLIMCPBridge:
-		return cliproc.RunCLIMCPBridge(ctx, os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
+		return cliproc.RunCLIMCPCommand(ctx, os.Stdin, os.Stdout, args)
 	case "update":
 		return updateCommand(ctx, args)
 	case "open", "doctor", "token":
