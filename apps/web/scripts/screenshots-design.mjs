@@ -402,7 +402,9 @@ export async function captureDesign({ origin, out, before, request, say }) {
           }
 
           await open(page, origin, "/b/default/sessions");
-          const tint = page.getByText("Running", { exact: true });
+          const runningLabel = page.getByText("Running", { exact: true });
+          // On narrow screens the activity pill shows only the count.
+          const tint = device.mobile ? runningLabel.locator("..") : runningLabel;
           await tint.waitFor();
           record.primaryTint = await measure(tint);
           console.log(

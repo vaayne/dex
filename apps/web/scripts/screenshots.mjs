@@ -28,6 +28,18 @@ const sessionId = (s) => s.id ?? s.session?.id;
 const say = (bot, session, text) =>
   j("POST", `/api/bots/${bot}/sessions/${session}/messages`, { id: crypto.randomUUID(), text });
 
+// Only the delivery Session can submit a Task for review.
+async function submitReview(task) {
+  const path = "/api/bots/" + task.assigneeBotId + "/sessions/" + task.responsibleSessionId;
+  await j("PUT", path + "/settings", { provider: "faux", modelId: "tool" });
+  await say(
+    task.assigneeBotId,
+    task.responsibleSessionId,
+    "task_update " + JSON.stringify({ id: task.key, status: "in_review", result: "Ready for review." }),
+  );
+  await poll(async () => (await j("GET", "/api/tasks/" + task.key)).task.status === "in_review");
+}
+
 async function seed() {
   const def = await j("GET", "/api/bots/default");
   await j("PUT", "/api/bots/default", { ...def, provider: "faux", modelId: "echo" });
@@ -139,7 +151,8 @@ async function seed() {
       acceptanceCriteria: item.acceptanceCriteria,
     });
 
-    if (item.moveTo) {
+    if (item.moveTo === "in_review") await submitReview(created);
+    else if (item.moveTo) {
       await j("PATCH", `/api/tasks/${created.key}`, { status: item.moveTo });
     }
 
@@ -170,7 +183,7 @@ async function seed() {
     status: "in_progress",
   });
 
-  await j("PATCH", `/api/tasks/${ownerReview.key}`, { status: "in_review" });
+  await submitReview(ownerReview);
 
   await j("POST", "/api/tasks", {
     title: "Run staging soak verification",
