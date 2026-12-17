@@ -90,6 +90,7 @@ jobs:
               app_missing=true
               if grep -Fq "/download/$tag/" "$manifest"; then app_missing=false; fi
               server_missing=true
+              rm "$manifest"
               gh release download "$tag" --pattern checksums.txt --output "$manifest"
               if grep -q 'dex-agent_.*_darwin_arm64[.]tar[.]gz' "$manifest"; then server_missing=false; fi
               if [[ $app_missing == false && $server_missing == false ]]; then
