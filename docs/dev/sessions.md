@@ -906,6 +906,10 @@ target Runner in the same transaction. An omitted or empty path clears
 the Session project. Dex resolves a path before it takes the write lock
 and checks the target again before it commits. Use the project endpoint
 to change only the directory, including after the first message.
+The editor sends `expectedRunnerId` on project changes to distinguish Follow
+bot from an explicit selection. Both endpoints accept `expectedEffectiveRunnerId`
+to check the machine in the preview. A mismatch returns HTTP 409 before
+path resolution. Older callers can omit these checks.
 `POST /api/bots/{botId}/runner/reset` resets an idle Bot's E2B Sandbox.
 `session_new` takes `runnerId`. If omitted, a child of the same Bot uses the
 parent's Runner. A child of another Bot uses that Bot's Runner. `runner_list`

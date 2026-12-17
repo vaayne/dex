@@ -1,54 +1,73 @@
-import { useMutationState } from "@tanstack/react-query";
-import { getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
-import { getSession, setSessionProject, setSessionRunner } from "../api/generated/sdk.gen";
-import type { Session, Workdir } from "../api/generated/types.gen";
+import { skipToken, useQuery } from "@tanstack/react-query";
+import { getBotQueryKey, getSessionQueryKey } from "../api/generated/@tanstack/react-query.gen";
+import { getBot, getSession, setSessionProject, setSessionRunner } from "../api/generated/sdk.gen";
+import type { Error as ApiError, Session, Workdir } from "../api/generated/types.gen";
 import { queryClient, refreshSessions } from "../lib/queries";
 
-export const sessionRunnerSaveKey = (sessionId: number | undefined) => ["setSessionRunner", sessionId];
+export const sessionRunnerSaveKey = (sessionId: number) => ["setSessionRunner", sessionId];
+const unconfirmedKey = (sessionId: number) => ["unconfirmedLocation", sessionId];
 
-export function useRunnerSendBlock(session?: Session) {
-  const latest = useMutationState({
-    filters: { mutationKey: sessionRunnerSaveKey(session?.id), exact: true },
-    select: (m) => m.state.status,
-  }).at(-1);
-
-  if (latest === "pending") return "Saving the location…";
-
-  if (latest === "error") return "Confirm the session location before you send.";
-
-  return undefined;
+// The Session observes one flag even after the dialog and its mutation expire.
+export function useUnconfirmedLocation(sessionId: number) {
+  return useQuery<boolean>({ queryKey: unconfirmedKey(sessionId), queryFn: skipToken }).data;
 }
 
-export async function saveSessionLocation(botId: string, session: Session, next: Workdir) {
+export async function saveSessionLocation(
+  botId: string,
+  session: Session,
+  botWorkdir: Workdir,
+  next: Workdir,
+) {
   const path = { botId, sessionId: session.id };
   const key = getSessionQueryKey({ path });
   const { runnerId, path: cwd } = next;
-  const matches = (actual: Session) => (actual.runnerId ?? "") === runnerId && (actual.cwd ?? "") === cwd;
+  const expectedEffectiveRunnerId = runnerId || botWorkdir.runnerId || "local";
+  const sameRunner = runnerId === (session.runnerId ?? "");
+  const changed = new Error("The location changed. Reopen the location and try again.");
 
-  async function read() {
-    const { data } = await getSession({ path, throwOnError: true });
-    queryClient.setQueryData(key, data);
+  async function check(actual: Session, exact: boolean, rejection?: ApiError) {
+    queryClient.setQueryData(key, actual);
 
-    return data;
+    if (!actual.runnerId) {
+      const { data: bot } = await getBot({ path: { botId }, throwOnError: true });
+      queryClient.setQueryData(getBotQueryKey({ path: { botId } }), bot);
+
+      if (!runnerId && (bot.workdir.runnerId || "local") !== expectedEffectiveRunnerId) throw changed;
+    }
+
+    if (rejection) throw rejection;
+
+    if ((actual.runnerId ?? "") !== runnerId || (exact && (actual.cwd ?? "") !== cwd)) throw changed;
   }
 
-  // A retry can follow a lost response. Verify the current selection even
-  // when the user confirms the original location without a write.
-  if (matches(session)) {
-    if (!matches(await read())) throw new Error("The location changed. Check it and try again.");
+  async function save() {
+    if (sameRunner && cwd === (session.cwd ?? "")) {
+      const { data } = await getSession({ path, throwOnError: true });
 
-    return;
+      return check(data, true);
+    }
+
+    const result = sameRunner
+      ? await setSessionProject({
+          path,
+          body: { cwd, expectedRunnerId: runnerId, expectedEffectiveRunnerId },
+        })
+      : await setSessionRunner({ path, body: { runnerId, cwd, expectedEffectiveRunnerId } });
+
+    // A successful write can normalize the path. A lost response requires an exact readback.
+    if (result.data) return check(result.data, false);
+
+    const { data } = await getSession({ path, throwOnError: true });
+
+    return check(data, true, result.response ? result.error : undefined);
   }
 
   try {
-    const { data } =
-      runnerId === (session.runnerId ?? "")
-        ? await setSessionProject({ path, body: { cwd }, throwOnError: true })
-        : await setSessionRunner({ path, body: { runnerId, cwd }, throwOnError: true });
-
-    queryClient.setQueryData(key, data);
+    await save();
+    queryClient.setQueryData(unconfirmedKey(session.id), false);
   } catch (error) {
-    if (!matches(await read())) throw error;
+    queryClient.setQueryData(unconfirmedKey(session.id), true);
+    throw error;
   } finally {
     await refreshSessions(botId);
   }

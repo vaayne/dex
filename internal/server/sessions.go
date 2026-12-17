@@ -190,7 +190,7 @@ func (h *handler) SetSessionProject(ctx context.Context, req api.SetSessionProje
 	if req.Body == nil {
 		return nil, errInvalid
 	}
-	if _, err := h.Sessions.SetProject(ctx, botID(ctx), req.SessionId, req.Body.Cwd); err != nil {
+	if _, err := h.Sessions.SetProjectOnRunner(ctx, botID(ctx), req.SessionId, req.Body.Cwd, req.Body.ExpectedRunnerId, req.Body.ExpectedEffectiveRunnerId); err != nil {
 		return nil, err
 	}
 	c, err := h.Sessions.Get(ctx, botID(ctx), req.SessionId)
@@ -208,7 +208,7 @@ func (h *handler) SetSessionRunner(ctx context.Context, req api.SetSessionRunner
 	if req.Body.Cwd != nil {
 		cwd = *req.Body.Cwd
 	}
-	c, err := h.Sessions.SetRunnerProject(ctx, botID(ctx), req.SessionId, strings.TrimSpace(req.Body.RunnerId), cwd)
+	c, err := h.Sessions.SetRunnerProject(ctx, botID(ctx), req.SessionId, strings.TrimSpace(req.Body.RunnerId), cwd, req.Body.ExpectedEffectiveRunnerId)
 	if err != nil {
 		return nil, err
 	}

@@ -146,17 +146,18 @@ export function SessionLocationDialog({
   onClose: () => void;
 }) {
   const botId = useBotId();
+  const [preview] = useState(() => ({ session, botWorkdir: settings.bot.workdir }));
 
   return (
     <WorkdirDialog
       mode="session"
       botId={botId}
-      workdir={{ runnerId: session.runnerId ?? "", path: session.cwd ?? "" }}
-      botWorkdir={settings.bot.workdir}
+      workdir={{ runnerId: preview.session.runnerId ?? "", path: preview.session.cwd ?? "" }}
+      botWorkdir={preview.botWorkdir}
       locked={!session.runnerEditable}
       providerId={session.settings.modelId ? (session.settings.provider ?? "") : settings.bot.provider}
       mutationKey={sessionRunnerSaveKey(session.id)}
-      onSave={(next) => saveSessionLocation(botId, session, next)}
+      onSave={(next) => saveSessionLocation(botId, preview.session, preview.botWorkdir, next)}
       onClose={onClose}
       finalFocus={() => (triggerRef.current?.offsetWidth ? triggerRef.current : null)}
     />

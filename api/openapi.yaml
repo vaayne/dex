@@ -1612,6 +1612,10 @@ paths:
               required: [runnerId]
               properties:
                 runnerId: { type: string }
+                expectedEffectiveRunnerId: {
+                  type: string,
+                  description: Reject a different target Runner with HTTP 409.,
+                }
                 cwd: {
                   type: string,
                   description: Optional project on the selected Runner.,
@@ -1651,6 +1655,14 @@ paths:
               required: [cwd]
               properties:
                 cwd: { type: string }
+                expectedRunnerId: {
+                  type: string,
+                  description: Expected Session selection. Empty means Follow bot.,
+                }
+                expectedEffectiveRunnerId: {
+                  type: string,
+                  description: Expected machine after resolving Follow bot.,
+                }
       responses:
         "200":
           description: The session with its saved project directory.
@@ -1660,6 +1672,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
   /api/bots/{botId}/sessions/{sessionId}/settings:

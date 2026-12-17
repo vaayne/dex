@@ -405,6 +405,17 @@ func TestUserChangesBotRunnerForFollowingSessions(t *testing.T) {
 	})
 	d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 	assertProject(t, d, sessionID, "")
+	// A stale Follow bot preview cannot write to the new sandbox or clear an explicit Local selection.
+	stale := map[string]string{"expectedRunnerId": "", "expectedEffectiveRunnerId": "local", "cwd": "/tmp"}
+	before := fake.Counts().Created
+	d.must(t, http.MethodPut, projectURL(sessionID), stale, nil, http.StatusConflict)
+	d.must(t, http.MethodPut, sessionPath(pinned, "runner"), map[string]string{"runnerId": "", "expectedEffectiveRunnerId": "local", "cwd": "/tmp"}, nil, http.StatusConflict)
+	stale["cwd"] = ""
+	d.must(t, http.MethodPut, projectURL(pinned), stale, nil, http.StatusConflict)
+	if fake.Counts().Created != before {
+		t.Fatal("stale preview opened a sandbox")
+	}
+	assertProject(t, d, sessionID, "")
 	// Then a routine that follows the bot drops its project, and a routine on local keeps it.
 	for _, want := range []routineRunner{{ID: following.ID}, {ID: pinnedRoutine.ID, RunnerID: "local", Cwd: project}} {
 		var got routineRunner

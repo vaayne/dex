@@ -499,3 +499,123 @@ test("selects the model and level together and clears both overrides", async ({ 
   await expect(panel).toHaveCount(0);
   expect((await settings()).modelId).toBeFalsy();
 });
+
+test("rejects a project save if another client changes the previewed Runner", async ({ app, browser }) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Location race", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const api = origin + "/api/bots/" + bot.id + "/sessions/" + session.id;
+
+  const { data: sandbox } = await createRunner({
+    client,
+    body: { name: "Preview only", kind: "e2b", config: { apiUrl: "http://127.0.0.1:1" } },
+    throwOnError: true,
+  });
+
+  async function select(runnerId: string) {
+    const response = await fetch(api + "/runner", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ runnerId }),
+    });
+
+    expect(response.status).toBe(200);
+  }
+
+  const chromiumBrowser = await chromium.launch();
+
+  try {
+    await select(sandbox.id);
+    const page = await chromiumBrowser.newPage();
+    await page.goto(origin + "/b/" + bot.id + "/s/" + session.id);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.getByRole("textbox", { name: "Message Location race" }).fill("Keep this draft");
+    await button("Session location").click();
+    await page.getByLabel("Directory path").fill("/tmp");
+    await page.route(api + "/project", async (route) => {
+      await select("local");
+      await route.continue();
+    });
+    const saved = page.waitForResponse(api + "/project");
+    await button("Apply").click();
+    expect((await saved).status()).toBe(409);
+    expect(await (await fetch(api)).json()).toMatchObject({ runnerId: "local", cwd: "" });
+    await button("Cancel").click();
+    expect(await button("Send message").isDisabled()).toBe(true);
+    await button("Open Runner settings").click();
+    await button("Apply").click();
+    await expect.poll(() => button("Send message").isEnabled()).toBe(true);
+  } finally {
+    await chromiumBrowser.close();
+    await deleteRunner({ client, path: { runnerId: sandbox.id }, throwOnError: true });
+  }
+});
+
+test("keeps an unconfirmed location blocked after the dialog mutation expires", async ({ app, browser }) => {
+  await app.open("/");
+  const origin = new URL(await browser.url()).origin;
+  const client = createClient({ baseUrl: origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Lost response", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const api = origin + "/api/bots/" + bot.id + "/sessions/" + session.id;
+  const chromiumBrowser = await chromium.launch();
+
+  try {
+    const page = await chromiumBrowser.newPage();
+    await page.clock.install();
+    await page.goto(origin + "/b/" + bot.id + "/s/" + session.id);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const draft = page.getByRole("textbox", { name: "Message Lost response" });
+    await draft.fill("Keep this draft");
+    await page
+      .locator("form:has(textarea) input[type=file]")
+      .last()
+      .setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("Note") });
+    await button("Remove note.txt").waitFor();
+    await button("Session location").click();
+    await page.getByLabel("Directory path").fill("/tmp");
+    await page.route(api, (route) => route.abort());
+    await page.route(api + "/project", async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await button("Apply").click();
+    await page.getByRole("dialog").getByRole("alert").waitFor();
+    await button("Cancel").click();
+    await button("Open Runner settings").waitFor();
+    expect((await (await fetch(api)).json()).cwd).toBe("/tmp");
+    await page.clock.fastForward(302000);
+    await page.clock.runFor(100);
+    expect(await button("Send message").isDisabled()).toBe(true);
+    expect(await draft.inputValue()).toBe("Keep this draft");
+    await button("Remove note.txt").waitFor();
+    await page.unroute(api);
+    await button("Open Runner settings").click();
+    await button("Apply").click();
+    await page.getByRole("dialog").getByRole("alert").waitFor();
+    await button("Cancel").click();
+    expect(await button("Send message").isDisabled()).toBe(true);
+    await button("Open Runner settings").click();
+    expect(await page.getByLabel("Directory path").inputValue()).toBe("/tmp");
+    await button("Apply").click();
+    await expect.poll(() => button("Send message").isEnabled()).toBe(true);
+    await button("Send message").click();
+    await page.getByText("echo: Keep this draft", { exact: true }).waitFor();
+  } finally {
+    await chromiumBrowser.close();
+  }
+});

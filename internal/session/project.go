@@ -12,7 +12,8 @@ import (
 )
 
 var (
-	ErrProjectInvalid = runner.ErrInvalidPath
+	ErrProjectInvalid  = runner.ErrInvalidPath
+	errLocationChanged = fmt.Errorf("%w: the Runner changed. Reopen the location and try again", engine.ErrBusy)
 )
 
 type ProjectSelection struct {
@@ -22,11 +23,16 @@ type ProjectSelection struct {
 
 // SetProject saves control state first. API changes apply on the next submit.
 func (s *Service) SetProject(ctx context.Context, botID string, id int64, path string) (string, error) {
-	selection, err := s.setProject(ctx, botID, id, path, nil)
+	return s.SetProjectOnRunner(ctx, botID, id, path, nil, nil)
+}
+
+// SetProjectOnRunner checks the selection and resolved machine shown in the editor.
+func (s *Service) SetProjectOnRunner(ctx context.Context, botID string, id int64, path string, selectionID, machineID *string) (string, error) {
+	selection, err := s.setProject(ctx, botID, id, path, nil, selectionID, machineID)
 	return selection.Path, err
 }
 
-func (s *Service) setProject(ctx context.Context, botID string, id int64, path string, caller *engine.TaskContext) (ProjectSelection, error) {
+func (s *Service) setProject(ctx context.Context, botID string, id int64, path string, caller *engine.TaskContext, selectionID, machineID *string) (ProjectSelection, error) {
 	release, err := s.enterNative(botID)
 	if err != nil {
 		return ProjectSelection{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
@@ -49,6 +55,9 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 	if err != nil {
 		return ProjectSelection{}, err
 	}
+	if (selectionID != nil && *selectionID != conv.RunnerID) || (machineID != nil && *machineID != target.RunnerID) {
+		return ProjectSelection{}, errLocationChanged
+	}
 	path, err = s.engine.ResolveProjectPath(ctx, botID, conv.RunnerID, path)
 	if err != nil {
 		return ProjectSelection{}, err
@@ -65,7 +74,7 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 		return ProjectSelection{}, err
 	}
 	if current.RunnerID != conv.RunnerID {
-		return ProjectSelection{}, ErrRunnerLocked
+		return ProjectSelection{}, errLocationChanged
 	}
 	cwd := path
 	if caller != nil {
@@ -95,7 +104,7 @@ func (s *Service) setProject(ctx context.Context, botID string, id int64, path s
 }
 
 func (s *Service) ToolSetProject(ctx context.Context, source engine.TaskContext, path string) (ProjectSelection, error) {
-	return s.setProject(ctx, source.BotID, 0, path, &source)
+	return s.setProject(ctx, source.BotID, 0, path, &source, nil, nil)
 }
 
 // RecentProjects reads activity once and filters paths that do not exist in the environment of the
@@ -122,7 +131,7 @@ func saveProject(ctx context.Context, q *sqlc.Queries, botID string, id int64, r
 		return err
 	}
 	if current != target {
-		return fmt.Errorf("%w: the Runner changed; try again", engine.ErrBusy)
+		return errLocationChanged
 	}
 	return q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{Cwd: path, ID: id, BotID: botID})
 }

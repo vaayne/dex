@@ -3332,13 +3332,22 @@ type GetSessionItemParams struct {
 // SetSessionProjectJSONBody defines body for SetSessionProject for application/json ContentType.
 type SetSessionProjectJSONBody struct {
 	Cwd string `json:"cwd"`
+
+	// ExpectedEffectiveRunnerId Expected machine after resolving Follow bot.
+	ExpectedEffectiveRunnerId *string `json:"expectedEffectiveRunnerId,omitempty"`
+
+	// ExpectedRunnerId Expected Session selection. Empty means Follow bot.
+	ExpectedRunnerId *string `json:"expectedRunnerId,omitempty"`
 }
 
 // SetSessionRunnerJSONBody defines body for SetSessionRunner for application/json ContentType.
 type SetSessionRunnerJSONBody struct {
 	// Cwd Optional project on the selected Runner.
-	Cwd      *string `json:"cwd,omitempty"`
-	RunnerId string  `json:"runnerId"`
+	Cwd *string `json:"cwd,omitempty"`
+
+	// ExpectedEffectiveRunnerId Reject a different target Runner with HTTP 409.
+	ExpectedEffectiveRunnerId *string `json:"expectedEffectiveRunnerId,omitempty"`
+	RunnerId                  string  `json:"runnerId"`
 }
 
 // CreateUploadMultipartBody defines body for CreateUpload for multipart/form-data ContentType.
@@ -12851,6 +12860,20 @@ func (response SetSessionProject404JSONResponse) VisitSetSessionProjectResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSessionProject409JSONResponse Error
+
+func (response SetSessionProject409JSONResponse) VisitSetSessionProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

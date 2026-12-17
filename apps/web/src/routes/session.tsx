@@ -41,7 +41,7 @@ import {
   SessionModel,
   sessionSettingsSaveKey,
 } from "../components/session-settings";
-import { sessionRunnerSaveKey, useRunnerSendBlock } from "../components/session-runner";
+import { sessionRunnerSaveKey, useUnconfirmedLocation } from "../components/session-runner";
 import {
   sessionDraftEvent,
   putSessionDraft,
@@ -486,10 +486,17 @@ function Session({
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 3);
 
-  const runnerBlock = useRunnerSendBlock(session.data);
+  const unconfirmed = useUnconfirmedLocation(sessionId);
   const savingModel = useIsMutating({ mutationKey: sessionSettingsSaveKey(sessionId) }) > 0;
 
   const locationPending = useIsMutating({ mutationKey: sessionRunnerSaveKey(sessionId) }) > 0;
+
+  const runnerBlock = locationPending
+    ? "Saving the location…"
+    : unconfirmed
+      ? "Confirm the session location before you send."
+      : undefined;
+
   const settingsPending = locationPending || savingModel;
 
   const reason = !modelReady

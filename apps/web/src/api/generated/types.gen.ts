@@ -4955,6 +4955,10 @@ export type SetSessionRunnerData = {
     body: {
         runnerId: string;
         /**
+         * Reject a different target Runner with HTTP 409.
+         */
+        expectedEffectiveRunnerId?: string;
+        /**
          * Optional project on the selected Runner.
          */
         cwd?: string;
@@ -5004,6 +5008,14 @@ export type SetSessionRunnerResponse = SetSessionRunnerResponses[keyof SetSessio
 export type SetSessionProjectData = {
     body: {
         cwd: string;
+        /**
+         * Expected Session selection. Empty means Follow bot.
+         */
+        expectedRunnerId?: string;
+        /**
+         * Expected machine after resolving Follow bot.
+         */
+        expectedEffectiveRunnerId?: string;
     };
     path: {
         botId: string;
@@ -5026,6 +5038,10 @@ export type SetSessionProjectErrors = {
      * The request failed.
      */
     404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
     /**
      * The request failed.
      */
