@@ -16,18 +16,19 @@ Dex uses a native shell with one warm WebView for each open workspace. See
 ## Native-first boundaries
 
 - **Native shell:** All platforms share one responsive `SidebarShell` driven by
-  window size: Mobile (`width < 640` or `height < 500`) uses a left overlay
-  drawer, Pad (`640 <= width < 1024` and `height >= 500`) adds a docked 56pt
-  icon rail beside the drawer, and Desktop (`width >= 1024` and
-  `height >= 500`) docks the collapsible wide sidebar. NSGo owns the macOS
+  window size. Mobile (`width < 640` or `height < 500`) uses bottom tabs on
+  iOS and Android. Pad (`640 <= width < 1024` and `height >= 500`) uses a
+  56pt rail. macOS also has a drawer at both sizes. Desktop (`width >= 1024`
+  and `height >= 500`) docks the sidebar. Only macOS can collapse it.
+  NSGo owns the macOS
   title bar, material, and menus. Native owns the sidebar/rail/drawer,
   Live Sessions, All sessions, Search, and the header (the `[Bot ▾]` menu,
   chat actions, Session artifacts, and the always-present live status pill).
-- **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route
-  (starting at the default Bot Main Chat). It stays mounted across layout tier
+- **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route.
+  It stays mounted across layout tier
   changes and shows Chat, Board, Task Detail, Artifacts, Integrations, and
   configuration pages.
-  Hiding it on the native Sessions page preserves the loaded document, stream,
+  Hiding it on the native Bots and Sessions pages preserves the loaded document, stream,
   and current Web drafts until the workspace closes. Drafts follow standalone
   Web rules. Switching workspaces, forgetting a workspace, or returning to
   sign-in removes the canvas. See the
@@ -66,7 +67,7 @@ The pane uses these signals and transports:
 - Web opens `dex-workspace://settings`. The host opens the native workspace
   switcher. This does not select a workspace or clear sign-in data.
 - In local mode, the bridge sends HTTP requests to the in-process Dex server
-  and returns HTTP responses, including SSE. Apple uses `dex-local://workspace`.
+  and streams SSE and OAR setup events as the server sends them. Apple uses `dex-local://workspace`.
   Android uses `https://local.dex.internal`. The Web bridge does not open a
   TCP listener. Remote workspaces use the server origin and do not use the
   local bridge.
@@ -92,13 +93,19 @@ not UI state. Quick Ask and the native store use the same workspace client.
   Board, and Search, or toggle the sidebar. The close button hides the main
   window. Use the Dock icon, tray **Show Dex**, or `Control+Option+Cmd+D`
   to restore it. `Cmd+Q` stops the local runtime and exits.
-- **iOS and Android:** Use the same responsive sidebar shell (drawer on Mobile,
-  56pt icon rail plus drawer on Pad, docked wide sidebar on Desktop). Opening
-  the drawer dismisses the software keyboard. Back closes a native dialog or
-  drawer first, then sends `dex-native-back` for a Web overlay, then opens the
-  parent route for child pages. Back closes Activity before it leaves the page. Main Chat, Board, Integrations, and Global
-  Settings are top-level routes. Back from All sessions returns to the page that opened it, even after a
-  filter change. Without a source, it opens default Bot Main. Board shows up to `99+` attention items.
+- **iOS and Android:** Restore the last valid route for each workspace.
+  A launch link or shared draft takes priority. On first launch, open Bots
+  in the Mobile tier and the default Bot Main Chat at larger sizes.
+  In Mobile, show tabs on Bots, Board, Integrations, and Settings → General.
+  Hide them on child pages and while an overlay, dialog, or keyboard is open.
+  Board shows the attention count, capped at `99+`. Tap Bots again to scroll
+  to the top. Pull to refresh or hold a Bot row to open its menu.
+- **Back:** Close native dialogs and Activity first. Then send
+  `dex-native-back` for a Web overlay. Otherwise open the parent page.
+  In the tab layout, Main Chat returns to Bots and task detail returns to
+  Board. Bot pages return to their Bot. Global Automations and Artifacts
+  return to Bots. All sessions returns to its source across filter changes.
+  On iPhone, swipe from the leading edge for the same action.
 - **Search:** `Cmd+K` or the native Search button opens `CommandDialog`. It
   includes Bots, open questions, owner reviews, workspace pages, macOS
   Quick Ask, and **Check for App Updates…** when the build supports in-app
@@ -210,7 +217,7 @@ for the server contract.
 
 ## Native workspace views
 
-- **Bots and Sessions:** Create a Bot from the sidebar, rail, or drawer. The
+- **Bots and Sessions:** Create a Bot from Bots, the sidebar, rail, or drawer. The
   global section lists Board, Automations (`/automations`, with `?bot=$botId`
   filter; `/b/$botId/automations` canonicalizes here), Artifacts, and
   Integrations. Bot rows show `[BotAvatar] [name] [status dot]` with a desktop

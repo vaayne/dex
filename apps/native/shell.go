@@ -67,9 +67,11 @@ func (m chatHeaderMeta) parentRoute(currentBotID string) nativeRoute {
 }
 
 type workspaceShell struct {
+	showTabBar, showBack                               func() bool
+	botsScroll                                         core.Ref
 	ctx                                                context.Context
 	openChatArtifacts                                  func(botID, artifactID string, sessionID int64)
-	artifactsParent                                    func() nativeRoute
+	listParent                                         func() nativeRoute
 	syncWebRoute                                       func(nativeRoute)
 	webOverlayOpen                                     *core.Signal[bool]
 	activeRoute                                        func() nativeRoute
@@ -237,7 +239,27 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 	colors := ui.ColorsOf(cx)
 	botName := s.botName(cx, botID)
 	var nameNode core.Node
-	if onMain && title != nil {
+	switch {
+	case onMain && touchPlatform(cx):
+		sizes := shellSizes(cx)
+		nameNode = core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
+			core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{ContentFunc: func() string {
+				count := 0
+				if a := s.store.attention.Get(); a != nil {
+					for _, session := range a.Sessions {
+						if session.BotId == botID && !session.Main && session.State == api.BoardAttentionSessionStateRunning {
+							count++
+						}
+					}
+				}
+				if count == 0 {
+					return "Main"
+				}
+				return "Main · " + locales.RunningSessions(cx, strconv.Itoa(count))
+			}, MaxLines: 1, Style: core.Style{FontSize: sizes.Caption, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Muted)},
+		}}
+	case onMain:
 		nameNode = core.Text{
 			ContentFunc: title,
 			Role:        core.RoleHeader,
@@ -245,7 +267,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 			Style:       ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
 			StyleFunc:   ui.Colored(colors.Text),
 		}
-	} else {
+	default:
 		nameNode = core.Text{
 			Content:   botName,
 			MaxLines:  1,
@@ -267,6 +289,9 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 		CornerRadius: 6,
 		MinWidth:     core.Pt(0),
 		FlexShrink:   core.Shrink(1),
+	}
+	if touchPlatform(cx) {
+		faceStyle.MinHeight = core.Pt(shellSizes(cx).Target)
 	}
 	if !onMain {
 		faceStyle.MaxWidth = core.Pt(110)
@@ -305,6 +330,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 				Text:     locales.Automations(cx),
 				OnSelect: func() { s.open(workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(botID))) },
 			},
+			ui.MenuItem{TestID: "bot-menu-artifacts", Text: locales.Artifacts(cx), OnSelect: func() { s.open(workspaceWebRoute(artifactsPath + "?bot=" + url.QueryEscape(botID))) }},
 			ui.MenuSeparator{},
 			ui.MenuItem{
 				TestID:   "bot-menu-all-sessions",
@@ -554,7 +580,7 @@ func (s *workspaceShell) chatTaskBadge() core.Node {
 	})
 }
 
-func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func() string) core.Node {
+func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	if r.kind == routeChat && r.botID != "" {
 		if r.sessionID > 0 {
@@ -570,8 +596,8 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, title func()
 	if r.kind == routeTask {
 		return s.breadcrumbHeader(cx, []breadcrumbCrumb{{label: locales.TabBoard(cx), route: nativeRoute{kind: routeBoard}}}, title)
 	}
-	if r.isArtifacts() && s.artifactsParent != nil {
-		if parent := s.artifactsParent(); parent.kind == routeChat {
+	if !tabs && r.isArtifacts() && s.listParent != nil {
+		if parent := s.listParent(); parent.kind == routeChat {
 			return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
 				ui.IconButton{TestID: "artifacts-back-to-chat", Icon: lucide.ArrowLeft, Label: locales.Back(cx), Size: 44, IconSize: 16, OnPress: func() { s.open(parent) }},
 				core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: ui.TypeTitle, StyleFunc: ui.Colored(colors.Text)},
@@ -603,7 +629,8 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 	if r.botID == "" || r.kind != routeChat {
 		return nil
 	}
-	size := core.Points(32)
+	sizes := shellSizes(cx)
+	size := sizes.Target
 	if tier == tierMobile {
 		size = 44
 	}
@@ -613,7 +640,7 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 			Label:    locales.NewIsolatedSession(cx),
 			Icon:     lucide.SquarePen,
 			Size:     size,
-			IconSize: 15,
+			IconSize: sizes.HeaderIcon,
 			OnPress:  func() { s.newIsolatedSession(cx, r) },
 		},
 		s.artifactsPopover(cx, r, size),
@@ -632,7 +659,7 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 				Label:    label,
 				Icon:     icon,
 				Size:     size,
-				IconSize: 15,
+				IconSize: sizes.HeaderIcon,
 				OnPress: func() {
 					if s.chatWidth.GetUntracked() == chatWidthWide {
 						s.setChatWidth(chatWidthCentered)
@@ -718,7 +745,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}}
 			},
 			Children: []core.Node{
-				ui.Icon(lucide.FolderOpen, 15, colors.Muted),
+				ui.Icon(lucide.FolderOpen, shellSizes(cx).HeaderIcon, colors.Muted),
 				core.Show{
 					When: func() bool {
 						snap := list.value.Get()

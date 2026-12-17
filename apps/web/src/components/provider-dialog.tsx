@@ -12,7 +12,8 @@ import { Button } from "./ui/button";
 import { AdaptiveOverlay } from "./dialog";
 import { Failure, Spinner } from "./feedback";
 import { Field, Input, RadioSegments, SavedSecret, Select } from "./form";
-import { ProviderModels } from "./provider-models";
+import { cliSetupHint, ProviderModels } from "./provider-models";
+import { CliProviderPicker } from "./cli-provider-picker";
 
 // The same rule as customID in internal/settings.
 const providerId = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -112,6 +113,7 @@ export function ProviderDialog({
   const [modelConfigs, setModelConfigs] = useState<Record<string, ModelConfig>>(initial?.modelConfigs ?? {});
   const [tried, setTried] = useState(false);
   const [listingError, setListingError] = useState("");
+  const [pickCli, setPickCli] = useState(false);
   const targetId = kind === "builtin" ? builtin : id;
   const isCli = kind === "oar";
   // No change event covers Machine state, so read it fresh each time the form opens.
@@ -269,6 +271,27 @@ export function ProviderDialog({
 
   const failure = save.error ? errorText(save.error) : "";
 
+  if (pickCli) {
+    return (
+      <CliProviderPicker
+        settings={settings}
+        onClose={onClose}
+        onManual={(selectedRunner, runtime, runtimeName) => {
+          setRunnerId(selectedRunner === "local" ? "" : selectedRunner);
+          setArgs(runtime);
+
+          if (runtimeName && !name) {
+            setName(runtimeName);
+
+            if (!idEdited) setId(slug(runtimeName));
+          }
+
+          setPickCli(false);
+        }}
+      />
+    );
+  }
+
   return (
     <AdaptiveOverlay
       title={existing ? `Edit ${existing.name}` : "Add provider"}
@@ -318,6 +341,8 @@ export function ProviderDialog({
                 setModels([]);
                 setModelConfigs({});
                 setTried(false);
+
+                if (value === "oar") setPickCli(true);
               }}
             />
             <p className="text-xs text-muted-foreground">{kindHints[kind]}</p>
@@ -423,7 +448,7 @@ export function ProviderDialog({
               <>
                 <Field
                   label="CLI command"
-                  hint="Use oar or its absolute path on the selected Runner. The CLI uses the Runner account's permissions and login."
+                  hint="Install the OAR CLI (@botiverse/oar-cli) on the selected Runner. Enter oar or its absolute path."
                   error={show("command")}
                 >
                   {({ id: field, describedBy, invalid }) => (
@@ -555,7 +580,7 @@ export function ProviderDialog({
           <p className="font-mono text-xs">{listingError}</p>
           <p className="mt-1">
             The provider stays saved.{" "}
-            {isCli ? "Check the CLI command and login" : "Check the base URL and the key"}, or add model IDs.
+            {isCli ? cliSetupHint : "Check the base URL and the key, or add model IDs."}
           </p>
         </Failure>
       ) : null}

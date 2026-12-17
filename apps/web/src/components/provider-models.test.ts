@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 import type { ModelConfig, ProviderModel } from "../api/generated/types.gen";
 import {
   capabilitySummary,
+  cliPresetProviderId,
   DEFAULT_CUSTOM_MODEL_CONFIG,
   effectiveModelConfig,
   formatTokenCount,
@@ -50,4 +51,15 @@ test("effectiveModelConfig resolves override over listed auto-match over default
   };
 
   expect(effectiveModelConfig(listed, override)).toEqual(override);
+});
+
+test("TestUserAddsTheSameCliOnTwoRunnersWithDistinctProviderIds", () => {
+  // Given a Codex provider on Local and a reserved ID for a built-in service.
+  const taken = ["codex", "codex-studio-mac"];
+
+  // When the user adds Codex on Studio Mac.
+  const id = cliPresetProviderId("codex", "Studio Mac", taken);
+
+  // Then the new connection does not reuse either ID.
+  expect(id).toBe("codex-studio-mac-2");
 });

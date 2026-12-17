@@ -202,9 +202,7 @@ func TestUserChecksAppUpdatesFromNativeSearch(t *testing.T) {
 				app.WaitFor("id:workspace-shell", 15*time.Second)
 
 				if platform.mobile {
-					app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-					app.WaitFor("id:drawer-search", 10*time.Second)
-					app.Press("id:drawer-search")
+					app.Press("id:mobile-search")
 				} else {
 					app.Key("mod+k")
 				}

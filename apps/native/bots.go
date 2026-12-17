@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -19,6 +21,112 @@ import (
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/engine"
 )
+
+func (s *workspaceShell) bots(cx *core.Scope) core.Node {
+	sizes := shellSizes(cx)
+	colors := ui.ColorsOf(cx)
+	separator := func() core.Color { return colors.Text().Faded(sizes.SeparatorAlpha) }
+	rows := core.Each(s.store.bots.Get, func(b api.Bot) string { return b.ID }, func(row *core.Scope, bot func() api.Bot, index func() int) core.Node {
+		name := func() string { b := bot(); return cmp.Or(b.Name, b.ID) }
+		id := bot().ID
+		main := nativeRoute{kind: routeChat, botID: id}
+		menuOpen := core.NewSignal(row, false)
+		trigger := base.Button{
+			TestID: "bot-" + id, LabelFunc: name,
+			OnPress: func(core.PressEvent) {
+				if !menuOpen.GetUntracked() {
+					s.open(main)
+				}
+			},
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(12, 16), MinHeight: core.Pt(sizes.RowMin)},
+			StyleFunc: func() core.Style {
+				st := core.Style{Pressed: &core.Style{Background: cx.Palette().SurfacePressed}}
+				if index() > 0 {
+					st.Borders = core.Edges{Top: 1}
+					st.BorderColor = separator()
+				}
+				return st
+			},
+			Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pt(sizes.Avatar), Height: core.Pt(sizes.Avatar), CornerRadius: sizes.RadiusRow, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: colors.Accent().Faded(0.12)} }, Children: []core.Node{botAvatar(id, name(), sizes.Avatar-8)}},
+				core.Dynamic(func(*core.Scope) core.Node {
+					var latest int64
+					var preview string
+					unread := 0
+					if a := s.store.attention.Get(); a != nil {
+						for _, session := range a.Sessions {
+							if session.BotId != id {
+								continue
+							}
+							if activityUnread(api.SessionActivityState(session.State)) {
+								unread++
+							}
+							at := max(*cmp.Or(session.LastActivityAt, new(int64)), *cmp.Or(session.Since, new(int64)))
+							if at >= latest {
+								latest = at
+								preview = session.Title
+							}
+						}
+					}
+					status := s.store.botStatus(bot())
+					switch status {
+					case "needs":
+						preview = locales.NeedsAttention(row)
+					case "working":
+						preview = locales.QuickAskWorking(row)
+					}
+					line := core.Style{FontSize: sizes.Detail, TextOverflow: core.EllipsizeTail}
+					nodes := core.Group{core.View{Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0), Gap: 2}), Children: []core.Node{
+						core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Text)},
+						core.Text{Content: cmp.Or(preview, locales.MainChat(row)), MaxLines: 1, Style: line, StyleFunc: ui.Colored(colors.Muted)},
+					}}}
+					if latest > 0 {
+						nodes = append(nodes, core.Text{Content: compactAgo(latest, s.store.now()), MaxLines: 1, Style: line, StyleFunc: ui.Colored(colors.Muted)})
+					}
+					if unread > 0 {
+						nodes = append(nodes, ui.Badge{Text: attentionBadge(unread), Variant: ui.BadgeAccent})
+					}
+					if status != "" {
+						tint := colors.Warn
+						if status == "needs" {
+							tint = colors.Accent
+						}
+						nodes = append(nodes, core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5}, StyleFunc: ui.Filled(tint)})
+					}
+					return nodes
+				}),
+			},
+		}
+		items := []core.Node{}
+		for _, item := range []routeLabel{
+			{locales.MainChat, main},
+			{locales.AllSessions, nativeRoute{kind: routeSessions, botID: id}},
+			{locales.Automations, workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(id))},
+			{locales.Artifacts, workspaceWebRoute(artifactsPath + "?bot=" + url.QueryEscape(id))},
+			{locales.BotSettings, workspaceWebRoute("/b/" + id + "/bot")},
+		} {
+			items = append(items, ui.MenuItem{Text: item.label(row), OnSelect: func() { s.open(item.route) }})
+		}
+		// A long press also releases the row button. Keep the menu open on release.
+		return ui.ContextMenu{Open: menuOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { menuOpen.Set(open) }, Trigger: trigger, Children: items}
+	})
+	search := base.Button{TestID: "mobile-search", Label: locales.Search(cx), OnPress: func(core.PressEvent) { s.search.Set(true) }, Style: core.Style{MinHeight: core.Pt(sizes.Target), JustifyContent: core.JustifyCenter}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 12), Height: core.Pt(sizes.FieldHeight), CornerRadius: sizes.RadiusField}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().SurfaceHover} }, Children: []core.Node{
+			ui.Icon(lucide.Search, sizes.HeaderIcon, colors.Muted), core.Text{Content: locales.Search(cx), Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Text)},
+		}},
+	}}
+	list := viewScroll("bots-view", search, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, Overflow: core.Hidden, Borders: core.All(1)}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface, BorderColor: separator()} }, Children: []core.Node{rows}})
+	refreshing := core.NewSignal(cx, false)
+	list.Ref = &s.botsScroll
+	list.Refreshing = refreshing.Get
+	list.OnRefresh = func() {
+		if !refreshing.GetUntracked() {
+			refreshing.Set(true)
+			s.store.refreshBots(func() { refreshing.Set(false) })
+		}
+	}
+	return list
+}
 
 func (s *workspaceShell) createBotDialog(cx *core.Scope) core.Node {
 	name, instructions := core.NewSignal(cx, ""), core.NewSignal(cx, "")

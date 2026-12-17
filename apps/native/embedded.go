@@ -103,6 +103,7 @@ func (s *workspaceShell) routePane(active func() nativeRoute) core.Node {
 				return core.Style{}
 			}, Children: []core.Node{s.embedded(cx, active, initial)}}
 		}},
+		core.Show{When: func() bool { return active().kind == routeBots }, Then: s.bots},
 		core.Show{When: func() bool { return active().kind == routeSessions }, Then: func(cx *core.Scope) core.Node {
 			return s.sessions(cx, active)
 		}},

@@ -5,12 +5,13 @@ const source = "apps/web/theme/dex-teapot.json";
 
 const {
   cssVars,
-  meta: { native },
+  meta: { native, sizes },
 } = JSON.parse(readFileSync(source, "utf8"));
 
 const { light, dark } = cssVars;
 
 const roles = [
+  "sidebar",
   "background",
   "foreground",
   "card",
@@ -89,11 +90,52 @@ ${nativeRoles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${s
 
 const header = `Code generated from ${source} by mise run generate theme; DO NOT EDIT.`;
 
+const dimensions = Object.keys(sizes.pointer);
+const sizeWidth = Math.max(...dimensions.map((key) => field(key).length));
+
+function cssSizes(selector, tier) {
+  const values = dimensions.map((key) => {
+    const unit = key.startsWith("weight-") || key.endsWith("-alpha") ? "" : "px";
+
+    return `  --dex-${key}: ${tier[key]}${unit};`;
+  });
+
+  return `${selector} {\n${values.join("\n")}\n}`;
+}
+
+function goSizes(name, tier) {
+  return `func ${name}() Sizes {
+\treturn Sizes{
+${dimensions.map((key) => `\t\t${(field(key) + ":").padEnd(sizeWidth + 2)}${tier[key]},`).join("\n")}
+\t}
+}`;
+}
+
 const output = {
-  "apps/web/theme/tokens.gen.css": `/* ${header} */\n\n${cssBlock(":root", light)}\n\n${cssBlock(".dark", dark)}\n`,
+  "apps/web/theme/tokens.gen.css": `/* ${header} */\n\n${cssBlock(":root", light)}\n\n${cssBlock(".dark", dark)}\n\n${cssSizes(":root", sizes.pointer)}\n\n${cssSizes(".dex-mobile", sizes.touch)}\n`,
   "apps/native/internal/theme/tokens_gen.go": `// ${header}
 
 package theme
+
+import "github.com/nsgo-dev/nsgo/core"
+
+type Sizes struct {
+${dimensions
+  .map((key) => {
+    const type = key.startsWith("weight-")
+      ? "core.FontWeight"
+      : key.endsWith("-alpha")
+        ? "float32"
+        : "core.Points";
+
+    return `\t${field(key).padEnd(sizeWidth + 1)}${type}`;
+  })
+  .join("\n")}
+}
+
+${goSizes("Pointer", sizes.pointer)}
+
+${goSizes("Touch", sizes.touch)}
 
 // Colors holds the Teapot roles consumed by the native UI, in sRGB.
 type Colors struct {

@@ -28,6 +28,16 @@
 }
 
 @theme inline {
+  --text-dex-body: var(--dex-body);
+  --text-dex-detail: var(--dex-detail);
+  --text-dex-section: var(--dex-section);
+  --text-dex-title: var(--dex-title);
+  --text-dex-caption: var(--dex-caption);
+  --radius-dex-group: var(--dex-radius-group);
+  --radius-dex-field: var(--dex-radius-field);
+  --spacing-dex-target: var(--dex-target);
+  --spacing-dex-row: var(--dex-row-min);
+
   /* colors */
   --color-accent: var(--accent);
   --color-green: var(--green);
@@ -109,6 +119,42 @@ body {
 html.dex-native,
 html.dex-native body {
   overscroll-behavior: none;
+}
+
+@custom-variant dex-touch (.dex-mobile &);
+
+.dex-mobile body {
+  font-size: var(--dex-body);
+  background-color: var(--sidebar);
+}
+
+.dex-mobile .dex-group {
+  --border: color-mix(in srgb, var(--foreground) calc(var(--dex-separator-alpha) * 100%), transparent);
+  @apply rounded-dex-group border-0 bg-card shadow-none inset-ring inset-ring-border;
+}
+
+.dex-mobile .dex-group :where(.text-sm:not(.text-muted-foreground)) {
+  @apply text-dex-body;
+}
+
+.dex-mobile .dex-group :where(.text-muted-foreground:is(.text-xs, .text-sm)) {
+  @apply text-dex-detail;
+}
+
+.dex-mobile .dex-section-label {
+  @apply text-dex-section font-semibold uppercase;
+}
+
+.dex-mobile .dex-directory {
+  @apply grid-cols-1 gap-0 divide-y divide-border px-4;
+}
+
+.dex-mobile .dex-directory > li {
+  @apply min-h-dex-row py-3;
+}
+
+.dex-mobile :is(.dex-group, .dex-section, .dex-page-heading) [data-slot="button"] {
+  @apply min-h-dex-target min-w-dex-target;
 }
 
 /* A smaller font makes WKWebView zoom when an input gets focus. */

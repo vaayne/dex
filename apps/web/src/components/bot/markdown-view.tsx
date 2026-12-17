@@ -341,7 +341,7 @@ export const Markdown = memo(function Markdown({
   return (
     <div
       className={cn(
-        "max-w-[var(--dex-chat-prose-max,680px)] text-sm leading-relaxed [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        "max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-relaxed [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         compact ? "text-muted-foreground [&_p]:my-1.5" : "text-foreground",
         user && "[&_p]:whitespace-pre-line",
       )}

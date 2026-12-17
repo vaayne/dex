@@ -131,7 +131,7 @@ func (s *workspaceShell) commandDialog(cx *core.Scope) core.Node {
 	// reserve KeyboardHeight inside the sheet so the search results stay visible above the software keyboard.
 	cmd.Style = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}
 	cmd.OnCancel = func() { s.search.Set(false) }
-	return ui.Dialog{
+	return nativeDialog{
 		Open:         s.search.Get,
 		OnOpenChange: onOpenChange,
 		Bare:         true,

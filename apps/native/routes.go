@@ -189,17 +189,22 @@ func artifactsURL(q url.Values) string {
 	return artifactsPath
 }
 
-// updateArtifactsParent preserves the originating Chat while the Owner changes filters or versions.
+// updateListParent preserves the originating Chat while the Owner changes filters or versions.
 // An explicit global destination is a fresh entry, even when the selected route is unchanged.
-func updateArtifactsParent(parent, previous, next nativeRoute, globalEntry bool) nativeRoute {
+func updateListParent(parent, previous, next nativeRoute, globalEntry bool) nativeRoute {
 	switch {
-	case !next.isArtifacts() || globalEntry:
-		return nativeRoute{}
+	case globalEntry || (!next.isArtifacts() && !next.isAutomations()):
+		return nativeRoute{kind: routeBots}
 	case previous.kind == routeChat:
 		return previous
-	case previous.isArtifacts():
+	case previous.isArtifacts() && next.isArtifacts(), previous.isAutomations() && next.isAutomations():
 		return parent
-	default:
-		return nativeRoute{}
 	}
+	// A Bot shortcut or restored link has no originating Chat.
+	_, query, _ := strings.Cut(next.webPath, "?")
+	q, _ := url.ParseQuery(query)
+	if bot := q.Get("bot"); notificationSegment(bot) {
+		return nativeRoute{kind: routeChat, botID: bot}
+	}
+	return nativeRoute{kind: routeBots}
 }

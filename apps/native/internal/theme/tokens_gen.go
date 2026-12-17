@@ -2,8 +2,78 @@
 
 package theme
 
+import "github.com/nsgo-dev/nsgo/core"
+
+type Sizes struct {
+	TitleLg        core.Points
+	Title          core.Points
+	Body           core.Points
+	Detail         core.Points
+	Section        core.Points
+	Caption        core.Points
+	WeightTitle    core.FontWeight
+	WeightName     core.FontWeight
+	RadiusRow      core.Points
+	RadiusField    core.Points
+	RadiusGroup    core.Points
+	RadiusPill     core.Points
+	RowMin         core.Points
+	Target         core.Points
+	Avatar         core.Points
+	FieldHeight    core.Points
+	HeaderIcon     core.Points
+	SeparatorAlpha float32
+}
+
+func Pointer() Sizes {
+	return Sizes{
+		TitleLg:        24,
+		Title:          18,
+		Body:           14,
+		Detail:         14,
+		Section:        14,
+		Caption:        12,
+		WeightTitle:    600,
+		WeightName:     600,
+		RadiusRow:      6,
+		RadiusField:    6,
+		RadiusGroup:    8,
+		RadiusPill:     999,
+		RowMin:         44,
+		Target:         32,
+		Avatar:         20,
+		FieldHeight:    32,
+		HeaderIcon:     15,
+		SeparatorAlpha: 1,
+	}
+}
+
+func Touch() Sizes {
+	return Sizes{
+		TitleLg:        34,
+		Title:          20,
+		Body:           17,
+		Detail:         15,
+		Section:        13,
+		Caption:        12,
+		WeightTitle:    700,
+		WeightName:     600,
+		RadiusRow:      12,
+		RadiusField:    12,
+		RadiusGroup:    20,
+		RadiusPill:     999,
+		RowMin:         52,
+		Target:         44,
+		Avatar:         40,
+		FieldHeight:    40,
+		HeaderIcon:     21,
+		SeparatorAlpha: 0.12,
+	}
+}
+
 // Colors holds the Teapot roles consumed by the native UI, in sRGB.
 type Colors struct {
+	Sidebar           uint32
 	Background        uint32
 	Foreground        uint32
 	Card              uint32
@@ -24,6 +94,7 @@ type Colors struct {
 
 func Light() Colors {
 	return Colors{
+		Sidebar:           0xf7f3ec,
 		Background:        0xfcfaf6,
 		Foreground:        0x2d2823,
 		Card:              0xffffff,
@@ -45,6 +116,7 @@ func Light() Colors {
 
 func Dark() Colors {
 	return Colors{
+		Sidebar:           0x161310,
 		Background:        0x1a1814,
 		Foreground:        0xebe7e0,
 		Card:              0x24211d,

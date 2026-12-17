@@ -15,6 +15,7 @@ type ModalProps = {
   title: string;
   description?: ReactNode;
   pending?: boolean;
+  wide?: boolean;
   onClose: () => void;
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
   footer: ReactNode;
@@ -37,6 +38,7 @@ function ModalFrame({
   title,
   description,
   pending = false,
+  wide = false,
   onClose,
   finalFocus,
   footer,
@@ -99,7 +101,8 @@ function ModalFrame({
         showCloseButton={false}
         finalFocus={finalFocus}
         className={cn(
-          "flex max-h-[92dvh] w-full max-w-[min(520px,calc(100%-2rem))] flex-col overflow-hidden rounded-xl bg-popover p-0 shadow-raised sm:max-w-[520px]",
+          "flex max-h-[92dvh] w-full max-w-[calc(100%-2rem)] flex-col overflow-hidden rounded-xl bg-popover p-0 shadow-raised",
+          wide ? "lg:max-w-5xl" : "sm:max-w-[520px]",
           presentation === "legacy" &&
             "max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-2xl max-sm:rounded-b-none max-sm:duration-200 max-sm:data-open:slide-in-from-bottom-6 max-sm:data-open:zoom-in-100 max-sm:data-closed:slide-out-to-bottom-6 max-sm:data-closed:zoom-out-100",
         )}

@@ -341,7 +341,7 @@ func TestUserPreviewsOnlyLocalMacArtifactsWhenQuickLookIsAvailable(t *testing.T)
 	openDesktopArtifact(view, localWorkspaceTarget, local, msg)
 	if batch := tree.Commit(); batch != nil {
 		for _, item := range batch.Items {
-			if item.QuickLook != nil {
+			if item.QuickLook() != nil {
 				t.Fatal("the workspace opened Quick Look without platform support")
 			}
 		}
@@ -354,8 +354,8 @@ func TestUserPreviewsOnlyLocalMacArtifactsWhenQuickLookIsAvailable(t *testing.T)
 	var previews []string
 	if batch := tree.Commit(); batch != nil {
 		for _, item := range batch.Items {
-			if item.QuickLook != nil {
-				previews = append(previews, item.QuickLook.Paths...)
+			if req := item.QuickLook(); req != nil {
+				previews = append(previews, req.Paths...)
 			}
 		}
 	}
@@ -378,7 +378,7 @@ func TestUserOnLinuxHasNoDexTray(t *testing.T) {
 		t.Fatal("the headless platform did not open the main window")
 	}
 	for _, item := range batch.Items {
-		if item.Tray != nil {
+		if item.Tray() != nil {
 			t.Fatal("Dex registered a tray on Linux")
 		}
 	}
