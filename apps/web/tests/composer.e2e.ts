@@ -14,6 +14,9 @@ import {
   patchSessionSettings,
   setProvider,
   setSessionProject,
+  setSessionRunner,
+  updateBot,
+  sendMessage,
 } from "../src/api/generated/sdk.gen";
 
 test("the composer keeps every control reachable on a phone and on desktop", async ({ app, browser }) => {
@@ -617,5 +620,109 @@ test("keeps an unconfirmed location blocked after the dialog mutation expires", 
     await page.getByText("echo: Keep this draft", { exact: true }).waitFor();
   } finally {
     await chromiumBrowser.close();
+  }
+});
+
+async function locationFixture(origin: string) {
+  const client = createClient({ baseUrl: origin });
+  const body = { name: "Location preview", provider: "faux", modelId: "echo" };
+  const { data: bot } = await createBot({ client, body, throwOnError: true });
+  const path = { botId: bot.id };
+  const { data: session } = await createBotSession({ client, path, throwOnError: true });
+
+  return {
+    url: `/b/${bot.id}/s/${session.id}`,
+    request: { client, path: { ...path, sessionId: session.id }, throwOnError: true as const },
+    changeBot: (runnerId: string, directory: string) =>
+      updateBot({
+        client,
+        path,
+        body: { ...body, workdir: { runnerId, path: directory } },
+        throwOnError: true,
+      }),
+  };
+}
+
+test("requires confirmation when the inherited directory changes on the same Runner", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/");
+  const { url, changeBot } = await locationFixture(new URL(await browser.url()).origin);
+  await changeBot("", "/tmp");
+  await app.open(url);
+  await screen.getByRole("textbox", "Message Location preview").fill("Keep my draft");
+  const button = (name: string) => screen.getByRole("button", name, { exact: true });
+  await button("Session location").click();
+  await screen.getByText("Local · /tmp", { exact: true }).waitFor();
+  await changeBot("", "/var/tmp");
+  await button("Apply").click();
+  await expect(screen.getByRole("dialog").getByRole("alert")).toContainText("location changed");
+  await button("Cancel").click();
+  await expect(button("Send message")).toBeDisabled();
+  await button("Open Runner settings").click();
+  await screen.getByText("Local · /var/tmp", { exact: true }).waitFor();
+  await button("Apply").click();
+  await expect(screen.getByRole("dialog")).toHaveCount(0);
+  await expect(button("Send message")).toBeEnabled();
+});
+
+test("rejects a workspace confirmation when a concurrent first message kept a project", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/");
+  const { url, request } = await locationFixture(new URL(await browser.url()).origin);
+  await app.open(url);
+  await screen.getByRole("textbox", "Message Location preview").fill("Keep my draft");
+  await screen.getByRole("button", "Session location").click();
+  await screen.getByRole("combobox", "Runner").selectOption({ value: "local" });
+  await browser.route("**/sessions/" + request.path.sessionId + "/runner", async (route) => {
+    await setSessionRunner({ ...request, body: { runnerId: "local", cwd: "/tmp" } });
+    await sendMessage({ ...request, body: { id: crypto.randomUUID(), text: "First message" } });
+    await route.continue();
+  });
+  await screen.getByRole("button", "Apply", { exact: true }).click();
+  await expect(screen.getByRole("dialog").getByRole("alert")).toContainText("location changed");
+  await screen.getByRole("button", "Cancel", { exact: true }).click();
+  await expect(screen.getByRole("button", "Send message")).toBeDisabled();
+  await screen.getByRole("button", "Open Runner settings").click();
+  await expect(screen.getByLabel("Directory path")).toHaveValue("/tmp");
+});
+
+test("reopening Follow bot after a conflict shows the new machine", async ({ app, browser, screen }) => {
+  await app.open("/");
+  const { url, request, changeBot } = await locationFixture(new URL(await browser.url()).origin);
+
+  const { data: sandbox } = await createRunner({
+    client: request.client,
+    body: { name: "New preview", kind: "e2b", config: { apiUrl: "http://127.0.0.1:1" } },
+    throwOnError: true,
+  });
+
+  try {
+    await setSessionRunner({ ...request, body: { runnerId: "local" } });
+    await app.open(url);
+    const button = (name: string) => screen.getByRole("button", name, { exact: true });
+    await screen.getByRole("textbox", "Message Location preview").fill("Keep my draft");
+    await button("Session location").click();
+    const runner = screen.getByRole("combobox", "Runner");
+    await runner.waitFor();
+    await changeBot(sandbox.id, "");
+    await runner.selectOption({ value: "" });
+    await button("Apply").click();
+    await screen.getByRole("dialog").getByRole("alert").waitFor();
+    await screen.getByText("Local · Bot workspace", { exact: true }).waitFor();
+    await button("Cancel").click();
+    await button("Open Runner settings").click();
+    await runner.selectOption({ value: "" });
+    await expect(screen.getByRole("dialog")).toContainText("New preview · Bot workspace");
+    await button("Apply").click();
+    await expect(button("Send message")).toBeEnabled();
+  } finally {
+    await changeBot("", "");
+    await deleteRunner({ client: request.client, path: { runnerId: sandbox.id }, throwOnError: true });
   }
 });

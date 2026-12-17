@@ -28,16 +28,21 @@ export async function saveSessionLocation(
   async function check(actual: Session, exact: boolean, rejection?: ApiError) {
     queryClient.setQueryData(key, actual);
 
-    if (!actual.runnerId) {
+    if (!runnerId || !actual.runnerId) {
       const { data: bot } = await getBot({ path: { botId }, throwOnError: true });
       queryClient.setQueryData(getBotQueryKey({ path: { botId } }), bot);
 
       if (!runnerId && (bot.workdir.runnerId || "local") !== expectedEffectiveRunnerId) throw changed;
+
+      if (!runnerId && !cwd && bot.workdir.path !== botWorkdir.path) throw changed;
     }
 
     if (rejection) throw rejection;
 
-    if ((actual.runnerId ?? "") !== runnerId || (exact && (actual.cwd ?? "") !== cwd)) throw changed;
+    if ((actual.runnerId ?? "") !== runnerId) throw changed;
+
+    // Only a nonempty project can have a different canonical path.
+    if ((exact || !cwd || !actual.cwd) && (actual.cwd ?? "") !== cwd) throw changed;
   }
 
   async function save() {
