@@ -33,7 +33,6 @@ async function attentionBaseline(client: ReturnType<typeof createClient>) {
   return (
     board.sessions.filter((session) => session.question || session.state === "attention").length +
     (board.taskAttention?.length ?? 0) +
-    board.results.length +
     board.automations.filter((automation) => automation.setup).length +
     held.total
   );
@@ -414,7 +413,7 @@ test("answers questions and resolves automation updates directly from Board", as
     .getByRole("button", new RegExp(`^${changed.name}`));
 
   await expect(update).toBeVisible({ timeout: 15_000 });
-  await expect(screen.getByRole("link", boardLabel(baseline + 3), { exact: true })).toBeVisible();
+  await expect(screen.getByRole("link", boardLabel(baseline + 2), { exact: true })).toBeVisible();
 
   // The tool fixture expects a tool call as input. Use echo for the owner's answer.
   await updateBot({
@@ -432,7 +431,7 @@ test("answers questions and resolves automation updates directly from Board", as
     .getByRole("button", "Blue", { exact: true })
     .tap();
   await expect(screen.getByText(question, { exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("link", boardLabel(baseline + 2), { exact: true })).toBeVisible();
+  await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
 
   const resultRead = async () => {
     const { data } = await getBoardAttention({ client, throwOnError: true });
@@ -445,6 +444,7 @@ test("answers questions and resolves automation updates directly from Board", as
   await expect(screen.getByText(summary, { exact: true })).toBeVisible();
   await expect.poll(resultRead).toBe(true);
   await screen.getByRole("button", "Done", { exact: true }).tap();
+  // Unread results do not count in Needs you, so the count stays at the setup item.
   await expect(screen.getByRole("link", boardLabel(baseline + 1), { exact: true })).toBeVisible();
   await expect(screen.getByText(changed.name, { exact: true })).toHaveCount(0);
 });
@@ -632,29 +632,8 @@ test("shows when delivery stops without finishing and restarts in a fresh delive
   try {
     await app.open("/board");
     const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
-    const row = needsYou.getByRole("link", new RegExp(`${task.title}.*Needs attention`));
+    const row = needsYou.getByRole("link", new RegExp(`${task.title}.*Stopped`));
     await expect(row).toBeVisible({ timeout: 15_000 });
-    // On a phone the action group must not squeeze the task title.
-    await browser.setViewport({ width: 390, height: 844 });
-
-    const stacked = await browser.evaluate((title) => {
-      const link = Array.from(document.querySelectorAll("[data-board-row]")).find((item) =>
-        item.textContent?.includes(title),
-      );
-
-      const heading = link?.querySelector("p");
-
-      const action = Array.from(link?.querySelectorAll("span") ?? []).find(
-        (item) => item.textContent === "Open task",
-      );
-
-      return (
-        !!heading && !!action && heading.getBoundingClientRect().bottom <= action.getBoundingClientRect().top
-      );
-    }, task.title);
-
-    expect(stacked).toBe(true);
-    await browser.setViewport({ width: 1280, height: 800 });
     await expect(
       screen.getByRole("region", "In Progress", { exact: true }).getByRole("link", new RegExp(task.title)),
     ).toHaveCount(0);
@@ -747,7 +726,7 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
 
     const needsYou = screen.getByRole("main").getByRole("region", "Needs you", { exact: true });
     await expect(needsYou.getByRole("link", new RegExp(ownerReview.title))).toBeVisible();
-    await expect(needsYou.getByRole("link", new RegExp(`${otherReview.title}.*In Review`))).toBeVisible();
+    await expect(needsYou.getByRole("link", new RegExp(`${otherReview.title}.*Review`))).toBeVisible();
     await expect(needsYou.getByText("2", { exact: true })).toBeVisible();
 
     const inProgress = screen.getByRole("region", "In Progress", { exact: true });

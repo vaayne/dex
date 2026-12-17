@@ -99,7 +99,7 @@ export function QuestionRow({
   const uniqueOptions = Array.from(new Set(options));
 
   return (
-    <li className="space-y-2.5 py-3.5">
+    <li className="space-y-2.5 px-2 py-3">
       <div className="flex items-start gap-2.5">
         <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
         <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
@@ -238,7 +238,7 @@ export function ResultGroupRow({
   const selecting = selected.size > 0;
 
   return (
-    <li className="py-1">
+    <li className="px-0.5 py-1">
       <div className="flex items-start gap-1 rounded-md py-1 hover:bg-accent/50">
         <SelectResult
           runId={latest.runId}

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -159,7 +159,7 @@ func TestUserSeesOnlyActionableAutomationResultsAcrossBots(t *testing.T) {
 	}
 }
 
-func TestBoardAttentionReportsInProgressTaskAttentionWithoutDuplicatingReviews(t *testing.T) {
+func TestBoardAttentionReportsEachTaskThatWaitsForTheOwnerOnce(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	d := startDexWith(t, app.Config{DataDir: dir, AutomationCheck: time.Hour})
@@ -203,17 +203,25 @@ func TestBoardAttentionReportsInProgressTaskAttentionWithoutDuplicatingReviews(t
 	if attention.TaskAttention == nil {
 		t.Fatal("taskAttention must be an array, not nil")
 	}
-	if len(*attention.TaskAttention) != 1 || (*attention.TaskAttention)[0].Key != inProg.Key || (*attention.TaskAttention)[0].AssigneeBotId != "default" {
-		t.Fatalf("taskAttention = %+v, want only %s", *attention.TaskAttention, inProg.Key)
+	keys := func(items []api.BoardAttentionTaskReview) []string {
+		out := make([]string, 0, len(items))
+		for _, item := range items {
+			out = append(out, item.Key)
+		}
+		slices.Sort(out)
+		return out
+	}
+	want := []string{inProg.Key, inReview.Key}
+	slices.Sort(want)
+	if got := keys(*attention.TaskAttention); !slices.Equal(got, want) {
+		t.Fatalf("taskAttention = %v, want %v", got, want)
 	}
 
-	// Moving the stopped Task to Ready removes it from Task attention.
+	// Moving the stopped Task to Ready removes it. The Task in review still waits for the Owner.
 	d.must(t, http.MethodPatch, "/api/tasks/"+inProg.Key, map[string]string{"status": "ready"}, nil)
-	status, raw := d.call(t, http.MethodGet, "/api/board/attention", nil)
-	if status != http.StatusOK {
-		t.Fatalf("GET /api/board/attention: %d %s", status, raw)
-	}
-	if !strings.Contains(raw, `"taskAttention":[]`) {
-		t.Fatalf("expected empty taskAttention array in JSON, got %s", raw)
+	attention = api.BoardAttention{}
+	d.must(t, http.MethodGet, "/api/board/attention", nil, &attention)
+	if got := keys(*attention.TaskAttention); !slices.Equal(got, []string{inReview.Key}) {
+		t.Fatalf("taskAttention after Ready = %v, want [%s]", got, inReview.Key)
 	}
 }

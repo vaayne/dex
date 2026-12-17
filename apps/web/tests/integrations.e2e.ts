@@ -288,7 +288,9 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
     // An old Bot parameter does not select a Bot. A target on the dialog does.
     await app.open(`/integrations?bot=${id}`);
     await expect(screen.getByRole("heading", "MCP servers", { exact: true })).toBeVisible();
-    await expect(screen.getByRole("combobox")).toHaveCount(0);
+    // The only picker on the page filters the catalog. No Bot picker appears.
+    await expect(screen.getByRole("combobox")).toHaveCount(1);
+    await expect(screen.getByRole("combobox", "MCP server category", { exact: true })).toHaveCount(1);
     await screen.getByRole("button", "Add MCP server", { exact: true }).tap();
 
     let dialog = screen.getByRole("dialog", "Add MCP server");
@@ -514,18 +516,18 @@ test("switches directories without losing the target and searches all presets", 
   const calendar = screen.getByRole("button", "Add Google Calendar", { exact: true });
   const search = screen.getByLabel("Search MCP Registry", { exact: true });
 
-  await screen.getByRole("button", "Work", { exact: true }).tap();
+  await screen.getByRole("combobox", "MCP server category").selectOption({ value: "Work" });
   await expect(calendar).toHaveCount(0);
   await search.fill("Google Calendar");
   await expect(calendar).toBeVisible();
   await search.fill("");
-  await screen.getByRole("button", "All", { exact: true }).tap();
+  await screen.getByRole("combobox", "MCP server category").selectOption({ value: "All" });
   await screen.getByRole("button", "View all Google Workspace presets", { exact: true }).tap();
   await expect(calendar).toBeVisible();
   await expect
     .poll(() => browser.evaluate(() => document.activeElement?.textContent))
     .toBe("Google Workspace");
-  await screen.getByRole("button", /^Configured/).tap();
+  await screen.getByRole("combobox", "MCP server category").selectOption({ value: "Configured" });
   await expect(calendar).toHaveCount(0);
 
   await app.open("/integrations?section=mcp&target=");

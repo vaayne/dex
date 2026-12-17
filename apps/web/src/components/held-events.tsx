@@ -40,7 +40,7 @@ export function HeldEventRows({ events, total }: { events: HeldEvent[]; total: n
         <HeldEventRow key={event.id} event={event} tasks={open} bots={botList} />
       ))}
       {total > events.length ? (
-        <li className="py-3.5 text-sm text-muted-foreground">
+        <li className="px-2 py-3 text-sm text-muted-foreground">
           Showing the newest {events.length} of {total} held events.
         </li>
       ) : null}
@@ -76,7 +76,7 @@ function HeldEventRow({ event, tasks, bots }: { event: HeldEvent; tasks: TaskSum
   });
 
   return (
-    <li className="space-y-2.5 py-3.5">
+    <li className="space-y-2.5 px-2 py-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium text-foreground">{event.eventType}</span>
         <Badge variant="outline">{reasons[event.reason]}</Badge>

@@ -5,7 +5,7 @@ import { Activity as Pulse, Check, ChevronDown, ChevronRight, LoaderCircle, X } 
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { markSessionSeen } from "../api/generated/sdk.gen";
 import { activity, type LiveSessionRow, type RecentRow } from "../lib/activity";
-import { boardAttentionOptions } from "../lib/board-attention";
+import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { sessionKey, updateRecents, useRecentSessions } from "../lib/recent-sessions";
@@ -26,27 +26,32 @@ const activeRowClass = "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]
 
 export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
   const board = useQuery(boardAttentionOptions());
+  const held = useQuery(heldEventsOptions());
   const bots = useQuery(listBotsOptions());
   const now = useNow();
   const visits = useRecentSessions();
   const path = useRouterState({ select: (state) => state.location.pathname });
   const match = /^\/b\/([^/]+)\/s\/(\d+)\/?$/.exec(path);
 
-  const { needs, running, unreadDone, recent } = activity(
+  const { needs, need, running, unreadDone, recent } = activity(
     board.data,
     now,
     visits,
     (match && `${match[1]}:${match[2]}`) || undefined,
+    attentionItems(board.data, held.data).count,
   );
 
+  // Tasks, setup, and held events count in Needs you but are not Sessions. Board lists them.
+  const elsewhere = need - needs.length;
+
   const [needsExpanded, setNeedsExpanded] = useState(true);
-  const [prevNeedsCount, setPrevNeedsCount] = useState(needs.length);
+  const [prevNeedsCount, setPrevNeedsCount] = useState(need);
 
   // Auto-expand Needs you whenever new items arrive from zero.
-  if (prevNeedsCount !== needs.length) {
-    setPrevNeedsCount(needs.length);
+  if (prevNeedsCount !== need) {
+    setPrevNeedsCount(need);
 
-    if (needs.length > 0 && prevNeedsCount === 0) setNeedsExpanded(true);
+    if (need > 0 && prevNeedsCount === 0) setNeedsExpanded(true);
   }
 
   const [prefs, setPrefs] = useState<ExpandPrefs>({ running: true, recent: true });
@@ -158,8 +163,16 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
               )
             ) : (
               <>
-                <span className="text-muted-foreground">{row.text}</span>
-                <span className="size-1.5 shrink-0 rounded-full bg-green" aria-hidden />
+                <span className={row.state === "failed" ? "text-red" : "text-muted-foreground"}>
+                  {row.text}
+                </span>
+                <span
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    row.state === "failed" ? "bg-red" : "bg-green",
+                  )}
+                  aria-hidden
+                />
               </>
             )}
           </span>
@@ -236,7 +249,7 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
       ) : null}
 
       {/* 1. Needs you: only rendered when > 0, auto-expanded */}
-      {needs.length > 0 ? (
+      {need > 0 ? (
         <section aria-label="Needs you" className="flex flex-col gap-0.5">
           <button
             type="button"
@@ -252,12 +265,25 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
             <span className="size-1.5 shrink-0 rounded-full bg-orange" aria-hidden />
             <span className="text-foreground">Needs you</span>
             <span className="ml-auto rounded-full bg-orange-tint px-1.5 font-mono text-xs text-orange tabular-nums">
-              {needs.length}
+              {need}
             </span>
           </button>
           {needsExpanded ? (
             <div className="flex flex-col gap-0.5">
               {needs.map((row) => renderSessionRow(row, { group: "needs", showMarkRead: true }))}
+              {elsewhere > 0 ? (
+                <Link
+                  to="/board"
+                  data-activity-row
+                  onClick={onNavigate}
+                  className={cn(rowClass, rowLinkClass, "text-muted-foreground hover:text-foreground")}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {needs.length > 0 ? `${elsewhere} more on Board` : `${elsewhere} on Board`}
+                  </span>
+                  <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+                </Link>
+              ) : null}
             </div>
           ) : null}
         </section>
@@ -277,10 +303,7 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden />
             )}
-            <span
-              className="size-1.5 shrink-0 rounded-full bg-primary motion-safe:animate-pulse"
-              aria-hidden
-            />
+            <span className="size-1.5 shrink-0 rounded-full bg-green motion-safe:animate-pulse" aria-hidden />
             <span>Running</span>
             <span className="ml-auto rounded-full bg-muted px-1.5 font-mono text-xs text-muted-foreground tabular-nums">
               {running.length}
@@ -354,6 +377,7 @@ export function LiveSessionsList({ onNavigate }: { onNavigate?: () => void }) {
  */
 export function Activity({ className }: { className?: string }) {
   const board = useQuery(boardAttentionOptions());
+  const held = useQuery(heldEventsOptions());
   const now = useNow();
   const visits = useRecentSessions();
   const path = useRouterState({ select: (state) => state.location.pathname });
@@ -364,6 +388,7 @@ export function Activity({ className }: { className?: string }) {
     now,
     visits,
     (match && `${match[1]}:${match[2]}`) || undefined,
+    attentionItems(board.data, held.data).count,
   );
 
   const [overlay, setOverlay] = useState<"popover" | "sheet" | null>(null);
@@ -406,7 +431,7 @@ export function Activity({ className }: { className?: string }) {
             pill.tone === "needs"
               ? "bg-orange"
               : pill.tone === "running"
-                ? "bg-primary motion-safe:animate-pulse"
+                ? "bg-green motion-safe:animate-pulse"
                 : "bg-green",
           )}
         />

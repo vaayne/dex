@@ -784,7 +784,7 @@ export type BoardAttention = {
      */
     results: Array<AutomationResultSummary>;
     /**
-     * In-progress Tasks whose work state is needs_attention.
+     * Tasks that wait for the Owner. Includes every Task in review and in-progress Tasks whose work state is needs_attention.
      */
     taskAttention?: Array<BoardAttentionTaskReview>;
 };
