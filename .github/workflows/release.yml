@@ -82,6 +82,7 @@ jobs:
                 exit 1
               fi
               manifest="$(mktemp)"
+              rm "$manifest"
               gh release download "$tag" --pattern appcast-macos_arm64.xml --output "$manifest"
               if grep -Fq "/download/$tag/" "$manifest"; then
                 echo "Refusing to resume $tag: its Mac appcast already points to this release." >&2
