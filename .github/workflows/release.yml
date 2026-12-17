@@ -63,11 +63,19 @@ jobs:
     uses: ./.github/workflows/check.yml
 
   mac-app:
-    name: Package Mac app
-    needs: prepare
+    name: Package Mac app and smoke-test darwin_arm64
+    needs: [prepare, server]
     if: needs.prepare.outputs.should_release == 'true'
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      app_ready: ${{ steps.upload.outcome == 'success' }}
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      TARGET: darwin_arm64
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -79,13 +87,10 @@ jobs:
       - run: mise run check apple
       - run: DEX_SKIP_WEB_BUILD=1 .mise/scripts/release-mac-app "$RELEASE_TAG"
         env:
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
       # Verify here, not in a later job that can wait for another macOS runner.
       - name: Verify the Mac app and write its checksum
         working-directory: .local/release/${{ needs.prepare.outputs.tag }}
-        env:
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           version=${RELEASE_TAG#v}
           version=${version%%-*}
@@ -102,7 +107,8 @@ jobs:
           plutil -extract SUFeedURL raw "$app/Contents/Info.plist" | grep -q '/releases/latest/download/appcast-macos_arm64.xml$'
           plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist"
           shasum -a 256 "$archive" > "$archive.sha256"
-      - uses: actions/upload-artifact@v7.0.2
+      - id: upload
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: mac-app
           path: |
@@ -112,6 +118,41 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
+      # Run the server checks even if the app build failed.
+      - &download-server
+        name: Download and verify server archives
+        id: download
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/smoke"
+          cd "$RUNNER_TEMP/smoke"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name server
+          grep " dex_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
+          grep " dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
+          tar -xzf "dex_${RELEASE_TAG}_${TARGET}.tar.gz" dex
+          tar -xzf "dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz" dex-agent
+      - &smoke-server
+        name: Smoke test
+        if: ${{ !cancelled() && steps.download.outcome == 'success' }}
+        working-directory: ${{ runner.temp }}/smoke
+        run: |
+          test "$(./dex-agent version)" = "dex-agent $RELEASE_TAG"
+          data="$(mktemp -d)"
+          DEX_ADDR=127.0.0.1:18787 DEX_DATA_DIR="$data" ./dex &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          for _ in $(seq 100); do
+            health="$(curl -fsS http://127.0.0.1:18787/api/health 2>/dev/null)" && break
+            sleep 0.2
+          done
+          echo "$health"
+          test "$(jq -r .version <<<"$health")" = "$RELEASE_TAG"
+          # The model list comes from the native agent runtime.
+          curl -fsS http://127.0.0.1:18787/api/models | jq -e .models
+          page="$(curl -fsS http://127.0.0.1:18787/)"
+          grep -q '<div id="root">' <<<"$page"
 
   android-app:
     name: Package Android app
@@ -207,54 +248,17 @@ jobs:
     permissions:
       actions: read
     env:
-      GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       TARGET: ${{ matrix.target }}
-    steps: &smoke
-      - name: Download
-        run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name server
-          grep " dex_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
-          grep " dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
-          tar -xzf "dex_${RELEASE_TAG}_${TARGET}.tar.gz" dex
-          tar -xzf "dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz" dex-agent
-      - name: Smoke test
-        run: |
-          test "$(./dex-agent version)" = "dex-agent $RELEASE_TAG"
-          data="$(mktemp -d)"
-          DEX_ADDR=127.0.0.1:18787 DEX_DATA_DIR="$data" ./dex &
-          pid=$!
-          trap 'kill "$pid"' EXIT
-          for _ in $(seq 100); do
-            health="$(curl -fsS http://127.0.0.1:18787/api/health 2>/dev/null)" && break
-            sleep 0.2
-          done
-          echo "$health"
-          test "$(jq -r .version <<<"$health")" = "$RELEASE_TAG"
-          # The model list comes from the native agent runtime.
-          curl -fsS http://127.0.0.1:18787/api/models | jq -e .models
-          page="$(curl -fsS http://127.0.0.1:18787/)"
-          grep -q '<div id="root">' <<<"$page"
-
-  # A separate job, so that a candidate does not wait for a macOS runner.
-  smoke-mac:
-    name: Smoke darwin_arm64
-    needs: [prepare, server]
-    runs-on: macos-26
-    timeout-minutes: 10
-    permissions:
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      TARGET: darwin_arm64
-    steps: *smoke
+    steps:
+      - *download-server
+      - *smoke-server
 
   # A stable release becomes the latest release, and the installed apps read their appcasts from
   # it. Publish it only when every file is ready.
   publish-stable:
     name: Publish stable release
-    needs: [prepare, check, smoke-linux, smoke-mac, mac-app, android-app]
+    needs: [prepare, check, smoke-linux, mac-app, android-app]
     if: "!contains(needs.prepare.outputs.tag, '-')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -307,6 +311,8 @@ jobs:
   candidate-mac:
     name: Add Mac app to candidate
     needs: [prepare, publish-candidate, mac-app]
+    # A failed server smoke test does not invalidate the verified app.
+    if: ${{ !cancelled() && needs.publish-candidate.result == 'success' && needs.mac-app.outputs.app_ready == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: *publish-permissions
