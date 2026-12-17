@@ -602,3 +602,16 @@ p:has(+ .stream-caret) {
     display: none;
   }
 }
+
+/* Keep the shortcut outside the trigger, with space for it on either side of the centered island. */
+@media (pointer: fine) and (width >= 640px) and (height >= 500px) {
+  @container (width >= 32rem) {
+    .activity-island:has(.activity-shortcut) {
+      max-width: min(490px, 100% - 18rem);
+    }
+
+    .activity-island:is(:hover, :focus-within) .activity-shortcut {
+      display: block;
+    }
+  }
+}

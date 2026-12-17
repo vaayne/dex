@@ -479,23 +479,30 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
     <>
       <section
         aria-label="Monitors"
+        onKeyDown={(event) => {
+          if (!inline || event.key !== "Escape" || event.defaultPrevented) return;
+
+          event.stopPropagation();
+          close();
+          trigger.current?.focus();
+        }}
         className={cn(
-          "activity-island group mx-auto overflow-hidden border bg-card text-xs dex-touch:text-dex-detail tabular-nums",
+          "activity-island relative mx-auto flex flex-col border bg-card text-xs dex-touch:text-dex-detail tabular-nums",
           inline
-            ? "w-full max-w-[760px] rounded-xl dex-touch:rounded-dex-group shadow-raised"
+            ? "min-h-24 w-full max-w-[760px] overflow-hidden rounded-xl dex-touch:rounded-dex-group shadow-raised"
             : "w-fit max-w-[min(100%,490px)] rounded-full shadow-card",
           tier === "attention" && "border-orange/40",
           tier === "error" && "border-destructive/50",
         )}
       >
-        <div className={cn("flex items-center", inline && "bg-sidebar")}>
+        <div className={cn("flex shrink-0 items-center rounded-[inherit]", inline && "bg-sidebar")}>
           <button
             ref={trigger}
             type="button"
             aria-expanded={Boolean(open)}
             aria-label={label}
             onClick={() => (open ? close() : expand())}
-            className="flex min-h-9 min-w-0 flex-auto items-center gap-2 px-3 text-left hover:bg-accent/50 focus-visible:inset-ring-2 focus-visible:inset-ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
+            className="flex min-h-9 min-w-0 flex-auto rounded-[inherit] items-center gap-2 px-3 text-left hover:bg-accent/50 focus-visible:inset-ring-2 focus-visible:inset-ring-ring max-sm:min-h-11 pointer-coarse:min-h-11"
           >
             {tier !== "scheduled" && <TierIndicator tier={tier} />}
             {preview?.child ? (
@@ -568,10 +575,10 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
             />
           </button>
           {!open && !multiple && preview && (preview.child || quickProcess) && (
-            <div className="hidden shrink-0 pr-2 sm:pointer-fine:group-hover:block sm:pointer-fine:group-focus-within:block">
+            <div className="activity-shortcut absolute left-full hidden pl-2 whitespace-nowrap">
               {preview.child ? (
                 <Link
-                  className="block rounded-full border px-2 py-1 hover:bg-accent"
+                  className="block rounded-full border bg-card px-2 py-1 hover:bg-accent"
                   to="/b/$botId/s/$sessionId"
                   params={{ botId: preview.child.botId, sessionId: String(preview.child.id) }}
                 >
