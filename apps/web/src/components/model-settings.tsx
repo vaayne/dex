@@ -8,9 +8,12 @@ import { botModel, findModel, saveBot, thinkingNames } from "../lib/bot";
 import { queryClient } from "../lib/queries";
 import { ContextWindowRow } from "./context-window";
 import { ModelPicker } from "./model-picker";
-import { Note } from "./page";
-import { Button } from "./ui/button";
+import { Note, SettingRow } from "./page";
 import { WorkdirRow } from "./workdir";
+
+// Pickers open a popover, but they look like the Selects in the same form.
+const pickerClass =
+  "flex h-9 w-full items-center justify-between gap-2 rounded-md bg-card px-3 text-left text-sm text-foreground shadow-card outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring sm:w-[220px]";
 
 function Chevron() {
   return (
@@ -43,6 +46,7 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
   return (
     <>
       <ModelRow
+        first
         title="Primary model"
         value={bot.modelId ? model : undefined}
         detail={
@@ -84,10 +88,14 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
               : undefined
           }
           trigger={
-            <Button variant="secondary">
-              {bot.modelId ? "Change model" : "Choose model"}
+            <button
+              type="button"
+              className={pickerClass}
+              aria-label={bot.modelId ? "Change model" : "Choose model"}
+            >
+              <span className="truncate">{bot.modelId ? model.label : "Choose model"}</span>
               <Chevron />
-            </Button>
+            </button>
           }
         />
       </ModelRow>
@@ -119,34 +127,42 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
         value={bot.fallbackModelId ? fallback : undefined}
         detail={bot.fallbackProvider + "/" + bot.fallbackModelId}
       >
-        <ModelPicker
-          label="Fallback model"
-          override={{
-            value: bot.fallbackModelId
-              ? { provider: bot.fallbackProvider, modelId: bot.fallbackModelId }
-              : null,
-            defaultName: "None",
-            clearLabel: "No fallback model",
-            save: async (selected) => {
-              await saveBot(botId, (saved) => ({
-                ...saved,
-                fallbackProvider: selected?.provider ?? "",
-                fallbackModelId: selected?.id ?? "",
-              }));
-              notify(
-                selected
-                  ? "Fallback model is now " + selected.name + ". It applies from the next message."
-                  : "Cleared the fallback model.",
-              );
-            },
-          }}
-          trigger={
-            <Button variant="secondary" disabled={!bot.modelId}>
-              {bot.fallbackModelId ? "Change fallback" : "Choose fallback"}
-              <Chevron />
-            </Button>
-          }
-        />
+        {bot.modelId ? (
+          <ModelPicker
+            label="Fallback model"
+            override={{
+              value: bot.fallbackModelId
+                ? { provider: bot.fallbackProvider, modelId: bot.fallbackModelId }
+                : null,
+              defaultName: "None",
+              clearLabel: "No fallback model",
+              save: async (selected) => {
+                await saveBot(botId, (saved) => ({
+                  ...saved,
+                  fallbackProvider: selected?.provider ?? "",
+                  fallbackModelId: selected?.id ?? "",
+                }));
+                notify(
+                  selected
+                    ? "Fallback model is now " + selected.name + ". It applies from the next message."
+                    : "Cleared the fallback model.",
+                );
+              },
+            }}
+            trigger={
+              <button
+                type="button"
+                className={pickerClass}
+                aria-label={bot.fallbackModelId ? "Change fallback" : "Choose fallback"}
+              >
+                <span className="truncate">{bot.fallbackModelId ? fallback.label : "Choose fallback"}</span>
+                <Chevron />
+              </button>
+            }
+          />
+        ) : (
+          <span className="text-sm text-muted-foreground">Choose a primary model first</span>
+        )}
       </ModelRow>
       <ContextWindowRow
         global={global}
@@ -166,38 +182,34 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
 }
 
 function ModelRow({
+  first,
   title,
   value,
   detail,
   children,
 }: {
+  first?: boolean;
   title: string;
   value?: ReturnType<typeof findModel>;
   detail: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-border px-4 py-3.5 not-first:border-t">
-      <p className="text-sm font-medium text-foreground">{title}</p>
-      <div className="col-span-2 min-w-0 sm:col-span-1 sm:row-start-2">
-        {value?.model && value.model.name !== value.model.id ? (
-          <p className="truncate text-sm" title={value.model.name}>
-            {value.model.name}
-          </p>
-        ) : null}
-        <p
-          className={
-            value && !value.ok
-              ? "text-xs text-orange wrap-anywhere"
-              : "mt-0.5 text-xs text-muted-foreground wrap-anywhere"
-          }
-          title={value?.label}
-        >
-          {value ? detail : "None selected"}
-          {value && !value.ok ? " · Unavailable" : ""}
-        </p>
-      </div>
-      <div className="col-start-2 row-start-1 sm:row-span-2">{children}</div>
-    </div>
+    <SettingRow
+      first={first}
+      label={title}
+      hint={
+        value ? (
+          <span className={value.ok ? "font-mono wrap-anywhere" : "font-mono text-orange wrap-anywhere"}>
+            {detail}
+            {value.ok ? "" : " · Unavailable"}
+          </span>
+        ) : (
+          "None selected"
+        )
+      }
+    >
+      {children}
+    </SettingRow>
   );
 }

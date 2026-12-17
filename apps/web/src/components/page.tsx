@@ -69,7 +69,7 @@ export function HeaderBreadcrumb({
   );
 }
 
-function PageHeader({ title }: { title: ReactNode }) {
+function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode }) {
   const { nativeMobileTabs, mobileParent, activity } = useContext(ShellContext);
 
   if (nativeMobileTabs && !mobileParent?.label) return null;
@@ -92,6 +92,11 @@ function PageHeader({ title }: { title: ReactNode }) {
           >
             {title}
           </div>
+          {actions ? (
+            <div data-no-drag className="flex shrink-0 items-center gap-2">
+              {actions}
+            </div>
+          ) : null}
         </>
       )}
       {activity}
@@ -161,10 +166,12 @@ export const InPaneContext = createContext(false);
 export function MainPane({
   children,
   headerTitle = "dex",
+  headerActions,
   sideNavigation,
 }: {
   children: ReactNode;
   headerTitle?: ReactNode;
+  headerActions?: ReactNode;
   sideNavigation?: ReactNode;
 }) {
   if (useContext(InPaneContext)) {
@@ -182,7 +189,7 @@ export function MainPane({
 
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
-      <PageHeader title={headerTitle} />
+      <PageHeader title={headerTitle} actions={headerActions} />
       {/* Keep the content mounted when the native host takes control of navigation. */}
       <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
@@ -194,7 +201,9 @@ export function MainPane({
 
 type PageProps = {
   tabRoot?: boolean;
-  headerTitle?: ReactNode;
+  headerTitle?: string;
+  /** Replaces the title bar text with a path to the parent page. The content keeps the heading. */
+  breadcrumb?: ReactNode;
   title: string;
   description?: ReactNode;
   badge?: ReactNode;
@@ -214,6 +223,8 @@ type PageProps = {
  * section, and a rule marks where the next one starts.
  */
 export function FramedPage(props: PageProps) {
+  const { nativeMobileTabs, mobileParent } = useContext(ShellContext);
+
   if (useContext(InPaneContext)) return <PanePage {...props} />;
 
   const {
@@ -226,38 +237,82 @@ export function FramedPage(props: PageProps) {
     wide,
     contentClassName,
     children,
-    headerTitle = "Settings",
+    headerTitle = title,
+    breadcrumb,
   } = props;
 
+  // The title bar names the page once, as "Area / Page" when they differ. Native mobile tabs and
+  // back links replace the title bar text, and a breadcrumb names only the parent, so those pages
+  // keep the heading in the content.
+  const inTitleBar = !breadcrumb && !nativeMobileTabs && !mobileParent;
+
+  const barTitle = inTitleBar ? (
+    <h1
+      id="page-title"
+      tabIndex={-1}
+      className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold outline-none"
+    >
+      {/* The area is visual context. The heading name stays the page title. */}
+      {headerTitle === title ? (
+        <span className="truncate">{title}</span>
+      ) : (
+        <>
+          <span aria-hidden className="truncate">
+            {headerTitle}
+          </span>
+          <span aria-hidden className="font-normal text-muted-foreground">
+            /
+          </span>
+          <span className="truncate font-normal text-muted-foreground">{title}</span>
+        </>
+      )}
+      {badge}
+    </h1>
+  ) : (
+    (breadcrumb ?? headerTitle)
+  );
+
   return (
-    <MainPane headerTitle={headerTitle} sideNavigation={sideNavigation}>
+    <MainPane
+      headerTitle={barTitle}
+      headerActions={inTitleBar ? actions : undefined}
+      sideNavigation={sideNavigation}
+    >
       <div
         className={cn(
-          "mx-auto w-full px-4 py-5 sm:px-6 sm:py-8",
+          "w-full px-4 py-5 sm:px-6",
+          sideNavigation ? "mr-auto sm:px-8" : "mx-auto",
+          inTitleBar ? "sm:py-6" : "sm:py-8",
           wide ? "max-w-[1120px]" : "max-w-[816px]",
           contentClassName,
         )}
       >
-        <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1
-                id="page-title"
-                tabIndex={-1}
-                className="text-2xl leading-tight font-semibold tracking-[-0.015em] text-foreground outline-none [overflow-wrap:anywhere]"
-              >
-                {title}
-              </h1>
-              {badge}
+        {inTitleBar ? (
+          description ? (
+            <p className="mb-6 max-w-[640px] text-sm leading-relaxed text-muted-foreground">{description}</p>
+          ) : null
+        ) : (
+          <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1
+                  id="page-title"
+                  tabIndex={-1}
+                  className="text-2xl leading-tight font-semibold tracking-[-0.015em] text-foreground outline-none [overflow-wrap:anywhere]"
+                >
+                  {title}
+                </h1>
+                {badge}
+              </div>
+              {description ? (
+                <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground">
+                  {description}
+                </p>
+              ) : null}
             </div>
-            {description ? (
-              <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground">
-                {description}
-              </p>
-            ) : null}
-          </div>
-          {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
-        </header>
+            {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+          </header>
+        )}
         {toolbar ? <div className="mb-6">{toolbar}</div> : null}
         {children}
       </div>
@@ -418,4 +473,46 @@ export function Note({ children, tone = "neutral" }: { children: ReactNode; tone
 
 export function Mono({ children, className }: { children: ReactNode; className?: string }) {
   return <span className={cn("font-mono text-xs text-muted-foreground", className)}>{children}</span>;
+}
+
+/** One settings row: the label and help on the left, one control on the right. */
+export function SettingRow({
+  label,
+  htmlFor,
+  hint,
+  hintId,
+  first = false,
+  children,
+}: {
+  label: ReactNode;
+  htmlFor?: string;
+  hint?: ReactNode;
+  hintId?: string;
+  first?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-stretch gap-3 px-4 py-3 sm:min-h-14 sm:flex-row sm:items-center",
+        !first && "border-t border-border",
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="text-sm font-medium text-foreground">
+            {label}
+          </label>
+        ) : (
+          <p className="text-sm font-medium text-foreground">{label}</p>
+        )}
+        {hint ? (
+          <p id={hintId} className="mt-0.5 text-xs text-muted-foreground">
+            {hint}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center sm:justify-end">{children}</div>
+    </div>
+  );
 }

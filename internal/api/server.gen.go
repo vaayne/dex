@@ -1483,7 +1483,7 @@ type BoardAttention struct {
 	Results  []AutomationResultSummary `json:"results"`
 	Sessions []BoardAttentionSession   `json:"sessions"`
 
-	// TaskAttention In-progress Tasks whose work state is needs_attention.
+	// TaskAttention Tasks that wait for the Owner. Includes every Task in review and in-progress Tasks whose work state is needs_attention.
 	TaskAttention *[]BoardAttentionTaskReview `json:"taskAttention,omitempty"`
 }
 

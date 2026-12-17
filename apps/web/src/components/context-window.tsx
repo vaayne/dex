@@ -26,6 +26,7 @@ export function ContextWindowRow({
   const id = useId();
   const edit = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  const changed = Boolean(draft) && Number(draft) !== value;
   const limit = value ?? globalLimit;
   const source = !global && value !== undefined ? "Bot override" : "Global limit";
   const effective = capacity && !cli ? Math.min(limit ?? capacity, capacity) : undefined;
@@ -84,7 +85,7 @@ export function ContextWindowRow({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (!mutation.isPending && draft) mutation.mutate(Number(draft));
+            if (!mutation.isPending && changed) mutation.mutate(Number(draft));
           }}
         >
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -106,13 +107,11 @@ export function ContextWindowRow({
             />
             tokens
           </label>
-          <Button
-            type="submit"
-            aria-label="Save context window"
-            disabled={mutation.isPending || !draft || Number(draft) === value}
-          >
-            {mutation.isPending ? "Saving…" : "Save"}
-          </Button>
+          {changed ? (
+            <Button type="submit" aria-label="Save context window" disabled={mutation.isPending}>
+              {mutation.isPending ? "Saving…" : "Save"}
+            </Button>
+          ) : null}
           <Button type="button" variant="secondary" disabled={mutation.isPending} onClick={close}>
             Cancel
           </Button>

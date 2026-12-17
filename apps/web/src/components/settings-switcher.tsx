@@ -48,6 +48,7 @@ export function SettingsPage({
 
   return (
     <FramedPage
+      headerTitle="Settings"
       {...props}
       sideNavigation={
         hideSideNavigation ? undefined : (

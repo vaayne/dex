@@ -738,7 +738,7 @@ function Session({
 
   const composer = !hasSession ? null : (
     <>
-      <div className="mb-2 flex flex-col gap-2 empty:hidden">
+      <div className="@container mb-2 flex min-h-0 flex-col gap-2 empty:hidden">
         {isAutomation ? <AutomationResultStrip sessionId={sessionId} /> : null}
         {withdraw.error ? (
           <div role="alert">
@@ -1048,6 +1048,7 @@ function Session({
               <div
                 className={cn(
                   "shrink-0 px-3 pb-3 sm:px-8 sm:pb-5",
+                  openQuestion && "flex max-h-full flex-col overflow-y-auto",
                   blank && "flex min-h-0 flex-1 items-center",
                 )}
                 style={gutter ? { marginRight: gutter } : undefined}
@@ -1055,6 +1056,7 @@ function Session({
                 <div
                   className={cn(
                     "relative mx-auto w-full",
+                    openQuestion && !composerRevealed && "flex min-h-0 flex-col",
                     chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
                   )}
                 >

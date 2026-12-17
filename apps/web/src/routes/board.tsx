@@ -1,8 +1,7 @@
 import { useEffect, useState, type MouseEvent } from "react";
-import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
@@ -13,10 +12,12 @@ import { HeldEventRows } from "../components/held-events";
 import { FramedPage } from "../components/page";
 import { Button, buttonVariants } from "../components/ui/button";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
-import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
+import { attentionItems, boardAttentionOptions, compactAgo, heldEventsOptions } from "../lib/board-attention";
 import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
 import { invalidateTasks } from "../lib/change-stream";
-import { boardState, briefPreview, isClosed, partitionBoardTasks, statusLabel } from "../lib/tasks";
+import { useNow } from "../lib/clock";
+import { cn } from "../lib/utils";
+import { boardState, isClosed, partitionBoardTasks, statusLabel } from "../lib/tasks";
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
@@ -68,23 +69,18 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
 
   const botOf = (id: string) => ({ id, name: botById.get(id)?.name ?? id });
 
-  const {
-    questions,
-    results,
-    setup,
-    taskAttention,
-    held: heldEvents,
-    needsYouCount,
-  } = attentionItems(summary.data, held.data, bot);
+  const { questions, results, setup, held: heldEvents } = attentionItems(summary.data, held.data, bot);
 
   const groups = partitionBoardTasks(tasks.data?.tasks ?? []);
 
-  const boardNeedsYouCount = boardNeedsYouTotal(
-    needsYouCount,
-    taskAttention.length,
-    groups.inReview.length,
-    groups.needsAttention.length,
-  );
+  // The same items as attentionItems().count. Tasks come from the full list so each row can show
+  // its state; the server counts the same Tasks in taskAttention.
+  const boardNeedsYouCount =
+    questions.length +
+    groups.inReview.length +
+    groups.needsAttention.length +
+    setup.length +
+    (heldEvents?.total ?? 0);
 
   const upNextPrimary = [...groups.upNextPinned, ...groups.upNextReady];
   const upNextCount = upNextPrimary.length;
@@ -143,7 +139,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
         ) : null}
         {boardNeedsYouCount > 0 ? (
           <BoardSection title="Needs you" count={boardNeedsYouCount} emphasis="needs">
-            <ul className="divide-y divide-border">
+            <ul className={groupClass}>
               {questions.map(({ session, question }) => (
                 <QuestionRow
                   key={`${session.botId}:${session.id}:${question.id}`}
@@ -160,39 +156,36 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
               {groups.needsAttention.map((task) => (
                 <NeedsYouTaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} kind="attention" />
               ))}
-              {setup.map(({ botId, id, name, targetSessionId }) => {
-                const setupBot = botOf(botId);
-
-                return (
-                  <li key={id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <AlertTriangle className="size-4 shrink-0 text-orange" aria-hidden />
-                      <BotAvatar bot={setupBot} className="size-5 text-xs" />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">{name}</p>
-                        <p className="text-xs text-muted-foreground">{setupBot.name} · No available model</p>
-                      </div>
-                    </div>
-                    {targetSessionId ? (
-                      <Link
-                        className={buttonVariants({ variant: "secondary", size: "sm" })}
-                        to="/b/$botId/s/$sessionId"
-                        params={{ botId, sessionId: String(targetSessionId) }}
-                      >
-                        Configure session model
-                      </Link>
-                    ) : (
-                      <Link
-                        className={buttonVariants({ variant: "secondary", size: "sm" })}
-                        to="/b/$botId/bot"
-                        params={{ botId }}
-                      >
-                        Configure model
-                      </Link>
-                    )}
-                  </li>
-                );
-              })}
+              {setup.map(({ botId, id, name, targetSessionId }) => (
+                <li key={id} className={rowClass}>
+                  <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                    {name}
+                    <span className="ml-2 font-normal text-muted-foreground">No available model</span>
+                  </span>
+                  <ReasonTag>Setup</ReasonTag>
+                  <RowBot bot={botOf(botId)} />
+                  {targetSessionId ? (
+                    <Link
+                      className={buttonVariants({ variant: "secondary", size: "xs" })}
+                      to="/b/$botId/s/$sessionId"
+                      params={{ botId, sessionId: String(targetSessionId) }}
+                      aria-label="Configure session model"
+                    >
+                      Configure
+                    </Link>
+                  ) : (
+                    <Link
+                      className={buttonVariants({ variant: "secondary", size: "xs" })}
+                      to="/b/$botId/bot"
+                      params={{ botId }}
+                      aria-label="Configure model"
+                    >
+                      Configure
+                    </Link>
+                  )}
+                </li>
+              ))}
               {heldEvents ? <HeldEventRows {...heldEvents} /> : null}
             </ul>
           </BoardSection>
@@ -212,9 +205,9 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                 count={groups.inProgress.length}
                 dotClass="size-2 shrink-0 rounded-full bg-green"
               >
-                <ul className="dex-group mt-2.5 space-y-2.5 dex-touch:space-y-0 dex-touch:divide-y dex-touch:divide-border dex-touch:px-3">
+                <ul className={groupClass}>
                   {groups.inProgress.map((task) => (
-                    <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+                    <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
                   ))}
                 </ul>
               </BoardSection>
@@ -227,9 +220,9 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
                 dotClass="size-2 shrink-0 rounded-full border-[1.5px] border-foreground/60"
               >
                 {upNextPrimary.length > 0 ? (
-                  <ul className="dex-group mt-2.5 space-y-2.5 dex-touch:space-y-0 dex-touch:divide-y dex-touch:divide-border dex-touch:px-3">
+                  <ul className={groupClass}>
                     {upNextPrimary.map((task) => (
-                      <TaskCard key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+                      <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
                     ))}
                   </ul>
                 ) : null}
@@ -261,7 +254,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
               <span className="font-mono text-xs">{groups.completed.length}</span>
             </button>
             {showCompleted ? (
-              <ul className="mt-1 divide-y divide-border">
+              <ul className={cn(groupClass, "mt-1")}>
                 {groups.completed.map((task) => (
                   <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} muted />
                 ))}
@@ -382,7 +375,7 @@ function BoardUpdates({
         />
       ) : null}
       {dismissAll.error ? <Failure title="Could not clear updates" error={dismissAll.error} /> : null}
-      <ul className="dex-group divide-y divide-border dex-touch:px-3">
+      <ul className={groupClass}>
         {groupResults(results).map((group) => (
           <ResultGroupRow
             key={group.automationId}
@@ -422,43 +415,30 @@ function BoardSection({
 
   return (
     <section aria-label={title} className="dex-section min-w-0">
-      <div
-        className={
-          isNeeds
-            ? "mb-2 flex items-center justify-between gap-2 pb-1"
-            : "mb-1 flex items-center justify-between gap-2 border-b border-border pb-2 dex-touch:border-0 dex-touch:pb-0"
-        }
-      >
+      <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2">
         <div className="flex items-center gap-2">
+          {isNeeds ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" /> : null}
           {dotClass ? <span aria-hidden className={dotClass} /> : null}
           <h2
-            className={
-              isNeeds
-                ? "dex-section-label text-xs font-semibold text-primary"
-                : "dex-section-label text-xs font-medium text-muted-foreground"
-            }
+            className={cn(
+              "dex-section-label text-xs font-semibold",
+              isNeeds ? "text-orange" : "text-muted-foreground",
+            )}
           >
             {title}
           </h2>
           <span
-            className={
-              isNeeds
-                ? "rounded-full bg-primary/10 px-1.5 font-mono text-xs font-semibold text-primary tabular-nums"
-                : "font-mono text-xs text-muted-foreground tabular-nums"
-            }
+            className={cn(
+              "font-mono text-xs tabular-nums",
+              isNeeds ? "font-semibold text-orange" : "text-muted-foreground",
+            )}
           >
             {count}
           </span>
         </div>
         {action}
       </div>
-      {isNeeds ? (
-        <div className="dex-group rounded-lg border border-primary/25 bg-card px-3.5 shadow-card">
-          {children}
-        </div>
-      ) : (
-        children
-      )}
+      {children}
     </section>
   );
 }
@@ -530,6 +510,49 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
   );
 }
 
+/** Every Board row shares this shape: status, key, title, tag, Bot, time, then hover actions. */
+const groupClass = "dex-group divide-y divide-border rounded-lg bg-card px-1.5 shadow-card dex-touch:px-3";
+
+const rowClass = "flex min-h-11 items-center gap-3 px-2 py-1.5";
+
+const rowLinkClass = cn(
+  rowClass,
+  "-mx-1.5 rounded-md px-3.5 transition-colors outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring active:bg-accent/70",
+);
+
+function ReasonTag({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
+  return (
+    <span
+      className={
+        muted
+          ? "shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+          : "shrink-0 rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
+      }
+    >
+      {children}
+    </span>
+  );
+}
+
+function RowBot({ bot }: { bot: Pick<Bot, "id" | "name"> }) {
+  return (
+    <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-sm:w-auto">
+      <BotAvatar bot={bot} className="size-4 text-xs" />
+      <span className="truncate max-sm:hidden">{bot.name}</span>
+    </span>
+  );
+}
+
+function RowTime({ at }: { at: number }) {
+  const now = useNow();
+
+  return (
+    <span className="hidden w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums md:inline">
+      {compactAgo(at, now)}
+    </span>
+  );
+}
+
 function NeedsYouTaskRow({
   task,
   bot,
@@ -544,95 +567,18 @@ function NeedsYouTaskRow({
       ? task.attentionReason.replaceAll("_", " ")
       : "";
 
-  const subtitle =
-    kind === "review"
-      ? `${bot.name} · Ready for review`
-      : reason
-        ? `${bot.name} · ${reason}`
-        : `${bot.name} · Delivery needs attention`;
-
-  const badgeLabel = kind === "review" ? "In Review" : "Needs attention";
-
-  return (
-    <li className="@container">
-      <Link
-        to="/board/$taskKey"
-        params={{ taskKey: task.key }}
-        data-board-row
-        className="-mx-2 flex min-h-11 flex-wrap items-center justify-between gap-3 rounded-md px-2 py-3.5 transition-colors outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <div className="flex min-w-0 grow basis-full items-start gap-2.5 @lg:basis-0">
-          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
-          <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
-              <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{task.key}</span>
-              {task.title}
-            </p>
-            <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{subtitle}</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 pl-9 @lg:shrink-0 @lg:pl-0">
-          <span className="rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange">
-            {badgeLabel}
-          </span>
-          <span className={buttonVariants({ variant: "secondary", size: "sm" })}>Open task</span>
-        </div>
-      </Link>
-    </li>
-  );
-}
-
-function TaskCard({ task, bot }: { task: TaskSummary; bot: Pick<Bot, "id" | "name"> }) {
-  const hint = taskStatusHint(task);
-  const preview = briefPreview(task.goal);
+  const tag =
+    kind === "review" ? "Review" : reason ? reason[0]!.toUpperCase() + reason.slice(1) : "Check delivery";
 
   return (
     <li>
-      <Link
-        to="/board/$taskKey"
-        params={{ taskKey: task.key }}
-        data-board-row
-        className={
-          hint.urgent
-            ? "flex min-h-11 flex-col gap-2 rounded-lg dex-touch:min-h-dex-row dex-touch:border-0 dex-touch:px-0 border border-orange/40 bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
-            : "flex min-h-11 flex-col gap-2 rounded-lg dex-touch:min-h-dex-row dex-touch:border-0 dex-touch:px-0 border border-border bg-card p-3 transition-colors outline-none hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring"
-        }
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <span aria-hidden className={taskStatusDotClass(task)} />
-            <span className="font-mono text-xs text-muted-foreground">{task.key}</span>
-          </div>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
-          </span>
-        </div>
-
-        <div className="space-y-1">
-          <p className="line-clamp-2 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
-            {task.title}
-          </p>
-          {preview ? (
-            <p className="line-clamp-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{preview}</p>
-          ) : null}
-        </div>
-
-        <div className="flex items-center justify-between gap-2 pt-0.5">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <BotAvatar bot={bot} className="size-4 text-xs" />
-            <span className="truncate text-xs text-muted-foreground">{bot.name}</span>
-          </div>
-          <span
-            className={
-              hint.urgent
-                ? "shrink-0 rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
-                : "shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-            }
-          >
-            {hint.label}
-          </span>
-        </div>
+      <Link to="/board/$taskKey" params={{ taskKey: task.key }} data-board-row className={rowLinkClass}>
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
+        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{task.title}</span>
+        <ReasonTag>{tag}</ReasonTag>
+        <RowBot bot={bot} />
+        <RowTime at={task.updatedAt} />
       </Link>
     </li>
   );
@@ -651,12 +597,7 @@ function TaskRow({
 
   return (
     <li>
-      <Link
-        to="/board/$taskKey"
-        params={{ taskKey: task.key }}
-        data-board-row
-        className="flex min-h-11 items-center gap-3 rounded-md px-2 py-2.5 transition-colors outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring active:bg-accent/70"
-      >
+      <Link to="/board/$taskKey" params={{ taskKey: task.key }} data-board-row className={rowLinkClass}>
         <span aria-hidden className={taskStatusDotClass(task)} />
         <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
         <span
@@ -668,25 +609,12 @@ function TaskRow({
         >
           {task.title}
         </span>
-        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-          <span
-            className={
-              hint.urgent
-                ? "rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
-                : "rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-            }
-          >
-            {hint.label}
-          </span>
-          <BotAvatar bot={bot} className="size-5 text-xs" />
-          <span className="hidden max-w-24 truncate sm:inline">{bot.name}</span>
-          <span aria-hidden className="hidden md:inline">
-            ·
-          </span>
-          <span className="hidden text-xs md:inline">
-            {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
-          </span>
-        </div>
+        {/* The section already names the normal state. Show only what differs from it. */}
+        {hint.urgent || isClosed(task.status) ? (
+          <ReasonTag muted={!hint.urgent}>{hint.label}</ReasonTag>
+        ) : null}
+        <RowBot bot={bot} />
+        <RowTime at={task.updatedAt} />
       </Link>
     </li>
   );
@@ -742,18 +670,4 @@ function taskStatusDotClass(task: TaskSummary) {
   }
 
   return "size-2 shrink-0 rounded-full bg-muted-foreground/35";
-}
-
-/**
- * Compute the Board "Needs you" section count without double-counting tasks that
- * appear in both `attention.taskAttention` (counted in `needsYouCount`) and
- * `groups.needsAttention` (rendered in the Board list).
- */
-export function boardNeedsYouTotal(
-  needsYouCount: number,
-  taskAttentionCount: number,
-  unassignedReviewsCount: number,
-  needsAttentionCount: number,
-): number {
-  return needsYouCount - taskAttentionCount + unassignedReviewsCount + needsAttentionCount;
 }

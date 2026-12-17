@@ -2,6 +2,7 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { isEmbeddedNativeWeb, postNativeHost } from "../lib/native-host";
+import { Select } from "./form";
 
 // This browser preference is independent of dex settings. `system` follows the OS until a choice is made.
 const key = "dex-theme";
@@ -132,6 +133,31 @@ export function AppearanceSegments() {
         </button>
       ))}
     </div>
+  );
+}
+
+/** The theme as one Select, for settings forms that use one control style. */
+export function ThemeSelect({ id, className }: { id?: string; className?: string }) {
+  const selected = useThemeChoice();
+
+  return (
+    <Select
+      id={id}
+      aria-label="Theme"
+      className={className}
+      value={selected}
+      onChange={(event) => {
+        const next = themeOptions.find(({ value }) => value === event.target.value);
+
+        if (next) setThemeChoice(next.value);
+      }}
+    >
+      {themeOptions.map(({ value, label }) => (
+        <option key={value} value={value}>
+          {label}
+        </option>
+      ))}
+    </Select>
   );
 }
 

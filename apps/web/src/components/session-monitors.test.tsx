@@ -87,7 +87,7 @@ test("visual tiers: live process shows terracotta pulse, explicit label, and liv
   const html = renderStrip([proc], undefined);
 
   expect(html).toContain('aria-label="Monitors"');
-  expect(html).toContain('aria-label="Monitors: 1 active"');
+  expect(html).toContain('aria-label="Monitors: 1 active, 1 active monitor, Run unit tests"');
   expect(html).toContain("bg-primary motion-safe:animate-pulse");
   expect(html).toContain("Run unit tests");
 });
@@ -116,13 +116,20 @@ test("visual tiers: needs-attention child or unknown monitor uses warm orange an
   expect(view.tier).toBe("attention");
   expect(view.totalActive).toBe(2);
   expect(view.summary).toBe("2 active");
-  expect(view.preview).toEqual({ title: "Deploy check", mono: false, meta: "Needs you" });
+  expect(view.preview).toEqual({
+    child: stalledChild,
+    title: "Deploy check",
+    mono: false,
+    meta: "Needs you",
+  });
 
   const html = renderStrip([proc], board);
 
   expect(html).toContain("bg-orange");
   expect(html).toContain("border-orange/40");
-  expect(html).toContain('aria-label="Monitors: 2 active"');
+  expect(html).toContain(
+    'aria-label="Monitors: 2 active, 1 sub-session, 1 active monitor, Deploy check, Needs you"',
+  );
   expect(html).toContain("Deploy check");
   expect(html).toContain("Needs you");
 });
@@ -265,4 +272,14 @@ test("boardAttention activeMonitors change triggers monitor list invalidation on
   expect(shouldInvalidateMonitors(0, 1)).toBe(true);
   expect(shouldInvalidateMonitors(2, 1)).toBe(true);
   expect(shouldInvalidateMonitors(1, undefined)).toBe(false);
+});
+
+test("the island distinguishes unconfirmed monitors from active work and limits the avatar stack", () => {
+  const children = [41, 42, 43].map((id) => makeChild({ id }));
+  const html = renderStrip([makeMonitor({ state: "unknown", label: "Detached" })], makeBoard(children));
+  expect(html).toContain(
+    "Monitors: 3 active, 3 sub-sessions, 1 unconfirmed monitor, Detached, State unknown",
+  );
+  expect(html.match(/<img /g)).toHaveLength(2);
+  expect(html).not.toContain("Show command");
 });

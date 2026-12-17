@@ -51,12 +51,13 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   expect(
     await browser.evaluate(() => {
       const nav = document.querySelector('nav[aria-label="Settings pages"]')!.getBoundingClientRect();
-      const title = document.getElementById("page-title")!.getBoundingClientRect();
+      const heading = [...document.querySelectorAll("h2")].find((item) => item.textContent === "Appearance")!;
+      const title = heading.getBoundingClientRect();
 
       return nav.right <= title.left && nav.bottom > title.top;
     }),
   ).toBe(true);
-  await expect(screen.getByRole("button", "System mode")).toBeVisible();
+  await expect(screen.getByRole("combobox", "Theme")).toHaveValue("system");
   await pages.getByRole("link", "Providers", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/providers");
   await screen.getByRole("heading", "Connections", { exact: true }).waitFor();
@@ -173,8 +174,11 @@ test("sets an API model context window and clears a Bot override back to inherit
     await screen.getByRole("option", /^echo$/i).click();
     await expect(screen.getByText("faux/echo", { exact: true })).toBeVisible();
     await edit.click();
+    await expect(save).toBeHidden();
     await input.fill("64000");
+    await expect(save).toBeVisible();
     await input.press("Enter");
+    await expect(save).toBeHidden();
     await expect(global).toBeVisible();
     await expect(screen.getByText("With default model · 36,000 tokens (model capacity)")).toBeVisible();
 
@@ -190,6 +194,11 @@ test("sets an API model context window and clears a Bot override back to inherit
     await expect(global).toBeVisible();
     await edit.click();
     await expect(input).toHaveValue("64000");
+    await expect(save).toBeHidden();
+    await input.fill("2000");
+    await expect(save).toBeVisible();
+    await input.fill("64000");
+    await expect(save).toBeHidden();
     await input.fill("2000");
     await input.press("Escape");
     await expect(edit).toBeVisible();

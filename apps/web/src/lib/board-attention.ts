@@ -19,6 +19,13 @@ export function boardAttentionOptions() {
 
 export const heldEventsOptions = listHeldEventsOptions;
 
+/**
+ * The one "Needs you" list: work that cannot move until the Owner acts. The sidebar badge, the
+ * app icon badge, the Activity pill, and the Board section all show `count`.
+ *
+ * Counts open questions and approvals, Tasks in review or needing attention, Automations that
+ * need setup, and held events. Unread results are not counted: they are Board Updates.
+ */
 export function attentionItems(
   attention: BoardAttention | undefined,
   heldEvents?: { events: HeldEvent[]; total: number },
@@ -34,10 +41,8 @@ export function attentionItems(
   const results = (attention?.results ?? []).filter(forBot);
   const setup = (attention?.automations ?? []).filter((item) => item.setup && forBot(item));
   const taskAttention = (attention?.taskAttention ?? []).filter((item) => !bot || item.assigneeBotId === bot);
-  // A held event has no Bot until the Owner attaches it. Blocked Tasks have their own section.
+  // A held event has no Bot until the Owner attaches it.
   const held = bot ? undefined : heldEvents;
-
-  const needsYouCount = questions.length + setup.length + taskAttention.length + (held?.total ?? 0);
 
   return {
     questions,
@@ -45,8 +50,7 @@ export function attentionItems(
     setup,
     taskAttention,
     held,
-    needsYouCount,
-    count: needsYouCount + results.length,
+    count: questions.length + setup.length + taskAttention.length + (held?.total ?? 0),
     working: sessions.some((session) => session.busy),
   };
 }

@@ -164,7 +164,7 @@ sets the order of the shell and workspace changes.
   divider on non-chat Bot sub-pages.
   Use one composer card for all Sessions, including Main, Automations, and child Sessions.
   Keep the area above the card empty when idle. Use it for alerts,
-  notices, the collapsible single-row Monitors strip (aggregating this
+  notices, the Dynamic Activity Island (aggregating this
   Session's active or unconfirmed monitors and direct active sub-sessions,
   hidden when there are no active or unconfirmed monitors, active sub-sessions,
   or errors), and exclusive focus cards for bot
@@ -181,13 +181,18 @@ sets the order of the shell and workspace changes.
   the full Context control. Use disabled or terracotta send when idle,
   ink stop when running without a draft, and a terracotta split button for
   `Steer` / `Queue` and `Stop` when running with a draft.
+  Center the island in the reading column. Limit it to 490px when collapsed
+  and 760px when expanded. Show the priority item first. For concurrent work,
+  show up to two Bot avatars with a child count and a terminal or clock with
+  a monitor count. Include unconfirmed monitors in that count only. Use a
+  bottom sheet on Mobile and expand in place on Pad and Desktop.
   Show active sub-sessions and active or
   unconfirmed reminders, checks, and processes in Monitors, omit ended
-  monitors, and keep Outbox out of this strip. Use tiered collapsed cues
+  monitors, and keep Outbox out of this island. Use tiered collapsed cues
   (red error, warm orange for needs-attention sub-sessions or unknown state,
   terracotta pulse with live `tabular-nums` elapsed time for running processes
   and sub-sessions, and quiet clock with countdown for scheduled waits; hide
-  the strip once all work ends) while showing explicit process labels and
+  the island once all work ends) while showing explicit process labels and
   on-demand live masked output tails in expanded command details. Keep approvals,
   blocking errors, and their corrective actions visible. Make each primary
   touch target at least 44px wide and 44px high. Center Jump to latest on the

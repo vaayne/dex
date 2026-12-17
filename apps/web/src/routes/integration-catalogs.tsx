@@ -10,7 +10,7 @@ import type {
   SkillCatalogEntry,
 } from "../api/generated/types.gen";
 import { Failure } from "../components/feedback";
-import { Input } from "../components/form";
+import { Input, Select } from "../components/form";
 import { Button } from "../components/ui/button";
 import { type McpDraft, requiresVault } from "../lib/mcp-declaration";
 import { matchMcpPreset, type McpPreset, mcpPresetIcon, mcpPresets } from "../lib/mcp-presets";
@@ -286,8 +286,8 @@ export function McpCatalog({
   return (
     <div className="space-y-6">
       <DirectoryHeading title="MCP servers" heading={heading} count={servers?.length} />
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="md:w-60 md:shrink-0">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="sm:w-72 sm:shrink-0">
           <CatalogSearch
             id="mcp-catalog-search"
             label="Search MCP Registry"
@@ -295,21 +295,20 @@ export function McpCatalog({
             search={search}
           />
         </div>
-        <div role="group" aria-label="MCP server categories" className="flex min-w-0 gap-1 overflow-x-auto">
+        {/* One menu instead of a chip strip, so no category is cut off at the window edge. */}
+        <Select
+          aria-label="MCP server category"
+          className="sm:w-52"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        >
           {mcpFilters.map((category) => (
-            <Button
-              key={category}
-              size="sm"
-              variant="ghost"
-              aria-pressed={filter === category}
-              className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
-              onClick={() => setFilter(category)}
-            >
-              {category}
+            <option key={category} value={category}>
+              {category === "All" ? "All categories" : category}
               {category === "Configured" && servers?.length ? ` (${servers.length})` : ""}
-            </Button>
+            </option>
           ))}
-        </div>
+        </Select>
       </div>
       {filter === "All" || filter === "Configured" ? (
         servers?.length ? (
@@ -351,7 +350,7 @@ export function McpCatalog({
               </div>
               <ul role="list" className={directoryGrid}>
                 {(preview ? matches.slice(0, 4) : matches).map((preset) => (
-                  <li key={preset.name} className="flex min-w-0 items-center gap-3">
+                  <li key={preset.name} className="group/preset flex min-w-0 items-center gap-3">
                     <span className={cn(iconTile, "font-mono text-sm font-medium")} aria-hidden>
                       <PresetIcon preset={preset} />
                     </span>
@@ -364,10 +363,12 @@ export function McpCatalog({
                         {preset.description}
                       </p>
                     </div>
+                    {/* With a mouse, Add appears on hover or focus so the list does not fill with buttons. */}
                     <Button
                       size="sm"
                       variant="outline"
                       aria-label={`Add ${preset.title}`}
+                      className="pointer-fine:opacity-0 pointer-fine:group-focus-within/preset:opacity-100 pointer-fine:group-hover/preset:opacity-100"
                       onClick={(event) => onAdd(event.currentTarget, preset)}
                     >
                       Add

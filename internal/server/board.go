@@ -25,13 +25,15 @@ func (h *handler) GetBoardAttention(ctx context.Context, _ api.GetBoardAttention
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := h.Tasks.ListTasks(ctx, task.Filter{Status: task.StatusInProgress})
+	tasks, err := h.Tasks.ListTasks(ctx, task.Filter{})
 	if err != nil {
 		return nil, err
 	}
+	// Keep this in step with the Board "Needs you" section: every Task in review, and in-progress
+	// Tasks that need attention. The Board, the sidebar badge, and the Activity pill share this count.
 	taskAttention := make([]api.BoardAttentionTaskReview, 0)
 	for _, t := range tasks {
-		if t.Task.Status == task.StatusInProgress && t.State(t.Task) == "needs_attention" {
+		if t.Task.Status == task.StatusInReview || t.Task.Status == task.StatusInProgress && t.State(t.Task) == "needs_attention" {
 			taskAttention = append(taskAttention, api.BoardAttentionTaskReview{
 				Key: task.FormatKey(t.Task.Number), Title: t.Task.Title, AssigneeBotId: t.Task.AssigneeBotID,
 			})

@@ -189,7 +189,7 @@ describe("Sessions", () => {
 
     await monitor.waitFor();
     await expect(monitor).toContainText("0/3 checks");
-    await monitor.getByRole("button", "Stop", { exact: true }).tap();
+    await monitor.getByRole("button", "Cancel", { exact: true }).tap();
     await expect(screen.getByRole("region", "Monitors")).toHaveCount(0);
   });
 

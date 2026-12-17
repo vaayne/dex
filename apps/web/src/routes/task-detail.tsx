@@ -66,7 +66,7 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   if (detail.isPending) {
     return (
       <FramedPage
-        headerTitle={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
+        breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
       >
         <Loading />
@@ -77,7 +77,7 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   if (detail.isError || !detail.data) {
     return (
       <FramedPage
-        headerTitle={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
+        breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
       >
         <Failure title="Could not load task" error={detail.error} retry={() => void detail.refetch()} />
@@ -140,7 +140,7 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
   return (
     <FramedPage
       wide={hasContext}
-      headerTitle={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
+      breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
       title={task.title}
       badge={
         <Badge variant="outline" className="font-mono text-xs font-normal">

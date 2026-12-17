@@ -4,9 +4,9 @@ import { isEmbeddedNativeWeb } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { Failure, Loading } from "../components/feedback";
 import { ModelSettings } from "../components/model-settings";
-import { Panel, Section, ShellContext } from "../components/page";
+import { Panel, Section, SettingRow, ShellContext } from "../components/page";
 import { SettingsPage } from "../components/settings-switcher";
-import { AppearanceSegments } from "../components/theme";
+import { ThemeSelect } from "../components/theme";
 import { WorkspaceSettings } from "../components/workspace-settings";
 import { Switch } from "../components/ui/switch";
 
@@ -17,34 +17,34 @@ export function GeneralSettingsPage() {
   const wide = chatWidth === "wide";
 
   return (
-    <SettingsPage
-      page="/settings/general"
-      title="General"
-      description="Manage workspace preferences and defaults for bots."
-    >
+    <SettingsPage page="/settings/general" title="General">
       {!nativeMobileTabs ? (
         <Section title="Appearance">
-          <div className="flex flex-col items-start gap-4">
-            <AppearanceSegments />
-            <Panel className="hidden w-full lg:block">
-              <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div className="min-w-0 flex-1">
-                  <label htmlFor="wide-reading-width" className="text-sm font-medium text-foreground">
-                    Wide reading width
-                  </label>
-                  <p id="wide-reading-width-hint" className="mt-0.5 text-xs text-muted-foreground">
-                    Expand the desktop chat column from 760px to 1280px.
-                  </p>
-                </div>
+          <Panel>
+            <SettingRow
+              first
+              label="Theme"
+              htmlFor="theme"
+              hint="Follow the system, or always use light or dark."
+            >
+              <ThemeSelect id="theme" className="w-full rounded-md sm:w-[220px]" />
+            </SettingRow>
+            <div className="hidden lg:block">
+              <SettingRow
+                label="Wide reading width"
+                htmlFor="wide-reading-width"
+                hintId="wide-reading-width-hint"
+                hint="Expand the desktop chat column from 760px to 1280px."
+              >
                 <Switch
                   id="wide-reading-width"
                   aria-describedby="wide-reading-width-hint"
                   checked={wide}
                   onCheckedChange={toggleChatWidth}
                 />
-              </div>
-            </Panel>
-          </div>
+              </SettingRow>
+            </div>
+          </Panel>
         </Section>
       ) : null}
       {isEmbeddedNativeWeb() ? <WorkspaceSettings /> : null}

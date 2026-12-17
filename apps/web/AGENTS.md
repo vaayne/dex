@@ -69,3 +69,11 @@ Run `mise run generate --check theme` to check both outputs without rewriting th
 Edit `src/lib/genui/catalog.ts` to change the Generative UI component catalog,
 then run `mise run generate genui` to update `internal/session/genui_prompt_gen.txt`
 and `mise run generate --check genui` to check for drift.
+
+## Session activity
+
+Keep the activity island in the Session footer when a question hides the composer.
+Use the shared Web surface for native clients. On Mobile, use the stock Drawer
+with the native Back bridge and restore focus to the trigger. Keep commands
+and masked output behind Show command. Confirm Stop for a process and cancel
+a scheduled monitor in one action.
