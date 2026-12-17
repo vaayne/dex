@@ -198,8 +198,17 @@ the binding.
 
 A CLI on the Local Runner or on a Machine can call Dex tools during its turn.
 Dex supplies the `dex` MCP server and tells the model about these tools only
-when the bridge is available. The runtime must accept MCP servers and
-credentials over stdio or HTTP. A Machine must report its bridge command and URL.
+when the bridge is available. A Machine must report its bridge command and URL.
+Dex prefers stdio and can use HTTP when the runtime accepts credentials.
+If a runtime accepts stdio servers but refuses credentials in the server
+configuration, Dex passes the bridge a private file path. Update dex-agent
+on the CLI Machine to use this mode.
+
+Dex writes the turn token to a new file for each launch (mode 0600 in a
+0700 directory). Processes under the same account can read it during the
+turn. Use a trusted CLI account and Runner. Dex removes the directory after
+each launch and revokes the grant when the turn ends or stops. A disconnect
+or crash can leave a file behind. A saved path cannot restore a revoked grant.
 
 For a workdir on another Runner, Dex gives the CLI the Session Runner ID
 and workdir path. Use the four `runner_*` tools without `runnerId`. They then

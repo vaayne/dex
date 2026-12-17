@@ -64,7 +64,7 @@ func command(ctx context.Context, args []string, input io.Reader) error {
 		return nil
 	}
 	if args[0] == cliproc.CLIMCPBridge {
-		return cliproc.RunCLIMCPBridge(ctx, input, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN"))
+		return cliproc.RunCLIMCPCommand(ctx, input, os.Stdout, args[1:])
 	}
 	private, err := defaultState()
 	if err != nil {
@@ -258,6 +258,7 @@ func run(ctx context.Context, state string, noAutoUpdate bool) error {
 	cliHostKey, _ := cliproc.HostKey(home)
 	mcpURL, _ := endpoint(cfg.Origin, cfg.RunnerID, "mcp") // The connect endpoint validated the same origin and ID.
 	readyMeta := outbound.Ready{
+		Capabilities:     []string{outbound.CapCLIMCPFile},
 		CLIHostKey:       cliHostKey,
 		CLIMCPCommand:    exePath,
 		CLIMCPURL:        mcpURL,

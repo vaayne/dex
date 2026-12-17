@@ -41,8 +41,8 @@ type dex struct {
 
 func TestMain(m *testing.M) {
 	runnertest.DispatchHelperMain()
-	if len(os.Args) == 2 && os.Args[1] == cliproc.CLIMCPBridge {
-		if err := cliproc.RunCLIMCPBridge(context.Background(), os.Stdin, os.Stdout, os.Getenv("DEX_MCP_URL"), os.Getenv("DEX_MCP_TOKEN")); err != nil {
+	if len(os.Args) >= 2 && os.Args[1] == cliproc.CLIMCPBridge {
+		if err := cliproc.RunCLIMCPCommand(context.Background(), os.Stdin, os.Stdout, os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

@@ -221,7 +221,7 @@ echo '{"outcome":{"kind":"completed"}}'
 
 func TestUserRetriesOARAfterOpenFailure(t *testing.T) {
 	t.Parallel()
-	a, b, p := oarFixture(t, false, `{"mcpTransports":["stdio"],"refusedSessionOptions":{"mcpServerCredentials":"unsupported","appendSystemPrompt":"unsupported"}}`, `
+	a, b, p := oarFixture(t, false, `{"mcpTransports":["stdio"],"refusedSessionOptions":{"mcpServers":"unsupported","appendSystemPrompt":"unsupported"}}`, `
 [ "$1 $2" = "-- demo" ]
 printf '%s' "$3" | grep -q 'Do not start background work'
 if [ ! -f retry ]; then
@@ -247,13 +247,28 @@ func TestUserKeepsOARInstructionsAcrossResumeAndReplacement(t *testing.T) {
 	for _, mode := range []string{"file", "inline"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			caps := "{}"
+			caps := `{"mcpTransports":["stdio"],"refusedSessionOptions":{"mcpServerCredentials":"unsupported"}}`
 			if mode == "inline" {
 				caps = `{"refusedSessionOptions":{"appendSystemPrompt":"unsupported"}}`
 			}
 			a, b, p := oarFixture(t, false, caps, `
 if [ "$1" = --resume ]; then
  shift 2
+ resume=yes
+fi
+if [ "$1" = --mcp-config ]; then
+ dir=$(dirname "$2")
+ grep -Fq '"--token-file","'"$dir"'/token"' "$2"
+ ! grep -Eq 'test-value|"env"|"headers"' "$2" || exit 3
+ [ "$(cat "$dir/token")" = test-value ]
+ if [ -f last ]; then [ "$(cat last)" != "$dir" ] && [ ! -e "$(cat last)" ] || exit 4; fi
+ printf %s "$dir" > last
+ shift 2
+elif [ "$1" = --append-system-prompt-file ]; then
+ echo "missing file bridge" >&2
+ exit 5
+fi
+if [ "${resume:-}" = yes ]; then
  if [ -f refuse ]; then echo 'demo session did not open: missing session' >&2; exit 1; fi
 fi
 if [ "$1" = --append-system-prompt-file ]; then
@@ -289,6 +304,40 @@ echo '{"outcome":{"kind":"completed"}}'
 				if _, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, hooks); failure != "" || writes != step.writes {
 					t.Fatalf("%s: %s (%d instruction writes)", text, failure, writes)
 				}
+			}
+		})
+	}
+}
+
+func TestUserNeedsAnAvailableBridgeForAnotherRunner(t *testing.T) {
+	t.Parallel()
+	// Given a project on a different Runner and an unavailable transport.
+	for _, tc := range []struct {
+		name, caps string
+		remote     bool
+	}{
+		{"old agent", `{"mcpTransports":["stdio"],"refusedSessionOptions":{"mcpServerCredentials":"unsupported"}}`, true},
+		{"HTTP only", `{"mcpTransports":["http"],"refusedSessionOptions":{"mcpServerCredentials":"unsupported"}}`, false},
+		{"servers refused", `{"mcpTransports":["stdio"],"refusedSessionOptions":{"mcpServers":"unsupported"}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, b, p := oarFixture(t, tc.remote, tc.caps, `touch started
+[ "$1" = --append-system-prompt-file ]
+echo '{"kind":"request","sessionId":"unbridged"}'
+echo '{"outcome":{"kind":"completed"}}'`)
+			other := *b
+			other.project = CLIToolProject{RunnerID: "other", Remote: true}
+			// When the user sends a prompt, Dex rejects it before starting the CLI.
+			_, failure := a.PromptCLI(t.Context(), other, p, CLIStream{}, fixtureCLIHooks(&other))
+			if !strings.Contains(failure, "Dex MCP bridge") || tc.remote && !strings.Contains(failure, "dex-agent") {
+				t.Fatal(failure)
+			}
+			if _, err := os.Stat(filepath.Join(b.Cwd, "started")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("unexpected launch", err)
+			}
+			if _, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, fixtureCLIHooks(b)); failure != "" || b.ExternalID != "unbridged" {
+				t.Fatalf("same Runner: %s", failure)
 			}
 		})
 	}

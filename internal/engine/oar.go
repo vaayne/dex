@@ -36,21 +36,31 @@ func oarError(message, detail string, b CLIBinding) string {
 	return message
 }
 
-func (c oarCapabilities) server(b *cliBridge) map[string]any {
-	if b == nil || c.refuses("mcpServers") || c.refuses("mcpServerCredentials") {
-		return nil
+type oarBridgeMode string
+
+const (
+	oarStdio     oarBridgeMode = "stdio"
+	oarTokenFile oarBridgeMode = "token-file"
+	oarHTTP      oarBridgeMode = "http"
+)
+
+func (c oarCapabilities) bridgeMode(b CLIBinding) oarBridgeMode {
+	if b.bridge == nil || c.refuses("mcpServers") {
+		return ""
 	}
 	if slices.Contains(c.Transports, "stdio") {
-		return map[string]any{"name": "dex", "command": b.command, "args": []string{cliproc.CLIMCPBridge},
-			"env": map[string]string{"DEX_MCP_URL": b.url, "DEX_MCP_TOKEN": b.token}}
+		if c.refuses("mcpServerCredentials") {
+			return oarTokenFile
+		}
+		return oarStdio
 	}
-	if slices.Contains(c.Transports, "http") {
-		return map[string]any{"name": "dex", "type": "http", "url": b.url, "headers": map[string]string{"Authorization": "Bearer " + b.token}}
+	if !c.refuses("mcpServerCredentials") && slices.Contains(c.Transports, "http") {
+		return oarHTTP
 	}
-	return nil
+	return ""
 }
 
-func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapabilities, server map[string]any, dir string) (args []string, hash string, err error) {
+func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapabilities, mode oarBridgeMode, dir string) (args []string, hash string, err error) {
 	write := func(name string, data []byte) error {
 		if b.remote == nil {
 			return os.WriteFile(name, data, 0600)
@@ -77,7 +87,23 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		args = append(args, "--resume", b.ExternalID)
 		history = p.Missed
 	}
-	if server != nil {
+	if mode != "" {
+		bridge := b.bridge
+		server := map[string]any{"name": "dex"}
+		switch mode {
+		case oarStdio:
+			server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge}
+			server["env"] = map[string]string{"DEX_MCP_URL": bridge.url, "DEX_MCP_TOKEN": bridge.token}
+		case oarTokenFile:
+			tokenPath := path.Join(dir, "token")
+			if err := write(tokenPath, []byte(bridge.token)); err != nil {
+				return nil, "", err
+			}
+			server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge, "--url", bridge.url, "--token-file", tokenPath}
+		case oarHTTP:
+			server["type"], server["url"] = "http", bridge.url
+			server["headers"] = map[string]string{"Authorization": "Bearer " + bridge.token}
+		}
 		data, err := json.Marshal([]map[string]any{server})
 		if err != nil {
 			return nil, "", err
@@ -89,7 +115,7 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		args = append(args, "--mcp-config", file)
 	}
 	text := history.Prompt(p.Request)
-	instructions := b.cliInstructions(target.Instructions, server != nil)
+	instructions := b.cliInstructions(target.Instructions, mode != "")
 	// The instructions always include either bridge routing or the no-tools note.
 	next := cliInstructionsHash(instructions)
 	if !c.refuses("appendSystemPrompt") {
@@ -131,13 +157,19 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 	if err != nil {
 		return "", err.Error()
 	}
-	server := caps.server(b.bridge)
-	if b.project.Remote && server == nil {
+	mode := caps.bridgeMode(b)
+	if mode == oarTokenFile && b.remote != nil && !b.remote.Info().HasCapability(outbound.CapCLIMCPFile) {
+		if b.project.Remote {
+			return "", fmt.Sprintf("Update dex-agent on the CLI Runner to use the Dex MCP bridge for Runner %s.", b.project.RunnerID)
+		}
+		mode = ""
+	}
+	if b.project.Remote && mode == "" {
 		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.project.RunnerID)
 	}
 	if b.ExternalID != "" {
 		if caps.canResume(b.ExternalID) {
-			answer, failure = a.runOAR(ctx, b, p, stream, h, caps, server)
+			answer, failure = a.runOAR(ctx, b, p, stream, h, caps, mode)
 			if failure != oarResumeRefused {
 				return answer, failure
 			}
@@ -148,7 +180,7 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 		}
 		b.ExternalID, b.InstructionsHash = "", ""
 	}
-	return a.runOAR(ctx, b, p, stream, h, caps, server)
+	return a.runOAR(ctx, b, p, stream, h, caps, mode)
 }
 
 // OAR rejects blank, flag-like and NUL-containing session IDs.
@@ -158,13 +190,13 @@ func (c oarCapabilities) canResume(id string) bool {
 
 const oarResumeRefused = "OAR refused to open the saved session."
 
-func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks, caps oarCapabilities, server map[string]any) (answer, failure string) {
+func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks, caps oarCapabilities, mode oarBridgeMode) (answer, failure string) {
 	dir, cleanup, err := cliTempDir(ctx, b.remote, "dex-oar-")
 	if err != nil {
 		return "", "Could not create the OAR temporary directory."
 	}
 	defer cleanup()
-	args, hash, err := a.oarArgs(ctx, b, p, caps, server, dir)
+	args, hash, err := a.oarArgs(ctx, b, p, caps, mode, dir)
 	if err != nil {
 		return "", "Could not prepare OAR input files."
 	}

@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +18,35 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/recally-io/dex/internal/cliproc"
 )
+
+func TestUserCannotMixBridgeCredentials(t *testing.T) {
+	// Given an invalid file, the bridge must not fall back to the environment.
+	path := filepath.Join(t.TempDir(), "private")
+	if err := os.WriteFile(path, []byte(cliproc.CLIMCPTokenPrefix+"invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "http://example.invalid"
+	t.Setenv("DEX_MCP_URL", "")
+	t.Setenv("DEX_MCP_TOKEN", "")
+	args := []string{"--url", endpoint, "--token-file", path}
+	reject := func(args []string) {
+		t.Helper()
+		err := cliproc.RunCLIMCPCommand(t.Context(), strings.NewReader(""), io.Discard, args)
+		if err == nil || err.Error() != "invalid Dex MCP bridge configuration" {
+			t.Fatal("expected a fixed configuration error")
+		}
+	}
+	// When arguments are missing, ambiguous or unreadable, no input values appear in the error.
+	reject(args[:3])
+	reject([]string{"--url", endpoint, "--url", endpoint})
+	reject([]string{"--url", endpoint, "--token-file", path + ".missing"})
+	reject(args)
+	if err := os.WriteFile(path, []byte(cliproc.CLIMCPTokenPrefix+strings.Repeat("A", 43)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEX_MCP_TOKEN", cliproc.CLIMCPTokenPrefix+"other")
+	reject(args)
+}
 
 func TestCLIMCPBridgeFallsBackFromDiscoverProbeAndListsTools(t *testing.T) {
 	t.Parallel()
