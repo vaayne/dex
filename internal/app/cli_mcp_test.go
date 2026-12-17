@@ -330,8 +330,11 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			assertDexSkillIntroductions(t, text, taskRead, slices.Contains(want, "automation_list"), kind == "Main")
 			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
-				"You are the front desk": kind == "Main", "You are the main bot loop": kind != "Main",
+				"You are the front desk": kind == "Main", "Continue until the work is complete or blocked": kind != "Main",
 				"This is a child session":                                        child,
+				"accept Tasks assigned to this Bot":                              kind == "Main",
+				"You cannot set status to done":                                  false,
+				"Never create or reopen a Task":                                  false,
 				"Use session_new, session_send, session_fork for delegation.":    slices.Contains(want, "session_new"),
 				"Start background commands with monitor_create and no schedule.": slices.Contains(want, "monitor_create"),
 				"Use ask_user when you need the user to decide":                  slices.Contains(want, "ask_user"),

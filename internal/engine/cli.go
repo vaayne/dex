@@ -43,6 +43,7 @@ type CLIRequest struct {
 	InputID     int64
 	Target      *CLITarget
 	EntryKind   string
+	Origin      string
 	Text        string
 	Attachments []Attachment
 }
@@ -132,7 +133,7 @@ func cliInput(ctx context.Context, store durable.Storage, api harness.HookApi) (
 	}
 	for _, message := range entry.Model {
 		if input, ok := message.(ai.UserMessage); ok {
-			return CLIRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.CLI, EntryKind: entry.Kind, Text: userText(input.Content), Attachments: m.Attachments}, nil
+			return CLIRequest{RequestID: m.RequestID, InputID: int64(entry.Id), TaskID: int64(api.TaskId()), Target: m.CLI, EntryKind: entry.Kind, Origin: m.Origin, Text: userText(input.Content), Attachments: m.Attachments}, nil
 		}
 	}
 	return CLIRequest{}, nil

@@ -101,12 +101,15 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		if next != b.InstructionsHash {
 			hash = next
 		}
-	} else if next != b.InstructionsHash && p.Request.EntryKind == "dex.user" && !strings.HasPrefix(strings.TrimSpace(p.Request.Text), "/") {
+	} else if next != b.InstructionsHash && !p.Request.slashCommand() {
 		header := "[Bot Instructions]"
 		if b.InstructionsHash != "" {
 			header = "[Updated Bot Instructions]"
 		}
-		text = header + "\n" + instructions + "\n\n[User Message]\n" + text
+		if text == p.Request.Text {
+			text = p.Request.inputHeader() + text
+		}
+		text = header + "\n" + instructions + "\n" + text
 		hash = next
 	}
 	text, images := a.cliPromptContent(text, p.Request, c.Images)

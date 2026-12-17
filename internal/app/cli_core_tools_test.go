@@ -242,6 +242,9 @@ func TestUserDreamReadsItsSourceThroughCLI(t *testing.T) {
 	client := connectCLIMCP(t, awaitCLIMCP(t, workspace))
 
 	// Then the Dream reads the original message, and an unrelated message stays hidden.
+	if strings.Contains(cliSystemPrompt(t, workspace), "You cannot set status to done") {
+		t.Fatal("Dream received delivery instructions")
+	}
 	got := requireCLIToolText(t, client, "memory_source_read", map[string]any{"messageId": message, "field": "user", "offset": 0})
 	var page struct {
 		Text    string `json:"text"`

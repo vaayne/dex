@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	cliHandoffHeader = "Context from earlier in this Dex session:\n"
-	cliHandoffInput  = "\nUser message:\n"
-	cliHandoffSystem = "\nCurrent input:\n"
-	cliHandoffBudget = (64 << 10) - len(cliHandoffHeader) - max(len(cliHandoffInput), len(cliHandoffSystem))
+	cliHandoffHeader     = "Context from earlier in this Dex session:\n"
+	cliHandoffInput      = "\nUser message:\n"
+	cliHandoffSystem     = "\nCurrent input:\n"
+	cliHandoffAutomation = "\nAutomation input:\n"
+	cliHandoffBudget     = (64 << 10) - len(cliHandoffHeader) - max(len(cliHandoffInput), len(cliHandoffSystem), len(cliHandoffAutomation))
 )
 
 // CLIPrompt keeps both views of the same pre-claim snapshot in case OAR refuses a resume.
@@ -91,6 +92,20 @@ func (h CLIHistory) HasContext() bool {
 	return len(h.lines(true)) != 0
 }
 
+func (r CLIRequest) slashCommand() bool {
+	return r.EntryKind == "dex.user" && r.Origin != "automation" && strings.HasPrefix(strings.TrimSpace(r.Text), "/")
+}
+
+func (r CLIRequest) inputHeader() string {
+	if r.EntryKind != "dex.user" {
+		return cliHandoffSystem
+	}
+	if r.Origin == "automation" {
+		return cliHandoffAutomation
+	}
+	return cliHandoffInput
+}
+
 // Prompt adds earlier context to a new input.
 func (h CLIHistory) Prompt(request CLIRequest) string {
 	lines := h.lines(false)
@@ -144,11 +159,7 @@ func (h CLIHistory) Prompt(request CLIRequest) string {
 	if cut > 0 {
 		fmt.Fprintf(&out, "[%d bytes of earlier context omitted.]\n", cut)
 	}
-	if request.EntryKind == "dex.user" {
-		out.WriteString(cliHandoffInput)
-	} else {
-		out.WriteString(cliHandoffSystem)
-	}
+	out.WriteString(request.inputHeader())
 	out.WriteString(request.Text)
 	return out.String()
 }
@@ -194,17 +205,6 @@ func handoffExcerpt(lines []handoffLine, budget int) []handoffLine {
 	return kept
 }
 
-func handoffUserText(entry durable.EntryRecord, msg ai.UserMessage) string {
-	switch entry.Kind {
-	case "dex.user", "dex.session_result", "dex.wake", "dex.task_wake":
-		if m := metadata(entry.Data); len(m.Attachments) > 0 || m.HasSuffix {
-			return m.Content // The native prompt contains attachment paths or model-only suffix.
-		}
-	}
-	_, text := compactText(msg)
-	return text
-}
-
 func (h CLIHistory) lines(firstOnly bool) []handoffLine {
 	var lines []handoffLine
 	turn := 0
@@ -212,7 +212,13 @@ func (h CLIHistory) lines(firstOnly bool) []handoffLine {
 		for _, message := range h.view.Contributions[i] {
 			switch msg := message.(type) {
 			case ai.UserMessage:
-				text := handoffUserText(entry, msg)
+				m := metadata(entry.Data)
+				var text string
+				if isDexInputEntry(entry.Kind) && (len(m.Attachments) > 0 || m.HasSuffix || m.HasTask) {
+					text = m.Content
+				} else {
+					_, text = compactText(msg)
+				}
 				if text == "" {
 					continue
 				}
@@ -221,7 +227,7 @@ func (h CLIHistory) lines(firstOnly bool) []handoffLine {
 					lines = append(lines, handoffLine{text: text})
 				default:
 					turn++
-					lines = append(lines, handoffLine{text: cliInputLabel(entry.Kind) + text, turn: turn, user: true})
+					lines = append(lines, handoffLine{text: cliInputLabel(entry.Kind, m.Origin) + text, turn: turn, user: true})
 				}
 			case ai.AssistantMessage:
 				// Only the anchored turn can add an effective CLI answer to this binding.
@@ -275,7 +281,10 @@ func (h CLIHistory) lines(firstOnly bool) []handoffLine {
 	return lines
 }
 
-func cliInputLabel(kind string) string {
+func cliInputLabel(kind, origin string) string {
+	if kind == "dex.user" && origin == "automation" {
+		return "Automation: "
+	}
 	switch kind {
 	case "dex.task_wake":
 		return "Task wake: "

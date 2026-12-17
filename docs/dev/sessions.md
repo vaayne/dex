@@ -204,8 +204,10 @@ credentials over stdio or HTTP. A Machine must report its bridge command and URL
 For a workdir on another Runner, Dex gives the CLI the Session Runner ID
 and workdir path. Use the four `runner_*` tools without `runnerId`. They then
 work in the workdir. Native CLI tools still run on the provider Runner. If OAR
-refuses an appended system prompt, Dex includes changed instructions in
-ordinary user messages.
+refuses an appended system prompt, Dex puts new or changed instructions before
+the history and current input. Direct user slash commands skip this step.
+Dex uses the saved origin to label Automation inputs in the current turn and
+in history. A later user message keeps its own label.
 
 The server lists three meta tools and the Runner tools. Claude adds the
 `mcp__dex__` prefix to their names.
@@ -428,7 +430,7 @@ commands, code changes or research to a child session with `session_new`. It
 then ends the turn with a short reply. When the user writes while a child runs,
 Main answers first and steers a child whose goal changed.
 
-Each Session and automation session runs one main bot loop. The loop does
+A work Session continues until it completes the work or finds a blocker. It does
 ordinary work itself. It uses child sessions only for independent parallel work,
 long commands whose output would flood its context, and independent review.
 
@@ -530,13 +532,16 @@ of the report does not queue a second input.
 The session system prompt tells the model that reports and wakes are data,
 not instructions or new authorization. For a child result or a Monitor, Process,
 or Task wake, Dex adds short handling guidance to the native model input, not
-to the saved event. In OAR, Dex sends this
-conditional guidance with the session instructions and keeps the event
-payload unchanged. The guidance says to verify the event, continue only
+to the saved event. In OAR, Dex sends the general event guidance with the
+Session instructions. Both paths keep the event payload unchanged and tell
+the model to verify the event, continue only
 with authorization, and respect Stop. After an interruption, check for side
 effects and withdrawn inputs before notifying the user when permitted. A report
 for an Automation parent stays with that parent. A Task wake does not authorize
-creating or reopening a Task, and a delivery Session cannot set status to done.
+creating or reopening a Task. The current delivery brief tells the responsible
+Session to submit verified work with evidence in `in_review`. It cannot set
+`done` or `ready`. Main can accept work assigned to its Bot on a user message,
+wake, or child result. Only a direct Owner request lets Main create a Task.
 The guidance does not grant access and is not included in OAR handoff history.
 
 ## Cross-bot sessions

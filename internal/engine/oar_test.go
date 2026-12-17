@@ -454,3 +454,57 @@ func TestUserGetsConfirmedAnswerAfterCLIProviderRemoval(t *testing.T) {
 		t.Fatalf("missing confirmed answer: %+v", got)
 	}
 }
+
+func TestUserKeepsInstructionsForOAREvents(t *testing.T) {
+	t.Parallel()
+	for kind, body := range map[string]string{
+		"dex.wake":           "/monitor\nsecond line",
+		"dex.session_result": `{"session-result":{"text":"report"}}`,
+		"dex.task_wake":      `{"highWaterEntryId":42,"items":[{"output":"note"}]}`,
+	} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			// Given a runtime without system prompt files.
+			connected := kind != "dex.wake"
+			caps := `{"refusedSessionOptions":{"appendSystemPrompt":"unsupported"}}`
+			if connected {
+				caps = `{"mcpTransports":["stdio"],"refusedSessionOptions":{"appendSystemPrompt":"unsupported"}}`
+			}
+			a, b, p := oarFixture(t, false, caps, `
+if [ "$1" = --resume ]; then
+ echo 'demo session did not open: missing session' >&2
+ exit 1
+fi
+if [ "$1" = --mcp-config ]; then shift 2; fi
+printf '%s' "$3" > prompt
+echo '{"kind":"request","sessionId":"saved"}'
+echo '{"outcome":{"kind":"completed"}}'
+`)
+			b.SystemEventGuidance = "Respect Stop."
+			b.bridge.prompt = "session role " + SystemTurnTrustBoundary
+			p.Request.EntryKind, p.Request.Text = kind, body
+			hooks := fixtureCLIHooks(b)
+			hooks.OnInstructions = func(hash string) { b.InstructionsHash = hash }
+			// When the event starts a session or OAR refuses a resume.
+			for range 2 {
+				if _, failure := a.PromptCLI(t.Context(), *b, p, CLIStream{}, hooks); failure != "" {
+					t.Fatal(failure)
+				}
+				data, err := os.ReadFile(filepath.Join(b.Cwd, "prompt"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Then the event follows the instructions and retains its exact payload.
+				prompt := string(data)
+				if strings.Contains(prompt, "session role") != connected || strings.Contains(prompt, "bridge enabled") != connected || strings.Contains(prompt, cliNoDexToolNote) == connected {
+					t.Errorf("wrong bridge instructions: %q", prompt)
+				}
+				if !strings.HasPrefix(prompt, "[Bot Instructions]\n") || !strings.Contains(prompt, "bot instructions") ||
+					strings.Count(prompt, SystemTurnTrustBoundary) != 1 || strings.Contains(prompt, "User") ||
+					!strings.HasSuffix(prompt, "Current input:\n"+body) || strings.Count(prompt, body) != 1 {
+					t.Errorf("wrong event prompt: %q", prompt)
+				}
+			}
+		})
+	}
+}
