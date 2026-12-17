@@ -936,10 +936,10 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   await screen.getByRole("button", "Hide sidebar", { exact: true }).click();
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await expect(screen.getByRole("link", "All sessions", { exact: true })).toBeVisible();
-  expect(await press('[data-slot="popover-content"] a', 1)).toBe(true);
-  expect(await press('[data-slot="popover-content"] a', 2)).toBe(true);
+  expect(await press("#activity a", 1)).toBe(true);
+  expect(await press("#activity a", 2)).toBe(true);
   expect(await dragOps()).toHaveLength(2);
-  await browser.keyboard.press("Escape");
+  await browser.keyboard.press("Control+.");
   await screen.getByRole("button", /^Show sidebar/).click();
 
   const separator = screen.getByRole("separator", "Resize sidebar");

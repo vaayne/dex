@@ -111,12 +111,12 @@ test("shows persistent top-bar Activity and unified chat header controls across 
   await expect(screen.getByRole("button", "Use wide reading width", { exact: true })).toBeHidden();
 });
 
-test("auto-expands Needs you in Activity popover and clears when answered", async ({
+test("auto-expands Needs you in Activity panel and clears when answered", async ({
   app,
   browser,
   screen,
 }) => {
-  await browser.setViewport({ width: 1280, height: 840 });
+  await browser.setViewport({ width: 1440, height: 840 });
   await app.open("/board");
   const f = fixture(await browser.url());
   const ops = await f.bot("Ops", "tool");
@@ -136,16 +136,26 @@ test("auto-expands Needs you in Activity popover and clears when answered", asyn
     'ask_user {"question":"Approve the release?","options":["Ship","Hold"]}',
   );
 
-  // Needs you appears on the top-bar status pill and auto-expands inside the popover.
+  // Needs you appears on the top-bar status pill and auto-expands inside the panel.
   const pill = screen.getByRole("button", /^Sessions: \d+ needs you/);
   await expect(pill).toBeVisible({ timeout: 15_000 });
+  const width = () => browser.evaluate(() => document.getElementById("main")!.clientWidth);
+  const before = await width();
   await pill.click();
+  await expect(pill).toHaveAttribute("aria-controls", "activity");
+  await expect(pill).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(width).toBe(before - 300);
+  await browser.reload();
+  await expect(pill).toHaveAttribute("aria-pressed", "true");
+  await browser.keyboard.press("Control+.");
+  await expect(pill).toHaveAttribute("aria-pressed", "false");
+  await browser.keyboard.press("Meta+.");
 
-  const needsRegion = browser.locator('[data-slot="popover-content"] [aria-label="Needs you"]');
+  const needsRegion = browser.locator('#activity [aria-label="Needs you"]');
   await expect(needsRegion).toBeVisible();
 
   const link = browser.locator(
-    `[data-slot="popover-content"] [aria-label="Needs you"] a[href="/b/${ops.id}/s/${askSession.id}"]`,
+    `#activity [aria-label="Needs you"] a[href="/b/${ops.id}/s/${askSession.id}"]`,
   );
 
   await expect(link).toBeVisible();
@@ -159,6 +169,18 @@ test("auto-expands Needs you in Activity popover and clears when answered", asyn
   });
   await link.click();
   await expect(browser).toHaveURL(`/b/${ops.id}/s/${askSession.id}`);
+  await expect(link).toHaveAttribute("aria-current", "page");
+  await browser.setViewport({ width: 1024, height: 840 });
+  const overlayWidth = await width();
+  await browser.keyboard.press("Escape");
+  await expect(needsRegion).toHaveCount(0);
+  await expect.poll(width).toBe(overlayWidth);
+  await pill.click();
+  await browser.locator('[aria-label="Dismiss Activity"]').click();
+  await expect(needsRegion).toHaveCount(0);
+  await pill.click();
+  await link.click();
+  await expect(needsRegion).toHaveCount(0);
   await screen.getByRole("button", /Ship/).click();
   await expect(screen.getByRole("button", /Ship/)).toHaveCount(0, { timeout: 15_000 });
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();

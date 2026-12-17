@@ -347,6 +347,7 @@ test("answers questions and resolves automation updates directly from Board", as
       new Error(`${request.method} ${request.url}: ${response?.status} ${JSON.stringify(error)}`),
   );
 
+  await browser.setViewport({ width: 1440, height: 880 });
   const baseline = await attentionBaseline(client);
   const marker = randomUUID().slice(0, 8);
   const question = `Which color should the bot use for ${marker}?`;
@@ -414,6 +415,19 @@ test("answers questions and resolves automation updates directly from Board", as
 
   await expect(update).toBeVisible({ timeout: 15_000 });
   await expect(screen.getByRole("link", boardLabel(baseline + 2), { exact: true })).toBeVisible();
+
+  const count = String(baseline + 2);
+  const panel = browser.locator('#activity [aria-label="Needs you"]');
+  await expect(
+    browser.locator('main [aria-label="Needs you"]').getByText(count, { exact: true }),
+  ).toBeVisible();
+  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions: ' + count + ' needs you"]').click();
+  await expect(panel.getByText(count, { exact: true })).toBeVisible();
+  await expect(panel.getByText(question, { exact: true })).toBeVisible();
+  await panel.getByText(setupName, { exact: true }).click();
+  await expect(browser).toHaveURL(`/b/${unconfigured.id}/bot`);
+  await browser.keyboard.press("Control+.");
+  await app.open("/board");
 
   // The tool fixture expects a tool call as input. Use echo for the owner's answer.
   await updateBot({
@@ -566,6 +580,11 @@ test("sees Source events on the Task and decides held events on Board", async ({
     await review("43", "Review to dismiss from Board");
     await review("44", "Review to attach from Board");
     await app.open("/board");
+    await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
+    const held = browser.locator("#activity li").filter({ hasText: "Review to dismiss from Board" });
+    await held.getByRole("button", /review.submitted/).click();
+    await expect(held.getByRole("button", "Dismiss", { exact: true })).toBeVisible();
+    await browser.keyboard.press("Control+.");
     const dismiss = screen.getByRole("listitem").filter({ hasText: "Review to dismiss from Board" });
     const attach = screen.getByRole("listitem").filter({ hasText: "Review to attach from Board" });
     await dismiss.getByRole("button", "Dismiss", { exact: true }).tap();
@@ -744,6 +763,14 @@ test("groups Board into Needs you, In Progress, and Up Next", async ({ app, brow
     await needsYou.getByRole("link", new RegExp(otherReview.title)).click();
     await expect(browser).toHaveURL(`/board/${otherReview.key}`);
     await expect(screen.getByRole("heading", otherReview.title, { exact: true })).toBeVisible();
+
+    await browser.setViewport({ width: 1440, height: 880 });
+    await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
+    const row = browser.locator(`#activity a[href="/board/${ownerReview.key}"]`);
+    await row.click();
+    await expect(browser).toHaveURL(`/board/${ownerReview.key}`);
+    await expect(row).toHaveAttribute("aria-current", "page");
+    await browser.keyboard.press("Control+.");
 
     // Stopping an in_progress task returns it to Up Next (ready) without Stopped text,
     // and hides the In Progress column when empty.

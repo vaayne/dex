@@ -200,13 +200,13 @@ test("shows running work in Activity instead of the sidebar and drawer", async (
       throwOnError: true,
     });
 
-    // Given work on another Bot, its status is in top-bar Activity popover and in the mobile status pill.
+    // Given work on another Bot, its status is in top-bar Activity panel and in the mobile status pill.
     await app.open("/b/default");
     await expect(row).toHaveCount(0);
     const pill = screen.getByRole("button", /^Sessions:.*running/);
     await expect(pill).toBeVisible({ timeout: 15_000 });
     await pill.click();
-    await browser.locator(`[data-slot="popover-content"] [aria-label="Running"] a[href="${path}"]`).click();
+    await browser.locator(`#activity [aria-label="Running"] a[href="${path}"]`).click();
     await expect(browser).toHaveURL(path);
     await browser.setViewport({ width: 390, height: 844 });
     const header = screen.getByRole("button", /^Sessions:.*running/);
@@ -305,20 +305,14 @@ test("keeps visit order while work finishes in the background and the page reloa
   const pathA = `/b/${bot.id}/s/${a.id}`;
   const pathB = `/b/${bot.id}/s/${b.id}`;
 
-  const runningRowA = browser.locator(
-    `[data-slot="popover-content"] [aria-label="Running"] a[href="${pathA}"]`,
-  );
+  const runningRowA = browser.locator(`#activity [aria-label="Running"] a[href="${pathA}"]`);
 
   const order = () =>
     expect
       .poll(() =>
         browser.evaluate(
           ({ first, second }) =>
-            Array.from(
-              document.querySelectorAll(
-                '[data-slot="popover-content"] [aria-label="Recent"] a[data-activity-row]',
-              ),
-            )
+            Array.from(document.querySelectorAll('#activity [aria-label="Recent"] a[data-activity-row]'))
               .map((row) => row.getAttribute("href"))
               .filter((href) => href === first || href === second),
           { first: pathA, second: pathB },
@@ -359,7 +353,7 @@ test("keeps visit order while work finishes in the background and the page reloa
     await expect(screen.getByRole("button", /^Sessions:.*running/)).toBeVisible({ timeout: 15_000 });
     await screen.getByRole("button", /^Sessions:.*running/).click();
     await expect(runningRowA).toHaveAccessibleName(/Running/, { timeout: 15_000 });
-    await browser.keyboard.press("Escape");
+    await browser.keyboard.press("Control+.");
     await app.open(pathB);
     await send('bash {"command":"echo newer work"}');
     await expect(screen.getByText("tool: newer work", { exact: true })).toBeVisible({ timeout: 15_000 });
@@ -397,19 +391,16 @@ test("keeps visit order while work finishes in the background and the page reloa
   // When A's unread result is dismissed, B remains above A in visit order across reload.
   await app.open(`/b/${bot.id}`);
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-  const statusRowA = browser.locator(`[data-slot="popover-content"] a[href="${pathA}"]`);
+  const statusRowA = browser.locator(`#activity a[href="${pathA}"]`);
   await expect(statusRowA).toHaveAccessibleName(/Done|Failed/, { timeout: 15_000 });
-  await browser.locator(`[data-slot="popover-content"] a[href="${pathA}"] + button`).click();
+  await browser.locator(`#activity a[href="${pathA}"] + button`).click();
 
   // Other E2E tests on the shared server can leave unread completions that fill the 5-row Recent budget.
-  const markAllRead = browser
-    .locator('[data-slot="popover-content"]')
-    .getByRole("button", "Mark read", { exact: true });
+  const markAllRead = browser.locator("#activity").getByRole("button", "Mark read", { exact: true });
 
   if ((await markAllRead.count()) > 0) await markAllRead.click();
   await order();
   await browser.reload();
-  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await order();
 });
 
@@ -467,30 +458,27 @@ test("reads finished work on open or by dismissal and keeps the history", async 
   await app.open(`/b/${bot.id}`);
   const openedPath = `/b/${bot.id}/s/${opened.id}`;
   const readPath = `/b/${bot.id}/s/${read.id}`;
-  const popover = browser.locator('[data-slot="popover-content"]');
+  const panel = browser.locator("#activity");
 
-  const recentRow = (path: string) =>
-    browser.locator(`[data-slot="popover-content"] [aria-label="Recent"] a[href="${path}"]`);
+  const recentRow = (path: string) => browser.locator(`#activity [aria-label="Recent"] a[href="${path}"]`);
 
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
   await expect(recentRow(openedPath)).toBeVisible();
   await expect(recentRow(readPath)).toBeVisible();
   await recentRow(openedPath).click();
   await expect(browser).toHaveURL(openedPath);
-  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-  await expect(recentRow(openedPath)).toHaveCount(0, { timeout: 15_000 });
+  await expect(panel.getByRole("button", `Mark ${opened.title} as read`, { exact: true })).toHaveCount(0, {
+    timeout: 15_000,
+  });
 
   // Mark the other unread row without navigating and reopen it from All sessions.
-  await browser
-    .locator(`[data-slot="popover-content"] [aria-label="Recent"] a[href="${readPath}"] + button`)
-    .click();
+  await browser.locator(`#activity [aria-label="Recent"] a[href="${readPath}"] + button`).click();
   await expect(recentRow(readPath)).toHaveCount(0);
   await expect(browser).toHaveURL(openedPath);
-  await popover.getByRole("link", "All sessions", { exact: true }).click();
+  await panel.getByRole("link", "All sessions", { exact: true }).click();
   await browser.locator(`main a[href="${readPath}"]`).click();
   await expect(browser).toHaveURL(readPath);
-  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-  await popover.getByRole("link", "All sessions", { exact: true }).click();
+  await panel.getByRole("link", "All sessions", { exact: true }).click();
   await browser.locator(`main a[href="${openedPath}"]`).click();
   await expect(browser).toHaveURL(openedPath);
 });
