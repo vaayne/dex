@@ -52,7 +52,7 @@ echo '{"outcome":{"kind":"completed"}}'`,
 func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 	t.Parallel()
 	// Given a CLI that records every invocation, including refused opens.
-	for _, scenario := range []string{"resume", "model", "refused", "unknown", "unsupported", "invalid-id", "ambiguous", "slash"} {
+	for _, scenario := range []string{"resume", "model", "refused", "unknown", "unsupported", "invalid-id", "ambiguous", "automation", "slash"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			d := startDex(t, t.TempDir(), "")
@@ -66,9 +66,11 @@ func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 			switch scenario {
 			case "unsupported":
 				caps = `{"refusedSessionOptions":{"resume":"unsupported"}}`
-			case "slash":
+			case "slash", "automation":
 				caps = `{"refusedSessionOptions":{"resume":"unsupported","appendSystemPrompt":"unsupported"}}`
-				current = "/status"
+				if scenario == "slash" {
+					current = "/status"
+				}
 			}
 			for name, script := range map[string]string{
 				"installation": `echo '[{"runtimeId":"demo","installation":{"kind":"available"},"capabilities":` + caps + `}]'`,
@@ -101,6 +103,16 @@ echo '{"outcome":{"kind":"completed"}}'`,
 			// When the user sends another message, reuse only a valid session.
 			want := "new\n"
 			switch scenario {
+			case "automation":
+				var routine automationInfo
+				d.must(t, http.MethodPost, routinesPath, boundRoutine(id, current), &routine, http.StatusCreated)
+				run := d.runNow(t, routine.ID)
+				settledRoutine(t, d, routine.ID, run.ID)
+				prompt, _ := os.ReadFile(filepath.Join(project, "prompt"))
+				if strings.Contains(string(prompt), "[User Message]") || !strings.Contains(string(prompt), "Automation input:\n"+current+"\n\nAutomation reporting instructions") {
+					t.Errorf("wrong Automation input: %q", prompt)
+				}
+				want += "new\n"
 			case "model":
 				d.must(t, http.MethodPatch, fmt.Sprintf("/api/bots/default/sessions/%d/settings", id), map[string]string{"modelId": "other"}, nil)
 			case "ambiguous":
@@ -122,6 +134,12 @@ echo '{"outcome":{"kind":"completed"}}'`,
 			}
 			calls, _ := os.ReadFile(filepath.Join(project, "calls"))
 			prompt, _ := os.ReadFile(filepath.Join(project, "prompt"))
+			if scenario == "automation" {
+				if string(calls) != want || !strings.Contains(string(prompt), "Automation: "+current+"\n") || !strings.HasSuffix(string(prompt), "User message:\n"+current) || strings.Contains(string(prompt), "Automation reporting instructions") {
+					t.Fatalf("calls=%q, wrong handoff: %q", calls, prompt)
+				}
+				return
+			}
 			if scenario == "slash" && strings.Contains(string(prompt), "Bot Instructions]") {
 				t.Fatalf("slash command received inline instructions: %q", prompt)
 			}

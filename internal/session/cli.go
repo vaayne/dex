@@ -235,7 +235,7 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 	pin.Command, pin.Runtime = provider.Command, provider.Args
 	// Keep machine-readable CLI event bodies intact. Send guidance through the
 	// instructions path, including the initial user-turn fallback for older CLIs.
-	pin.SystemEventGuidance = systemTurnGuidance + " " + taskWakeGuidance
+	pin.SystemEventGuidance = systemTurnGuidance
 	turn.pin = pin
 
 	s.writeMu.Lock()

@@ -910,9 +910,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		input.RefreshContent = func(ctx context.Context) (string, error) { return s.freezeTaskWake(ctx, p.ID) }
 	}
 	switch {
-	case taskWake && !input.CLI:
-		input.ModelSuffix = systemTurnSuffix + taskWakeSuffix
-	case !input.CLI && (source == db.SourceChild || source == db.SourceWake):
+	case !input.CLI && (taskWake || source == db.SourceChild || source == db.SourceWake):
 		input.ModelSuffix = systemTurnSuffix
 	case source == db.SourceAutomation:
 		input.ModelSuffix = BoundRoutineCheckSuffix

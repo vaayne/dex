@@ -32,3 +32,27 @@ func TestUserGetsCLIHandoffWithLongAnswerBeforeAnUnansweredInput(t *testing.T) {
 		t.Fatal("the handoff must keep the latest question and answer excerpts before the unanswered input")
 	}
 }
+
+func TestUserGetsOnlyCurrentDeliveryBriefInCLIHandoff(t *testing.T) {
+	t.Parallel()
+	// Given a delivery input with no attachments or model suffix.
+	bots := coreEngine(t, Config{DataDir: t.TempDir()})
+	ref := coreCreate(t, bots, "alpha", coreOptions("echo"))
+	sub, err := bots.Submit(t.Context(), ref, Input{RequestID: "first", Kind: "message", Origin: "web", Content: "question", TaskContext: "old brief", Options: coreOptions("echo")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := coreWait(t, sub); out.Status != "done" {
+		t.Fatal(out)
+	}
+	// When a CLI session starts with a new brief.
+	h, err := bots.CLIHistory(t.Context(), ref, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := h.Prompt(CLIRequest{EntryKind: "dex.user", Text: "Dex Task: new brief\n\nnext"})
+	// Then the previous user input contains only the original message.
+	if !strings.Contains(prompt, "User: question\n") || !strings.HasSuffix(prompt, "Dex Task: new brief\n\nnext") {
+		t.Fatal(prompt)
+	}
+}

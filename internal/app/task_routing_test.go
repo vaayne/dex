@@ -31,7 +31,8 @@ func TestUserSendsTaskContextOnceToDeliverySession(t *testing.T) {
 	path := fmt.Sprintf("/api/bots/default/sessions/%d/messages", *first.ResponsibleSessionId)
 	d.must(t, http.MethodPost, path, map[string]string{"id": uuid.NewV7().String(), "text": "Just checking in"}, nil, http.StatusAccepted)
 	d.watch(t, *first.ResponsibleSessionId).until(t, "follow-up in Session", func(tr *transcript) bool {
-		return slices.ContainsFunc(tr.items, func(i item) bool { return i.Kind == "user" && i.Text == "Just checking in" })
+		return answeredWith("cannot set status to done or ready")(tr) && answeredWith("concrete evidence in result")(tr) &&
+			slices.ContainsFunc(tr.items, func(i item) bool { return i.Kind == "user" && i.Text == "Just checking in" })
 	})
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, tasks+"/"+first.Id, nil, &detail)
