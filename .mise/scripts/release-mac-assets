@@ -71,11 +71,19 @@ if [[ -n $(digest "$manifest") ]]; then
   fi
   if cmp -s "previous/$manifest" "$manifest"; then exit 0; fi
   if [[ $manifest == checksums.txt ]]; then
-    # A retry must keep the published Linux archives: compare names and digests, and
-    # require that the published manifest lists only Linux archives.
-    if [[ $(grep -c '  .*_linux_' checksums.txt) != $(grep -c . previous/checksums.txt) ]] ||
-       ! grep -Fxvf previous/checksums.txt <(grep '  .*_linux_' checksums.txt) >/dev/null; then
-      echo "previous/checksums.txt does not list only the published Linux archives" >&2
+    # A retry must keep the published Linux archives and never drop published darwin
+    # archives: the published linux lines must match this build exactly, and any
+    # published darwin line must still be present with the same digest.
+    grep '  .*_linux_' previous/checksums.txt > previous-linux.txt
+    grep '  .*_linux_' checksums.txt > built-linux.txt
+    if ! cmp -s previous-linux.txt built-linux.txt; then
+      echo "previous/checksums.txt linux entries differ from this build" >&2
+      exit 1
+    fi
+    grep '  .*_darwin_' previous/checksums.txt > previous-darwin.txt || true
+    if [[ -s previous-darwin.txt ]] &&
+       ! cmp -s <(sort previous-darwin.txt) <(grep -Fxf previous-darwin.txt checksums.txt | sort); then
+      echo "previous/checksums.txt darwin entries are missing from this build" >&2
       exit 1
     fi
   fi
