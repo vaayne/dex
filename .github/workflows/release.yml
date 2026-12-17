@@ -266,7 +266,12 @@ jobs:
         with:
           fetch-depth: 0
       # This tag stays on the runner. The publish job pushes the real tag after the checks pass.
-      - run: git rev-parse -q --verify "refs/tags/$RELEASE_TAG" || git tag "$RELEASE_TAG"
+      # On a mac-only resume the tag already exists on the tagged commit, so point the
+      # local tag at HEAD instead: GoReleaser only checks that the tag matches HEAD.
+      - if: needs.prepare.outputs.mac_only == 'true'
+        run: git tag -f "$RELEASE_TAG" HEAD
+      - if: needs.prepare.outputs.mac_only != 'true'
+        run: git rev-parse -q --verify "refs/tags/$RELEASE_TAG" || git tag "$RELEASE_TAG"
       - uses: jdx/mise-action@v5.6.0
         with:
           install: true
