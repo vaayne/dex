@@ -301,6 +301,10 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 	if !onMain {
 		faceStyle.MaxWidth = core.Pt(110)
 	}
+	var mainCheck core.Node
+	if onMain {
+		mainCheck = ui.Icon(lucide.Check, 14, colors.Text)
+	}
 	return ui.Menu{
 		TestID:    "bot-header-menu",
 		LabelFunc: labelFunc,
@@ -322,7 +326,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 			ui.MenuItem{
 				TestID:   "bot-menu-main-chat",
 				Text:     locales.MainChat(cx),
-				Checked:  func() bool { return onMain },
+				Trailing: mainCheck,
 				OnSelect: func() { s.open(nativeRoute{kind: routeChat, botID: botID}) },
 			},
 			ui.MenuItem{
