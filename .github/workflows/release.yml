@@ -192,7 +192,11 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/smoke"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt --output published.txt
-          grep '  .*_linux_' published.txt | cmp - <(grep '  .*_linux_' checksums.txt)
+          # The published file may already list darwin archives if a previous resume
+          # uploaded them before failing; only the linux lines must match this build.
+          grep '  .*_linux_' published.txt > published-linux.txt
+          grep '  .*_linux_' checksums.txt > built-linux.txt
+          cmp published-linux.txt built-linux.txt
       - &smoke-server
         name: Smoke test
         id: smoke
