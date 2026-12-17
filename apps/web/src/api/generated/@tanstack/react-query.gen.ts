@@ -996,7 +996,7 @@ export const setProviderMutation = (options?: Partial<Options<SetProviderData>>)
 export const getProviderQuotaQueryKey = (options: Options<GetProviderQuotaData>) => createQueryKey('getProviderQuota', options);
 
 /**
- * Starts the CLI of a saved OAR provider on its Runner and reads the account quota. Each call starts a new CLI process. 404 when the provider is not a saved OAR provider. 400 when the CLI cannot report the quota, for example when it needs a login.
+ * Read saved CLI usage. Cached never starts the CLI. Current uses 10 minutes, other (default) uses 30 minutes. Refresh respects a 30 second cooldown. Return 404 for a missing or replaced registration and 400 for probe failures. A cached read without checkedAt has no successful snapshot.
  *
  */
 export const getProviderQuotaOptions = (options: Options<GetProviderQuotaData>) => queryOptions<GetProviderQuotaResponse, GetProviderQuotaError, GetProviderQuotaResponse, ReturnType<typeof getProviderQuotaQueryKey>>({

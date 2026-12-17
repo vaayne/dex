@@ -347,7 +347,7 @@ function ProviderCard({
           ))}
         </ul>
       ) : null}
-      {isCli && !p.error ? <ProviderQuota providerId={p.id} name={p.name} /> : null}
+      {isCli && !p.error ? <ProviderQuota providerId={p.id} /> : null}
     </Panel>
   );
 }

@@ -585,6 +585,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 				native.MarkStale(botID, "Runner settings")
 			})
 			native.MarkRunnerChanged(id)
+			if native.Catalog.ResetRunnerQuota(id) {
+				changes.Publish(change.TopicSettings)
+			}
 		},
 		Runners:     envs.Runners(),
 		System:      sys,

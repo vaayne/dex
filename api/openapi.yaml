@@ -1011,11 +1011,18 @@ paths:
         schema: { type: string }
     get:
       operationId: getProviderQuota
+      parameters:
+        - name: mode
+          in: query
+          schema: { type: string, enum: [cached, current, other, refresh] }
+        - name: generation
+          in: query
+          schema: { type: string }
       description: >
-        Starts the CLI of a saved OAR provider on its Runner and reads the
-        account quota. Each call starts a new CLI process. 404 when the
-        provider is not a saved OAR provider. 400 when the CLI cannot report
-        the quota, for example when it needs a login.
+        Read saved CLI usage. Cached never starts the CLI. Current uses 10 minutes,
+        other (default) uses 30 minutes. Refresh respects a 30 second cooldown.
+        Return 404 for a missing or replaced registration and 400 for probe failures.
+        A cached read without checkedAt has no successful snapshot.
       responses:
         "200":
           description: The quota snapshot.
@@ -5008,6 +5015,21 @@ components:
       type: object
       required: [supported, rateLimited, windows]
       properties:
+        checkedAt: {
+          type: integer,
+          format: int64,
+          description: Last success in Unix milliseconds.,
+        }
+        failedAt: {
+          type: integer,
+          format: int64,
+          description: Last failure in Unix milliseconds.,
+        }
+        retryAt: {
+          type: integer,
+          format: int64,
+          description: Next automatic retry in Unix milliseconds.,
+        }
         supported: { type: boolean }
         plan: { type: string }
         rateLimited: {
@@ -5036,6 +5058,7 @@ components:
       required: [id, name, api, baseUrl, keySet, models]
       properties:
         id: { type: string }
+        generation: { type: string, description: Opaque CLI registration ID. }
         name: { type: string }
         api: { type: string, description: Empty for a built-in provider. }
         baseUrl: { type: string }

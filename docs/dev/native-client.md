@@ -127,6 +127,10 @@ not UI state. Quick Ask and the native store use the same workspace client.
   The host sends `dex-native-navigate` when it selects a different Web route.
   Web confirms the route with `embeddedRoute`, sends a child session title
   with `embeddedTitle`, and reports open overlays with `embeddedOverlay`.
+  The [quota bridge](web.md#cli-quota) supplies the sidebar, drawer and Pad rail.
+  Closing quota details returns keyboard focus to the entry or to the control
+  that opened the drawer if the drawer has closed.
+  On phones, the embedded General page shows quota above its settings.
   A report cannot replace a native page or an outbound route that Web has not
   confirmed. A return to the confirmed route only shows the canvas again.
   Web sends `openNativeRoute` for native pages and `authRequired` on a 401.

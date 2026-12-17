@@ -61,6 +61,7 @@ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh"
 // Provider is a provider that the user added. API is empty for a pi-ai built-in provider. The API
 // key is write-only: requests send it, responses report only whether one is saved.
 type Provider struct {
+	Generation   string                        `json:"generation,omitempty"`
 	ID           string                        `json:"id"`
 	Name         string                        `json:"name"`
 	API          string                        `json:"api"`
@@ -166,7 +167,8 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 		}
 	}
 	return Provider{
-		ID: r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
+		Generation: s.catalog.QuotaGeneration(r.ID),
+		ID:         r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
 		ModelConfigs: parseModelConfigs(r.ModelConfigs),
 		Command:      r.Command, Args: r.Args, RunnerID: r.RunnerID,
 		ModelCount: count, Error: msg,
@@ -352,8 +354,8 @@ func (s *Service) ListProviderModels(ctx context.Context, p Provider) ([]engine.
 }
 
 // ProviderQuota reads the account quota of the saved CLI provider id.
-func (s *Service) ProviderQuota(ctx context.Context, id string) (engine.CLIQuota, error) {
-	quota, err := s.catalog.CLIQuota(ctx, id)
+func (s *Service) ProviderQuota(ctx context.Context, id, generation, mode string) (engine.CLIQuota, error) {
+	quota, err := s.catalog.ReadQuota(ctx, id, generation, mode)
 	return quota, cliError(ctx, err)
 }
 
@@ -405,7 +407,7 @@ func (s *Service) registerProviders(ctx context.Context, startup bool) (*engine.
 	}
 	discovery, err := configure(ctx, providers)
 	if err == nil {
-		s.Changes.Publish(change.TopicBoard)
+		s.Changes.Publish(change.TopicBoard, change.TopicSettings)
 	}
 	return discovery, err
 }

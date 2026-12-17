@@ -1,136 +1,764 @@
-import { useQuery } from "@tanstack/react-query";
-import type { ProviderQuotaWindow } from "../api/generated/types.gen";
-import { getProviderQuotaOptions } from "../api/generated/@tanstack/react-query.gen";
-import { errorText } from "../lib/queries";
-import { ago } from "../lib/automations";
 import { useNow } from "../lib/clock";
+import {
+  useMemo,
+  createContext,
+  useContext,
+  useEffectEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { type Query, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { Gauge, TriangleAlert, RefreshCw, X } from "lucide-react";
+import { getSettingsOptions } from "../api/generated/@tanstack/react-query.gen";
+import type { Provider } from "../api/generated/types.gen";
+import {
+  quotaStatus,
+  dueAt,
+  quotaKey,
+  readings,
+  readQuota,
+  untilText,
+  type Mode,
+  type Snapshot,
+} from "../lib/quota";
+import {
+  type QuotaSummary as Summary,
+  isEmbeddedNativeWeb,
+  postNativeHost,
+  useNativeBackOverlay,
+} from "../lib/native-host";
 import { cn } from "../lib/utils";
-import { Spinner } from "./feedback";
-import { Badge } from "./ui/badge";
+import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
+import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Button } from "./ui/button";
 
-const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+type Item = {
+  p: Provider;
+  current: boolean;
+  data?: Snapshot;
+  windows: ReturnType<typeof readings>;
+  status: string;
+  warning: boolean;
+  busy: boolean;
+  refresh?: () => void;
+};
 
-// Each read starts the CLI on its Runner, so the page reads once and the Owner refreshes on demand.
-export function ProviderQuota({ providerId, name }: { providerId: string; name: string }) {
-  const quota = useQuery({
-    ...getProviderQuotaOptions({ path: { providerId } }),
-    staleTime: 60_000,
-    retry: false,
-    refetchOnWindowFocus: false,
+// Observer updates replace query options. The query itself survives until its registration changes.
+const manualReads = new WeakSet<Query>();
+
+export const PhoneQuota = createContext(false);
+
+const Quotas = createContext<{
+  items: Item[];
+  summary: Summary;
+  open: (el: HTMLElement) => void;
+  now: number;
+  setVisible: (el: HTMLElement, shown: boolean) => void;
+} | null>(null);
+
+const Current = createContext<(id?: string) => void>(() => {});
+
+export function useCurrentCLI(visible: boolean, id?: string) {
+  const set = useContext(Current);
+  useLayoutEffect(() => {
+    if (!visible) return;
+    set(id);
+
+    return () => set(undefined);
+  }, [visible, id, set]);
+}
+
+function summaryFor(items: Item[], mode: string): Summary {
+  const current = items.find((i) => i.current);
+  const others = items.filter((i) => !i.current && i.warning).length;
+  const name = current?.p.name || current?.p.id || "CLI quota";
+  const hidden = current?.windows.slice(2) ?? [];
+  const extra = hidden.length ? "+" + hidden.length + (hidden.some((w) => w.low) ? "!" : "") : "";
+  const status = current?.status ?? items.length + " CLI";
+
+  const windows = (current?.windows ?? []).map(({ label, text, value, low, expired }) => ({
+    label,
+    text,
+    value: expired ? 0 : value,
+    low,
+  }));
+
+  const label = [
+    "CLI quota",
+    current ? name : "",
+    mode,
+    status,
+    ...windows.map((w) => w.label + " " + w.text + (w.low ? " low" : "")),
+    others + " other CLI need attention",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return {
+    current: !!current,
+    name,
+    mode,
+    extra,
+    status,
+    label,
+    others,
+    warning: !!current?.warning,
+    windows: windows.slice(0, 2),
+  };
+}
+
+function useForeground() {
+  const [active, set] = useState(false);
+  useEffect(() => {
+    let focused = document.documentElement.dataset.windowFocused !== "false";
+
+    const update = (event?: Event) => {
+      if (event instanceof CustomEvent && event.type === "dex-native-window-focus") {
+        focused = event.detail !== false;
+      }
+
+      set(navigator.onLine && !document.hidden && focused);
+    };
+
+    update();
+    const events = ["online", "offline", "visibilitychange", "dex-native-window-focus"];
+    events.forEach((e) => window.addEventListener(e, update));
+
+    return () => events.forEach((e) => window.removeEventListener(e, update));
+  }, []);
+
+  return active;
+}
+
+export function QuotaScope({ children, canvas = true }: { children: ReactNode; canvas?: boolean }) {
+  const settings = useQuery(getSettingsOptions());
+  const location = useRouterState({ select: (s) => s.location });
+  const [id, setId] = useState<string>();
+  const [remaining, setRemaining] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [phone, setPhone] = useState(false);
+  const [hostVisible, setHostVisible] = useState(false);
+  const [visible, setVisible] = useState<Set<HTMLElement>>(() => new Set());
+  const trigger = useRef<HTMLElement | null>(null);
+  const [lastTick, setNow] = useState(Date.now);
+  const now = Math.max(lastTick, useNow());
+  const client = useQueryClient();
+  const foreground = useForeground() && canvas;
+  const entry = hostVisible || visible.size > 0;
+  const all = open || location.pathname === "/settings/providers";
+  const providers = settings.data?.providers.filter((p) => p.api === "oar") ?? [];
+  const current = providers.filter((p) => p.id === id).length === 1 ? id : undefined;
+
+  const results = useQueries({
+    queries: providers.map((p) => ({
+      queryKey: quotaKey(p),
+      enabled: false,
+      queryFn: ({ signal }: { signal: AbortSignal }) => readQuota(p, "cached", signal),
+    })),
   });
 
-  const account = quota.data;
-  const now = useNow();
-  const age = quota.dataUpdatedAt ? ago(quota.dataUpdatedAt, now) : "";
+  const mode = remaining ? "Remaining" : "Used";
+
+  const items: Item[] = providers.map((p, index) => {
+    const { data, isFetching } = results[index];
+    const windows = readings(data, remaining, now);
+    const active = current === p.id;
+
+    const status = quotaStatus(p, data, active, now);
+
+    const blocked = p.error || (data?.checkedAt && !data.supported);
+    const refresh = blocked || !foreground ? undefined : () => request(p, "refresh");
+
+    return {
+      p,
+      current: active,
+      data,
+      windows,
+      busy: isFetching,
+      status: status || (!data?.checkedAt ? (isFetching ? "Checking…" : "Pending") : ""),
+      warning: !!status || windows.some((w) => w.low),
+      refresh,
+    };
+  });
+
+  async function request(p: Provider, operation: Mode) {
+    const queryKey = quotaKey(p);
+    const cache = client.getQueryCache();
+    const query = cache.find({ queryKey });
+
+    if (!query || manualReads.has(query)) return;
+    const busy = query.state.fetchStatus === "fetching";
+
+    if (busy && operation !== "refresh") return;
+    const previous = client.getQueryData<Snapshot>(queryKey);
+
+    if (operation === "refresh") manualReads.add(query);
+
+    try {
+      if (busy) {
+        // Promote the queued read without starting a second CLI process.
+        const data = await readQuota(p, operation, new AbortController().signal, previous);
+
+        if (cache.find({ queryKey }) === query) client.setQueryData(queryKey, data);
+
+        return;
+      }
+
+      await client
+        .fetchQuery({
+          queryKey,
+          staleTime: 0,
+          retry: false,
+          queryFn: ({ signal }) => readQuota(p, operation, signal, previous),
+        })
+        .catch(() => undefined);
+    } finally {
+      if (operation === "refresh") manualReads.delete(query);
+    }
+  }
+
+  const summary = summaryFor(items, mode);
+  const embedded = isEmbeddedNativeWeb();
+  useEffect(() => {
+    if (!embedded) return;
+
+    const show = (event: Event) => {
+      const state = event instanceof CustomEvent ? event.detail : false;
+      setHostVisible(state === true);
+      setPhone(state === "phone");
+    };
+
+    const expand = () => {
+      trigger.current = null;
+      setOpen(true);
+    };
+
+    window.addEventListener("dex-native-quota-visible", show);
+    window.addEventListener("dex-native-quota-open", expand);
+
+    return () => {
+      window.removeEventListener("dex-native-quota-visible", show);
+      window.removeEventListener("dex-native-quota-open", expand);
+    };
+  }, [embedded]);
+
+  const reported = useRef("");
+  useEffect(() => {
+    if (!embedded || !canvas || !settings.data) {
+      reported.current = "";
+
+      return;
+    }
+
+    const message = {
+      op: "embeddedQuota",
+      route: location.href,
+      quota: providers.length ? summary : null,
+    } as const;
+
+    const signature = JSON.stringify(message);
+
+    if (reported.current === signature) return;
+
+    // Report after the shell confirms the route.
+    const frame = requestAnimationFrame(() => {
+      postNativeHost(message);
+      reported.current = signature;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [embedded, canvas, settings.data, location.href, providers.length, summary]);
+
+  if (open && settings.data && !providers.length) setOpen(false);
+
+  function close() {
+    setOpen(false);
+
+    if (embedded && !trigger.current) postNativeHost({ op: "quotaClosed" });
+  }
+
+  const context: NonNullable<React.ContextType<typeof Quotas>> = useMemo(
+    () => ({
+      items,
+      summary,
+      now,
+      open: (el) => {
+        trigger.current = el;
+        setOpen(true);
+      },
+      setVisible: (el, shown) =>
+        setVisible((prev) => {
+          const next = new Set(prev);
+
+          if (shown) next.add(el);
+          else next.delete(el);
+
+          return next;
+        }),
+    }),
+    [items, summary, now],
+  );
 
   return (
-    <section aria-label={`${name} quota`} className="border-t border-border px-4 py-3">
-      <div className="flex items-center gap-2">
-        <h4 className="text-xs font-medium text-muted-foreground">Quota</h4>
-        {age && !quota.isFetching ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            · checked {age === "now" ? "just now" : `${age} ago`}
-          </span>
+    <Current.Provider value={setId}>
+      <Quotas.Provider value={context}>
+        <PhoneQuota.Provider value={phone}>{children}</PhoneQuota.Provider>
+        {items.map((item) => (
+          <QuotaDemand
+            key={item.p.generation ?? item.p.id}
+            item={item}
+            demand={
+              !foreground || item.p.error
+                ? undefined
+                : item.current && (all || entry)
+                  ? "current"
+                  : all
+                    ? "other"
+                    : entry
+                      ? "cached"
+                      : undefined
+            }
+            request={request}
+            tick={setNow}
+          />
+        ))}
+        {open && items.length > 0 ? (
+          <QuotaPanel
+            trigger={trigger}
+            close={close}
+            mode={mode}
+            setRemaining={setRemaining}
+            items={items}
+            now={now}
+          />
         ) : null}
+      </Quotas.Provider>
+    </Current.Provider>
+  );
+}
+
+const refreshStyle = "rounded-lg bg-transparent px-2 text-xs max-sm:min-h-11 dex-touch:min-h-11";
+
+function QuotaPanel({
+  trigger,
+  close,
+  mode,
+  setRemaining,
+  items,
+  now,
+}: {
+  trigger: React.RefObject<HTMLElement | null>;
+  close: () => void;
+  mode: string;
+  setRemaining: (remaining: boolean) => void;
+  items: Item[];
+  now: number;
+}) {
+  useNativeBackOverlay(true, close);
+  const [sheet] = useState(() => window.matchMedia("(width < 40rem)").matches);
+  const [anchor, setAnchor] = useState({ left: 8, bottom: 8 });
+  useLayoutEffect(() => {
+    if (sheet) return;
+
+    function place() {
+      const rect = trigger.current?.getBoundingClientRect();
+      setAnchor({
+        left: Math.max(8, Math.min(innerWidth - 382, (rect?.right ?? 0) + 18)),
+        bottom: rect ? innerHeight - rect.bottom : 8,
+      });
+    }
+
+    place();
+    window.addEventListener("resize", place);
+
+    return () => window.removeEventListener("resize", place);
+  }, [sheet, trigger]);
+  const Title = sheet ? DrawerTitle : DialogTitle;
+  const busy = items.filter((i) => i.busy).length;
+
+  const content = (
+    <>
+      <div className="flex h-[54px] shrink-0 items-center gap-1.5 pl-4 pr-2.5">
+        <Title className="flex-1 text-sm font-bold">CLI quota</Title>
         <Button
-          size="xs"
-          variant="ghost"
-          className="ml-auto"
-          disabled={quota.isFetching}
-          aria-label={`Refresh ${name} quota`}
-          onClick={() => void quota.refetch()}
+          variant="outline"
+          className={refreshStyle}
+          size="sm"
+          disabled={!items.some((i) => i.refresh)}
+          onClick={() => items.forEach((i) => i.refresh?.())}
         >
-          {quota.isFetching ? <Spinner /> : null}
-          {quota.isFetching ? "Checking…" : "Refresh"}
+          Refresh all
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="max-sm:size-11 dex-touch:size-11"
+          aria-label="Close"
+          onClick={close}
+        >
+          <X />
         </Button>
       </div>
-      {quota.isError ? (
-        <p role="alert" className="mt-1.5 text-xs text-red [overflow-wrap:anywhere]">
-          {errorText(quota.error)}
-        </p>
-      ) : !account ? (
-        <p className="mt-1.5 text-xs text-muted-foreground">Starting the CLI to read the quota…</p>
-      ) : !account.supported ? (
-        <p className="mt-1.5 text-xs text-muted-foreground">This CLI does not report quota.</p>
-      ) : (
-        <div className="mt-2 flex flex-col gap-1.5">
-          <div className="flex items-center gap-2">
-            {account.plan ? <span className="truncate text-xs font-medium">{account.plan}</span> : null}
-            {account.rateLimited ? (
-              <Badge variant="destructive" className="h-5 px-2 text-xs">
-                Rate limited
-              </Badge>
-            ) : null}
-          </div>
-          {account.windows.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              The CLI reported no usage windows for this account.
-            </p>
-          ) : (
-            account.windows.map((window) => (
-              <UsageWindow
-                key={`${window.label}-${window.durationMs}`}
-                usage={window}
-                account={account.plan || name}
-                now={now}
-              />
-            ))
-          )}
-        </div>
-      )}
-    </section>
+      <div
+        role="group"
+        aria-label="Quota display"
+        className="mx-3.5 mb-3 flex shrink-0 rounded-xl bg-foreground/5 p-0.75"
+      >
+        {["Used", "Remaining"].map((m) => (
+          <Button
+            key={m}
+            variant="ghost"
+            size="sm"
+            aria-pressed={mode === m}
+            onClick={() => setRemaining(m === "Remaining")}
+            className="h-7.5 flex-1 rounded-lg text-muted-foreground aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-sm max-sm:min-h-11 dex-touch:min-h-11"
+          >
+            {m}
+          </Button>
+        ))}
+      </div>
+      <div className="min-h-0 overflow-y-auto overscroll-contain">
+        {items
+          .toSorted((a, b) => Number(b.current) - Number(a.current))
+          .map((i) => (
+            <QuotaRow key={i.p.id} item={i} mode={mode.toLowerCase()} now={now} />
+          ))}
+      </div>
+      <div className="flex shrink-0 items-center gap-2 border-t border-border bg-foreground/5 px-4 pt-2.5 pb-2.75 text-xs text-muted-foreground">
+        <span aria-live="polite" className="flex-1">
+          {busy
+            ? "Checking " + busy + " of " + items.length
+            : items.length + " CLI · " + mode + " · ≈ older value"}
+        </span>
+        <Link to="/settings/providers" className="hover:underline" onClick={close}>
+          Providers
+        </Link>
+      </div>
+    </>
   );
-}
 
-function UsageWindow({ usage, account, now }: { usage: ProviderQuotaWindow; account: string; now: number }) {
-  const { usedPercent, durationMs, resetsAt } = usage;
-  const label = usage.label || (durationMs ? untilText(durationMs) : "Usage");
-  const percent = Math.min(100, Math.max(0, usedPercent));
-  const tone = percent >= 95 ? "bg-red" : percent >= 80 ? "bg-orange" : "bg-primary";
-  const reset = resetsAt ? Date.parse(resetsAt) : NaN;
+  const onOpenChange = (open: boolean) => {
+    if (!open) close();
+  };
+
+  if (sheet)
+    return (
+      <Drawer open onOpenChange={onOpenChange}>
+        <DrawerContent finalFocus={trigger} style={{ maxWidth: 390, maxHeight: "calc(100dvh - 80px)" }}>
+          {content}
+        </DrawerContent>
+      </Drawer>
+    );
 
   return (
-    <div className="grid grid-cols-[minmax(0,8rem)_1fr] items-center gap-x-3 gap-y-0.5 text-xs sm:grid-cols-[minmax(0,10rem)_1fr]">
-      <span className="truncate text-muted-foreground" title={label}>
-        {label}
-      </span>
-      <div className="flex min-w-0 items-center gap-2">
-        <div
-          role="meter"
-          aria-label={`${account} ${label}`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-muted"
-        >
-          <div className={cn("h-full rounded-full", tone)} style={{ width: `${percent}%` }} />
-        </div>
-        <span className="shrink-0 font-mono tabular-nums text-foreground">
-          {numberFormat.format(usedPercent)}% used
-        </span>
-      </div>
-      {reset > now ? (
-        <span
-          className="col-start-2 text-muted-foreground tabular-nums"
-          title={new Date(reset).toLocaleString()}
-        >
-          Resets in {untilText(reset - now)} ·{" "}
-          {new Date(reset).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-        </span>
-      ) : null}
-    </div>
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton={false}
+        finalFocus={trigger}
+        overlayClassName="bg-foreground/3 supports-backdrop-filter:backdrop-blur-none"
+        style={{ left: anchor.left, bottom: Math.min(88, anchor.bottom) }}
+        className="top-auto flex max-h-[calc(100dvh-96px)] w-[374px] origin-bottom-left translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-raised ring-0 motion-reduce:animate-none"
+      >
+        {content}
+      </DialogContent>
+    </Dialog>
   );
 }
 
-// A short wait, for example "45 min", "3 h 12 min", or "2 d 4 h".
-function untilText(ms: number) {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
+function QuotaDemand({
+  item,
+  demand,
+  request,
+  tick,
+}: {
+  item: Item;
+  demand?: Mode;
+  request: (p: Provider, m: Mode) => void;
+  tick: (now: number) => void;
+}) {
+  const { p, data, busy } = item;
+  const client = useQueryClient();
+  const [jitter] = useState(() => Math.random() * 30000);
+  const key = p.generation;
+  const run = useEffectEvent(request);
+  useEffect(() => {
+    const queryKey = ["cli-quota", p.id, key];
 
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
+    return () => {
+      client.removeQueries({ queryKey });
+    };
+  }, [client, key, p.id]);
+  useEffect(() => {
+    if (!demand) return;
+    const queryKey = ["cli-quota", p.id, key];
 
-  if (hours < 24) return `${hours} h ${minutes % 60} min`;
+    return () => {
+      void client.cancelQueries({ queryKey, predicate: (q) => !manualReads.has(q) });
+    };
+  }, [client, demand, key, p.id]);
+  useEffect(() => {
+    if (!demand || busy) return;
+    const now = Date.now();
+    const due = data ? dueAt(data, demand === "current") : 0;
 
-  return `${Math.floor(hours / 24)} d ${hours % 24} h`;
+    if (!data || (demand !== "cached" && due <= now)) {
+      run(p, demand);
+
+      return;
+    }
+
+    if (demand === "cached" || !Number.isFinite(due)) return;
+    const reset = data.windows.some((w) => Date.parse(w.resetsAt ?? "") === due);
+    const timer = setTimeout(() => run(p, demand), due - now + (reset ? 0 : jitter));
+
+    return () => clearTimeout(timer);
+  }, [demand, busy, data, p, jitter]);
+  useEffect(() => {
+    if (!demand || !data) return;
+    const now = Date.now();
+
+    const timers = data.windows
+      .map((w) => Date.parse(w.resetsAt ?? "") - now)
+      .filter((ms) => ms > 0 && ms < 2147483647)
+      .map((ms) => setTimeout(() => tick(Date.now()), ms));
+
+    return () => timers.forEach(clearTimeout);
+  }, [demand, data, tick]);
+
+  return null;
+}
+
+export function QuotaButton({ compact = false }: { compact?: boolean }) {
+  const ctx = useContext(Quotas);
+  const ref = useRef<HTMLButtonElement>(null);
+  const present = !!ctx?.items.length;
+  const observe = useRef(ctx?.setVisible);
+  useLayoutEffect(() => {
+    const el = ref.current;
+
+    if (!present || !el) return;
+    const report = observe.current;
+    const resize = new ResizeObserver(() => report?.(el, el.offsetWidth > 0));
+    resize.observe(el);
+
+    return () => {
+      resize.disconnect();
+      report?.(el, false);
+    };
+  }, [present]);
+
+  if (!ctx || !present) return null;
+  const s = ctx.summary;
+
+  const flag = s.others ? (
+    <span className="flex items-center gap-0.5 font-semibold text-orange">
+      <TriangleAlert size={13} />
+      {s.others}
+    </span>
+  ) : null;
+
+  const stale = s.status === "Check failed" || s.status === "Expired";
+
+  return (
+    <button
+      type="button"
+      ref={ref}
+      title={s.label}
+      aria-label={s.label}
+      aria-haspopup="dialog"
+      className={cn(
+        "relative flex shrink-0 items-center gap-2 rounded-lg bg-foreground/5 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring dex-touch:bg-card dex-touch:text-dex-body",
+        compact ? "size-9 justify-center" : "@container h-[54px] w-full",
+      )}
+      onClick={(e) => ctx.open(e.currentTarget)}
+    >
+      {compact ? (
+        <>
+          <Gauge size={16} />
+          {s.warning || s.others ? (
+            <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-orange" />
+          ) : null}
+        </>
+      ) : !s.current ? (
+        <span className="flex w-full items-center gap-2 px-2 text-sm">
+          <Gauge size={16} />
+          <b className="flex-1">CLI quota</b>
+          {s.status}
+          {flag}
+        </span>
+      ) : (
+        <span className="flex w-full items-center gap-1 px-1 tabular-nums @min-[210px]:gap-2 @min-[210px]:px-2.25">
+          <span
+            className={cn(
+              "grid min-w-0 flex-1 grid-cols-1 gap-0.75",
+              s.others > 0 && s.mode === "Remaining" && "@min-[210px]:min-w-[90px]",
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-1 font-bold @min-[210px]:text-sm">
+              <span className="truncate">{s.name}</span>
+              {s.extra ? <span className={s.extra.endsWith("!") ? "text-orange" : ""}>{s.extra}</span> : null}
+              {s.status && s.windows.length ? (
+                <span className="text-xs text-orange" title={s.status}>
+                  !
+                </span>
+              ) : null}
+            </span>
+            <span className="flex items-center gap-0.5 tracking-tight text-muted-foreground">
+              <span className="truncate">{s.mode}</span>
+              {flag}
+            </span>
+          </span>
+          {s.windows.length ? (
+            <span className="grid min-w-0 gap-0.75 @min-[210px]:flex-[1.75]">
+              {s.windows.map((w) => (
+                <span
+                  key={w.label}
+                  className="grid grid-cols-[44px_minmax(38px,auto)] items-center gap-px @min-[210px]:grid-cols-[46px_1fr_minmax(38px,auto)] @min-[210px]:gap-1.25"
+                >
+                  <span className="truncate text-muted-foreground">{w.label}</span>
+                  <span className="hidden h-1 overflow-hidden rounded-full bg-foreground/10 @min-[210px]:block">
+                    <span
+                      className={cn(
+                        "block h-full rounded-full",
+                        w.low ? "bg-orange" : stale ? "bg-muted-foreground" : "bg-green",
+                      )}
+                      style={{ width: w.value + "%" }}
+                    />
+                  </span>
+                  <b className={cn("text-right", w.low && "text-orange")}>
+                    {stale && w.text !== "Expired" ? "≈" : ""}
+                    {w.text}
+                  </b>
+                </span>
+              ))}
+            </span>
+          ) : (
+            <b className={cn(s.warning && "text-orange")}>{s.status}</b>
+          )}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function ProviderQuota({ providerId }: { providerId: string }) {
+  const ctx = useContext(Quotas);
+  const item = ctx?.items.find((i) => i.p.id === providerId);
+
+  if (!ctx || !item) return null;
+
+  return <QuotaRow inline item={item} mode={ctx.summary.mode.toLowerCase()} now={ctx.now} />;
+}
+
+export function QuotaRow({
+  item,
+  mode,
+  now,
+  inline = false,
+}: {
+  item: Item;
+  mode: string;
+  now: number;
+  inline?: boolean;
+}) {
+  const { p, data, windows, status, busy, current, refresh } = item;
+  const name = p.name || p.id;
+  const stale = status === "Check failed" || status === "Expired";
+  const age = data?.checkedAt ? Math.max(0, now - data.checkedAt) : 0;
+
+  return (
+    <section
+      aria-label={name + " quota"}
+      className="border-t border-border px-4 py-3.5 text-xs [overflow-wrap:anywhere]"
+    >
+      <div className="flex items-center gap-2">
+        <h4 className="text-sm font-bold">{inline ? "Quota" : name}</h4>
+        <span className="flex-1 text-muted-foreground" title={p.id}>
+          {!inline && current ? "Current · " : ""}
+          {p.runnerId || "Local"}
+          {data?.plan ? " · " + data.plan : ""}
+        </span>
+        <Button
+          className={refreshStyle}
+          size="sm"
+          variant="outline"
+          aria-label={"Refresh " + name + " quota"}
+          disabled={!refresh}
+          onClick={refresh}
+        >
+          <RefreshCw className={busy ? "motion-safe:animate-spin" : ""} />
+          {busy ? "Checking…" : "Refresh"}
+        </Button>
+      </div>
+      <div role="status" className={status && item.warning ? "text-orange" : "text-muted-foreground"}>
+        <span>
+          {status === "Unsupported"
+            ? "This CLI does not report quota."
+            : status === "No windows"
+              ? "The CLI reported no usage windows."
+              : status}
+        </span>
+        {data?.rateLimited && status !== "Rate limited" ? " · Rate limited" : ""}
+        {data?.checkedAt ? (
+          <time
+            dateTime={new Date(data.checkedAt).toISOString()}
+            title={new Date(data.checkedAt).toLocaleString()}
+          >
+            {status ? " · " : ""}
+            {data.failedAt ? "Last success" : "Updated"} {age < 60000 ? "just now" : untilText(age) + " ago"}
+          </time>
+        ) : null}
+      </div>
+      {p.error || data?.problem ? (
+        <p role="alert" className="text-red">
+          {p.error || data?.problem}
+        </p>
+      ) : null}
+      {windows.map((w) => (
+        <div key={w.label} className="mt-3 tabular-nums">
+          <div className="flex items-center gap-1.5 text-sm leading-4.5">
+            <span>{w.label}</span>
+            <span
+              className="flex-1 text-right text-xs text-muted-foreground"
+              title={Number.isFinite(w.reset) ? new Date(w.reset).toLocaleString() : undefined}
+            >
+              {Number.isFinite(w.reset)
+                ? w.expired
+                  ? "Reset"
+                  : "Resets in " + untilText(w.reset - now)
+                : "Reset unknown"}
+            </span>
+            {!w.expired ? <span className="text-xs capitalize text-muted-foreground">{mode}</span> : null}
+            <b className={cn("min-w-12 text-right", w.low && "text-orange")}>
+              {stale && !w.expired ? "≈" : ""}
+              {w.text}
+            </b>
+          </div>
+          {!w.expired ? (
+            <div
+              role="meter"
+              aria-label={(data?.plan || name) + " " + w.label}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={w.value}
+              aria-valuetext={w.text + " " + mode}
+              className="mt-1.5 h-1.25 overflow-hidden rounded-full bg-foreground/10"
+            >
+              <div
+                className={cn(
+                  "h-full rounded-full",
+                  w.low ? "bg-orange" : stale ? "bg-muted-foreground" : "bg-green",
+                )}
+                style={{ width: w.value + "%" }}
+              />
+            </div>
+          ) : null}
+        </div>
+      ))}
+    </section>
+  );
 }

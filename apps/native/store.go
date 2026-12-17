@@ -22,6 +22,7 @@ type workspaceStore struct {
 	refreshBots      func(func())
 	refreshAttention func()
 	held             *core.Signal[*api.ListHeldEvents200JSONResponse]
+	cliCount         *core.Signal[int]
 	providerErrors   *core.Signal[int]
 	connected        *core.Signal[bool]
 	now              func() int64
@@ -48,6 +49,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		attention:        core.NewSignal[*api.BoardAttention](cx, nil),
 		attentionProblem: core.NewSignal(cx, ""),
 		held:             core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
+		cliCount:         core.NewSignal(cx, 0),
 		providerErrors:   core.NewSignal(cx, 0),
 		connected:        core.NewSignal(cx, false),
 		listeners:        make(map[string]map[*topicListener]struct{}),
@@ -84,19 +86,19 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	}, s.attention.Set, expire)
 	s.refreshAttention = refreshAttention
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
-	refreshSettings := workspaceFeed(ctx, post, func(ctx context.Context) (int, error) {
-		settings, err := client.GetSettings(ctx)
-		if err != nil {
-			return 0, err
-		}
-		count := 0
+	refreshSettings := workspaceFeed(ctx, post, client.GetSettings, func(settings *api.Settings) {
+		errors, cli := 0, 0
 		for _, p := range settings.Providers {
 			if p.Error != nil && *p.Error != "" {
-				count++
+				errors++
+			}
+			if p.Api == "oar" {
+				cli++
 			}
 		}
-		return count, nil
-	}, s.providerErrors.Set, expire)
+		s.providerErrors.Set(errors)
+		s.cliCount.Set(cli)
+	}, expire)
 	var tick func()
 	tick = func() {
 		now.Set(time.Now().UnixMilli())

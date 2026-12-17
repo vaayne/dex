@@ -97,7 +97,8 @@ func onePasswordView(o settings.OnePassword) api.OnePassword {
 
 func providerView(p settings.Provider) api.Provider {
 	out := api.Provider{
-		Id: p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, KeySet: p.KeySet, Models: p.Models,
+		Generation: optional(p.Generation),
+		Id:         p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, KeySet: p.KeySet, Models: p.Models,
 		Command: optional(p.Command), Args: optional(p.Args), RunnerId: optional(p.RunnerID), ModelCount: &p.ModelCount, Error: optional(p.Error),
 	}
 	if len(p.ModelConfigs) > 0 {
@@ -152,7 +153,7 @@ func derefSlice(s *[]string) []string {
 }
 
 func (h *handler) GetProviderQuota(ctx context.Context, req api.GetProviderQuotaRequestObject) (api.GetProviderQuotaResponseObject, error) {
-	quota, err := h.Settings.ProviderQuota(ctx, req.ProviderId)
+	quota, err := h.Settings.ProviderQuota(ctx, req.ProviderId, deref(req.Params.Generation), deref((*string)(req.Params.Mode)))
 	if err != nil {
 		return nil, err
 	}

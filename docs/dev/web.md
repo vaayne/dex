@@ -29,3 +29,23 @@ query parameters when the host and Web exchange routes.
 - Use the [native bridge](../../apps/web/src/lib/native-host.ts) for host
   services. Follow the [native client contract](native-client.md#navigation-and-os-services)
   for route ownership, shortcuts, and platform capabilities.
+
+## CLI quota
+
+The visible Session reports its effective provider. A hidden Main does not
+participate. The sidebar, quota details and Providers share one query per
+provider ID and registration generation. See [account quota](bots.md#cli-account-quota).
+Only visible online pages request probes. The entry requests current usage
+and reads other snapshots from cache. Details and Providers also request
+other due readings. Timed checks use up to 30 seconds of jitter.
+The page keeps Used or Remaining across opens. Both modes use the original
+consumption for warnings. Each window loses its number at reset.
+On desktop, the 374 px panel opens beside the quota button. On phones,
+the same content opens in a bottom sheet. Only the provider list scrolls.
+
+The native host sends `dex-native-quota-visible` with a boolean or `phone`
+for the four-tab Settings entry. The pane reports `embeddedQuota` for its route
+and opens details on `dex-native-quota-open`. The host ignores reports from
+inactive routes. A hidden canvas or an inactive host window suspends automatic
+reads. Manual refreshes finish even if the user closes the panel. The native shell
+uses the Settings count until a visible pane supplies a summary.

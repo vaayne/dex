@@ -4,6 +4,8 @@ import type { BoardAttention } from "../api/generated/types.gen";
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
 type HostMessage =
+  | { op: "embeddedQuota"; route: string; quota: QuotaSummary | null }
+  | { op: "quotaClosed" }
   | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
   | { op: "ready"; embedded: true }
   | { op: "openNativeRoute" | "embeddedRoute"; route: string }
@@ -844,3 +846,15 @@ export function decodeNativeAppInfo(value: unknown): NativeAppInfo | null {
 
   return info;
 }
+
+export type QuotaSummary = {
+  current: boolean;
+  name: string;
+  mode: string;
+  label: string;
+  warning: boolean;
+  extra: string;
+  others: number;
+  status: string;
+  windows: { label: string; text: string; value: number; low: boolean }[];
+};

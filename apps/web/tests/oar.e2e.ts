@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../src/api/generated/client";
-import { createBot, deleteProvider } from "../src/api/generated/sdk.gen";
+import { createBot, deleteProvider, setProvider, updateBot } from "../src/api/generated/sdk.gen";
 
 const command = fileURLToPath(new URL("./fixtures/oar-cli", import.meta.url));
 
@@ -99,5 +99,45 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   } finally {
     await deleteProvider({ client, path: { providerId }, throwOnError: true });
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("an open session can use a CLI model selected on another client", async ({ app, browser, screen }) => {
+  // Given a session that already has the previous model list.
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const providerId = "shared-oar-" + Date.now();
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Shared CLI", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open("/b/" + bot.id);
+  const picker = screen.getByRole("button", "Set model");
+  await expect(picker).toContainText("echo");
+
+  // When another client adds and selects a CLI.
+  await setProvider({
+    client,
+    path: { providerId },
+    body: { api: "oar", command, args: "claude", name: providerId },
+    throwOnError: true,
+  });
+
+  try {
+    await updateBot({
+      client,
+      path: { botId: bot.id },
+      body: { ...bot, provider: providerId, modelId: "model-a" },
+      throwOnError: true,
+    });
+    // Then the session accepts that model without a reload.
+    await expect(picker).toContainText("Model A");
+    await screen.getByRole("textbox", "Message Shared CLI").fill("Ready");
+    await expect(screen.getByRole("button", "Send message")).toBeEnabled();
+  } finally {
+    await deleteProvider({ client, path: { providerId }, throwOnError: true });
   }
 });

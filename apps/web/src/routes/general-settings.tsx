@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { useBotSettings } from "../lib/bot-scope";
+import { PhoneQuota, QuotaButton } from "../components/provider-quota";
 import { isEmbeddedNativeWeb } from "../lib/native-host";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { Failure, Loading } from "../components/feedback";
@@ -12,12 +13,14 @@ import { Switch } from "../components/ui/switch";
 
 export function GeneralSettingsPage() {
   const settings = useBotSettings("default");
+  const phoneQuota = useContext(PhoneQuota);
   const { nativeMobileTabs } = useContext(ShellContext);
   const chatWidth = useChatWidth();
   const wide = chatWidth === "wide";
 
   return (
     <SettingsPage page="/settings/general" title="General">
+      {phoneQuota ? <QuotaButton /> : null}
       {!nativeMobileTabs ? (
         <Section title="Appearance">
           <Panel>

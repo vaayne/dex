@@ -1044,3 +1044,52 @@ func TestUserSeesOnlyThisBotsRunningSubsessionsInMainChat(t *testing.T) {
 		t.Fatal("expected one running sub-session for Dex")
 	}
 }
+
+func TestUserOpensQuotaOnActiveCanvas(t *testing.T) {
+	t.Parallel()
+	// Given a Pad with a confirmed chat canvas.
+	app := nsgotest.Start(t, root, nsgotest.Size(800, 1280), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	// When an old canvas sends a quota, the rail ignores it.
+	send := func(route string) {
+		app.Emit(workspaceView, "hostMessage", `{"op":"embeddedQuota","route":"`+route+`","quota":{"current":true,"label":"Codex 62%","name":"Codex","mode":"Used","windows":[{"label":"5h","value":62,"text":"62%"}]}}`)
+	}
+	send("/b/default/s/9")
+	if app.Exists("id:rail-quota") {
+		t.Fatal("stale quota")
+	}
+	send("/b/default")
+	app.WaitFor("id:rail-quota", 10*time.Second)
+	app.Press("id:rail-quota")
+	// Then the same canvas opens the details, and the entry follows the layout.
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-open", "true") })
+	app.Resize(1280, 800)
+	app.WaitFor("id:sidebar-quota", 10*time.Second)
+	app.Resize(393, 852)
+	app.Back()
+	app.WaitUntil(10*time.Second, func() bool { return len(app.QueryMounted("id:tab-bar")) == 1 })
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-visible", `"phone"`) })
+}
+
+func TestUserOpensDrawerQuota(t *testing.T) {
+	t.Parallel()
+	// Given a narrow macOS window with an active CLI.
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedQuota","route":"/b/default","quota":{"current":true,"label":"Codex 62%","name":"Codex","mode":"Used"}}`)
+	// When the Owner opens the quota from the drawer.
+	app.Focus("role:button Toggle Sidebar")
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-quota", 10*time.Second)
+	app.Press("id:drawer-quota")
+	// Then the sheet closes before the canvas displays the quota.
+	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-open", "true") })
+	app.Focus("id:open-activity")
+	app.Emit(workspaceView, "hostMessage", `{"op":"quotaClosed"}`)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("role:button Toggle Sidebar").Focused })
+}

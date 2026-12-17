@@ -215,3 +215,27 @@ whitespace), and Owner origin in that transaction. An approved answer commits
 the deletion, its cleanup receipt, and the answer outcome together. Replaying
 that message does not run deletion again. A decided action answer cannot be
 withdrawn or reopened.
+
+## CLI account quota
+
+The Owner API reads quota from the workspace model catalog. Each saved CLI
+registration has an opaque generation. Provider changes publish both Board and
+Settings events, including deletion of the last provider. Unchanged registrations
+keep their generation. A replacement registration or Runner enrollment discards
+old readings, errors and queued results. An external CLI login change has no
+event or account ID in the usage protocol. Refresh after a login change.
+An unsupported CLI needs a new registration or a control process restart.
+
+`GET /api/settings/providers/{providerId}/quota` accepts a generation and a mode.
+A generation mismatch returns 404. The default mode (`other`) uses a 30-minute
+snapshot. `current` uses 10 minutes. A window reset after the last check makes
+the snapshot due. `refresh` bypasses freshness and failure backoff. All probes
+have a 30-second cooldown after completion. `cached` never starts a CLI.
+A failed probe returns 400. A cached read can still return the last success
+with `checkedAt`, `failedAt` and `retryAt` in Unix milliseconds. Automatic retries
+wait 10, 20, 40 and then 60 minutes. A rate limit is a successful reading.
+
+The catalog shares one job per registration. It runs up to two probes across
+Runners and one per Runner. Manual requests promote pending jobs. When the last
+subscriber leaves, the catalog drops pending automatic jobs. An active probe
+finishes under the CLI timeout and cleans up its temporary directory.
