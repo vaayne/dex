@@ -78,8 +78,8 @@ func (h CLIHistory) Since(seenInput int64) (CLIHistory, bool) {
 // AnchoredAt checks that no later CLI turn has replaced the interrupted input.
 func (h CLIHistory) AnchoredAt(seenInput int64, requestID string) bool {
 	for _, entry := range slices.Backward(h.view.Entries) {
-		if int64(entry.Id) == seenInput {
-			return metadata(entry.Data).RequestID == requestID
+		if isDexInputEntry(entry.Kind) {
+			return int64(entry.Id) == seenInput && metadata(entry.Data).RequestID == requestID
 		}
 	}
 	return false

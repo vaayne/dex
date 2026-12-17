@@ -68,7 +68,7 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 			t.Fatal(err)
 		}
 		sub.ExitAction = tc.exit
-		peer, err := r.service.writeOutboxOnSettle(ctx, r.q, sub, target, engine.Outcome{Status: "done", Answer: "Choose one."}, 2, false)
+		peer, err := r.service.writeOutboxOnSettle(ctx, r.q, sub, target, engine.Outcome{Status: "done", Answer: "Choose one."}, 2)
 		if err != nil || peer != tc.want {
 			t.Fatalf("%s: peer=%q, want %q; %v", tc.id, peer, tc.want, err)
 		}
@@ -78,7 +78,7 @@ func TestUserDoesNotReceiveWebOrBackgroundQuestionsOnPairedChannels(t *testing.T
 		t.Fatal(err)
 	}
 	wake.ExitAction = "ask_user"
-	if peer, err := r.service.writeOutboxOnSettle(ctx, r.q, wake, delivery, engine.Outcome{Status: "done", Answer: "Choose one."}, 2, false); err != nil || peer != "" {
+	if peer, err := r.service.writeOutboxOnSettle(ctx, r.q, wake, delivery, engine.Outcome{Status: "done", Answer: "Choose one."}, 2); err != nil || peer != "" {
 		t.Fatalf("Task wake: peer=%q, want none; %v", peer, err)
 	}
 }

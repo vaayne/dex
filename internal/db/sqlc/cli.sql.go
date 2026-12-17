@@ -24,83 +24,6 @@ func (q *Queries) ClaimCliAttempt(ctx context.Context, arg ClaimCliAttemptParams
 	return err
 }
 
-const clearCliBindingIfAnchor = `-- name: ClearCliBindingIfAnchor :exec
-UPDATE cli_bindings SET external_id = NULL, seen_input = 0,
-    usage_json = '', instructions_hash = ''
-WHERE session_id = ?1 AND seen_input = ?2
-`
-
-type ClearCliBindingIfAnchorParams struct {
-	SessionID int64 `json:"session_id"`
-	SeenInput int64 `json:"seen_input"`
-}
-
-func (q *Queries) ClearCliBindingIfAnchor(ctx context.Context, arg ClearCliBindingIfAnchorParams) error {
-	_, err := q.db.ExecContext(ctx, clearCliBindingIfAnchor, arg.SessionID, arg.SeenInput)
-	return err
-}
-
-const completeContinuedSubmission = `-- name: CompleteContinuedSubmission :one
-UPDATE submissions SET status = ?1, answer = ?2, reason = ?3,
-    settled_at = ?4, exit_action = ?5, reported_final = ?6
-WHERE id = ?7 AND session_id = ?8 AND status = 'unanswered' AND reason = ?9
-RETURNING id, session_id, content, status, answer, reason, created_at, settled_at, source_key, attachments, origin, admitted_at, when_busy, parent_request_id, result_child_id, native_answer_id, channel_context, channel_revoked, required_reply_id, stop_requested, exit_action, received_at, source, reported_final
-`
-
-type CompleteContinuedSubmissionParams struct {
-	Status        string         `json:"status"`
-	Answer        sql.NullString `json:"answer"`
-	Reason        sql.NullString `json:"reason"`
-	SettledAt     sql.NullInt64  `json:"settled_at"`
-	ExitAction    string         `json:"exit_action"`
-	ReportedFinal int64          `json:"reported_final"`
-	ID            string         `json:"id"`
-	SessionID     int64          `json:"session_id"`
-	DroppedReason sql.NullString `json:"dropped_reason"`
-}
-
-func (q *Queries) CompleteContinuedSubmission(ctx context.Context, arg CompleteContinuedSubmissionParams) (Submission, error) {
-	row := q.db.QueryRowContext(ctx, completeContinuedSubmission,
-		arg.Status,
-		arg.Answer,
-		arg.Reason,
-		arg.SettledAt,
-		arg.ExitAction,
-		arg.ReportedFinal,
-		arg.ID,
-		arg.SessionID,
-		arg.DroppedReason,
-	)
-	var i Submission
-	err := row.Scan(
-		&i.ID,
-		&i.SessionID,
-		&i.Content,
-		&i.Status,
-		&i.Answer,
-		&i.Reason,
-		&i.CreatedAt,
-		&i.SettledAt,
-		&i.SourceKey,
-		&i.Attachments,
-		&i.Origin,
-		&i.AdmittedAt,
-		&i.WhenBusy,
-		&i.ParentRequestID,
-		&i.ResultChildID,
-		&i.NativeAnswerID,
-		&i.ChannelContext,
-		&i.ChannelRevoked,
-		&i.RequiredReplyID,
-		&i.StopRequested,
-		&i.ExitAction,
-		&i.ReceivedAt,
-		&i.Source,
-		&i.ReportedFinal,
-	)
-	return i, err
-}
-
 const createCliBinding = `-- name: CreateCliBinding :exec
 INSERT INTO cli_bindings (session_id, provider_id, host_key, runner_id, cwd, model_id, command, runtime) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
@@ -140,7 +63,7 @@ func (q *Queries) DeleteCliBinding(ctx context.Context, sessionID int64) error {
 }
 
 const finishCliAttempt = `-- name: FinishCliAttempt :execrows
-UPDATE cli_attempts SET answer = ?1, failure = ?2
+UPDATE cli_attempts SET answer = ?1, failure = ?2, resume = ''
 WHERE submission_id = ?3 AND answer IS NULL AND failure IS NULL
 `
 
@@ -159,13 +82,18 @@ func (q *Queries) FinishCliAttempt(ctx context.Context, arg FinishCliAttemptPara
 }
 
 const getCliAttempt = `-- name: GetCliAttempt :one
-SELECT submission_id, answer, failure FROM cli_attempts WHERE submission_id = ?
+SELECT submission_id, answer, failure, resume FROM cli_attempts WHERE submission_id = ?
 `
 
 func (q *Queries) GetCliAttempt(ctx context.Context, submissionID string) (CliAttempt, error) {
 	row := q.db.QueryRowContext(ctx, getCliAttempt, submissionID)
 	var i CliAttempt
-	err := row.Scan(&i.SubmissionID, &i.Answer, &i.Failure)
+	err := row.Scan(
+		&i.SubmissionID,
+		&i.Answer,
+		&i.Failure,
+		&i.Resume,
+	)
 	return i, err
 }
 
@@ -267,6 +195,29 @@ func (q *Queries) SetCliProcessGroup(ctx context.Context, arg SetCliProcessGroup
 	return result.RowsAffected()
 }
 
+const setCliResume = `-- name: SetCliResume :execrows
+UPDATE cli_attempts SET resume = ?1
+WHERE submission_id = ?2 AND resume = ?3
+AND answer IS NULL AND failure IS NULL
+AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = submission_id
+  AND s.status = 'pending' AND s.stop_requested = 0 AND s.channel_revoked = 0
+  AND s.reported_final = 0 AND s.exit_action = '')
+`
+
+type SetCliResumeParams struct {
+	Next         string `json:"next"`
+	SubmissionID string `json:"submission_id"`
+	Prior        string `json:"prior"`
+}
+
+func (q *Queries) SetCliResume(ctx context.Context, arg SetCliResumeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setCliResume, arg.Next, arg.SubmissionID, arg.Prior)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setCliSeenInput = `-- name: SetCliSeenInput :execrows
 UPDATE cli_bindings SET seen_input = ?1 WHERE session_id = ?2
 `
@@ -299,22 +250,4 @@ func (q *Queries) SetCliUsage(ctx context.Context, arg SetCliUsageParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const stopContinuedSubmissions = `-- name: StopContinuedSubmissions :exec
-UPDATE submissions SET reason = 'stopped', answer = NULL, settled_at = ?1
-WHERE submissions.session_id = ?2 AND submissions.status = 'unanswered' AND submissions.reason = ?3
-  AND 'cli-resume:' || submissions.id IN (SELECT w.id FROM submissions w
-      WHERE w.session_id = ?2 AND w.status = 'pending' AND w.id LIKE 'cli-resume:%')
-`
-
-type StopContinuedSubmissionsParams struct {
-	Now           sql.NullInt64  `json:"now"`
-	SessionID     int64          `json:"session_id"`
-	DroppedReason sql.NullString `json:"dropped_reason"`
-}
-
-func (q *Queries) StopContinuedSubmissions(ctx context.Context, arg StopContinuedSubmissionsParams) error {
-	_, err := q.db.ExecContext(ctx, stopContinuedSubmissions, arg.Now, arg.SessionID, arg.DroppedReason)
-	return err
 }

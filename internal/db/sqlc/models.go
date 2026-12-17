@@ -113,6 +113,7 @@ type CliAttempt struct {
 	SubmissionID string         `json:"submission_id"`
 	Answer       sql.NullString `json:"answer"`
 	Failure      sql.NullString `json:"failure"`
+	Resume       string         `json:"resume"`
 }
 
 type CliBinding struct {

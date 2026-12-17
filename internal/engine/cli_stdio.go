@@ -35,6 +35,7 @@ var errCLIIdleLimit = errors.New("CLI idle limit reached")
 
 // CLIBinding records a CLI session on one host, OS account, and project path.
 type CLIBinding struct {
+	Enrollments                                map[string]string
 	project                                    CLIToolProject
 	Command, Runtime, HostKey, Cwd, ExternalID string
 	RunnerID                                   string

@@ -88,11 +88,7 @@ func (s *Service) withdraw(ctx context.Context, botID string, id int64, command 
 			return "", err
 		}
 	}
-	dropped := sql.NullString{String: engine.CLIRunnerDropped, Valid: true}
-	if err := q.InsertStoppedOutboxForSession(ctx, sqlc.InsertStoppedOutboxForSessionParams{DroppedReason: dropped, BotID: c.BotID, SessionID: c.ID, Now: now.Int64}); err != nil {
-		return "", err
-	}
-	if err := q.StopContinuedSubmissions(ctx, sqlc.StopContinuedSubmissionsParams{SessionID: c.ID, Now: now, DroppedReason: dropped}); err != nil {
+	if err := q.InsertStoppedOutboxForSession(ctx, sqlc.InsertStoppedOutboxForSessionParams{BotID: c.BotID, SessionID: c.ID, Now: now.Int64}); err != nil {
 		return "", err
 	}
 	if _, err := q.StopSessionSubmissions(ctx, sqlc.StopSessionSubmissionsParams{SessionID: c.ID, Now: now}); err != nil {

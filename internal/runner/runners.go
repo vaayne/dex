@@ -337,3 +337,63 @@ func (rt *Runners) close() {
 		session.client.Close()
 	}
 }
+
+// Enrollments captures the online machines used by a CLI turn. Store only a
+// fingerprint of the enrollment, never the credential used for authentication.
+func (rt *Runners) Enrollments(cli string, client *outbound.Client, project string) (map[string]string, error) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	result := make(map[string]string)
+	if rt.sessions[cli].client != client {
+		return nil, ErrUnavailable
+	}
+	for _, id := range []string{cli, project} {
+		if id == LocalID {
+			continue
+		}
+		s := rt.sessions[id]
+		if _, err := rt.sessionLocked(id, s.digest); err != nil {
+			return nil, err
+		}
+		result[id] = runnerDigest(s.digest)
+	}
+	return result, nil
+}
+
+// WaitEnrollments waits for all original machines together. A revoked
+// enrollment invalidates the turn even while the other machine is offline.
+func (rt *Runners) WaitEnrollments(ctx context.Context, expected map[string]string) error {
+	for {
+		rt.mu.Lock()
+		changed, closed := rt.changed, rt.closed
+		ready := true
+		for id, digest := range expected {
+			s := rt.sessions[id]
+			_, err := rt.sessionLocked(id, s.digest)
+			if err != nil || runnerDigest(s.digest) != digest {
+				ready = false
+			}
+		}
+		rt.mu.Unlock()
+		if closed {
+			return ErrUnavailable
+		}
+		for id, fingerprint := range expected {
+			digest, err := rt.identity(ctx, id)
+			if err != nil {
+				return err
+			}
+			if digest == "" || runnerDigest(digest) != fingerprint {
+				return ErrRunnerCredential
+			}
+		}
+		if ready {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}

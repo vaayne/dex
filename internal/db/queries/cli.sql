@@ -36,22 +36,13 @@ SELECT * FROM cli_attempts WHERE submission_id = ?;
 INSERT INTO cli_attempts (submission_id, failure) VALUES (?, ?);
 
 -- name: FinishCliAttempt :execrows
-UPDATE cli_attempts SET answer = @answer, failure = @failure
+UPDATE cli_attempts SET answer = @answer, failure = @failure, resume = ''
 WHERE submission_id = @submission_id AND answer IS NULL AND failure IS NULL;
 
--- name: ClearCliBindingIfAnchor :exec
-UPDATE cli_bindings SET external_id = NULL, seen_input = 0,
-    usage_json = '', instructions_hash = ''
-WHERE session_id = @session_id AND seen_input = @seen_input;
-
--- name: CompleteContinuedSubmission :one
-UPDATE submissions SET status = @status, answer = @answer, reason = @reason,
-    settled_at = @settled_at, exit_action = @exit_action, reported_final = @reported_final
-WHERE id = @id AND session_id = @session_id AND status = 'unanswered' AND reason = @dropped_reason
-RETURNING *;
-
--- name: StopContinuedSubmissions :exec
-UPDATE submissions SET reason = 'stopped', answer = NULL, settled_at = @now
-WHERE submissions.session_id = @session_id AND submissions.status = 'unanswered' AND submissions.reason = @dropped_reason
-  AND 'cli-resume:' || submissions.id IN (SELECT w.id FROM submissions w
-      WHERE w.session_id = @session_id AND w.status = 'pending' AND w.id LIKE 'cli-resume:%');
+-- name: SetCliResume :execrows
+UPDATE cli_attempts SET resume = @next
+WHERE submission_id = @submission_id AND resume = @prior
+AND answer IS NULL AND failure IS NULL
+AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = submission_id
+  AND s.status = 'pending' AND s.stop_requested = 0 AND s.channel_revoked = 0
+  AND s.reported_final = 0 AND s.exit_action = '');

@@ -191,36 +191,17 @@ and recent turns when possible. The full Session transcript stays in PiG.
 A new binding has no external ID. Dex saves the ID from the first root
 session event only if the binding still has no ID. A refused open can
 trigger one fresh launch only if OAR confirms that it never submitted the
-prompt and Dex clears the process group. Other run failures invalidate the
-binding, except for the Runner disconnect described below.
+prompt and Dex clears the process group. Any other run failure invalidates
+the binding.
 
-### Interrupted OAR turns
-
-If the Runner disconnects during a confirmed run before OAR returns an
-outcome, Dex can continue the turn once. Dex must have saved the CLI session
-ID, the failure receipt and the input anchor. This applies to user messages,
-parent requests, child results and Task inputs. Automation, Dream, Reset and
-Monitor wakes do not qualify. A final report or a turn-ending tool also
-prevents continuation. Stop cancels a waiting or active continuation.
-
-Dex saves a system wake in the same Session. It survives a Dex restart and
-waits for both the CLI Runner and the workdir Runner. Ordinary CLI messages
-keep their existing offline behavior. The wake takes priority over inputs
-that still wait in control storage. Dex does not reorder native follow-ups.
-If the anchor now belongs to another input, or OAR refuses `--resume`, Dex
-ends the turn without starting a new CLI session.
-
-The wake has no Owner authority. It asks the CLI to check the workspace and
-external state before it continues and to avoid repeating uncertain writes.
-Dex does not resend the original prompt. It writes the outcome to the original
-turn and sends the child result once. Channel reactions wait for this outcome
-and any required reply. Dex checks channel access again before delivery.
-
-A disconnect does not prove that the process group exited. Dex retains the
-group ID when `GroupGone` is false. The Runner checks `BlockGroup` before a
-new launch. Dex clears the group only after the Runner confirms its exit.
-Dex cannot track daemons that leave the group. CLI commands must not detach
-background processes.
+When a Runner disconnects before the root CLI turn ends, Dex keeps the admitted input
+pending if the CLI has saved a native session. It waits for the original machine
+enrollments, including the project Runner. After reconnect, Dex opens that same
+session with a system instruction to inspect the workspace before continuing.
+It does not send the original input or attachments again. The continuation can
+use Dex tools subject to system-input permissions. The successful CLI response
+supplies the final answer. Stop ends the wait. An unresolved launch without a
+confirmed disconnect remains an unknown outcome after restart.
 
 ### Dex tools from an OAR CLI
 

@@ -75,14 +75,7 @@ WHERE o.status = 'pending'
       o.kind != 'reply'
       OR NOT EXISTS (
           SELECT 1 FROM submissions p JOIN sessions pc ON pc.id = p.session_id
-          WHERE (p.status = 'pending' OR (
-                p.status = 'unanswered' AND p.reason = CAST(@dropped_reason AS TEXT)
-                AND (p.id, p.session_id) IN (
-                    SELECT substr(w.id, length('cli-resume:') + 1), w.session_id
-                    FROM submissions w WHERE w.status = 'pending' AND w.id LIKE 'cli-resume:%'
-                )
-            ))
-            AND p.origin = o.peer
+          WHERE p.status = 'pending' AND p.origin = o.peer
             AND p.rowid < coalesce(src.rowid, o.rowid)
             AND p.source = 'user' AND p.channel_revoked = 0
             AND pc.bot_id = o.bot_id
@@ -144,10 +137,7 @@ INSERT INTO outbox_messages (
 SELECT s.id, 'reply:' || @bot_id || ':' || s.id, @bot_id, s.session_id, s.id,
     'reply', s.origin, s.channel_context, 'stopped', 'pending', @now
 FROM submissions s
-WHERE s.session_id = @session_id AND s.source = 'user'
-  AND (s.status = 'pending' OR (s.status = 'unanswered' AND s.reason = @dropped_reason
-      AND EXISTS (SELECT 1 FROM submissions w WHERE w.id = 'cli-resume:' || s.id
-          AND w.session_id = s.session_id AND w.status = 'pending')))
+WHERE s.session_id = @session_id AND s.status = 'pending' AND s.source = 'user'
   AND (s.origin LIKE 'telegram:%' OR s.origin LIKE 'feishu:%' OR s.origin LIKE 'wechat:%')
   AND s.channel_revoked = 0
 ON CONFLICT DO NOTHING;
@@ -176,12 +166,9 @@ WHERE id = @submission_id AND source = 'user'
 
 -- name: GetChannelReactionReceipt :one
 SELECT s.status, s.stop_requested, s.reason, s.exit_action, s.required_reply_id,
-       CAST((s.status = 'unanswered' AND coalesce(s.reason, '') = CAST(@dropped_reason AS TEXT)
-      AND EXISTS (SELECT 1 FROM submissions w WHERE w.id = 'cli-resume:' || s.id
-          AND w.session_id = s.session_id AND w.status = 'pending')) AS INTEGER) AS continuing,
        coalesce(o.status, '') AS reply_status
 FROM submissions s LEFT JOIN outbox_messages o ON o.id = s.required_reply_id
-WHERE s.id = @id;
+WHERE s.id = ?;
 
 -- name: GetOutboxMessageBody :one
 SELECT body FROM outbox_messages WHERE id = ?;

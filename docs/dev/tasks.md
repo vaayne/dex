@@ -5,6 +5,8 @@ owns delivery. A dedicated Task Session under that Bot owns execution. Main
 manages the Bot's Tasks: it accepts Owner requests, handles Task wakes
 (`review`, `question`, `stopped`, `stalled`), sends instructions through the
 Timeline, and accepts verified `in_review` work as `done`.
+A Task whose only active work is a CLI turn waiting for its original Runner
+keeps its delivery without a stall alert. Other work retains its progress deadline.
 
 ![A Task has one responsible Session; children report to their parent](../assets/task-board.png)
 
@@ -161,13 +163,6 @@ automatic Task Outbox notices:
 - `stalled`: on a due check when an `in_progress` Task has no blockers, live
   work remains, and 2 hours have passed since `last_milestone_at` (records a
   System entry and sets `attention_reason = 'stalled'`).
-
-An [interrupted CLI turn](sessions.md#interrupted-oar-turns) can queue one
-continuation in the same Session and Task generation. If only unadmitted
-continuations remain, the Task stays queued during an offline wait. The
-two-hour check schedules another check without marking the Task as stalled.
-If continuation fails and no other work or blocker remains, delivery stops.
-A closed generation or a Task in review cannot start a continuation.
 
 Blocked Tasks never trigger `stopped` or `stalled`. Restart does not replay an
 uncertain command. A legacy active Task with ambiguous scope keeps

@@ -12,7 +12,6 @@ import (
 	"github.com/recally-io/dex/internal/channel"
 	"github.com/recally-io/dex/internal/channel/markdown"
 	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
 )
 
 const (
@@ -42,8 +41,7 @@ func (m *Manager) flush(ctx context.Context, name string, rt *runtime) (time.Dur
 		}
 	}
 	replies, err := m.q.ListPendingOutboxMessages(ctx, sqlc.ListPendingOutboxMessagesParams{
-		DroppedReason: engine.CLIRunnerDropped,
-		BotID:         m.botID, Channel: sql.NullString{String: name, Valid: true}, Now: m.now().UnixMilli(),
+		BotID: m.botID, Channel: sql.NullString{String: name, Valid: true}, Now: m.now().UnixMilli(),
 	})
 	if err != nil {
 		return 0, err

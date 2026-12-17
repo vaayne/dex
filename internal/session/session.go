@@ -880,8 +880,6 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	source := current.Source
 	input.RequestID, input.Content, input.Kind, input.Origin = current.ID, current.Content, nativeKind(source), nativeOrigin(current)
 	input.Attachments, input.WhenBusy = attachments, current.WhenBusy
-	continuation := isCLIContinuationID(current.ID)
-	input.RequireRunner = continuation
 	taskWake := source == db.SourceTask
 	delivery, scoped, err := tasksvc.ActiveDeliveryTask(ctx, s.q, conv.ID)
 	if err != nil {
@@ -898,12 +896,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		input.WhenBusy = "followUp"
 	}
 	input.BeforeAdmission = func(ctx context.Context) error {
-		// Submit skips this hook for a saved native input. A model change
-		// must not discard the result of an already admitted continuation.
-		if continuation && !input.CLI {
-			return errCLIResumeUnavailable
-		}
-		// Never admit a new generation for a request with a CLI receipt.
+		// Submit skips this hook for a saved native input. Never admit a new
+		// generation for a request that already has a CLI receipt.
 		if attempt, err := s.q.GetCliAttempt(ctx, p.ID); err == nil {
 			if droppedAfterTurn(attempt.Failure.String) {
 				return errCLIDroppedAfterTurn
@@ -966,15 +960,12 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		if errors.Is(err, errCLIDroppedAfterTurn) {
 			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.CLIDroppedAfterTurn})
 		}
-		if errors.Is(err, errCLIResumeUnavailable) {
-			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.CLIResumeUnavailable})
-		}
 		if taskWake && errors.Is(err, ErrNoModel) {
 			// Keep the pending wake slot so pointers survive until a model is configured.
 			return err
 		}
 		// Other busy inputs stay pending for settlement or the delivery backoff.
-		if !taskWake && !continuation && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
+		if !taskWake && current.WhenBusy == "reject" && errors.Is(err, engine.ErrBusy) {
 			// A rejected input is final. Retrying it would run it after the current run.
 			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: rejectedBusy})
 		}
@@ -1013,9 +1004,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 }
 
 var (
-	errCLIDroppedAfterTurn  = errors.New(engine.CLIDroppedAfterTurn)
-	errCLIResumeUnavailable = errors.New("continuation requires a CLI model")
-	errInputSettled         = errors.New("input is no longer pending")
+	errCLIDroppedAfterTurn = errors.New(engine.CLIDroppedAfterTurn)
+	errInputSettled        = errors.New("input is no longer pending")
 )
 
 func pendingInput(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Submission, error) {

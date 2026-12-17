@@ -53,8 +53,9 @@ func sendResult(ctx context.Context, q *sqlc.Queries, child sqlc.Session, sub sq
 	}
 	// A final report ends the turn and already carried its outcome to the parent. A completed
 	// settlement would only repeat it: what the run still holds as an answer is the text beside
-	// the tool call that reported, not an answer of its own.
-	if sub.ReportedFinal != 0 && outcome == "done" {
+	// the tool call that reported, not an answer of its own. A failed or interrupted settlement
+	// still sends its result, because the report did not cover it.
+	if outcome == "done" && sub.ReportedFinal != 0 {
 		return 0, nil
 	}
 	turn := sub.ID

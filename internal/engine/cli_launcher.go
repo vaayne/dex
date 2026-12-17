@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -194,6 +195,9 @@ func (a *Bots) PinCLITurn(ctx context.Context, runnerID, botID string, sessionID
 	if !project.Remote {
 		project.Cwd = pin.Cwd
 	}
+	if err == nil && pin.remote != nil {
+		pin.Enrollments, err = a.Catalog.cliRunners.Enrollments(runnerID, pin.remote, project.RunnerID)
+	}
 	pin.RunnerID, pin.project = runnerID, project
 	return pin, err
 }
@@ -312,4 +316,22 @@ func cliTempDir(ctx context.Context, client *outbound.Client, prefix string) (st
 		defer cancel()
 		_ = client.Call(cleanup, outbound.MethodRemove, &outbound.RemoveParams{Path: dir.Path, Recursive: true, Force: true}, nil)
 	}, nil
+}
+
+// RepinCLI waits for the original enrollments. A machine can disconnect
+// again during path resolution, before any continuation was sent.
+func (a *Bots) RepinCLI(ctx context.Context, hosts map[string]string, runnerID, botID string, sessionID int64, target CLITarget) (CLIBinding, error) {
+	for {
+		if err := a.Catalog.cliRunners.WaitEnrollments(ctx, hosts); err != nil {
+			return CLIBinding{}, err
+		}
+		pin, err := a.PinCLITurn(ctx, runnerID, botID, sessionID, target)
+		if errors.Is(err, outbound.ErrOffline) && ctx.Err() == nil {
+			continue
+		}
+		if err == nil && !maps.Equal(hosts, pin.Enrollments) {
+			return CLIBinding{}, runner.ErrRunnerCredential
+		}
+		return pin, err
+	}
 }

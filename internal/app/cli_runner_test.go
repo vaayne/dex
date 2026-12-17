@@ -190,7 +190,7 @@ func TestUserNeedsAnOnlineWorkdirForLocalCLI(t *testing.T) {
 }
 
 func TestUserResumesInterruptedCLIOnReconnect(t *testing.T) {
-	for _, scenario := range []string{"resume", "stop", "refused", "drop again", "exit", "restart", "queue", "anchor", "ordinary failure", "running stop", "root ended", "API before admission"} {
+	for _, scenario := range []string{"resume", "stop", "refused", "drop again", "exit", "restart", "queue", "anchor", "ordinary failure", "running stop", "root ended", "replaced", "revoked", "confirmed receipt"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			// Given a remote CLI that saves a session and blocks mid-record.
@@ -205,6 +205,7 @@ func TestUserResumesInterruptedCLIOnReconnect(t *testing.T) {
 state='%s'
 scenario='%s'
 echo "$phase $session" >> "$state/calls"
+printf '%%s\n' "$text" >> "$state/prompts"
 if [ "$scenario" = 'ordinary failure' ]; then exit 1; fi
 if [ -f "$state/first" ]; then
  rm "$state/first"
@@ -213,10 +214,11 @@ elif [ "$phase" = loaded ] && [ "$text" != "unique original prompt" ]; then
  case "$scenario" in
  refused) echo 'demo session did not open: missing' >&2; exit 1;;
  exit) exit 1;;
- 'drop again'|'running stop') read -r release < "$state/cli-release";;
+ 'drop again'|'running stop') if [ $(wc -l < "$state/calls") -lt 3 ]; then read -r release < "$state/cli-release"; fi;;
  esac
 else
  printf '{"kind":"request","sessionId":"%%s"}\n' "$session"
+ printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"text_delta","text":"before-drop|"},{"kind":"usage","usage":{"context":{"tokens":3,"contextWindow":100}}}]}}\n' "$session"
  if [ "$scenario" = 'root ended' ]; then
   printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"turn_ended","outcome":{"kind":"completed"}},{"kind":"usage","usage":{"context":{"tokens":4,"contextWindow":100}}}]}}\n' "$session"
  else
@@ -240,7 +242,14 @@ fi`, m.state, scenario), 1)
 				d.waitSettled(t, id)
 				prior = readCLIBinding(t, d, id).SeenInput
 			}
-			orig := d.send(t, id, "unique original prompt")
+			var orig string
+			if scenario == "drop again" {
+				file := d.mustUpload(t, "proof.txt", []byte("attachment evidence"))
+				orig = uuid.NewV7().String()
+				d.must(t, http.MethodPost, sessionPath(id, "messages"), map[string]any{"id": orig, "text": "unique original prompt", "attachments": []string{file.ID}}, nil, http.StatusAccepted)
+			} else {
+				orig = d.send(t, id, "unique original prompt")
+			}
 
 			if scenario == "ordinary failure" {
 				d.waitSettled(t, id)
@@ -257,122 +266,119 @@ fi`, m.state, scenario), 1)
 			eventually(t, "saved CLI session", func() (bool, any) {
 				var err error
 				b, err = q.GetCliBinding(t.Context(), id)
-				return err == nil && b.ExternalID.Valid && b.ProcessGroup != 0 && b.SeenInput == 0 && (scenario != "root ended" || b.UsageJson != ""), b
+				return err == nil && b.ExternalID.Valid && b.ProcessGroup != 0 && b.SeenInput == 0 && ((scenario != "drop again" && scenario != "confirmed receipt") || b.UsageJson != "") && (scenario != "root ended" || strings.Contains(b.UsageJson, "4")), b
 			})
-			// When the Runner drops, the original receipt waits for one durable wake.
-			m.disconnect()
-			eventually(t, "interrupted turn", func() (bool, any) {
-				s, err := q.GetSubmission(t.Context(), orig)
-				return err == nil && s.Status == "unanswered", s
-			})
-			s, _ := q.GetSubmission(t.Context(), orig)
-			if scenario == "root ended" {
-				if s.Reason.String != engine.CLIUnknownOutcome {
-					t.Fatalf("after turn_ended: %q", s.Reason.String)
+			if scenario == "confirmed receipt" {
+				// Reopen the crash window after the CLI result commits but before PiG finishes its stream.
+				d.stop()
+				const answer = "only the confirmed answer"
+				if n, err := q.FinishCliAttempt(t.Context(), sqlc.FinishCliAttemptParams{SubmissionID: orig, Answer: sql.NullString{String: answer, Valid: true}}); err != nil || n != 1 {
+					t.Fatal(n, err)
 				}
-				if _, err := q.GetSubmission(t.Context(), "cli-resume:"+orig); !errors.Is(err, sql.ErrNoRows) {
-					t.Fatalf("unexpected continuation: %v", err)
+				d = startDexHome(t, app.Config{DataDir: dir}, home)
+				m.connect(d)
+				waitSettled(t, sessionDB(t, d), orig)
+				d.watch(t, id).until(t, "receipt replay", answered(answer))
+				sub, err := q.GetSubmission(t.Context(), orig)
+				if err != nil || sub.Answer.String != answer || waitTaskFile(t, calls) != "new "+b.ExternalID.String+"\n" {
+					t.Fatal(sub, err)
 				}
 				return
 			}
-			if s.Reason.String != "The Runner disconnected before the CLI turn finished." {
-				t.Fatalf("drop reason = %q", s.Reason.String)
+			m.disconnect()
+			if scenario == "root ended" {
+				waitCLIFailure(t, d, orig, engine.CLIUnknownOutcome)
+				return
 			}
-			wake := "cli-resume:" + orig
-			w, err := q.GetSubmission(t.Context(), wake)
-			if err != nil || w.SessionID != id || w.Status != "pending" || w.AdmittedAt.Valid || w.Source != "wake" {
-				t.Fatalf("wake %+v %v", w, err)
-			}
-			if current := readCLIBinding(t, d, id); current.ProcessGroup != b.ProcessGroup || current.SeenInput == 0 || current.ExternalID != b.ExternalID {
-				t.Fatalf("lost CLI context %+v", current)
-			}
-			var queued string
-			if scenario == "queue" {
-				queued = d.send(t, id, "later message")
-				next, err := q.GetSubmission(t.Context(), queued)
-				if err != nil || next.AdmittedAt.Valid || next.Status != "pending" {
-					t.Fatalf("queued %+v %v", next, err)
-				}
-			}
+			waitCLIResume(t, q, orig)
 			if scenario == "stop" {
 				d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
 				waitCLIFailure(t, d, orig, "stopped")
-				waitCLIFailure(t, d, wake, "stopped")
+				r, err := q.GetCliAttempt(t.Context(), orig)
+				if err != nil || r.Resume != "" {
+					t.Fatal(r, err)
+				}
+				d.stop()
+				d = startDexHome(t, app.Config{DataDir: dir}, home)
+				m.connect(d)
+				waitCLIFailure(t, d, orig, "stopped")
+				if got := waitTaskFile(t, calls); got != "new "+b.ExternalID.String+"\n" {
+					t.Fatal(got)
+				}
 				return
 			}
-			if scenario == "restart" || scenario == "API before admission" {
-				d.stop()
-				if scenario == "API before admission" {
-					if err := q.SetSessionSettings(t.Context(), sqlc.SetSessionSettingsParams{BotID: "default", ID: id, ModelProvider: "faux", ModelID: "echo", ThinkingLevel: "off"}); err != nil {
-						t.Fatal(err)
-					}
+			if scenario == "revoked" {
+				d.must(t, http.MethodDelete, "/api/settings/runners/"+m.envID+"/pairing", nil, nil)
+				waitCLIFailure(t, d, orig, engine.CLIResumeUnavailable)
+				r, err := q.GetCliAttempt(t.Context(), orig)
+				if err != nil || r.Resume != "" {
+					t.Fatal(r, err)
 				}
-				d = startDexHome(t, app.Config{DataDir: dir}, home)
-				q = sqlc.New(sessionDB(t, d))
-				if scenario == "API before admission" {
-					waitCLIFailure(t, d, orig, engine.CLIResumeUnavailable)
-					waitCLIFailure(t, d, wake, engine.CLIResumeUnavailable)
-					return
+				return
+			}
+			if scenario == "replaced" {
+				if _, err := sessionDB(t, d).ExecContext(t.Context(), "UPDATE cli_bindings SET external_id=? WHERE session_id=?", "replacement", id); err != nil {
+					t.Fatal(err)
 				}
 			}
+			if scenario == "restart" {
+				d.stop()
+				d = startDexHome(t, app.Config{DataDir: dir}, home)
+			}
+			if scenario == "queue" {
+				d.send(t, id, "later message")
+			}
 			if scenario == "anchor" {
-				// Simulate another native turn replacing the anchor before admission.
 				if _, err := q.SetCliSeenInput(t.Context(), sqlc.SetCliSeenInputParams{SessionID: id, SeenInput: prior}); err != nil {
 					t.Fatal(err)
 				}
-				m.connect(d)
-				waitCLIFailure(t, d, orig, "The interrupted CLI session could not be resumed.")
-				if current := readCLIBinding(t, d, id); current.SeenInput != prior || current.ExternalID != b.ExternalID {
-					t.Fatal(current)
-				}
-				return
 			}
-			// Then only the saved CLI session can continue the work.
 			m.connect(d)
 			if scenario == "running stop" {
 				waitTaskFile(t, filepath.Join(m.state, "resumed"))
 				d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
 				waitCLIFailure(t, d, orig, "stopped")
-				waitCLIFailure(t, d, wake, "stopped")
 				return
 			}
 			if scenario == "drop again" {
 				waitTaskFile(t, filepath.Join(m.state, "resumed"))
 				m.disconnect()
+				waitCLIResume(t, q, orig)
+				m.connect(d)
 			}
-			eventually(t, "continued result", func() (bool, any) {
-				w, err = q.GetSubmission(t.Context(), wake)
-				return err == nil && w.Status != "pending", w
+			eventually(t, "final receipt", func() (bool, any) {
+				sub, e := q.GetSubmission(t.Context(), orig)
+				return e == nil && sub.Status != "pending", sub
 			})
-			s, err = q.GetSubmission(t.Context(), orig)
-			if err != nil || s.Status != w.Status || s.Answer != w.Answer || s.Reason != w.Reason || (s.Status == "done") != (scenario == "resume" || scenario == "restart" || scenario == "queue") {
-				t.Fatalf("result %+v wake %+v %v", s, w, err)
+			sub, err := q.GetSubmission(t.Context(), orig)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if scenario == "resume" {
-				if current := readCLIBinding(t, d, id); current.ProcessGroup != 0 || current.ExternalID != b.ExternalID {
-					t.Fatal(current)
+			if scenario == "refused" || scenario == "anchor" || scenario == "replaced" || scenario == "exit" {
+				if sub.Status != "unanswered" {
+					t.Fatal(sub)
+				}
+				return
+			}
+			if sub.Status != "done" {
+				t.Fatal(sub)
+			}
+			r, err := q.GetCliAttempt(t.Context(), orig)
+			if err != nil || sub.Answer != r.Answer || r.Resume != "" || strings.Contains(sub.Answer.String, "before-drop|") {
+				t.Fatal(sub, r, err)
+			}
+			if scenario == "drop again" {
+				d.watch(t, id).until(t, "final native answer", answered(r.Answer.String))
+				prompts := waitTaskFile(t, filepath.Join(m.state, "prompts"))
+				if strings.Count(prompts, "unique original prompt") != 1 || strings.Count(prompts, "proof.txt") != 1 || strings.Count(prompts, "The Runner disconnected.") != 2 {
+					t.Fatal(prompts)
+				}
+				want := "new " + b.ExternalID.String + "\n" + strings.Repeat("loaded "+b.ExternalID.String+"\n", 2)
+				if got := waitTaskFile(t, calls); got != want {
+					t.Fatal(got)
 				}
 			}
-			if scenario == "refused" && s.Reason.String != "The interrupted CLI session could not be resumed." {
-				t.Fatal(s.Reason)
-			}
-			if again, err := q.GetSubmission(t.Context(), "cli-resume:"+wake); err == nil {
-				t.Fatal(again)
-			}
-			wantCalls := "new " + b.ExternalID.String + "\nloaded " + b.ExternalID.String + "\n"
-			if queued != "" {
-				eventually(t, "queued follow-up", func() (bool, any) {
-					next, err := q.GetSubmission(t.Context(), queued)
-					return err == nil && next.Status == "done", next
-				})
-				wantCalls += "loaded " + b.ExternalID.String + "\n"
-			}
-			if got := waitTaskFile(t, calls); got != wantCalls {
-				t.Fatal(got)
-			}
-			if got := waitTaskFile(t, filepath.Join(m.state, "resumed")); strings.Contains(got, "unique original prompt") || !strings.Contains(got, "Runner disconnected") {
-				t.Fatal(got)
-			}
+
 		})
 	}
 }
@@ -415,7 +421,7 @@ if [ -f cli-capture-mcp ]; then`, m.state, scenario), 1)
 			})
 			// When the Runner disconnects, the terminal reaction still depends on the continuation.
 			m.disconnect()
-			waitCLIFailure(t, d, orig, "The Runner disconnected before the CLI turn finished.")
+			waitCLIResume(t, q, orig)
 			if scenario == "stop" {
 				f.message(2, 42, 42, "/stop")
 				gate.expect(t, "1", "💔")
@@ -456,7 +462,10 @@ func TestUserRecoversContinuedChildAnswerAfterModelChange(t *testing.T) {
 	input := machineCLIInput(t, m)
 	holdCLIMCP(t, m.state)
 	script := strings.Replace(oarFixtureScript, "if [ -f cli-capture-mcp ]; then", fmt.Sprintf(`
-if [ "$phase" = new ]; then read -r release < '%s/cli-release'; fi
+if [ "$phase" = new ]; then
+ printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"text_delta","text":"before-drop|"},{"kind":"usage","usage":{"context":{"tokens":4,"contextWindow":100}}}]}}\n' "$session"
+ read -r release < '%s/cli-release'
+fi
 text="saved child answer"
 if [ -f cli-capture-mcp ]; then`, m.state), 1)
 	if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
@@ -469,23 +478,26 @@ if [ -f cli-capture-mcp ]; then`, m.state), 1)
 	id := child.conversation(t)
 	conn := sessionDB(t, d)
 	q := sqlc.New(conn)
-	eventually(t, "remote session", func() (bool, any) { b, err := q.GetCliBinding(ctx, id); return err == nil && b.ExternalID.Valid, b })
+	eventually(t, "remote session", func() (bool, any) {
+		b, err := q.GetCliBinding(ctx, id)
+		return err == nil && b.ExternalID.Valid && b.UsageJson != "", b
+	})
 	orig, err := q.LatestTurn(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.disconnect()
-	waitCLIFailure(t, d, orig.ID, engine.CLIRunnerDropped)
+	waitCLIResume(t, q, orig.ID)
 	// When the native continuation finishes but the business settlement fails, change models before recovery.
 	if _, err := conn.ExecContext(ctx, `CREATE TRIGGER block_receipt BEFORE UPDATE OF status ON submissions
- WHEN OLD.id LIKE 'cli-resume:%' BEGIN SELECT RAISE(FAIL,'receipt unavailable'); END`); err != nil {
+ WHEN OLD.status = 'pending' BEGIN SELECT RAISE(FAIL,'receipt unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
 	m.connect(d)
 	d.watch(t, id).until(t, "native answer", answeredWith("loaded: saved child answer"))
 	m.disconnect()
 	d.stop()
-	wake := "cli-resume:" + orig.ID
+	wake := orig.ID
 	if w, err := q.GetSubmission(ctx, wake); err != nil || w.Status != "pending" || !w.AdmittedAt.Valid {
 		t.Fatalf("receipt %+v %v", w, err)
 	}
@@ -542,7 +554,16 @@ exit 1
 			}
 			saveMachineCLI(t, d, m, input)
 			var parent, id int64
+			var project *machine
 			if tool == "session_report" {
+				project = addMachine(t, d, "Project")
+				status, token := project.pair(d, project.issue(d))
+				if status != http.StatusOK {
+					t.Fatal(status)
+				}
+				project.token = token
+				project.connect(d)
+				useMachine(t, d, project, "echo")
 				parent = newParent(t, d)
 				var child childRef
 				toolJSON(t, callSessionTool(t, d, parent, "session_new", map[string]any{"title": "CLI child", "message": "report", "provider": cliProviderID, "modelId": "default"}), &child)
@@ -552,14 +573,34 @@ exit 1
 				d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
 				f.message(1, 42, 42, "notify")
 			}
-			client := connectCLIMCP(t, awaitCLIMCP(t, m.state))
-			requireCLIToolText(t, client, tool, map[string]any{"content": "final notice", "final": true})
+			old := awaitCLIMCP(t, m.state)
 			conn := sessionDB(t, d)
 			q := sqlc.New(conn)
 			orig, err := q.LatestTurn(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
+			m.disconnect()
+			waitCLIResume(t, q, orig.ID)
+			old.requireUnauthorized(t, old.URL, http.MethodPost)
+			if project != nil {
+				project.disconnect()
+				project.waitOnline(d, false)
+			}
+			if err := os.Remove(filepath.Join(m.state, "cli-mcp")); err != nil {
+				t.Fatal(err)
+			}
+			m.connectWithInfo(d, outbound.Ready{CLIHostKey: "fixture", CLIMCPCommand: exe, CLIMCPURL: d.srv.URL + engine.CLIMCPPath})
+			if project != nil {
+				waitCLIResume(t, q, orig.ID)
+				project.connect(d)
+			}
+			client := connectCLIMCP(t, awaitCLIMCP(t, m.state))
+			requireCLIToolText(t, client, "genui_catalog", nil)
+			if tool == "notify_user" {
+				requireCLIToolError(t, client, "bot_create", map[string]any{"name": "Denied"}, "user input")
+			}
+			requireCLIToolText(t, client, tool, map[string]any{"content": "final notice", "final": true})
 			// When the Runner disconnects after turn_ended, hold settlement until Dex restarts.
 			if _, err := conn.ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER block_receipt BEFORE UPDATE OF status ON submissions
  WHEN OLD.session_id=%d BEGIN SELECT RAISE(FAIL,'receipt unavailable'); END`, id)); err != nil {
@@ -596,4 +637,9 @@ exit 1
 			}
 		})
 	}
+}
+
+func waitCLIResume(t *testing.T, q *sqlc.Queries, id string) {
+	t.Helper()
+	eventually(t, "waiting for original Runner", func() (bool, any) { r, e := q.GetCliAttempt(t.Context(), id); return e == nil && r.Resume != "", r })
 }

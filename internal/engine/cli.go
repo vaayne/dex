@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -193,9 +194,8 @@ func (a *Bots) streamCLI(ctx context.Context, botID string, model *ai.Model, tic
 			OnTool:     func(update CLIToolUpdate) { response.tool(durable.TaskId(ticket.request.TaskID), update) },
 			OnUsage:    func(usage ai.Usage) { response.msg.Usage = usage },
 		})
-		// An existing receipt can supply a confirmed answer without any deltas.
-		if failure == "" && answer != "" && !response.hasText {
-			response.chunk(answer, false)
+		if failure == "" {
+			response.confirmAnswer(answer)
 		}
 		response.finish(failure)
 	})
@@ -350,6 +350,32 @@ func (r *cliResponse) tool(taskID durable.TaskId, update CLIToolUpdate) {
 	// CLI sends whole tool fields, not JSON argument deltas. PiG assigns the
 	// complete block from ToolCallEndEvent, including on subsequent updates.
 	_ = r.stream.Push(ai.ToolCallEndEvent{ContentIndex: index, ToolCall: call, Partial: &r.msg})
+}
+
+// A resumed CLI can stream several partial replies. Only its last successful
+// reply is final. Keep tool records and preserve block order on ordinary turns.
+func (r *cliResponse) confirmAnswer(answer string) {
+	if !r.hasText {
+		r.chunk(answer, false)
+		return
+	}
+	var text strings.Builder
+	for _, block := range r.msg.Content {
+		if part, ok := block.(ai.TextContent); ok {
+			text.WriteString(part.Text)
+		}
+	}
+	if text.String() == answer {
+		return
+	}
+	r.endBlock()
+	r.msg.Content = slices.DeleteFunc(r.msg.Content, func(block ai.AssistantContentBlock) bool {
+		_, ok := block.(ai.TextContent)
+		return ok
+	})
+	if answer != "" {
+		r.msg.Content = append(r.msg.Content, ai.TextContent{Text: answer})
+	}
 }
 
 func (r *cliResponse) finish(failure string) {

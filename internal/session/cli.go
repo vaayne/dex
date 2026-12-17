@@ -95,7 +95,11 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 		}
 		return "", cliNotRun
 	}
-	if r := turn.receipt; r != nil {
+	var marker string
+	if turn.receipt != nil {
+		marker = turn.receipt.Resume
+	}
+	if r := turn.receipt; r != nil && marker == "" {
 		if r.Answer.Valid {
 			return r.Answer.String, ""
 		}
@@ -105,20 +109,6 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 	s.signal(sessionID)
 	log := receiptTrace(sessionID, id)
 	var hooks engine.CLITurnHooks
-	if s.cliMCP != nil {
-		// Use the native tool selection for this Session kind, not the CLI-only extension.
-		input, err := inputForSession(ctx, s.q, turn.session, engine.Options{})
-		if err == nil {
-			input.Origin = nativeOrigin(turn.source)
-			input.Cwd = request.Target.Cwd
-			hooks.Revoke, err = s.engine.GrantCLIMCP(ctx, s.cliMCP, input, engine.TaskContext{
-				BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
-			}, &turn.pin)
-		}
-		if err != nil && ctx.Err() == nil {
-			log.WarnContext(ctx, "check CLI tool scope", "err", err)
-		}
-	}
 	hooks.SetGroup = func(ctx context.Context, prior, next int) error {
 		return cliWrite(s.q.SetCliProcessGroup(ctx, sqlc.SetCliProcessGroupParams{
 			SessionID: sessionID, PriorGroup: int64(prior), NextGroup: int64(next),
@@ -148,7 +138,48 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 			log.WarnContext(write, "save CLI instructions record", "err", err)
 		}
 	}
-	answer, failure = s.engine.PromptCLI(ctx, turn.pin, turn.prompt, stream, hooks)
+	for {
+		if marker != "" {
+			if err := s.resumeCLI(ctx, &turn, request, marker); err != nil {
+				failure = engine.CLIResumeUnavailable
+				break
+			}
+		}
+		if s.cliMCP != nil {
+			// Use the native tool selection for this Session kind, not the CLI-only extension.
+			input, err := inputForSession(ctx, s.q, turn.session, engine.Options{})
+			if err == nil {
+				input.Origin = nativeOrigin(turn.source)
+				if turn.prompt.RequireResume {
+					input.Origin = db.SourceWake
+				}
+				input.Cwd = request.Target.Cwd
+				hooks.Revoke, err = s.engine.GrantCLIMCP(ctx, s.cliMCP, input, engine.TaskContext{
+					SystemContinuation: turn.prompt.RequireResume, BotID: request.Ref.BotID, ConversationID: request.Ref.ID, SourceRequestID: id, RunInputIDs: []string{id},
+				}, &turn.pin)
+			}
+			if err != nil && ctx.Err() == nil {
+				log.WarnContext(ctx, "check CLI tool scope", "err", err)
+			}
+		}
+		answer, failure = s.engine.PromptCLI(ctx, turn.pin, turn.prompt, stream, hooks)
+		if failure != engine.CLIRunnerDropped || !turn.prompt.ResumeAfterDrop {
+			break
+		}
+		b, err := s.q.GetCliBinding(ctx, sessionID)
+		if err != nil || !b.ExternalID.Valid {
+			break
+		}
+		data, err := json.Marshal(cliResume{Session: b.ExternalID.String, Input: request.InputID, Hosts: turn.pin.Enrollments})
+		if err != nil {
+			break
+		}
+		marker = string(data)
+		if err := s.changeCLIResume(ctx, turn, request, "", marker); err != nil {
+			break
+		}
+	}
+
 	if failure == "" || droppedAfterTurn(failure) {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -164,26 +195,12 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 		receiptTrace(sessionID, id).WarnContext(ctx, "save CLI outcome", "err", err)
 		return "", engine.CLIUnknownOutcome
 	}
-	if failure == "" || failure == engine.CLIRunnerDropped && turn.prompt.ResumeAfterDrop {
-		// Restore the anchor only after the outcome is durable.
+	if failure == "" {
 		if err := cliWrite(s.q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{SessionID: sessionID, SeenInput: request.InputID})); err != nil {
 			log.WarnContext(ctx, "save CLI context anchor", "err", err)
-		} else if failure == engine.CLIRunnerDropped {
-			sub, err := s.q.GetSubmission(ctx, id)
-			var eligible bool
-			if err == nil && sub.Status == "pending" {
-				eligible, _, err = cliContinuationScope(ctx, s.q, turn.session, sub)
-			}
-			if err != nil {
-				log.WarnContext(ctx, "check CLI continuation", "err", err)
-			}
-			if !eligible {
-				if err := s.q.ClearCliBindingIfAnchor(ctx, sqlc.ClearCliBindingIfAnchorParams{SessionID: sessionID, SeenInput: request.InputID}); err != nil {
-					log.WarnContext(ctx, "clear CLI context anchor", "err", err)
-				}
-			}
 		}
 	}
+
 	return answer, cliFailureMessage(failure)
 }
 
@@ -252,11 +269,8 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 		}
 		missed, resumable := history.Since(binding.SeenInput)
 		replace = !matchesCLIBinding(binding, target, pin, provider) || !resumable
-		requireResume := isCLIContinuationID(id)
-		if requireResume && (replace || !history.AnchoredAt(binding.SeenInput, cliContinuationOriginal(id))) {
-			failure = engine.CLIResumeUnavailable
-		}
-		turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed, RequireResume: requireResume, ResumeAfterDrop: cliResumeSource(p)}
+		turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed, ResumeAfterDrop: cliResumeSource(p)}
+
 		if !replace {
 			pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
 			pin.InstructionsHash = binding.InstructionsHash
@@ -374,41 +388,86 @@ func (s *Service) cliTurnFailure(ctx context.Context, id string) (string, error)
 	return cmp.Or(receipt.Failure.String, engine.CLIUnknownOutcome), nil
 }
 
-const cliResumePrefix = "cli-resume:"
-
-func isCLIContinuationID(id string) bool       { return strings.HasPrefix(id, cliResumePrefix) }
-func cliContinuationOriginal(id string) string { return strings.TrimPrefix(id, cliResumePrefix) }
-
 func cliResumeSource(sub sqlc.Submission) bool {
 	switch sub.Source {
 	case db.SourceUser, db.SourceParent, db.SourceChild, db.SourceTask:
-		return !isCLIContinuationID(sub.ID)
+		return true
 	}
 	return false
 }
 
-// Check again at settlement because a Task fence can follow CLI cleanup.
-func cliContinuationScope(ctx context.Context, q *sqlc.Queries, conv sqlc.Session, sub sqlc.Submission) (eligible, scoped bool, err error) {
-	if !cliResumeSource(sub) || sub.ReportedFinal != 0 || sub.ExitAction != "" {
-		return false, false, nil
-	}
-	b, err := q.GetCliBinding(ctx, conv.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, nil
-	}
-	if err != nil || !b.ExternalID.Valid || b.SeenInput <= 0 {
-		return false, false, err
-	}
-	scoped, err = deliveryScope(ctx, q, conv, sub.ID)
+type cliResume struct {
+	Session string
+	Input   int64
+	Hosts   map[string]string
+}
+
+// Check the business and task fences in the transaction that changes the marker.
+func (s *Service) changeCLIResume(ctx context.Context, turn cliTurn, request engine.CLIRequest, prior, next string) error {
+	tx, q, err := s.writeTransaction(ctx)
 	if err != nil {
-		return false, false, err
+		return err
 	}
-	if scoped {
-		if _, err = q.TaskForScopedReceipt(ctx, sub.ID); errors.Is(err, sql.ErrNoRows) {
-			return false, false, nil
-		} else if err != nil {
-			return false, false, err
-		}
+	defer func() { _ = tx.Rollback() }()
+	sub, err := q.GetSubmission(ctx, request.RequestID)
+	if err != nil {
+		return err
 	}
-	return true, scoped, nil
+	// Recovery runs with system authority even for a user input in a Task.
+	sub.Source = db.SourceWake
+	if err = CheckToolWrite(ctx, q, turn.session, sub); err != nil {
+		return err
+	}
+	if err = cliWrite(q.SetCliResume(ctx, sqlc.SetCliResumeParams{SubmissionID: sub.ID, Prior: prior, Next: next})); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Service) resumeCLI(ctx context.Context, turn *cliTurn, req engine.CLIRequest, marker string) error {
+	var saved cliResume
+	if err := json.Unmarshal([]byte(marker), &saved); err != nil {
+		return err
+	}
+	if req.Target == nil || saved.Input != req.InputID || saved.Session == "" || len(saved.Hosts) == 0 {
+		return errCLINotRun
+	}
+	target := *req.Target
+	id := cmp.Or(target.CliRunnerID, target.RunnerID)
+	pin, err := s.engine.RepinCLI(ctx, saved.Hosts, id, req.Ref.BotID, turn.session.ID, target)
+	if err != nil {
+		return err
+	}
+	provider, err := s.q.GetProvider(ctx, target.Model.Provider)
+	if err != nil {
+		return err
+	}
+	if cliRunnerID(provider) != id || !engine.IsCLIAPI(provider.Api) {
+		return errCLINotRun
+	}
+	binding, err := s.q.GetCliBinding(ctx, turn.session.ID)
+	if err != nil {
+		return err
+	}
+	if binding.ExternalID.String != saved.Session || binding.SeenInput != 0 || !matchesCLIBinding(binding, target, pin, provider) {
+		return errCLINotRun
+	}
+	history, err := s.engine.CLIHistory(ctx, req.Ref, 0)
+	if err != nil {
+		return err
+	}
+	if !history.AnchoredAt(req.InputID, req.RequestID) {
+		return errCLINotRun
+	}
+	if err := s.changeCLIResume(ctx, *turn, req, marker, ""); err != nil {
+		return err
+	}
+	pin.ExternalID, pin.ProcessGroup, pin.Command, pin.Runtime = saved.Session, int(binding.ProcessGroup), provider.Command, provider.Args
+	pin.InstructionsHash = binding.InstructionsHash
+	pin.SystemEventGuidance = systemTurnGuidance + " " + taskWakeGuidance
+	turn.pin = pin
+	req.Text = "The Runner disconnected. Check the workspace and external state before continuing. Do not repeat external writes with uncertain results."
+	req.Attachments = nil
+	turn.prompt = engine.CLIPrompt{Request: req, RequireResume: true, ResumeAfterDrop: true}
+	return nil
 }

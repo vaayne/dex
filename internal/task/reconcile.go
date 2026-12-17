@@ -204,7 +204,7 @@ func (l *Ledger) reconcile(ctx context.Context, t sqlc.Task, now int64, due bool
 		return attention("stopped", "Task delivery stopped without finishing or opening a blocker.")
 	}
 	if due {
-		if work.Queued == work.WaitingContinuations && work.Decisions+work.Workers+work.Processes+work.Monitors == 0 {
+		if work.Decisions+work.Workers == work.WaitingContinuations && work.Queued+work.Processes+work.Monitors == 0 {
 			return setCheck(next, "")
 		}
 		since := t.LastMilestoneAt

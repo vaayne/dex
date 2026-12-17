@@ -14,11 +14,12 @@ import (
 
 // TaskContext binds a tool invocation to its persisted initiating input.
 type TaskContext struct {
-	BotID           string
-	ConversationID  int64
-	SourceRequestID string
-	RunInputIDs     []string
-	Key             string
+	SystemContinuation bool
+	BotID              string
+	ConversationID     int64
+	SourceRequestID    string
+	RunInputIDs        []string
+	Key                string
 }
 
 // RunnerInfo is an execution environment that a session can select. It has no secrets.

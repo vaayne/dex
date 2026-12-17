@@ -47,7 +47,7 @@ ORDER BY s.rowid DESC LIMIT 1;
 -- and ListTurns does not list it.
 SELECT s.id, s.session_id, s.content, s.origin, s.status, s.reason, s.answer, s.created_at, s.settled_at
 FROM submissions s
-WHERE s.id = ? AND (s.source IN ('user', 'parent', 'automation', 'dream') OR (s.source = 'wake' AND (s.id LIKE 'background:%' OR s.id LIKE 'cli-resume:%')));
+WHERE s.id = ? AND (s.source IN ('user', 'parent', 'automation', 'dream') OR (s.source = 'wake' AND s.id LIKE 'background:%'));
 
 -- name: ListTurns :many
 -- The turns of a session, newest first. A non-empty before is the turn ID that the page follows.

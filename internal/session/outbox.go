@@ -138,7 +138,7 @@ func (s *Service) ToolNotify(ctx context.Context, r engine.TaskContext, a Notify
 		// Count the required replies before choosing the delivery time. The receipt
 		// ID is fixed, and these updates roll back if enqueue fails.
 		for _, id := range r.RunInputIDs {
-			n, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: cliContinuationOriginal(id), OutboxID: eventID})
+			n, err := q.SetRequiredChannelReply(ctx, sqlc.SetRequiredChannelReplyParams{SubmissionID: id, OutboxID: eventID})
 			if err != nil {
 				return NotifyResult{}, err
 			}
@@ -183,6 +183,10 @@ func (s *Service) notifySource(ctx context.Context, q *sqlc.Queries, r engine.Ta
 	reason, err := notifySendDenial(ctx, q, conv, source)
 	if err == nil && reason != "" {
 		err = errors.New(reason)
+	}
+	// The grant has system authority, but the notification still goes to the original input's destinations.
+	if err == nil && r.SystemContinuation {
+		source, err = q.GetSubmission(ctx, source.ID)
 	}
 	return conv, source, err
 }
@@ -390,7 +394,7 @@ func (s *Service) resolveChannelRoute(ctx context.Context, q *sqlc.Queries, conv
 	}, nil
 }
 
-func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64, continued bool) (string, error) {
+func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub sqlc.Submission, conv sqlc.Session, event engine.Outcome, now int64) (string, error) {
 	route, err := s.resolveChannelRoute(ctx, q, conv, sub)
 	if err != nil || route.peer == "" {
 		return "", err
@@ -415,17 +419,6 @@ func (s *Service) writeOutboxOnSettle(ctx context.Context, q *sqlc.Queries, sub 
 			return "", err
 		}
 		return route.peer, nil
-	}
-	if continued {
-		var identity ChannelContext
-		if err := json.Unmarshal([]byte(route.channelContext), &identity); err != nil {
-			return "", err
-		}
-		if err := s.checkChannelInput(ctx, q, route.botID, route.peer, identity); errors.Is(err, ErrChannelUnauthorized) {
-			route.revoked = true
-		} else if err != nil {
-			return "", err
-		}
 	}
 	peer := route.peer
 	msg := notify.Message{

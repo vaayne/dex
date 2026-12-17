@@ -110,7 +110,7 @@ SELECT
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NULL) AS INTEGER) AS decisions,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND c.parent_id IS NOT NULL) AS INTEGER) AS workers,
   CAST(count(*) FILTER (WHERE s.admitted_at IS NULL) AS INTEGER) AS queued,
-  CAST(count(*) FILTER (WHERE s.admitted_at IS NULL AND s.id LIKE 'cli-resume:%') AS INTEGER) AS waiting_continuations,
+  CAST(count(*) FILTER (WHERE a.resume <> '') AS INTEGER) AS waiting_continuations,
   CAST(coalesce(min(s.created_at) FILTER (WHERE s.admitted_at IS NULL), 0) AS INTEGER) AS oldest_queued_at,
   CAST(coalesce(min(s.admitted_at) FILTER (WHERE s.admitted_at IS NOT NULL), 0) AS INTEGER) AS oldest_admitted_at,
   CAST((SELECT count(*) FROM task_inputs source JOIN monitors p ON p.source_submission_id = source.submission_id
@@ -120,6 +120,7 @@ SELECT
     WHERE source.task_id = ?1 AND source.generation = ?2
     AND m.state = 'scheduled') AS INTEGER) AS monitors
 FROM task_inputs i JOIN submissions s ON s.id = i.submission_id JOIN sessions c ON c.id = s.session_id
+LEFT JOIN cli_attempts a ON a.submission_id = s.id
 WHERE i.task_id = ?1 AND i.generation = ?2 AND s.status = 'pending' AND s.stop_requested = 0
     AND s.id NOT IN (SELECT value FROM json_each(?3))
 `

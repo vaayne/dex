@@ -132,7 +132,7 @@ JOIN sessions c ON c.id = s.session_id
 WHERE s.id = ?;
 
 -- name: ListPendingSubmissions :many
--- SQLite assigns rowids under the writer lock. Resume interrupted turns first and run Task wakes last.
+-- SQLite assigns rowids under the writer lock. Keep receipt order, with Task wakes last.
 SELECT
     s.id,
     s.source,
@@ -144,7 +144,7 @@ SELECT
 FROM submissions s
 JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)
-ORDER BY (s.id LIKE 'cli-resume:%') DESC, (s.source = 'task'), s.rowid;
+ORDER BY (s.source = 'task'), s.rowid;
 
 -- name: ListSessionSummaries :many
 -- The sessions of one bot, and the children of its sessions that belong to another bot.

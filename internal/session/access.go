@@ -60,6 +60,10 @@ func ToolSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sql
 	if err == nil && source.SessionID != conv.ID {
 		err = errSessionInvalid
 	}
+	if r.SystemContinuation {
+		source.Source = db.SourceWake
+		source.Origin = db.SourceWake
+	}
 	return conv, source, err
 }
 
