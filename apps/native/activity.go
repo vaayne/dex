@@ -121,6 +121,8 @@ type activityPill struct {
 
 type sessionActivityView struct {
 	needs      []activityRow
+	targets    []activityTarget
+	heldNote   string
 	running    []activityRow
 	unreadDone []activityRow
 	status     []activityRow
@@ -130,24 +132,12 @@ type sessionActivityView struct {
 	label      string
 }
 
-func isNeedsState(state api.SessionActivityState) bool {
-	switch state {
-	case api.SessionActivityStateAttention,
-		api.SessionActivityStateFailed,
-		sessionStalledState,
-		api.SessionActivityStateOffline:
-		return true
-	case api.SessionActivityStateDone,
-		api.SessionActivityStateIdle,
-		api.SessionActivityStateQueued,
-		api.SessionActivityStateRunning:
-		return false
-	default:
-		return false
-	}
+type activityTarget struct {
+	id, title, detail string
+	route             nativeRoute
 }
 
-func sessionActivity(board *api.BoardAttention, now int64, visits []recentVisit, current sessionKey) sessionActivityView {
+func sessionActivity(board *api.BoardAttention, held *api.ListHeldEvents200JSONResponse, now int64, visits []recentVisit, current sessionKey) sessionActivityView {
 	view := sessionActivityView{
 		pill:  activityPill{tone: pillToneIdle},
 		label: "Sessions",
@@ -165,6 +155,9 @@ func sessionActivity(board *api.BoardAttention, now int64, visits []recentVisit,
 			key := sessionKey{row.BotId, row.Id}
 			titles[key] = cmp.Or(strings.TrimSpace(row.Title), titles[key])
 			state := boardSessionState(row, now)
+			if sessionWaits(row) {
+				state = api.SessionActivityStateAttention
+			}
 			title := cmp.Or(strings.TrimSpace(row.Title), "Session #"+strconv.FormatInt(row.Id, 10))
 			if row.Main {
 				title = "Main"
@@ -193,31 +186,40 @@ func sessionActivity(board *api.BoardAttention, now int64, visits []recentVisit,
 			return cmp.Or(cmp.Compare(sessionPriority(a.state), sessionPriority(b.state)), cmp.Compare(b.since, a.since))
 		})
 
-		needsKeys := map[sessionKey]bool{}
 		for _, row := range projected {
-			if isNeedsState(row.state) {
+			switch {
+			case row.state == api.SessionActivityStateAttention:
 				view.needs = append(view.needs, row)
-				needsKeys[row.sessionKey] = true
-			}
-		}
-		runningKeys := map[sessionKey]bool{}
-		for _, row := range projected {
-			if needsKeys[row.sessionKey] {
-				continue
-			}
-			if (!row.main || row.activeMonitors > 0) &&
-				(row.state == api.SessionActivityStateRunning || row.state == api.SessionActivityStateQueued || row.activeMonitors > 0) {
+			case (!row.main || row.activeMonitors > 0) && (row.state == api.SessionActivityStateRunning || row.state == api.SessionActivityStateQueued || row.state == sessionStalledState || row.state == api.SessionActivityStateOffline || row.activeMonitors > 0):
 				view.running = append(view.running, row)
-				runningKeys[row.sessionKey] = true
-			}
-		}
-		for _, row := range projected {
-			if !row.main && row.state == api.SessionActivityStateDone && eligible[row.sessionKey] && !runningKeys[row.sessionKey] {
+			case row.state == api.SessionActivityStateFailed || (!row.main && row.state == api.SessionActivityStateDone && eligible[row.sessionKey]):
 				view.unreadDone = append(view.unreadDone, row)
 			}
 		}
+		if board.TaskAttention != nil {
+			for _, task := range *board.TaskAttention {
+				view.targets = append(view.targets, activityTarget{"task-" + task.Key, task.Title, task.Key, nativeRoute{kind: routeTask, taskKey: task.Key}})
+			}
+		}
+		for _, a := range board.Automations {
+			if !a.Setup {
+				continue
+			}
+			target := workspaceWebRoute("/b/" + a.BotId + "/bot")
+			if a.TargetSessionId != nil {
+				target = sessionKey{a.BotId, *a.TargetSessionId}.route()
+			}
+			view.targets = append(view.targets, activityTarget{"setup-" + a.Id, a.Name, "Configure", target})
+		}
 	}
-
+	if held != nil {
+		for _, e := range held.Events {
+			view.targets = append(view.targets, activityTarget{"held-" + e.Id, cmp.Or(e.Content, e.EventType), "Decide on Board", nativeRoute{kind: routeBoard}})
+		}
+		if int64(len(held.Events)) < held.Total {
+			view.heldNote = fmt.Sprintf("Held events: latest %d of %d", len(held.Events), held.Total)
+		}
+	}
 	view.status = make([]activityRow, 0, len(view.needs)+len(view.running)+len(view.unreadDone))
 	view.status = append(view.status, view.needs...)
 	view.status = append(view.status, view.running...)
@@ -264,10 +266,10 @@ func sessionActivity(board *api.BoardAttention, now int64, visits []recentVisit,
 		}
 	}
 
-	view.need = len(view.needs)
+	view.need, _ = workspaceCounts(board, held)
 	switch {
-	case len(view.needs) > 0:
-		view.pill = activityPill{tone: pillToneNeeds, count: len(view.needs), text: fmt.Sprintf("%d needs you", len(view.needs))}
+	case view.need > 0:
+		view.pill = activityPill{tone: pillToneNeeds, count: view.need, text: fmt.Sprintf("%d needs you", view.need)}
 	case len(view.running) > 0:
 		view.pill = activityPill{tone: pillToneRunning, count: len(view.running), text: fmt.Sprintf("%d running", len(view.running))}
 	case len(view.unreadDone) > 0:
@@ -275,8 +277,8 @@ func sessionActivity(board *api.BoardAttention, now int64, visits []recentVisit,
 	}
 
 	var counts []string
-	if len(view.needs) > 0 {
-		counts = append(counts, fmt.Sprintf("%d needs you", len(view.needs)))
+	if view.need > 0 {
+		counts = append(counts, fmt.Sprintf("%d needs you", view.need))
 	}
 	if len(view.running) > 0 {
 		counts = append(counts, fmt.Sprintf("%d running", len(view.running)))
@@ -366,13 +368,17 @@ type liveSessionsState struct {
 
 func newLiveSessionsState(cx *core.Scope, s *workspaceShell, active func() nativeRoute) *liveSessionsState {
 	model := core.NewMemoFunc(cx, func() sessionActivityView {
-		r := active()
-		return sessionActivity(s.store.attention.Get(), s.store.now(), s.recents.rows.Get(), sessionKey{r.botID, r.sessionID})
+		var current sessionKey
+		if cx.Env().OS() != core.OSMacOS {
+			r := active()
+			current = sessionKey{r.botID, r.sessionID}
+		}
+		return sessionActivity(s.store.attention.Get(), s.store.held.Get(), s.store.now(), s.recents.rows.Get(), current)
 	}, nil).Get
 	needsExpanded := core.NewSignal(cx, true)
 	prevNeeds := 0
 	cx.Effect(func() {
-		n := len(model().needs)
+		n := model().need
 		if n > 0 && prevNeeds == 0 {
 			needsExpanded.Set(true)
 		}
@@ -432,7 +438,6 @@ func (s *workspaceShell) liveSessionsList(
 	touch bool,
 	state *liveSessionsState,
 	active func() nativeRoute,
-	onNavigate func(),
 	nav *liveSessionsNav,
 ) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -552,9 +557,6 @@ func (s *workspaceShell) liveSessionsList(
 			},
 			Selected: func() bool { return item().route() == active() },
 			OnPress: func(core.PressEvent) {
-				if onNavigate != nil {
-					onNavigate()
-				}
 				s.open(item().route())
 			},
 			Style: core.Style{
@@ -597,34 +599,21 @@ func (s *workspaceShell) liveSessionsList(
 					cur := item()
 					switch group {
 					case "needs":
-						var tint func() core.Color
-						switch cur.state {
-						case api.SessionActivityStateFailed:
-							tint = colors.Danger
-						case api.SessionActivityStateOffline:
-							tint = colors.Muted
-						case api.SessionActivityStateAttention,
-							sessionStalledState,
-							api.SessionActivityStateDone,
-							api.SessionActivityStateIdle,
-							api.SessionActivityStateQueued,
-							api.SessionActivityStateRunning:
-							tint = colors.Warn
-						default:
-							tint = colors.Warn
-						}
-						return core.Text{Content: cur.text, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(tint)}
+						return core.Text{Content: cur.text, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Warn)}
 					case "running":
 						if cur.text != "" {
 							return core.Text{Content: cur.text, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(colors.Muted)}
 						}
 						return sessionStatusIcon(statusCx, api.SessionActivityStateRunning, 12)
 					default:
-						return core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+						dot, text := colors.Up, colors.Muted
+						if cur.state == api.SessionActivityStateFailed {
+							dot, text = colors.Danger, colors.Danger
+						}
+						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 							Children: []core.Node{
-								core.Text{Content: cur.text, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
-								groupDot(colors.Up),
+								core.Text{Content: cur.text, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: ui.Colored(text)},
+								groupDot(dot),
 							},
 						}
 					}
@@ -663,9 +652,6 @@ func (s *workspaceShell) liveSessionsList(
 			LabelFunc: func() string { return visit().Title + " · " + name() },
 			Selected:  func() bool { return key.route() == active() },
 			OnPress: func(core.PressEvent) {
-				if onNavigate != nil {
-					onNavigate()
-				}
 				s.open(key.route())
 			},
 			Style: core.Style{
@@ -729,7 +715,7 @@ func (s *workspaceShell) liveSessionsList(
 
 			// 1. Needs you: only rendered when > 0, auto-expanded.
 			core.Show{
-				When: func() bool { return len(model().needs) > 0 },
+				When: func() bool { return model().need > 0 },
 				Then: func(*core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Gap: 2},
@@ -744,19 +730,46 @@ func (s *workspaceShell) liveSessionsList(
 									chevronIcon(state.needsExpanded.Get),
 									groupDot(colors.Warn),
 									core.Text{Content: "Needs you", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexGrow: 1}), StyleFunc: ui.Colored(colors.Text)},
-									countPill(func() int { return len(model().needs) }, colors.Warn, func() core.Color { return ui.Alpha(colors.Warn(), 0.14) }),
+									countPill(func() int { return model().need }, colors.Warn, func() core.Color { return ui.Alpha(colors.Warn(), 0.14) }),
 								},
 							},
 							core.Show{
 								When: state.needsExpanded.Get,
 								Then: func(*core.Scope) core.Node {
-									return core.Each(
-										func() []activityRow { return model().needs },
-										func(item activityRow) sessionKey { return item.sessionKey },
-										func(rowCx *core.Scope, item func() activityRow, _ func() int) core.Node {
-											return renderSessionRow(rowCx, item, "needs", true)
-										},
-									)
+									return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{
+										core.Each(func() []activityRow { return model().needs },
+											func(item activityRow) sessionKey { return item.sessionKey },
+											func(rowCx *core.Scope, item func() activityRow, _ func() int) core.Node {
+												return renderSessionRow(rowCx, item, "needs", true)
+											},
+										),
+										core.Each(func() []activityTarget { return model().targets }, func(t activityTarget) string { return t.id }, func(rowCx *core.Scope, item func() activityTarget, _ func() int) core.Node {
+											ref, focus := nav.register(rowCx)
+											selected := func() bool { return item().route.kind == routeTask && item().route == active() }
+											return base.Button{TestID: prefix + "-" + item().id, Ref: ref, AutoFocus: focus, Selected: selected, LabelFunc: func() string { return item().title + " · " + item().detail },
+												OnPress: func(core.PressEvent) { s.open(item().route) },
+												Style:   core.Style{Padding: core.Symmetric(4, 8), MinHeight: core.Pt(rowMinHeight), CornerRadius: 6, Direction: core.Column, JustifyContent: core.JustifyCenter, AlignItems: core.AlignStart},
+												StyleFunc: func() core.Style {
+													st := hoverLook()
+													if selected() {
+														st.Background = colors.Surface()
+														st.Borders = core.All(1)
+														st.BorderColor = colors.Line()
+													}
+													return st
+												},
+												Children: []core.Node{
+													core.Text{ContentFunc: func() string { return item().title }, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{TextOverflow: core.EllipsizeTail, FontWeight: ui.Medium}), StyleFunc: ui.Colored(colors.Text)},
+													core.Text{ContentFunc: func() string { return item().detail }, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Warn)},
+												}}
+										}),
+										core.Dynamic(func(*core.Scope) core.Node {
+											if msg := model().heldNote; msg != "" {
+												return note(msg)
+											}
+											return nil
+										}),
+									}}
 								},
 							},
 						},
@@ -779,7 +792,7 @@ func (s *workspaceShell) liveSessionsList(
 								OnPress:   func(core.PressEvent) { state.toggleGroup("running") },
 								Children: []core.Node{
 									chevronIcon(func() bool { return prefs().Running }),
-									groupDot(colors.Accent),
+									groupDot(colors.Up),
 									core.Text{Content: "Running", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexGrow: 1}), StyleFunc: ui.Colored(colors.Muted)},
 									countPill(func() int { return len(model().running) }, colors.Muted, func() core.Color { return ui.Alpha(colors.Text(), 0.08) }),
 								},
@@ -885,6 +898,90 @@ func (s *workspaceShell) liveSessionsList(
 	}
 }
 
+func (s *workspaceShell) activityContent(cx *core.Scope, phone, docked bool, active func() nativeRoute, state *liveSessionsState) core.Node {
+	colors := ui.ColorsOf(cx)
+	model := state.model
+	return core.Dynamic(func(overlayCx *core.Scope) core.Node {
+		var footer *core.Ref
+		var nav *liveSessionsNav
+		focusFooter := false
+		if !docked {
+			footer = new(core.Ref)
+			initial := core.Untracked(overlayCx, model)
+			focusFooter = initial.need == 0 && len(initial.status) == 0 && len(initial.recent) == 0
+			nav = &liveSessionsNav{
+				links:   map[*core.Ref]struct{}{footer: {}},
+				focused: focusFooter,
+			}
+			move := func(delta int) {
+				rows := slices.SortedFunc(maps.Keys(nav.links), func(a, b *core.Ref) int {
+					if a.Before(b) {
+						return -1
+					}
+					if b.Before(a) {
+						return 1
+					}
+					return 0
+				})
+				for i, ref := range rows {
+					if ref.HoldsFocus() {
+						rows[(i+delta+len(rows))%len(rows)].Focus()
+						return
+					}
+				}
+				rows[0].Focus()
+			}
+			overlayCx.OnKey("down", func() { move(1) })
+			overlayCx.OnKey("up", func() { move(-1) })
+		}
+		style := core.Style{}
+		if cx.Env().OS() == core.OSMacOS {
+			style = ui.FillRest
+		}
+		return core.View{Style: style, Children: []core.Node{
+			core.Scroll{
+				StyleFunc: func() core.Style {
+					if cx.Env().OS() == core.OSMacOS {
+						return ui.FillRest
+					}
+					return core.Style{MaxHeight: core.Pt(min(424, overlayCx.Env().Window().Height*0.65)), FlexShrink: core.Shrink(1)}
+				},
+				Children: []core.Node{
+					core.View{
+						Style:    core.Style{Padding: core.Symmetric(6, 8)},
+						Children: []core.Node{s.liveSessionsList(overlayCx, phone, state, active, nav)},
+					},
+				},
+			},
+			base.Button{
+				Ref:       footer,
+				AutoFocus: focusFooter,
+				TestID:    "all-sessions",
+				Label:     locales.AllSessions(overlayCx),
+				OnPress: func(core.PressEvent) {
+					s.open(nativeRoute{kind: routeSessions})
+				},
+				Style: core.Style{
+					Direction:      core.Row,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifySpaceBetween,
+					MinHeight:      core.Pt(44),
+					Padding:        core.Symmetric(4, 12),
+					Borders:        core.Edges{Top: 1},
+					Cursor:         core.CursorDefault,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(overlayCx, -2)}
+				},
+				Children: []core.Node{
+					core.Text{Content: locales.AllSessions(overlayCx), Style: ui.TypeBody},
+					ui.Icon(lucide.ChevronRight, 16, colors.Muted),
+				},
+			},
+		}}
+	})
+}
+
 func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[bool], phone bool, active func() nativeRoute, state *liveSessionsState) core.Node {
 	colors := ui.ColorsOf(cx)
 	model := state.model
@@ -916,7 +1013,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 			bgTint = func() core.Color { return ui.Alpha(colors.Warn(), 0.14) }
 			toneText = "Needs you"
 		case pillToneRunning:
-			dotTint = colors.Accent
+			dotTint = colors.Up
 			textTint = colors.Text
 			bgTint = func() core.Color { return ui.Alpha(colors.Text(), 0.08) }
 			toneText = "Running"
@@ -948,10 +1045,12 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 				StyleFunc: ui.Colored(textTint),
 			})
 		}
+		if cx.Env().OS() == core.OSMacOS && pill.tone == pillToneNeeds && len(model().running) > 0 {
+			children = append(children, core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: ui.Filled(colors.Up)}, core.Text{Content: strconv.Itoa(len(model().running)), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text)})
+		}
 		return core.View{
 			Style: core.Style{
-				Direction:      core.Row,
-				AlignItems:     core.AlignCenter,
+				Direction: core.Row, AlignItems: core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
 				Gap:            6,
 				Height:         core.Pt(pillHeight),
@@ -961,75 +1060,6 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 			StyleFunc: ui.Filled(bgTint),
 			Children:  children,
 		}
-	})
-	dismiss := func() { opened.Set(false) }
-	content := core.Dynamic(func(overlayCx *core.Scope) core.Node {
-		footer := new(core.Ref)
-		initial := core.Untracked(overlayCx, model)
-		focusFooter := len(initial.status) == 0 && len(initial.recent) == 0
-		nav := &liveSessionsNav{
-			links:   map[*core.Ref]struct{}{footer: {}},
-			focused: focusFooter,
-		}
-		move := func(delta int) {
-			rows := slices.SortedFunc(maps.Keys(nav.links), func(a, b *core.Ref) int {
-				if a.Before(b) {
-					return -1
-				}
-				if b.Before(a) {
-					return 1
-				}
-				return 0
-			})
-			for i, ref := range rows {
-				if ref.HoldsFocus() {
-					rows[(i+delta+len(rows))%len(rows)].Focus()
-					return
-				}
-			}
-			rows[0].Focus()
-		}
-		overlayCx.OnKey("down", func() { move(1) })
-		overlayCx.OnKey("up", func() { move(-1) })
-		return core.View{Children: []core.Node{
-			core.Scroll{
-				StyleFunc: func() core.Style {
-					return core.Style{MaxHeight: core.Pt(min(424, overlayCx.Env().Window().Height*0.65)), FlexShrink: core.Shrink(1)}
-				},
-				Children: []core.Node{
-					core.View{
-						Style:    core.Style{Padding: core.Symmetric(6, 8)},
-						Children: []core.Node{s.liveSessionsList(overlayCx, phone, state, active, dismiss, nav)},
-					},
-				},
-			},
-			base.Button{
-				Ref:       footer,
-				AutoFocus: focusFooter,
-				TestID:    "all-sessions",
-				Label:     locales.AllSessions(overlayCx),
-				OnPress: func(core.PressEvent) {
-					dismiss()
-					s.open(nativeRoute{kind: routeSessions})
-				},
-				Style: core.Style{
-					Direction:      core.Row,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifySpaceBetween,
-					MinHeight:      core.Pt(44),
-					Padding:        core.Symmetric(4, 12),
-					Borders:        core.Edges{Top: 1},
-					Cursor:         core.CursorDefault,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(overlayCx, -2)}
-				},
-				Children: []core.Node{
-					core.Text{Content: locales.AllSessions(overlayCx), Style: ui.TypeBody},
-					ui.Icon(lucide.ChevronRight, 16, colors.Muted),
-				},
-			},
-		}}
 	})
 	label := func() string { return model().label }
 	tooltip := ui.Tooltip{Text: "Sessions"}
@@ -1041,6 +1071,10 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened *core.Signal[boo
 		style.MinWidth, style.MinHeight = core.Pt(idleSize), core.Pt(idleSize)
 		style.AlignItems, style.JustifyContent = core.AlignCenter, core.JustifyCenter
 	}
+	if cx.Env().OS() == core.OSMacOS {
+		return base.Button{TestID: "open-activity", LabelFunc: label, Tooltip: tooltip, Children: []core.Node{face}, Style: style, StyleFunc: look, Selected: opened.Get, OnPress: func(core.PressEvent) { s.toggleActivity() }}
+	}
+	content := s.activityContent(cx, phone, false, active, state)
 	if phone {
 		anchor := new(core.Ref)
 		return core.Group{

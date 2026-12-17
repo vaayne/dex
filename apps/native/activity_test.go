@@ -32,11 +32,8 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		Sessions: []api.BoardAttentionSession{
 			// Main session waiting for Owner: keeps real ID and routes to /b/<botID>.
 			{BotId: "default", Id: 100, Main: true, Title: "Ignored main title", State: api.BoardAttentionSessionStateAttention, Since: &oneMinAgo},
-			// Penetrated child session not in board.Recent must still enter needs.
 			{BotId: "ops", Id: 2, Title: "Child failure", ParentTitle: &parentTitle, State: api.BoardAttentionSessionStateFailed, Since: &fiveMinAgo},
-			// Stalled session enters needs even without board.Recent eligibility.
 			{BotId: "ops", Id: 3, Title: "Stalled worker", State: api.BoardAttentionSessionStateRunning, Busy: true, StalledAt: &stalledDeadline, LastActivityAt: &fiveMinAgo, Since: &fiveMinAgo},
-			// Offline session enters needs.
 			{BotId: "ops", Id: 4, Title: "Offline worker", State: api.BoardAttentionSessionStateOffline, Since: &oneMinAgo},
 			// Main session with active monitor enters running with "1 monitor".
 			{BotId: "coder", Id: 101, Main: true, Title: "Coder main", State: api.BoardAttentionSessionStateRunning, Busy: false, ActiveMonitors: &oneMonitor, Since: &oneMinAgo},
@@ -66,11 +63,10 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		{sessionKey: sessionKey{"ops", 35}, Title: "Visit 6 (trimmed)", At: 93},
 	}
 
-	view := sessionActivity(board, now, visits, sessionKey{"ops", 20})
+	view := sessionActivity(board, nil, now, visits, sessionKey{"ops", 20})
 
-	// Needs: attention, stalled, offline, failed (4 total, including penetrated child).
-	if len(view.needs) != 4 {
-		t.Fatalf("needs = %+v, want 4 items", view.needs)
+	if len(view.needs) != 1 {
+		t.Fatalf("needs = %+v, want 1 item", view.needs)
 	}
 	if view.needs[0].BotID != "default" || view.needs[0].ID != 100 || !view.needs[0].main || view.needs[0].title != "Main" {
 		t.Fatalf("main needs row = %+v, want real ID 100 and main=true", view.needs[0])
@@ -79,7 +75,7 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		t.Fatalf("main row route() = %+v, want /b/default", got)
 	}
 	var foundChild bool
-	for _, row := range view.needs {
+	for _, row := range view.unreadDone {
 		if row.BotID == "ops" && row.ID == 2 {
 			foundChild = true
 			if row.parentTitle != parentTitle || !row.unread {
@@ -91,12 +87,11 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		}
 	}
 	if !foundChild {
-		t.Fatal("penetrated child failed session missing from needs")
+		t.Fatal("penetrated child failed session missing from Recent")
 	}
 
-	// Running: main with 1 monitor, non-main with 2 monitors, queued non-main (3 total).
-	if len(view.running) != 3 {
-		t.Fatalf("running = %+v, want 3 items", view.running)
+	if len(view.running) != 5 {
+		t.Fatalf("running = %+v, want 5 items", view.running)
 	}
 	monitorTexts := map[int64]string{}
 	for _, row := range view.running {
@@ -106,27 +101,25 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		t.Fatalf("running texts = %+v, want 101:'1 monitor', 5:'2 monitors', 6:'Queued'", monitorTexts)
 	}
 
-	// UnreadDone: only eligible non-main done (id 10).
-	if len(view.unreadDone) != 1 || view.unreadDone[0].ID != 10 || !view.unreadDone[0].unread {
-		t.Fatalf("unreadDone = %+v, want only id 10", view.unreadDone)
+	if len(view.unreadDone) != 2 || view.unreadDone[0].ID != 10 || !view.unreadDone[0].unread {
+		t.Fatalf("unreadDone = %+v, want failed and eligible done", view.unreadDone)
 	}
 
-	// Recent: excludes occupied (10) and current (20), shares 5 rows with unreadDone (1 + 4), uses live title for 30.
-	if len(view.recent) != 4 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[3].ID != 33 {
-		t.Fatalf("recent = %+v, want 4 items starting with id 30 ('Visited live title') and ending with 33", view.recent)
+	if len(view.recent) != 3 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[2].ID != 32 {
+		t.Fatalf("recent = %+v, want 3 items starting with id 30 ('Visited live title') and ending with 32", view.recent)
 	}
 
 	// Pill priority: needs > running > unread > idle.
-	if view.pill.tone != pillToneNeeds || view.pill.count != 4 || view.pill.text != "4 needs you" {
-		t.Fatalf("pill = %+v, want needs(4)", view.pill)
+	if view.pill.tone != pillToneNeeds || view.pill.count != 1 || view.pill.text != "1 needs you" {
+		t.Fatalf("pill = %+v, want needs(1)", view.pill)
 	}
-	if view.label != "Sessions: 4 needs you, 3 running, 1 unread" {
+	if view.label != "Sessions: 1 needs you, 5 running, 2 unread" {
 		t.Fatalf("label = %q", view.label)
 	}
 
 	runningOnly := sessionActivity(&api.BoardAttention{
 		Sessions: []api.BoardAttentionSession{{BotId: "coder", Id: 5, Title: "Run", State: api.BoardAttentionSessionStateRunning, Busy: true, Since: &oneMinAgo}},
-	}, now, nil, sessionKey{})
+	}, nil, now, nil, sessionKey{})
 	if runningOnly.pill.tone != pillToneRunning || runningOnly.pill.count != 1 || runningOnly.pill.text != "1 running" || runningOnly.label != "Sessions: 1 running" {
 		t.Fatalf("running pill = %+v, label = %q", runningOnly.pill, runningOnly.label)
 	}
@@ -134,12 +127,12 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 	unreadOnly := sessionActivity(&api.BoardAttention{
 		Recent:   []api.BoardRecentSession{{BotId: "ops", Id: 10, Title: "Done"}},
 		Sessions: []api.BoardAttentionSession{{BotId: "ops", Id: 10, Title: "Done", State: api.BoardAttentionSessionStateDone, Since: &oneMinAgo}},
-	}, now, nil, sessionKey{})
+	}, nil, now, nil, sessionKey{})
 	if unreadOnly.pill.tone != pillToneUnread || unreadOnly.pill.count != 1 || unreadOnly.pill.text != "1 unread" || unreadOnly.label != "Sessions: 1 unread" {
 		t.Fatalf("unread pill = %+v, label = %q", unreadOnly.pill, unreadOnly.label)
 	}
 
-	idle := sessionActivity(&api.BoardAttention{}, now, nil, sessionKey{})
+	idle := sessionActivity(&api.BoardAttention{}, nil, now, nil, sessionKey{})
 	if idle.pill.tone != pillToneIdle || idle.pill.count != 0 || idle.pill.text != "" || idle.label != "Sessions" {
 		t.Fatalf("idle pill = %+v, label = %q", idle.pill, idle.label)
 	}
@@ -168,7 +161,7 @@ func TestSessionActivityCompactTextAndDisambiguator(t *testing.T) {
 		{sessionKey: sessionKey{"coder", 21}, Title: "Deploy", At: 99},
 	}
 
-	view := sessionActivity(board, now, visits, sessionKey{})
+	view := sessionActivity(board, nil, now, visits, sessionKey{})
 	if len(view.running) != 2 {
 		t.Fatalf("running = %+v, want 2 items", view.running)
 	}
@@ -187,7 +180,7 @@ func TestSessionActivityCompactTextAndDisambiguator(t *testing.T) {
 	}
 }
 
-func TestLiveSessionsDesktopPillAlwaysVisibleAndPopoverControls(t *testing.T) {
+func TestLiveSessionsDesktopPillAndSheetControls(t *testing.T) {
 	t.Parallel()
 	client := startNativeTestHTTP(t)
 	setNativeTestModel(t, client, "echo")
@@ -210,12 +203,12 @@ func TestLiveSessionsDesktopPillAlwaysVisibleAndPopoverControls(t *testing.T) {
 	app.WaitFor(`label:"Sessions: 1 unread"`, 20*time.Second)
 	app.Press("id:open-activity")
 	app.WaitFor("id:all-sessions", 10*time.Second)
-	// Recent is expanded by default in the overlay, and desktop popover mark-read keeps 32pt target size.
+	// Recent is expanded by default in the overlay, and desktop sheet mark-read keeps 32pt target size.
 	rowID := "id:overlay-sessions-row-default-" + strconv.FormatInt(session.Id, 10)
 	app.WaitFor(rowID, 10*time.Second)
 	markBtn := app.WaitFor("id:overlay-sessions-mark-read-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
 	if markBtn.Frame.Size.Width != 32 || markBtn.Frame.Size.Height != 32 {
-		t.Fatalf("desktop popover mark-read size = %v, want 32x32", markBtn.Frame.Size)
+		t.Fatalf("desktop sheet mark-read size = %v, want 32x32", markBtn.Frame.Size)
 	}
 
 	// Clicking All sessions navigates to the native Sessions view.
@@ -250,9 +243,8 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/board/attention":
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.MarshalWrite(w, api.BoardAttention{
-				Sessions: []api.BoardAttentionSession{
-					{BotId: "default", Id: 7, Title: "Need input", State: api.BoardAttentionSessionStateAttention},
-				},
+				TaskAttention: &[]api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "default"}},
+				Results:       []api.AutomationResultSummary{{BotId: "worker"}},
 			})
 			return
 		case r.Method == http.MethodGet && r.URL.Path == "/api/settings":
@@ -293,6 +285,13 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 		t.Fatalf("worker bot working dot = %v, want Accent %v", workingDot.Style.Background, theme.Light.Accent)
 	}
 
+	// A review with no Sessions still appears. Updates do not add to the badge.
+	app.WaitFor(`label:"Sessions: 1 needs you"`, 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { return app.Badge == 1 })
+	app.Press("id:open-activity")
+	app.WaitFor("id:overlay-sessions-task-T-1", 5*time.Second)
+	app.Press("id:close-activity")
+
 	// Resize to Pad tier and check rail indicators and bot status colors.
 	app.Resize(800, 760)
 	app.WaitFor("id:pad-rail", 10*time.Second)
@@ -317,7 +316,7 @@ func TestUserKeepsTheDrawerInANarrowMacWindow(t *testing.T) {
 	}
 	client := startNativeTestHTTP(t)
 	setNativeTestModel(t, client, "echo")
-	// Create a second bot and a completed session for sheet action size check.
+	// Create a second bot and a completed session for the drawer and Activity.
 	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots", api.CreateBotInput{Name: "Second Bot"}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -379,33 +378,50 @@ func TestUserKeepsTheDrawerInANarrowMacWindow(t *testing.T) {
 		t.Fatalf("drawer-settings size = %v, want >= 44x44", settingsBtn.Frame.Size)
 	}
 
-	// Close drawer and verify Mobile Sheet mark-read button has 44pt touch target.
 	app.Press("id:close-drawer")
 	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
 	app.WaitFor(`label:"Sessions: 1 unread"`, 15*time.Second)
 	app.Press("id:open-activity")
 	app.WaitFor("id:activity-sheet", 10*time.Second)
-	markBtn := app.WaitFor("id:overlay-sessions-mark-read-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
-	if markBtn.Frame.Size.Width < 44 || markBtn.Frame.Size.Height < 44 {
-		t.Fatalf("mobile sheet mark-read size = %v, want >= 44x44", markBtn.Frame.Size)
-	}
+	app.Resize(900, 852)
+	app.WaitFor("id:pad-rail", 10*time.Second)
+	app.WaitFor("id:activity-sheet", 10*time.Second)
 	app.Back()
 	app.WaitForGone("id:activity-sheet", 10*time.Second)
+}
 
-	// Resizing from Mobile to Pad switches activityControl to a Popover (no activity-sheet).
-	app.Resize(800, 852)
-	app.WaitFor("id:pad-rail", 10*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	if app.Exists("id:activity-sheet") {
-		t.Fatal("Pad tier should open a popover instead of activity-sheet")
+func TestUserKeepsActivityDockedAcrossNavigation(t *testing.T) {
+	t.Parallel()
+	app := desktopTestWorkspace(t, startNativeTestHTTP(t))
+	app.Resize(1280, 800)
+	app.ChooseMenu("View", "Activity")
+	app.WaitFor("id:right-panel >> id:all-sessions", 5*time.Second)
+	app.Press("id:all-sessions")
+	app.WaitFor("id:sessions-view", 5*time.Second)
+	app.WaitFor("id:right-panel", 5*time.Second)
+	app.Resize(1279, 800)
+	app.WaitFor("id:activity-sheet", 5*time.Second)
+	app.Press("id:all-sessions")
+	app.WaitForGone("id:activity-sheet", 5*time.Second)
+}
+
+func TestActivityCountsOnlyOwnerActions(t *testing.T) {
+	t.Parallel()
+	board := &api.BoardAttention{Results: []api.AutomationResultSummary{{BotId: "ops"}}}
+	if n, _ := attentionForBot(board, ""); n != 0 {
+		t.Fatalf("Updates counted as Needs you: %d", n)
 	}
-	app.Back()
-	app.WaitForGone("id:all-sessions", 10*time.Second)
-
-	// Resizing back from Pad to Mobile switches activityControl back to the Bottom Sheet.
-	app.Resize(393, 852)
-	app.WaitForGone("id:pad-rail", 10*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("id:activity-sheet", 10*time.Second)
+	board.TaskAttention = &[]api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "ops"}}
+	board.Automations = []api.BoardAttentionAutomation{{BotId: "editor", Name: "Digest", Setup: true}}
+	v := sessionActivity(board, nil, 0, nil, sessionKey{})
+	if v.need != 2 || len(v.targets) != 2 || v.targets[0].route.path() != "/board/T-1" || v.targets[1].route.path() != "/b/editor/bot" {
+		t.Fatalf("task and setup: %+v", v)
+	}
+	board.Sessions = []api.BoardAttentionSession{{BotId: "ops", Id: 42, Question: &api.BoardAttentionQuestion{Id: "ask"}}}
+	board.Automations[0].TargetSessionId = new(int64(11))
+	held := &api.ListHeldEvents200JSONResponse{Total: 3, Events: []api.HeldEvent{{Id: "e1", EventType: "Review"}}}
+	v = sessionActivity(board, held, 0, nil, sessionKey{})
+	if n, _ := attentionForBot(board, "ops"); n != 2 || workspaceStatusOf(board, held).Attention != 6 || v.need != 6 || v.pill.count != 6 || len(v.needs) != 1 || len(v.targets) != 3 || v.targets[1].route.path() != "/b/editor/s/11" || v.targets[2].route.path() != "/board" || v.heldNote != "Held events: latest 1 of 3" {
+		t.Fatalf("ops %d, activity %+v", n, v)
+	}
 }

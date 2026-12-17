@@ -281,11 +281,6 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 			working++
 		}
 	}
-	for _, result := range attention.Results {
-		if match(result.BotId) {
-			count++
-		}
-	}
 	for _, automation := range attention.Automations {
 		if automation.Setup && match(automation.BotId) {
 			count++
@@ -329,10 +324,7 @@ func questionNotificationTitle(base string, session api.BoardAttentionSession, b
 }
 
 func (s *workspaceStore) attentionCount() int {
-	count, _ := attentionForBot(s.attention.Get(), "")
-	if held := s.held.Get(); held != nil {
-		count += int(held.Total)
-	}
+	count, _ := workspaceCounts(s.attention.Get(), s.held.Get())
 	return count
 }
 
@@ -351,16 +343,24 @@ func (s *workspaceStore) botStatus(bot api.Bot) string {
 	return ""
 }
 
-func workspaceStatusOf(attention *api.BoardAttention, held *api.ListHeldEvents200JSONResponse) workspaceStatus {
+func workspaceCounts(attention *api.BoardAttention, held *api.ListHeldEvents200JSONResponse) (int, int) {
 	count, working := attentionForBot(attention, "")
 	if held != nil {
 		count += int(held.Total)
 	}
+	return count, working
+}
+
+func workspaceStatusOf(attention *api.BoardAttention, held *api.ListHeldEvents200JSONResponse) workspaceStatus {
+	count, working := workspaceCounts(attention, held)
 	status := workspaceStatus{Attention: count, Working: working}
 	if count == 0 && working == 0 {
 		return status
 	}
 	status.Route = "/board"
+	if attention == nil {
+		return status
+	}
 	for _, session := range attention.Sessions {
 		if !sessionWaits(session) && (working == 0 || !session.Busy) {
 			continue
