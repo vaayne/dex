@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/bot"
@@ -72,8 +73,16 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 	} else {
 		options.KeepModelLevel = true
 	}
-	if b.Workdir != nil {
-		a.Workdir, options.SetWorkdir = *b.Workdir, true
+	if len(b.Workdir) != 0 {
+		var workdir struct {
+			RunnerID *string `json:"runnerId"`
+			Path     *string `json:"path"`
+		}
+		if err := json.Unmarshal(b.Workdir, &workdir); err != nil || workdir.RunnerID == nil || workdir.Path == nil {
+			return nil, errInvalid
+		}
+		a.Workdir = bot.Workdir{RunnerID: *workdir.RunnerID, Path: *workdir.Path}
+		options.SetWorkdir = true
 	}
 	if err := h.Bots.SaveBot(ctx, req.BotId, a, options); err != nil {
 		return nil, err

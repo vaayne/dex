@@ -191,7 +191,7 @@ export function DirectoryBrowser({
         <Button
           type="button"
           size="sm"
-          disabled={busy || listing.isFetching || listing.isError || !listing.data}
+          disabled={draft !== path || busy || listing.isFetching || listing.isError || !listing.data}
           onClick={() => onSave(listing.data!.path)}
         >
           {saving ? "Saving…" : saveLabel}

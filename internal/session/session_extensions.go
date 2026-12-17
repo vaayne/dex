@@ -14,7 +14,7 @@ import (
 
 // Handlers supply the services for session tools.
 type Handlers struct {
-	SetProject func(context.Context, engine.TaskContext, string) (string, error)
+	SetProject func(context.Context, engine.TaskContext, string) (ProjectSelection, error)
 
 	Sessions Tools
 	// Runners lists the Runners that the sessions of the caller's bot can select.
@@ -257,14 +257,14 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			path, err := handlers.SetProject(ctx, source, args.Path)
+			selection, err := handlers.SetProject(ctx, source, args.Path)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			if err := invocation.SetCwd(ctx, path); err != nil {
+			if err := invocation.SetCwd(ctx, selection.Cwd); err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			data, err := json.Marshal(path)
+			data, err := json.Marshal(selection.Path)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -277,8 +277,8 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 	}
 	project := engine.NewContextJSONTool("session_set_cwd", description, parameters, handlers.SetProject != nil,
 		func(ctx context.Context, source engine.TaskContext, args projectArgs) (projectResult, error) {
-			path, err := handlers.SetProject(ctx, source, args.Path)
-			return projectResult{Path: path, Message: "The new project applies to inputs admitted after this change."}, err
+			selection, err := handlers.SetProject(ctx, source, args.Path)
+			return projectResult{Path: selection.Path, Message: "The new project applies to inputs admitted after this change."}, err
 		})
 	tools = append(tools, cli.Expose(native, project, false))
 	return &engine.Extension{Name: "sessions", Tools: tools, Sections: []*durable.PromptSection{

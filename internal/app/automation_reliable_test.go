@@ -15,6 +15,7 @@ import (
 )
 
 type routineRun struct {
+	Cwd string `json:"cwd"`
 	runInfo
 	Outcome    string `json:"outcome"`
 	Summary    string `json:"summary"`
@@ -140,7 +141,7 @@ func TestUserAutomationReportsStructuredOutcomesAndDuplicates(t *testing.T) {
 	}
 }
 
-func TestUserAutomationInitializesReuseProjectWithoutOverwritingSessionCwd(t *testing.T) {
+func TestUserAutomationRestoresItsProjectOnReuse(t *testing.T) {
 	t.Parallel()
 	// Given a reusable routine with a project directory.
 	d := startDex(t, t.TempDir(), "")
@@ -160,15 +161,17 @@ func TestUserAutomationInitializesReuseProjectWithoutOverwritingSessionCwd(t *te
 	d.watch(t, run.SessionID).until(t, "project cwd", answered("bash: "+first))
 	settledRoutine(t, d, a.ID, run.ID)
 
-	// When the owner changes the session's project directory, a later reuse run preserves it.
+	// When the owner changes the Session directory, the next run restores the Automation directory.
 	d.must(t, http.MethodPut, projectURL(run.SessionID), map[string]string{"cwd": second}, nil)
 	next := d.runNow(t, a.ID)
 	if next.SessionID != run.SessionID {
 		t.Fatal("routine did not reuse its session")
 	}
-	d.watch(t, next.SessionID).until(t, "preserved session cwd", answered("bash: "+second))
-	settledRoutine(t, d, a.ID, next.ID)
-	assertProject(t, d, next.SessionID, second)
+	if record := settledRoutine(t, d, a.ID, next.ID); record.Cwd != first {
+		t.Fatalf("recorded cwd = %q, want %q", record.Cwd, first)
+	}
+	d.watch(t, next.SessionID).until(t, "restored automation cwd", answered("bash: "+first))
+	assertProject(t, d, next.SessionID, first)
 }
 
 func TestUserAutomationRecoversCommittedInputWithoutRepeatingScheduledRun(t *testing.T) {

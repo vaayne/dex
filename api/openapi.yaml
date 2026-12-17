@@ -4924,6 +4924,10 @@ components:
           allOf:
             - $ref: "#/components/schemas/Workdir"
           description: The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
+          x-go-type: jsontext.Value
+          x-go-type-skip-optional-pointer: true
+          x-go-type-import:
+            path: encoding/json/jsontext
         contextWindow:
           type: integer
           nullable: true

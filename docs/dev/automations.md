@@ -60,9 +60,8 @@ for Automations that follow it.
 
 Each run stores its effective Runner and project (`automation_runs.runner_id`
 and `cwd`) and, for owned sessions, `automation_runs.session_id`. A reused
-Session continues only if the last run has the same recorded Runner, and keeps
-any project directory the Owner changed in that Session. Otherwise
-Dex starts a new Session and links the new run to it. Automation Sessions use
+Session continues on the same effective Runner if it can apply the saved Runner
+selection. Otherwise Dex starts a new Session and links the new run to it. Automation Sessions use
 the standard composer so the Owner can reply directly in place without
 changing the Automation schedule.
 
@@ -114,8 +113,10 @@ the path must be an existing absolute directory there. An empty Runner ID checks
 Bot's Runner. A save that keeps the same Runner and `cwd` does not open the Runner, so
 an offline Runner does not block an edit or a pause. The tools check the path before
 their transaction, because the check can open a remote Runner.
-In `new` and `reuse` mode, each run sets or clears its session's cwd before it stores the input. Project
-skills therefore follow the run directory, including when a session is reused.
+In `new` and `reuse` mode, each run sets or clears its Session directory before it
+stores the input. This replaces any directory the Owner selected for a direct
+reply in that Session. In `session` mode, the run uses the existing Session
+directory and leaves it unchanged.
 
 Only an Automation input can write a report with `automation_report`, including a run
 bound to an existing Session. The tool checks the current input's source receipt before it writes a result. Bound

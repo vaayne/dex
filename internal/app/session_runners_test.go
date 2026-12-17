@@ -501,6 +501,21 @@ func TestUserPairsBotModelWithRemoteWorkdir(t *testing.T) {
 	work := botWorkdir{RunnerID: remote.ID, Path: dir}
 	input["workdir"] = work
 	d.must(t, http.MethodPut, url, input, nil)
+	for _, partial := range []any{
+		map[string]string{"path": t.TempDir()},
+		map[string]string{"runnerId": remote.ID},
+		map[string]string{}, nil,
+		map[string]any{"runnerId": nil, "path": ""},
+		map[string]any{"runnerId": remote.ID, "path": 1},
+	} {
+		input["workdir"] = partial
+		d.must(t, http.MethodPut, url, input, nil, http.StatusBadRequest)
+		var unchanged apiBot
+		d.must(t, http.MethodGet, url, nil, &unchanged)
+		if unchanged.Workdir != work {
+			t.Fatal(unchanged.Workdir)
+		}
+	}
 	// When a legacy client updates another field, it cannot move the directory.
 	before := ssh.Invocations(t)
 	delete(input, "workdir")
@@ -539,5 +554,11 @@ func TestUserPairsBotModelWithRemoteWorkdir(t *testing.T) {
 	d.must(t, http.MethodPut, fmt.Sprintf("%s/sessions/%d/runner", url, id), map[string]string{"runnerId": remote.ID}, nil)
 	if got := taskTurn(t, d, id, cmd); !strings.HasPrefix(got, "bash: ssh-fake-ok:") || got == "bash: ssh-fake-ok:"+ssh.RemoteHome {
 		t.Fatal(got)
+	}
+	input["workdir"] = botWorkdir{}
+	d.must(t, http.MethodPut, url, input, nil)
+	d.must(t, http.MethodGet, url, nil, &saved)
+	if saved.Workdir != (botWorkdir{}) {
+		t.Fatal(saved.Workdir)
 	}
 }

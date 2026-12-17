@@ -1587,7 +1587,7 @@ type BotInput struct {
 	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
 
 	// Workdir The Runner and working directory of the Bot. Omitted keeps the saved workdir. An unchanged workdir is kept without opening its Runner; a changed path must exist on that Runner. Empty path uses the Bot workspace.
-	Workdir *Workdir `json:"workdir,omitempty"`
+	Workdir jsontext.Value `json:"workdir,omitempty"`
 }
 
 // BotIntegrations defines model for BotIntegrations.

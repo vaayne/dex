@@ -140,23 +140,55 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     await expect(screen.getByRole("button", "Change thinking")).toHaveCount(0);
     await screen.getByRole("button", "Default model", { exact: true }).tap();
     await screen.getByRole("option", /think/i).tap();
-    await expect(screen.getByRole("button", "High", { exact: true })).toBeVisible();
-    await app.open("/b/default");
-    await screen.getByRole("navigation", "Bots", { exact: true }).getByRole("button", "New bot").tap();
-    const create = screen.getByRole("dialog", "Create bot");
-    await create.getByLabel("Name", { exact: true }).fill("Workdir copy");
-    await create.getByLabel("Model", { exact: true }).tap();
-    await screen.getByRole("option", /think/i).tap();
-    await screen.getByRole("button", "High", { exact: true }).tap();
-    await create.getByRole("button", "Create bot", { exact: true }).tap();
-    await expect(browser).toHaveURL(/\/b\/(?!default$)[^/]+$/);
+    const dialog = screen.getByRole("dialog", "Workdir");
+    const useFolder = dialog.getByRole("button", "Use this folder");
+    const defaults = await (await fetch(bots + "/default")).json();
+
+    try {
+      await screen.getByRole("button", "High", { exact: true }).tap();
+      await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+      await screen.getByRole("button", "Change workdir").tap();
+      await expect(useFolder).toBeEnabled();
+      await dialog.getByLabel("Directory path").fill("/tmp");
+      await expect(useFolder).toBeDisabled();
+      await dialog.getByRole("button", "Browse").tap();
+      await useFolder.tap();
+      await expect(dialog).not.toBeVisible();
+      await app.open("/settings/general");
+      await expect(screen.getByText(/Local · .*\/tmp$/)).toBeVisible();
+      await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+
+      await app.open("/b/default");
+      await screen.getByRole("navigation", "Bots", { exact: true }).getByRole("button", "New bot").tap();
+      const create = screen.getByRole("dialog", "Create bot");
+      await create.getByLabel("Name", { exact: true }).fill("Workdir copy");
+      await expect(create.getByLabel("Model", { exact: true })).toContainText("High");
+      await create.getByRole("button", "Create bot", { exact: true }).tap();
+      await expect(browser).toHaveURL(/\/b\/(?!default$)[^/]+$/);
+    } finally {
+      const restored = await fetch(bots + "/default", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify(defaults),
+      });
+
+      expect(restored.ok).toBe(true);
+    }
+
     const path = new URL(await browser.url()).pathname;
     await app.open(path + "/bot");
     await expect(screen.getByText(/faux\/think · High/)).toBeVisible();
+    await expect(screen.getByText(/Local · .*\/tmp$/)).toBeVisible();
+
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
+      });
+    });
+    await app.open(path + "/bot");
     await screen.getByRole("button", "Change workdir").tap();
-    const dialog = screen.getByRole("dialog", "Workdir");
     await dialog.getByLabel("Runner", { exact: true }).selectOption({ value: id });
-    await dialog.getByRole("button", "Use this folder").tap();
+    await useFolder.tap();
     await expect(dialog).not.toBeVisible();
     await app.open(path + "/bot");
     await expect(screen.getByText(/Workdir SSH · .*\/home/)).toBeVisible();

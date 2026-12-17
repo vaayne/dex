@@ -235,3 +235,46 @@ func TestUserSetsAutomationProjectOnSSHRunner(t *testing.T) {
 		t.Fatalf("tool update=%+v, want cwd %s", updated, sshFix.RemoteHome)
 	}
 }
+
+func TestUserReusesAutomationWithInheritedWorkdir(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	project, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.must(t, http.MethodPut, "/api/bots/default", apiBot{Name: "Dex", Provider: "faux", ModelID: "bash", Workdir: botWorkdir{Path: project}}, nil)
+	const url = "/api/bots/default/automations"
+	body := map[string]any{
+		"name": "Reuse", "prompt": "pwd", "schedule": map[string]any{"kind": "daily", "time": "09:00"},
+		"timeZone": "UTC", "session": "reuse", "enabled": true, "runnerId": "local",
+	}
+	var created routineRunner
+	d.must(t, http.MethodPost, url, body, &created, http.StatusCreated)
+	first := d.runNow(t, created.ID)
+	settledRoutine(t, d, created.ID, first.ID)
+
+	// A fixed Local Runner and an inherited Local Runner have different workdirs.
+	body["runnerId"] = ""
+	var reused int64
+	for i, cwd := range []string{"", filepath.Dir(project), ""} {
+		prefix := fmt.Sprintf("run%d:", i)
+		body["prompt"], body["cwd"] = "echo "+prefix+"$PWD", cwd
+		d.must(t, http.MethodPut, url+"/"+created.ID, body, nil)
+		run := d.runNow(t, created.ID)
+		record := settledRoutine(t, d, created.ID, run.ID)
+		if i > 0 && run.SessionID != reused {
+			t.Fatalf("changed session from %d to %d on a cwd edit", reused, run.SessionID)
+		}
+		reused = run.SessionID
+		want := cwd
+		if want == "" {
+			want = project
+		}
+		if record.Cwd != want {
+			t.Fatalf("run cwd = %q, want %q", record.Cwd, want)
+		}
+		d.watch(t, run.SessionID).until(t, "pwd in "+record.Cwd, answered("bash: "+prefix+record.Cwd))
+		t.Logf("session %d pwd matches recorded cwd %q", run.SessionID, record.Cwd)
+	}
+}
