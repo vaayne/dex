@@ -104,6 +104,12 @@ for file in "${files[@]}"; do
   existing=$(digest "$file")
   if [[ -n $existing ]]; then
     [[ $existing == "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]] && continue
+    if [[ $manifest == checksums.txt.new ]]; then
+      # A published darwin archive from an earlier resume stays published. The merged
+      # manifest keeps its published line, so skip re-uploading the rebuilt copy.
+      echo "keeping published $file" >&2
+      continue
+    fi
     # Only an unfinished app can change on a retry.
     [[ $manifest == "$feed" ]] || exit 1
   fi
