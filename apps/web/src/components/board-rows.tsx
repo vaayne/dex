@@ -54,7 +54,16 @@ export function NeedsYouRows({
         />
       ))}
       {setup.map(({ botId, id, name, targetSessionId }) => (
-        <li key={id}>
+        <li key={id} className={rowClass}>
+          {!onNavigate && <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />}
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+            {name}
+            {!onNavigate && (
+              <span className="ml-2 font-normal text-muted-foreground">No available model</span>
+            )}
+          </span>
+          <ReasonTag>Setup</ReasonTag>
+          {!onNavigate && <RowBot bot={botOf(botId)} />}
           <Link
             {...(targetSessionId
               ? {
@@ -64,23 +73,10 @@ export function NeedsYouRows({
               : { to: "/b/$botId/bot" as const, params: { botId } })}
             onClick={onNavigate}
             data-activity-row={onNavigate ? "" : undefined}
-            aria-label={onNavigate ? name : targetSessionId ? "Configure session model" : "Configure model"}
-            className={onNavigate ? panelRow : rowClass}
+            aria-label={`Configure ${targetSessionId ? "session model" : "model"} for ${name}`}
+            className={buttonVariants({ variant: "secondary", size: "xs" })}
           >
-            {!onNavigate && <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />}
-            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-              {name}
-              {!onNavigate && (
-                <span className="ml-2 font-normal text-muted-foreground">No available model</span>
-              )}
-            </span>
-            <ReasonTag>Setup</ReasonTag>
-            {!onNavigate && (
-              <>
-                <RowBot bot={botOf(botId)} />
-                <span className={buttonVariants({ variant: "secondary", size: "xs" })}>Configure</span>
-              </>
-            )}
+            Configure
           </Link>
         </li>
       ))}
@@ -90,7 +86,7 @@ export function NeedsYouRows({
 }
 
 const panelRow =
-  "flex min-h-11 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent aria-current:bg-card aria-current:ring-1 aria-current:ring-border";
+  "flex min-h-11 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent aria-[current=page]:bg-card aria-[current=page]:ring-1 aria-[current=page]:ring-border";
 
 const rowClass = "flex min-h-11 items-center gap-3 px-2 py-1.5";
 

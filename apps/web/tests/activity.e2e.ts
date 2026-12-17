@@ -160,6 +160,14 @@ test("auto-expands Needs you in Activity panel and clears when answered", async 
 
   await expect(link).toBeVisible();
 
+  const background = () =>
+    browser.evaluate(
+      (href) => getComputedStyle(document.querySelector(`#activity a[href="${href}"]`)!).backgroundColor,
+      `/b/${ops.id}/s/${askSession.id}`,
+    );
+
+  const inactive = await background();
+
   // Switch the faux bot to echo so the answer turn settles cleanly, then answer from the session.
   await updateBot({
     client: f.client,
@@ -170,6 +178,8 @@ test("auto-expands Needs you in Activity panel and clears when answered", async 
   await link.click();
   await expect(browser).toHaveURL(`/b/${ops.id}/s/${askSession.id}`);
   await expect(link).toHaveAttribute("aria-current", "page");
+  await browser.locator("#activity h2").hover();
+  await expect.poll(background).not.toBe(inactive);
   await browser.setViewport({ width: 1024, height: 840 });
   const overlayWidth = await width();
   await browser.keyboard.press("Escape");

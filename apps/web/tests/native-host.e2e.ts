@@ -205,6 +205,39 @@ for (const path of ["/settings", "/settings/general"]) {
   });
 }
 
+test("keeps Activity in a popover on wide Android before and after tab takeover", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 755, height: 520 });
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
+    });
+
+    if (location.protocol !== "about:") localStorage.setItem("dex-activity-open", "true");
+  });
+  await app.open("/b/default");
+  const pill = screen.getByRole("button", /^Sessions/);
+  const popover = browser.locator('[data-slot="popover-content"][aria-label="Live sessions"]');
+  await expect(pill).toBeVisible();
+  await expect(browser.locator("#activity")).toHaveCount(0);
+  await pill.click();
+  await expect(popover).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(popover).toBeHidden();
+  await browser.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
+  );
+  await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
+  await pill.click();
+  await expect(popover).toBeVisible();
+  await browser.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true })));
+  await expect(popover).toBeHidden();
+  await expect(browser).toHaveURL("/b/default");
+});
+
 test("Android Settings centers its cards without widening them in landscape", async ({
   app,
   browser,

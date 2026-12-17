@@ -424,7 +424,10 @@ test("answers questions and resolves automation updates directly from Board", as
   await browser.locator('.dex-pane-titlebar [aria-label^="Sessions: ' + count + ' needs you"]').click();
   await expect(panel.getByText(count, { exact: true })).toBeVisible();
   await expect(panel.getByText(question, { exact: true })).toBeVisible();
+  const configure = `Configure model for ${setupName}`;
   await panel.getByText(setupName, { exact: true }).click();
+  await expect(browser).toHaveURL("/board");
+  await panel.getByRole("link", configure, { exact: true }).click();
   await expect(browser).toHaveURL(`/b/${unconfigured.id}/bot`);
   await browser.keyboard.press("Control+.");
   await app.open("/board");
@@ -437,7 +440,9 @@ test("answers questions and resolves automation updates directly from Board", as
     throwOnError: true,
   });
   const setup = screen.getByRole("listitem").filter({ hasText: setupName });
-  await expect(setup.getByRole("link", "Configure model")).toBeVisible();
+  await setup.getByText(setupName, { exact: false }).click();
+  await expect(browser).toHaveURL("/board");
+  await expect(setup.getByRole("link", configure, { exact: true })).toBeVisible();
 
   await screen
     .getByRole("listitem")
@@ -584,6 +589,9 @@ test("sees Source events on the Task and decides held events on Board", async ({
     const held = browser.locator("#activity li").filter({ hasText: "Review to dismiss from Board" });
     await held.getByRole("button", /review.submitted/).click();
     await expect(held.getByRole("button", "Dismiss", { exact: true })).toBeVisible();
+    const selector = held.getByRole("combobox", "Task", { exact: true });
+    await selector.press("ArrowDown");
+    await expect.poll(() => browser.evaluate(() => document.activeElement?.tagName)).toBe("SELECT");
     await browser.keyboard.press("Control+.");
     const dismiss = screen.getByRole("listitem").filter({ hasText: "Review to dismiss from Board" });
     const attach = screen.getByRole("listitem").filter({ hasText: "Review to attach from Board" });

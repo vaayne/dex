@@ -348,7 +348,7 @@ function FullShell() {
     }
   }, [bots.isSuccess, summary.data, path]);
 
-  const { open: activityOpen, toggle: toggleActivity } = useActivityPanel(nativeMobileTabs);
+  const { open: activityOpen, toggle: toggleActivity } = useActivityPanel();
 
   const shell = useMemo(() => {
     return {

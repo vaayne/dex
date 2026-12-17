@@ -130,9 +130,10 @@ export function QuestionRow({
       <li>
         <Link
           {...target}
+          activeOptions={{ exact: true, includeSearch: false }}
           onClick={onNavigate}
           data-activity-row
-          className="block rounded-md px-2 py-2 hover:bg-accent aria-current:bg-card aria-current:ring-1 aria-current:ring-border"
+          className="block rounded-md px-2 py-2 hover:bg-accent aria-[current=page]:bg-card aria-[current=page]:ring-1 aria-[current=page]:ring-border"
         >
           {summary}
         </Link>

@@ -7,7 +7,9 @@ import { markSessionSeen } from "../api/generated/sdk.gen";
 import { activity, type LiveSessionRow, type RecentRow } from "../lib/activity";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
-import { useNativeBackOverlay } from "../lib/native-host";
+import { isEditableTarget } from "../lib/board-keyboard";
+import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
+import { isNativeMobile, useNativeBackOverlay } from "../lib/native-host";
 import { sessionKey, updateRecents, useRecentSessions } from "../lib/recent-sessions";
 import { sessionStateName } from "../lib/sessions";
 import { cn } from "../lib/utils";
@@ -84,6 +86,8 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
 
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+
+    if (isEditableTarget(event.target)) return;
     const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-activity-row]"));
 
     if (!rows.length) return;
@@ -388,10 +392,10 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
 const panelKey = "dex-activity-open";
 const overlayQuery = "(width < 1280px)";
 
-export function useActivityPanel(nativeMobile: boolean) {
+export function useActivityPanel() {
   const [desktop, setDesktop] = useState(() => matchMedia("(min-width: 40rem)").matches);
   const [open, setOpen] = useState(() => localStorage.getItem(panelKey) === "true");
-  const enabled = desktop && !nativeMobile;
+  const enabled = desktop && !isNativeMobile();
 
   const toggle = useCallback(() => {
     const next = !open;
@@ -507,10 +511,11 @@ export function Activity({ open, toggle }: ReturnType<typeof useActivityPanel>) 
     attentionItems(board.data, held.data).count,
   );
 
-  const [sheet, setSheet] = useState(false);
+  const [overlay, setOverlay] = useState<"popover" | "sheet" | null>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const close = () => setSheet(false);
-  useNativeBackOverlay(sheet, close);
+  const close = () => setOverlay(null);
+  useNativeBackOverlay(overlay !== null, close);
 
   const pillContent =
     pill.tone === "idle" ? (
@@ -541,29 +546,57 @@ export function Activity({ open, toggle }: ReturnType<typeof useActivityPanel>) 
       </span>
     );
 
+  const button = (
+    <Button
+      ref={trigger}
+      variant={pill.tone === "idle" ? "ghost" : "secondary"}
+      size={pill.tone === "idle" ? "icon-sm" : "sm"}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "shrink-0",
+        pill.tone === "idle" ? "size-11 text-muted-foreground sm:size-8" : "h-8 rounded-full px-2 sm:h-7",
+        pill.tone === "needs" && "bg-orange-tint text-orange hover:bg-orange-tint",
+        pill.tone === "unread" && "bg-green-tint text-green hover:bg-green-tint",
+      )}
+
+      aria-controls={toggle ? "activity" : undefined}
+      aria-pressed={toggle ? open : undefined}
+      onClick={toggle}
+    >
+      {pillContent}
+    </Button>
+  );
+
+  if (toggle) return <div>{button}</div>;
+
   return (
     <div>
-      <Button
-        ref={trigger}
-        variant={pill.tone === "idle" ? "ghost" : "secondary"}
-        size={pill.tone === "idle" ? "icon-sm" : "sm"}
-        aria-label={label}
-        title={label}
-        className={cn(
-          "shrink-0",
-          pill.tone === "idle" ? "size-11 text-muted-foreground sm:size-8" : "h-8 rounded-full px-2 sm:h-7",
-          pill.tone === "needs" && "bg-orange-tint text-orange hover:bg-orange-tint",
-          pill.tone === "unread" && "bg-green-tint text-green hover:bg-green-tint",
-        )}
-
-        aria-controls={toggle ? "activity" : undefined}
-        aria-pressed={toggle ? open : undefined}
-        onClick={toggle ?? (() => setSheet(true))}
+      <Popover
+        open={overlay === "popover"}
+        onOpenChange={(next) =>
+          setOverlay(next ? (matchMedia("(width < 40rem)").matches ? "sheet" : "popover") : null)
+        }
       >
-        {pillContent}
-      </Button>
-      {sheet && (
-        <Drawer open onOpenChange={setSheet}>
+        <PopoverTrigger render={button} />
+        <PopoverContent
+          ref={popup}
+          align="end"
+          aria-label="Live sessions"
+          initialFocus={() => popup.current?.querySelector<HTMLElement>("[data-activity-row]") ?? true}
+          finalFocus={trigger}
+          className="flex max-h-[min(30rem,var(--available-height))] w-90 max-w-full flex-col gap-0 overflow-hidden p-0"
+        >
+          {overlay === "popover" && <ActivityBody close={close} />}
+        </PopoverContent>
+      </Popover>
+      {overlay === "sheet" && (
+        <Drawer
+          open
+          onOpenChange={(next) => {
+            if (!next) close();
+          }}
+        >
           <DrawerContent finalFocus={trigger}>
             <DrawerTitle className="sr-only">Live sessions</DrawerTitle>
             <ActivityBody close={close} />
