@@ -42,7 +42,7 @@ func (s *Service) ChangeDefaultRunner(ctx context.Context, botID string, commit 
 	}
 	movable, err := s.movableInputs(ctx, botID)
 	if err == nil {
-		err = commit(movable)
+		err = s.engine.CommitRunnerChange(ctx, botID, func() error { return commit(movable) })
 	}
 	fence.Unlock()
 	return err

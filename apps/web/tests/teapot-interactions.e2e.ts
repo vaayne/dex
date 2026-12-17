@@ -63,12 +63,14 @@ test("selected Board updates affect only those runs and keep a failed run select
   if (!latest || !middle || !oldest) throw new Error("Three runs must be available");
   await app.open(`/board?bot=${bot.id}`);
   const updates = screen.getByRole("region", "Updates", { exact: true });
-  await updates.getByRole("button", new RegExp(`^${name}`)).tap();
   const select = (id: string) => browser.locator(`input[data-run-id="${id}"]`);
+  // Open in selection mode so the group does not mark all runs as read.
+  await select(latest.runId).tap();
+  await updates.getByRole("button", new RegExp(`^${name}`)).tap();
+  await select(latest.runId).tap();
   await expect(select(middle.runId)).toBeVisible();
   await expect(updates.getByText("Unread", { exact: true })).not.toHaveCount(0);
 
-  // Opening a group reads its latest run as before. Select exactly one of the older two.
   await select(middle.runId).press("Space");
   await expect(select(middle.runId)).toBeChecked();
 

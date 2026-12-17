@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import type { Bot, Session } from "../api/generated/types.gen";
-import { effectiveSessionCwd, effectiveSessionRunner, workdirStartPath, workdirSummary } from "./workdir";
+import { effectiveSessionCwd, effectiveSessionRunner, workdirSummary } from "./workdir";
 
 const bot = (workdir: Bot["workdir"]): Pick<Bot, "workdir"> => ({ workdir });
 
@@ -38,20 +38,4 @@ test("an explicit session Runner keeps its own project and never inherits the bo
 test("workdirSummary names the Runner, the path, or the Bot workspace", () => {
   expect(workdirSummary({ runnerId: "mac", path: "/repo" }, "Mac Mini")).toBe("Mac Mini · /repo");
   expect(workdirSummary({ runnerId: "", path: "" }, "Local")).toBe("Local · Bot workspace");
-});
-
-test("the workdir browser keeps its path on its Runner and starts at home on another", () => {
-  const workdir = { runnerId: "mac", path: "/repo" };
-
-  expect(workdirStartPath(workdir, "mac")).toBe("/repo");
-  expect(workdirStartPath(workdir, "")).toBe("");
-  expect(workdirStartPath({ runnerId: "", path: "" }, "")).toBe("");
-});
-
-test("the workdir browser keeps its path on its Runner and starts at home on another", () => {
-  const workdir = { runnerId: "mac", path: "/repo" };
-
-  expect(workdirStartPath(workdir, "mac")).toBe("/repo");
-  expect(workdirStartPath(workdir, "")).toBe("");
-  expect(workdirStartPath({ runnerId: "", path: "" }, "")).toBe("");
 });

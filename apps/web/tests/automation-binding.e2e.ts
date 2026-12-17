@@ -26,13 +26,17 @@ describe("Automation session binding", () => {
     const dialog = screen.getByRole("dialog", "New automation");
     await dialog.getByLabel("Name", { exact: true }).fill("Routine browser check");
     await dialog.getByLabel("Prompt", { exact: true }).fill("Browser fixture prompt");
+    const location = dialog.getByRole("button", "Automation location");
+    await location.click();
+    const inner = screen.getByRole("dialog", "Automation location");
+    await inner.getByLabel("Directory path").fill("/tmp");
+    await inner.getByRole("button", "Apply").click();
+    await expect(location).toContainText("/tmp");
     await dialog.getByLabel("Session for each run").selectOption({ value: "session" });
     await dialog.getByRole("option", `Untitled session · #${id}`).waitFor({ state: "attached" });
     await dialog.getByLabel("Target session").selectOption({ value: String(id) });
 
-    const overrides =
-      (await dialog.getByLabel("Project directory").count()) +
-      (await dialog.getByLabel("Runner", { exact: true }).count());
+    const overrides = (await location.count()) + (await dialog.getByLabel("Runner", { exact: true }).count());
 
     await dialog.getByRole("button", "Save automation").tap();
     await screen.getByRole("link", /Routine browser check/).waitFor();

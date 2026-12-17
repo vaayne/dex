@@ -99,21 +99,45 @@ test("a new session can select a sandbox and shows a disconnected runner", async
     body: JSON.stringify({ name: "Disconnected runner", kind: "runner" }),
   });
 
-  const session = await fetch(`${baseUrl}/api/bots/default/sessions`, { method: "POST" });
+  // A new Session can reuse a Bot's empty Session. Keep the sandbox selection private to this test.
+  const owner = await fetch(baseUrl + "/api/bots", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Sandbox selection", provider: "faux", modelId: "echo" }),
+  });
+
+  const { id: botId } = await owner.json();
+  const sessions = baseUrl + "/api/bots/" + botId + "/sessions";
+  const session = await fetch(sessions, { method: "POST" });
 
   if (!sandbox.ok || !runner.ok || !session.ok)
     throw new Error("Could not create session environment fixtures");
 
   const { id: sessionId }: { id: number } = await session.json();
   const { id: sandboxId }: { id: string } = await sandbox.json();
-  await app.open(`/b/default/s/${sessionId}`);
+  await app.open(`/b/${botId}/s/${sessionId}`);
   await screen.getByRole("button", "Session location", { exact: true }).click();
   const settings = screen.getByRole("dialog", "Session location", { exact: true });
   const picker = settings.getByRole("combobox", "Runner", { exact: true });
+  const path = settings.getByLabel("Directory path");
+  await path.fill("/tmp");
+  await picker.selectOption({ value: sandboxId });
+  await expect(path).toHaveValue("");
+  await expect(settings.getByText(/Local test sandbox · Bot workspace/)).toBeVisible();
+  await picker.selectOption({ value: "" });
+  await expect(path).toHaveValue("/tmp");
+  await settings.getByRole("button", "Cancel").click();
+  await screen.getByRole("button", "Session location", { exact: true }).click();
+  await expect(path).toHaveValue("");
   await picker.selectOption({ value: sandboxId });
 
   await expect(picker).toHaveValue(sandboxId);
   await expect(settings.getByRole("option", "Disconnected runner (offline)")).toBeDisabled();
+  await settings.getByRole("button", "Apply").click();
+  await expect(settings).toHaveCount(0);
+  const saved = await (await fetch(sessions + "/" + sessionId)).json();
+  expect(saved.runnerId).toBe(sandboxId);
+  expect(saved.cwd).toBe("");
 });
 
 test("a new Session inherits the Bot model level and SSH workdir", async ({ app, browser, screen }) => {
@@ -141,7 +165,7 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     await screen.getByRole("button", /^(Choose|Change) model$/).tap();
     await screen.getByRole("option", /think/i).tap();
     const dialog = screen.getByRole("dialog", "Workdir");
-    const useFolder = dialog.getByRole("button", "Use this folder");
+    const useFolder = dialog.getByRole("button", "Apply");
     const defaults = await (await fetch(bots + "/default")).json();
 
     try {
@@ -150,7 +174,7 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
       await screen.getByRole("button", "Change workdir").tap();
       await expect(useFolder).toBeEnabled();
       await dialog.getByLabel("Directory path").fill("/tmp");
-      await expect(useFolder).toBeDisabled();
+      await expect(useFolder).toBeEnabled();
       await dialog.getByRole("button", "Browse").tap();
       await useFolder.tap();
       await expect(dialog).not.toBeVisible();
@@ -191,16 +215,16 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     await useFolder.tap();
     await expect(dialog).not.toBeVisible();
     await app.open(path + "/bot");
-    await expect(screen.getByText(/Workdir SSH · .*\/home/)).toBeVisible();
+    await expect(screen.getByText(/Workdir SSH · Bot workspace/)).toBeVisible();
 
     const copy = await (await fetch(bots + path.slice(2))).json();
-    expect(copy.workdir.runnerId).toBe(id);
+    expect(copy.workdir).toEqual({ runnerId: id, path: "" });
     expect(copy.thinkingLevel).toBe("high");
     const session = await (await fetch(bots + "/" + copy.id + "/sessions", { method: "POST" })).json();
     await app.open(`/b/${copy.id}/s/${session.id}`);
     await expect(screen.getByRole("button", "Session location", { exact: true })).toHaveAttribute(
       "title",
-      name + " / " + copy.workdir.path,
+      name,
     );
     await app.open("/b/" + copy.id + "/bot");
     await expect(screen.getByText(/faux\/think · High/)).toBeVisible();

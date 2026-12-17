@@ -2,9 +2,12 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/MichaelKinsy/PiG/durable"
+
+	"github.com/recally-io/dex/internal/runner"
 )
 
 // RunnerChangeIdle checks the native state of botID before its default Runner changes. It reads
@@ -90,4 +93,47 @@ func checkRunnerResourcesIdle(ctx context.Context, res *botResources, pinned map
 		}
 	}
 	return ctx.Err()
+}
+
+var ErrSandboxLoss = errors.New("settings were not saved because changing the Bot Runner would delete an existing E2B sandbox and its files")
+
+// CommitRunnerChange excludes new opens while the settings writer checks the
+// persistent binding. An old runtime can remain open until idle after a change.
+func (a *Bots) CommitRunnerChange(ctx context.Context, botID string, commit func() error) error {
+	a.mu.Lock()
+	if a.closed || a.paused || a.opening[botID] != nil {
+		a.mu.Unlock()
+		return ErrBusy
+	}
+	res := a.resources[botID]
+	if res == nil && a.busy[botID] != 0 {
+		a.mu.Unlock()
+		return ErrBusy
+	}
+	_, cancel := context.WithCancel(ctx)
+	slot := &botOpening{done: make(chan struct{}), cancel: cancel, resetting: true}
+	a.opening[botID] = slot
+	a.trackLocked(botID)
+	a.mu.Unlock()
+	defer a.end(botID)
+	defer a.finishOpening(botID, slot)
+	if res == nil || res.envs == nil {
+		return commit()
+	}
+	e := res.envs
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.opening) > 0 || e.retired {
+		return ErrBusy
+	}
+	for _, lease := range e.leases {
+		if lease.Handle.Kind() == runner.KindE2B && !runner.LeaseExpired(lease.Handle) {
+			return ErrSandboxLoss
+		}
+	}
+	if err := commit(); err != nil {
+		return err
+	}
+	e.retired = true
+	return nil
 }

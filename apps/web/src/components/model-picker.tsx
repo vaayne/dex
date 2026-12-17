@@ -1,4 +1,5 @@
 import { useBotId } from "../lib/bot-scope";
+import { AdaptiveOverlay } from "./dialog";
 import { useState, type ReactElement } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -18,14 +19,6 @@ import { Button } from "./ui/button";
 import { Failure, Spinner } from "./feedback";
 
 type Group = { id: string; name: string; error?: string; models: Model[] };
-
-type ThinkingOptions = {
-  value: ThinkingLevel | null;
-  defaultValue?: ThinkingLevel;
-  levels: ThinkingLevel[];
-  pending: boolean;
-  save: (level: ThinkingLevel | null) => Promise<void>;
-};
 
 const byName = (a: { name: string; id: string }, b: { name: string; id: string }) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id);
@@ -88,13 +81,11 @@ export function ModelPicker({
   trigger,
   override,
   side,
-  thinking,
 }: {
   trigger: ReactElement;
   label?: string;
   override?: ModelOverride;
   side?: "top" | "bottom";
-  thinking?: ThinkingOptions;
 }) {
   const botId = useBotId();
   const { notify } = useApp();
@@ -115,47 +106,74 @@ export function ModelPicker({
     },
   });
 
-  useNativeBackOverlay(open, () => {
-    if (!save.isPending && !thinking?.pending) setOpen(false);
+  const [sheet, setSheet] = useState(false);
+  useNativeBackOverlay(open && !sheet, () => {
+    if (!save.isPending) setOpen(false);
   });
+  const title = label ?? (override ? "Session model" : "Bot model");
+
+  const list = (
+    <ModelList
+      override={override}
+      pending={save.isPending ? save.variables?.model : undefined}
+      error={save.isError ? save.error : undefined}
+      onPick={(model, current, level = "") => {
+        if (!current) save.mutate({ model, level });
+        else setOpen(false);
+      }}
+      onLeave={() => setOpen(false)}
+    />
+  );
 
   return (
     <Popover
-      open={open}
+      open={open && !sheet}
       onOpenChange={(next, details) => {
         // The save result shows in the list, so it stays open until the save ends.
-        if (save.isPending || thinking?.pending) return;
+        if (save.isPending) return;
 
         if (next) {
+          const small = globalThis.matchMedia?.("(width < 40rem)").matches ?? false;
+          setSheet(small);
           save.reset();
-          setAnchor(details.trigger?.closest("form") ?? null);
+          setAnchor(
+            small && details.trigger instanceof HTMLElement
+              ? details.trigger
+              : (details.trigger?.closest("form") ?? null),
+          );
         }
 
         setOpen(next);
       }}
     >
       <PopoverTrigger render={trigger} />
-      <PopoverContent
-        anchor={anchor ?? undefined}
-        style={anchor ? { width: "min(560px, var(--anchor-width))" } : undefined}
-        align={anchor ? "end" : "start"}
-        side={side}
-        sideOffset={6}
-        aria-label={label ?? (override ? "Session model" : "Bot model")}
-        className="z-[60] flex max-h-[min(320px,var(--available-height))] w-[560px] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 shadow-raised outline-none"
-      >
-        <ModelList
-          override={override}
-          thinking={thinking}
-          pending={save.isPending ? save.variables?.model : undefined}
-          error={save.isError ? save.error : undefined}
-          onPick={(model, current, level = "") => {
-            if (!current) save.mutate({ model, level });
-            else setOpen(false);
-          }}
-          onLeave={() => setOpen(false)}
-        />
-      </PopoverContent>
+      {sheet && open ? (
+        <AdaptiveOverlay
+          title={title}
+          pending={save.isPending}
+          onClose={() => setOpen(false)}
+          finalFocus={() => anchor}
+          footer={
+            <Button variant="ghost" type="button" disabled={save.isPending} onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+          }
+        >
+          <div className="flex max-h-[55dvh] min-h-0 flex-col">{list}</div>
+        </AdaptiveOverlay>
+      ) : (
+        <PopoverContent
+          anchor={anchor ?? undefined}
+          style={anchor ? { width: "min(560px, var(--anchor-width))" } : undefined}
+          align={anchor ? "end" : "start"}
+          side={side}
+          sideOffset={6}
+          aria-label={title}
+          className="z-[60] flex max-h-[min(320px,var(--available-height))] w-[560px] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 shadow-raised outline-none"
+        >
+          {list}
+        </PopoverContent>
+      )}
     </Popover>
   );
 }
@@ -166,10 +184,8 @@ function ModelList({
   error,
   onPick,
   onLeave,
-  thinking,
 }: {
   override?: ModelOverride;
-  thinking?: ThinkingOptions;
   // undefined: no save runs; null: the save of "Use default" runs.
   pending?: Model | null;
   error?: unknown;
@@ -194,7 +210,7 @@ function ModelList({
   const current = chosen ? `${chosen.provider}/${chosen.modelId}` : "";
   const all = models.data?.models ?? [];
   const dirty = !override && draft !== null && draft !== bot?.instructions;
-  const busy = pending !== undefined || thinking?.pending === true;
+  const busy = pending !== undefined;
 
   if (settings.isPending || models.isPending || (!override && botQuery.isPending))
     return (
@@ -230,30 +246,53 @@ function ModelList({
       </p>
     );
 
-  if (candidate)
+  if (candidate) {
+    const levels: ThinkingLevel[] = ["", ...candidate.thinkingLevels];
+
     return (
       <>
         <div className="flex items-center gap-2 p-2">
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setCandidate(null)}>
+          <Button
+            type="button"
+            autoFocus
+            variant="ghost"
+            size="sm"
+            className="max-sm:min-h-11"
+            disabled={busy}
+            onClick={() => setCandidate(null)}
+          >
             Back
           </Button>
           <span className="truncate">{candidate.name}</span>
         </div>
-        <ThinkingControls
-          busy={busy}
-          thinking={{
-            value:
-              current === `${candidate.provider}/${candidate.id}`
-                ? override?.thinkingLevel || bot?.thinkingLevel || null
-                : null,
-            levels: candidate.thinkingLevels,
-            pending: busy,
-            save: async (level) => onPick(candidate, false, level ?? ""),
-          }}
-        />
+        <section aria-label="Thinking level" className="overflow-y-auto border-t border-border p-2">
+          <p className="mb-1 text-xs text-muted-foreground">Thinking</p>
+          <div className="flex flex-wrap gap-1">
+            {levels.map((level) => (
+              <Button
+                key={level}
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-value={level || "default"}
+                aria-pressed={
+                  current === candidate.provider + "/" + candidate.id &&
+                  (override?.thinkingLevel ?? bot?.thinkingLevel ?? "") === level
+                }
+                disabled={busy}
+                className="aria-pressed:bg-accent max-sm:min-h-11 pointer-coarse:min-h-11"
+                onClick={() => onPick(candidate, false, level)}
+              >
+                {level ? thinkingNames[level] : "Default"}
+              </Button>
+            ))}
+          </div>
+        </section>
         {error ? <Failure title="The model did not change" error={error} /> : null}
       </>
     );
+  }
+
   const providers = groups(settings.data, all);
   const allowDefault = override && override.allowDefault !== false;
 
@@ -264,7 +303,7 @@ function ModelList({
 
   return (
     <>
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 overflow-hidden max-sm:min-h-[min(50dvh,24rem)]">
         <nav
           aria-label="Model providers"
           className="hidden w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border p-1.5 sm:flex"
@@ -300,7 +339,7 @@ function ModelList({
             value={provider}
             disabled={busy}
             onChange={(event) => setProvider(event.target.value)}
-            className="h-9 w-full min-w-0 shrink-0 truncate border-b border-border bg-card px-2 text-xs sm:hidden"
+            className="h-11 w-full min-w-0 shrink-0 truncate border-b border-border bg-card px-2 text-xs sm:hidden"
           >
             <option value="">All providers</option>
             {providers.map((group) => (
@@ -310,14 +349,17 @@ function ModelList({
             ))}
           </select>
           {/* The list is already filtered and sorted; cmdk only handles the keyboard. */}
-          <Command shouldFilter={false} className="flex min-h-0 flex-1 flex-col">
+          <Command
+            shouldFilter={false}
+            className="flex min-h-0 flex-1 flex-col max-sm:[&_[data-slot=input-group]]:h-11"
+          >
             <CommandInput
               autoFocus
               aria-label="Search models"
               placeholder="Search providers and models"
               value={query}
               onValueChange={setQuery}
-              className="text-sm text-foreground placeholder:text-muted-foreground"
+              className="text-sm max-sm:text-base text-foreground placeholder:text-muted-foreground"
             />
             {/* The popover limits the height; the stock max-h-72 would cut the list shorter. */}
             <CommandList className="max-h-none min-h-0 flex-1 overscroll-contain p-1">
@@ -326,8 +368,8 @@ function ModelList({
                   value="default"
                   data-checked={!current}
                   disabled={busy}
-                  onSelect={() => onPick(null, !current)}
-                  className="mb-1 flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
+                  onSelect={() => onPick(null, !current && !override.thinkingLevel)}
+                  className="mb-1 flex h-8 max-sm:min-h-11 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
                 >
                   <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
                     {override.clearLabel ?? `Use default (${override.defaultName})`}
@@ -377,7 +419,7 @@ function ModelList({
                                 ? setCandidate(m)
                                 : onPick(m, checked)
                             }
-                            className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
+                            className="flex h-8 max-sm:min-h-11 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors duration-100 data-[disabled=true]:cursor-wait data-[selected=true]:bg-accent"
                           >
                             <span
                               className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
@@ -407,51 +449,7 @@ function ModelList({
           </Command>
         </div>
       </div>
-      {thinking && thinking.levels.length ? <ThinkingControls thinking={thinking} busy={busy} /> : null}
     </>
-  );
-}
-
-function ThinkingControls({ thinking, busy }: { thinking: ThinkingOptions; busy: boolean }) {
-  const mutation = useMutation({ mutationFn: thinking.save });
-
-  return (
-    <section aria-label="Thinking level" className="shrink-0 border-t border-border p-2">
-      <p className="mb-1 text-xs text-muted-foreground">Thinking</p>
-      <div className="flex flex-wrap gap-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          data-value="default"
-          aria-pressed={thinking.value === null}
-          disabled={busy}
-          title={
-            thinking.defaultValue === undefined
-              ? undefined
-              : `Bot default: ${thinkingNames[thinking.defaultValue]}`
-          }
-          onClick={() => mutation.mutate(null)}
-          className="aria-pressed:bg-accent"
-        >
-          {thinking.defaultValue === undefined ? "Default" : "Bot default"}
-        </Button>
-        {thinking.levels.map((level) => (
-          <Button
-            key={level}
-            variant="ghost"
-            size="sm"
-            data-value={level}
-            aria-pressed={thinking.value === level}
-            disabled={busy}
-            onClick={() => mutation.mutate(level)}
-            className="aria-pressed:bg-accent"
-          >
-            {thinkingNames[level]}
-          </Button>
-        ))}
-      </div>
-      {mutation.isError ? <Failure title="The thinking level did not change" error={mutation.error} /> : null}
-    </section>
   );
 }
 

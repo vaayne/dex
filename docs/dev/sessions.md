@@ -901,7 +901,15 @@ Automations support explicit overrides for Local and SSH Machines only.
 
 Set `runnerId` before the first message with
 `PUT /api/bots/{botId}/sessions/{sessionId}/runner`. A started Session returns
-409. An empty value follows the Bot.
+409. An empty value follows the Bot. Include `cwd` to set a project on the
+target Runner in the same transaction. An omitted or empty path clears
+the Session project. Dex resolves a path before it takes the write lock
+and checks the target again before it commits. Use the project endpoint
+to change only the directory, including after the first message.
+The editor sends `expectedRunnerId` on project changes to distinguish Follow
+bot from an explicit selection. Both endpoints accept `expectedEffectiveRunnerId`
+to check the machine in the preview. A mismatch returns HTTP 409 before
+path resolution. Older callers can omit these checks.
 `POST /api/bots/{botId}/runner/reset` resets an idle Bot's E2B Sandbox.
 `session_new` takes `runnerId`. If omitted, a child of the same Bot uses the
 parent's Runner. A child of another Bot uses that Bot's Runner. `runner_list`
@@ -928,9 +936,10 @@ attachments when native execution has no record of them. Each message keeps
 its Session, request ID, receipt, source key, and order. After the change,
 dex retries admission on the new Runner. It does not copy files or change
 explicit Runner selections. Following Sessions and Automations clear their
-cwd and use the new workdir. The backend releases the earlier Runner as
-before. A Session that pinned the earlier default E2B Runner uses a separate
-sandbox after the change.
+cwd and use the new workdir. Dex rejects a change with HTTP 409 if it
+would delete an E2B sandbox. The check covers the stored default binding
+and open non-default leases, including leases of idle Sessions.
+The check does not change explicit reset, expiry or shutdown behavior.
 
 A per-Bot fence orders the change with native admission and operations that
 can start work with the current setting. The change fails fast with 409 if

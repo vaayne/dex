@@ -289,7 +289,7 @@ test("Android Settings centers its cards without widening them in landscape", as
   await screen.getByRole("button", "Change workdir").click();
   const workdir = screen.getByRole("dialog", "Workdir");
   await expect(workdir.getByLabel("Runner", { exact: true })).toBeVisible();
-  await workdir.getByRole("button", "Close", { exact: true }).first().click();
+  await workdir.getByRole("button", "Cancel", { exact: true }).first().click();
   await screen.getByRole("link", "Back to Settings").click();
   await expect(browser).toHaveURL("/settings");
   await expect(general).toBeVisible();
@@ -521,6 +521,27 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await back();
   await expect(browser).toHaveURL("/b/default");
 
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: routineBot } = await createBot({
+    client,
+    body: { name: "Automation navigation", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await send("dex-native-navigate", `/b/${routineBot.id}/automations`);
+  await screen.getByRole("button", "New automation", { exact: true }).click();
+  const automation = screen.getByRole("dialog", "New automation");
+  await automation.getByLabel("Name", { exact: true }).fill("Keep this name");
+  await automation.getByRole("button", "Automation location").click();
+  const inner = screen.getByRole("dialog", "Automation location");
+  await expect(inner).toBeVisible();
+  await back();
+  await expect(inner).toBeHidden();
+  await expect(automation.getByLabel("Name", { exact: true })).toHaveValue("Keep this name");
+  await back();
+  await expect(automation).toBeHidden();
+
   const createdSessionId = await browser.evaluate(async () => {
     const res = await fetch("/api/bots/default/sessions", { method: "POST" });
     const data: { id: number } = await res.json();
@@ -555,8 +576,9 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   });
 
   try {
-    await project.getByRole("button", "Clear project").click();
-    await expect(settings.getByRole("button", "Close", { exact: true })).toBeDisabled();
+    await project.getByLabel("Directory path").fill("/tmp");
+    await settings.getByRole("button", "Apply").click();
+    await expect(settings.getByRole("button", "Cancel", { exact: true })).toBeDisabled();
     await back();
     await back();
     await expect(settings).toBeVisible();
@@ -576,7 +598,6 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   const workspaceDir = join(dataDir, "agents", "default", "workspace");
   const fileName = `mobile-${crypto.randomUUID()}.txt`;
   const renamedFile = `renamed-${fileName}`;
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
   const { data: publisher } = await createBotSession({
     client,

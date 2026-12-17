@@ -23,9 +23,3 @@ export function effectiveSessionCwd(
 export function workdirSummary(workdir: Workdir, runnerName: string): string {
   return `${runnerName} · ${workdir.path || "Bot workspace"}`;
 }
-
-// workdirStartPath is the directory where the workdir browser opens: the saved path on its Runner,
-// or the home of another Runner, because a path of one Runner means nothing in another.
-export function workdirStartPath(workdir: Workdir, runnerId: string): string {
-  return runnerId === workdir.runnerId ? workdir.path : "";
-}

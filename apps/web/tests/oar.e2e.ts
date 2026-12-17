@@ -72,7 +72,7 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
     await directory.fill(dir);
     await directory.press("Enter");
     await expect(project.getByText("No subdirectories")).toBeVisible();
-    await project.getByRole("button", "Use this folder").tap();
+    await locationDialog.getByRole("button", "Apply").tap();
     await expect(locationDialog).toHaveCount(0);
     const picker = screen.getByRole("button", "Set model");
     await picker.tap();

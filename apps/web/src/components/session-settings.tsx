@@ -1,6 +1,6 @@
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState, type RefObject } from "react";
-import { ChevronDown, Cpu, Folder } from "lucide-react";
+import { Cpu, Folder } from "lucide-react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
 import type { CliUsage, Item, Session, SessionSettingsInput } from "../api/generated/types.gen";
@@ -8,12 +8,11 @@ import { patchSessionSettings } from "../api/generated/sdk.gen";
 import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
 import { refreshSessions } from "../lib/queries";
-import { effectiveSessionCwd } from "../lib/workdir";
 import { useNativeBackOverlay } from "../lib/native-host";
 import { cn } from "../lib/utils";
-import { AdaptiveOverlay } from "./dialog";
-import { SessionRunner } from "./session-runner";
-import { folderName, ProjectBrowser } from "./session-project";
+import { WorkdirDialog } from "./workdir";
+import { sessionRunnerSaveKey, saveSessionLocation } from "./session-runner";
+import { folderName } from "./session-project";
 import { ModelPicker } from "./model-picker";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -62,27 +61,22 @@ export function SessionModel({ session, settings }: { session: Session; settings
   return (
     <ModelPicker
       side="top"
-      thinking={{
-        value: own.thinkingLevel ?? null,
-        defaultValue: own.modelId ? undefined : settings.bot.thinkingLevel,
-        levels: effective.model?.reasoning ? effective.model.thinkingLevels : [],
-        pending,
-        save: (level) => change({ thinkingLevel: level ?? "" }),
-      }}
       override={{
+        thinkingLevel: own.thinkingLevel ?? "",
         value: own.modelId ? { provider, modelId: own.modelId } : null,
         defaultName: bot.label,
-        save: (model) =>
+        save: (model, thinkingLevel) =>
           change({
             provider: model?.provider ?? "",
             modelId: model?.id ?? "",
+            thinkingLevel,
           }),
       }}
       trigger={
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 min-w-0 max-w-56 shrink gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground sm:max-w-80 max-sm:min-h-11 pointer-coarse:h-11 pointer-coarse:min-w-11"
+          className="h-8 min-w-11 max-w-[55%] shrink gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11 pointer-coarse:h-11 pointer-coarse:min-w-11"
           aria-label="Set model"
           disabled={pending}
           title={effective.model?.reasoning ? `${effective.label} · ${thinking}` : effective.label}
@@ -91,7 +85,6 @@ export function SessionModel({ session, settings }: { session: Session; settings
           {effective.model?.reasoning ? (
             <span className="shrink-0 text-muted-foreground">· {thinking}</span>
           ) : null}
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </Button>
       }
     />
@@ -100,7 +93,6 @@ export function SessionModel({ session, settings }: { session: Session; settings
 
 export function SessionLocationTrigger({
   triggerRef,
-  session,
   cwd,
   runnerName,
   quiet,
@@ -108,7 +100,6 @@ export function SessionLocationTrigger({
   onOpen,
 }: {
   triggerRef: RefObject<HTMLButtonElement | null>;
-  session: Session;
   cwd: string;
   runnerName: string;
   quiet: boolean;
@@ -128,7 +119,7 @@ export function SessionLocationTrigger({
       title={title}
       onClick={onOpen}
       className={cn(
-        "h-6 min-w-11 max-w-full shrink justify-start @lg/composer:max-w-max @lg/composer:flex-1 gap-1 rounded-md px-1.5 text-xs hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11",
+        "h-8 min-w-11 max-w-full flex-1 justify-start @lg/composer:max-w-max gap-1 rounded-md px-1.5 text-xs hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11",
         quiet ? "text-muted-foreground/75" : "text-muted-foreground",
       )}
     >
@@ -137,16 +128,8 @@ export function SessionLocationTrigger({
       ) : (
         <Cpu className="size-3.5 shrink-0" aria-hidden />
       )}
-      <span className="min-w-0 truncate">
-        {runnerName}
-        {cwd ? (
-          <>
-            <span className="mx-1 opacity-60">/</span>
-            <span className="text-foreground">{folderName(cwd)}</span>
-          </>
-        ) : null}
-      </span>
-      {session.runnerEditable ? <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden /> : null}
+      {cwd ? <span className="hidden max-w-[45%] truncate @2xl/composer:block">{runnerName} /</span> : null}
+      <span className="min-w-0 truncate">{cwd ? folderName(cwd) : runnerName}</span>
     </Button>
   );
 }
@@ -154,42 +137,30 @@ export function SessionLocationTrigger({
 export function SessionLocationDialog({
   session,
   settings,
-  pending,
   triggerRef,
   onClose,
 }: {
   session: Session;
   settings: Settings;
-  pending: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
+  const botId = useBotId();
+  const [preview] = useState(() => ({ session, botWorkdir: settings.bot.workdir }));
+
   return (
-    <AdaptiveOverlay
-      title="Session location"
-      description="Choose the Runner and working directory for this session."
-      pending={pending}
+    <WorkdirDialog
+      mode="session"
+      botId={botId}
+      workdir={{ runnerId: preview.session.runnerId ?? "", path: preview.session.cwd ?? "" }}
+      botWorkdir={preview.botWorkdir}
+      locked={!session.runnerEditable}
+      providerId={session.settings.modelId ? (session.settings.provider ?? "") : settings.bot.provider}
+      mutationKey={sessionRunnerSaveKey(session.id)}
+      onSave={(next) => saveSessionLocation(botId, preview.session, preview.botWorkdir, next)}
       onClose={onClose}
       finalFocus={() => (triggerRef.current?.offsetWidth ? triggerRef.current : null)}
-      footer={
-        <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={onClose}>
-          Close
-        </Button>
-      }
-    >
-      <SessionRunner session={session} botRunnerId={settings.bot.workdir.runnerId} pending={pending} />
-      <div className="space-y-1.5 border-t border-border pt-3">
-        <span className="text-xs font-medium">Project directory</span>
-        <ProjectBrowser
-          key={session.runnerId}
-          sessionId={session.id}
-          cwd={effectiveSessionCwd(session, settings.bot)}
-          runnerId={session.runnerId}
-          pending={pending}
-          onSaved={onClose}
-        />
-      </div>
-    </AdaptiveOverlay>
+    />
   );
 }
 

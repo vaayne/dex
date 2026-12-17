@@ -195,7 +195,10 @@ describe("Sessions", () => {
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {
     const openAllSessions = async () => {
-      await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').tap();
+      const sessions = browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]');
+      await sessions.waitFor();
+
+      if ((await sessions.getAttribute("aria-pressed")) !== "true") await sessions.tap();
       await screen.getByRole("link", "All sessions", { exact: true }).tap();
     };
 
