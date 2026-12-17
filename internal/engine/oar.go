@@ -179,7 +179,7 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 		return "", "Could not prepare OAR input files."
 	}
 	fresh := b.ExternalID == ""
-	run := oarRun{stream: stream, hooks: h, inputs: map[string]string{}}
+	run := oarRun{expectedSession: b.ExternalID, stream: stream, hooks: h, inputs: map[string]string{}}
 	defer func() {
 		if failure == "" || failure == oarResumeRefused || (failure == CLIRunnerDropped && p.ResumeAfterDrop) {
 			return
@@ -220,10 +220,10 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 		// A broken Runner stream can end in the middle of a JSON record.
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			failure = CLIUnknownOutcome
-			if errors.Is(readErr, outbound.ErrUnknown) && ctx.Err() == nil && !run.finished && run.failed == "" {
-				if run.turnEnded {
+			if errors.Is(readErr, outbound.ErrUnknown) && ctx.Err() == nil && run.failed == "" {
+				if run.finished || run.turnEnded {
 					failure = CLIDroppedAfterTurn
-				} else {
+				} else if run.confirmed {
 					failure = CLIRunnerDropped
 				}
 			}
@@ -287,23 +287,34 @@ type oarOutcome struct {
 }
 
 type oarRun struct {
-	stream      CLIStream
-	hooks       CLITurnHooks
-	rootSession string
-	turnEnded   bool // The root turn can end before OAR sends its final summary.
-	finished    bool
-	failed      string
-	answer      strings.Builder
-	inputs      map[string]string
+	stream            CLIStream
+	hooks             CLITurnHooks
+	expectedSession   string
+	promptID, inputID string
+	confirmed         bool
+	rootSession       string
+	turnEnded         bool // The root turn can end before OAR sends its final summary.
+	finished          bool
+	failed            string
+	answer            strings.Builder
+	inputs            map[string]string
 }
 
 func (r *oarRun) record(ctx context.Context, line []byte, fresh bool, hash string) error {
 	var row struct {
-		Kind    string   `json:"kind"`
-		Session string   `json:"sessionId"`
-		Path    []string `json:"agentPath"`
-		Body    struct {
-			Events []jsontext.Value `json:"events"`
+		ID        string   `json:"id"`
+		RequestID string   `json:"requestId"`
+		Direction string   `json:"direction"`
+		Kind      string   `json:"kind"`
+		Session   string   `json:"sessionId"`
+		Path      []string `json:"agentPath"`
+		Body      struct {
+			Kind       string           `json:"kind"`
+			InputID    string           `json:"inputId"`
+			Queued     string           `json:"queued"`
+			ResponseTo string           `json:"responseTo"`
+			Native     jsontext.Value   `json:"native"`
+			Events     []jsontext.Value `json:"events"`
 		} `json:"body"`
 		Outcome     oarOutcome `json:"outcome"`
 		Disposition oarOutcome `json:"disposition"`
@@ -318,7 +329,7 @@ func (r *oarRun) record(ctx context.Context, line []byte, fresh bool, hash strin
 		}
 		return nil
 	}
-	if len(row.Path) > 0 || row.Session == "" {
+	if len(row.Path) > 0 || row.Session == "" || (r.expectedSession != "" && r.expectedSession != row.Session) {
 		return nil
 	}
 	if r.rootSession == "" {
@@ -332,15 +343,58 @@ func (r *oarRun) record(ctx context.Context, line []byte, fresh bool, hash strin
 			r.hooks.OnInstructions(hash)
 		}
 	}
-	if row.Kind != "frame" || row.Session != r.rootSession {
+	if row.Session != r.rootSession {
+		return nil
+	}
+	if row.Kind == "request" && row.Direction == "toRuntime" && row.Body.Kind == "prompt" {
+		r.promptID, r.inputID = row.ID, row.Body.InputID
+		r.confirmed, r.turnEnded = false, false
+	}
+	if row.Kind == "response" && r.promptID != "" && row.RequestID == r.promptID {
+		if row.Body.Kind != "accepted" || row.Body.Queued != "" {
+			r.confirmed = false
+		} else if len(row.Body.Native) > 0 {
+			// Codex and Cursor return the native turn or run ID. Other adapters
+			// can accept a prompt as soon as they write it to the child.
+			var reply struct {
+				RunID string `json:"runId"`
+				Turn  struct {
+					ID string `json:"id"`
+				} `json:"turn"`
+			}
+			if json.Unmarshal(row.Body.Native, &reply) == nil && (reply.Turn.ID != "" || reply.RunID != "") {
+				r.confirmed = true
+			}
+		}
+	}
+	if row.Kind != "frame" {
 		return nil
 	}
 	for _, raw := range row.Body.Events {
 		var event struct {
-			Kind string `json:"kind"`
+			Kind      string `json:"kind"`
+			InputID   string `json:"inputId"`
+			RequestID string `json:"requestId"`
 		}
 		if json.Unmarshal(raw, &event) != nil {
 			return errors.New("invalid OAR event")
+		}
+		if r.promptID != "" && (row.Body.ResponseTo == "" || row.Body.ResponseTo == r.promptID) {
+			matched := event.InputID != "" && event.InputID == r.inputID
+			switch event.Kind {
+			case "turn_active", "user_message", "turn_ended":
+				if matched || row.Body.ResponseTo == r.promptID {
+					r.confirmed = true
+				}
+			case "text_delta", "reasoning", "tool_call_started":
+				if row.Body.ResponseTo == r.promptID {
+					r.confirmed = true
+				}
+			case "input_queued", "input_dropped", "input_handled":
+				if matched || event.RequestID == r.promptID {
+					r.confirmed = false
+				}
+			}
 		}
 		if err := r.event(event.Kind, raw); err != nil {
 			return errors.New("invalid OAR " + event.Kind + " event")
@@ -385,7 +439,7 @@ func (r *oarRun) event(kind string, raw jsontext.Value) error {
 		if err := json.Unmarshal(raw, &e); err != nil {
 			return err
 		}
-		r.turnEnded = true
+		r.turnEnded = r.confirmed
 		if e.Outcome.Kind != "completed" {
 			r.failed = cmp.Or(e.Outcome.Reason, e.Outcome.Kind)
 		}

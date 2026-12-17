@@ -23,6 +23,13 @@ func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.
 	if err != nil {
 		return conv, source, err
 	}
+	if r.SystemContinuation {
+		// File access follows the originating channel even though the grant runs as a system input.
+		source, err = q.GetSubmission(ctx, source.ID)
+		if err != nil {
+			return conv, source, err
+		}
+	}
 	if source.Source == db.SourceUser && isChannelOrigin(source.Origin) {
 		var input ChannelContext
 		if err := json.Unmarshal([]byte(source.ChannelContext), &input); err != nil {

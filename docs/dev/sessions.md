@@ -195,11 +195,14 @@ prompt and Dex clears the process group. Any other run failure invalidates
 the binding.
 
 When a Runner disconnects before the root CLI turn ends, Dex keeps the admitted input
-pending if the CLI has saved a native session. It waits for the original machine
+pending when OAR reports native activity tied to this prompt. If the connection
+ends with only an open session or a prompt request, Dex records an unknown
+outcome. For a confirmed prompt, Dex waits for the original machine
 enrollments, including the project Runner. After reconnect, Dex opens that same
 session with a system instruction to inspect the workspace before continuing.
 It does not send the original input or attachments again. The continuation can
-use Dex tools subject to system-input permissions. The successful CLI response
+use Dex tools subject to system-input permissions. Artifact access also requires
+current authorization from the original channel. The successful CLI response
 supplies the final answer. Stop ends the wait. An unresolved launch without a
 confirmed disconnect remains an unknown outcome after restart.
 

@@ -207,26 +207,28 @@ scenario='%s'
 echo "$phase $session" >> "$state/calls"
 printf '%%s\n' "$text" >> "$state/prompts"
 if [ "$scenario" = 'ordinary failure' ]; then exit 1; fi
+if [ "$scenario" = refused ] && [ "$phase" = loaded ]; then echo 'demo session did not open: missing' >&2; exit 1; fi`, m.state, scenario), 1)
+			script = strings.Replace(script, "if [ -f cli-capture-mcp ]; then", `
 if [ -f "$state/first" ]; then
  rm "$state/first"
 elif [ "$phase" = loaded ] && [ "$text" != "unique original prompt" ]; then
- if [ ! -f "$state/resumed" ]; then printf '%%s' "$text" > "$state/resumed"; fi
+ printf '{"kind":"frame","sessionId":"%s","body":{"events":[{"kind":"usage","usage":{"context":{"tokens":9,"contextWindow":100}}}]}}\n' "$session"
+ if [ ! -f "$state/resumed" ]; then printf '%s' "$text" > "$state/resumed"; fi
  case "$scenario" in
- refused) echo 'demo session did not open: missing' >&2; exit 1;;
  exit) exit 1;;
  'drop again'|'running stop') if [ $(wc -l < "$state/calls") -lt 3 ]; then read -r release < "$state/cli-release"; fi;;
  esac
 else
- printf '{"kind":"request","sessionId":"%%s"}\n' "$session"
- printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"text_delta","text":"before-drop|"},{"kind":"usage","usage":{"context":{"tokens":3,"contextWindow":100}}}]}}\n' "$session"
+ printf '{"kind":"frame","sessionId":"%s","body":{"events":[{"kind":"text_delta","text":"before-drop|"},{"kind":"usage","usage":{"context":{"tokens":3,"contextWindow":100}}}]}}\n' "$session"
  if [ "$scenario" = 'root ended' ]; then
-  printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"turn_ended","outcome":{"kind":"completed"}},{"kind":"usage","usage":{"context":{"tokens":4,"contextWindow":100}}}]}}\n' "$session"
+  printf '{"kind":"frame","sessionId":"%s","body":{"events":[{"kind":"turn_ended","outcome":{"kind":"completed"}},{"kind":"usage","usage":{"context":{"tokens":4,"contextWindow":100}}}]}}\n' "$session"
  else
   echo '{"kind":"frame","sessionId":"child","agentPath":["child"],"body":{"events":[{"kind":"turn_ended","outcome":{"kind":"completed"}}]}}'
  fi
  printf '{"kind":'
  read -r release < "$state/cli-release"
-fi`, m.state, scenario), 1)
+fi
+if [ -f cli-capture-mcp ]; then`, 1)
 			if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -266,7 +268,7 @@ fi`, m.state, scenario), 1)
 			eventually(t, "saved CLI session", func() (bool, any) {
 				var err error
 				b, err = q.GetCliBinding(t.Context(), id)
-				return err == nil && b.ExternalID.Valid && b.ProcessGroup != 0 && b.SeenInput == 0 && ((scenario != "drop again" && scenario != "confirmed receipt") || b.UsageJson != "") && (scenario != "root ended" || strings.Contains(b.UsageJson, "4")), b
+				return err == nil && b.ExternalID.Valid && b.ProcessGroup != 0 && b.SeenInput == 0 && b.UsageJson != "" && (scenario != "root ended" || strings.Contains(b.UsageJson, "4")), b
 			})
 			if scenario == "confirmed receipt" {
 				// Reopen the crash window after the CLI result commits but before PiG finishes its stream.
@@ -341,7 +343,10 @@ fi`, m.state, scenario), 1)
 				return
 			}
 			if scenario == "drop again" {
-				waitTaskFile(t, filepath.Join(m.state, "resumed"))
+				eventually(t, "native continuation active", func() (bool, any) {
+					b, err := q.GetCliBinding(t.Context(), id)
+					return err == nil && strings.Contains(b.UsageJson, "9"), b
+				})
 				m.disconnect()
 				waitCLIResume(t, q, orig)
 				m.connect(d)
@@ -398,7 +403,10 @@ func TestUserTelegramReactionWaitsForCLIContinuation(t *testing.T) {
 			input := machineCLIInput(t, m)
 			holdCLIMCP(t, m.state)
 			script := strings.Replace(oarFixtureScript, "if [ -f cli-capture-mcp ]; then", fmt.Sprintf(`
-if [ "$phase" = new ]; then read -r release < '%s/cli-release'; fi
+if [ "$phase" = new ]; then
+ printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"usage","usage":{"context":{"tokens":3,"contextWindow":100}}}]}}\n' "$session"
+ read -r release < '%s/cli-release'
+fi
 if [ '%s' = failure ]; then exit 1; fi
 if [ -f cli-capture-mcp ]; then`, m.state, scenario), 1)
 			if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
@@ -417,7 +425,7 @@ if [ -f cli-capture-mcp ]; then`, m.state, scenario), 1)
 			}
 			eventually(t, "remote session", func() (bool, any) {
 				b, err := q.GetCliBinding(t.Context(), id)
-				return err == nil && b.ExternalID.Valid, b
+				return err == nil && b.ExternalID.Valid && b.UsageJson != "", b
 			})
 			// When the Runner disconnects, the terminal reaction still depends on the continuation.
 			m.disconnect()
@@ -539,13 +547,18 @@ func TestUserGetsOneFinalCLINoticeAfterRootTurnDisconnect(t *testing.T) {
 			useMachine(t, d, m, "echo")
 			input := machineCLIInput(t, m)
 			release := holdCLIMCP(t, m.state)
-			header, _, _ := strings.Cut(oarFixtureScript, "if [ -f cli-capture-mcp ]; then")
+			header, _, _ := strings.Cut(oarFixtureScript, "# Prompt dispatched")
 			script := header + fmt.Sprintf(`
 cd '%s'
+printf '{"kind":"frame","sessionId":"%%s","body":{"type":"pi/preflight_result","responseTo":"prompt","native":{"disposition":"started"},"events":[{"kind":"turn_active","inputId":"input"}]}}\n' "$session"
+printf '{"kind":"response","sessionId":"%%s","requestId":"prompt","body":{"kind":"accepted"}}\n' "$session"
+printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"usage","usage":{"context":{"tokens":3,"contextWindow":100}}}]}}\n' "$session"
 printf '%%s' "$session" > cli-session-id
 cp "$config" cli-mcp
 read -r release < cli-release
 printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"turn_ended","outcome":{"kind":"completed"}},{"kind":"usage","usage":{"context":{"tokens":4,"contextWindow":100}}}]}}\n' "$session"
+echo '{"outcome":{"kind":"completed"}}'
+echo written > summary-written
 read -r release < cli-release
 exit 1
 `, m.state)
@@ -576,6 +589,10 @@ exit 1
 			old := awaitCLIMCP(t, m.state)
 			conn := sessionDB(t, d)
 			q := sqlc.New(conn)
+			eventually(t, "native CLI active", func() (bool, any) {
+				b, err := q.GetCliBinding(ctx, id)
+				return err == nil && strings.Contains(b.UsageJson, "3"), b
+			})
 			orig, err := q.LatestTurn(ctx, id)
 			if err != nil {
 				t.Fatal(err)
@@ -598,6 +615,11 @@ exit 1
 			client := connectCLIMCP(t, awaitCLIMCP(t, m.state))
 			requireCLIToolText(t, client, "genui_catalog", nil)
 			if tool == "notify_user" {
+				requireCLIToolText(t, client, "artifact_list", map[string]any{"limit": 1})
+				d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{}}, nil)
+				requireCLIToolError(t, client, "artifact_list", map[string]any{"limit": 1}, "channel input is not authorized")
+				requireCLIToolError(t, client, "notify_user", map[string]any{"content": "attachment", "artifactId": uuid.NewV7().String(), "version": 1}, "channel input is not authorized")
+				d.must(t, http.MethodPut, "/api/bots/default/channels/telegram", map[string]any{"token": fakeToken, "allowedUsers": []int64{42}}, nil)
 				requireCLIToolError(t, client, "bot_create", map[string]any{"name": "Denied"}, "user input")
 			}
 			requireCLIToolText(t, client, tool, map[string]any{"content": "final notice", "final": true})
@@ -609,7 +631,11 @@ exit 1
 			if _, err := release.WriteString("release\n"); err != nil {
 				t.Fatal(err)
 			}
-			eventually(t, "root turn ended", func() (bool, any) { b, err := q.GetCliBinding(ctx, id); return err == nil && b.UsageJson != "", err })
+			waitTaskFile(t, filepath.Join(m.state, "summary-written"))
+			eventually(t, "root turn ended", func() (bool, any) {
+				b, err := q.GetCliBinding(ctx, id)
+				return err == nil && strings.Contains(b.UsageJson, "4"), err
+			})
 			m.disconnect()
 			eventually(t, "saved CLI failure", func() (bool, any) { a, err := q.GetCliAttempt(ctx, orig.ID); return err == nil && a.Failure.Valid, err })
 			d.stop()
@@ -642,4 +668,44 @@ exit 1
 func waitCLIResume(t *testing.T, q *sqlc.Queries, id string) {
 	t.Helper()
 	eventually(t, "waiting for original Runner", func() (bool, any) { r, e := q.GetCliAttempt(t.Context(), id); return e == nil && r.Resume != "", r })
+}
+
+func TestUserDisconnectsBeforeCLIAcceptsNextInput(t *testing.T) {
+	d := startDex(t, t.TempDir(), "")
+	m := enrollMachine(t, d)
+	m.connect(d)
+	input := machineCLIInput(t, m)
+	holdCLIMCP(t, m.state)
+	script := strings.Replace(oarFixtureScript, "# Prompt dispatched", fmt.Sprintf(`
+state='%s'
+echo "$phase|$session|$text" >> "$state/trace"
+if [ "$text" = "brand new task" ]; then
+ printf '{"kind":"response","sessionId":"%%s","requestId":"prompt","body":{"kind":"accepted","queued":"adapter"}}\n' "$session"
+ printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"turn_active"},{"kind":"usage","usage":{"context":{"tokens":17,"contextWindow":100}}}]}}\n' "$session"
+ read -r line < "$state/cli-release"
+fi`, m.state), 1)
+	if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	saveMachineCLI(t, d, m, input)
+	id := newMachineCLISession(t, d, m.envID, "")
+	first := d.send(t, id, "earlier completed task")
+	conn := sessionDB(t, d)
+	waitSettled(t, conn, first)
+	orig := d.send(t, id, "brand new task")
+	eventually(t, "second process started", func() (bool, any) {
+		b := readCLIBinding(t, d, id)
+		return strings.Contains(b.UsageJson, "17") && b.ProcessGroup != 0, b
+	})
+	m.disconnect()
+	m.connect(d)
+	waitSettled(t, conn, orig)
+	sub, err := sqlc.New(conn).GetSubmission(t.Context(), orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("status=%s answer=%q reason=%q trace=%q", sub.Status, sub.Answer.String, sub.Reason.String, waitTaskFile(t, filepath.Join(m.state, "trace")))
+	if sub.Status != "unanswered" || sub.Reason.String != engine.CLIUnknownOutcome || strings.Count(waitTaskFile(t, filepath.Join(m.state, "trace")), "loaded|") != 1 {
+		t.Fatal("current request never reached native CLI session")
+	}
 }

@@ -18,7 +18,11 @@ while [ "$1" != -- ]; do
 done
 text=$3
 printf '%s\n' "$text" >> cli-prompts
-printf '{"kind":"request","sessionId":"%s"}\n' "$session"
+printf '{"kind":"request","sessionId":"%s","agentPath":[],"direction":"toRuntime","id":"open","body":{"kind":"open"}}\n' "$session"
+printf '{"kind":"response","sessionId":"%s","agentPath":[],"requestId":"open","body":{"kind":"opened"}}\n' "$session"
+printf '{"kind":"request","sessionId":"%s","agentPath":[],"direction":"toRuntime","id":"prompt","body":{"kind":"prompt","inputId":"input"}}\n' "$session"
+# Prompt dispatched
+printf '{"kind":"response","sessionId":"%s","agentPath":[],"requestId":"prompt","body":{"kind":"accepted","native":{"turn":{"id":"fixture-turn","status":"inProgress","items":[]}}}}\n' "$session"
 if [ -f cli-capture-mcp ]; then
  printf '%s' "$session" > cli-session-id
  cp "$config" cli-mcp
