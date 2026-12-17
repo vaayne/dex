@@ -1043,7 +1043,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened func() bool, anc
 				StyleFunc: ui.Colored(textTint),
 			})
 		}
-		if cx.Env().OS() == core.OSMacOS && pill.tone == pillToneNeeds && len(model().running) > 0 {
+		if !compact && pill.tone == pillToneNeeds && len(model().running) > 0 {
 			children = append(children, core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: ui.Filled(colors.Up)}, core.Text{Content: strconv.Itoa(len(model().running)), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text)})
 		}
 		return core.View{

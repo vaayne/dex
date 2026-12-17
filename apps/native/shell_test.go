@@ -583,6 +583,32 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	app.WaitFor("id:sessions-view", 10*time.Second)
 }
 
+func TestActivityPanelPreferenceOnTouch(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses headless window sizes")
+	}
+	for _, width := range []core.Points{393, 834, 1280} {
+		app := nsgotest.Start(t, root, nsgotest.Size(width, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, "dex.activity.open": "true"}))
+		app.WaitFor("id:open-activity", 15*time.Second)
+		if width == 393 {
+			if app.Exists("id:activity-sheet") {
+				t.Fatal("Mobile restored the panel preference")
+			}
+			app.Press("id:open-activity")
+			app.WaitFor("id:activity-sheet", 5*time.Second)
+			app.Back()
+		} else {
+			app.WaitFor("id:close-activity", 5*time.Second)
+			app.Press("id:close-activity")
+		}
+		app.WaitForGone("id:all-sessions", 5*time.Second)
+		if saved, _ := app.Storage().GetItem("dex.activity.open"); saved != strconv.FormatBool(width == 393) {
+			t.Fatalf("width %v: saved open = %q", width, saved)
+		}
+	}
+}
+
 func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
@@ -628,6 +654,9 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 			app.Resize(width, 852)
 			app.Press("id:open-activity")
 			app.WaitFor("id:activity-overlay", 5*time.Second)
+			if saved, _ := app.Storage().GetItem("dex.activity.open"); saved != "true" {
+				t.Fatalf("Android panel open = %q", saved)
+			}
 		}
 		app.Back()
 		app.WaitForGone("id:all-sessions", 10*time.Second)

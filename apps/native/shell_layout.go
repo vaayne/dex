@@ -144,10 +144,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	// Read the saved sidebar state once. A tracked Storage read subscribes
 	// the whole workspace render, so each drag step or toggle would rebuild
 	// the shell, drop the active resize drag, and reload the Web canvas.
-	mac := cx.Env().OS() == core.OSMacOS
+	tier := core.NewMemo(cx, func() layoutTier { return windowLayoutTier(cx.Env().Window()) }).Get
 	var savedOpen, savedWidth, savedActivity string
 	cx.Untrack(func() {
-		if mac {
+		if tier() != tierMobile {
 			savedActivity, _ = storage.GetItem("dex.activity.open")
 		}
 		savedOpen, _ = storage.GetItem(sidebarOpenKey)
@@ -163,7 +163,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	dockedOpen := core.NewSignal(cx, touch || savedOpen != "false")
 	setDockedOpen := func(next bool) { dockedOpen.Set(next); _ = storage.SetItem(sidebarOpenKey, strconv.FormatBool(next)) }
 	drawerOpen := core.NewSignal(cx, false)
-	tier := core.NewMemo(cx, func() layoutTier { return windowLayoutTier(cx.Env().Window()) }).Get
+
 	cx.Effect(func() {
 		if tier() == tierDesktop {
 			drawerOpen.Set(false)
@@ -238,7 +238,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	anchor := new(core.Ref)
 	setActivity := func(open bool) {
 		openActivity.Set(open)
-		if mac {
+		if mode() != activityBottom {
 			_ = storage.SetItem("dex.activity.open", strconv.FormatBool(open))
 		}
 	}
@@ -872,7 +872,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 
 	const panelWidth = 300
 	header := []core.Node{core.Text{Content: "Activity", Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FontWeight: ui.Medium}), StyleFunc: ui.Colored(colors.Text)}}
-	if mac {
+	if cx.Env().OS() == core.OSMacOS {
 		header = append(header, core.Text{Content: "⌘.", Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)})
 	}
 	header = append(header, ui.IconButton{TestID: "close-activity", Label: "Close Activity", Icon: lucide.X, Size: sizes.Target, IconSize: 16, OnPress: func() { setActivity(false) }})
