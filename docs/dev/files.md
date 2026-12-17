@@ -27,6 +27,11 @@ Version reads only that Version. List, lookup, and old links scan `*/*/meta.json
 If the scan is slow at tens of thousands of Versions, add a read-only index. The directory
 stays the source of truth. Deleting a Bot keeps its Artifacts.
 
+The [delivery reference](../../internal/engine/builtin/dex/references/artifacts.md)
+guides file handoffs separately from inline chat views. A child returns the ID,
+Version and link to its parent. The recipient uses that exact Version on its
+Runner. Publishing alone sends no notification.
+
 Three tools use Artifacts. They are available to Main, Web, Child, and
 Automation sessions, and not to Dream sessions. Any Artifact is in reach of a
 caller that passes the active input source and channel revocation checks. Bots

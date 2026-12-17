@@ -49,6 +49,14 @@ keeps its own path and cannot replace the embedded files. Dex does not install,
 sync, or commit built-in files. The same paths work through OAR `call_tool`
 when the Dex bridge exposes `skill_read`.
 
+The Web [catalog](../../apps/web/src/lib/genui/catalog.ts) generates
+[`genui.md`](../../internal/engine/builtin/dex/references/genui.md). Run
+`mise run generate genui` after a catalog change. A single `skill_read` returns
+the inline JSON Patch format, components and actions. The Web chat pane,
+including the pane in the native shell, renders assistant `spec` blocks outside
+compact views. Only writable chats can send replies. External messaging apps
+receive a per-turn Markdown instruction. The prompt and tools stay the same.
+
 When you edit a built-in reference, put a short prose paragraph after its H1,
 before the first section. Say when to consult the reference, which action it
 must precede, and what similar work does not need it. Dex joins the paragraph's

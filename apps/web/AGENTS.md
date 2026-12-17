@@ -67,7 +67,7 @@ Edit `theme/dex-teapot.json` to change shared colors or the two size tiers. Run 
 from the repository root and review the generated Web CSS and native sRGB tokens.
 Run `mise run generate --check theme` to check both outputs without rewriting them.
 Edit `src/lib/genui/catalog.ts` to change the Generative UI component catalog,
-then run `mise run generate genui` to update `internal/session/genui_prompt_gen.txt`
+then run `mise run generate genui` to update `internal/engine/builtin/dex/references/genui.md`
 and `mise run generate --check genui` to check for drift.
 
 ## Session activity

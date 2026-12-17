@@ -2,26 +2,32 @@ package app_test
 
 import (
 	"encoding/json/v2"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/recally-io/dex/internal/session"
 )
 
-func TestUserReadsGenerativeUICatalogInInteractiveSession(t *testing.T) {
-	t.Parallel()
+const genUIRef = "builtin/dex/references/genui.md"
 
-	// Given a Dex workspace with an interactive Web session.
-	d := startDex(t, t.TempDir(), "")
-	sessionID := d.newSession(t).ID
-
-	// When the session calls genui_catalog.
-	answer := taskTool(t, d, sessionID, "genui_catalog", map[string]any{})
-
-	// Then it returns the generated json-render catalog reference and rules.
-	for _, want := range []string{"Dex Generative UI catalog reference", "Card", "Metric", "reply", "```spec"} {
+func assertGenUIReference(t *testing.T, answer string) {
+	t.Helper()
+	body, err := os.ReadFile("../engine/" + genUIRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(answer) != strings.TrimSpace(string(body)) {
+		t.Fatalf("incomplete reference: got %d bytes, file has %d", len(answer), len(body))
+	}
+	for _, want := range []string{"Metric", "reply", "```spec", "empty result", "missing metric", "only on explicit request"} {
 		if !strings.Contains(answer, want) {
-			t.Fatalf("genui_catalog response missing %q:\n%s", want, answer)
+			t.Errorf("reference missing %q: %.400s", want, answer)
+		}
+	}
+	for _, forbidden := range []string{"genui_catalog", "sample data", "Never leave arrays empty", "Never leave data empty"} {
+		if strings.Contains(answer, forbidden) {
+			t.Errorf("unexpected instruction %q", forbidden)
 		}
 	}
 }

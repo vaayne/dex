@@ -272,7 +272,10 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 				!slices.Contains(want, "monitor_create") || !slices.Contains(want, "monitor_list") || !slices.Contains(want, "monitor_stop") || slices.Contains(want, "task_wait") {
 				t.Fatalf("unexpected native fixture for %s: %q", kind, native)
 			}
-			probe = append(probe, "task_wait")
+			if slices.Contains(probe, "genui_catalog") || !slices.Contains(probe, "artifact_publish") || !slices.Contains(probe, "skill_read") {
+				t.Fatalf("unexpected native delivery tools: %s", native)
+			}
+			probe = append(probe, "task_wait", "genui_catalog")
 
 			// These files must not be included in the CLI setup prompt.
 			writeFile(t, filepath.Join(dir, "memory", "MEMORY.md"), "shared-memory-fixture-marker")
@@ -324,7 +327,7 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("CLI wire fixture (%s): system=%d bytes; MCP tool definitions (JSON)=%d bytes (%d tools)", kind, len(text), len(schema), len(got))
-			assertDexSkillIntroductions(t, text, taskRead, slices.Contains(want, "automation_list"), slices.Contains(want, "genui_catalog"), true, kind == "Main")
+			assertDexSkillIntroductions(t, text, taskRead, slices.Contains(want, "automation_list"), kind == "Main")
 			child := strings.HasPrefix(kind, "Child")
 			for marker, present := range map[string]bool{
 				"You are the front desk": kind == "Main", "You are the main bot loop": kind != "Main",

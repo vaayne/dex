@@ -35,7 +35,7 @@ job static bash -c 'prek validate-config prek.toml && dprint check && .mise/scri
 if touched '^(apps/web/theme/|apps/native/internal/theme/tokens_gen\.go$)'; then
   job theme-drift mise run generate -- --check theme
 fi
-if touched '^(apps/web/scripts/genui-prompt\.mjs$|apps/web/src/lib/genui/|apps/web/(package\.json|bun\.lock)$|internal/session/genui_prompt_gen\.txt$)'; then
+if touched '^(apps/web/scripts/genui-prompt\.mjs$|apps/web/src/lib/genui/|apps/web/(package\.json|bun\.lock)$|internal/engine/builtin/dex/references/genui\.md$)'; then
   job genui-drift mise run generate -- --check genui
 fi
 if touched '^(sqlc\.yaml|internal/db/|plugins/[^/]+/(migrations|queries|store)/)'; then

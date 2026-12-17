@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { buildGenUIPrompt } from "../src/lib/genui/catalog.ts";
 
-const target = "internal/session/genui_prompt_gen.txt";
+const target = "internal/engine/builtin/dex/references/genui.md";
 const output = `${buildGenUIPrompt().trim()}\n`;
 
 const check = process.argv.includes("--check");

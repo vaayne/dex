@@ -111,9 +111,17 @@ func TestUserRunsSessionsInSelectedRunners(t *testing.T) {
 	}
 
 	assertVaultCommand(t, d, fresh)
-	// The same Artifact Version can be copied to a different Runner in a new Session.
-	decodeTool(t, taskTool(t, d, fresh, "artifact_get", map[string]any{"id": delivered.ID}), &copied)
-	if out := taskTool(t, d, fresh, "read", map[string]any{"path": copied.Path}); !strings.Contains(out, "# Remote") {
+	// After the SSH Session publishes v2, the sandbox can still open exactly v1.
+	taskTool(t, d, remote, "write", map[string]any{"path": "report.md", "content": "# Updated\n"})
+	var updated deliveredArtifact
+	taskToolJSON(t, d, remote, "artifact_publish", map[string]any{"path": "report.md", "artifactId": delivered.ID}, &updated)
+	_, latest := readArtifactURL(t, d, updated.URL)
+	if updated.ID != delivered.ID || delivered.Version != 1 || updated.Version != 2 || string(latest) != "# Updated\n" {
+		t.Fatalf("update=%+v body=%q", updated, latest)
+	}
+	_, original := readArtifactURL(t, d, delivered.URL)
+	decodeTool(t, taskTool(t, d, fresh, "artifact_get", map[string]any{"id": delivered.ID, "version": delivered.Version}), &copied)
+	if out := taskTool(t, d, fresh, "read", map[string]any{"path": copied.Path}); string(original) != "# Remote\n" || out != "tool: "+strings.TrimSpace(string(original)) {
 		t.Fatalf("sandbox copy %q = %q", copied.Path, out)
 	}
 

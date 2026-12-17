@@ -14,3 +14,4 @@ expose tools or authorize their use.
 - `references/task.md`
 - `references/automation.md`
 - `references/genui.md`
+- `references/artifacts.md`

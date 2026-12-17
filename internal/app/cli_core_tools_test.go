@@ -64,9 +64,7 @@ func TestUserAsksAndNotifiesThroughCLI(t *testing.T) {
 			t.Errorf("CLI prompt does not contain %q", marker)
 		}
 	}
-	if got := requireCLIToolText(t, client, "genui_catalog", nil); !strings.Contains(got, "```spec") {
-		t.Fatalf("genui_catalog: %.200s", got)
-	}
+	assertGenUIReference(t, requireCLIToolText(t, client, "skill_read", map[string]any{"path": genUIRef}))
 	requireCLIToolError(t, client, "automation_report", map[string]any{"outcome": "unchanged", "summary": "not an Automation"}, "only available during an Automation run")
 	requireCLIToolError(t, client, "notify_user", map[string]any{"content": "Unpaired", "channel": "telegram:nobody"}, "not paired")
 	if got := requireCLIToolText(t, client, "notify_user", map[string]any{"content": "Progress fixture", "final": false}); !strings.HasPrefix(got, "Queued via Outbox: ") || strings.Contains(got, cliTurnEnds) {
