@@ -17,7 +17,7 @@ const fields = [
 
 export function InstructionsEditor({ saved }: { saved: InstructionDraft }) {
   const status = useId();
-  const { text, changes, dirty, setDraft, save } = useInstructions(saved);
+  const { text, changes, dirty, edit, setDraft, save } = useInstructions(saved);
 
   return (
     <>
@@ -38,7 +38,7 @@ export function InstructionsEditor({ saved }: { saved: InstructionDraft }) {
             rows={key === "instructions" ? 5 : 3}
             value={text[key] ?? ""}
             maxLength={instructionsLimit}
-            onChange={(e) => setDraft({ ...changes, [key]: e.target.value })}
+            onChange={(e) => edit(key, e.target.value)}
             className="rounded-lg font-sans text-sm leading-relaxed shadow-none focus:shadow-none"
           />
         </label>

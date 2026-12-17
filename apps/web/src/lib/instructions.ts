@@ -30,7 +30,24 @@ export function useInstructions(saved: InstructionDraft) {
     },
   });
 
+  function edit(key: keyof InstructionDraft, value: string) {
+    const next = { ...draft, [key]: value };
+
+    // A pending write can turn a return to the old value into a new edit.
+    const writing = save.isPending && save.variables[key] !== undefined;
+
+    if (!writing && value === (saved[key] ?? "")) delete next[key];
+    setDraft(next);
+  }
+
   const changes = instructionChanges(draft, saved);
 
-  return { text: { ...saved, ...draft }, changes, dirty: Object.keys(changes).length > 0, setDraft, save };
+  return {
+    text: { ...saved, ...draft },
+    changes,
+    dirty: Object.keys(changes).length > 0,
+    edit,
+    setDraft,
+    save,
+  };
 }
