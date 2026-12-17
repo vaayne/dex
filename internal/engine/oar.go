@@ -114,7 +114,7 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		}
 		args = append(args, "--mcp-config", file)
 	}
-	if server == nil {
+	if mode == "" {
 		p.Request.Text += p.OfflineSuffix
 	} else {
 		p.Request.Text += p.ToolSuffix
