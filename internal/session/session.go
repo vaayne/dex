@@ -899,8 +899,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		// Submit skips this hook for a saved native input. Never admit a new
 		// generation for a request that already has a CLI receipt.
 		if attempt, err := s.q.GetCliAttempt(ctx, p.ID); err == nil {
-			if droppedAfterTurn(attempt.Failure.String) {
-				return errCLIDroppedAfterTurn
+			if disconnectedUnknown(attempt.Failure.String) {
+				return errCLIDisconnectedUnknown
 			}
 			return fmt.Errorf("%w: %s", engine.ErrInvalidInput, cmp.Or(attempt.Failure.String, engine.CLIUnknownOutcome))
 		} else if !errors.Is(err, sql.ErrNoRows) {
@@ -957,8 +957,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 		if errors.Is(err, errInputSettled) {
 			return nil
 		}
-		if errors.Is(err, errCLIDroppedAfterTurn) {
-			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.CLIDroppedAfterTurn})
+		if errors.Is(err, errCLIDisconnectedUnknown) {
+			return s.settle(ctx, p.ID, engine.Outcome{Status: "unanswered", Reason: engine.CLIDisconnectedUnknown})
 		}
 		if taskWake && errors.Is(err, ErrNoModel) {
 			// Keep the pending wake slot so pointers survive until a model is configured.
@@ -1004,8 +1004,8 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 }
 
 var (
-	errCLIDroppedAfterTurn = errors.New(engine.CLIDroppedAfterTurn)
-	errInputSettled        = errors.New("input is no longer pending")
+	errCLIDisconnectedUnknown = errors.New(engine.CLIDisconnectedUnknown)
+	errInputSettled           = errors.New("input is no longer pending")
 )
 
 func pendingInput(ctx context.Context, q *sqlc.Queries, id string) (sqlc.Submission, error) {

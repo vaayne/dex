@@ -530,8 +530,9 @@ if [ -f cli-capture-mcp ]; then`, m.state), 1)
 }
 
 func TestUserGetsOneFinalCLINoticeAfterRootTurnDisconnect(t *testing.T) {
-	for _, tool := range []string{"session_report", "notify_user"} {
-		t.Run(tool, func(t *testing.T) {
+	for _, name := range []string{"session_report", "notify_user", "notify_user/before_summary"} {
+		tool, _, beforeSummary := strings.Cut(name, "/")
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// Given a remote CLI with a real MCP grant and a paired channel.
 			ctx := t.Context()
@@ -550,18 +551,20 @@ func TestUserGetsOneFinalCLINoticeAfterRootTurnDisconnect(t *testing.T) {
 			header, _, _ := strings.Cut(oarFixtureScript, "# Prompt dispatched")
 			script := header + fmt.Sprintf(`
 cd '%s'
+if [ "$phase" = new ] || [ '%t' = false ]; then
 printf '{"kind":"frame","sessionId":"%%s","body":{"type":"pi/preflight_result","responseTo":"prompt","native":{"disposition":"started"},"events":[{"kind":"turn_active","inputId":"input"}]}}\n' "$session"
+fi
 printf '{"kind":"response","sessionId":"%%s","requestId":"prompt","body":{"kind":"accepted"}}\n' "$session"
 printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"usage","usage":{"context":{"tokens":3,"contextWindow":100}}}]}}\n' "$session"
 printf '%%s' "$session" > cli-session-id
 cp "$config" cli-mcp
 read -r release < cli-release
 printf '{"kind":"frame","sessionId":"%%s","body":{"events":[{"kind":"turn_ended","outcome":{"kind":"completed"}},{"kind":"usage","usage":{"context":{"tokens":4,"contextWindow":100}}}]}}\n' "$session"
-echo '{"outcome":{"kind":"completed"}}'
-echo written > summary-written
+if [ '%t' = false ]; then echo '{"outcome":{"kind":"completed"}}'; fi
+echo written > records-written
 read -r release < cli-release
 exit 1
-`, m.state)
+`, m.state, beforeSummary, beforeSummary)
 			if err := os.WriteFile(input["command"], []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -631,7 +634,7 @@ exit 1
 			if _, err := release.WriteString("release\n"); err != nil {
 				t.Fatal(err)
 			}
-			waitTaskFile(t, filepath.Join(m.state, "summary-written"))
+			waitTaskFile(t, filepath.Join(m.state, "records-written"))
 			eventually(t, "root turn ended", func() (bool, any) {
 				b, err := q.GetCliBinding(ctx, id)
 				return err == nil && strings.Contains(b.UsageJson, "4"), err

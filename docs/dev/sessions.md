@@ -197,7 +197,9 @@ the binding.
 When a Runner disconnects before the root CLI turn ends, Dex keeps the admitted input
 pending when OAR reports native activity tied to this prompt. If the connection
 ends with only an open session or a prompt request, Dex records an unknown
-outcome. For a confirmed prompt, Dex waits for the original machine
+outcome. OpenCode ACP can stream text without identifying the input that
+produced it. Dex cannot resume from that text alone. A disconnect preserves
+a final report or notification that the tool already committed. For a confirmed prompt, Dex waits for the original machine
 enrollments, including the project Runner. After reconnect, Dex opens that same
 session with a system instruction to inspect the workspace before continuing.
 It does not send the original input or attachments again. The continuation can

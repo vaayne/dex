@@ -124,10 +124,10 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 }
 
 const (
-	// CLIDroppedAfterTurn is a receipt marker. The missing summary leaves the outcome unknown.
-	CLIDroppedAfterTurn  = "cli:runner-dropped-after-turn"
-	CLIRunnerDropped     = "The Runner disconnected before the CLI turn finished."
-	CLIResumeUnavailable = "The interrupted CLI session could not be resumed."
+	// CLIDisconnectedUnknown marks a disconnect without a safe continuation. Keep the stored value for existing receipts.
+	CLIDisconnectedUnknown = "cli:runner-dropped-after-turn"
+	CLIRunnerDropped       = "The Runner disconnected before the CLI turn finished."
+	CLIResumeUnavailable   = "The interrupted CLI session could not be resumed."
 )
 
 func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
@@ -220,10 +220,13 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 		// A broken Runner stream can end in the middle of a JSON record.
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			failure = CLIUnknownOutcome
-			if errors.Is(readErr, outbound.ErrUnknown) && ctx.Err() == nil && run.failed == "" {
-				if run.finished || run.turnEnded {
-					failure = CLIDroppedAfterTurn
-				} else if run.confirmed {
+			if errors.Is(readErr, outbound.ErrUnknown) && ctx.Err() == nil {
+				switch {
+				case run.failed != "":
+					failure = oarError("OAR run failed", run.failed, b)
+				case !run.confirmed || run.finished || run.turnEnded:
+					failure = CLIDisconnectedUnknown
+				default:
 					failure = CLIRunnerDropped
 				}
 			}
@@ -372,15 +375,24 @@ func (r *oarRun) record(ctx context.Context, line []byte, fresh bool, hash strin
 	}
 	for _, raw := range row.Body.Events {
 		var event struct {
-			Kind      string `json:"kind"`
-			InputID   string `json:"inputId"`
-			RequestID string `json:"requestId"`
+			Kind      string   `json:"kind"`
+			InputID   string   `json:"inputId"`
+			RequestID string   `json:"requestId"`
+			InputIDs  []string `json:"inputIds"`
 		}
 		if json.Unmarshal(raw, &event) != nil {
 			return errors.New("invalid OAR event")
 		}
-		if r.promptID != "" && (row.Body.ResponseTo == "" || row.Body.ResponseTo == r.promptID) {
-			matched := event.InputID != "" && event.InputID == r.inputID
+		matched := event.InputID != "" && event.InputID == r.inputID
+		named := event.InputID != ""
+		if event.InputIDs != nil {
+			named, matched = true, slices.Contains(event.InputIDs, r.inputID)
+		}
+		foreign := row.Body.ResponseTo != "" && row.Body.ResponseTo != r.promptID || named && !matched
+		if foreign && event.Kind == "turn_ended" {
+			continue
+		}
+		if r.promptID != "" && !foreign {
 			switch event.Kind {
 			case "turn_active", "user_message", "turn_ended":
 				if matched || row.Body.ResponseTo == r.promptID {
@@ -439,7 +451,7 @@ func (r *oarRun) event(kind string, raw jsontext.Value) error {
 		if err := json.Unmarshal(raw, &e); err != nil {
 			return err
 		}
-		r.turnEnded = r.confirmed
+		r.turnEnded = true
 		if e.Outcome.Kind != "completed" {
 			r.failed = cmp.Or(e.Outcome.Reason, e.Outcome.Kind)
 		}

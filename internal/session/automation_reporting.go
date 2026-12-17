@@ -100,7 +100,7 @@ func (s *Service) settleInput(ctx context.Context, id string, event engine.Outco
 // settleIn writes the outcome of one input in the transaction of q.
 func (s *Service) settleIn(ctx context.Context, q *sqlc.Queries, ledger *tasksvc.Ledger, id string, event engine.Outcome, withdrawn int, attachment *notify.Attachment) (settlement, error) {
 	now := s.now().UnixMilli()
-	dropped := event.Reason == engine.CLIRunnerDropped || droppedAfterTurn(event.Reason)
+	dropped := event.Reason == engine.CLIRunnerDropped || disconnectedUnknown(event.Reason)
 	event.Reason = cliFailureMessage(event.Reason)
 	sub, err := q.SettleSubmission(ctx, sqlc.SettleSubmissionParams{ID: id, Status: event.Status, Answer: sql.NullString{String: event.Answer, Valid: event.Status == "done"}, Reason: sql.NullString{String: event.Reason, Valid: event.Reason != ""}, SettledAt: sql.NullInt64{Int64: now, Valid: true}})
 	if errors.Is(err, sql.ErrNoRows) {

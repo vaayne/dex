@@ -469,3 +469,25 @@ func TestUserCannotContinueWithoutOARResumeSupport(t *testing.T) {
 		t.Fatalf("unexpected launch: %v", err)
 	}
 }
+
+func TestOARTurnEndBelongsToCurrentInput(t *testing.T) {
+	for _, tc := range []struct {
+		fields, responseTo string
+		ends               bool
+	}{
+		{`"inputId":"other",`, "prompt", false},
+		{`"inputId":"current","inputIds":["other"],`, "", false},
+		{`"inputId":"other","inputIds":["other","current"],`, "", true},
+		{`"inputId":"current",`, "other-request", false},
+		{"", "", true},
+	} {
+		r := oarRun{promptID: "prompt", inputID: "current", confirmed: true}
+		line := `{"kind":"frame","sessionId":"root","body":{"responseTo":"` + tc.responseTo + `","events":[{` + tc.fields + `"kind":"turn_ended","outcome":{"kind":"failed","reason":"native error"}}]}}`
+		if err := r.record(t.Context(), []byte(line), false, ""); err != nil {
+			t.Fatal(err)
+		}
+		if r.turnEnded != tc.ends || (r.failed == "native error") != tc.ends {
+			t.Fatalf("%s: ended=%v failed=%q", line, r.turnEnded, r.failed)
+		}
+	}
+}

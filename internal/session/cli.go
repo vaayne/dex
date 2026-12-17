@@ -180,7 +180,7 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 		}
 	}
 
-	if failure == "" || droppedAfterTurn(failure) {
+	if failure == "" || disconnectedUnknown(failure) {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
@@ -205,14 +205,14 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 }
 
 // Binding cleanup can append a diagnostic to the saved failure.
-func droppedAfterTurn(failure string) bool {
-	return strings.HasPrefix(failure, engine.CLIDroppedAfterTurn)
+func disconnectedUnknown(failure string) bool {
+	return strings.HasPrefix(failure, engine.CLIDisconnectedUnknown)
 }
 
 // Keep the disconnect distinct in cli_attempts across receipt retries. Neither
 // the native transcript nor the business turn should expose the marker.
 func cliFailureMessage(failure string) string {
-	if detail, ok := strings.CutPrefix(failure, engine.CLIDroppedAfterTurn); ok {
+	if detail, ok := strings.CutPrefix(failure, engine.CLIDisconnectedUnknown); ok {
 		return engine.CLIUnknownOutcome + detail
 	}
 	return failure
