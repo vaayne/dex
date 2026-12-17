@@ -71,8 +71,13 @@ if [[ -n $(digest "$manifest") ]]; then
   fi
   if cmp -s "previous/$manifest" "$manifest"; then exit 0; fi
   if [[ $manifest == checksums.txt ]]; then
-    # A retry must keep the checksums of the published Linux archives.
-    grep '  .*_linux_' checksums.txt | cmp - previous/checksums.txt
+    # A retry must keep the published Linux archives: compare names and digests, and
+    # require that the published manifest lists only Linux archives.
+    if [[ $(grep -c '  .*_linux_' checksums.txt) != $(grep -c . previous/checksums.txt) ]] ||
+       ! grep -Fxvf previous/checksums.txt <(grep '  .*_linux_' checksums.txt) >/dev/null; then
+      echo "previous/checksums.txt does not list only the published Linux archives" >&2
+      exit 1
+    fi
   fi
 fi
 

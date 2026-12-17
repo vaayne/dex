@@ -181,10 +181,22 @@ jobs:
           grep " dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz$" checksums.txt | shasum -a 256 -c
           tar -xzf "dex_${RELEASE_TAG}_${TARGET}.tar.gz" dex
           tar -xzf "dex-agent_${RELEASE_TAG}_${TARGET}.tar.gz" dex-agent
+      # On a mac-only resume the published archives are the ones to smoke-test: the
+      # workflow rebuilds them, but the published checksums are authoritative.
+      - name: Verify the published archives match this build
+        id: published
+        if: ${{ needs.prepare.outputs.mac_only == 'true' && steps.download.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/smoke"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt --output published.txt
+          grep '  .*_linux_' published.txt | cmp - <(grep '  .*_linux_' checksums.txt)
       - &smoke-server
         name: Smoke test
         id: smoke
-        if: ${{ !cancelled() && steps.download.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.download.outcome == 'success' && (needs.prepare.outputs.mac_only != 'true' || steps.published.outcome == 'success') }}
         working-directory: ${{ runner.temp }}/smoke
         run: |
           test "$(./dex-agent version)" = "dex-agent $RELEASE_TAG"
