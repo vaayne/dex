@@ -159,9 +159,6 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
-	// The Runner desktop view is a byte bridge, not a JSON API, so it is not in
-	// OpenAPI. It still sits under /api/ and behind requireToken.
-	mux.HandleFunc("GET /api/settings/runners/{runnerId}/desktop/ws", h.desktopWS)
 	// A machine reads these paths before it has a token, and it authenticates with its own
 	// token afterwards, so they sit outside the admin API.
 	mux.HandleFunc("POST /machine/{id}/pair", h.machinePair)

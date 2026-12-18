@@ -385,7 +385,7 @@ function BotPane({ settings }: { settings: Settings }) {
           <div
             className={cn(
               "dex-pane-body flex min-h-0 flex-1 overflow-hidden",
-              desktopOpen && desktopAvailable ? "flex-col lg:flex-row" : "flex-col",
+              desktopOpen && desktopAvailable ? "desktop-host" : "flex-col",
             )}
           >
             <div
@@ -399,7 +399,7 @@ function BotPane({ settings }: { settings: Settings }) {
               <aside
                 key={binding}
                 aria-label={`Remote desktop of ${desktopRunner.name}`}
-                className="fixed inset-0 z-40 flex min-h-0 flex-col border-border bg-background lg:static lg:z-auto lg:w-[46%] lg:min-w-[360px] lg:border-l"
+                className="desktop-aside"
               >
                 <ChatRunnerDesktop
                   runnerId={effectiveRunnerId}

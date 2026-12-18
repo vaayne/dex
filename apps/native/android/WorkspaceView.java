@@ -298,6 +298,7 @@ public final class WorkspaceView extends FrameLayout {
     }
 
     private void resetHost() {
+        closeViewer();
         hostToken = null;
         if (events != null) events.hostReset();
     }
@@ -312,6 +313,57 @@ public final class WorkspaceView extends FrameLayout {
             // The request deadline releases the interception thread on a bad response.
         }
     }
+    private WebView viewer;
+
+    private void closeViewer() {
+        if (viewer == null) return;
+        viewer.stopLoading();
+        removeView(viewer);
+        viewer.destroy();
+        viewer = null;
+    }
+
+    private boolean viewerMessage(String json) {
+        try {
+            JSONObject m = new JSONObject(json);
+            if (!"tailRemote".equals(m.optString("op"))) return false;
+            double width = m.optDouble("width", 0), height = m.optDouble("height", 0);
+            if (width <= 0 || height <= 0) {
+                closeViewer();
+                return true;
+            }
+            String url = m.optString("url");
+            if (!url.isEmpty()) {
+                closeViewer();
+                Uri uri = Uri.parse(url);
+                if (!"https".equals(uri.getScheme()) || uri.getHost() == null ||
+                    uri.getUserInfo() != null || uri.getQuery() != null) return true;
+                viewer = new WebView(getContext());
+                WebSettings prefs = viewer.getSettings();
+                prefs.setJavaScriptEnabled(true);
+                prefs.setDomStorageEnabled(true);
+                prefs.setAllowFileAccess(false);
+                prefs.setAllowContentAccess(false);
+                prefs.setMediaPlaybackRequiresUserGesture(false);
+                prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+                viewer.setWebViewClient(new WebViewClient());
+                viewer.setWebChromeClient(new WebChromeClient());
+                addView(viewer);
+                viewer.loadUrl(url);
+            }
+            if (viewer != null) {
+                FrameLayout.LayoutParams frame = new FrameLayout.LayoutParams(
+                    (int)Math.round(width * getWidth()), (int)Math.round(height * getHeight()));
+                frame.leftMargin = (int)Math.round(m.optDouble("x", 0) * getWidth());
+                frame.topMargin = (int)Math.round(m.optDouble("y", 0) * getHeight());
+                viewer.setLayoutParams(frame);
+            }
+            return true;
+        } catch (JSONException invalid) {
+            return false;
+        }
+    }
+
 
     public final class HostInterface {
         private final WebView owner;
@@ -320,7 +372,7 @@ public final class WorkspaceView extends FrameLayout {
         @JavascriptInterface public void postMessage(String token, String json) {
             post(() -> {
                 if (owner == page && hostToken != null && hostToken.equals(token) && events != null) {
-                    events.hostMessage(json);
+                    if (!viewerMessage(json)) events.hostMessage(json);
                 }
             });
         }

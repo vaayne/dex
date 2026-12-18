@@ -4,6 +4,7 @@ import type { BoardAttention } from "../api/generated/types.gen";
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
 type HostMessage =
+  | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
   | { op: "embeddedQuota"; route: string; quota: QuotaSummary | null }
   | { op: "quotaClosed" }
   | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }

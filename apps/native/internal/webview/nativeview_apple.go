@@ -355,6 +355,7 @@ func (h *dexWorkspaceHost) Close() {
 }
 
 type dexAppleWebView struct {
+	viewer     objc.ID
 	view       objc.ID
 	delegate   objc.ID
 	controller objc.ID
@@ -396,6 +397,7 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 			if w := dexWebViews[self]; w != nil {
 				clear(w.previews)
 				w.finishOpenPanel(nil)
+				w.closeViewer()
 				w.emit("hostReset", nil)
 			}
 		}},
@@ -409,6 +411,7 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 		{Cmd: dexSel("webViewWebContentProcessDidTerminate:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if w := dexWebViews[self]; w != nil {
 				clear(w.previews)
+				w.closeViewer()
 				w.emit("failure", nil)
 			}
 		}},
@@ -599,6 +602,7 @@ func (w *dexAppleWebView) load(raw, method string) {
 }
 
 func (w *dexAppleWebView) close() {
+	w.closeViewer()
 	clear(w.previews)
 	w.stopObservingWindow()
 	w.finishOpenPanel(nil)
@@ -700,6 +704,9 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 		}
 	case "dexHost":
 		raw := dexGoString(body)
+		if w.viewerMessage(raw) {
+			return
+		}
 		if w.embedded || runtime.GOOS != "darwin" || !w.handleWindowMessage(raw) {
 			w.emit("hostMessage", raw)
 		}

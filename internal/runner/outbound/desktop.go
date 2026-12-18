@@ -1,15 +1,14 @@
 package outbound
 
 import (
-	"bytes"
 	"context"
-	"io"
+	"errors"
 	"net"
+	"net/url"
 	"os/exec"
 	"regexp"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -18,15 +17,11 @@ import (
 const DefaultDesktopPort = 5900
 
 const (
-	desktopProbeTimeout = 500 * time.Millisecond
-	tailRemoteTimeout   = 3 * time.Second
+	tailRemoteTimeout = 3 * time.Second
 )
 
 var desktopURLPattern = regexp.MustCompile(`https?://[^\s\"'<>]+`)
 
-// DesktopStatus probes the machine desktop live: whether the platform can serve
-// a desktop at all, whether a VNC server answers on the loopback port with an
-// RFB banner, and whether an externally installed tailremote reports a URL.
 func DesktopStatus(ctx context.Context) Desktop {
 	return desktopStatus(ctx, true)
 }
@@ -39,18 +34,17 @@ func desktopSnapshot(ctx context.Context) Desktop {
 }
 
 func desktopStatus(ctx context.Context, withTailRemote bool) Desktop {
-	status := Desktop{Supported: desktopSupported(), Port: DefaultDesktopPort}
+	status := Desktop{Supported: desktopSupported()}
 	if !status.Supported {
 		status.Hint = "Remote desktop is not supported on this platform. Use a macOS, Windows, or Linux Runner."
 		return status
 	}
-	if banner := probeVNC(ctx, DefaultDesktopPort); banner {
-		status.Running = true
-	} else {
-		status.Hint = desktopHint()
-	}
 	if withTailRemote {
-		status.TailRemoteURL = probeTailRemote(ctx)
+		status.TailRemoteURL = queryTailRemote(ctx)
+		status.Running = status.TailRemoteURL != ""
+		if !status.Running {
+			status.Hint = "Start TailRemote on this Runner and check tailremote status."
+		}
 	}
 	return status
 }
@@ -64,43 +58,13 @@ func desktopSupported() bool {
 	}
 }
 
-func desktopHint() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "No VNC server answered on port 5900. Enable Screen Sharing in System Settings > General > Sharing, then try again."
-	case "windows":
-		return "No VNC server answered on port 5900. Install and start a VNC server (such as TightVNC) listening on port 5900, then try again."
-	default:
-		return "No VNC server answered on port 5900. Start one on the loopback port, for example Xvfb with x11vnc -localhost, or wayvnc, then try again."
-	}
-}
-
-// probeVNC dials the loopback port and reports whether the peer speaks RFB.
-func probeVNC(ctx context.Context, port int) bool {
-	dialCtx, cancel := context.WithTimeout(ctx, desktopProbeTimeout)
-	defer cancel()
-	dialer := net.Dialer{}
-	conn, err := dialer.DialContext(dialCtx, "tcp", vncAddress(port))
-	if err != nil {
-		return false
-	}
-	defer func() { _ = conn.Close() }()
-	_ = conn.SetReadDeadline(time.Now().Add(desktopProbeTimeout))
-	banner := make([]byte, 12)
-	if _, err := io.ReadFull(conn, banner); err != nil {
-		return false
-	}
-	return strings.HasPrefix(string(banner), "RFB ")
-}
-
 func vncAddress(port int) string {
 	return net.JoinHostPort("127.0.0.1", itoa(port))
 }
 
-// validVNCPort bounds forwarding to the VNC display range, so a compromised or
-// mistaken control side cannot turn the tunnel into arbitrary local forwarding.
-func validVNCPort(port int) bool {
-	return port >= 5900 && port <= 5999
+// The local TailRemote build accepts no legacy stream ports.
+func validVNCPort(int) bool {
+	return false
 }
 
 func itoa(value int) string {
@@ -115,52 +79,35 @@ func itoa(value int) string {
 	return string(digits)
 }
 
-// probeTailRemote asks an externally installed tailremote companion for its URL.
-// Dex never bundles tailremote: it only reads the address the tool itself
-// reports, and offers it as an optional external link. The answer is cached
-// briefly so status polling does not run the companion every few seconds.
-func probeTailRemote(ctx context.Context) string {
-	tailRemoteCache.mu.Lock()
-	if time.Since(tailRemoteCache.at) < tailRemoteCacheTTL {
-		url := tailRemoteCache.url
-		tailRemoteCache.mu.Unlock()
-		return url
-	}
-	tailRemoteCache.mu.Unlock()
-
-	url := queryTailRemote(ctx)
-
-	if url != "" {
-		tailRemoteCache.mu.Lock()
-		tailRemoteCache.url = url
-		tailRemoteCache.at = time.Now()
-		tailRemoteCache.mu.Unlock()
-	}
-	return url
-}
-
-var tailRemoteCache struct {
-	mu  sync.Mutex
-	url string
-	at  time.Time
-}
-
-const tailRemoteCacheTTL = time.Minute
-
 func queryTailRemote(ctx context.Context) string {
-	path, err := exec.LookPath("tailremote")
-	if err != nil {
-		return ""
-	}
 	runCtx, cancel := context.WithTimeout(ctx, tailRemoteTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(runCtx, path, "status").Output() //nolint:gosec // Companion tool chosen by the machine owner.
+	cmd := exec.CommandContext(runCtx, "tailremote", "status")
+	if runtime.GOOS == "darwin" && errors.Is(cmd.Err, exec.ErrNotFound) {
+		cmd = exec.CommandContext(runCtx, "/Applications/TailRemote.app/Contents/MacOS/TailRemote", "status")
+	}
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
-	match := desktopURLPattern.FindAll(bytes.TrimSpace(out), -1)
-	if len(match) == 0 {
-		return ""
+	direct := false
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "Direct:") {
+			direct = strings.Contains(line, "enabled")
+			continue
+		}
+		if direct && !strings.HasPrefix(line, "- ") {
+			direct = false
+		}
+		if !strings.HasPrefix(line, "URL:") && !direct {
+			continue
+		}
+		raw := desktopURLPattern.FindString(line)
+		u, err := url.Parse(raw)
+		if err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "https" || direct && u.Query().Has("token")) {
+			return raw
+		}
 	}
-	return string(match[0])
+	return ""
 }

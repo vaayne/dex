@@ -2,7 +2,6 @@ import { expect, test } from "vite-plus/test";
 import {
   detectSandboxPreset,
   runnerBotHint,
-  runnerDesktopSummary,
   runnerKindBadge,
   runnerOptionLabel,
   formatSandboxDiskSummary,
@@ -44,12 +43,6 @@ test("Runner labels name the type and connection without exposing the stored kin
   expect(detectSandboxPreset(remoteCustom.config)).toBe("custom");
   expect(formatSandboxDiskSummary(localDocker.config)).toContain("Ephemeral");
   expect(formatSandboxDiskSummary(cloud.config)).toContain("Snapshot-persisted");
-});
-
-test("remote desktop summary distinguishes a running VNC server from guidance", () => {
-  expect(runnerDesktopSummary({ running: true, port: 5901 })).toBe("VNC server on port 5901");
-  expect(runnerDesktopSummary({ running: true })).toBe("VNC server on port 5900");
-  expect(runnerDesktopSummary({ running: false, port: 5900 })).toBe("No VNC server running");
 });
 
 test("machine setup uses one install command", () => {

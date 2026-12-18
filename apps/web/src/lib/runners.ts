@@ -1,4 +1,4 @@
-import type { Runner, RunnerConfig, RunnerDesktop, SshHostEntry } from "../api/generated/types.gen";
+import type { Runner, RunnerConfig, SshHostEntry } from "../api/generated/types.gen";
 
 export type SandboxPreset = "cloud" | "local" | "custom";
 
@@ -81,14 +81,6 @@ export function detectSandboxPreset(cfg: RunnerConfig): SandboxPreset {
   }
 
   return "custom";
-}
-
-// runnerDesktopSummary names the desktop state without implying a control is
-// available when no VNC server is running on the Runner.
-export function runnerDesktopSummary(desktop: Pick<RunnerDesktop, "running" | "port">): string {
-  if (!desktop.running) return "No VNC server running";
-
-  return `VNC server on port ${desktop.port ?? 5900}`;
 }
 
 // runnerKindBadge names how Dex reaches the environment. It never shows the stored
