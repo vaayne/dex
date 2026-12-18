@@ -5,11 +5,12 @@ import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
-import { NeedsYouRows, ReasonTag, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
+import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
 import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Spinner } from "../components/feedback";
 import { FramedPage } from "../components/page";
 import { Button } from "../components/ui/button";
+import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
@@ -493,7 +494,7 @@ function TaskRow({
         </span>
         {/* The section already names the normal state. Show only what differs from it. */}
         {hint.urgent || isClosed(task.status) ? (
-          <ReasonTag muted={!hint.urgent}>{hint.label}</ReasonTag>
+          <StatusBadge status={hint.status} label={hint.label} size="sm" />
         ) : null}
         <RowBot bot={bot} />
         <RowTime at={task.updatedAt} />
@@ -502,29 +503,38 @@ function TaskRow({
   );
 }
 
-type TaskHint = { label: string; urgent?: boolean };
+type TaskHint = { label: string; status: StatusBadgeStatus; urgent?: boolean };
 
 function taskStatusHint(task: TaskSummary): TaskHint {
   if (isClosed(task.status)) {
-    return { label: statusLabel[task.status] };
+    return { label: statusLabel[task.status], status: task.status };
   }
 
   if (task.blocked) {
-    return { label: "Blocked", urgent: true };
+    return { label: "Blocked", status: "blocked", urgent: true };
   }
 
   if (task.workState) {
     const label = boardState(task.workState);
     const urgent = label !== "In progress";
 
-    return { label, urgent };
+    const status: StatusBadgeStatus =
+      label === "In progress"
+        ? "in_progress"
+        : label === "In review"
+          ? "in_review"
+          : label === "Blocked"
+            ? "blocked"
+            : "needs_attention";
+
+    return { label, status, urgent };
   }
 
   if (task.status === "in_review") {
-    return { label: "In review", urgent: true };
+    return { label: "In review", status: "in_review", urgent: true };
   }
 
-  return { label: statusLabel[task.status] };
+  return { label: statusLabel[task.status], status: task.status };
 }
 
 function taskStatusDotClass(task: TaskSummary) {

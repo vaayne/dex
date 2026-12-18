@@ -32,6 +32,7 @@ import { VersionCard } from "../components/bot/version-card";
 import { taskDeliverables, type VersionRef } from "../lib/tools";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -260,8 +261,7 @@ function TaskPropertyStrip({
       <div className="flex flex-wrap items-center gap-2">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Status">
-            <span aria-hidden className={statusDotClass(task.status)} />
-            <span className="font-medium">{statusLabel[task.status]}</span>
+            <StatusBadge status={task.status} size="sm" />
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-44 p-1">
@@ -321,19 +321,20 @@ function TaskPropertyStrip({
         </Popover>
 
         {stateLabel ? (
-          <span
-            className={
-              stateLabel === "In progress"
-                ? "rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-                : "inline-flex h-8 items-center rounded-md bg-orange-tint px-2.5 text-xs font-medium text-orange"
+          <StatusBadge
+            status={
+              (stateLabel === "In progress"
+                ? "in_progress"
+                : stateLabel === "In review"
+                  ? "in_review"
+                  : stateLabel === "Blocked"
+                    ? "blocked"
+                    : "needs_attention") satisfies StatusBadgeStatus
             }
-          >
-            {stateLabel}
-          </span>
+            label={stateLabel}
+          />
         ) : task.blocked ? (
-          <span className="inline-flex h-8 items-center rounded-md bg-orange-tint px-2.5 text-xs font-medium text-orange">
-            Blocked
-          </span>
+          <StatusBadge status="blocked" />
         ) : null}
 
         {task.responsibleSessionId ? (

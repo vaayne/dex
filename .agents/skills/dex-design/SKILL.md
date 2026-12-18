@@ -26,8 +26,9 @@ For changes to routes, state, host handshakes, or previews, read the
 ## Non-negotiable constraints
 
 - **Foundation**: Compose existing components in `apps/web/src/components/ui/`
-  (`shadcn/ui` on `@base-ui/react` + Tailwind v4). Do not add new UI libraries,
-  icon packages, or literal `canvas`/`surface` token aliases.
+  (`shadcn/ui` on `@base-ui/react` + Tailwind v4). Use `Button` for actions
+  and `StatusBadge` for task and session state labels. Do not add new UI
+  libraries, icon packages, or literal `canvas`/`surface` token aliases.
 - **Containers**: Place pages inside `FramedPage` or `MainPane` from
   `apps/web/src/components/page.tsx`.
 - **Tokens**: Use shipped semantic color tokens (`sidebar`, `background`,
@@ -38,6 +39,9 @@ For changes to routes, state, host handshakes, or previews, read the
 - **Primary accent**: Use kiln terracotta (`#aa4124` light / `#ed8366` dark)
   with AA-compliant `primary-foreground` (`#fffbf4` light / `#150a07` dark)
   strictly for primary actions and human-in-the-loop approvals.
+- **State labels**: Keep status text visible beside a shape marker. Map business
+  states through the shared `StatusBadge` vocabulary so Web and native reviews
+  can compare the same state semantics.
 
 ## Implementation workflow
 

@@ -22,8 +22,10 @@ as a visual reference. Follow the
 to keep Web and native clients in sync.
 
 Compose the stock shadcn components in `src/components/ui/` (including
-`collapsible.tsx` and `trace.tsx`) in domain
-components. Keep route logic outside `ui/`. Do not add new primitives,
+`collapsible.tsx`, `trace.tsx`, `button.tsx`, and `status-badge.tsx`) in
+domain components. Use `Button` for actions and `StatusBadge` for task and
+session state labels. Pass a state label when business wording differs from
+the shared default. Keep route logic outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in
 `src/components/dialog.tsx`, `confirm.tsx`, `shell.tsx`, and `icon-button.tsx`
@@ -33,9 +35,10 @@ presentation when the form opens. A pending save blocks all dismissal paths.
 Keep the stock Tailwind scale for browsers and macOS. In native iOS and Android
 views at every width, use the generated sizes under `.dex-mobile` with utilities
 such as `dex-touch:text-dex-body` and `dex-touch:rounded-dex-group`. Do not use arbitrary pixel sizes such as `text-[13px]`. Use semantic color
-tokens only. Do not use palette colors such as `bg-blue-500` or raw colors
-such as `text-[#fff]` outside `ui/`. The Web check enforces import, token,
-color, font size, and radius rules.
+tokens only. Status tones must come from `StatusBadge` or `Button` variants.
+Do not use palette colors such as `bg-blue-500` or raw colors such as
+`text-[#fff]` outside `ui/`. The Web check enforces import, token, color,
+font size, and radius rules.
 
 `BotAvatar` shows a mascot from `apps/assets/bots/` that the Bot ID selects.
 The default Bot shows the teapot (`dex-avatar.png`). Read

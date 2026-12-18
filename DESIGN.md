@@ -44,6 +44,12 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
   literal `canvas` or `surface` token aliases in `apps/web`.
 - **Do** keep one primary focal anchor per screen. Reserve `primary` for
   primary actions and human-in-the-loop approvals.
+- **Do** use the shared `Button` primitive for actions. Use `StatusBadge` for
+  durable state labels. Status badges include a text label and a shape marker,
+  so status remains readable without color.
+- **Do** map task and session states to the shared status vocabulary. Keep
+  business components responsible for labels and actions, while primitives own
+  tone, spacing, focus, and contrast.
 - **Do** render live reasoning and tool steps as a flat, single-line `Trace`
   timeline (aggregating only consecutive read-only exploration runs of 2+
   steps), auto-expanding active thinking with text and failed tool steps while
@@ -257,6 +263,11 @@ sets the order of the shell and workspace changes.
   explicit answers. **Send** in the Timeline leaves open questions unchanged.
 
 ## 6. Motion and verification
+
+Status badges use compact motion-free markers. Buttons may show a pressed
+translation and a state transition. Running indicators may animate only when
+motion is allowed. Every state change must remain visible when reduced motion is
+enabled.
 
 - Motion must communicate spatial continuity or state change only. Avoid
   decorative entrance animations. Respect `prefers-reduced-motion`.
