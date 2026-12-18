@@ -88,6 +88,76 @@ arrive together. Working state uses the ring spinner (`dex-spinner`): 15px,
 2px track in border gray, loaded quadrant in metadata ink, 0.9s linear.
 Both stop under `prefers-reduced-motion`.
 
+### Layout baseline
+
+Rows of the same role share one layout: pin both ends, then give the title
+the remaining width, so status, counts, and actions never move the title
+start. Spacing comes from 4 / 8 / 12 / 16 / 24 / 32, plus the 1px hairline
+and a 10px icon-to-text gap. Desktop measures in CSS px, native in platform
+logic units. Type tiers: desktop body 14, chat body 14–15, auxiliary 12–13,
+content page titles 30/560 at −0.03em, section titles 18/560. Light and dark
+share layout and weights. Group with weight, size, and whitespace — do not
+repeat the same grouping with extra borders. Narrow Web keeps the body tier
+and gives drawer rows at least 44px. The native touch tier keeps its
+generated metrics (34/700 tab-root title, 17 body, 15 detail, 13 section,
+12 caption, 52px minimum rows, 44×44 targets); rows may grow or wrap when
+text enlarges, never crop focus or body text.
+
+### Sidebar, Chat, Board, and Settings geometry
+
+**Sidebar and drawer.** Bots and Sessions are peer groups. Sessions stack
+Needs you, Running, Unread, Recent (empty groups hidden, Recent capped at
+five, All sessions pinned at the bottom); search, workspace navigation, and
+the create-Bot action stay. Session grouping itself follows the B scheme in
+the sidebar session-groups work; the geometry below is shared. On desktop,
+expanded Bot, Session, and All sessions rows all use 8px side padding, a
+20px first column, a 10px column gap, and 36px height, so body text starts
+46px from the sidebar's inner edge at every sidebar width (180–380). Icons
+center in the first column; status glyphs are 14–16px. Touch keeps 40px
+avatars but the same equal-width first column at a 12px gap, and safe areas
+count once. Every row shares the selected ground and radius. Level-1 group
+titles (Bots, Sessions) sit at 14/600 aligned to the first column's left
+edge, 16px above and 8px below; level-2 group titles are 12/500 in metadata
+ink, 12px above and 4px below, with the count tight after the title. There
+is no subgroup rule line or extra indent; the two group titles align with
+each other, and so do the two body columns. Only Bot rows show avatars.
+Sessions lead with one primary status glyph — amber for pending, an error
+symbol for failed, an arc for running (static under reduced motion), a dot
+for unread, a low-emphasis clock for recent — with shape and accessible
+name, never color alone. The collapsed rail keeps a recognizable name hint
+and keyboard access per row. Unread's title row carries mark-all-read;
+per-row actions never shift the title, and touch never depends on hover.
+Session titles prefer the user-named or readable title, then a short task
+summary, then a localized name with number; tool JSON, command arguments,
+and internal reports are never default titles. Show the Bot name only to
+disambiguate duplicate titles (plus number if still duplicated); full title
+and ownership stay available in details and accessible names. User naming
+is preserved and history is never rewritten.
+
+**Chat.** The message column and composer share one container boundary at
+the 760 and 1280 reading widths: 16px side padding on narrow panes, 24px on
+wide ones. Rows inside a turn sit 8px apart; turns sit 24px apart. User
+messages align right, replies left; time, tools, and progress stay in the
+auxiliary tier with the single-line running step, visible failure, and
+expand control. The composer radius is 24px. The chat header carries
+session identity without a second content title, and a side panel only
+recomputes available width.
+
+**Board and Settings.** Standard and wide content containers cap at 816 and
+1120, measured on the available content area excluding side navigation,
+with 24px horizontal padding (16px narrow). Title to first block is 24px,
+section to section 24px, section title to its cards 12px. Cards are 16px
+radius on desktop and 20px on touch, with 16px inner list padding and one
+shared hairline between adjacent rows; titles, card edges, and page
+toolbars share the content boundary. Board task titles are the row's
+primary text (number, owner, time secondary), desktop rows at least 44px
+with columns aligned across groups; Needs you keeps its short left bar
+without a glowing ring, and narrow screens wrap secondary fields first.
+Settings labels share one start edge, controls share a right edge, desktop
+rows are at least 52px, and the hint sits 4px under its label; cramped
+widths move the control below without shrinking its target. Embedded pages
+never repeat a title the native shell already shows.
+
 ### Core rules (Do / Don't)
 
 - **Do** separate hierarchy with the canvas / surface / elevated roles above,
@@ -468,6 +538,9 @@ enabled.
   arbitrary layout pixels.
 - Browser contracts run with `cd apps/web && bunx --no-install e2e run tests/design-contract.e2e.ts`.
   The suite checks focal accents, mobile touch targets, embedded chrome ownership,
-  and overlay focus restoration.
+  overlay focus restoration, and sidebar geometry: at 180 / 260 / 380 widths and the
+  52px rail, first-column centers and text starts agree across Bot, Session, and
+  All sessions rows within 1px, rows hold 36px (44px in the mobile drawer), and
+  state changes do not shift the text.
 - Native size and shell contracts run with `mise run check native` and
   `go test ./apps/native/...`.
