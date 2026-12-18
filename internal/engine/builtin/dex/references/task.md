@@ -27,7 +27,8 @@ Read before using the Task Timeline for instructions, decisions or results.
   `done` or `ready`. When the work is verified, call `task_update` with
   `status: "in_review"` and concrete evidence in `result` so Main or the Owner
   can accept it. To give up the delivery, set `cancelled`; this ends the
-  Session. If blocked on missing prerequisites or an Owner decision, call
+  current generation, and a later Start reuses the Session. If blocked on
+  missing prerequisites or an Owner decision, call
   `ask_user` naming the missing prerequisites.
 - **Child work and Monitors**: Use `session_new`, `session_fork`, and
   `session_send` only for one-off work without a Task, or for child work inside
@@ -41,4 +42,5 @@ Read before using the Task Timeline for instructions, decisions or results.
 - **Evidence and fencing**: Record evidence with `task_post` (`note`,
   `decision`, or `artifact`). Check the actual result, not
   a Process exit status or a claim in a report. Stopping delivery fences the
-  old generation, cancels its Monitors, and returns the Task to `ready`.
+  old generation, cancels its Monitors, stops its pending inputs, and returns
+  the Task to `ready`. A later Start reuses the Session with a new generation.

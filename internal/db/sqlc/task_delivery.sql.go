@@ -527,6 +527,29 @@ func (q *Queries) SetTaskResponsibility(ctx context.Context, arg SetTaskResponsi
 	return i, err
 }
 
+const stopSupersededTaskInputs = `-- name: StopSupersededTaskInputs :execrows
+UPDATE submissions SET status = 'unanswered', reason = 'stopped', settled_at = ?1
+WHERE status = 'pending' AND EXISTS (
+    SELECT 1 FROM task_inputs i JOIN tasks t ON t.id = i.task_id
+    WHERE i.submission_id = submissions.id AND i.task_id = ?2 AND i.generation < t.generation
+)
+`
+
+type StopSupersededTaskInputsParams struct {
+	Now    sql.NullInt64 `json:"now"`
+	TaskID string        `json:"task_id"`
+}
+
+// Fence pending receipts bound to older Task generations. Keep task_inputs and
+// unbound chat. A stopped receipt is no longer pending, so late settlement cannot change it.
+func (q *Queries) StopSupersededTaskInputs(ctx context.Context, arg StopSupersededTaskInputsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, stopSupersededTaskInputs, arg.Now, arg.TaskID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const taskCreationSource = `-- name: TaskCreationSource :one
 SELECT source_request_id FROM operations
 WHERE action = 'new' AND json_valid(result) AND json_extract(result, '$.id') = ?1
@@ -538,6 +561,42 @@ func (q *Queries) TaskCreationSource(ctx context.Context, taskID string) (string
 	var source_request_id string
 	err := row.Scan(&source_request_id)
 	return source_request_id, err
+}
+
+const taskDeliverySession = `-- name: TaskDeliverySession :one
+SELECT c.id, c.bot_id, c.channel_key, c.execution_id, c.created_at, c.title, c.model_provider, c.model_id, c.thinking_level, c.abort_pending, c.cwd, c.forked_from, c.parent_id, c.runner_id, c.seen_at FROM task_sessions s JOIN sessions c ON c.id = s.session_id
+WHERE s.task_id = ?1 AND c.bot_id = ?2 AND c.parent_id IS NULL
+ORDER BY s.linked_at, c.id
+LIMIT 1
+`
+
+type TaskDeliverySessionParams struct {
+	TaskID string `json:"task_id"`
+	BotID  string `json:"bot_id"`
+}
+
+// The earliest linked top-level Session of the current Assignee Bot.
+func (q *Queries) TaskDeliverySession(ctx context.Context, arg TaskDeliverySessionParams) (Session, error) {
+	row := q.db.QueryRowContext(ctx, taskDeliverySession, arg.TaskID, arg.BotID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelKey,
+		&i.ExecutionID,
+		&i.CreatedAt,
+		&i.Title,
+		&i.ModelProvider,
+		&i.ModelID,
+		&i.ThinkingLevel,
+		&i.AbortPending,
+		&i.Cwd,
+		&i.ForkedFrom,
+		&i.ParentID,
+		&i.RunnerID,
+		&i.SeenAt,
+	)
+	return i, err
 }
 
 const taskForScopedReceipt = `-- name: TaskForScopedReceipt :one
