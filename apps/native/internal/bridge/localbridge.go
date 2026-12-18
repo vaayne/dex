@@ -42,6 +42,9 @@ type Bridge struct {
 	handler http.Handler
 	mu      sync.Mutex
 	streams map[string]*localStream
+
+	desktopMu      sync.Mutex
+	desktopStreams map[string]*desktopStreamState
 }
 
 // New makes a bridge for the local workspace handler.
@@ -353,6 +356,12 @@ func (b *Bridge) HandleMessage(ctx context.Context, raw string, static bool, sen
 		}
 	case "sseClose":
 		b.closeSSE(msg.ID)
+	case "desktopOpen":
+		go b.openDesktop(ctx, msg.ID, msg.URL, send)
+	case "desktopSend":
+		b.sendDesktop(msg.ID, msg.Body, send)
+	case "desktopClose":
+		b.closeDesktop(msg.ID, send)
 	}
 }
 
