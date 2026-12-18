@@ -76,50 +76,55 @@ func (c *Client) OpenStream(ctx context.Context, port int) (*PortStream, error) 
 	return stream, nil
 }
 
-// Send carries one chunk of bytes toward the Runner VNC server.
+// Send carries bytes toward the Runner VNC server, chunked to the wire limit.
 func (s *PortStream) Send(ctx context.Context, data []byte) error {
-	if len(data) == 0 {
-		return nil
-	}
-	if len(data) > streamChunkBytes {
-		data = data[:streamChunkBytes]
-	}
-	select {
-	case <-s.client.Done():
-		return ErrOffline
-	case <-s.done:
-		return io.EOF
-	default:
-	}
-	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
-	defer cancel()
-	if err := s.client.conn.Notify(sendCtx, MethodStreamData, StreamDataParams{Tag: s.id, Data: data}); err != nil {
-		if errors.Is(err, errStreamWrite) {
-			s.client.Close()
-			return errors.Join(ErrUnknown, err)
+	for len(data) > 0 {
+		chunk := data
+
+		if len(chunk) > streamChunkBytes {
+			chunk = chunk[:streamChunkBytes]
 		}
-		return err
+		select {
+		case <-s.client.Done():
+			return ErrOffline
+		case <-s.done:
+			return io.EOF
+		default:
+		}
+		sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
+		err := s.client.conn.Notify(sendCtx, MethodStreamData, StreamDataParams{Tag: s.id, Data: chunk})
+		cancel()
+		if err != nil {
+			if errors.Is(err, errStreamWrite) {
+				s.client.Close()
+				return errors.Join(ErrUnknown, err)
+			}
+			return err
+		}
+		data = data[len(chunk):]
 	}
 	return nil
 }
 
 // Recv returns the next chunk from the Runner, io.EOF when the stream ends.
+// Chunks that already arrived are drained before EOF is reported.
 func (s *PortStream) Recv(ctx context.Context) ([]byte, error) {
+	select {
+	case data := <-s.incoming:
+		return data, nil
+	default:
+	}
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-s.client.Done():
-		// Drain what already arrived before reporting the end.
 		select {
 		case data := <-s.incoming:
 			return data, nil
 		default:
 			return nil, io.EOF
 		}
-	case data, ok := <-s.incoming:
-		if !ok {
-			return nil, io.EOF
-		}
+	case data := <-s.incoming:
 		return data, nil
 	case <-s.done:
 		select {
