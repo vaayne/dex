@@ -5,6 +5,9 @@ import (
 	teapot "github.com/recally-io/dex/apps/native/internal/theme"
 )
 
+// iOS HIG requires interactive controls to expose a 44pt hit target.
+const minTouchTarget core.Points = 44
+
 func touchPlatform(cx *core.Scope) bool {
 	return cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
 }

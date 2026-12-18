@@ -454,8 +454,8 @@ func (s *workspaceShell) chatMetaBadge(r nativeRoute) core.Node {
 				Cursor:         core.CursorDefault,
 			}
 			if phone {
-				btnStyle.MinWidth = core.Pt(44)
-				btnStyle.MinHeight = core.Pt(44)
+				btnStyle.MinWidth = core.Pt(minTouchTarget)
+				btnStyle.MinHeight = core.Pt(minTouchTarget)
 			}
 			return base.Button{
 				TestID:  "chat-automation-link",
@@ -498,8 +498,8 @@ func (s *workspaceShell) chatMetaBadge(r nativeRoute) core.Node {
 				Cursor:         core.CursorDefault,
 			}
 			if phone {
-				btnStyle.MinWidth = core.Pt(44)
-				btnStyle.Height = core.Pt(44)
+				btnStyle.MinWidth = core.Pt(minTouchTarget)
+				btnStyle.Height = core.Pt(minTouchTarget)
 			} else {
 				btnStyle.Padding = core.Symmetric(4, 6)
 				btnStyle.MaxWidth = core.Pt(160)
@@ -568,8 +568,8 @@ func (s *workspaceShell) chatTaskBadge() core.Node {
 			Cursor:         core.CursorDefault,
 		}
 		if phone {
-			btnStyle.MinWidth = core.Pt(44)
-			btnStyle.MinHeight = core.Pt(44)
+			btnStyle.MinWidth = core.Pt(minTouchTarget)
+			btnStyle.MinHeight = core.Pt(minTouchTarget)
 		}
 		label := "Task " + meta.taskKey
 		if meta.taskTitle != "" {
