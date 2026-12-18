@@ -286,6 +286,16 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
         ?.querySelector('section[aria-label="Running"] a span.min-w-0')
         ?.getBoundingClientRect().left;
 
+      const sidebarLeft = document.getElementById("desktop-sidebar")?.getBoundingClientRect().left;
+
+      const sessionRowHeight = nav
+        ?.querySelector('section[aria-label="Running"] a')
+        ?.getBoundingClientRect().height;
+
+      const botRowHeight = document
+        .querySelector('#desktop-sidebar nav[aria-label="Bots"] a')
+        ?.getBoundingClientRect().height;
+
       return {
         parent: nav?.querySelector("h2")?.textContent,
         subgroups: Array.from(nav?.querySelectorAll("section[aria-label]") ?? []).map((node) =>
@@ -295,6 +305,9 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
         runningBorderLeftWidth: style?.borderLeftWidth,
         botNameLeft,
         sessionTitleLeft,
+        sidebarLeft,
+        sessionRowHeight,
+        botRowHeight,
         sessionImages: nav?.querySelectorAll("img").length ?? -1,
       };
     });
@@ -307,6 +320,11 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
     expect(hierarchy.runningBorderLeftWidth).toBe("0px");
     expect(hierarchy.sessionImages).toBe(0);
     expect(Math.abs((hierarchy.sessionTitleLeft ?? -1) - (hierarchy.botNameLeft ?? -2))).toBeLessThan(1);
+    // Desktop contract (T-101 §2): container 8 + row padding 8 + first column 20 + gap 10 = 46.
+    expect(Math.abs((hierarchy.botNameLeft ?? -1) - (hierarchy.sidebarLeft ?? -2) - 46)).toBeLessThan(1);
+    expect(Math.abs((hierarchy.sessionTitleLeft ?? -1) - (hierarchy.sidebarLeft ?? -2) - 46)).toBeLessThan(1);
+    expect(hierarchy.sessionRowHeight).toBe(36);
+    expect(hierarchy.botRowHeight).toBe(36);
 
     // An unread row can be marked read without opening it; it leaves Unread immediately.
     await browser

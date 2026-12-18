@@ -555,15 +555,22 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 				return core.Text{ContentFunc: subtitleFunc, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)}
 			}},
 		}
+		sizes := shellSizes(cx)
+		rowGap := core.Points(10)
+		rowMin := core.Points(36)
+		if touchPlatform(cx) {
+			rowGap = 12
+			rowMin = sizes.RowMin
+		}
 		avatar := core.Dynamic(func(*core.Scope) core.Node {
 			row, group, ok := findLive(key)
 			if !ok {
-				return sessionStatusGlyph(cx, 20, "", "", false)
+				return sessionStatusGlyph(cx, sizes.Avatar, "", "", false)
 			}
-			return sessionStatusGlyph(cx, 20, avatarRing(group), avatarDot(row, group), group == "recent")
+			return sessionStatusGlyph(cx, sizes.Avatar, avatarRing(group), avatarDot(row, group), group == "recent")
 		})
 		return core.View{
-			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: rowGap, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(rowMin)},
 			Children: []core.Node{avatar, core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1}, Children: texts}},
 		}
 	}
@@ -618,13 +625,23 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 			})
 		}
 	}
-	// All sessions is the Sessions group's own bottom entry, below every subgroup.
+	// All sessions is the Sessions group's own bottom entry, below every subgroup. Same first
+	// column and row geometry as the Bot and Session rows above it.
+	allSizes := shellSizes(cx)
+	allGap := core.Points(10)
+	allMin := core.Points(36)
+	iconSize := core.Points(16)
+	if touchPlatform(cx) {
+		allGap = 12
+		allMin = allSizes.RowMin
+		iconSize = 20
+	}
 	section.Items = append(section.Items, ui.SidebarItem{
 		ID: "/sessions", Text: locales.AllSessions(cx), TestID: "sidebar-all-sessions",
 		Content: core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 8, Top: 4}},
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: allGap, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(allMin)},
 			Children: []core.Node{
-				ui.Icon(lucide.Activity, 16, colors.Muted),
+				core.View{Style: core.Style{Width: core.Pt(allSizes.Avatar), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(lucide.Activity, iconSize, colors.Muted)}},
 				core.Text{Content: locales.AllSessions(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail})},
 			},
 		},

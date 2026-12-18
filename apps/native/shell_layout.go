@@ -426,13 +426,20 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				}}
 			})
 			name := cmp.Or(bot.Name, botID)
+			sizes := shellSizes(cx)
 			rowChildren := []core.Node{
-				s.botAvatarNode(botID, 20),
+				s.botAvatarNode(botID, sizes.Avatar),
 				core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})},
 				dot,
 			}
+			rowGap := core.Points(10)
+			rowMin := core.Points(36)
+			if touchPlatform(cx) {
+				rowGap = 12
+				rowMin = sizes.RowMin
+			}
 			bots.Items = append(bots.Items, ui.SidebarItem{ID: path, Text: name, Menu: menu, Content: core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: rowChildren,
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: rowGap, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(rowMin)}, Children: rowChildren,
 			}})
 		}
 		badgeNode := core.Dynamic(func(*core.Scope) core.Node {

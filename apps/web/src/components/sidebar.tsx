@@ -262,7 +262,7 @@ export function Sidebar({
       >
         <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
           {compact ? null : (
-            <div className="mt-2 flex items-center justify-between px-2 pt-3 pb-1.5">
+            <div className="mt-2 flex items-center justify-between px-2 pt-2 pb-2">
               <h2 className="text-sm font-semibold text-foreground">Bots</h2>
               <button
                 type="button"
@@ -311,6 +311,7 @@ export function Sidebar({
         <SidebarSessionGroups
           bots={bots.data?.bots ?? []}
           compact={compact}
+          mobileDrawer={mobileDrawer}
           currentKey={currentSessionKey(path)}
           onNavigate={onNavigate}
         />
@@ -370,11 +371,13 @@ function currentSessionKey(path: string) {
 function SidebarSessionGroups({
   bots,
   compact,
+  mobileDrawer,
   currentKey,
   onNavigate,
 }: {
   bots: Bot[];
   compact: boolean;
+  mobileDrawer?: boolean;
   currentKey?: string;
   onNavigate?: () => void;
 }) {
@@ -541,7 +544,7 @@ function SidebarSessionGroups({
   }
 
   const heading = (label: string, count: number, actions?: ReactNode) => (
-    <h3 className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+    <h3 className="flex items-center gap-1.5 px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">
       {label}
       <span className="font-normal tabular-nums">({count})</span>
       {actions ? <span className="ml-auto">{actions}</span> : null}
@@ -565,7 +568,8 @@ function SidebarSessionGroups({
         title={status + " · " + bot.name}
         onClick={onNavigate}
         className={cn(
-          "flex h-8 min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent",
+          "flex min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent " +
+            (mobileDrawer ? "min-h-11" : "h-9"),
           group === "unread" && "pr-8",
           current,
         )}
@@ -602,8 +606,8 @@ function SidebarSessionGroups({
   };
 
   return (
-    <nav aria-label="Sessions" className="flex flex-col gap-0.5 pt-2">
-      <h2 className="px-2 pt-3 pb-1.5 text-sm font-semibold text-foreground">Sessions</h2>
+    <nav aria-label="Sessions" className="flex flex-col gap-0.5">
+      <h2 className="px-2 pt-3 pb-2 text-sm font-semibold text-foreground">Sessions</h2>
       {needs.length > 0 ? (
         <section aria-label="Needs you">
           {heading("Needs you", needs.length)}
@@ -652,7 +656,8 @@ function SidebarSessionGroups({
                 title={bot.name}
                 onClick={onNavigate}
                 className={cn(
-                  "flex h-8 min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent",
+                  "flex min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent " +
+                    (mobileDrawer ? "min-h-11" : "h-9"),
                   current,
                 )}
               >
@@ -680,18 +685,31 @@ function AllSessionsLink({ compact, onNavigate }: { compact: boolean; onNavigate
   const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row);
 
   return (
-    <div className={cn("shrink-0", compact ? "flex justify-center pb-1" : "pr-2 pb-1 pl-4")}>
+    <div className={cn("shrink-0", compact ? "flex justify-center pb-1" : "px-2 pb-1")}>
       <Link
         to="/sessions"
         search={{}}
         activeOptions={{ exact: true, includeSearch: false }}
         aria-label="All sessions"
         title={compact ? "All sessions" : undefined}
-        className={cn(link, compact ? "size-9 justify-center p-0" : "w-full")}
+        className={cn(
+          link,
+          compact
+            ? "size-9 justify-center p-0"
+            : "h-9 w-full gap-2.5 px-2 text-foreground hover:text-foreground",
+        )}
         onClick={onNavigate}
       >
-        <Radio size={15} aria-hidden />
-        {compact ? null : "All sessions"}
+        {compact ? (
+          <Radio size={15} aria-hidden />
+        ) : (
+          <>
+            <span className="flex w-5 shrink-0 justify-center">
+              <Radio size={16} aria-hidden />
+            </span>
+            All sessions
+          </>
+        )}
       </Link>
     </div>
   );

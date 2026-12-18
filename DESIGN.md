@@ -258,7 +258,12 @@ sets the order of the shell and workspace changes.
   Rows are a single line — status glyph plus title. Bots rows keep the Bot
   avatar; Session rows never repeat it. The glyph occupies a column exactly
   as wide as the Bot avatar and titles start where Bot names start, on Web
-  and Native alike. When a title repeats across the visible subgroups the
+  and Native alike. Desktop geometry is shared by Bot, Session, and All
+  sessions rows: 8px container inset, 8px row padding, a 20px first column,
+  a 10px column gap, 36px row height, so titles start 46px from the sidebar
+  edge on every surface (the mobile drawer grows rows to at least 44px).
+  Native touch platforms use the theme touch sizes instead: a 40pt first
+  column, a 12pt gap, and 52pt rows. When a title repeats across the visible subgroups the
   row also shows its Bot name (plus `#id` on the same Bot) as a low-emphasis
   subtitle so duplicates stay distinguishable without hover (the Bot name
   is always in the tooltip and accessible label). Unread rows can be marked
@@ -267,7 +272,7 @@ sets the order of the shell and workspace changes.
   `SessionStatusGlyph` variant): a rotating arc in the primary ink while
   Running (static under reduced motion), a static orange ring for Needs
   you with an additional red corner dot for Failed, a blue dot for Unread,
-  and a muted dot for Recent. Green never denotes Session state. The
+  and a muted clock for Recent. Green never denotes Session state. The
   compact rail and Pad rail show the same grouped glyphs as icon buttons in
   the same order below a divider under the Bots, with All sessions below a
   second divider.
