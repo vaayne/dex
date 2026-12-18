@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Native all-Radix guard (DESIGN.md section 3): apps/native consumes only the
+# generated palette in internal/theme/tokens_gen.go plus token-alpha helpers
+# (ui.Alpha(tokenColor, a), Color.Faded) applied to palette colors. Literal
+# sRGB values, raw black/white helpers, and frosted/shadow style fields are
+# banned outside the generated file. Tests are exempt (fixtures, not UI).
+# git grep sees tracked files: `git add` new files before the local gate.
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+if git grep -nE '0x[0-9a-fA-F]{6,8}' -- 'apps/native/*.go' 'apps/native/**/*.go' ':!apps/native/internal/theme/tokens_gen.go' ':!*_test.go'; then
+  echo 'hard-coded native color found; use generated theme tokens' >&2
+  exit 1
+fi
+if git grep -nE 'core\.RGB\(0x|core\.RGB\([0-9]|core\.RGBA\([0-9]|ui\.(Black|White)\(|core\.Color\{|color\.RGBA\{' -- 'apps/native/*.go' 'apps/native/**/*.go' ':!*_test.go'; then
+  echo 'raw native color helper found; use a palette color (ui.Alpha on a token is allowed)' >&2
+  exit 1
+fi
+if git grep -nE '\b(ShadowColor|ShadowRadius|ShadowOffset|Shadows|BoxShadow|FilterDropShadow|TextShadowColor|TextShadowRadius|TextShadowOffset|BackdropFilters|BackdropMaterial|BackdropThin|BackdropRegular|BackdropThick|BackdropUltraThin|GlassEffect|GlassInteractive)\b' -- 'apps/native/*.go' 'apps/native/**/*.go' ':!*_test.go'; then
+  echo 'native shadow/backdrop style found; product UI carries no shadows or frosted glass' >&2
+  exit 1
+fi

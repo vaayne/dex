@@ -50,6 +50,9 @@ fi
 if touched '^apps/web/'; then
   job web .mise/scripts/check-web static
 fi
+if touched '^apps/native/'; then
+  job native-colors .mise/scripts/check-native-colors
+fi
 
 assets=true
 if touched '(^go\.(mod|sum)$|^\.golangci\.yml$|\.go$|^(cmd|internal|plugins)/|^apps/(web|assets|native)/)'; then

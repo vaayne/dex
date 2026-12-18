@@ -24,8 +24,44 @@ if git grep -nE 'text-\[[0-9.]+px\]|rounded-(chip|control|card|window|bubble)($|
   echo 'arbitrary font size or retired radius token found; use the Tailwind scale or generated Dex sizes' >&2
   exit 1
 fi
-if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]+|(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-\[(#|rgb|hsl|oklch|oklab|lab|lch)' -- src ':!src/components/ui/'; then
+if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]+|(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-\[(#|rgb|hsl|oklch|oklab|lab|lch)' -- src; then
   echo 'raw color found; use a semantic token from src/styles.css' >&2
+  exit 1
+fi
+# All-Radix guards (DESIGN.md section 3): product UI uses semantic tokens from
+# theme/dex-teapot.json only. No shadows, no frosted backdrop, no raw colors.
+# Narrow exemptions: generated theme output (not under src/), test fixtures,
+# and third-party brand icon data in src/lib/mcp-presets.json (.json, not
+# matched below). Opacity modifiers on semantic tokens (bg-muted/60) inherit
+# the token color and stay allowed; color-mix()/var() references likewise.
+if git grep -nE '(^|[^[:alnum:]_-])(inset-)?shadow-(xs|sm|md|lg|xl|2xl|inner|card|raised|\[)|(^|[^[:alnum:]_-])drop-shadow(-|[^[:alnum:]_-]|$)|\[(box-shadow|text-shadow|backdrop-filter):' -- src ':!*.test.*'; then
+  echo 'shadow found; separate surfaces with border/ring tokens (DESIGN.md section 3)' >&2
+  exit 1
+fi
+if git grep -nE 'backdrop-(blur|filter|saturate|brightness|contrast|grayscale|hue-rotate|invert|opacity|sepia)' -- src ':!*.test.*'; then
+  echo 'backdrop filter found; frosted glass is not allowed (DESIGN.md section 3)' >&2
+  exit 1
+fi
+if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|via|to|placeholder|caret|accent|shadow)-(black|white)(/|[^-[:alnum:]_]|$)' -- src ':!*.test.*'; then
+  echo 'raw black/white utility found; use a semantic token such as bg-overlay or text-destructive-foreground' >&2
+  exit 1
+fi
+if git grep -nE '#[0-9a-fA-F]{3,8}\b|\[(#|rgb\(|rgba\(|hsl\(|hsla\(|oklch\(|oklab\(|lab\(|lch\()[^]]*\]|\[color-mix\([^]]*(#|rgb\(|hsl\(|oklch\()[^]]*\]|\[[^]]*:(#|rgb\(|hsl\(|oklch\()|\b(rgba?|hsla?)\(\s*[0-9]|\b(oklch|oklab|lch)\(\s*[0-9]|var\([^)]*,\s*(#|rgba?\(|hsla?\(|oklch\(|white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta)|\b(color|fill|stroke|background|backgroundColor|borderColor)\s*[:=]\s*\W?(white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta)\b' -- 'src/*.ts' 'src/*.tsx' 'src/**/*.ts' 'src/**/*.tsx' ':!*.test.*'; then
+  echo 'raw color literal found; use a semantic token from src/styles.css' >&2
+  exit 1
+fi
+if git grep -nE '#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(|oklch\(\s*[0-9]|oklab\(\s*[0-9]|lab\(\s*[0-9]|lch\(\s*[0-9]|color-mix\([^)]*(#|rgb\(|hsl\(|[[:space:],(](white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta)[[:space:],)])|gradient\([^)]*[[:space:],](white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta)[[:space:],)]|var\([^)]*,\s*(#|rgb|hsl|oklch|white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta)|:[[:space:]]*(white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta|lime|navy|teal|olive|maroon|silver|gold|violet|indigo)([[:space:]]*;|[[:space:]]*!|[[:space:]]*,)' -- src/styles.css; then
+  echo 'raw color found in hand-written CSS; use generated semantic tokens' >&2
+  exit 1
+fi
+shadow_decl=$(git grep -nE '(box-shadow|text-shadow)\s*:' -- src/styles.css | grep -vE ':\s*none\s*;' || true)
+if [[ -n "$shadow_decl" ]]; then
+  echo "$shadow_decl"
+  echo 'box-shadow declaration found; product UI carries no shadows' >&2
+  exit 1
+fi
+if git grep -nE -- '--shadow-' -- src/styles.css; then
+  echo 'shadow token definition found in hand-written CSS' >&2
   exit 1
 fi
 # Keep status roles and platform boundaries explicit.
