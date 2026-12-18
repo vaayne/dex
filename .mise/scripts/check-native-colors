@@ -2,9 +2,8 @@
 # Native all-Radix guard (DESIGN.md section 3): apps/native consumes only the
 # generated palette in internal/theme/tokens_gen.go plus token-alpha helpers
 # (ui.Alpha(tokenColor, a), Color.Faded) applied to palette colors. Literal
-# sRGB values, raw black/white helpers, and frosted/shadow style fields are
-# banned outside the generated file. Shadow/backdrop effects may stay;
-# only their color source is policed. Tests are exempt (fixtures, not UI).
+# sRGB values and raw black/white helpers are banned outside the generated
+# file. Shadow/backdrop effects may stay; only their color source is policed. Tests are exempt (fixtures, not UI).
 # git grep sees tracked files: `git add` new files before the local gate.
 set -euo pipefail
 

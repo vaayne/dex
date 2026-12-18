@@ -1410,10 +1410,25 @@ export function Transcript({
   const rows: ReactNode[] = [];
   let next = 0;
   let seenTurnStart = false;
+  let prevKind: string | undefined;
 
   grouped.forEach((block, index) => {
     if (block.kind === "fold") {
-      rows.push(renderFold(block));
+      const folded = renderFold(block);
+
+      // A folded turn follows the previous turn at the same 24px distance.
+      if (folded != null && (prevKind === "fold" || prevKind === "steps")) {
+        rows.push(
+          <div key={`turn-fold:${block.key}`} className="mt-4">
+            {folded}
+          </div>,
+        );
+      } else if (folded != null) {
+        rows.push(folded);
+      }
+
+      if (folded != null) seenTurnStart = true;
+      prevKind = block.kind;
 
       return;
     }
@@ -1449,6 +1464,8 @@ export function Transcript({
 
     const quietEmpty =
       block.kind === "system" &&
+      !(running && index === grouped.length - 1) &&
+      !block.blocks.some((part) => part.kind === "item" && part.item.kind === "error") &&
       item?.kind === "wake" &&
       !item.reason &&
       ((wakeId.startsWith("background:") && item.status === "exited") ||
@@ -1469,6 +1486,7 @@ export function Transcript({
     }
 
     if (item && isTurnStart(item) && node != null && !quietEmpty) seenTurnStart = true;
+    prevKind = block.kind;
   });
 
   for (const notice of notifications?.slice(next) ?? []) rows.push(notificationRow(notice));

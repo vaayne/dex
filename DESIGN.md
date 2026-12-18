@@ -146,7 +146,8 @@ recomputes available width.
 **Board and Settings.** Standard and wide content containers cap at 816 and
 1120, measured on the available content area excluding side navigation,
 with 24px horizontal padding (16px narrow). Title to first block is 24px,
-section to section 24px, section title to its cards 12px. Cards are 16px
+each section pads 24px vertically around its hairline, section title to
+its cards 12px. Cards are 16px
 radius on desktop and 20px on touch, with 16px inner list padding and one
 shared hairline between adjacent rows; titles, card edges, and page
 toolbars share the content boundary. Board task titles are the row's
@@ -305,8 +306,9 @@ shadow/backdrop styles take palette colors (scrims read the generated
 on wrong color **sources**, not on effects: raw `black`/`white` or palette
 utilities (including `components/ui/`), hex/rgb/hsl/oklch literals, named
 colors, literal `var()` fallbacks, literal-composed `color-mix()`, arbitrary
-shadow/backdrop values carrying literal colors, hand-written shadow stacks
-that do not resolve to the generator's dex shadow vars, and native literal
+shadow/backdrop values carrying literal colors, hand-written shadow stacks in CSS
+that do not resolve to the generator's dex shadow vars (the unaliased
+`shadow-inner` tier is banned until it gets a dex stack), and native literal
 sRGB values / `core.RGB(0x…)` / `ui.Black` / `ui.White`. A token-based
 `shadow-card`, `backdrop-blur-sm`, or native shadow style passes. Generator
 drift is checked by `mise run generate --check theme`. Test fixtures and
@@ -540,7 +542,6 @@ enabled.
   The suite checks focal accents, mobile touch targets, embedded chrome ownership,
   overlay focus restoration, and sidebar geometry: at 180 / 260 / 380 widths and the
   52px rail, first-column centers and text starts agree across Bot, Session, and
-  All sessions rows within 1px, rows hold 36px (44px in the mobile drawer), and
-  state changes do not shift the text.
+  All sessions rows within 1px, and rows hold 36px (44px in the mobile drawer).
 - Native size and shell contracts run with `mise run check native` and
   `go test ./apps/native/...`.

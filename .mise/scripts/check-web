@@ -50,6 +50,10 @@ fi
 # Shadow/backdrop effects are allowed; their colors must come from generated
 # tokens. Hand-written stacks may only reference the generator's dex shadow
 # vars, and arbitrary shadow/backdrop values may not carry literal colors.
+if git grep -nE 'shadow-inner\b' -- src ':!*.test.*'; then
+  echo 'shadow-inner has no dex stack alias yet; use a generated shadow token' >&2
+  exit 1
+fi
 shadow_def=$(git grep -nE -- '--shadow-' -- src/styles.css | grep -vE -- ': var\(--dex-shadow-[a-z0-9-]+\);' || true)
 if [[ -n "$shadow_def" ]]; then
   echo "$shadow_def"

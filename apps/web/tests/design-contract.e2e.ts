@@ -122,12 +122,23 @@ test.describe("design contracts", () => {
 
         const rect = el.getBoundingClientRect();
         const lead = el.children[0]?.getBoundingClientRect();
-        const text = el.children[1]?.getBoundingClientRect();
+        const textSpan = el.children[1];
+
+        const textNode = [...el.childNodes].find(
+          (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim(),
+        );
+
+        const range = document.createRange();
+
+        if (textSpan) range.selectNodeContents(textSpan);
+        else if (textNode) range.selectNodeContents(textNode);
+
+        const text = textSpan || textNode ? range.getBoundingClientRect() : undefined;
 
         return {
           height: rect.height,
           leadCenter: lead ? lead.left + lead.width / 2 : 0,
-          textStart: text ? text.left : lead ? lead.right + 10 : 0,
+          textStart: text ? text.left : 0,
           edge: sidebarLeft,
         };
       };

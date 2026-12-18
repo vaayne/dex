@@ -64,6 +64,10 @@
   --shadow-sm: var(--dex-shadow-sm);
   --shadow-lg: var(--dex-shadow-lg);
   --shadow-xl: var(--dex-shadow-xl);
+  --shadow-2xs: var(--dex-shadow-sm);
+  --shadow-xs: var(--dex-shadow-sm);
+  --shadow-md: var(--dex-shadow-lg);
+  --shadow-2xl: var(--dex-shadow-xl);
 
   /* type — Geist carries Latin UI text; the system faces carry CJK. Code and IDs use the bundled
      mono faces, Geist Mono first. */
