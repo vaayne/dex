@@ -16,6 +16,19 @@ The desktop bytes do not use a new public port. They do not use Tailscale.
 3. Dex bridges the bytes to one authenticated browser WebSocket.
 4. The Web UI renders the bytes with noVNC (MPL-2.0).
 
+The built-in local Runner is the workspace host itself, so it needs no
+agent and no tunnel. The Dex server probes and dials its own loopback port
+5900. In the native local workspace (the `dex-local://workspace` origin),
+the page cannot upgrade a WebSocket. The app bridge dials the same fixed
+loopback port and pumps the bytes as bridge messages (`desktopOpen`,
+`desktopSend`, `desktopClose`); the page-side shim presents them as a
+WebSocket-shaped socket to noVNC. The bridge target is fixed — no host or
+port comes from the page — and the usual caps apply (four streams,
+256 KiB chunks). A remote Runner inside a local workspace has no bridge
+path: the UI says so instead of building a `ws://workspace` URL. Browser
+workspaces connected to a server always use the WebSocket route, for local
+and remote Runners alike.
+
 The MPL-2.0 text and attribution ship at `/assets/third-party/notices.txt`.
 
 Dex does not inspect the desktop bytes. Dex does not log them. The VNC
@@ -38,6 +51,10 @@ The agent accepts only loopback ports 5900 to 5999. There is no arbitrary
 port forwarding. There is no public listen socket on the Runner.
 
 ## Status
+
+The local Runner has no agent snapshot. Its status endpoint probes the
+host's loopback port directly and reports the same shape, or an unsupported
+hint on platforms without a desktop.
 
 At connect time, the agent reports a desktop snapshot in its `ready` message.
 The snapshot says whether the platform supports a desktop. It says whether a
