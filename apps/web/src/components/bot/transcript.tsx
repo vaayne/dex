@@ -457,6 +457,26 @@ function ExploreRunLine({
   );
 }
 
+const visibleRunningSteps = 3;
+
+function stepChild(call: ThreadCall | undefined, threads: Map<number, ChildThread>) {
+  return call?.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
+}
+
+function earlierTrace(steps: Step[], threads: Map<number, ChildThread>, key: string, tail?: Item) {
+  const hiddenSteps = steps
+    .filter((step) => {
+      if (step.kind === "thinking") return step === tail || !isRedactedThought(step);
+
+      return !stepChild(threadCall(step), threads);
+    })
+    .slice(0, -visibleRunningSteps);
+
+  return hiddenSteps.length
+    ? { key: `earlier:${key}`, steps: hiddenSteps, hidden: new Set(hiddenSteps) }
+    : undefined;
+}
+
 /** Keep thread cards in order without swapping the trace renderer when a turn finishes. */
 export function Steps({
   steps,
@@ -466,10 +486,12 @@ export function Steps({
   threads = childThreads(steps),
   taskCards,
   folded = false,
+  window,
 }: {
   steps: Step[];
   memory?: string;
   active?: boolean;
+  window?: ReturnType<typeof earlierTrace>;
   /** Show only the thread cards and deliverables. A folded turn hides the other steps. */
   folded?: boolean;
   /** The label of the folded trace in a silent System Turn. */
@@ -481,6 +503,10 @@ export function Steps({
   const sessionId = useContext(TranscriptSession);
   const parentDisclosure = useContext(TranscriptDisclosure);
   const tail = active ? steps.at(-1) : undefined;
+
+  const rolling =
+    window ?? (active && steps[0] ? earlierTrace(steps, threads, steps[0].id, tail) : undefined);
+
   const localActiveThoughtId = tail?.kind === "thinking" ? tail.id : undefined;
 
   const [localChoices, setLocalChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -503,8 +529,7 @@ export function Steps({
     const isActiveThought = step.kind === "thinking" && step === tail;
     const hasThoughtText = step.kind === "thinking" && step.text.trim().length > 0;
 
-    const defaultOpen =
-      (isActiveThought && hasThoughtText) || (step.kind === "tool" && step.status === "error");
+    const defaultOpen = isActiveThought && hasThoughtText;
 
     const shown = choices.get(key) ?? defaultOpen;
 
@@ -522,16 +547,10 @@ export function Steps({
     );
   }
 
-  function flushRun() {
-    const anchor = run[0]?.id;
-    const visible = run.filter((step) => step === tail || !isRedactedThought(step));
-
-    run = [];
-
-    if (!anchor || !visible.length || folded) return;
-
-    const entries = groupExploreRuns(visible).map((entry) => {
-      if (entry.kind === "step") return line(entry.step);
+  function traceEntries(visible: Step[]) {
+    return groupExploreRuns(visible).map((entry) => {
+      if (entry.kind === "step")
+        return line(entry.step, entry.step.kind === "tool" ? threadCall(entry.step) : undefined);
 
       const key = `explore:${entry.id}`;
       const open = choices.get(key) ?? false;
@@ -546,8 +565,47 @@ export function Steps({
         />
       );
     });
+  }
 
-    const trace = <Trace key={anchor}>{entries}</Trace>;
+  if (!folded && rolling && steps.includes(rolling.steps[0])) {
+    const disclosure = (
+      <Trace key={rolling.key}>
+        <TraceCollapsible
+          open={choices.get(rolling.key) ?? false}
+          onOpenChange={(open) => choose(rolling.key, open)}
+        >
+          <TraceCollapsibleTrigger>
+            <TraceLine>
+              <TraceTitle>{`+${rolling.steps.length} earlier ${rolling.steps.length === 1 ? "step" : "steps"}`}</TraceTitle>
+            </TraceLine>
+          </TraceCollapsibleTrigger>
+          <TraceCollapsibleContent>
+            <Trace>{traceEntries(rolling.steps)}</Trace>
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      </Trace>
+    );
+
+    rows.push(
+      silent ? (
+        <SilentTrace key={rolling.key} label={silent}>
+          {disclosure}
+        </SilentTrace>
+      ) : (
+        disclosure
+      ),
+    );
+  }
+
+  function flushRun() {
+    const anchor = run[0]?.id;
+    const visible = run.filter((step) => step === tail || !isRedactedThought(step));
+
+    run = [];
+
+    if (!anchor || !visible.length || folded) return;
+
+    const trace = <Trace key={anchor}>{traceEntries(visible)}</Trace>;
 
     rows.push(
       silent ? (
@@ -561,6 +619,8 @@ export function Steps({
   }
 
   for (const step of steps) {
+    if (rolling?.hidden.has(step)) continue;
+
     const call = step.kind === "tool" ? threadCall(step) : undefined;
 
     if (!call) {
@@ -569,7 +629,7 @@ export function Steps({
     }
 
     flushRun();
-    const child = call.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
+    const child = stepChild(call, threads);
 
     if (child) {
       if (child.anchor === step.id) rows.push(<ChildCard key={step.id} child={child} />);
@@ -1213,6 +1273,24 @@ export function Transcript({
 
   const grouped = foldTurns(blocks(items), running);
 
+  const turnStart = activeItem
+    ? items.findLastIndex((item, index) => index <= lastActive && isTurnStart(item))
+    : -1;
+
+  const turnAnchor = items[Math.max(0, turnStart)];
+
+  const window =
+    activeItem && turnAnchor
+      ? earlierTrace(
+          items
+            .slice(turnStart + 1, lastActive + 1)
+            .filter((item): item is Step => item.kind === "tool" || item.kind === "thinking"),
+          threads,
+          turnAnchor.id,
+          activeItem,
+        )
+      : undefined;
+
   // Deduplicate TaskCards per turn (including multi-Steps unfolded turns and TurnFold blocks).
   const turnTaskCards = new Map<string, TaskCardRef[]>();
   let currentTurn: ContentBlock[] = [];
@@ -1239,7 +1317,7 @@ export function Transcript({
 
   flushTurn();
 
-  function content(block: ContentBlock, silent?: string) {
+  function content(block: ContentBlock, silent?: string, insideFold = false) {
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
 
     if (block.kind === "steps")
@@ -1252,6 +1330,7 @@ export function Transcript({
           memory={memory}
           silent={silent}
           active={running && block.last === lastActive}
+          window={!insideFold && block.last > turnStart ? window : undefined}
         />
       );
 
@@ -1305,7 +1384,9 @@ export function Transcript({
               )
         }
       >
-        <div className="flex min-w-0 flex-col gap-2">{block.blocks.map((inner) => content(inner))}</div>
+        <div className="flex min-w-0 flex-col gap-2">
+          {block.blocks.map((inner) => content(inner, undefined, true))}
+        </div>
       </TurnFold>
     );
   }

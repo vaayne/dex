@@ -113,11 +113,13 @@ async function render(children: ReactNode, client = seeded()) {
 test("user sees one card with native execution status and no copied child text", async () => {
   const html = await render(
     createElement(Steps, {
-      steps: [bash("a"), bash("more"), created("s1", 7, "Check logs"), bash("b")],
+      steps: [bash("earliest"), bash("a"), bash("more"), created("s1", 7, "Check logs"), bash("b")],
       active: true,
     }),
   );
 
+  expect(html).toContain("+1 earlier step");
+  expect(html).not.toContain('data-tool="earliest"');
   expect(html.match(/Child session: Check logs/g)).toHaveLength(1);
   expect(html.indexOf('data-tool="a"')).toBeLessThan(html.indexOf('data-tool="more"'));
   expect(html.indexOf('data-tool="more"')).toBeLessThan(html.indexOf("Child session"));
@@ -178,15 +180,15 @@ test("user sees an existing child as a card at its first send", async () => {
   expect(html).toMatch(/<a\b[^>]*href="\/b\/default\/s\/7"[^>]*>View session<\/a>/);
 });
 
-test("user sees a failed dispatch label with its diagnostic expanded and no thread", async () => {
+test("user sees a failed dispatch label with its diagnostic closed and no thread", async () => {
   const failed = { ...created("s1", 7, "Check logs"), status: "error" as const, output: "no model" };
 
   const html = await render(createElement(Steps, { steps: [failed] }));
 
   expect(html).toContain("not started");
-  expect(html).toContain('aria-expanded="true"');
+  expect(html).toContain('aria-expanded="false"');
   expect(html).toContain('data-status="error"');
-  expect(html).toContain("no model");
+  expect(html).not.toContain("no model");
   expect(html).not.toContain("<a ");
 });
 
@@ -532,8 +534,8 @@ test("user sees a child report to its parent as a step, never as a thread line",
   });
 
   expect(rejected).toContain(">Failed to report to parent</span>");
-  expect(rejected).toContain('aria-expanded="true"');
-  expect(rejected).toContain("Report rejected");
+  expect(rejected).toContain('aria-expanded="false"');
+  expect(rejected).not.toContain("Report rejected");
 
   // A streaming call without arguments yet is still the report of a child.
   expect(await transcript(report("pending", {}, "running"))).not.toContain("Sent to");
@@ -563,7 +565,7 @@ test("user sees a child report to its parent as a step, never as a thread line",
   // The first successful send is itself the entry point, even in a silent turn.
   expect(dispatchHtml).not.toContain("Internal trace (silent)");
   expect(malformedHtml).toContain("Could not send to");
-  expect(malformedHtml).toContain('aria-expanded="true"');
+  expect(malformedHtml).toContain('aria-expanded="false"');
   expect(malformedHtml).not.toContain("Internal trace (silent)");
 });
 

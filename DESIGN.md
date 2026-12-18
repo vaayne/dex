@@ -51,12 +51,13 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
   business components responsible for labels and actions, while primitives own
   tone, spacing, focus, and contrast.
 - **Do** render live reasoning and tool steps as a flat, single-line `Trace`
-  timeline (aggregating only consecutive read-only exploration runs of 2+
-  steps), auto-expanding active thinking with text and failed tool steps while
-  keeping normal tool outputs closed on demand. Collapse finished turns before a
-  non-empty final answer into a single-layer `TurnFold` summary (one click to
-  reach the flat timeline) while keeping human-approval steps, child cards,
-  task cards, and deliverable cards outside disclosures.
+  timeline. While a turn runs, keep the latest three steps visible and collect
+  earlier steps behind a compact `+N earlier steps` disclosure. Keep its open
+  state as new steps arrive. Group consecutive read-only exploration steps within
+  each part of the trace. Show failed tools as red rows with details available
+  on demand. Collapse finished turns before a non-empty final answer into a
+  single-layer `TurnFold` summary. Keep human-approval steps, child cards, task
+  cards, and deliverable cards outside disclosures.
 - **Don't** nest cards inside cards, add decorative gradients, or introduce
   arbitrary pixel sizes (`text-[13px]`) or palette colors (`bg-blue-500`).
 - **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or
