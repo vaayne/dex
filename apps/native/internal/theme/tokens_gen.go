@@ -60,7 +60,7 @@ func Touch() Sizes {
 		WeightName:     600,
 		RadiusRow:      12,
 		RadiusField:    12,
-		RadiusGroup:    20,
+		RadiusGroup:    14,
 		RadiusPill:     999,
 		RowMin:         52,
 		Target:         44,

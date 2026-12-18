@@ -284,8 +284,10 @@ export function McpCatalog({
   });
 
   return (
-    <div className="space-y-6">
-      <DirectoryHeading title="MCP servers" heading={heading} count={servers?.length} />
+    <div className="space-y-6 pb-24 dex-touch:pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 ref={heading} tabIndex={-1} className="sr-only">
+        MCP servers
+      </h2>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="sm:w-72 sm:shrink-0">
           <CatalogSearch

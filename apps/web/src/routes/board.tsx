@@ -431,7 +431,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
         <input
           type="text"
           aria-label="Task title"
-          placeholder="New task, press Enter to create…"
+          placeholder="New task…"
           value={title}
           maxLength={160}
           disabled={create.isPending}
@@ -480,14 +480,21 @@ function TaskRow({
 
   return (
     <li>
-      <Link to="/board/$taskKey" params={{ taskKey: task.key }} data-board-row className={rowLinkClass}>
-        <span aria-hidden className={taskStatusDotClass(task)} />
-        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
+      <Link
+        to="/board/$taskKey"
+        params={{ taskKey: task.key }}
+        data-board-row
+        className={`${rowLinkClass} dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1`}
+      >
+        <span aria-hidden className={`${taskStatusDotClass(task)} dex-touch:order-2`} />
+        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground dex-touch:order-2">
+          {task.key}
+        </span>
         <span
           className={
             muted
-              ? "min-w-0 flex-1 truncate text-sm text-muted-foreground"
-              : "min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+              ? "min-w-0 flex-1 truncate text-sm text-muted-foreground dex-touch:order-1 dex-touch:basis-full dex-touch:whitespace-normal dex-touch:line-clamp-2"
+              : "min-w-0 flex-1 truncate text-sm font-medium text-foreground dex-touch:order-1 dex-touch:basis-full dex-touch:whitespace-normal dex-touch:line-clamp-2"
           }
         >
           {task.title}

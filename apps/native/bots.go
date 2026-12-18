@@ -89,7 +89,7 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 					if status != "" {
 						tint := colors.Warn
 						if status == "needs" {
-							tint = colors.Accent
+							tint = colors.Warn
 						}
 						nodes = append(nodes, core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5}, StyleFunc: ui.Filled(tint)})
 					}

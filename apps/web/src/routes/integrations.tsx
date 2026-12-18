@@ -139,7 +139,11 @@ export function IntegrationsPage({
       }
       actions={
         mode === "mcp" ? (
-          <Button size="sm" onClick={(event) => openMcp(event.currentTarget)}>
+          <Button
+            size="sm"
+            className="dex-touch:h-10 dex-touch:rounded-lg"
+            onClick={(event) => openMcp(event.currentTarget)}
+          >
             <Plus aria-hidden /> Add MCP server
           </Button>
         ) : undefined
