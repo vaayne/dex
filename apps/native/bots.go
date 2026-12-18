@@ -48,7 +48,7 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 				return st
 			},
 			Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(sizes.Avatar), Height: core.Pt(sizes.Avatar), CornerRadius: sizes.RadiusRow, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: colors.Accent().Faded(0.12)} }, Children: []core.Node{botAvatar(id, name(), sizes.Avatar-8)}},
+				core.View{Style: core.Style{Width: core.Pt(sizes.Avatar), Height: core.Pt(sizes.Avatar), CornerRadius: sizes.RadiusRow, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: colors.Accent().Faded(0.12)} }, Children: []core.Node{s.botAvatarNode(id, sizes.Avatar-8)}},
 				core.Dynamic(func(*core.Scope) core.Node {
 					var latest int64
 					var preview string

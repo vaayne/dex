@@ -513,7 +513,7 @@ func (s *workspaceShell) liveSessionsList(
 		return core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
 			Children: []core.Node{
-				core.Dynamic(func(*core.Scope) core.Node { return botAvatar(botID, name(), 14) }),
+				s.botAvatarNode(botID, 14),
 				core.Text{
 					ContentFunc: name,
 					MaxLines:    1,

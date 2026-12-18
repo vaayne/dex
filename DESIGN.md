@@ -133,9 +133,10 @@ sets the order of the shell and workspace changes.
 
 ### Screen layout parity
 
-- **Bot identity.** Web and native use the same mascot for each Bot ID. The
-  default Bot uses the Dex teapot. Show the avatar beside Bot names in the
-  sidebar, Bots list, Chat header, Board rows, and Task Detail.
+- **Bot identity.** Web and native use the same avatar for each Bot: the
+  mascot or uploaded image the Bot chose in its settings, else the mascot its
+  ID hashes to, with the Dex teapot for the default Bot. Show the avatar beside
+  Bot names in the sidebar, Bots list, Chat header, Board rows, and Task Detail.
 - **Sidebar and drawer.** Put Search at the top of the sidebar above the four
   global views: Board, Automations (`/automations`, with `?bot=$botId` filter),
   Artifacts, and Integrations. Put Create Bot in the Bots section title. Keep

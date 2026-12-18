@@ -132,7 +132,7 @@ func New(cfg Config) http.Handler {
 				status = http.StatusConflict
 			case errors.Is(err, tasksvc.ErrRevision):
 				status = http.StatusPreconditionFailed
-			case errors.Is(err, upload.ErrTooLarge):
+			case errors.Is(err, upload.ErrTooLarge), errors.Is(err, bot.ErrAvatarTooLarge):
 				status = http.StatusRequestEntityTooLarge
 			case errors.Is(err, engine.ErrModelsPending):
 				status = http.StatusServiceUnavailable
@@ -181,6 +181,7 @@ func New(cfg Config) http.Handler {
 	// The longest message is 32000 characters of up to 4 bytes. An upload has room for its
 	// multipart headers.
 	small, uploads := http.MaxBytesHandler(mux, 256<<10), http.MaxBytesHandler(mux, upload.MaxSize+64<<10)
+	avatarImages := http.MaxBytesHandler(mux, bot.AvatarMaxSize+64<<10)
 	packages := http.MaxBytesHandler(mux, pluginhost.PackageRequestLimit)
 	limited := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w = &responseWriter{ResponseWriter: w}
@@ -197,6 +198,8 @@ func New(cfg Config) http.Handler {
 			packages.ServeHTTP(w, r)
 		case len(parts) == 5 && parts[1] == "api" && parts[2] == "bots" && parts[4] == "uploads":
 			uploads.ServeHTTP(w, r)
+		case r.Method == http.MethodPut && len(parts) == 5 && parts[1] == "api" && parts[2] == "bots" && parts[4] == "avatar-image":
+			avatarImages.ServeHTTP(w, r)
 		default:
 			small.ServeHTTP(w, r)
 		}

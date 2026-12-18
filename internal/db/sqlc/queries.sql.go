@@ -187,9 +187,9 @@ func (q *Queries) CreateAutomationRun(ctx context.Context, arg CreateAutomationR
 }
 
 const createBot = `-- name: CreateBot :one
-INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, main_instructions, work_instructions, runner_id, cwd, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions
+INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, main_instructions, work_instructions, runner_id, cwd, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar
 `
 
 type CreateBotParams struct {
@@ -201,6 +201,7 @@ type CreateBotParams struct {
 	FallbackProvider string `json:"fallback_provider"`
 	FallbackModelID  string `json:"fallback_model_id"`
 	Instructions     string `json:"instructions"`
+	Avatar           string `json:"avatar"`
 	MainInstructions string `json:"main_instructions"`
 	WorkInstructions string `json:"work_instructions"`
 	RunnerID         string `json:"runner_id"`
@@ -218,6 +219,7 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		arg.FallbackProvider,
 		arg.FallbackModelID,
 		arg.Instructions,
+		arg.Avatar,
 		arg.MainInstructions,
 		arg.WorkInstructions,
 		arg.RunnerID,
@@ -242,6 +244,7 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.ThinkingLevel,
 		&i.MainInstructions,
 		&i.WorkInstructions,
+		&i.Avatar,
 	)
 	return i, err
 }
@@ -422,6 +425,15 @@ DELETE FROM automation_runs WHERE automation_id = ?
 
 func (q *Queries) DeleteAutomationRuns(ctx context.Context, automationID string) error {
 	_, err := q.db.ExecContext(ctx, deleteAutomationRuns, automationID)
+	return err
+}
+
+const deleteBotAvatarImage = `-- name: DeleteBotAvatarImage :exec
+DELETE FROM bot_avatars WHERE bot_id = ?
+`
+
+func (q *Queries) DeleteBotAvatarImage(ctx context.Context, botID string) error {
+	_, err := q.db.ExecContext(ctx, deleteBotAvatarImage, botID)
 	return err
 }
 
@@ -680,7 +692,7 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (AutomationRu
 }
 
 const getBot = `-- name: GetBot :one
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions FROM bots WHERE id = ?
+SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar FROM bots WHERE id = ?
 `
 
 func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
@@ -703,7 +715,24 @@ func (q *Queries) GetBot(ctx context.Context, id string) (Bot, error) {
 		&i.ThinkingLevel,
 		&i.MainInstructions,
 		&i.WorkInstructions,
+		&i.Avatar,
 	)
+	return i, err
+}
+
+const getBotAvatarImage = `-- name: GetBotAvatarImage :one
+SELECT content_type, data FROM bot_avatars WHERE bot_id = ?
+`
+
+type GetBotAvatarImageRow struct {
+	ContentType string `json:"content_type"`
+	Data        []byte `json:"data"`
+}
+
+func (q *Queries) GetBotAvatarImage(ctx context.Context, botID string) (GetBotAvatarImageRow, error) {
+	row := q.db.QueryRowContext(ctx, getBotAvatarImage, botID)
+	var i GetBotAvatarImageRow
+	err := row.Scan(&i.ContentType, &i.Data)
 	return i, err
 }
 
@@ -1399,7 +1428,7 @@ func (q *Queries) ListBotIDs(ctx context.Context) ([]string, error) {
 }
 
 const listBots = `-- name: ListBots :many
-SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions FROM bots ORDER BY created_at, id
+SELECT id, name, model_provider, model_id, instructions, created_at, runner_id, runner_sandbox_id, fallback_provider, fallback_model_id, context_window, primary_notification_target, cwd, thinking_level, main_instructions, work_instructions, avatar FROM bots ORDER BY created_at, id
 `
 
 // Startup starts channels for these bots.
@@ -1429,6 +1458,7 @@ func (q *Queries) ListBots(ctx context.Context) ([]Bot, error) {
 			&i.ThinkingLevel,
 			&i.MainInstructions,
 			&i.WorkInstructions,
+			&i.Avatar,
 		); err != nil {
 			return nil, err
 		}
@@ -2019,6 +2049,22 @@ func (q *Queries) SetAutomationRunSession(ctx context.Context, arg SetAutomation
 	return err
 }
 
+const setBotAvatarImage = `-- name: SetBotAvatarImage :exec
+INSERT INTO bot_avatars (bot_id, content_type, data) VALUES (?1, ?2, ?3)
+ON CONFLICT (bot_id) DO UPDATE SET content_type = excluded.content_type, data = excluded.data
+`
+
+type SetBotAvatarImageParams struct {
+	BotID       string `json:"bot_id"`
+	ContentType string `json:"content_type"`
+	Data        []byte `json:"data"`
+}
+
+func (q *Queries) SetBotAvatarImage(ctx context.Context, arg SetBotAvatarImageParams) error {
+	_, err := q.db.ExecContext(ctx, setBotAvatarImage, arg.BotID, arg.ContentType, arg.Data)
+	return err
+}
+
 const setExecution = `-- name: SetExecution :exec
 UPDATE sessions SET execution_id = ? WHERE id = ?
 `
@@ -2267,13 +2313,14 @@ UPDATE bots SET
     fallback_provider = ?5,
     fallback_model_id = ?6,
     instructions = ?7,
-    main_instructions = ?8,
-    work_instructions = ?9,
-    context_window = ?10,
-    cwd = ?11,
-    runner_sandbox_id = CASE WHEN runner_id = ?12 THEN runner_sandbox_id ELSE '' END,
-    runner_id = ?12
-WHERE id = ?13
+    avatar = ?8,
+    main_instructions = ?9,
+    work_instructions = ?10,
+    context_window = ?11,
+    cwd = ?12,
+    runner_sandbox_id = CASE WHEN runner_id = ?13 THEN runner_sandbox_id ELSE '' END,
+    runner_id = ?13
+WHERE id = ?14
 `
 
 type UpdateBotSettingsParams struct {
@@ -2284,6 +2331,7 @@ type UpdateBotSettingsParams struct {
 	FallbackProvider string        `json:"fallback_provider"`
 	FallbackModelID  string        `json:"fallback_model_id"`
 	Instructions     string        `json:"instructions"`
+	Avatar           string        `json:"avatar"`
 	MainInstructions string        `json:"main_instructions"`
 	WorkInstructions string        `json:"work_instructions"`
 	ContextWindow    sql.NullInt64 `json:"context_window"`
@@ -2301,6 +2349,7 @@ func (q *Queries) UpdateBotSettings(ctx context.Context, arg UpdateBotSettingsPa
 		arg.FallbackProvider,
 		arg.FallbackModelID,
 		arg.Instructions,
+		arg.Avatar,
 		arg.MainInstructions,
 		arg.WorkInstructions,
 		arg.ContextWindow,

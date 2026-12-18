@@ -317,7 +317,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}}
 			},
 			Children: []core.Node{
-				botAvatar(botID, botName, 22),
+				s.botAvatarNode(botID, 22),
 				nameNode,
 				ui.Icon(lucide.ChevronDown, 14, colors.Muted),
 			},
