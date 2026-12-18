@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- List provider summaries with `provider_list` and inspect model capabilities with `provider_get`.
+  Filter models by ID or name, reasoning, and image input. Model results are limited per provider.
+  Main can create and update providers at the Owner's explicit request. Provider tool results never include the API key.
+- Use `session_update` with `cwd` to change the project directory. It replaces the dedicated directory-setting tool and also updates model and thinking overrides. The result reports the effective model and thinking settings.
+
 ## [v0.27.0] - 2026-12-17
 
 ### Upgrade notes

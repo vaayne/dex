@@ -62,3 +62,17 @@ it to Main or a channel. A stopped run does not send a result.
 - Apply the same verification in a child System Turn; use `session_report`
   when the parent needs an update. Give the outcome, evidence, and next step
   or blocker. It neither notifies the user nor grants authority.
+
+## Change session settings
+
+Use `session_update` to change this session. Supply `session` for a direct
+child or a Task delivery session managed by this Main. Supply at least one of
+`provider`, `modelId`, `thinkingLevel`, or `cwd`. Use `provider_get` to look up
+exact model IDs or use `provider_list` with a filter to search across providers.
+Omit fields to keep their saved values. Pass empty strings to clear overrides. A provider or model change
+clears the old thinking level unless you supply one. Model settings apply to
+the next input. The result reports the effective provider, model ID, and
+thinking level.
+
+Use an absolute `cwd`, or pass an empty string to use the Bot workspace or
+workdir. A running CLI turn keeps its original directory.

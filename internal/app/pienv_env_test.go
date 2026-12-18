@@ -124,8 +124,8 @@ func TestUserManagesSSHRunnerAndExecutesBotRemotely(t *testing.T) {
 		t.Fatalf("unexpected remote background wake: %+v", wakes[0].result)
 	}
 	remoteProject := filepath.Join(sshFix.RemoteHome, "remote-proj")
-	if projRes := taskTool(t, d, sessionID, "session_set_cwd", map[string]any{"path": "~/remote-proj"}); strings.HasPrefix(projRes, "tool error:") {
-		t.Fatalf("session_set_cwd failed: %s", projRes)
+	if projRes := taskTool(t, d, sessionID, "session_update", map[string]any{"cwd": "~/remote-proj"}); strings.HasPrefix(projRes, "tool error:") {
+		t.Fatalf("session_update failed: %s", projRes)
 	}
 	assertProject(t, d, sessionID, remoteProject)
 	var recent struct {

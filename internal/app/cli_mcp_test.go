@@ -447,9 +447,9 @@ func TestUserChangesProjectForLaterCLIInputs(t *testing.T) {
 	// When the CLI changes the project, Dex saves the new directory for later inputs.
 	first := d.send(t, id, "Change project")
 	active := awaitCLIMCP(t, oldProject)
-	result := callCLITool(t, connectCLIMCP(t, active), "session_set_cwd", map[string]any{"path": newProject})
+	result := callCLITool(t, connectCLIMCP(t, active), "session_update", map[string]any{"cwd": newProject})
 	if text := cliMCPText(t, result); result.IsError || !strings.Contains(text, "inputs admitted after this change") {
-		t.Fatalf("session_set_cwd failed: %s", text)
+		t.Fatalf("session_update failed: %s", text)
 	}
 	finishCLIMCP(t, oldRelease, d, first)
 
