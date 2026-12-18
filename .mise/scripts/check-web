@@ -29,7 +29,7 @@ if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divi
   exit 1
 fi
 # All-Radix guards (DESIGN.md section 3): product UI uses semantic tokens from
-# theme/dex-teapot.json only. Shadows and frosted backdrops stay as effects;
+# theme/tokens.json only. Shadows and frosted backdrops stay as effects;
 # their colors must resolve to generated tokens, never raw literals.
 # Narrow exemptions: generated theme output (not under src/), test fixtures,
 # and third-party brand icon data in src/lib/mcp-presets.json (.json, not

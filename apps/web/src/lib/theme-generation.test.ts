@@ -10,11 +10,11 @@ test("theme drift reports each stale artifact without rewriting it", () => {
   const cwd = mkdtempSync(join(tmpdir(), "dex-theme-"));
 
   try {
-    const source = "apps/web/theme/dex-teapot.json";
+    const source = "apps/web/theme/tokens.json";
 
     const outputs = ["apps/web/theme/tokens.gen.css", "apps/native/internal/theme/tokens_gen.go"];
 
-    const theme = readFileSync(new URL("../../theme/dex-teapot.json", import.meta.url), "utf8");
+    const theme = readFileSync(new URL("../../theme/tokens.json", import.meta.url), "utf8");
 
     const generator = fileURLToPath(new URL("../../theme/generate.mjs", import.meta.url));
 
@@ -131,11 +131,11 @@ test("theme schema rejects invalid Radix role assignments", () => {
   const cwd = mkdtempSync(join(tmpdir(), "dex-theme-schema-"));
 
   try {
-    const source = "apps/web/theme/dex-teapot.json";
+    const source = "apps/web/theme/tokens.json";
 
     const generator = fileURLToPath(new URL("../../theme/generate.mjs", import.meta.url));
 
-    const theme = JSON.parse(readFileSync(new URL("../../theme/dex-teapot.json", import.meta.url), "utf8"));
+    const theme = JSON.parse(readFileSync(new URL("../../theme/tokens.json", import.meta.url), "utf8"));
 
     mkdirSync(join(cwd, "apps/web/theme"), { recursive: true });
 

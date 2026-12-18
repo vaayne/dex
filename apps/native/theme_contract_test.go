@@ -3,11 +3,11 @@ package main
 import (
 	"testing"
 
-	teapot "github.com/recally-io/dex/apps/native/internal/theme"
+	tokens "github.com/recally-io/dex/apps/native/internal/theme"
 )
 
 func TestTouchThemeMeetsDesignContract(t *testing.T) {
-	sizes := teapot.Touch()
+	sizes := tokens.Touch()
 	if sizes.Target < 44 {
 		t.Fatalf("touch target %v, want >= 44", sizes.Target)
 	}

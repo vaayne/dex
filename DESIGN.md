@@ -1,4 +1,4 @@
-# Dex Design System (`Teapot Precision`)
+# Dex Design System
 
 This document defines the visual direction, design roles, and cross-platform
 review criteria for `dex` across Web (`apps/web`) and native clients
@@ -30,7 +30,7 @@ parity across Desktop and Mobile.
   (Bot metadata, raw tool traces, full diffs) in on-demand drawers or overlays
   rather than crowding the default view.
 
-## 2. Aesthetic direction: Teapot Precision
+## 2. Visual direction
 
 Dex is a calm, cold-white and near-black product. The canvas is cool Radix
 gray, panels sit on it as large-radius cards with hairline borders and soft
@@ -41,7 +41,7 @@ is the gray scale doing hierarchy work through three or more distinguishable
 steps, in both Light and Dark.
 
 All colors come from Radix Colors references (`gray`, `grayA`, `green`,
-`amber`, `red` and their alpha scales) in `dex-teapot.json`; there are no
+`amber`, `red` and their alpha scales) in `tokens.json`; there are no
 white or black literals and no hex values in theme source. Overlays, shadows,
 and translucent fills use the alpha scales (`grayA`, `blackA`, `whiteA`).
 Settings text and controls must still meet WCAG AA.
@@ -227,7 +227,7 @@ The needs-you state has one shared token set across Board and Bot avatars: amber
 
 ## 3. Color and surface tokens
 
-[`dex-teapot.json`](apps/web/theme/dex-teapot.json) is the single semantic
+[`tokens.json`](apps/web/theme/tokens.json) is the single semantic
 color source. Every value is an official Radix step reference (`gray.4`,
 `red.11`, `blackA.5`, …; steps 1–12). `blackA`/`whiteA` ship one alpha scale
 for both modes — the generator never invents Dark variants for them. Alpha
@@ -275,9 +275,9 @@ body and metadata text, `>= 3:1` for large text and UI boundaries).
 ### Shadows, scrims, and frosted glass keep their effects — from tokens
 
 Shadows, scrims, backdrop blur, and the macOS vibrancy sidebar stay exactly
-as designed; only their **color source** moves into `dex-teapot.json`. The
+as designed; only their **color source** moves into `tokens.json`. The
 generator composes every shadow stack from the alpha steps configured in
-`dex-teapot.json` (`meta.shadows`; `--dex-shadow-card/raised/sm/lg/xl` in
+`tokens.json` (`meta.shadows`; `--dex-shadow-card/raised/sm/lg/xl` in
 `tokens.gen.css`, aliased onto Tailwind's `--shadow-*` scale in
 `styles.css`): geometry lives in the generator, colors in the JSON, and
 each former `rgb(0 0 0 / a)` layer becomes its configured `blackA` step. Scrims use

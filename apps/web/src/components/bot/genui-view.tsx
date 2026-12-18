@@ -76,7 +76,7 @@ class GenUIErrorBoundary extends Component<BoundaryProps, BoundaryState> {
 
 /**
  * Render a json-render Spec (JSONL SpecStream patches or a JSON Spec object)
- * inside Teapot Precision chrome with streaming support, source toggle, and safe actions.
+ * inside Dex Design System chrome with streaming support, source toggle, and safe actions.
  */
 export function GenUIView({
   text,

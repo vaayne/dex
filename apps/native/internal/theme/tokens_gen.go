@@ -1,4 +1,4 @@
-// Code generated from apps/web/theme/dex-teapot.json by mise run generate theme; DO NOT EDIT.
+// Code generated from apps/web/theme/tokens.json by mise run generate theme; DO NOT EDIT.
 
 package theme
 
@@ -71,7 +71,7 @@ func Touch() Sizes {
 	}
 }
 
-// Colors holds the Teapot roles consumed by the native UI, in sRGB.
+// Colors holds the Dex color roles consumed by the native UI, in sRGB.
 type Colors struct {
 	Sidebar            uint32
 	Background         uint32

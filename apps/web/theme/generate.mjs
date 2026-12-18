@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import * as radix from "@radix-ui/colors";
 
-const source = "apps/web/theme/dex-teapot.json";
+const source = "apps/web/theme/tokens.json";
 
 const {
   cssVars,
@@ -302,9 +302,9 @@ if (
   tokens.some((role) => !Object.hasOwn(dark, role) || !/^[a-z][a-z0-9-]*$/.test(role)) ||
   roles.some((role) => !Object.hasOwn(light, role))
 )
-  throw new Error("Teapot light and dark must define the same roles, including those used by native Dex");
+  throw new Error("The light and dark themes must define the same roles, including those used by native Dex");
 
-// Shadow colors live in dex-teapot.json (meta.shadows, alpha steps only);
+// Shadow colors live in tokens.json (meta.shadows, alpha steps only);
 // this generator owns only the stack geometry. Each former rgb(0 0 0 / a)
 // layer is configured as its nearest Radix blackA step in the JSON.
 function shadowStep(name, darkMode) {
@@ -419,7 +419,7 @@ ${goSizes("Pointer", sizes.pointer)}
 
 ${goSizes("Touch", sizes.touch)}
 
-// Colors holds the Teapot roles consumed by the native UI, in sRGB.
+// Colors holds the Dex color roles consumed by the native UI, in sRGB.
 type Colors struct {
 ${nativeRoles
   .map((role) =>
