@@ -563,31 +563,26 @@ function ProviderLogo({ kind, className }: { kind: ProviderKind; className?: str
     >
       {kind === "codex" ? (
         <>
-          <path d="M12 3.5 20 8v8l-8 4.5L4 16V8z" />
-          <path d="m8 10 4 2 4-2M12 12v5" />
+          <path d="M12 3.5 19.4 7.8v8.4L12 20.5 4.6 16.2V7.8z" />
+          <path d="m8.2 9.8 3.8 2.2 3.8-2.2M12 12v5" />
         </>
       ) : null}
       {kind === "claude" ? (
         <>
-          <path d="M12 3 14.8 9.2 21 12l-6.2 2.8L12 21l-2.8-6.2L3 12l6.2-2.8z" />
+          <path d="m12 2.8 1.9 6.1 6.1 1.9-6.1 1.9-1.9 6.1-1.9-6.1L4 10.8l6.1-1.9z" />
+          <path d="m12 5.5.8 4.5 4.5.8-4.5.8-.8 4.5-.8-4.5-4.5-.8 4.5-.8z" />
         </>
       ) : null}
       {kind === "antigravity" ? (
         <>
-          <path d="M12 3 21 19H3z" />
-          <path d="m8 16 4-7 4 7" />
+          <path d="m12 3 1.7 7.3L21 12l-7.3 1.7L12 21l-1.7-7.3L3 12l7.3-1.7z" />
         </>
       ) : null}
     </svg>
   );
 }
 
-function DualArc({
-  windows,
-  warning,
-  status,
-  kind,
-}: Pick<Summary, "windows" | "warning" | "status" | "kind">) {
+function DualArc({ windows, warning, status }: Pick<Summary, "windows" | "warning" | "status">) {
   const error = status === "Check failed" || status === "Expired";
 
   const arc = (value: number, start: number, length: number) => {
@@ -613,24 +608,43 @@ function DualArc({
       stroke="currentColor"
       strokeWidth="2"
     >
-      <circle cx="12" cy="12" r="9" className="text-foreground/20" strokeDasharray="8 4" />
       {windows.length > 1 ? (
         <>
           <circle
             cx="12"
             cy="12"
             r="9"
+            className="text-foreground/20"
+            transform="rotate(-145 12 12)"
+            strokeDasharray={arc(100, 0, 110).strokeDasharray}
+            strokeLinecap="round"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            className="text-foreground/20"
+            transform="rotate(35 12 12)"
+            strokeDasharray={arc(100, 0, 190).strokeDasharray}
+            strokeLinecap="round"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
             className={colors(windows[0].low)}
-            transform="rotate(-140 12 12)"
+            transform="rotate(-145 12 12)"
             strokeDasharray={arc(windows[0].value, 0, 110).strokeDasharray}
+            strokeLinecap="round"
           />
           <circle
             cx="12"
             cy="12"
             r="9"
             className={colors(windows[1].low)}
-            transform="rotate(40 12 12)"
+            transform="rotate(35 12 12)"
             strokeDasharray={arc(windows[1].value, 0, 190).strokeDasharray}
+            strokeLinecap="round"
           />
         </>
       ) : windows.length ? (
@@ -638,16 +652,31 @@ function DualArc({
           cx="12"
           cy="12"
           r="9"
-          className={colors(windows[0].low)}
-          strokeDasharray={`${(windows[0].value / 100) * 2 * Math.PI * 9} ${2 * Math.PI * 9}`}
+          className="text-foreground/20"
+          strokeDasharray={arc(100, 0, 360).strokeDasharray}
+          strokeLinecap="round"
         />
       ) : null}
-      <foreignObject x="9" y="9" width="6" height="6">
-        <ProviderLogo kind={kind} className="size-1.5" />
-      </foreignObject>
-      {warning ? (
-        <circle cx="12" cy="12" r="1.5" className="fill-current text-orange-solid" stroke="none" />
+      {windows.length === 1 ? (
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          className={colors(windows[0].low)}
+          strokeDasharray={arc(windows[0].value, 0, 360).strokeDasharray}
+          strokeLinecap="round"
+        />
       ) : null}
+      <rect
+        x="9.5"
+        y="9.5"
+        width="5"
+        height="5"
+        rx="1.2"
+        transform="rotate(45 12 12)"
+        className={error ? "fill-red-solid" : warning ? "fill-orange-solid" : "fill-foreground/25"}
+        stroke="none"
+      />
     </svg>
   );
 }
@@ -698,7 +727,7 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
     >
       {compact ? (
         <>
-          <DualArc windows={s.windows} warning={s.warning} status={s.status} kind={s.kind} />
+          <DualArc windows={s.windows} warning={s.warning} status={s.status} />
           {s.others ? (
             <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-orange-solid" />
           ) : null}
@@ -719,8 +748,10 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
             )}
           >
             <span className="flex min-w-0 items-center gap-1 font-bold @min-[210px]:text-sm">
-              <ProviderLogo kind={s.kind} />
-              <span title={s.name}>{s.name}</span>
+              <ProviderLogo kind={s.kind} className="size-5" />
+              <span className="hidden min-w-0 truncate @min-[230px]:block" title={s.name}>
+                {s.name}
+              </span>
               {s.extra ? <span className={s.extra.endsWith("!") ? "text-orange" : ""}>{s.extra}</span> : null}
               {s.status && s.windows.length ? (
                 <span className="text-xs text-orange" title={s.status}>
