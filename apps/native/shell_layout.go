@@ -610,22 +610,19 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	if ui.Touch(cx) {
 		searchShortcut = ""
 	}
-	makeSearchRow := func(bottom core.Points) core.Node {
-		return core.View{
-			Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: bottom}, FlexShrink: core.NoShrink},
-			Children: []core.Node{
-				ui.SidebarButton{
-					TestID:   "sidebar-search",
-					Text:     locales.Search(cx),
-					Icon:     lucide.Search,
-					Shortcut: searchShortcut,
-					Variant:  ui.SidebarButtonField,
-					OnPress:  func() { s.search.Set(true) },
-				},
+	searchRow := core.View{
+		Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 8}, FlexShrink: core.NoShrink},
+		Children: []core.Node{
+			ui.SidebarButton{
+				TestID:   "sidebar-search",
+				Text:     locales.Search(cx),
+				Icon:     lucide.Search,
+				Shortcut: searchShortcut,
+				Variant:  ui.SidebarButtonField,
+				OnPress:  func() { s.search.Set(true) },
 			},
-		}
+		},
 	}
-	searchRow := makeSearchRow(8)
 
 	railTarget := core.Points(36)
 	if touch {
@@ -876,21 +873,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		DefaultWidth: 240,
 		MinWidth:     180,
 		MaxWidth:     360,
-		Sidebar: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-			// On desktop the search field sits in the sidebar header row, beside
-			// the shell toggle (SidebarActions), as on Web; other tiers keep it
-			// as the first row of the sidebar list.
-			if tier() == tierDesktop {
-				return nil
-			}
-			return searchRow
-		}), dockedSide},
-		SidebarActions: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-			if tier() != tierDesktop {
-				return nil
-			}
-			return core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{makeSearchRow(0)}}
-		})},
+		// Search is the sidebar list's first row on every tier: on macOS the
+		// title bar already carries the traffic lights and the shell toggle, so
+		// sharing that row would squeeze the field.
+		Sidebar:       []core.Node{searchRow, dockedSide},
 		SidebarFooter: sidebarFooter("sidebar", false),
 		Header: []core.Node{core.Dynamic(func(menuCx *core.Scope) core.Node {
 			// Phone shows the drawer toggle except on the Bots tab. On Pad the toggle
