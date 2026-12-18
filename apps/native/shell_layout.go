@@ -225,6 +225,12 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	var sessionParent *nativeRoute
 	openActivity := core.NewSignal(cx, false)
 	setActivity := openActivity.Set
+	cx.Effect(func() {
+		if !tabs() {
+			setActivity(false)
+		}
+	})
+	activityAnchor := new(core.Ref)
 	s.toggleActivity = func() {
 		if tabs() {
 			setActivity(!openActivity.GetUntracked())
@@ -346,7 +352,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			if r.sessionID > 0 {
 				model := liveSessions.model()
 				if slices.ContainsFunc(model.status, func(row activityRow) bool { return row.route() == r }) ||
-					slices.ContainsFunc(model.recent, func(row recentRow) bool { return row.sessionKey.route() == r }) {
+					slices.ContainsFunc(model.recent, func(row recentRow) bool { return row.route() == r }) {
 					return path
 				}
 			}
@@ -873,6 +879,12 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 						}
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: controls}
 					}),
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						if !tabs() {
+							return nil
+						}
+						return s.activityControl(cx, openActivity.Get, activityAnchor, liveSessions)
+					}),
 				},
 			},
 		},
@@ -893,6 +905,17 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			s.artifactViewer.dialog(cx),
 		},
 	}
+
+	layout.Content = append(layout.Content, base.Sheet{
+		TestID: "activity-sheet", Label: "Live sessions", CloseOnSwipe: true, OnClose: activityAnchor.Focus,
+		Open:          func() bool { return tabs() && openActivity.Get() },
+		OnOpenChange:  func(open bool, _ base.Reason) { setActivity(open) },
+		BackdropStyle: core.Style{Background: ui.Alpha(colors.Text(), .3)},
+		PopupStyleFunc: func() core.Style {
+			return core.Style{Background: cx.Palette().Surface, CornerRadius: ui.RadiusCard, Padding: core.Edges{Bottom: cx.Env().SafeArea().Bottom}}
+		},
+		Children: []core.Node{s.activityContent(cx, active, liveSessions)},
+	})
 
 	return layout
 }

@@ -416,6 +416,16 @@ func (st *liveSessionsState) markRead(client *workspaceClient, keys []sessionKey
 	}, nil)
 }
 
+// Keep the reusable activity renderer available to the compact sessions popover.
+var (
+	_ = (*liveSessionsState).toggleGroup
+	_ = (*liveSessionsState).markRead
+	_ = (*liveSessionsNav).register
+	_ = (*workspaceShell).liveSessionsList
+	_ = (*workspaceShell).activityContent
+	_ = (*workspaceShell).activityControl
+)
+
 type liveSessionsNav struct {
 	links   map[*core.Ref]struct{}
 	focused bool
