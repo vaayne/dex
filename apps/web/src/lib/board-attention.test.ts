@@ -102,15 +102,44 @@ test("Activity elapsed text stays compact across minutes, hours, and days", () =
   expect(compactAgo(now - 2 * day, now)).toBe("2d");
 });
 
-test("Owner actions take priority over work on the Bot that owns them", () => {
-  const working = { ...empty, sessions: [main] };
-  const attention = { key: "T-1", title: "Stalled work", assigneeBotId: "a" };
+test("Bot status dot reflects only the Bot's Main session", () => {
+  const now = 60 * 60_000;
+  const child = { botId: "a", id: 2, title: "Child", main: false, busy: true, state: "running" } as const;
 
-  expect(botStatus("a", empty, undefined)).toBeUndefined();
-  expect(botStatus("a", empty, { activeSessions: 1 })).toBe("working");
-  expect(botStatus("a", working, undefined)).toBe("working");
-  expect(botStatus("a", { ...working, taskAttention: [attention] }, undefined)).toBe("needs");
-  expect(botStatus("b", { ...working, taskAttention: [attention] }, undefined)).toBeUndefined();
+  const idleMain: BoardAttention = {
+    ...empty,
+    sessions: [child],
+    taskAttention: [{ key: "T-1", title: "Stalled work", assigneeBotId: "a" }],
+    automations: [{ id: "auto", botId: "a", name: "Daily", setup: true }],
+    results: [result],
+  };
+
+  expect(botStatus("a", empty, now)).toBeUndefined();
+  expect(botStatus("a", idleMain, now)).toBeUndefined();
+  expect(botStatus("a", { ...empty, sessions: [main] }, now)).toBe("working");
+  expect(
+    botStatus("a", { ...empty, sessions: [{ ...main, id: 2, state: "queued", busy: false }] }, now),
+  ).toBe("working");
+  expect(
+    botStatus(
+      "a",
+      {
+        ...empty,
+        sessions: [
+          {
+            ...main,
+            state: "attention",
+            busy: false,
+            question: { id: "q", text: "Which one?", options: ["A"] },
+          },
+        ],
+      },
+      now,
+    ),
+  ).toBe("needs");
+  expect(botStatus("a", { ...empty, sessions: [{ ...main, stalledAt: now - 1 }] }, now)).toBe("needs");
+  expect(botStatus("a", { ...empty, sessions: [{ ...main, state: "offline" }] }, now)).toBeUndefined();
+  expect(botStatus("b", { ...empty, sessions: [main] }, now)).toBeUndefined();
 });
 
 test("Tasks that wait for the Owner count once, and unread results do not count", () => {
@@ -128,7 +157,8 @@ test("Tasks that wait for the Owner count once, and unread results do not count"
   const botA = attentionItems(board, undefined, "a");
   expect(botA.taskAttention).toEqual([attentionTask]);
   expect(botA.count).toBe(1);
-  expect(botStatus("a", board, undefined)).toBe("needs");
-  expect(botStatus("b", board, undefined)).toBe("needs");
-  expect(botStatus("c", board, undefined)).toBeUndefined();
+  // Tasks wait for the Owner on Board and in the badge, but never light a Bot status dot.
+  expect(botStatus("a", board, 0)).toBeUndefined();
+  expect(botStatus("b", board, 0)).toBeUndefined();
+  expect(botStatus("c", board, 0)).toBeUndefined();
 });

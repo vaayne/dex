@@ -171,7 +171,10 @@ sets the order of the shell and workspace changes.
   Artifacts, and Integrations. Put Create Bot in the Bots section title. Keep
   Bot row positions fixed and minimal: show only `[BotAvatar] [name] [status dot]`
   (no inline `+` or `⚙` buttons; native desktop keeps a right-click context
-  menu). Put Sessions below Bots in the expanded sidebar and drawer. Show
+  menu). The status dot reflects only that Bot's Main session: `needs` when Main
+  waits for the Owner, asks a question, or is stalled, and `working` while Main
+  runs or queues input; child sessions, Tasks, and Automations never light it.
+  Put Sessions below Bots in the expanded sidebar and drawer. Show
   Needs you, Running, and Recent from the session activity data. Hide empty
   groups. Include the Bot name on each row and link to All sessions at
   `/sessions`. In the rail, use one icon for the same destination.
