@@ -42,6 +42,10 @@
   --orange-solid: #ffc53d;
   --red-solid: #e5484d;
   --blue-solid: #0090ff;
+  --overlay: rgba(0, 0, 0, 0.3);
+  --overlay-soft: rgba(0, 0, 0, 0.05);
+  --destructive-foreground: #fcfcfc;
+  --paper: #fcfcfc;
 }
 
 .dark {
@@ -86,6 +90,10 @@
   --orange-solid: #ffc53d;
   --red-solid: #e5484d;
   --blue-solid: #0090ff;
+  --overlay: rgba(0, 0, 0, 0.3);
+  --overlay-soft: rgba(255, 255, 255, 0.05);
+  --destructive-foreground: rgba(255, 255, 255, 0.95);
+  --paper: rgba(255, 255, 255, 0.95);
 }
 
 :root {

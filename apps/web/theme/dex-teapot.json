@@ -44,7 +44,11 @@
       "green-solid": "green.9",
       "orange-solid": "amber.9",
       "red-solid": "red.9",
-      "blue-solid": "blue.9"
+      "blue-solid": "blue.9",
+      "overlay": "blackA.5",
+      "overlay-soft": "blackA.1",
+      "destructive-foreground": "gray.1",
+      "paper": "gray.1"
     },
     "dark": {
       "background": "gray.3",
@@ -87,7 +91,11 @@
       "green-solid": "green.9",
       "orange-solid": "amber.9",
       "red-solid": "red.9",
-      "blue-solid": "blue.9"
+      "blue-solid": "blue.9",
+      "overlay": "blackA.5",
+      "overlay-soft": "whiteA.1",
+      "destructive-foreground": "whiteA.12",
+      "paper": "whiteA.12"
     }
   },
   "meta": {

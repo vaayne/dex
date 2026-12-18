@@ -51,17 +51,18 @@ const roles = [
   "orange-solid",
 
   "red-solid",
-
+  "overlay",
+  "overlay-soft",
   "blue-solid",
 ];
 
 // Resolve the only accepted source values: official Radix steps (solid or alpha).
-function compositeAlpha(value, background) {
+function alphaChannels(value) {
   const hex = /^#([0-9a-f]{8})$/i.exec(value);
 
   const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(value);
 
-  const channels = hex
+  return hex
     ? [
         parseInt(hex[1].slice(0, 2), 16),
         parseInt(hex[1].slice(2, 4), 16),
@@ -71,6 +72,10 @@ function compositeAlpha(value, background) {
     : rgba
       ? [Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), Number(rgba[4])]
       : null;
+}
+
+function compositeAlpha(value, background) {
+  const channels = alphaChannels(value);
 
   if (!channels) throw new Error(`Unsupported Radix alpha color: ${value}`);
 
@@ -90,16 +95,43 @@ function compositeAlpha(value, background) {
     .join("")}`;
 }
 
+// Split an alpha Radix value into its raw sRGB channels and alpha, so native
+// overlay roles keep real transparency instead of a pre-composited solid.
+function alphaParts(value) {
+  const channels = alphaChannels(value);
+
+  if (!channels) throw new Error(`Unsupported Radix alpha color: ${value}`);
+
+  return {
+    rgb: channels
+      .slice(0, 3)
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join(""),
+    alpha: Number(channels[3].toFixed(3)),
+  };
+}
+
 function resolve(color, darkMode = false, background = "#ffffff", composite = false) {
-  const match = /^(grayA|indigoA|greenA|amberA|redA|blueA|gray|indigo|green|amber|red|blue)\.(\d+)$/.exec(
+  const match = /^(grayA|indigoA|greenA|amberA|redA|blueA|blackA|whiteA|gray|indigo|green|amber|red|blue)\.(\d+)$/.exec(
     color,
   );
 
   if (!match) throw new Error(`Unsupported theme color reference: ${color}`);
 
-  const base = match[1].endsWith("A") ? match[1].slice(0, -1) : match[1];
+  const step = Number(match[2]);
 
-  const palette = radix[base + (darkMode ? "Dark" : "") + (match[1].endsWith("A") ? "A" : "")];
+  if (step < 1 || step > 12) throw new Error(`Unsupported Radix color step: ${color}`);
+
+  const alpha = match[1].endsWith("A");
+
+  const base = alpha ? match[1].slice(0, -1) : match[1];
+
+  // blackA and whiteA ship one official alpha scale for both modes; there is
+  // no Dark variant to invent for them.
+  const paletteName =
+    base === "black" || base === "white" ? match[1] : base + (darkMode ? "Dark" : "") + (alpha ? "A" : "");
+
+  const palette = radix[paletteName];
 
   const value = palette?.[match[1] + match[2]];
 
@@ -119,6 +151,22 @@ function srgb(color, darkMode = false, background = "ffffff") {
     throw new Error(`Native color must resolve to 6-digit sRGB: ${color} -> ${value}`);
 
   return out;
+}
+
+// Overlay roles keep their alpha on native (they sit over arbitrary content),
+// unlike solid roles which composite over the canvas background.
+const alphaNativeRoles = ["overlay", "overlay-soft"];
+
+function nativeValue(role, colors, darkMode, background) {
+  const value = resolve(colors[role], darkMode);
+
+  if (alphaNativeRoles.includes(role)) {
+    const { rgb, alpha } = alphaParts(value);
+
+    return [`0x${rgb}`, alpha];
+  }
+
+  return [`0x${srgb(colors[role], darkMode, background)}`, null];
 }
 
 const roleRules = {
@@ -145,10 +193,22 @@ const roleRules = {
 
 function assertSchema(colors, darkMode) {
   const step = (name) => {
-    const m = /^(?:gray|grayA|indigo|green|amber|red|blue)\.(\d+)$/.exec(colors[name]);
+    const m = /^(?:gray|grayA|indigo|green|amber|red|blue|blackA|whiteA)\.(\d+)$/.exec(colors[name]);
 
     return m ? Number(m[1]) : 0;
   };
+
+  if (!/^blackA\.\d+$/.test(colors.overlay))
+    throw new Error("overlay must use a blackA alpha step in both modes");
+
+  if (!new RegExp(`^${darkMode ? "whiteA" : "blackA"}\\.\\d+$`).test(colors["overlay-soft"]))
+    throw new Error(
+      `overlay-soft must use ${darkMode ? "whiteA" : "blackA"} in ${darkMode ? "dark" : "light"}`,
+    );
+
+  for (const role of ["destructive-foreground", "paper"])
+    if (colors[role] !== (darkMode ? "whiteA.12" : "gray.1"))
+      throw new Error(`${role} must stay near-white: ${darkMode ? "whiteA.12 in dark" : "gray.1 in light"}`);
 
   for (const role of roleRules.wells)
     if (!/^gray\.[2-5]$/.test(colors[role])) throw new Error(`${role} must use a solid gray.2-5 well`);
@@ -235,14 +295,27 @@ function cssBlock(selector, colors, darkMode) {
 
 const field = (role) => role.replace(/(^|-)([a-z])/g, (_, _prefix, letter) => letter.toUpperCase());
 const nativeRoles = [...roles, "primary-hover", "primary-pressed"];
-const padding = Math.max(...nativeRoles.map((role) => field(role).length));
+
+const alphaField = (role) => `${field(role)}Alpha`;
+
+const padding = Math.max(
+  ...nativeRoles.map((role) => field(role).length + (alphaNativeRoles.includes(role) ? "Alpha".length : 0)),
+);
 
 function goPalette(appearance, colors, darkMode) {
   const background = resolve(colors.background, darkMode);
 
   return `func ${appearance}() Colors {
 \treturn Colors{
-${nativeRoles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${srgb(colors[role], darkMode, background)},`).join("\n")}
+${nativeRoles
+  .map((role) => {
+    const [hex, alpha] = nativeValue(role, colors, darkMode, background);
+
+    const line = `\t\t${(field(role) + ":").padEnd(padding + 2)}${hex},`;
+
+    return alpha === null ? line : `${line}\n\t\t${(alphaField(role) + ":").padEnd(padding + 2)}${alpha},`;
+  })
+  .join("\n")}
 \t}
 }`;
 }
@@ -301,7 +374,13 @@ ${goSizes("Touch", sizes.touch)}
 
 // Colors holds the Teapot roles consumed by the native UI, in sRGB.
 type Colors struct {
-${nativeRoles.map((role) => `\t${field(role).padEnd(padding + 1)}uint32`).join("\n")}
+${nativeRoles
+  .map((role) =>
+    alphaNativeRoles.includes(role)
+      ? `\t${field(role).padEnd(padding + 1)}uint32\n\t${alphaField(role).padEnd(padding + 1)}float32`
+      : `\t${field(role).padEnd(padding + 1)}uint32`,
+  )
+  .join("\n")}
 }
 
 ${goPalette("Light", { ...light, ...native.light }, false)}

@@ -92,6 +92,10 @@ type Colors struct {
 	GreenSolid        uint32
 	OrangeSolid       uint32
 	RedSolid          uint32
+	Overlay           uint32
+	OverlayAlpha      float32
+	OverlaySoft       uint32
+	OverlaySoftAlpha  float32
 	BlueSolid         uint32
 	PrimaryHover      uint32
 	PrimaryPressed    uint32
@@ -118,6 +122,10 @@ func Light() Colors {
 		GreenSolid:        0x30a46c,
 		OrangeSolid:       0xffc53d,
 		RedSolid:          0xe5484d,
+		Overlay:           0x000000,
+		OverlayAlpha:      0.3,
+		OverlaySoft:       0x000000,
+		OverlaySoftAlpha:  0.05,
 		BlueSolid:         0x0090ff,
 		PrimaryHover:      0x646464,
 		PrimaryPressed:    0x1d1d1d,
@@ -145,6 +153,10 @@ func Dark() Colors {
 		GreenSolid:        0x30a46c,
 		OrangeSolid:       0xffc53d,
 		RedSolid:          0xe5484d,
+		Overlay:           0x000000,
+		OverlayAlpha:      0.3,
+		OverlaySoft:       0xffffff,
+		OverlaySoftAlpha:  0.05,
 		BlueSolid:         0x0090ff,
 		PrimaryHover:      0xeeeeee,
 		PrimaryPressed:    0x7b7b7b,
