@@ -99,35 +99,44 @@ test("thoughts and actions stand on the timeline in turn order", async () => {
   expect(truncated).toContain(">Thought<");
 });
 
-test("a running flat trace shows each step in order and auto-expands failed tool diagnostics", async () => {
-  const steps = [
+test("a running turn shows only its latest three steps across narration", async () => {
+  const command = "cd /workspace/dex && printf ready";
+
+  const first = [
     tool("command-1", "done", "first"),
-    tool("command-2", "running", "second"),
-    tool("failed", "error", "diagnostic"),
-    tool("single", "done", "single command"),
-    { ...tool("edit-1", "done", ""), name: "edit" },
-    { ...tool("edit-2", "done", ""), name: "Apply edit", cliKind: "edit", args: {} },
-    { ...tool("write-1", "done", ""), name: "write" },
+    tool("command-2", "done", "second"),
+    tool("command-3", "done", "third"),
   ];
+
+  const failed = { ...tool("failed", "error", "diagnostic"), args: { command: "exit 1" } };
 
   const html = await render(
     createElement(Transcript, {
       sessionId: 1,
-      items: steps,
+      items: [
+        ...first,
+        { kind: "assistant", id: "narration", text: "Next, verify the build." },
+        tool("command-4", "done", "fourth"),
+        failed,
+        { ...tool("command-5", "running", ""), args: { command } },
+      ],
       running: true,
       retry: () => {},
       canRetry: false,
     }),
   );
 
-  expect(html).toContain('data-tool="command-1"');
-  expect(html).toContain('data-tool="command-2"');
-  expect(html).toContain('data-tool="failed"');
+  expect(html).toContain("+3 earlier steps");
+  expect(html.match(/data-tool="[^"]+"/g)).toEqual([
+    'data-tool="command-4"',
+    'data-tool="failed"',
+    'data-tool="command-5"',
+  ]);
+  expect(html).toContain("cd /workspace/dex &amp;&amp; printf ready");
   expect(html).toContain('data-status="running"');
   expect(html).toContain('data-status="error"');
-  expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
-  expect(html.match(/<pre\b/g)).toHaveLength(1);
-  expect(html).toContain(">diagnostic</span></pre>");
+  expect(html).not.toContain('aria-expanded="true"');
+  expect(html).not.toContain("diagnostic");
 });
 
 test("queued messages leave the active command rows running", async () => {
@@ -167,7 +176,7 @@ test("a queued message does not end the streaming answer", async () => {
   expect(html).not.toContain('aria-label="Copy answer"');
 });
 
-test("a flat mixed trace aggregates consecutive exploration runs and keeps failed steps expanded", async () => {
+test("a running trace preserves exploration groups within the three-step window", async () => {
   const read = {
     ...tool("read-1", "done", "private-output"),
     name: "read",
@@ -201,13 +210,14 @@ test("a flat mixed trace aggregates consecutive exploration runs and keeps faile
     }),
   );
 
-  expect(html).toContain(">Exploring 1 file, 1 search</span>");
+  expect(html).not.toContain(">Exploring 1 file, 1 search</span>");
   expect(html).toContain(">Explored 1 file, 1 search</span>");
-  expect(html).toContain('data-tool="failed"');
-  expect(html).toContain("Read failed");
-  expect(html).toContain('data-tool="read-2"');
+  expect(html).not.toContain('data-tool="failed"');
+  expect(html).not.toContain("Read failed");
+  expect(html).toContain("+4 earlier steps");
+  expect(html).not.toContain('data-tool="read-2"');
   expect(html).toContain('data-tool="run"');
-  expect(html.match(/<pre\b/g)).toHaveLength(1);
+  expect(html.match(/<pre\b/g) ?? []).toHaveLength(0);
   expect(html).not.toContain("private-query");
   expect(html).not.toContain("private-output");
 });
@@ -228,18 +238,17 @@ test("generic CLI actions use a clean name and keep raw arguments and output clo
   expect(html).not.toContain("private-output");
 });
 
-test("a failed step in a flat list auto-expands its error output while sibling success steps stay closed", async () => {
+test("a failed step in a flat list keeps its output closed", async () => {
   const html = await render(
     createElement(Steps, { steps: [tool("t1", "done", "one"), tool("t2", "error", "boom")] }),
   );
 
-  expect(html.match(/aria-expanded="false"/g)).toHaveLength(1);
-  expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
+  expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
   expect(html).toContain('data-tool="t1"');
   expect(html).toContain('data-tool="t2"');
   expect(html).toContain('data-status="error"');
-  expect(html).toContain(">boom</span></pre>");
-  expect(html.match(/<pre\b/g)).toHaveLength(1);
+  expect(html).not.toContain(">boom</span></pre>");
+  expect(html.match(/<pre\b/g) ?? []).toHaveLength(0);
 });
 
 test("user sees which child session returned after a topic change", async () => {
@@ -536,11 +545,11 @@ test("trace rows show a compact location and the failed output shows the full pa
   const saved = await render(createElement(Steps, { steps: [success] }));
   const details = renderToStaticMarkup(createElement(ToolDetails, { tool: failed }));
 
-  expect(failure).toContain('aria-expanded="true"');
+  expect(failure).toContain('aria-expanded="false"');
   expect(failure).toContain('data-status="error"');
   expect(failure).toContain("Failed to edit");
   expect(failure).toContain(`title="${path}:17">review/SKILL.md:17</span>`);
-  expect(failure).toContain("No matching text");
+  expect(failure).not.toContain("No matching text");
   expect(failure).not.toContain("995 ms");
   expect(saved).toContain('title="/private/notes.ts:2">notes.ts:2</span>');
   expect(saved).toContain('class="text-green">+1</span><span class="text-red">-1</span>');
