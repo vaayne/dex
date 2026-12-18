@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import type { Bot, TaskSummary } from "../api/generated/types.gen";
+import type { TaskSummary } from "../api/generated/types.gen";
 import { type attentionItems, compactAgo } from "../lib/board-attention";
 import type { partitionBoardTasks } from "../lib/tasks";
 import { useNow } from "../lib/clock";
 import { cn } from "../lib/utils";
-import { BotAvatar, BotMeta } from "./bot-avatar";
+import { BotAvatar, BotMeta, type RowBotIdentity } from "./bot-avatar";
 import { QuestionRow } from "./board-results";
 import { HeldEventRows } from "./held-events";
 import { buttonVariants } from "./ui/button";
@@ -17,7 +17,7 @@ export function NeedsYouRows({
 }: {
   items: ReturnType<typeof attentionItems>;
   groups: ReturnType<typeof partitionBoardTasks>;
-  botOf: (id: string) => { id: string; name: string };
+  botOf: (id: string) => RowBotIdentity;
   onNavigate?: () => void;
 }) {
   const { questions, setup, held: heldEvents } = items;
@@ -108,7 +108,7 @@ export function ReasonTag({ children, muted = false }: { children: React.ReactNo
   );
 }
 
-export function RowBot({ bot }: { bot: Pick<Bot, "id" | "name"> }) {
+export function RowBot({ bot }: { bot: RowBotIdentity }) {
   return (
     <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-sm:w-auto">
       <BotAvatar bot={bot} className="size-5 text-xs" />
@@ -134,7 +134,7 @@ function NeedsYouTaskRow({
   onNavigate,
 }: {
   task: TaskSummary;
-  bot: Pick<Bot, "id" | "name">;
+  bot: RowBotIdentity;
   onNavigate?: () => void;
   kind: "review" | "attention";
 }) {

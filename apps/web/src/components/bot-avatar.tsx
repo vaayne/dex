@@ -34,6 +34,9 @@ export const botMascots = [
 
 export type BotAvatarChoice = Pick<Bot, "id" | "name" | "avatar">;
 
+/** A bot as Board rows carry it: full identity including the chosen avatar. */
+export type RowBotIdentity = { id: string; name: string; avatar?: Bot["avatar"] };
+
 /**
  * The image of a bot: an uploaded image or a chosen mascot when the bot has one,
  * otherwise the mascot its ID hashes to. The default bot is Dex itself and wears

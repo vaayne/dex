@@ -202,6 +202,8 @@ export function MainPane({
 type PageProps = {
   tabRoot?: boolean;
   headerTitle?: string;
+  /** Suppresses the title-bar echo of the page heading (Board keeps one visible title). */
+  hideHeaderTitle?: boolean;
   /** Replaces the title bar text with a path to the parent page. The content keeps the heading. */
   breadcrumb?: ReactNode;
   title: string;
@@ -238,6 +240,7 @@ export function FramedPage(props: PageProps) {
     contentClassName,
     children,
     headerTitle = title,
+    hideHeaderTitle = false,
     breadcrumb,
   } = props;
 
@@ -246,7 +249,9 @@ export function FramedPage(props: PageProps) {
   // keep the heading in the content.
   const inTitleBar = !breadcrumb && !nativeMobileTabs && !mobileParent;
 
-  const barTitle = inTitleBar ? (
+  const barTitle = hideHeaderTitle ? (
+    ""
+  ) : inTitleBar ? (
     <div className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
       {/* The area is visual context. The heading name stays the page title. */}
       {headerTitle === title ? (
@@ -265,6 +270,8 @@ export function FramedPage(props: PageProps) {
       )}
       {badge}
     </div>
+  ) : hideHeaderTitle ? (
+    (breadcrumb ?? "")
   ) : (
     (breadcrumb ?? headerTitle)
   );

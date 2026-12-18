@@ -6,6 +6,7 @@ import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/re
 import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
+import type { RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Spinner } from "../components/feedback";
 import { FramedPage } from "../components/page";
@@ -67,7 +68,11 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
   const bots = botList.data?.bots ?? [];
   const botById = new Map<string | undefined, Bot>(bots.map((item) => [item.id, item]));
 
-  const botOf = (id: string) => ({ id, name: botById.get(id)?.name ?? id });
+  const botOf = (id: string): RowBotIdentity => {
+    const found = botById.get(id);
+
+    return { id, name: found?.name ?? id, avatar: found?.avatar };
+  };
 
   const items = attentionItems(summary.data, held.data, bot);
   const { questions, results, setup, held: heldEvents } = items;
@@ -100,7 +105,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     <FramedPage
       tabRoot
       wide
-      headerTitle="Board"
+      hideHeaderTitle
       title="Board"
       actions={
         <div className="flex items-center gap-2">
@@ -233,7 +238,7 @@ function BoardUpdates({
   botOf,
 }: {
   results: AutomationResultSummary[];
-  botOf: (id: string) => Pick<Bot, "id" | "name">;
+  botOf: (id: string) => RowBotIdentity;
   onSelectionActiveChange?: (active: boolean) => void;
 }) {
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
@@ -481,15 +486,7 @@ function QuickAddTask({
 const groupClass =
   "dex-group divide-y divide-border rounded-2xl border border-border bg-card px-2 dex-touch:px-3";
 
-function TaskRow({
-  task,
-  bot,
-  muted = false,
-}: {
-  task: TaskSummary;
-  bot: Pick<Bot, "id" | "name">;
-  muted?: boolean;
-}) {
+function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotIdentity; muted?: boolean }) {
   const hint = taskStatusHint(task);
 
   return (

@@ -385,7 +385,7 @@ test.describe("design contracts", () => {
 
     await composer.fill(cjkPrompt);
     await screen.getByRole("button", "Send message").tap();
-    await expect(screen.getByText(`echo: ${cjkPrompt}`, { exact: true })).toBeVisible();
+    await expect(screen.getByText(`echo: ${cjkPrompt}`, { exact: true }).first()).toBeVisible();
 
     const cjkProse = await browser.evaluate((needle) => {
       const el = [...document.querySelectorAll<HTMLElement>("article p")].find((node) =>
@@ -446,6 +446,97 @@ test.describe("design contracts", () => {
       );
       expect(board.needsBorderLeft).toBeGreaterThanOrEqual(1);
     }
+
+    // Board keeps one visible Board title: the content heading. The pane
+    // title bar keeps its actions (keyboard hint) without repeating it.
+    const boardTitles = await browser.evaluate(() => {
+      const bar = document.querySelector(".dex-pane-titlebar");
+      const heading = document.querySelector("#page-title");
+
+      return {
+        barText: bar?.textContent?.trim() ?? "",
+        headingText: heading?.textContent?.trim() ?? "",
+        headingVisible: !!heading && heading.getBoundingClientRect().width > 0,
+      };
+    });
+
+    expect(boardTitles.headingText, "Board names itself in the content heading").toBe("Board");
+    expect(boardTitles.headingVisible).toBe(true);
+    expect(boardTitles.barText, "pane title bar does not repeat the Board heading").not.toContain("Board");
+    expect(boardTitles.barText, "pane title bar shows no fallback title either").not.toContain("dex");
+
+    // Board rows carry the bot's full identity: pin a bot that owns Board
+    // rows to a mascot different from its hash-derived default, then its
+    // rows must show that mascot (the same source the sidebar uses).
+    const boardBaseUrl = new URL(await browser.url()).origin;
+
+    const taskList = await (await fetch(`${boardBaseUrl}/api/tasks?includeClosed=true`)).json();
+
+    const ownerId: string | undefined = (taskList.tasks ?? []).find(
+      (task: { assigneeBotId?: string; status?: string }) =>
+        task.assigneeBotId &&
+        task.assigneeBotId !== "default" &&
+        task.status !== "done" &&
+        task.status !== "cancelled",
+    )?.assigneeBotId;
+
+    expect(ownerId, "fixture has a non-default bot owning open tasks").toBeTruthy();
+
+    // SAFETY: the expect above fails the test unless ownerId is set.
+    const owner = ownerId as string;
+
+    const ownerBot = await (await fetch(`${boardBaseUrl}/api/bots/${owner}`)).json();
+
+    const currentPath = await browser.evaluate((botId) => {
+      const link = document.querySelector(`nav[aria-label="Bots"] a[href="/b/${botId}"]`);
+
+      return link?.querySelector("img")?.src ?? "";
+    }, owner);
+
+    const mascot =
+      ["cat", "dog", "fox", "bear", "owl", "robot"].find((name) => !currentPath.endsWith(`/${name}.webp`)) ??
+      "cat";
+
+    await fetch(`${boardBaseUrl}/api/bots/${owner}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...ownerBot, avatar: `mascot:${mascot}` }),
+    });
+
+    const pinnedBot = await (await fetch(`${boardBaseUrl}/api/bots/${owner}`)).json();
+
+    expect(pinnedBot.avatar, "bot accepts the pinned mascot avatar").toBe(`mascot:${mascot}`);
+
+    // SAFETY: the bot fixture always carries a name; evaluate matches rows by it.
+    const ownerName = pinnedBot.name as string;
+
+    await app.open("/board");
+
+    const rowAvatars = await browser.evaluate((botName) => {
+      const pathOf = (src: string) => {
+        try {
+          return new URL(src).pathname;
+        } catch {
+          return src;
+        }
+      };
+
+      const rows: { name: string; path: string }[] = [];
+
+      for (const row of document.querySelectorAll('span[class*="w-28"]')) {
+        const name = row.querySelector("span")?.textContent?.trim().split(/\s+/).join(" ") ?? "";
+
+        if (name === botName) rows.push({ name, path: pathOf(row.querySelector("img")?.src ?? "") });
+      }
+
+      return rows;
+    }, ownerName);
+
+    expect(rowAvatars.length, "owner bot appears on Board rows").toBeGreaterThan(0);
+    expect(
+      rowAvatars.every((row) => row.path === `/assets/bots/${mascot}.webp`),
+      "Board row avatars use the bot's chosen mascot, matching the sidebar source",
+    ).toBe(true);
 
     await app.open("/settings/general");
 

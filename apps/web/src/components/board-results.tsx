@@ -3,13 +3,13 @@ import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import type { Bot, AutomationResultSummary, BoardAttentionSession } from "../api/generated/types.gen";
+import type { AutomationResultSummary, BoardAttentionSession } from "../api/generated/types.gen";
 import { sendMessage } from "../api/generated/sdk.gen";
 import { playHaptic } from "../lib/native-host";
 import { refreshBoardAttention, refreshSessions } from "../lib/queries";
 import { useContinueResult, useDismissResults, useReadResults } from "../lib/automation-results";
 import { newId } from "../lib/utils";
-import { BotAvatar, BotMeta } from "./bot-avatar";
+import { BotAvatar, BotMeta, type RowBotIdentity } from "./bot-avatar";
 import { MarkdownBody } from "./markdown-body";
 import { Failure } from "./feedback";
 import { Button, buttonVariants } from "./ui/button";
@@ -77,7 +77,7 @@ export function QuestionRow({
   text,
   options,
 }: {
-  bot: { id: string; name: string };
+  bot: RowBotIdentity;
   session: BoardAttentionSession;
   onNavigate?: () => void;
   questionId: string;
@@ -226,7 +226,7 @@ export function ResultGroupRow({
   pending,
 }: {
   group: ResultGroup;
-  bot: Pick<Bot, "id" | "name">;
+  bot: RowBotIdentity;
   selected: ReadonlySet<string>;
   onSelect: (runId: string, checked: boolean) => void;
   pending: boolean;

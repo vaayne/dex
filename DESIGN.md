@@ -49,7 +49,8 @@ Settings text and controls must still meet WCAG AA.
 **Type.** Web content uses Geist, with system CJK fallbacks (PingFang SC,
 Hiragino Sans GB, Noto Sans SC); code and IDs use Geist Mono. Desktop type
 tiers: page titles in the content area at 30px, weight 560, tracking −0.03em
-(`font-dex-display`; the pane title bar keeps a compact semibold echo);
+(`font-dex-display`; the pane title bar keeps a compact muted echo,
+except on Board, which shows one visible title — see Board below);
 section headings at 18px weight 560; body 14px; auxiliary text 12–13px in
 metadata ink. The native shell keeps platform faces for its own chrome
 (see §5 dual-track).
@@ -165,7 +166,9 @@ radius on desktop and 20px on touch, with 16px inner list padding and one
 shared hairline between adjacent rows; titles, card edges, and page
 toolbars share the content boundary. Board task titles are the row's
 primary text (number, owner, time secondary), desktop rows at least 44px
-with columns aligned across groups; Needs you is the page's one
+with columns aligned across groups. Board shows a single visible
+"Board" title (the content heading); its pane title bar keeps only the
+keyboard hint and bot filter actions, never a second heading. Needs you is the page's one
 high-attention group — a section dot plus the per-row reason tag carry it,
 with no left bar, so its card edge aligns with every other group's, and
 narrow screens wrap secondary fields first.
