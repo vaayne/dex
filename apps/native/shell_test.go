@@ -1029,7 +1029,7 @@ func TestUserReturnsToListSourceAfterChangingBotFilter(t *testing.T) {
 	app.WaitFor("id:bot-default", time.Second)
 }
 
-func TestUserSeesOnlyThisBotsRunningSubsessionsInMainChat(t *testing.T) {
+func TestUserSeesNoSubtitleInMainChatOnTablet(t *testing.T) {
 	t.Parallel()
 	// Given two running Bots and a queued session for Dex.
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -1046,10 +1046,12 @@ func TestUserSeesOnlyThisBotsRunningSubsessionsInMainChat(t *testing.T) {
 		shell := workspaceShell{store: store}
 		return shell.chatHeading(cx, nativeRoute{kind: routeChat, botID: "default"}, false, func() string { return "Dex" })
 	}, nsgotest.Size(834, 1210), nsgotest.Environment(core.Environment{OS: core.OSIOS}))
-	// Then the subtitle shows only this Bot's running count: no "Main" label,
-	// and the queue and the other Bot are excluded.
-	if !app.Exists("text:1 running") {
-		t.Fatal("expected one running sub-session for Dex")
+	// Then the heading is single-line: no "Main" label and no running count.
+	if app.Exists("text:Main") || app.Exists("text:1 running") {
+		t.Fatal("main heading must not carry a Main or running-count subtitle")
+	}
+	if !app.Exists("text:Dex") {
+		t.Fatal("expected the Bot name as the only heading line")
 	}
 }
 
