@@ -94,9 +94,9 @@ function summaryFor(items: Item[], mode: string): Summary {
   const extra = hidden.length ? "+" + hidden.length + (hidden.some((w) => w.low) ? "!" : "") : "";
   const status = current?.status ?? items.length + " CLI";
 
-  const windows = (current?.windows ?? []).map(({ label, text, value, low, expired }) => ({
+  const windows = (current?.windows ?? []).map(({ label, value, low, expired }) => ({
     label,
-    text,
+    text: expired ? "Expired" : `${Math.round(value)}%`,
     value: expired ? 0 : value,
     low,
   }));
@@ -624,7 +624,7 @@ function DualArc({ windows, warning, status }: Pick<Summary, "windows" | "warnin
             cy="12"
             r="9"
             className="text-foreground/20"
-            transform="rotate(35 12 12)"
+            transform="rotate(-5 12 12)"
             strokeDasharray={arc(100, 0, 190).strokeDasharray}
             strokeLinecap="round"
           />
@@ -642,7 +642,7 @@ function DualArc({ windows, warning, status }: Pick<Summary, "windows" | "warnin
             cy="12"
             r="9"
             className={colors(windows[1].low)}
-            transform="rotate(35 12 12)"
+            transform="rotate(-5 12 12)"
             strokeDasharray={arc(windows[1].value, 0, 190).strokeDasharray}
             strokeLinecap="round"
           />

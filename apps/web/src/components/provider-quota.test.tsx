@@ -75,6 +75,20 @@ test("an empty account differs from an unsupported runtime", () => {
   );
 });
 
+test("quota rows round fractional percentages for display", () => {
+  const html = renderQuota({
+    supported: true,
+    rateLimited: false,
+    windows: [
+      { label: "5h", usedPercent: 10.19 },
+      { label: "Weekly", usedPercent: 92.69 },
+    ],
+  });
+
+  expect(html).toContain("10%");
+  expect(html).toContain("93%");
+});
+
 test("remaining preserves the raw warning boundary and only hides reset windows", () => {
   const now = Date.now();
 
