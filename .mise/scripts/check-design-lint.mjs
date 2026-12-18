@@ -114,6 +114,46 @@ const INLINE_BANNED_PROPS = [
   "transition", "animation", "boxShadow",
 ];
 
+function checkInlineStyles(file, text) {
+  for (const style of text.matchAll(/(?<![\w-])style\s*=\s*\{\s*\{/g)) {
+    const start = style.index + style[0].length;
+    let depth = 1;
+    // Ignore braces inside strings and comments when finding the object end.
+    const tokens = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*|[{}]/g;
+    tokens.lastIndex = start;
+    for (let token; (token = tokens.exec(text)); ) {
+      if (token[0] === "{") depth++;
+      if (token[0] === "}") depth--;
+      if (depth !== 0) continue;
+
+      const body = text.slice(start, token.index);
+      const lineNo = text.slice(0, style.index).split("\n").length;
+      for (const prop of INLINE_BANNED_PROPS)
+        if (new RegExp(`\\b${prop}\\s*:`).test(body))
+          report(file, lineNo, "inline-style", `inline style sets ${prop}, bypassing tokens`, "use a semantic utility class or generated token");
+      const numeric = /\b(width|height|maxWidth|minWidth|maxHeight|minHeight|top|left|right|bottom|gap|margin[A-Za-z]*|padding[A-Za-z]*)\s*:\s*-?\d/.exec(body);
+      if (numeric)
+        report(file, lineNo, "inline-style", `inline style sets literal ${numeric[1]}`, "use a utility class or a data-driven variable");
+      break;
+    }
+  }
+}
+
+function checkCssMotion(file, text) {
+  const css = text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+  for (const match of css.matchAll(/(?:^|(?<=[{;]))[ \t]*((?:animation|transition)(?:-[a-z]+)?\s*:[^;{}]+)/gm)) {
+    const declaration = match[1];
+    // The reduced-motion kill switch may use the raw 0.01ms duration.
+    const durations = [...declaration.matchAll(/(?<![\w-])(\d+(?:\.\d+)?)(ms|s)\b/g)]
+      .map((m) => m[0])
+      .filter((value) => value !== "0.01ms");
+    if (durations.length > 0) {
+      const lineNo = css.slice(0, match.index).split("\n").length;
+      report(file, lineNo, "motion-arbitrary", `raw duration ${durations.join(", ")} in CSS`, "use a generated --dex-duration-* variable from tokens.json");
+    }
+  }
+}
+
 function checkWebLine(file, line, lineNo, isCss) {
   const inUi = file.includes("/components/ui/");
   const add = (rule, detail, fix) => report(file, lineNo, rule, detail, fix);
@@ -141,17 +181,6 @@ function checkWebLine(file, line, lineNo, isCss) {
     if (/transition-\[[^\]]*\d+(?:ms|s)\b/.test(line))
       add("motion-arbitrary", "duration inside arbitrary transition", "use a named duration-* utility with transition-[property] only");
 
-    const styleAt = line.indexOf("style={{");
-    if (styleAt >= 0) {
-      const rest = line.slice(styleAt);
-      for (const prop of INLINE_BANNED_PROPS)
-        if (new RegExp(`\\b${prop}\\s*:`).test(rest))
-          add("inline-style", `inline style sets ${prop}, bypassing tokens`, "use a semantic utility class or generated token");
-      const numeric = /\b(width|height|maxWidth|minWidth|maxHeight|minHeight|top|left|right|bottom|gap|margin[A-Za-z]*|padding[A-Za-z]*)\s*:\s*-?\d/.exec(rest);
-      if (numeric)
-        add("inline-style", `inline style sets literal ${numeric[1]}`, "use a utility class or a data-driven variable");
-    }
-
     if (!file.endsWith(".css")) {
       if (/data-emphasis\s*=/.test(line) && !file.endsWith("components/ui/button.tsx"))
         add("component-bypass", "hand-set data-emphasis outside the Button primitive", "pass variant to Button; it owns the emphasis mapping");
@@ -161,17 +190,9 @@ function checkWebLine(file, line, lineNo, isCss) {
   }
 
   if (isCss) {
-    const trimmed = line.trim();
-    // The reduced-motion kill switch is the accessibility mechanism itself;
-    // its 0.01ms literal is the one sanctioned raw duration in CSS.
-    const durationLiterals = [...line.matchAll(/(?<![\w-])(\d+(?:\.\d+)?)(ms|s)\b/g)]
-      .map((m) => m[0])
-      .filter((v) => v !== "0.01ms");
     const motionVar = /var\(--dex-duration-(\d+)\)/.exec(line);
     if (motionVar && !tokenDurations.has(Number(motionVar[1])))
       add("motion-token", `duration token --dex-duration-${motionVar[1]} is not in tokens.json meta.motion`, "add the value to tokens.json meta.motion.durations and regenerate the theme");
-    if (durationLiterals.length > 0 && /(animation|transition)/.test(line) && !line.includes("var(--dex-duration-"))
-      add("motion-arbitrary", `raw duration ${durationLiterals.join(", ")} in CSS`, "use a generated --dex-duration-* variable from tokens.json");
     if (/cubic-bezier\(/.test(line) && !file.endsWith("src/styles.css"))
       add("motion-arbitrary", "cubic-bezier easing outside styles.css", "define motion once in styles.css (--ease-out-strong)");
     const fontSize = /font-size\s*:\s*([^;]+);/.exec(line);
@@ -183,7 +204,6 @@ function checkWebLine(file, line, lineNo, isCss) {
     const lineHeight = /line-height\s*:\s*([^;]+);/.exec(line);
     if (lineHeight && !lineHeight[1].startsWith("var(") && !/^\d(?:\.\d+)?$/.test(lineHeight[1].trim()))
       add("line-height-literal", `CSS line-height: ${lineHeight[1].trim()}`, "use a unitless ratio in styles.css or a leading-* utility");
-    void trimmed;
   }
 }
 
@@ -221,14 +241,21 @@ function checkFocus(file, text) {
   }
 }
 
+function checkWebFile(file, text) {
+  const isCss = file.endsWith(".css");
+  text.split("\n").forEach((line, i) => checkWebLine(file, line, i + 1, isCss));
+  if (isCss) checkCssMotion(file, text);
+  else if (!file.includes("/components/ui/")) {
+    checkInlineStyles(file, text);
+    checkFocus(file, text);
+  }
+}
+
 function runWeb() {
   const files = trackedFiles(["apps/web/src"]).filter((f) => /\.(ts|tsx|css)$/.test(f));
   for (const file of files) {
     if (/\.test\.(ts|tsx)$/.test(file)) continue;
-    const text = readFileSync(`${root}/${file}`, "utf8");
-    const isCss = file.endsWith(".css");
-    text.split("\n").forEach((line, i) => checkWebLine(file, line, i + 1, isCss));
-    if (!isCss && !file.includes("/components/ui/")) checkFocus(file, text);
+    checkWebFile(file, readFileSync(`${root}/${file}`, "utf8"));
   }
 }
 
@@ -241,10 +268,12 @@ function checkNativeLine(file, line, lineNo) {
   }
   if (/FontWeight\s*[:=]\s*\d/.test(line))
     add("native-font-weight", "numeric FontWeight literal", "use ui.Medium/Semibold/Bold or sizes.WeightName");
-  const pt = /(MinWidth|MinHeight|MaxWidth|MaxHeight|Width|Height)\s*[:=]\s*core\.Pt\((\d+)\)/.exec(line);
-  // A 1pt rule is a platform hairline (dividers), not a layout size.
-  if (pt && Number(pt[2]) !== 0 && Number(pt[2]) !== 1 && Number(pt[2]) % 4 !== 0)
-    add("native-size-grid", `${pt[1]} core.Pt(${pt[2]}) is off the 4pt grid`, "round to a multiple of 4 or use a shellSizes token");
+  for (const [, field, value] of line.matchAll(/(MinWidth|MinHeight|MaxWidth|MaxHeight|Width|Height)\s*[:=]\s*core\.Pt\((\d+)\)/g)) {
+    // A 1pt rule is a platform hairline (dividers), not a layout size.
+    const points = Number(value);
+    if (points !== 1 && points % 4 !== 0)
+      add("native-size-grid", `${field} core.Pt(${value}) is off the 4pt grid`, "round to a multiple of 4 or use a shellSizes token");
+  }
   const radius = /CornerRadius\s*:\s*(\d+)/.exec(line);
   if (radius) {
     const n = Number(radius[1]);
@@ -285,12 +314,27 @@ const selfTestCases = [
   ["web", `<div className="animate-[pop-in_160ms_ease_both]" />`, true],
   ["web", `<div className="dex-anim-pop-sm duration-150" />`, false],
   ["web", `style={{ fontSize: 13 }}`, true],
+  ["web", `<p style={{
+    fontSize: 13
+  }}>x</p>`, true],
+  ["web", `<p style={{
+    width: \`\${usage.pct}%\`
+  }}>x</p>`, false],
   ["web", `style={{ width: w.value + "%" }}`, false],
   ["web", `style={{ maxWidth: 390 }}`, true],
   ["web", `<span data-emphasis="accent" />`, true],
   ["css", `.a { font-size: 13px; }`, true],
   ["css", `.a { font-size: var(--dex-body); }`, false],
   ["css", `.a { animation: pop 160ms ease-out; }`, true],
+  ["css", `.a { transition: width var(--dex-duration-240), opacity 240ms; }`, true],
+  ["css", `.a {
+    transition:
+      opacity 240ms;
+  }`, true],
+  ["css", `.a {
+    transition:
+      opacity var(--dex-duration-160);
+  }`, false],
   ["css", `.a { animation: pop var(--dex-duration-160) ease-out; }`, false],
   ["css", `.a { animation: pop var(--dex-duration-999) ease-out; }`, true],
   ["css", `@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }`, false],
@@ -299,6 +343,8 @@ const selfTestCases = [
   ["native", `core.Style{FontWeight: 600}`, true],
   ["native", `core.Style{MaxWidth: core.Pt(110)}`, true],
   ["native", `core.Style{MaxWidth: core.Pt(112)}`, false],
+  ["native", `core.Style{Width: core.Pt(16), Height: core.Pt(18)}`, true],
+  ["native", `core.Style{Width: core.Pt(16), Height: core.Pt(20)}`, false],
   ["native", `core.Style{Width: core.Pt(12), CornerRadius: 6}`, false],
   ["native", `core.Style{CornerRadius: 7}`, true],
   ["native", `core.Style{FontSize: sizes.Body, LineHeight: 19}`, true],
@@ -310,8 +356,8 @@ function runSelfTest() {
   let failures = 0;
   for (const [mode, code, shouldFail] of selfTestCases) {
     violations.length = 0;
-    if (mode === "css") checkWebLine("apps/web/src/styles.css", code, 1, true);
-    else if (mode === "web") checkWebLine("apps/web/src/components/probe.tsx", code, 1, false);
+    if (mode === "css") checkWebFile("apps/web/src/styles.css", code);
+    else if (mode === "web") checkWebFile("apps/web/src/components/probe.tsx", code);
     else checkNativeLine("apps/native/probe.go", code, 1);
     const failed = violations.length > 0;
     if (failed !== shouldFail) {
