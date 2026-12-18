@@ -46,6 +46,14 @@ const toneClasses: Record<StatusBadgeTone, string> = {
   accent: "bg-primary/10 text-primary",
 };
 
+const dotClasses: Record<StatusBadgeTone, string> = {
+  neutral: "bg-muted-foreground",
+  positive: "bg-green-solid",
+  notice: "bg-orange-solid",
+  negative: "bg-red-solid",
+  accent: "bg-primary",
+};
+
 export function statusBadgeMeta(status: StatusBadgeStatus) {
   return statusMeta[status];
 }
@@ -80,7 +88,13 @@ export function StatusBadge({
       )}
       {...props}
     >
-      {dot && <span aria-hidden className="size-1.5 rounded-full bg-current" />}
+      {dot && (
+        <span
+          aria-hidden
+          data-status-dot
+          className={cn("status-badge-dot size-1.5 rounded-full", dotClasses[resolvedTone])}
+        />
+      )}
       {label ?? meta.label}
     </Badge>
   );

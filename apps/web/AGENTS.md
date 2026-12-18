@@ -21,6 +21,10 @@ as a visual reference. Follow the
 [cross-platform UI parity rule](../../.agents/rules/implementation.md#cross-platform-ui)
 to keep Web and native clients in sync.
 
+The Web primitive contract is machine-checkable. `Button` variants are exactly `accent`, `default`, `secondary`, `outline`, `ghost`, `destructive`, and `link`, mapped to `data-emphasis` values `accent`, `primary`, `secondary`, `outline`, `quiet`, `negative`, and `link`. Every Button emits `data-slot="button"`; a visible screen has at most one `data-emphasis="accent"`. Use `accent` only for the single primary CTA or human approval gate. Use `default` for regular high-contrast actions.
+
+`StatusBadge` accepts only `neutral`, `positive`, `notice`, `negative`, and `accent`. Keep its text tone and status-dot class as separate slots. Status dots must use solid status tokens, while badge text uses status text tokens. Web content has exactly Pointer and Touch density modes. Do not add iOS or Android branches in Web CSS or business components. HIG and Material differences belong in `apps/native`.
+
 Compose the stock shadcn components in `src/components/ui/` (including
 `collapsible.tsx`, `trace.tsx`, `button.tsx`, and `status-badge.tsx`) in
 domain components. Use `Button` for actions and `StatusBadge` for task and
