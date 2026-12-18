@@ -65,8 +65,8 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 
 	view := sessionActivity(board, nil, now, visits, sessionKey{"ops", 20})
 
-	if len(view.needs) != 1 {
-		t.Fatalf("needs = %+v, want 1 item", view.needs)
+	if len(view.needs) != 2 {
+		t.Fatalf("needs = %+v, want the Main wait and the failed child", view.needs)
 	}
 	if view.needs[0].BotID != "default" || view.needs[0].ID != 100 || !view.needs[0].main || view.needs[0].title != "Main" {
 		t.Fatalf("main needs row = %+v, want real ID 100 and main=true", view.needs[0])
@@ -75,7 +75,7 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		t.Fatalf("main row route() = %+v, want /b/default", got)
 	}
 	var foundChild bool
-	for _, row := range view.unreadDone {
+	for _, row := range view.needs {
 		if row.BotID == "ops" && row.ID == 2 {
 			foundChild = true
 			if row.parentTitle != parentTitle || !row.unread {
@@ -87,7 +87,7 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		}
 	}
 	if !foundChild {
-		t.Fatal("penetrated child failed session missing from Recent")
+		t.Fatal("penetrated child failed session missing from Needs you")
 	}
 
 	if len(view.running) != 5 {
@@ -101,19 +101,19 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		t.Fatalf("running texts = %+v, want 101:'1 monitor', 5:'2 monitors', 6:'Queued'", monitorTexts)
 	}
 
-	if len(view.unreadDone) != 2 || view.unreadDone[0].ID != 10 || !view.unreadDone[0].unread {
-		t.Fatalf("unreadDone = %+v, want failed and eligible done", view.unreadDone)
+	if len(view.unreadDone) != 1 || view.unreadDone[0].ID != 10 || !view.unreadDone[0].unread {
+		t.Fatalf("unreadDone = %+v, want only the eligible done session", view.unreadDone)
 	}
 
-	if len(view.recent) != 3 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[2].ID != 32 {
-		t.Fatalf("recent = %+v, want 3 items starting with id 30 ('Visited live title') and ending with 32", view.recent)
+	if len(view.recent) != 5 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[4].ID != 34 {
+		t.Fatalf("recent = %+v, want 5 visit items starting with id 30 ('Visited live title') and ending with 34", view.recent)
 	}
 
 	// Pill priority: needs > running > unread > idle.
 	if view.pill.tone != pillToneNeeds || view.pill.count != 1 || view.pill.text != "1 needs you" {
 		t.Fatalf("pill = %+v, want needs(1)", view.pill)
 	}
-	if view.label != "Sessions: 1 needs you, 5 running, 2 unread" {
+	if view.label != "Sessions: 1 needs you, 5 running, 1 unread" {
 		t.Fatalf("label = %q", view.label)
 	}
 
@@ -193,7 +193,7 @@ func TestUserFindsUnreadSessionsInDesktopSidebar(t *testing.T) {
 	}
 
 	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:sidebar-sessions-recent", 15*time.Second)
+	app.WaitFor("id:sidebar-sessions-unread", 15*time.Second)
 	app.WaitFor("id:sidebar-session-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
 	if app.Exists("id:open-activity") || app.Exists("id:right-panel") {
 		t.Fatal("desktop has an Activity control outside the sidebar")
@@ -392,7 +392,7 @@ func TestActivityCountsOnlyOwnerActions(t *testing.T) {
 	board.TaskAttention = &[]api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "ops"}}
 	board.Automations = []api.BoardAttentionAutomation{{BotId: "editor", Name: "Digest", Setup: true}}
 	v := sessionActivity(board, nil, 0, nil, sessionKey{})
-	if v.need != 2 || len(v.targets) != 2 || v.targets[0].route.path() != "/board/T-1" || v.targets[1].route.path() != "/b/editor/bot" {
+	if v.need != 2 || len(v.targets) != 2 || len(v.tasks) != 1 || v.tasks[0].botID != "ops" || v.targets[0].route.path() != "/board/T-1" || v.targets[1].route.path() != "/b/editor/bot" {
 		t.Fatalf("task and setup: %+v", v)
 	}
 	board.Sessions = []api.BoardAttentionSession{{BotId: "ops", Id: 42, Question: &api.BoardAttentionQuestion{Id: "ask"}}}

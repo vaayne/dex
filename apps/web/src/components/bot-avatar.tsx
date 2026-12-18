@@ -1,3 +1,4 @@
+import { LoaderCircle } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { cn } from "../lib/utils";
 
@@ -47,6 +48,48 @@ export function BotAvatar({ bot, className }: { bot: Pick<Bot, "id" | "name">; c
 
   return (
     <img aria-hidden alt="" src={src} className={cn("size-6 shrink-0 rounded-md object-cover", className)} />
+  );
+}
+
+/**
+ * Session state drawn on the Bot avatar: a rotating accent arc while Running, a static orange
+ * ring while it Needs you, and a corner dot for Unread (blue) or Failed (red). Recent avatars
+ * are desaturated and dimmed. At most a ring plus a dot; the image source stays BotAvatar's.
+ */
+export function BotAvatarStatus({
+  bot,
+  ring,
+  dot,
+  dim = false,
+  className,
+}: {
+  bot: Pick<Bot, "id" | "name">;
+  ring?: "running" | "needs";
+  dot?: "unread" | "failed";
+  dim?: boolean;
+  className?: string;
+}) {
+  return (
+    <span className="relative inline-flex shrink-0">
+      <BotAvatar bot={bot} className={cn(className, dim && "saturate-50 brightness-75")} />
+      {ring === "needs" ? (
+        <span aria-hidden className="absolute -inset-0.5 rounded-lg border-2 border-orange-solid" />
+      ) : null}
+      {ring === "running" ? (
+        <span aria-hidden className="absolute -inset-[3px] text-primary">
+          <LoaderCircle className="size-full motion-safe:animate-spin" />
+        </span>
+      ) : null}
+      {dot ? (
+        <span
+          aria-hidden
+          className={cn(
+            "absolute -right-0.5 -bottom-0.5 size-2 rounded-full",
+            dot === "failed" ? "bg-red-solid" : "bg-blue-solid",
+          )}
+        />
+      ) : null}
+    </span>
   );
 }
 

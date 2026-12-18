@@ -74,9 +74,9 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 		t.Fatal("navigating via the tabs replaced the canvas")
 	}
 
-	app.AccessibilityAction("id:open-activity", core.ActionActivate)
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
+	app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.WaitForGone(workspaceView, 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, canvasVisible, "false") })
@@ -97,9 +97,9 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes","main":false}`)
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
-	app.AccessibilityAction("id:open-activity", core.ActionActivate)
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
+	app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.Back()
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
@@ -595,10 +595,13 @@ func TestUserOpensSessionsOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		embeddedReady(app)
 		embeddedRoute(app, "/b/default")
 		if width == 393 {
-			app.Press("id:open-activity")
-			app.WaitFor("id:activity-sheet", 10*time.Second)
+			if app.Exists("id:open-activity") {
+				t.Fatal("phone has an Activity button outside the drawer")
+			}
+			app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+			app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
 			app.Back()
-			app.WaitForGone("id:activity-sheet", 10*time.Second)
+			app.WaitForGone("id:sidebar-drawer", 10*time.Second)
 		} else {
 			app.WaitFor("id:sidebar-all-sessions", 10*time.Second)
 			if app.Exists("id:open-activity") || app.Exists("id:right-panel") {
@@ -608,8 +611,8 @@ func TestUserOpensSessionsOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		embeddedRoute(app, "/board")
 		app.WaitFor("id:route-header >> text:Board", 10*time.Second)
 		if width == 393 {
-			app.Press("id:open-activity")
-			app.Press("id:all-sessions")
+			app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+			app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 		} else {
 			app.Press("id:sidebar-all-sessions")
 		}

@@ -40,9 +40,9 @@ export function activity(
     now,
   ).map((row) => ({ ...row, ...sidebarStatus(row, now) }));
 
-  // Needs you: open questions and approvals, including penetrated child sessions.
-  // Stalled and offline Sessions are still running; failed results are unread.
-  const needs = projected.filter((row) => row.state === "attention");
+  // Needs you: open questions and approvals including penetrated child sessions, and failures.
+  // Stalled and offline Sessions are still running.
+  const needs = projected.filter((row) => row.state === "attention" || row.state === "failed");
   const needsKeys = new Set(needs.map(sessionKey));
 
   // Running: active work, queued work, or sessions holding active Monitors.
@@ -54,21 +54,20 @@ export function activity(
       (runningStates.has(row.state) || (row.activeMonitors ?? 0) > 0),
   );
 
-  // Unread results live at the top of Recent with a green or red dot and one-click mark-read.
+  // Unread results are finished Sessions the Owner has not read yet.
   // A done Session that still holds active Monitors stays only in Running.
   const runningKeys = new Set(running.map(sessionKey));
 
   const unreadDone = projected.filter(
     (row) =>
-      !runningKeys.has(sessionKey(row)) &&
-      (row.state === "failed" || (!row.main && row.state === "done" && eligible.has(sessionKey(row)))),
+      !runningKeys.has(sessionKey(row)) && !row.main && row.state === "done" && eligible.has(sessionKey(row)),
   );
 
   const status = [...needs, ...running, ...unreadDone];
   const occupied = new Set(status.map(sessionKey));
 
-  // Keep Recent compact: unread completions and visits share five rows.
-  const recentLimit = Math.max(0, 5 - unreadDone.length);
+  // Recent holds only read visits, capped at five rows. Unread results are their own group.
+  const recentLimit = 5;
 
   const recent: RecentRow[] = visits
     .filter((row) => !occupied.has(sessionKey(row)) && sessionKey(row) !== current)
@@ -121,8 +120,13 @@ export function activity(
     unreadDone.length && `${unreadDone.length} unread`,
   ].filter(Boolean);
 
+  // Tasks awaiting the Owner (in review or needing attention) belong to Needs you.
+  // The Board endpoint already filters them; the sidebar shows them beside questions.
+  const taskNeeds = board?.taskAttention ?? [];
+
   return {
     needs,
+    taskNeeds,
     running,
     unreadDone: unreadRows,
     status,

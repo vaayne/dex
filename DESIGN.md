@@ -174,14 +174,25 @@ sets the order of the shell and workspace changes.
   menu). The status dot reflects only that Bot's Main session: `needs` when Main
   waits for the Owner, asks a question, or is stalled, and `working` while Main
   runs or queues input; child sessions, Tasks, and Automations never light it.
-  Put Sessions below Bots in the expanded sidebar and drawer. Show
-  Needs you, Running, and Recent from the session activity data. Hide empty
-  groups. Include the Bot name on each row and link to All sessions at
-  `/sessions`. In the rail, use one icon for the same destination.
+  Put Sessions below Bots in the expanded sidebar and drawer. Group them
+  Needs you → Running → Unread → Recent from the session activity data, with
+  a count in each heading. Hide empty groups, show at most five Recent
+  visits, and pin All sessions at `/sessions` below the groups. A Session
+  appears in only its highest-priority group: Needs you holds open questions,
+  Tasks in review or needing attention, and failures; Running holds
+  in-progress turns; Unread holds finished results the Owner has not read.
+  Rows are a single line — status avatar plus title — with the Bot name in
+  the tooltip and accessible label. State is drawn on the avatar (the shared
+  `BotAvatarStatus` variant): a rotating accent arc while Running (static
+  under reduced motion), a static orange ring for Needs you, a blue corner
+  dot for Unread and a red one for Failed, and a desaturated, dimmed avatar
+  for Recent. Green never denotes Session state. The compact rail and Pad
+  rail show the same grouped avatars as icon buttons above All sessions.
   Anchor Settings and workspace switching in the footer.
 - **Session navigation.** Use the left sidebar and drawer for session
-  navigation. On native phones with bottom tabs, the header status button
-  opens the Live Sessions sheet.
+  navigation on every platform. There is no separate header Sessions button
+  or sheet; on native phones the sidebar toggle carries an orange badge
+  while anything Needs you.
 - **Chat.** Use one left-aligned shell header where the Bot title is a
   `[BotAvatar + Bot name + ChevronDown]` dropdown menu across Main Chat, child
   Sessions, Task Sessions, Automation runs, and Bot sub-pages (`Main chat`,

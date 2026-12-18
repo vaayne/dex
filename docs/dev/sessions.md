@@ -109,8 +109,8 @@ the Owner can take.
 `POST /api/bots/{botId}/sessions/{sessionId}/seen` sets `sessions.seen_at`.
 It changes the row only when a result is unread. The Web session page calls
 it while the page is visible and the Board reports an unread result for that
-session. Any unread row can be marked as read without opening it, and **Mark read**
-in **Recent** marks all unread `done` results. Neither changes `updatedAt`.
+session. Opening the Session marks its result as read. Neither changes
+`updatedAt`.
 Admission, seen changes, and Runner connections
 refresh both navigation and Board data.
 

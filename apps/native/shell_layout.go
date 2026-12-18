@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"net/url"
 	"slices"
@@ -223,21 +224,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		})
 	}
 	var sessionParent *nativeRoute
-	openActivity := core.NewSignal(cx, false)
-	setActivity := openActivity.Set
-	cx.Effect(func() {
-		if !tabs() {
-			setActivity(false)
-		}
-	})
-	activityAnchor := new(core.Ref)
-	s.toggleActivity = func() {
-		if tabs() {
-			setActivity(!openActivity.GetUntracked())
-		} else {
-			s.open(nativeRoute{kind: routeSessions})
-		}
-	}
 	s.recents = newRecentVisits(cx, workspace)
 	liveSessions := newLiveSessionsState(cx, s, active, tabs)
 
@@ -246,9 +232,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	s.activeRoute = active
 	setRoute := func(next nativeRoute, globalListEntry bool) {
 		previous := active()
-		if openActivity.GetUntracked() {
-			setActivity(false)
-		}
 		listParent.Set(updateListParent(listParent.GetUntracked(), previous, next, globalListEntry))
 		if next == previous {
 			return
@@ -311,7 +294,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		return tabParent(r, listParent.Get())
 	}
 	s.showTabBar = func() bool {
-		return tabs() && parent() == nil && !activeOverlay() && !s.search.Get() && !s.createBot.Get() && !openActivity.Get() && !s.switcherOpen.Get() && cx.Env().KeyboardHeight() == 0
+		return tabs() && parent() == nil && !activeOverlay() && !s.search.Get() && !s.createBot.Get() && !s.switcherOpen.Get() && cx.Env().KeyboardHeight() == 0
 	}
 	s.showBack = func() bool { return tabs() && (activeOverlay() || parent() != nil) }
 	// NSGo dismisses the native preview dialog before dispatching to the shell Back handler.
@@ -323,8 +306,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			s.createBot.Set(false)
 		case s.search.Get():
 			s.search.Set(false)
-		case openActivity.Get():
-			setActivity(false)
 		case drawerOpen.Get():
 			drawerOpen.Set(false)
 		case activeOverlay():
@@ -711,12 +692,35 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 								s.open(nativeRoute{kind: routeChat, botID: botID})
 							}, children...))
 						}
-						items = append(items,
-							railButton("rail-create-bot", locales.CreateBot(cx), nil, func() { s.createBot.Set(true) }, ui.Icon(lucide.Plus, 16, colors.Muted)),
-							railButton("rail-sessions", locales.AllSessions(cx), func() bool { return active().kind == routeSessions }, func() {
-								s.open(nativeRoute{kind: routeSessions})
-							}, ui.Icon(lucide.Activity, 16, colors.Muted)),
-						)
+						items = append(items, railButton("rail-create-bot", locales.CreateBot(cx), nil, func() { s.createBot.Set(true) }, ui.Icon(lucide.Plus, 16, colors.Muted)))
+						model := liveSessions.model()
+						railAvatar := func(testID, label string, route nativeRoute, avatar core.Node) {
+							items = append(items, railButton(testID, label, func() bool { return route == active() }, func() { s.open(route) }, avatar))
+						}
+						for _, row := range model.needs {
+							r := row.route()
+							_, _, statusLabel := sessionStatus(cx, row.state)
+							if row.state == api.SessionActivityStateFailed {
+								statusLabel = locales.SessionFailed(cx)
+							}
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 24, avatarRing("needs"), avatarDot(row, "needs"), false))
+						}
+						for _, task := range model.tasks {
+							railAvatar("rail-task-"+task.detail, task.title+" · "+locales.SessionNeedsYou(cx)+" · "+s.botName(cx, task.botID), task.route, botAvatarStatus(cx, task.botID, s.botName(cx, task.botID), 24, "needs", "", false))
+						}
+						for _, row := range model.running {
+							r := row.route()
+							_, _, statusLabel := sessionStatus(cx, row.state)
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 24, avatarRing("running"), avatarDot(row, "running"), false))
+						}
+						for _, row := range model.unreadDone {
+							r := row.route()
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · Unread · "+s.botName(cx, row.BotID), r, botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 24, avatarRing("unread"), avatarDot(row, "unread"), false))
+						}
+						for _, visit := range model.recent {
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", visit.BotID, visit.ID), visit.Title+" · "+s.botName(cx, visit.BotID), visit.route(), botAvatarStatus(cx, visit.BotID, s.botName(cx, visit.BotID), 24, "", "", true))
+						}
+						items = append(items, railButton("rail-sessions", locales.AllSessions(cx), func() bool { return active().kind == routeSessions }, func() { s.open(nativeRoute{kind: routeSessions}) }, ui.Icon(lucide.Activity, 16, colors.Muted)))
 						return core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 0)}, Children: items}
 					}),
 				},
@@ -829,7 +833,27 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		MaxWidth:      360,
 		Sidebar:       []core.Node{searchRow, dockedSide},
 		SidebarFooter: sidebarFooter("sidebar", false),
-		Header: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+		Header: []core.Node{core.Dynamic(func(menuCx *core.Scope) core.Node {
+			if !tabs() || active().kind == routeBots {
+				return nil
+			}
+			return base.Button{
+				TestID: "open-drawer", Label: locales.MenuToggleSidebar(menuCx),
+				OnPress: func(core.PressEvent) { toggle() },
+				Style:   core.Style{Width: core.Pt(sizes.Target), Height: core.Pt(sizes.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Cursor: core.CursorDefault},
+				Children: []core.Node{
+					ui.Icon(lucide.PanelLeft, sizes.HeaderIcon, colors.Text),
+					core.Show{
+						When: func() bool { m := liveSessions.model(); return len(m.needs)+len(m.tasks) > 0 },
+						Then: func(*core.Scope) core.Node {
+							return core.View{TestID: "menu-needs-badge", Style: core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style {
+								return core.Style{Background: menuCx.Palette().Colors["warningSolid"]}
+							}}
+						},
+					},
+				},
+			}
+		}), core.Dynamic(func(cx *core.Scope) core.Node {
 			if !s.showBack() {
 				return nil
 			}
@@ -879,12 +903,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 						}
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: controls}
 					}),
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						if !tabs() {
-							return nil
-						}
-						return s.activityControl(cx, openActivity.Get, activityAnchor, liveSessions)
-					}),
 				},
 			},
 		},
@@ -905,17 +923,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			s.artifactViewer.dialog(cx),
 		},
 	}
-
-	layout.Content = append(layout.Content, base.Sheet{
-		TestID: "activity-sheet", Label: "Live sessions", CloseOnSwipe: true, OnClose: activityAnchor.Focus,
-		Open:          func() bool { return tabs() && openActivity.Get() },
-		OnOpenChange:  func(open bool, _ base.Reason) { setActivity(open) },
-		BackdropStyle: core.Style{Background: ui.Alpha(colors.Text(), .3)},
-		PopupStyleFunc: func() core.Style {
-			return core.Style{Background: cx.Palette().Surface, CornerRadius: ui.RadiusCard, Padding: core.Edges{Bottom: cx.Env().SafeArea().Bottom}}
-		},
-		Children: []core.Node{s.activityContent(cx, active, liveSessions)},
-	})
 
 	return layout
 }
