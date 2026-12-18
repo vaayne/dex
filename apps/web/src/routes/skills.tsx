@@ -199,7 +199,7 @@ function BotCatalog({ mode, focus }: { mode: CatalogSection; focus: boolean }) {
               items={query.data.servers.map((server) => (
                 <ServerRow key={server.name} server={server} botId={botId} />
               ))}
-              empty="No MCP servers available to this Bot."
+              empty="No MCP available to this Bot."
             />
           </Section>
           {reload.isError ? (
@@ -428,7 +428,7 @@ export function useAuthorizeMcp(botId?: string) {
     mutationFn: async ({ name, scope }: { name: string; scope: IntegrationScope }) => {
       const nativeHost = isNativeWorkspace() && supportsNativeOAuth();
       const inLocal = isLocalNativeWorkspace();
-      const updateApp = "Update the Dex app to authorize MCP servers in a local workspace.";
+      const updateApp = "Update the Dex app to authorize MCP connections in a local workspace.";
 
       if (inLocal && !nativeHost) throw new Error(updateApp);
 

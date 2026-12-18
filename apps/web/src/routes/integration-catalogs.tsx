@@ -303,7 +303,7 @@ export function McpCatalog({
         </div>
         {/* One menu instead of a chip strip, so no category is cut off at the window edge. */}
         <Select
-          aria-label="MCP server category"
+          aria-label="MCP category"
           className="h-10 rounded-lg border-transparent bg-muted/60 sm:w-52"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
@@ -324,7 +324,7 @@ export function McpCatalog({
             ))}
           </ul>
         ) : filter === "Configured" && servers ? (
-          <p className="text-sm text-muted-foreground">No shared MCP servers yet.</p>
+          <p className="text-sm text-muted-foreground">No shared MCP yet.</p>
         ) : null
       ) : null}
       {groups.length ? (
@@ -391,7 +391,7 @@ export function McpCatalog({
           title="MCP Registry"
           query={query}
           empty={entries.length ? undefined : "No matching servers in MCP Registry."}
-          more="Load more MCP servers"
+          more="Load more"
         >
           {entries.map((entry) => (
             <RegistryRow key={`${entry.name}:${entry.version}`} entry={entry} onAdd={onAdd} />
