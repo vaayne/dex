@@ -73,7 +73,7 @@ export function RunnerDesktop({
   runnerName,
   online,
   autoOpen = false,
-  startViewOnly = false,
+  startViewOnly = true,
 }: {
   runnerId: string;
   runnerName: string;
@@ -152,7 +152,7 @@ function DesktopView({
   runnerId,
   runnerName,
   autoOpen,
-  startViewOnly = false,
+  startViewOnly = true,
 }: {
   runnerId: string;
   runnerName: string;
@@ -181,32 +181,52 @@ function DesktopView({
 
   const [controlling, setControlling] = useState(!startViewOnly);
 
-  const callbacks = useCallback((): DesktopCallbacks => {
-    return {
-      onConnect: () => {
-        setPhase("connected");
-        setPassword("");
-      },
-      onDisconnect: (clean) => {
-        clientRef.current = null;
+  // Callbacks carry the connection generation they were built for. A stale
+  // client (replaced, closed, or unmounted) must not move phase, message, or
+  // control state owned by the current connection.
+  const callbacks = useCallback(
+    (generation: number): DesktopCallbacks => {
+      const current = () => generation === connectGeneration.current;
 
-        if (clean) {
-          setPhase("closed");
-        } else {
+      return {
+        onConnect: () => {
+          if (!current()) return;
+
+          setPhase("connected");
+          setPassword("");
+        },
+        onDisconnect: (clean) => {
+          if (!current()) return;
+
+          clientRef.current = null;
+          credentialsRef.current = {};
+          setPassword("");
+          setUsername("");
+          setControlling(!startViewOnly);
+
+          if (clean) {
+            setPhase("closed");
+          } else {
+            setPhase("failed");
+            setMessage("Connection to the Runner desktop ended unexpectedly.");
+          }
+        },
+        onSecurityFailure: () => {
+          if (!current()) return;
+
           setPhase("failed");
-          setMessage("Connection to the Runner desktop ended unexpectedly.");
-        }
-      },
-      onSecurityFailure: () => {
-        setPhase("failed");
-        setMessage("The VNC server refused the connection (authentication or security type).");
-      },
-      onCredentialsRequired: (types) => {
-        setAuthTypes(types);
-        setPhase("auth");
-      },
-    };
-  }, []);
+          setMessage("The VNC server refused the connection (authentication or security type).");
+        },
+        onCredentialsRequired: (types) => {
+          if (!current()) return;
+
+          setAuthTypes(types);
+          setPhase("auth");
+        },
+      };
+    },
+    [startViewOnly],
+  );
 
   useEffect(() => {
     if (!autoOpen) return;
@@ -217,13 +237,16 @@ function DesktopView({
 
     setPhase("connecting");
     setMessage("");
+    setControlling(!startViewOnly);
+
+    const generation = ++connectGeneration.current;
 
     let cancelled = false;
 
     let client: RFB | null = null;
 
-    void connectDesktop(target, runnerId, callbacks(), startViewOnly).then((connected) => {
-      if (cancelled) {
+    void connectDesktop(target, runnerId, callbacks(generation), startViewOnly).then((connected) => {
+      if (cancelled || generation !== connectGeneration.current) {
         connected.disconnect();
 
         return;
@@ -236,9 +259,27 @@ function DesktopView({
     return () => {
       cancelled = true;
       client?.disconnect();
-      clientRef.current = null;
+
+      if (clientRef.current === client) clientRef.current = null;
     };
   }, [autoOpen, runnerId, callbacks, startViewOnly]);
+
+  // Unmount always tears down the live connection, including one started by
+  // the Open desktop button, and drops in-memory credentials. Without this,
+  // leaving the page (or switching bot) leaks the stream and keeps sending
+  // input to a desktop nobody is watching.
+  useEffect(() => {
+    const generation = connectGeneration;
+    const client = clientRef;
+    const credentials = credentialsRef;
+
+    return () => {
+      generation.current++;
+      client.current?.disconnect();
+      client.current = null;
+      credentials.current = {};
+    };
+  }, []);
 
   function connectNow() {
     const target = targetRef.current;
@@ -250,10 +291,11 @@ function DesktopView({
 
     setPhase("connecting");
     setMessage("");
+    setControlling(!startViewOnly);
 
     const generation = ++connectGeneration.current;
 
-    void connectDesktop(target, runnerId, callbacks(), startViewOnly).then((connected) => {
+    void connectDesktop(target, runnerId, callbacks(generation), startViewOnly).then((connected) => {
       if (generation !== connectGeneration.current) {
         connected.disconnect();
 
@@ -270,6 +312,8 @@ function DesktopView({
     clientRef.current = null;
 
     credentialsRef.current = {};
+    setPassword("");
+    setUsername("");
 
     setControlling(!startViewOnly);
 
@@ -386,7 +430,7 @@ function DesktopView({
         ref={targetRef}
         role="application"
         aria-label={`Remote desktop of ${runnerName}`}
-        className={open ? "w-full overflow-hidden rounded-md border border-border bg-black" : "hidden"}
+        className={open ? "w-full overflow-hidden rounded-md border border-border bg-muted" : "hidden"}
         style={{ aspectRatio: "16 / 9", maxHeight: 480 }}
       />
     </div>
