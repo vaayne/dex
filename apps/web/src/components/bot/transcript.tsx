@@ -296,6 +296,7 @@ function Thought({ thought: brief }: { thought: Extract<Step, { kind: "thinking"
 /** A timeline or exploration row. Open it to see the output or thought. */
 function StepLine({
   step,
+  windowed = false,
   memory,
   shown,
   activeThought = false,
@@ -304,6 +305,8 @@ function StepLine({
   onOpenChange,
 }: {
   step: Step;
+  /** The running-window tail: preview one line, keep the row height fixed. */
+  windowed?: boolean;
   memory?: string;
   shown: boolean;
   activeThought?: boolean;
@@ -343,7 +346,7 @@ function StepLine({
   }
 
   const target = thought
-    ? activeThought
+    ? activeThought && !windowed
       ? ""
       : step.text.split("\n", 1)[0] || "Not shared by the provider"
     : (dispatch?.title ?? description?.target ?? "");
@@ -457,14 +460,14 @@ function ExploreRunLine({
   );
 }
 
-const visibleRunningSteps = 3;
+const visibleRunningSteps = 1;
 
 function stepChild(call: ThreadCall | undefined, threads: Map<number, ChildThread>) {
   return call?.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
 }
 
 function earlierTrace(steps: Step[], threads: Map<number, ChildThread>, key: string, tail?: Item) {
-  const hiddenSteps = steps
+  const candidates = steps
     .filter((step) => {
       if (step.kind === "thinking") return step === tail || !isRedactedThought(step);
 
@@ -472,8 +475,13 @@ function earlierTrace(steps: Step[], threads: Map<number, ChildThread>, key: str
     })
     .slice(0, -visibleRunningSteps);
 
+  // Failed steps are never hidden: they stay in the flow (collapsed) and the
+  // disclosure label counts them so the failure is announced, not buried.
+  const failed = candidates.filter((step) => step.kind === "tool" && step.status === "error").length;
+  const hiddenSteps = candidates.filter((step) => !(step.kind === "tool" && step.status === "error"));
+
   return hiddenSteps.length
-    ? { key: `earlier:${key}`, steps: hiddenSteps, hidden: new Set(hiddenSteps) }
+    ? { key: `earlier:${key}`, steps: hiddenSteps, hidden: new Set(hiddenSteps), failed }
     : undefined;
 }
 
@@ -529,13 +537,14 @@ export function Steps({
     const isActiveThought = step.kind === "thinking" && step === tail;
     const hasThoughtText = step.kind === "thinking" && step.text.trim().length > 0;
 
-    const defaultOpen = isActiveThought && hasThoughtText;
+    const defaultOpen = isActiveThought && hasThoughtText && !rolling;
 
     const shown = choices.get(key) ?? defaultOpen;
 
     return (
       <StepLine
         key={step.id}
+        windowed={!!rolling && step === tail}
         step={step}
         memory={memory}
         shown={shown}
@@ -576,7 +585,7 @@ export function Steps({
         >
           <TraceCollapsibleTrigger>
             <TraceLine>
-              <TraceTitle>{`+${rolling.steps.length} earlier ${rolling.steps.length === 1 ? "step" : "steps"}`}</TraceTitle>
+              <TraceTitle>{`+${rolling.steps.length} earlier ${rolling.steps.length === 1 ? "step" : "steps"}${rolling.failed ? ` · ${rolling.failed} failed` : ""}`}</TraceTitle>
             </TraceLine>
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent>
@@ -605,7 +614,13 @@ export function Steps({
 
     if (!anchor || !visible.length || folded) return;
 
-    const trace = <Trace key={anchor}>{traceEntries(visible)}</Trace>;
+    const windowedTail = !!rolling && visible.length === 1 && visible[0] === tail;
+
+    const trace = (
+      <Trace key={anchor} className={windowedTail ? "dex-running-step" : undefined}>
+        {traceEntries(visible)}
+      </Trace>
+    );
 
     rows.push(
       silent ? (

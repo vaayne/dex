@@ -329,6 +329,34 @@ input[type="radio"] {
   accent-color: var(--primary);
 }
 
+/* Running-window tail (#729): fixed single row, enter transition without layout shift. */
+@keyframes dex-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dex-running-step {
+  min-height: 2rem;
+  justify-content: center;
+}
+
+.dex-running-step > * {
+  animation: dex-step-in 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dex-running-step > * {
+    animation: none;
+  }
+}
+
 @layer base {
   h1,
   h2,
