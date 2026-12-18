@@ -103,8 +103,13 @@ Both stop under `prefers-reduced-motion`.
   business components responsible for labels and actions, while primitives own
   tone, spacing, focus, and contrast.
 - **Do** render live reasoning and tool steps as a flat, single-line `Trace`
-  timeline. While a turn runs, keep the latest three steps visible and collect
-  earlier steps behind a compact `+N earlier steps` disclosure. Keep its open
+  timeline. While a turn runs, show only the latest step as one fixed-height
+  row (single-line preview; a live thought previews its first line instead of
+  streaming open) and collect earlier steps behind a compact `+N earlier steps`
+  disclosure, so new steps never shift the layout below; the tail row enters
+  with a short fade/slide (disabled under `prefers-reduced-motion`). Failed
+  steps are never hidden: they stay in the flow, collapsed, and the disclosure
+  label counts them (`+N earlier steps · M failed`). Keep the disclosure's open
   state as new steps arrive. Group consecutive read-only exploration steps within
   each part of the trace. Show failed tools as red rows with details available
   on demand. Collapse finished turns before a non-empty final answer into a

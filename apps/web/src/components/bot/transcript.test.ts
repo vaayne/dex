@@ -83,7 +83,9 @@ test("thoughts and actions stand on the timeline in turn order", async () => {
     createElement(Steps, { steps: [first[0], tool("t4", "running", "now")], active: true }),
   );
 
-  expect(running).toContain(">Thought</span>");
+  // Single-line window: the earlier thought folds into the disclosure; only the running tail shows.
+  expect(running).toContain("+1 earlier step");
+  expect(running).not.toContain(">Thought</span>");
   expect(running).toContain(">Running</span>");
   expect(running).toContain("printf now");
   expect(running).toContain('data-status="running"');
@@ -99,7 +101,7 @@ test("thoughts and actions stand on the timeline in turn order", async () => {
   expect(truncated).toContain(">Thought<");
 });
 
-test("a running turn shows only its latest three steps across narration", async () => {
+test("a running turn shows only its latest step across narration, failed steps stay visible", async () => {
   const command = "cd /workspace/dex && printf ready";
 
   const first = [
@@ -126,12 +128,9 @@ test("a running turn shows only its latest three steps across narration", async 
     }),
   );
 
-  expect(html).toContain("+3 earlier steps");
-  expect(html.match(/data-tool="[^"]+"/g)).toEqual([
-    'data-tool="command-4"',
-    'data-tool="failed"',
-    'data-tool="command-5"',
-  ]);
+  expect(html).toContain("+4 earlier steps");
+  expect(html).toContain("1 failed");
+  expect(html.match(/data-tool="[^"]+"/g)).toEqual(['data-tool="failed"', 'data-tool="command-5"']);
   expect(html).toContain("cd /workspace/dex &amp;&amp; printf ready");
   expect(html).toContain('data-status="running"');
   expect(html).toContain('data-status="error"');
@@ -154,7 +153,8 @@ test("queued messages leave the active command rows running", async () => {
     }),
   );
 
-  expect(html.match(/>Running<\/span>/g)).toHaveLength(2);
+  expect(html.match(/>Running<\/span>/g)).toHaveLength(1);
+  expect(html).toContain("+1 earlier step");
   expect(html).not.toContain(">Ran</span>");
 });
 
@@ -176,7 +176,7 @@ test("a queued message does not end the streaming answer", async () => {
   expect(html).not.toContain('aria-label="Copy answer"');
 });
 
-test("a running trace preserves exploration groups within the three-step window", async () => {
+test("a running trace preserves exploration groups inside the earlier-steps disclosure", async () => {
   const read = {
     ...tool("read-1", "done", "private-output"),
     name: "read",
@@ -211,14 +211,15 @@ test("a running trace preserves exploration groups within the three-step window"
   );
 
   expect(html).not.toContain(">Exploring 1 file, 1 search</span>");
-  expect(html).toContain(">Explored 1 file, 1 search</span>");
-  expect(html).not.toContain('data-tool="failed"');
+  expect(html).not.toContain('data-tool="read-1"');
+  expect(html).not.toContain('data-tool="search-1"');
+  expect(html).toContain('data-tool="failed"');
   expect(html).not.toContain("Read failed");
-  expect(html).toContain("+4 earlier steps");
+  expect(html).toContain("+5 earlier steps");
+  expect(html).toContain("1 failed");
   expect(html).not.toContain('data-tool="read-2"');
-  expect(html).toContain('data-tool="run"');
+  expect(html).not.toContain('data-tool="run"');
   expect(html.match(/<pre\b/g) ?? []).toHaveLength(0);
-  expect(html).not.toContain("private-query");
   expect(html).not.toContain("private-output");
 });
 
@@ -1020,6 +1021,7 @@ test("a system turn with a reply folds its intermediate steps into a single summ
     }),
   );
 
-  expect(liveHtml).toContain('data-tool="s1"');
+  expect(liveHtml).toContain("+1 earlier step");
+  expect(liveHtml).not.toContain('data-tool="s1"');
   expect(liveHtml).toContain('data-tool="s2"');
 });
