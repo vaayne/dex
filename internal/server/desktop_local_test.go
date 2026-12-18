@@ -79,7 +79,7 @@ func TestLocalDesktopWSBridgesLoopback(t *testing.T) {
 		HTTPHeader:   header,
 		Subprotocols: []string{"binary"},
 	})
-	if resp != nil {
+	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
 	if err != nil {
@@ -123,7 +123,7 @@ func TestLocalDesktopWSRefusesBeyondFourStreams(t *testing.T) {
 	defer cancel()
 	header := http.Header{"Authorization": {"Bearer test-token-0123456789"}}
 	socket, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/settings/runners/local/desktop/ws", &websocket.DialOptions{HTTPHeader: header})
-	if resp != nil {
+	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
 	if err != nil {
