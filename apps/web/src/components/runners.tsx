@@ -111,6 +111,12 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
             />
           </Panel>
 
+          {desktopRunnerId && envs.length > 0 && !envs.some((env) => env.id === desktopRunnerId) ? (
+            <p className="text-sm text-muted-foreground">
+              No Runner with that ID. Open a Runner below to use its desktop.
+            </p>
+          ) : null}
+
           {envs.map((env) => (
             <RunnerCard
               key={env.id}
