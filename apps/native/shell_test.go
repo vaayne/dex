@@ -1046,8 +1046,9 @@ func TestUserSeesOnlyThisBotsRunningSubsessionsInMainChat(t *testing.T) {
 		shell := workspaceShell{store: store}
 		return shell.chatHeading(cx, nativeRoute{kind: routeChat, botID: "default"}, false, func() string { return "Dex" })
 	}, nsgotest.Size(834, 1210), nsgotest.Environment(core.Environment{OS: core.OSIOS}))
-	// Then the subtitle excludes Main, the queue, and the other Bot.
-	if !app.Exists("text:Main · 1 running") {
+	// Then the subtitle shows only this Bot's running count: no "Main" label,
+	// and the queue and the other Bot are excluded.
+	if !app.Exists("text:1 running") {
 		t.Fatal("expected one running sub-session for Dex")
 	}
 }

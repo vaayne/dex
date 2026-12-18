@@ -246,23 +246,31 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 	switch {
 	case onMain && touchPlatform(cx):
 		sizes := shellSizes(cx)
-		nameNode = core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
-			core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Text)},
-			core.Text{ContentFunc: func() string {
-				count := 0
-				if a := s.store.attention.Get(); a != nil {
-					for _, session := range a.Sessions {
-						if session.BotId == botID && !session.Main && session.State == api.BoardAttentionSessionStateRunning {
-							count++
-						}
+		runningChildren := func() int {
+			count := 0
+			if a := s.store.attention.Get(); a != nil {
+				for _, session := range a.Sessions {
+					if session.BotId == botID && !session.Main && session.State == api.BoardAttentionSessionStateRunning {
+						count++
 					}
 				}
-				if count == 0 {
-					return "Main"
-				}
-				return "Main · " + locales.RunningSessions(cx, strconv.Itoa(count))
-			}, MaxLines: 1, Style: core.Style{FontSize: sizes.Caption, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Muted)},
-		}}
+			}
+			return count
+		}
+		// No "Main" subtitle: other sessions carry real names, and the heading
+		// already names the Bot. Only a running-child count earns a second line.
+		children := []core.Node{
+			core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Text)},
+		}
+		children = append(children, core.Show{
+			When: func() bool { return runningChildren() > 0 },
+			Then: func(*core.Scope) core.Node {
+				return core.Text{ContentFunc: func() string {
+					return locales.RunningSessions(cx, strconv.Itoa(runningChildren()))
+				}, MaxLines: 1, Style: core.Style{FontSize: sizes.Caption, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Muted)}
+			},
+		})
+		nameNode = core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: children}
 	case onMain:
 		nameNode = core.Text{
 			ContentFunc: title,
