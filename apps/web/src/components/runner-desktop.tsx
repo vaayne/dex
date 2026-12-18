@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import RFB, { type RFBCredentials } from "@novnc/novnc";
+import type RFB from "@novnc/novnc";
+import type { RFBCredentials } from "@novnc/novnc";
+import { ArrowLeft, Monitor, X } from "lucide-react";
 import { getRunnerDesktopOptions } from "../api/generated/@tanstack/react-query.gen";
 import { runnerDesktopSummary } from "../lib/runners";
 import { Button } from "./ui/button";
@@ -10,6 +12,21 @@ import { Spinner } from "./feedback";
 
 type DesktopPhase = "idle" | "connecting" | "auth" | "connected" | "failed" | "closed";
 
+/**
+ * Chat integration: BotLayout owns the desktop panel state and provides this
+ * toggle; the session composer consumes it (the BotLayout header is hidden in
+ * embedded native panes, the composer is not).
+ */
+export const RunnerDesktopContext = createContext<{
+  open: boolean;
+  toggle: () => void;
+  available: boolean;
+} | null>(null);
+
+export function useRunnerDesktopToggle() {
+  return useContext(RunnerDesktopContext);
+}
+
 interface DesktopCallbacks {
   onConnect: () => void;
   onDisconnect: (clean: boolean) => void;
@@ -17,14 +34,24 @@ interface DesktopCallbacks {
   onCredentialsRequired: (types: string[]) => void;
 }
 
-function connectDesktop(target: HTMLElement, runnerId: string, callbacks: DesktopCallbacks): RFB {
+async function connectDesktop(
+  target: HTMLElement,
+  runnerId: string,
+  callbacks: DesktopCallbacks,
+  viewOnly: boolean,
+): Promise<RFB> {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const url = `${protocol}//${window.location.host}/api/settings/runners/${encodeURIComponent(runnerId)}/desktop/ws`;
+
+  // Loaded on demand: the noVNC module expects a browser window at import
+  // time, and several surfaces (tests, native shells) import this file
+  // without one.
+  const { default: RFB } = await import("@novnc/novnc");
 
   const client = new RFB(target, url, { wsProtocols: ["binary"] });
 
   client.scaleViewport = true;
-  client.viewOnly = false;
+  client.viewOnly = viewOnly;
   client.addEventListener("connect", () => callbacks.onConnect());
   client.addEventListener("disconnect", (event) => callbacks.onDisconnect(event.detail.clean ?? false));
   client.addEventListener("securityfailure", () => callbacks.onSecurityFailure());
@@ -46,11 +73,13 @@ export function RunnerDesktop({
   runnerName,
   online,
   autoOpen = false,
+  startViewOnly = false,
 }: {
   runnerId: string;
   runnerName: string;
   online: boolean;
   autoOpen?: boolean;
+  startViewOnly?: boolean;
 }) {
   const query = useQuery({
     ...getRunnerDesktopOptions({ path: { runnerId } }),
@@ -108,7 +137,12 @@ export function RunnerDesktop({
       {!status.running ? (
         <p className="text-sm text-muted-foreground">{status.hint}</p>
       ) : (
-        <DesktopView runnerId={runnerId} runnerName={runnerName} autoOpen={autoOpen} />
+        <DesktopView
+          runnerId={runnerId}
+          runnerName={runnerName}
+          autoOpen={autoOpen}
+          startViewOnly={startViewOnly}
+        />
       )}
     </div>
   );
@@ -118,14 +152,18 @@ function DesktopView({
   runnerId,
   runnerName,
   autoOpen,
+  startViewOnly = false,
 }: {
   runnerId: string;
   runnerName: string;
   autoOpen: boolean;
+  startViewOnly?: boolean;
 }) {
   const targetRef = useRef<HTMLDivElement>(null);
 
   const clientRef = useRef<RFB | null>(null);
+
+  const connectGeneration = useRef(0);
 
   // VNC credentials live only in memory for this view. They are never sent to
   // Dex; noVNC sends them straight to the VNC server over the tunnel.
@@ -140,6 +178,8 @@ function DesktopView({
   const [username, setUsername] = useState("");
 
   const [password, setPassword] = useState("");
+
+  const [controlling, setControlling] = useState(!startViewOnly);
 
   const callbacks = useCallback((): DesktopCallbacks => {
     return {
@@ -178,15 +218,27 @@ function DesktopView({
     setPhase("connecting");
     setMessage("");
 
-    const client = connectDesktop(target, runnerId, callbacks());
+    let cancelled = false;
 
-    clientRef.current = client;
+    let client: RFB | null = null;
+
+    void connectDesktop(target, runnerId, callbacks(), startViewOnly).then((connected) => {
+      if (cancelled) {
+        connected.disconnect();
+
+        return;
+      }
+
+      client = connected;
+      clientRef.current = connected;
+    });
 
     return () => {
-      client.disconnect();
+      cancelled = true;
+      client?.disconnect();
       clientRef.current = null;
     };
-  }, [autoOpen, runnerId, callbacks]);
+  }, [autoOpen, runnerId, callbacks, startViewOnly]);
 
   function connectNow() {
     const target = targetRef.current;
@@ -199,18 +251,41 @@ function DesktopView({
     setPhase("connecting");
     setMessage("");
 
-    const client = connectDesktop(target, runnerId, callbacks());
+    const generation = ++connectGeneration.current;
 
-    clientRef.current = client;
+    void connectDesktop(target, runnerId, callbacks(), startViewOnly).then((connected) => {
+      if (generation !== connectGeneration.current) {
+        connected.disconnect();
+
+        return;
+      }
+
+      clientRef.current = connected;
+    });
   }
 
   function closeNow() {
+    connectGeneration.current++;
     clientRef.current?.disconnect();
     clientRef.current = null;
 
     credentialsRef.current = {};
 
+    setControlling(!startViewOnly);
+
     setPhase("idle");
+  }
+
+  function takeControl() {
+    if (clientRef.current) clientRef.current.viewOnly = false;
+
+    setControlling(true);
+  }
+
+  function stopControl() {
+    if (clientRef.current) clientRef.current.viewOnly = true;
+
+    setControlling(false);
   }
 
   function submitCredentials() {
@@ -234,9 +309,22 @@ function DesktopView({
             Open desktop
           </Button>
         ) : (
-          <Button size="xs" variant="outline" onClick={closeNow}>
-            Close desktop
-          </Button>
+          <>
+            {phase === "connected" ? (
+              controlling ? (
+                <Button size="xs" variant="outline" onClick={stopControl}>
+                  Stop controlling
+                </Button>
+              ) : (
+                <Button size="xs" variant="outline" onClick={takeControl}>
+                  Take control
+                </Button>
+              )
+            ) : null}
+            <Button size="xs" variant="ghost" onClick={closeNow}>
+              Disconnect
+            </Button>
+          </>
         )}
         <div role="status" aria-live="polite" className="flex items-center gap-2">
           {phase === "connecting" ? (
@@ -246,8 +334,9 @@ function DesktopView({
           ) : null}
           {phase === "connected" ? (
             <span className="text-sm text-muted-foreground">
-              Connected — you have control of {runnerName}. Click the desktop, then type; keys go to the
-              Runner.
+              {controlling
+                ? `You control ${runnerName}. Click the desktop, then type; keys go to the Runner.`
+                : `Viewing ${runnerName} (view-only). Take control to type.`}
             </span>
           ) : null}
           {phase === "failed" ? <span className="text-sm text-orange">{message}</span> : null}
@@ -300,6 +389,46 @@ function DesktopView({
         className={open ? "w-full overflow-hidden rounded-md border border-border bg-black" : "hidden"}
         style={{ aspectRatio: "16 / 9", maxHeight: 480 }}
       />
+    </div>
+  );
+}
+
+export function ChatRunnerDesktop({
+  runnerId,
+  runnerName,
+  online,
+  onClose,
+}: {
+  runnerId: string;
+  runnerName: string;
+  online: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
+        <Button size="xs" variant="ghost" className="lg:hidden" onClick={onClose}>
+          <ArrowLeft aria-hidden className="size-4" /> Chat
+        </Button>
+        <Monitor aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{runnerName}</span>
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Close desktop"
+          title="Close desktop"
+          className="lg:hidden"
+          onClick={onClose}
+        >
+          <X aria-hidden className="size-4" />
+        </Button>
+        <Button size="xs" variant="ghost" className="hidden lg:inline-flex" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <RunnerDesktop runnerId={runnerId} runnerName={runnerName} online={online} autoOpen startViewOnly />
+      </div>
     </div>
   );
 }
