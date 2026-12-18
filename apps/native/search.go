@@ -127,8 +127,7 @@ func (s *workspaceShell) commandDialog(cx *core.Scope) core.Node {
 	if !ui.Touch(cx) {
 		return ui.CommandDialog{Open: s.search.Get, OnOpenChange: onOpenChange, Command: cmd}
 	}
-	// On touch screens, ui.Dialog mounts a bottom sheet inside core.Overlay above the keyboard-padded root view;
-	// reserve KeyboardHeight inside the sheet so the search results stay visible above the software keyboard.
+	// NSGo lifts the sheet above the keyboard. Pad only the exposed safe area.
 	cmd.Style = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}
 	cmd.OnCancel = func() { s.search.Set(false) }
 	return nativeDialog{
@@ -139,17 +138,10 @@ func (s *workspaceShell) commandDialog(cx *core.Scope) core.Node {
 		TestID:       "command-search-dialog",
 		StyleFunc: func() core.Style {
 			env := cx.Env()
-			kb := env.KeyboardHeight()
-			safe := env.SafeArea()
-			avail := max(core.Points(220), env.Window().Height-safe.Top-12)
-			bottom := kb
-			if bottom == 0 {
-				bottom = safe.Bottom
-			}
+			bottom := max(0, env.SafeArea().Bottom-env.KeyboardHeight())
 			return core.Style{
-				Height:    core.Pt(min(avail, bottom+440)),
-				MaxHeight: core.Pt(avail),
-				Padding:   core.Edges{Bottom: bottom},
+				Height:  core.Pt(440 + bottom),
+				Padding: core.Edges{Bottom: bottom},
 			}
 		},
 		Children: []core.Node{cmd},

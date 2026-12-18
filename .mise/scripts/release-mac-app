@@ -4,6 +4,7 @@ set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
+source .mise/scripts/release-updates
 
 if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
   mise run build web
@@ -25,13 +26,20 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 bash .mise/scripts/release-notes "$tag" > "$work/notes.md"
 
+build=${DEX_MAC_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}
 cd apps/native
 unset NSGO_NOTARY_KEY
 go tool nsgo build -target macos_arm64 \
-  -version "$version" -build-number "${GITHUB_RUN_NUMBER:-1}" -release-notes "$work/notes.md" \
+  -version "$version" -build-number "$build" -release-notes "$work/notes.md" \
   -channel direct -installers=true -skip-installers= -open=false -sign=- -notarize= -output "$work/build"
+dmg="dex-${version}-macos-arm64.dmg"
+stage="$work/build/releases"
+(cd "$stage" && shasum -a 256 "$dmg" > "$dmg.sha256")
+if uses_update_manifest; then
+  update_preflight "$work/build" macos_arm64 "$version" "$build" "$stage/$update_manifest"
+fi
 mkdir -p "$out"
-for file in "dex-${version}-macos-arm64.dmg" appcast-macos_arm64.xml; do
+for file in "$dmg" "$dmg.sha256" appcast-macos_arm64.xml; do
   mv "$work/build/releases/$file" "$out/$file"
   printf '%s\n' "$out/$file"
 done
