@@ -13,6 +13,8 @@ func TestUserDesktopEndpointsRequireTheAccessToken(t *testing.T) {
 	for _, path := range []string{
 		"/api/settings/runners/macbook/desktop",
 		"/api/settings/runners/macbook/desktop/ws",
+		"/api/settings/runners/local/desktop",
+		"/api/settings/runners/local/desktop/ws",
 	} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 		res := httptest.NewRecorder()
