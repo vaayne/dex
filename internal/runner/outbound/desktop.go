@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -116,8 +117,37 @@ func itoa(value int) string {
 
 // probeTailRemote asks an externally installed tailremote companion for its URL.
 // Dex never bundles tailremote: it only reads the address the tool itself
-// reports, and offers it as an optional external link.
+// reports, and offers it as an optional external link. The answer is cached
+// briefly so status polling does not run the companion every few seconds.
 func probeTailRemote(ctx context.Context) string {
+	tailRemoteCache.mu.Lock()
+	if time.Since(tailRemoteCache.at) < tailRemoteCacheTTL {
+		url := tailRemoteCache.url
+		tailRemoteCache.mu.Unlock()
+		return url
+	}
+	tailRemoteCache.mu.Unlock()
+
+	url := queryTailRemote(ctx)
+
+	if url != "" {
+		tailRemoteCache.mu.Lock()
+		tailRemoteCache.url = url
+		tailRemoteCache.at = time.Now()
+		tailRemoteCache.mu.Unlock()
+	}
+	return url
+}
+
+var tailRemoteCache struct {
+	mu  sync.Mutex
+	url string
+	at  time.Time
+}
+
+const tailRemoteCacheTTL = time.Minute
+
+func queryTailRemote(ctx context.Context) string {
 	path, err := exec.LookPath("tailremote")
 	if err != nil {
 		return ""

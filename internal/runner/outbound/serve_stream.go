@@ -25,7 +25,9 @@ type agentStream struct {
 func (s *agentStream) close() {
 	s.once.Do(func() {
 		close(s.done)
-		_ = s.conn.Close()
+		if s.conn != nil {
+			_ = s.conn.Close()
+		}
 	})
 }
 
@@ -44,37 +46,62 @@ func (s *agentStream) writeLoop() {
 	}
 }
 
-// openAgentStream dials the loopback VNC port, registers the stream, and pumps
-// bytes from the VNC server back to Dex as notifications until either side ends.
+// openAgentStream reserves the stream slot, dials the loopback VNC port, and
+// pumps bytes from the VNC server back to Dex as notifications until either
+// side ends. Reserving first keeps a flood of dials from churning loopback
+// connections past the stream limit.
 func (m *machine) openAgentStream(sessionCtx context.Context, conn *jsonrpc2.Conn, params StreamOpenParams) error {
+	if !desktopSupported() {
+		return errors.New("remote desktop is not supported on this platform")
+	}
 	if !validVNCPort(params.Port) {
 		return errors.New("remote desktop port is outside the VNC display range")
 	}
 	if params.Stream == 0 {
 		return errors.New("missing stream ID")
 	}
-	dialCtx, cancel := context.WithTimeout(sessionCtx, streamDialTimeout)
-	defer cancel()
-	dialer := net.Dialer{}
-	target, err := dialer.DialContext(dialCtx, "tcp", vncAddress(params.Port))
-	if err != nil {
-		return err
-	}
-	stream := &agentStream{conn: target, queue: make(chan []byte, maxStreamChunks), done: make(chan struct{})}
+	stream := &agentStream{queue: make(chan []byte, maxStreamChunks), done: make(chan struct{})}
 	m.mu.Lock()
 	if m.streams == nil {
 		m.streams = make(map[uint64]*agentStream)
 	}
 	if _, exists := m.streams[params.Stream]; exists || len(m.streams) >= maxStreamsPerClient {
 		m.mu.Unlock()
-		_ = target.Close()
 		return errors.New("stream ID already in use or too many streams")
 	}
 	m.streams[params.Stream] = stream
 	m.mu.Unlock()
+	dialCtx, cancel := context.WithTimeout(sessionCtx, streamDialTimeout)
+	defer cancel()
+	dialer := net.Dialer{}
+	target, err := dialer.DialContext(dialCtx, "tcp", vncAddress(params.Port))
+	if err != nil {
+		m.dropStream(params.Stream, stream)
+		stream.close()
+		return err
+	}
+	m.mu.Lock()
+	registered := m.streams[params.Stream] == stream
+	if registered {
+		stream.conn = target
+	}
+	m.mu.Unlock()
+	if !registered {
+		_ = target.Close()
+		stream.close()
+		return errors.New("stream closed while dialing")
+	}
 	m.streamWg.Go(stream.writeLoop)
-	go m.pumpAgentStream(sessionCtx, conn, params.Stream, stream)
+	m.pumpWg.Go(func() { m.pumpAgentStream(sessionCtx, conn, params.Stream, stream) })
 	return nil
+}
+
+func (m *machine) dropStream(id uint64, stream *agentStream) {
+	m.mu.Lock()
+	if m.streams[id] == stream {
+		delete(m.streams, id)
+	}
+	m.mu.Unlock()
 }
 
 func (m *machine) pumpAgentStream(ctx context.Context, conn *jsonrpc2.Conn, id uint64, stream *agentStream) {
@@ -85,7 +112,9 @@ func (m *machine) pumpAgentStream(ctx context.Context, conn *jsonrpc2.Conn, id u
 		}
 		m.mu.Unlock()
 		stream.close()
-		_ = conn.Notify(ctx, MethodStreamClose, StreamCloseParams{Tag: id, Reason: "closed"})
+		if ctx.Err() == nil {
+			_ = conn.Notify(ctx, MethodStreamClose, StreamCloseParams{Tag: id, Reason: "closed"})
+		}
 	}()
 	buf := make([]byte, streamChunkBytes)
 	for {
@@ -133,6 +162,11 @@ func (m *machine) handleStreamNotification(req *jsonrpc2.Request) {
 		if stream == nil {
 			return
 		}
+		if len(params.Data) > streamChunkBytes {
+			m.dropStream(params.Tag, stream)
+			stream.close()
+			return
+		}
 		select {
 		case stream.queue <- params.Data:
 		case <-stream.done:
@@ -170,4 +204,5 @@ func (m *machine) closeStreams() {
 		stream.close()
 	}
 	m.streamWg.Wait()
+	m.pumpWg.Wait()
 }

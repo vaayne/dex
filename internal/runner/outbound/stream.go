@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"time"
 )
 
 const (
@@ -15,6 +16,9 @@ const (
 	maxStreamChunks = 64
 	// maxStreamsPerClient bounds concurrent desktop views on one session.
 	maxStreamsPerClient = 4
+	// streamCloseTimeout bounds the best-effort close notification. Closing must
+	// stay fast even when the Runner is slow to answer.
+	streamCloseTimeout = 3 * time.Second
 )
 
 // ErrStreamUnsupported reports an agent too old to forward a desktop stream.
@@ -43,7 +47,11 @@ type PortStream struct {
 	id       uint64
 	incoming chan []byte
 	done     chan struct{}
-	once     sync.Once
+	// doneOnce guards closing done. notifyOnce guards sending the close
+	// notification. They must stay separate: a peer-initiated end signals done
+	// locally, and must not swallow a later Close notification.
+	doneOnce   sync.Once
+	notifyOnce sync.Once
 }
 
 // OpenStream dials a loopback VNC port on the Runner and returns the stream.
@@ -70,7 +78,10 @@ func (c *Client) OpenStream(ctx context.Context, port int) (*PortStream, error) 
 	c.streams[id] = stream
 	c.mu.Unlock()
 	if err := c.Call(ctx, MethodStreamOpen, &StreamOpenParams{Stream: id, Port: port}, nil); err != nil {
-		c.removeStream(id)
+		stream.closeLocal()
+		// Tell the Runner the stream is gone even though the open failed; the
+		// agent may have registered it before the failure reached us.
+		go func() { _ = stream.Close(ctx) }()
 		return nil, err
 	}
 	return stream, nil
@@ -138,33 +149,33 @@ func (s *PortStream) Recv(ctx context.Context) ([]byte, error) {
 
 // Close ends the stream on both sides. It is idempotent.
 func (s *PortStream) Close(ctx context.Context) error {
+	s.closeLocal()
 	var err error
-	s.once.Do(func() {
-		close(s.done)
-		s.client.removeStream(s.id)
-		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
+
+	s.notifyOnce.Do(func() {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), streamCloseTimeout)
 		defer cancel()
 		err = s.client.conn.Notify(closeCtx, MethodStreamClose, StreamCloseParams{Tag: s.id})
 	})
 	return err
 }
 
+// closeLocal ends the stream locally without notifying the Runner.
+func (s *PortStream) closeLocal() {
+	s.client.removeStream(s.id)
+	s.doneOnce.Do(func() { close(s.done) })
+}
+
 func (c *Client) removeStream(id uint64) {
 	c.mu.Lock()
-	stream := c.streams[id]
 	delete(c.streams, id)
 	c.mu.Unlock()
-	if stream != nil {
-		select {
-		case <-stream.done:
-		default:
-			stream.once.Do(func() { close(stream.done) })
-		}
-	}
 }
 
 // deliverStream routes one agent notification to its stream without blocking
-// the read loop. A full queue ends only that stream.
+// the read loop. A full queue or an oversized chunk ends only that stream;
+// the close notification goes out asynchronously so the read loop never waits
+// on the socket.
 func (c *Client) deliverStream(ctx context.Context, params StreamDataParams) {
 	c.mu.Lock()
 	stream := c.streams[params.Tag]
@@ -172,14 +183,27 @@ func (c *Client) deliverStream(ctx context.Context, params StreamDataParams) {
 	if stream == nil {
 		return
 	}
+	if len(params.Data) > streamChunkBytes {
+		stream.closeLocal()
+		go func() { _ = stream.Close(ctx) }()
+		return
+	}
 	select {
 	case stream.incoming <- params.Data:
 	default:
-		_ = stream.Close(ctx)
+		stream.closeLocal()
+		go func() { _ = stream.Close(ctx) }()
 	}
 }
 
-// endStream closes a stream the Runner ended.
+// endStream closes a stream the Runner ended. No notification goes back:
+// the Runner already knows.
 func (c *Client) endStream(id uint64) {
-	c.removeStream(id)
+	c.mu.Lock()
+	stream := c.streams[id]
+	delete(c.streams, id)
+	c.mu.Unlock()
+	if stream != nil {
+		stream.doneOnce.Do(func() { close(stream.done) })
+	}
 }

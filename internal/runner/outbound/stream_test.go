@@ -1,15 +1,23 @@
 package outbound_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MichaelKinsy/PiG/durable/env/node"
+	"github.com/coder/websocket"
+	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 // listenLoopback binds a test listener with context (the linter forbids net.Listen).
@@ -222,4 +230,122 @@ func TestStreamEndsWhenRunnerGoesAway(t *testing.T) {
 	if _, err := stream.Recv(ctx); !errors.Is(err, io.EOF) {
 		t.Fatalf("Recv after disconnect = %v, want EOF", err)
 	}
+}
+
+func TestUserSendsLargeDesktopBytesWithoutLoss(t *testing.T) {
+	payload := make([]byte, 100<<10)
+	for i := range payload {
+		payload[i] = byte(i % 251)
+	}
+	listener, port := bindVNC(t)
+	defer func() { _ = listener.Close() }()
+	// Accept in a loop: the agent's connect-time probe also dials this port
+	// and disconnects; only the real stream conn carries the payload.
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer func() { _ = conn.Close() }()
+				buf := make([]byte, len(payload))
+				if _, err := io.ReadFull(conn, buf); err != nil {
+					return
+				}
+				_, _ = conn.Write(buf)
+				time.Sleep(50 * time.Millisecond)
+			}(conn)
+		}
+	}()
+
+	client, _ := connect(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	stream, err := client.OpenStream(ctx, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stream.Close(ctx) }()
+
+	if err := stream.Send(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	var got []byte
+	for len(got) < len(payload) {
+		chunk, err := stream.Recv(ctx)
+		if err != nil {
+			t.Fatalf("recv after %d bytes: %v", len(got), err)
+		}
+		got = append(got, chunk...)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("round trip mismatch: got %d bytes", len(got))
+	}
+}
+
+type discardStreamHandler struct{}
+
+func (discardStreamHandler) Handle(_ context.Context, _ *jsonrpc2.Conn, _ *jsonrpc2.Request) {}
+
+func TestUserGetsUpgradeHintFromOldAgentWithoutStreaming(t *testing.T) {
+	client, _ := connectWith(t, func(ctx context.Context, socket *websocket.Conn, _ string) {
+		conn := jsonrpc2.NewConn(ctx, outbound.NewStream(ctx, socket), discardStreamHandler{})
+		defer func() { _ = conn.Close() }()
+		// An old agent: ready with no capabilities.
+		_ = conn.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: "linux", Arch: "amd64"})
+		<-conn.DisconnectNotify()
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	status, err := client.DesktopStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Supported || !strings.Contains(status.Hint, "Update dex-agent") {
+		t.Fatalf("status = %+v, want unsupported with update hint", status)
+	}
+	if _, err := client.OpenStream(ctx, 5900); !errors.Is(err, outbound.ErrStreamUnsupported) {
+		t.Fatalf("OpenStream error = %v, want ErrStreamUnsupported", err)
+	}
+}
+
+func TestAgentItselfRefusesNonVNCPorts(t *testing.T) {
+	raw := rawAgentConn(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	var none any
+	err := raw.Call(ctx, outbound.MethodStreamOpen, outbound.StreamOpenParams{Tag: 77, Stream: 77, Port: 8001}, &none)
+	if err == nil || !strings.Contains(err.Error(), "outside the VNC display range") {
+		t.Fatalf("agent stream-open error = %v, want VNC range refusal", err)
+	}
+}
+
+func rawAgentConn(t *testing.T) *jsonrpc2.Conn {
+	t.Helper()
+	serveCtx, cancelServe := context.WithCancel(t.Context())
+	t.Cleanup(cancelServe)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{outbound.Version}})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		go func() {
+			_ = outbound.Serve(serveCtx, socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: t.TempDir()}))
+		}()
+	}))
+	t.Cleanup(server.Close)
+	dialCtx, cancelDial := context.WithTimeout(serveCtx, 15*time.Second)
+	defer cancelDial()
+	socket, _, err := websocket.Dial(dialCtx, "wss"+strings.TrimPrefix(server.URL, "https"), &websocket.DialOptions{HTTPClient: server.Client(), Subprotocols: []string{outbound.Version}}) //nolint:bodyclose
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = socket.CloseNow() })
+	connCtx := context.WithoutCancel(dialCtx)
+	return jsonrpc2.NewConn(connCtx, outbound.NewStream(connCtx, socket), discardStreamHandler{})
 }

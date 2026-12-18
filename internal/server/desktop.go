@@ -19,8 +19,12 @@ func (h *handler) GetRunnerDesktop(ctx context.Context, req api.GetRunnerDesktop
 	}
 	// Only registered outbound Runners have a desktop; anything else (local,
 	// SSH, sandbox) has no agent tunnel to ride.
-	if _, ok := findRunner(ctx, h, req.RunnerId); !ok {
-		return api.GetRunnerDesktopdefaultJSONResponse{StatusCode: http.StatusNotFound, Body: api.Error{Error: "runner not found"}}, nil
+	env, ok, err := findRunner(ctx, h, req.RunnerId)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || env.Kind != runner.KindRunner {
+		return api.GetRunnerDesktopdefaultJSONResponse{StatusCode: http.StatusNotFound, Body: api.Error{Error: "remote desktop is only available for outbound Runners"}}, nil
 	}
 	status, err := h.Runners.DesktopStatus(ctx, req.RunnerId)
 	if err != nil {
@@ -29,17 +33,17 @@ func (h *handler) GetRunnerDesktop(ctx context.Context, req api.GetRunnerDesktop
 	return api.GetRunnerDesktop200JSONResponse(runnerDesktopView(status)), nil
 }
 
-func findRunner(ctx context.Context, h *handler, id string) (settings.Runner, bool) {
+func findRunner(ctx context.Context, h *handler, id string) (settings.Runner, bool, error) {
 	envs, err := h.Settings.ListRunners(ctx)
 	if err != nil {
-		return settings.Runner{}, false
+		return settings.Runner{}, false, err
 	}
 	for _, env := range envs {
 		if env.ID == id {
-			return env, true
+			return env, true, nil
 		}
 	}
-	return settings.Runner{}, false
+	return settings.Runner{}, false, nil
 }
 
 func runnerDesktopView(status outbound.Desktop) api.RunnerDesktop {
@@ -66,7 +70,11 @@ func (h *handler) desktopWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("runnerId")
-	env, ok := findRunner(r.Context(), h, id)
+	env, ok, err := findRunner(r.Context(), h, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "runner desktop unavailable")
+		return
+	}
 	if !ok || env.Kind != runner.KindRunner {
 		writeError(w, http.StatusNotFound, "remote desktop is only available for outbound Runners")
 		return
@@ -95,9 +103,12 @@ func bridgeDesktop(parent context.Context, socket *websocket.Conn, stream *outbo
 	var once sync.Once
 	closeBoth := func() {
 		once.Do(func() {
-			_ = stream.Close(parent)
+			// Stop the loops and the browser socket first. The Runner close
+			// notification is best-effort and may wait briefly for a slow agent;
+			// it must not delay the local teardown.
 			cancel()
 			_ = socket.CloseNow()
+			_ = stream.Close(parent)
 		})
 	}
 	defer closeBoth()

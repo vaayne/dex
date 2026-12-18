@@ -74,6 +74,7 @@ type machine struct {
 	active     map[uint64]context.CancelFunc
 	streams    map[uint64]*agentStream
 	streamWg   sync.WaitGroup
+	pumpWg     sync.WaitGroup
 	sessionCtx context.Context
 	calls      sync.WaitGroup
 	draining   bool
