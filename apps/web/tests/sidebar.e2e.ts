@@ -167,7 +167,11 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expectWidth(52);
 });
 
-test.skip("shows running work in Activity instead of the sidebar and drawer", async ({ app, browser, screen }) => {
+test.skip("shows running work in Activity instead of the sidebar and drawer", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
