@@ -3,9 +3,9 @@
 :root {
   --background: #fcfcfc;
   --foreground: #202020;
-  --card: #fcfcfc;
+  --card: #ffffff;
   --card-foreground: #202020;
-  --popover: #fcfcfc;
+  --popover: #ffffff;
   --popover-foreground: #202020;
   --primary: #3e63dd;
   --primary-foreground: #ffffff;
@@ -43,9 +43,9 @@
 .dark {
   --background: #111111;
   --foreground: #eeeeee;
-  --card: #111111;
+  --card: #191919;
   --card-foreground: #eeeeee;
-  --popover: #111111;
+  --popover: #222222;
   --popover-foreground: #eeeeee;
   --primary: #3e63dd;
   --primary-foreground: #ffffff;
@@ -64,7 +64,7 @@
   --chart-3: #ffc53d;
   --chart-4: #e5484d;
   --chart-5: #6e6e6e;
-  --sidebar: #191919;
+  --sidebar: #111111;
   --sidebar-foreground: #eeeeee;
   --sidebar-primary: #3e63dd;
   --sidebar-primary-foreground: #ffffff;
@@ -72,11 +72,11 @@
   --sidebar-accent-foreground: #eeeeee;
   --sidebar-border: #3a3a3a;
   --sidebar-ring: #3e63dd;
-  --green: #b1f1cb;
+  --green: #3dd68c;
   --green-tint: #132d21;
-  --orange: #ffe7b3;
+  --orange: #ffca16;
   --orange-tint: #302008;
-  --red: #ffd1d9;
+  --red: #ff9592;
   --red-tint: #3b1219;
 }
 

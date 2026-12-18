@@ -6,9 +6,9 @@
     "light": {
       "background": "gray.1",
       "foreground": "gray.12",
-      "card": "gray.1",
+      "card": "white",
       "card-foreground": "gray.12",
-      "popover": "gray.1",
+      "popover": "white",
       "popover-foreground": "gray.12",
       "primary": "indigo.9",
       "primary-foreground": "white",
@@ -45,9 +45,9 @@
     "dark": {
       "background": "gray.1",
       "foreground": "gray.12",
-      "card": "gray.1",
+      "card": "gray.2",
       "card-foreground": "gray.12",
-      "popover": "gray.1",
+      "popover": "gray.3",
       "popover-foreground": "gray.12",
       "primary": "indigo.9",
       "primary-foreground": "white",
@@ -66,7 +66,7 @@
       "chart-3": "amber.9",
       "chart-4": "red.9",
       "chart-5": "gray.9",
-      "sidebar": "gray.2",
+      "sidebar": "gray.1",
       "sidebar-foreground": "gray.12",
       "sidebar-primary": "indigo.9",
       "sidebar-primary-foreground": "white",
@@ -74,11 +74,11 @@
       "sidebar-accent-foreground": "gray.12",
       "sidebar-border": "gray.6",
       "sidebar-ring": "indigo.9",
-      "green": "green.12",
+      "green": "green.11",
       "green-tint": "green.3",
-      "orange": "amber.12",
+      "orange": "amber.11",
       "orange-tint": "amber.3",
-      "red": "red.12",
+      "red": "red.11",
       "red-tint": "red.3"
     }
   },
@@ -90,7 +90,7 @@
       },
       "dark": {
         "primary-hover": "indigo.10",
-        "primary-pressed": "indigo.11"
+        "primary-pressed": "indigo.8"
       }
     },
     "sizes": {

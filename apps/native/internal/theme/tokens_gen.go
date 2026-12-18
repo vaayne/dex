@@ -97,8 +97,8 @@ func Light() Colors {
 		Sidebar:           0xf9f9f9,
 		Background:        0xfcfcfc,
 		Foreground:        0x202020,
-		Card:              0xfcfcfc,
-		Popover:           0xfcfcfc,
+		Card:              0xffffff,
+		Popover:           0xffffff,
 		Accent:            0xe8e8e8,
 		Border:            0xd9d9d9,
 		Input:             0xd9d9d9,
@@ -116,11 +116,11 @@ func Light() Colors {
 
 func Dark() Colors {
 	return Colors{
-		Sidebar:           0x191919,
+		Sidebar:           0x111111,
 		Background:        0x111111,
 		Foreground:        0xeeeeee,
-		Card:              0x111111,
-		Popover:           0x111111,
+		Card:              0x191919,
+		Popover:           0x222222,
 		Accent:            0x2a2a2a,
 		Border:            0x3a3a3a,
 		Input:             0x3a3a3a,
@@ -128,10 +128,10 @@ func Dark() Colors {
 		Primary:           0x3e63dd,
 		PrimaryForeground: 0xffffff,
 		Ring:              0x3e63dd,
-		Red:               0xffd1d9,
-		Orange:            0xffe7b3,
-		Green:             0xb1f1cb,
+		Red:               0xff9592,
+		Orange:            0xffca16,
+		Green:             0x3dd68c,
 		PrimaryHover:      0x5472e4,
-		PrimaryPressed:    0x9eb1ff,
+		PrimaryPressed:    0x435db1,
 	}
 }
