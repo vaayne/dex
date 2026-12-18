@@ -380,6 +380,28 @@ test.describe("design contracts", () => {
     expect(prose!.ratio, "Body prose line height is the Spectrum 150% spacious value").toBeGreaterThan(1.4);
     expect(prose!.ratio).toBeLessThan(1.6);
 
+    // A CJK-dominant reply takes the Spectrum CJK Body line height (170%).
+    const cjkPrompt = `请用三句话总结发布流程，并说明每一步的注意事项与回滚办法。`;
+
+    await composer.fill(cjkPrompt);
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByText(`echo: ${cjkPrompt}`, { exact: true })).toBeVisible();
+
+    const cjkProse = await browser.evaluate((needle) => {
+      const el = [...document.querySelectorAll<HTMLElement>("article p")].find((node) =>
+        node.textContent?.includes(needle),
+      );
+
+      if (!el) return null;
+      const style = getComputedStyle(el);
+
+      return { ratio: parseFloat(style.lineHeight) / parseFloat(style.fontSize) };
+    }, "请用三句话总结发布流程");
+
+    expect(cjkProse, "seeded chat answer renders the CJK paragraph").not.toBeNull();
+    expect(cjkProse!.ratio, "CJK Body prose line height is the Spectrum 170% value").toBeGreaterThan(1.6);
+    expect(cjkProse!.ratio).toBeLessThan(1.8);
+
     const ring = await browser.evaluate(() => {
       const box = document.querySelector<HTMLElement>("form textarea")?.closest("form");
 

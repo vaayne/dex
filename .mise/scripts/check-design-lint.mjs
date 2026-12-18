@@ -18,9 +18,9 @@
 // Web rules (TSX and CSS under apps/web/src, tests exempt as fixtures):
 //   font-size / font-weight / line-height arbitrary values and CSS literals
 //   spacing, sizing, and radii in Tailwind utilities and style declarations
-//   shadow-card emphasis outside floating/selected surfaces (ui/ overlays,
-//     the provider-models listbox, the session floating button, and the
-//     session activity island); in-flow containers separate by background
+//   shadow-card emphasis outside the three floating surfaces matched in
+//     floatingShadowCard (provider-models listbox, jump-to-latest button,
+//     activity island); in-flow containers separate by background
 //     step, hairline border, or spacing instead
 //   arbitrary motion (animate/duration/ease values in classes, raw durations
 //     or easings in CSS; durations must be generated --dex-duration-* vars)
@@ -149,7 +149,7 @@ function utilityName(candidate) {
   return candidate.slice(start).replace(/^!|!$/g, "");
 }
 
-function checkClasses(add, value) {
+function checkClasses(add, value, file = "") {
   for (const candidate of value.split(/\s+/)) {
     // Colons inside arbitrary variants, properties, and values are literal.
     const cls = utilityName(candidate);
@@ -166,8 +166,8 @@ function checkClasses(add, value) {
     if (duration && Number(duration[1]) !== 0 && !tokenDurations.has(Number(duration[1])))
       add("motion-token", `${candidate} is absent from tokens.json meta.motion.durations`, "use a duration from tokens.json meta.motion");
 
-    if (cls === "shadow-card")
-      add("emphasis-shadow", "shadow-card emphasizes an in-flow container", "separate with a background step, hairline border, or spacing; shadow-card is reserved for floating surfaces (see SHADOW_CARD_FILES)");
+    if (cls === "shadow-card" && !floatingShadowCard(file, value))
+      add("emphasis-shadow", "shadow-card emphasizes an in-flow container", "separate with a background step, hairline border, or spacing; shadow-card is reserved for the floating surfaces matched in floatingShadowCard");
     const arbitraryProperty = /^\[([a-z-]+):(.+)\]$/.exec(cls);
     const arbitraryValue = /^-?([a-z-]+)-\[(.+)\]$/.exec(cls);
     const numeric = /^-?([a-z-]+)-(\d+(?:\.\d+)?)$/.exec(cls);
@@ -206,7 +206,7 @@ const STYLES_CSS = "apps/web/src/styles.css";
 
 function checkCss(file, text, atLine) {
   const css = postcss.parse(text, { from: file });
-  css.walkAtRules("apply", (rule) => checkClasses(atLine(rule.source.start.line), rule.params));
+  css.walkAtRules("apply", (rule) => checkClasses(atLine(rule.source.start.line), rule.params, file));
   css.walkDecls((decl) => {
     const { value, parent } = decl;
     const property = decl.prop.toLowerCase();
@@ -300,32 +300,32 @@ function checkFocus(file, tag, node, source, add) {
     add("focus-outline", "outline-none without focus-visible in the same element", "add focus-visible:ring-2 focus-visible:ring-ring (or use Button/Input primitives)");
 }
 
-// Files where shadow-card is a floating surface, not in-flow emphasis:
-// stock ui/ overlays, the provider-models listbox popover, the session
-// route's floating jump button, and the floating session activity island.
-const SHADOW_CARD_FILES = new Set([
-  "apps/web/src/components/provider-models.tsx",
-  "apps/web/src/routes/session.tsx",
-  "apps/web/src/components/session-monitors.tsx",
-]);
+// The only shadow-card surfaces that float above content, matched by file
+// plus the class context that makes them floating. Anything else in these
+// files (and every other file, ui/ included) is in-flow emphasis and fails.
+const FLOATING_SHADOW_CARD = [
+  // Provider model listbox popover.
+  ["apps/web/src/components/provider-models.tsx", /max-h-(?:44|60) overflow-y-auto/],
+  // Floating "Jump to latest" button over the transcript.
+  ["apps/web/src/routes/session.tsx", /size-11 rounded-full/],
+  // Floating session activity island pill above the composer.
+  ["apps/web/src/components/session-monitors.tsx", /max-w-\[min\(100%,490px\)\] rounded-full/],
+];
+function floatingShadowCard(file, classValue) {
+  return FLOATING_SHADOW_CARD.some(([allowedFile, context]) => allowedFile === file && context.test(classValue));
+}
+
 function checkWebFile(file, text) {
-  const shadowBefore = violations.length;
-  const pruneShadow = () => {
-    if (!(file.startsWith(UI) || SHADOW_CARD_FILES.has(file))) return;
-    for (let i = violations.length - 1; i >= shadowBefore; i--)
-      if (violations[i].rule === "emphasis-shadow") violations.splice(i, 1);
-  };
   const atLine = (line) => (rule, detail, fix) => report(file, line, rule, detail, fix);
   if (file.endsWith(".css")) {
     checkCss(file, text, atLine);
-    pruneShadow();
     return;
   }
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const addAt = (node) => atLine(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1);
   function visit(node) {
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
-      checkClasses(addAt(node), node.text);
+      checkClasses(addAt(node), node.text, file);
     if (ts.isJsxAttribute(node)) {
       const name = node.name.getText(source);
       const add = addAt(node);
@@ -341,7 +341,6 @@ function checkWebFile(file, text) {
     ts.forEachChild(node, visit);
   }
   visit(source);
-  pruneShadow();
 }
 
 function runWeb() {
@@ -500,8 +499,14 @@ const selfTestCases = [
   ["web", `<div className="gap-7" />`, true],
   ["web", `<div className="gap-8 space-y-6" />`, false],
   ["web", `<div className="shadow-card" />`, true],
-  ["web", `<div className="shadow-card" />`, false, "apps/web/src/components/provider-models.tsx"],
-  ["web", `<div className="shadow-card" />`, false, `${UI}dialog.tsx`],
+  ["web", `<section className="shadow-card">Content</section>`, true, "apps/web/src/routes/session.tsx"],
+  ["web", `<section className="shadow-card">Content</section>`, true, `${UI}card.tsx`],
+  ["web", `<div className="shadow-card" />`, true, "apps/web/src/components/provider-models.tsx"],
+  ["web", `<div className="max-h-44 overflow-y-auto rounded-md bg-card py-1 shadow-card" />`, false, "apps/web/src/components/provider-models.tsx"],
+  ["web", `<div className="max-h-60 overflow-y-auto rounded-md bg-card py-1 shadow-card" />`, false, "apps/web/src/components/provider-models.tsx"],
+  ["web", `<button className="pointer-events-auto size-11 rounded-full shadow-card" />`, false, "apps/web/src/routes/session.tsx"],
+  ["web", `<div className="w-fit max-w-[min(100%,490px)] rounded-full shadow-card" />`, false, "apps/web/src/components/session-monitors.tsx"],
+  ["web", `<div className="max-w-[min(100%,490px)] rounded-full shadow-card" />`, true, "apps/web/src/components/provider-models.tsx"],
   ["css", `.a { padding: 6px; margin: 2px; }`, false],
   ["css", `.a { padding: 10px; }`, true],
   ["css", `.a { padding: 14px; }`, true],

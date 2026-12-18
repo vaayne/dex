@@ -45,13 +45,15 @@ async function seed() {
   await j("PUT", "/api/bots/default", { ...def, provider: "faux", modelId: "echo" });
   const bots = [];
 
-  for (const [name, modelId] of [
-    ["研究助理", "echo"],
-    ["Ops 值班", "bash"],
-    ["Writer", "echo"],
-    ["Home", "echo"],
+  // Pin mascots so before/after runs render identical bot avatars even
+  // though the server assigns random bot IDs per run.
+  for (const [name, modelId, mascot] of [
+    ["研究助理", "echo", "owl"],
+    ["Ops 值班", "bash", "robot"],
+    ["Writer", "echo", "fox"],
+    ["Home", "echo", "panda"],
   ]) {
-    bots.push(await j("POST", "/api/bots", { name, provider: "faux", modelId }));
+    bots.push(await j("POST", "/api/bots", { name, provider: "faux", modelId, avatar: `mascot:${mascot}` }));
   }
 
   const main = sessionId(await j("GET", "/api/bots/default/sessions/main"));
@@ -103,11 +105,20 @@ async function seed() {
     ),
   );
   const ops = bots[1].id;
-  await say(
-    ops,
-    sessionId(await j("GET", `/api/bots/${ops}/sessions/main`)),
-    "uname -s && echo 'disk ok' && date +%Y",
-  );
+  const opsMain = sessionId(await j("GET", `/api/bots/${ops}/sessions/main`));
+
+  await say(ops, opsMain, "uname -s && echo 'disk ok' && date +%Y");
+
+  // Best effort: the bash reply settles the Ops session state before shots.
+  try {
+    await poll(async () =>
+      (await j("GET", `/api/bots/${ops}/sessions/${opsMain}/history?before=9007199254740991`)).items.some(
+        (item) => item.kind === "assistant" && item.text.includes("disk ok"),
+      ),
+    );
+  } catch {
+    // The reply shape is model-specific; later state settling still applies.
+  }
 
   for (const b of bots) {
     await say(b.id, sessionId(await j("POST", `/api/bots/${b.id}/sessions`)), `Hello from ${b.name}`);
@@ -228,6 +239,33 @@ async function seed() {
     assigneeBotId: ops,
     status: "ready",
   });
+
+  // Deterministic captures: stop every in-progress delivery, then wait
+  // until task statuses stop moving, so both runs shoot identical Board
+  // lanes and sidebar groups regardless of delivery timing.
+  let settledKey = "";
+
+  await poll(async () => {
+    const list = await j("GET", "/api/tasks?includeClosed=true");
+    const rows = Array.isArray(list) ? list : list.tasks;
+
+    for (const row of rows) {
+      if (row.status === "in_progress") {
+        await j("PATCH", `/api/tasks/${row.key}`, { deliveryAction: "stop" });
+      }
+    }
+
+    const key = rows.map((row) => `${row.key}:${row.status}:${row.workState ?? ""}`).join("|");
+    const active = rows.some((row) => ["working", "deciding", "queued"].includes(row.workState));
+
+    if (active || key !== settledKey) {
+      settledKey = key;
+
+      return null;
+    }
+
+    return rows;
+  }, "task states settle");
 
   return { featuredTaskKey };
 }

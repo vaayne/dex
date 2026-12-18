@@ -18,7 +18,27 @@ const MarkdownState = createContext({
   clipped: false,
   deferExternalImages: false,
   allowGenUI: false,
+  cjk: false,
 });
+
+const cjkChar = /[\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/g;
+
+// Spectrum gives CJK Body/Code a 170% line height (vs 150% generally).
+// Dex detects it per message: a CJK-dominant message (at least 30% of its
+// non-whitespace characters, minimum 8) gets the CJK rhythm. Mixed or very
+// short messages can miss the threshold and keep 150% — a known limit of
+// the heuristic, recorded in DESIGN.md.
+export function isCjkDominant(text: string): boolean {
+  let total = 0;
+
+  for (const char of text) if (!/\s/.test(char)) total++;
+
+  if (total === 0) return false;
+
+  const cjk = text.match(cjkChar)?.length ?? 0;
+
+  return cjk >= 8 && cjk / total >= 0.3;
+}
 
 const LinkedImage = createContext(false);
 const touchAction = "max-sm:min-h-11 pointer-coarse:min-h-11";
@@ -109,9 +129,7 @@ const markdown: Components = {
 
     return (
       <div className="my-3 overflow-x-auto rounded-md" tabIndex={clipped ? -1 : undefined}>
-        <table className="w-full text-left text-sm leading-normal break-normal [overflow-wrap:normal]">
-          {children}
-        </table>
+        <table className="w-full text-left text-sm break-normal [overflow-wrap:normal]">{children}</table>
       </div>
     );
   },
@@ -148,7 +166,7 @@ const markdown: Components = {
 };
 
 function CodeBlock({ text, language }: { text: string; language?: string }) {
-  const { clipped, streaming } = useContext(MarkdownState);
+  const { clipped, streaming, cjk } = useContext(MarkdownState);
   const [copied, setCopied] = useState(false);
   const [wrap, setWrap] = useState(false);
 
@@ -206,7 +224,8 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
       </figcaption>
       <pre
         className={cn(
-          "overflow-x-auto bg-background px-3 py-2 font-mono text-xs leading-relaxed text-foreground",
+          "overflow-x-auto bg-background px-3 py-2 font-mono text-xs leading-normal text-foreground",
+          cjk && "dex-prose-cjk",
           wrap && "whitespace-pre-wrap [overflow-wrap:anywhere]",
         )}
         tabIndex={tabIndex}
@@ -333,15 +352,18 @@ export const Markdown = memo(function Markdown({
   const deferExternalImages = user || compact;
   const allowGenUI = !user && !compact;
 
+  const cjk = !compact && isCjkDominant(text);
+
   const state = useMemo(
-    () => ({ streaming, clipped, deferExternalImages, allowGenUI }),
-    [streaming, clipped, deferExternalImages, allowGenUI],
+    () => ({ streaming, clipped, deferExternalImages, allowGenUI, cjk }),
+    [streaming, clipped, deferExternalImages, allowGenUI, cjk],
   );
 
   return (
     <div
       className={cn(
         "max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-normal [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        cjk && "dex-prose-cjk",
         user
           ? "text-current [&_strong]:text-current [&_a]:text-current [&_code]:bg-background/15 [&_code]:text-current [&_pre]:bg-background/15 [&_pre]:text-current [&_blockquote]:text-current [&_blockquote]:border-current/40 [&_li]:marker:text-current [&_p]:whitespace-pre-line"
           : compact
