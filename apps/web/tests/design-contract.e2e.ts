@@ -465,37 +465,35 @@ test.describe("design contracts", () => {
     expect(boardTitles.barText, "pane title bar does not repeat the Board heading").not.toContain("Board");
     expect(boardTitles.barText, "pane title bar shows no fallback title either").not.toContain("dex");
 
-    // Board rows carry the bot's full identity: pin a bot that owns Board
-    // rows to a mascot different from its hash-derived default, then its
-    // rows must show that mascot (the same source the sidebar uses).
+    // Board rows carry the bot's full identity: create a bot owning a
+    // ready task, pin it to a mascot different from its hash-derived
+    // default, then its Board rows must show that mascot (the same
+    // source the sidebar uses), not the hash fallback.
     const boardBaseUrl = new URL(await browser.url()).origin;
+    const ownerName = `Avatar contract ${Date.now()}`;
 
-    // The fixture seeds tasks around first render; poll until an open,
-    // non-default-owned task is visible (CI timing differs from local).
-    let ownerId: string | undefined;
+    const ownerBot = await (
+      await fetch(`${boardBaseUrl}/api/bots`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: ownerName, provider: "faux", modelId: "echo" }),
+      })
+    ).json();
 
-    for (let attempt = 0; attempt < 60 && !ownerId; attempt++) {
-      // eslint-disable-next-line no-await-in-loop -- polling fixture readiness in order
-      const taskList = await (await fetch(`${boardBaseUrl}/api/tasks?includeClosed=true`)).json();
+    // SAFETY: the create response above always carries the new bot's id.
+    const owner = ownerBot.id as string;
 
-      ownerId = (taskList.tasks ?? []).find(
-        (task: { assigneeBotId?: string; status?: string }) =>
-          task.assigneeBotId &&
-          task.assigneeBotId !== "default" &&
-          task.status !== "done" &&
-          task.status !== "cancelled",
-      )?.assigneeBotId;
-
-      // eslint-disable-next-line no-await-in-loop -- polling fixture readiness in order
-      if (!ownerId) await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-
-    expect(ownerId, "fixture has a non-default bot owning open tasks").toBeTruthy();
-
-    // SAFETY: the expect above fails the test unless ownerId is set.
-    const owner = ownerId as string;
-
-    const ownerBot = await (await fetch(`${boardBaseUrl}/api/bots/${owner}`)).json();
+    await fetch(`${boardBaseUrl}/api/tasks`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: `Avatar contract task ${Date.now()}`,
+        status: "ready",
+        assigneeBotId: owner,
+        note: "Verify Board rows keep the bot's chosen avatar.",
+      }),
+    });
+    await app.open("/board");
 
     const currentPath = await browser.evaluate((botId) => {
       const link = document.querySelector(`nav[aria-label="Bots"] a[href="/b/${botId}"]`);
@@ -516,31 +514,36 @@ test.describe("design contracts", () => {
     const pinnedBot = await (await fetch(`${boardBaseUrl}/api/bots/${owner}`)).json();
 
     expect(pinnedBot.avatar, "bot accepts the pinned mascot avatar").toBe(`mascot:${mascot}`);
-
-    // SAFETY: the bot fixture always carries a name; evaluate matches rows by it.
-    const ownerName = pinnedBot.name as string;
-
     await app.open("/board");
 
-    const rowAvatars = await browser.evaluate((botName) => {
-      const pathOf = (src: string) => {
-        try {
-          return new URL(src).pathname;
-        } catch {
-          return src;
+    // The ready task renders in Up Next; poll briefly for its row.
+    let rowAvatars: { name: string; path: string }[] = [];
+
+    for (let attempt = 0; attempt < 40 && rowAvatars.length === 0; attempt++) {
+      // eslint-disable-next-line no-await-in-loop -- polling row readiness in order
+      rowAvatars = await browser.evaluate((botName) => {
+        const pathOf = (src: string) => {
+          try {
+            return new URL(src).pathname;
+          } catch {
+            return src;
+          }
+        };
+
+        const rows: { name: string; path: string }[] = [];
+
+        for (const row of document.querySelectorAll('span[class*="w-28"]')) {
+          const name = row.querySelector("span")?.textContent?.trim().split(/\s+/).join(" ") ?? "";
+
+          if (name === botName) rows.push({ name, path: pathOf(row.querySelector("img")?.src ?? "") });
         }
-      };
 
-      const rows: { name: string; path: string }[] = [];
+        return rows;
+      }, ownerName);
 
-      for (const row of document.querySelectorAll('span[class*="w-28"]')) {
-        const name = row.querySelector("span")?.textContent?.trim().split(/\s+/).join(" ") ?? "";
-
-        if (name === botName) rows.push({ name, path: pathOf(row.querySelector("img")?.src ?? "") });
-      }
-
-      return rows;
-    }, ownerName);
+      // eslint-disable-next-line no-await-in-loop -- polling row readiness in order
+      if (rowAvatars.length === 0) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
 
     expect(rowAvatars.length, "owner bot appears on Board rows").toBeGreaterThan(0);
     expect(
