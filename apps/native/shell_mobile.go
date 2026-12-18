@@ -30,8 +30,8 @@ func tabParent(r, listParent nativeRoute) *nativeRoute {
 	case routeWeb:
 		path, _, _ := strings.Cut(r.path(), "?")
 		switch {
-		case strings.HasPrefix(path, "/settings/") && path != "/settings/general":
-			return new(workspaceWebRoute("/settings/general"))
+		case strings.HasPrefix(path, "/settings/"):
+			return new(workspaceWebRoute("/settings"))
 		case r.isArtifacts() || r.isAutomations():
 			return &listParent
 		}

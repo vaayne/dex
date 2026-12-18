@@ -13,6 +13,7 @@ import {
   documentInBackground,
   nativeStatus,
   handoffNativeRoute,
+  isEmbeddedNativeMobile,
   isEmbeddedNativeWeb,
   isLocalNativeWorkspace,
   isNativeOwnedRoute,
@@ -75,6 +76,40 @@ test.each([
   ["/settings/providers", false],
 ])("matches native ownership for %s", (path, owned) => {
   expect(isNativeOwnedRoute(path)).toBe(owned);
+});
+
+test.each([
+  ["DexWorkspace/1 DexPlatform/iOS DexEmbedded/1", false],
+  ["DexWorkspace/1 DexPlatform/Android DexEmbedded/1", false],
+  ["DexWorkspace/1 DexPlatform/macOS DexEmbedded/1", true],
+  ["DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1", true],
+])("a mobile embedded pane renders the Settings index itself: %s", (userAgent, owned) => {
+  expect(isNativeOwnedRoute("/settings", userAgent)).toBe(owned);
+  expect(isNativeOwnedRoute("/settings/general", userAgent)).toBe(false);
+  expect(isNativeOwnedRoute("/bots", userAgent)).toBe(true);
+});
+
+test.each([
+  ["DexWorkspace/1 DexPlatform/iOS DexEmbedded/1", true],
+  ["DexWorkspace/1 DexPlatform/Android DexEmbedded/1", true],
+  ["DexWorkspace/1 DexPlatform/macOS DexEmbedded/1", false],
+  ["DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1", false],
+])("detects a mobile embedded pane in %s", (userAgent, embeddedMobile) => {
+  expect(isEmbeddedNativeMobile(userAgent)).toBe(embeddedMobile);
+});
+
+test("a mobile embedded pane does not hand the Settings index back to the native shell", () => {
+  const { messages, page } = androidHost("DexWorkspace/1 DexPlatform/iOS DexEmbedded/1");
+
+  Object.assign(page, { __dexHostToken: "embedded-page" });
+
+  try {
+    expect(handoffNativeRoute("/settings", "/settings")).toBe(false);
+    expect(handoffNativeRoute("/b/default/sessions", "/b/default/sessions")).toBe(true);
+    expect(messages).toEqual([["embedded-page", { op: "openNativeRoute", route: "/b/default/sessions" }]]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("an embedded pane keeps its query and hands native destinations to the host", () => {
