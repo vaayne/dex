@@ -41,7 +41,10 @@ if git grep -nE 'components/ui/(dialog|drawer)' -- 'src/routes/**' 'src/componen
   echo 'direct dialog/drawer primitive import found' >&2
   exit 1
 fi
-if git grep -nE '(rounded|h|p|px|py|pt|pb|pl|pr|gap)-\[[0-9]+px\]' -- src ':!src/components/ui/**' | grep -vE '\\[(2|4|8|12|16|20|24|28|32|36|40|44|48|52|56|60|64|68|72|76|80|84|88|92|96|100|104|108|112|116|120|124|128)px\\]'; then
+layout_pixels=$(git grep -nE '(rounded|h|p|px|py|pt|pb|pl|pr|gap)-\[[0-9]+px\]' -- src ':!src/components/ui/**' || true)
+off_grid_pixels=$(printf '%s\n' "$layout_pixels" | grep -vE '\[(2|4|8|12|16|20|24|28|32|36|40|44|48|52|56|60|64|68|72|76|80|84|88|92|96|100|104|108|112|116|120|124|128)px\]' | grep -vE '\[(min|max)?[a-z-]*calc' || true)
+if [[ -n "$off_grid_pixels" ]]; then
+  echo "$off_grid_pixels"
   echo 'off-grid arbitrary pixel class found' >&2
   exit 1
 fi

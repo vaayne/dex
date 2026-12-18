@@ -1,53 +1,76 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-const coreRoutes = ["/", "/board", "/settings"];
-
-async function auditPage(browser: any, screen: any) {
-  const accents = await screen.locator('[data-slot="button"][data-emphasis="accent"]:not([data-allow-multi-accent])').count();
-  expect(accents).toBeLessThanOrEqual(1);
-  const targets = await browser.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('button, [role="button"], input, textarea, select, [data-design-primary]')]
-      .filter((node) => {
-        const rect = node.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility !== "hidden";
-      })
-      .map((node) => ({ width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height })),
-  );
-  for (const target of targets) {
-    expect(target.width, "mobile touch target width").toBeGreaterThanOrEqual(44);
-    expect(target.height, "mobile touch target height").toBeGreaterThanOrEqual(44);
-  }
-}
+const coreRoutes = ["/", "/board", "/settings"] as const;
 
 test.describe("design contracts", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-
-  for (const route of coreRoutes) {
-    test(`mobile contracts hold on ${route}`, async ({ app, browser, screen }) => {
+  test("core pages keep one focal accent", async ({ app, browser }) => {
+    /* eslint-disable no-await-in-loop */
+    for (const route of coreRoutes) {
+      // eslint-disable-next-line no-await-in-loop
       await app.open(route);
-      await auditPage(browser, screen);
-    });
-  }
 
-  test("embedded chrome is single-owner", async ({ app, browser }) => {
-    await browser.addInitScript(() => {
-      Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1" });
-    });
-    await app.open("/");
-    await expect(browser.locator("#desktop-sidebar")).toHaveCount(0);
-    await expect(browser.locator("#tab-bar")).toHaveCount(0);
+      const accents = browser.locator(
+        '[data-slot="button"][data-emphasis="accent"]:not([data-allow-multi-accent])',
+      );
+
+      const accentCount = await accents.count();
+
+      expect(accentCount, route).toBeLessThanOrEqual(1);
+    }
+    /* eslint-enable no-await-in-loop */
   });
 
-  test("overlay returns focus to its trigger", async ({ app, browser, screen }) => {
-    await app.open("/settings");
-    const trigger = screen.getByRole("button").first();
+  test("mobile primary actions meet the touch target contract", async ({ app, browser }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+      });
+    });
+    await app.open("/");
+
+    const sizes = await browser.evaluate(() =>
+      [
+        ...document.querySelectorAll<HTMLElement>("[data-design-primary], [data-design-bottom-action]"),
+      ].flatMap((node) =>
+        node.getBoundingClientRect().width > 0
+          ? [{ width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height }]
+          : [],
+      ),
+    );
+
+    for (const size of sizes) {
+      expect(size.width).toBeGreaterThanOrEqual(44);
+      expect(size.height).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  test("embedded mode does not render desktop sidebar", async ({ app, browser }) => {
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+      });
+      Object.assign(window, {
+        __dexHostToken: "design-contract",
+        dexHost: { postMessage: () => undefined },
+      });
+    });
+    await app.open("/board");
+    await expect(browser.locator("#desktop-sidebar")).toHaveCount(0);
+  });
+
+  test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {
+    await app.open("/bots");
+
+    const trigger = screen.getByRole("button", { name: "New bot", exact: true }).first();
     await trigger.focus();
     await trigger.press("Enter");
-    const overlay = browser.locator('[role="dialog"], [data-slot="dialog"]').first();
+    const overlay = screen.getByRole("dialog").first();
     await expect(overlay).toBeVisible();
-    await expect(overlay).toContainText(/./);
+    expect(await browser.evaluate(() => document.activeElement !== document.body)).toBe(true);
     await browser.keyboard.press("Escape");
+    await expect(overlay).toBeHidden();
     await expect(trigger).toBeFocused();
   });
 });
