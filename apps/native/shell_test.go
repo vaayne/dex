@@ -237,9 +237,13 @@ func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
 		t.Fatal("Pad tier should not show the docked wide sidebar")
 	}
 
-	if app.Exists("role:button Toggle Sidebar") || len(app.QueryMounted("id:tab-bar")) != 0 {
-		t.Fatal("unexpected Pad navigation controls")
+	if len(app.QueryMounted("id:tab-bar")) != 0 {
+		t.Fatal("unexpected Pad tab bar")
 	}
+	// The top-left toggle above the rail opens the full sidebar drawer (Bots + Sessions groups).
+	app.WaitFor("id:open-drawer", 10*time.Second)
+	app.Press("id:open-drawer")
+	app.WaitFor("id:sidebar-drawer >> id:drawer-sidebar >> text:Sessions", 10*time.Second)
 	// Resize to the docked desktop sidebar.
 	app.Resize(1280, 800)
 	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
