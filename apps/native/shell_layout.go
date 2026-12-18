@@ -662,14 +662,18 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			if tier() != tierPad {
 				return core.Style{Display: core.DisplayNone}
 			}
+			// The rail sits beside the shell (see the return below), so its column
+			// runs the full window height to the very top; only its content clears
+			// the safe area.
 			return core.Style{
 				Width:       core.Pt(padRailWidth),
+				Height:      core.Pct(100),
 				FlexShrink:  core.NoShrink,
 				Background:  ui.Chrome(cx),
 				Borders:     core.Edges{Right: 1},
 				BorderColor: cx.Palette().Border,
 				AlignItems:  core.AlignCenter,
-				Padding:     core.Edges{Top: 8, Bottom: 8},
+				Padding:     core.Edges{Top: cx.Env().SafeArea().Top + 8, Bottom: 8},
 				Gap:         4,
 			}
 		},
@@ -931,11 +935,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			if largeTitle() {
 				return nil
 			}
-			heading := s.chatHeading(cx, r, tabs(), func() string { return s.title(cx, r) })
-			if touch && tier() == tierPad {
-				return core.View{Style: ui.FillRest.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Left: padRailWidth}}), Children: []core.Node{heading}}
-			}
-			return heading
+			return s.chatHeading(cx, r, tabs(), func() string { return s.title(cx, r) })
 		})},
 		Actions: []core.Node{
 			core.View{
@@ -973,7 +973,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			}},
 			core.View{
 				Style:    ui.FillRest.Merge(core.Style{Direction: core.Row}),
-				Children: []core.Node{padRail, s.routePane(active)},
+				Children: []core.Node{s.routePane(active)},
 			},
 			core.Show{When: s.showTabBar, Then: s.tabBar},
 			drawer,
@@ -983,5 +983,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		},
 	}
 
-	return layout
+	// Pad: the rail is a full-height column beside the shell, so it reaches the
+	// window top instead of starting below the title bar. Other tiers hide it.
+	return core.View{
+		Style:    ui.FillRest.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignStretch}),
+		Children: []core.Node{padRail, core.View{Style: ui.FillRest, Children: []core.Node{layout}}},
+	}
 }
