@@ -1404,6 +1404,60 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/avatar-image:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+    put:
+      operationId: putBotAvatarImage
+      description: >
+        Stores one uploaded avatar image (PNG, JPEG, or WebP, at most 5 MB;
+        the type is sniffed from the bytes, not trusted from the client) and
+        selects it for the Bot.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: The saved Bot with the uploaded avatar selected.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Bot" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    get:
+      operationId: getBotAvatarImage
+      description: >
+        The uploaded avatar image of the Bot, inline with its stored type.
+        404 when the Bot has no uploaded image.
+      responses:
+        "200":
+          description: The image.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+            ETag:
+              schema: { type: string }
+            X-Content-Type-Options:
+              schema: { type: string, enum: [nosniff] }
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "304":
+          description: Not modified.
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/runners:
     parameters:
       - in: path
@@ -4916,6 +4970,10 @@ components:
           description: Empty when no fallback model is chosen. Needs a model.,
         }
         instructions: { type: string }
+        avatar: {
+          type: string,
+          description: "Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.",
+        }
         mainInstructions: {
           type: string,
           description: Additional instructions for Main. Omit to keep the value.,
@@ -4953,6 +5011,10 @@ components:
           description: Empty when no fallback model is chosen. Needs a model.,
         }
         instructions: { type: string }
+        avatar: {
+          type: string,
+          description: "Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.",
+        }
         mainInstructions: {
           type: string,
           description: Additional instructions for Main. Omit to keep the value.,
@@ -5009,6 +5071,10 @@ components:
         workInstructions: {
           type: string,
           description: Additional instructions for work sessions. Omit to keep the value.,
+        }
+        avatar: {
+          type: string,
+          description: "Bot avatar. Empty uses the default mascot. mascot:<name> selects a built-in mascot. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.",
         }
 
     ThinkingLevel:
