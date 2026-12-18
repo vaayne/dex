@@ -134,6 +134,62 @@ type activityTarget struct {
 	route             nativeRoute
 }
 
+// readableSessionTitle mirrors the web session-title guard and the server
+// title derivation: machine envelopes (whole JSON values, tool-input
+// payloads such as `bash {"command":"…"}`) are not readable titles, while
+// bracketed prose such as "[iOS] fix the settings page" is. Display paths
+// fall back when it returns "".
+func readableSessionTitle(title string) string {
+	text := strings.Join(strings.Fields(title), " ")
+	if isPayloadTitle(text) {
+		return ""
+	}
+	return text
+}
+
+func isPayloadTitle(text string) bool {
+	switch {
+	case text == "":
+		return true
+	case strings.HasPrefix(text, "Dex Task: {"):
+		return true
+	case strings.HasPrefix(text, "<tool") || strings.HasPrefix(text, "<function") || strings.HasPrefix(text, "<invoke"):
+		return true
+	case strings.HasPrefix(text, "```"):
+		return true
+	}
+	return isJSONEnvelope(text)
+}
+
+func isJSONEnvelope(text string) bool {
+	if isJSONValue(text) {
+		return true
+	}
+	head, rest, ok := strings.Cut(text, " ")
+	return ok && isToolName(head) && isJSONValue(rest)
+}
+
+func isJSONValue(text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" || (text[0] != '{' && text[0] != '[') {
+		return false
+	}
+	var value any
+	return json.Unmarshal([]byte(text), &value) == nil
+}
+
+func isToolName(text string) bool {
+	for i, r := range text {
+		switch {
+		case r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z'):
+		case i > 0 && (('0' <= r && r <= '9') || r == '.' || r == '-'):
+		default:
+			return false
+		}
+	}
+	return text != ""
+}
+
 func sessionActivity(board *api.BoardAttention, held *api.ListHeldEvents200JSONResponse, now int64, visits []recentVisit, current sessionKey) sessionActivityView {
 	view := sessionActivityView{
 		pill:  activityPill{tone: pillToneIdle},
@@ -155,7 +211,7 @@ func sessionActivity(board *api.BoardAttention, held *api.ListHeldEvents200JSONR
 			if sessionWaits(row) {
 				state = api.SessionActivityStateAttention
 			}
-			title := cmp.Or(strings.TrimSpace(row.Title), "Session #"+strconv.FormatInt(row.Id, 10))
+			title := cmp.Or(readableSessionTitle(row.Title), "Session #"+strconv.FormatInt(row.Id, 10))
 			if row.Main {
 				title = "Main"
 			}
@@ -236,7 +292,7 @@ func sessionActivity(board *api.BoardAttention, held *api.ListHeldEvents200JSONR
 		if occupied[row.sessionKey] || row.sessionKey == current {
 			continue
 		}
-		row.Title = cmp.Or(strings.TrimSpace(titles[row.sessionKey]), strings.TrimSpace(row.Title), "New session")
+		row.Title = cmp.Or(readableSessionTitle(titles[row.sessionKey]), readableSessionTitle(row.Title), "New session")
 		view.recent = append(view.recent, recentRow{recentVisit: row})
 	}
 

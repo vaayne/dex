@@ -2,30 +2,30 @@ package main
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	teapot "github.com/recally-io/dex/apps/native/internal/theme"
+	tokens "github.com/recally-io/dex/apps/native/internal/theme"
 )
 
 func touchPlatform(cx *core.Scope) bool {
 	return cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
 }
 
-func shellSizes(cx *core.Scope) teapot.Sizes {
+func shellSizes(cx *core.Scope) tokens.Sizes {
 	if touchPlatform(cx) {
-		return teapot.Touch()
+		return tokens.Touch()
 	}
-	return teapot.Pointer()
+	return tokens.Pointer()
 }
 
 func dexTheme() *core.Theme {
 	theme := core.DefaultTheme().Clone()
-	applyTeapot(&theme.Light, teapot.Light())
-	applyTeapot(&theme.Dark, teapot.Dark())
+	applyThemeTokens(&theme.Light, tokens.Light())
+	applyThemeTokens(&theme.Dark, tokens.Dark())
 	// Keep the connection field edge stronger than the dark divider.
 	theme.Dark.SetColor("fieldBorder", theme.Dark.Text.Faded(0.17).Over(theme.Dark.Surface))
 	return theme
 }
 
-func applyTeapot(p *core.Palette, c teapot.Colors) {
+func applyThemeTokens(p *core.Palette, c tokens.Colors) {
 	p.Background = core.RGB(c.Background)
 	p.SetColor("sidebar", core.RGB(c.Sidebar))
 	p.Surface = core.RGB(c.Card)
@@ -46,6 +46,9 @@ func applyTeapot(p *core.Palette, c teapot.Colors) {
 	p.Selection = p.Accent.Faded(0.22)
 	p.Scrollbar = p.Text.Faded(0.30)
 	p.SetColor("popover", core.RGB(c.Popover))
+	p.SetColor("overlay", core.RGBA(c.Overlay, c.OverlayAlpha))
+	p.SetColor("overlaySoft", core.RGBA(c.OverlaySoft, c.OverlaySoftAlpha))
+	p.SetColor("overlayStrong", core.RGBA(c.OverlayStrong, c.OverlayStrongAlpha))
 	p.SetColor("field", p.Surface)
 	p.SetColor("fieldBorder", core.RGB(c.Input))
 	p.SetColor("faint", p.TextMuted)

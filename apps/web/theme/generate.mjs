@@ -3,12 +3,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import * as radix from "@radix-ui/colors";
 
-const source = "apps/web/theme/dex-teapot.json";
+const source = "apps/web/theme/tokens.json";
 
 const {
   cssVars,
 
-  meta: { native, sizes },
+  meta: { native, shadows, sizes },
 } = JSON.parse(readFileSync(source, "utf8"));
 
 const { light, dark } = cssVars;
@@ -51,17 +51,19 @@ const roles = [
   "orange-solid",
 
   "red-solid",
-
+  "overlay",
+  "overlay-soft",
   "blue-solid",
+  "overlay-strong",
 ];
 
 // Resolve the only accepted source values: official Radix steps (solid or alpha).
-function compositeAlpha(value, background) {
+function alphaChannels(value) {
   const hex = /^#([0-9a-f]{8})$/i.exec(value);
 
   const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(value);
 
-  const channels = hex
+  return hex
     ? [
         parseInt(hex[1].slice(0, 2), 16),
         parseInt(hex[1].slice(2, 4), 16),
@@ -71,6 +73,10 @@ function compositeAlpha(value, background) {
     : rgba
       ? [Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), Number(rgba[4])]
       : null;
+}
+
+function compositeAlpha(value, background) {
+  const channels = alphaChannels(value);
 
   if (!channels) throw new Error(`Unsupported Radix alpha color: ${value}`);
 
@@ -90,16 +96,44 @@ function compositeAlpha(value, background) {
     .join("")}`;
 }
 
+// Split an alpha Radix value into its raw sRGB channels and alpha, so native
+// overlay roles keep real transparency instead of a pre-composited solid.
+function alphaParts(value) {
+  const channels = alphaChannels(value);
+
+  if (!channels) throw new Error(`Unsupported Radix alpha color: ${value}`);
+
+  return {
+    rgb: channels
+      .slice(0, 3)
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join(""),
+    alpha: Number(channels[3].toFixed(3)),
+  };
+}
+
 function resolve(color, darkMode = false, background = "#ffffff", composite = false) {
-  const match = /^(grayA|indigoA|greenA|amberA|redA|blueA|gray|indigo|green|amber|red|blue)\.(\d+)$/.exec(
-    color,
-  );
+  const match =
+    /^(grayA|indigoA|greenA|amberA|redA|blueA|blackA|whiteA|gray|indigo|green|amber|red|blue)\.(\d+)$/.exec(
+      color,
+    );
 
   if (!match) throw new Error(`Unsupported theme color reference: ${color}`);
 
-  const base = match[1].endsWith("A") ? match[1].slice(0, -1) : match[1];
+  const step = Number(match[2]);
 
-  const palette = radix[base + (darkMode ? "Dark" : "") + (match[1].endsWith("A") ? "A" : "")];
+  if (step < 1 || step > 12) throw new Error(`Unsupported Radix color step: ${color}`);
+
+  const alpha = match[1].endsWith("A");
+
+  const base = alpha ? match[1].slice(0, -1) : match[1];
+
+  // blackA and whiteA ship one official alpha scale for both modes; there is
+  // no Dark variant to invent for them.
+  const paletteName =
+    base === "black" || base === "white" ? match[1] : base + (darkMode ? "Dark" : "") + (alpha ? "A" : "");
+
+  const palette = radix[paletteName];
 
   const value = palette?.[match[1] + match[2]];
 
@@ -119,6 +153,22 @@ function srgb(color, darkMode = false, background = "ffffff") {
     throw new Error(`Native color must resolve to 6-digit sRGB: ${color} -> ${value}`);
 
   return out;
+}
+
+// Overlay roles keep their alpha on native (they sit over arbitrary content),
+// unlike solid roles which composite over the canvas background.
+const alphaNativeRoles = ["overlay", "overlay-soft", "overlay-strong"];
+
+function nativeValue(role, colors, darkMode, background) {
+  const value = resolve(colors[role], darkMode);
+
+  if (alphaNativeRoles.includes(role)) {
+    const { rgb, alpha } = alphaParts(value);
+
+    return [`0x${rgb}`, alpha];
+  }
+
+  return [`0x${srgb(colors[role], darkMode, background)}`, null];
 }
 
 const roleRules = {
@@ -145,10 +195,35 @@ const roleRules = {
 
 function assertSchema(colors, darkMode) {
   const step = (name) => {
-    const m = /^(?:gray|grayA|indigo|green|amber|red|blue)\.(\d+)$/.exec(colors[name]);
+    const m = /^(?:gray|grayA|indigo|green|amber|red|blue|blackA|whiteA)\.(\d+)$/.exec(colors[name]);
 
     return m ? Number(m[1]) : 0;
   };
+
+  if (!/^blackA\.\d+$/.test(colors.overlay))
+    throw new Error("overlay must use a blackA alpha step in both modes");
+
+  if (!new RegExp(`^${darkMode ? "whiteA" : "blackA"}\\.\\d+$`).test(colors["overlay-soft"]))
+    throw new Error(
+      `overlay-soft must use ${darkMode ? "whiteA" : "blackA"} in ${darkMode ? "dark" : "light"}`,
+    );
+
+  if (!/^blackA\.\d+$/.test(colors["overlay-strong"]))
+    throw new Error("overlay-strong must use a blackA alpha step in both modes");
+
+  for (const role of [
+    "vibrant-border",
+    "vibrant-muted",
+    "vibrant-accent",
+    "vibrant-card",
+    "vibrant-muted-foreground",
+  ])
+    if (!new RegExp(`^${darkMode ? "whiteA" : "blackA"}\\.\\d+$`).test(colors[role]))
+      throw new Error(`${role} must use ${darkMode ? "whiteA" : "blackA"} in ${darkMode ? "dark" : "light"}`);
+
+  for (const role of ["destructive-foreground", "paper"])
+    if (colors[role] !== (darkMode ? "whiteA.12" : "gray.1"))
+      throw new Error(`${role} must stay near-white: ${darkMode ? "whiteA.12 in dark" : "gray.1 in light"}`);
 
   for (const role of roleRules.wells)
     if (!/^gray\.[2-5]$/.test(colors[role])) throw new Error(`${role} must use a solid gray.2-5 well`);
@@ -227,22 +302,67 @@ if (
   tokens.some((role) => !Object.hasOwn(dark, role) || !/^[a-z][a-z0-9-]*$/.test(role)) ||
   roles.some((role) => !Object.hasOwn(light, role))
 )
-  throw new Error("Teapot light and dark must define the same roles, including those used by native Dex");
+  throw new Error("The light and dark themes must define the same roles, including those used by native Dex");
+
+// Shadow colors live in tokens.json (meta.shadows, alpha steps only);
+// this generator owns only the stack geometry. Each former rgb(0 0 0 / a)
+// layer is configured as its nearest Radix blackA step in the JSON.
+function shadowStep(name, darkMode) {
+  const configured = shadows?.[name];
+  const steps = Array.isArray(configured) ? configured : [configured];
+
+  if (!configured || steps.some((step) => !/^(blackA|whiteA)\.(1[0-2]|[1-9])$/.test(step ?? "")))
+    throw new Error(`meta.shadows.${name} must configure alpha steps (blackA/whiteA 1-12)`);
+
+  return steps.map((step) => resolve(step, darkMode));
+}
+
+function shadowVars(darkMode) {
+  const card = shadowStep("card", darkMode);
+
+  if (card.length !== 2) throw new Error("meta.shadows.card must configure exactly two alpha steps");
+
+  const raised = shadowStep("raised", darkMode)[0];
+  const sm = shadowStep("sm", darkMode)[0];
+  const lg = shadowStep("lg", darkMode)[0];
+  const xl = shadowStep("xl", darkMode)[0];
+
+  return [
+    `  --dex-shadow-card:\n    0 0 0 1px var(--border), 0 1px 2px ${card[0]}, 0 10px 28px -12px ${card[1]};`,
+    `  --dex-shadow-raised: 0 0 0 1px var(--ring), 0 12px 32px ${raised};`,
+    `  --dex-shadow-sm: 0 1px 3px 0 ${sm}, 0 1px 2px -1px ${sm};`,
+    `  --dex-shadow-lg: 0 10px 15px -3px ${lg}, 0 4px 6px -4px ${lg};`,
+    `  --dex-shadow-xl: 0 20px 25px -5px ${xl}, 0 8px 10px -6px ${xl};`,
+  ].join("\n");
+}
 
 function cssBlock(selector, colors, darkMode) {
-  return `${selector} {\n${tokens.map((role) => `  --${role}: ${resolve(colors[role], darkMode)};`).join("\n")}\n}`;
+  return `${selector} {\n${tokens.map((role) => `  --${role}: ${resolve(colors[role], darkMode)};`).join("\n")}\n${shadowVars(darkMode)}\n}`;
 }
 
 const field = (role) => role.replace(/(^|-)([a-z])/g, (_, _prefix, letter) => letter.toUpperCase());
 const nativeRoles = [...roles, "primary-hover", "primary-pressed"];
-const padding = Math.max(...nativeRoles.map((role) => field(role).length));
+
+const alphaField = (role) => `${field(role)}Alpha`;
+
+const padding = Math.max(
+  ...nativeRoles.map((role) => field(role).length + (alphaNativeRoles.includes(role) ? "Alpha".length : 0)),
+);
 
 function goPalette(appearance, colors, darkMode) {
   const background = resolve(colors.background, darkMode);
 
   return `func ${appearance}() Colors {
 \treturn Colors{
-${nativeRoles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${srgb(colors[role], darkMode, background)},`).join("\n")}
+${nativeRoles
+  .map((role) => {
+    const [hex, alpha] = nativeValue(role, colors, darkMode, background);
+
+    const line = `\t\t${(field(role) + ":").padEnd(padding + 2)}${hex},`;
+
+    return alpha === null ? line : `${line}\n\t\t${(alphaField(role) + ":").padEnd(padding + 2)}${alpha},`;
+  })
+  .join("\n")}
 \t}
 }`;
 }
@@ -299,9 +419,15 @@ ${goSizes("Pointer", sizes.pointer)}
 
 ${goSizes("Touch", sizes.touch)}
 
-// Colors holds the Teapot roles consumed by the native UI, in sRGB.
+// Colors holds the Dex color roles consumed by the native UI, in sRGB.
 type Colors struct {
-${nativeRoles.map((role) => `\t${field(role).padEnd(padding + 1)}uint32`).join("\n")}
+${nativeRoles
+  .map((role) =>
+    alphaNativeRoles.includes(role)
+      ? `\t${field(role).padEnd(padding + 1)}uint32\n\t${alphaField(role).padEnd(padding + 1)}float32`
+      : `\t${field(role).padEnd(padding + 1)}uint32`,
+  )
+  .join("\n")}
 }
 
 ${goPalette("Light", { ...light, ...native.light }, false)}

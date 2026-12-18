@@ -185,7 +185,7 @@ func mergeSessions(lists []botSessions) []ownedSession {
 		bots[list.bot.ID] = list.bot.Name
 		for _, row := range list.sessions {
 			key := sessionKey{sessionOwner(row, list.bot.ID), row.Id}
-			parentTitle := cmp.Or(row.Title, "New session")
+			parentTitle := cmp.Or(readableSessionTitle(row.Title), "New session")
 			if row.Main {
 				parentTitle = "Main"
 			}
@@ -444,7 +444,7 @@ func sessionName(cx *core.Scope, c api.Session) string {
 	if c.Main {
 		return locales.MainChat(cx)
 	}
-	return cmp.Or(c.Title, locales.Sessions(cx))
+	return cmp.Or(readableSessionTitle(c.Title), "Session #"+strconv.FormatInt(c.Id, 10))
 }
 
 func (s *workspaceShell) latestForkEntry(ctx context.Context, path string) (int64, error) {

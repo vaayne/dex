@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Native all-Radix guard (DESIGN.md section 3): apps/native consumes only the
+# generated palette in internal/theme/tokens_gen.go plus token-alpha helpers
+# (ui.Alpha(tokenColor, a), Color.Faded) applied to palette colors. Literal
+# sRGB values and raw black/white helpers are banned outside the generated
+# file. Shadow/backdrop effects may stay; only their color source is policed. Tests are exempt (fixtures, not UI).
+# git grep sees tracked files: `git add` new files before the local gate.
+set -euo pipefail
+
+root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+cd "$root"
+
+if git grep -nE '0x[0-9a-fA-F]{6,8}' -- 'apps/native/*.go' 'apps/native/**/*.go' ':!apps/native/internal/theme/tokens_gen.go' ':!*_test.go'; then
+  echo 'hard-coded native color found; use generated theme tokens' >&2
+  exit 1
+fi
+if git grep -nE 'core\.RGB\(0x|core\.RGB\([0-9]|core\.RGBA\([0-9]|ui\.(Black|White)\(|core\.Color\{|color\.RGBA\{' -- 'apps/native/*.go' 'apps/native/**/*.go' ':!*_test.go'; then
+  echo 'raw native color helper found; use a palette color (ui.Alpha on a token is allowed)' >&2
+  exit 1
+fi
+# Shadow/backdrop style fields are allowed as effects; their colors must be
+# palette colors (the literal bans above already catch raw values there).
+if git grep -nE '(ShadowColor|TextShadowColor)\s*:\s*[^,}\n]*(0x[0-9a-fA-F]{3,}|core\.RGB\(0x|ui\.(Black|White))' -- 'apps/native/*.go' 'apps/native/**/*.go' ':!*_test.go'; then
+  echo 'raw color in native shadow; use a palette color' >&2
+  exit 1
+fi

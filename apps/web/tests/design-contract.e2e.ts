@@ -105,6 +105,167 @@ test.describe("design contracts", () => {
     await expect(browser.locator("#desktop-sidebar")).toHaveCount(0);
   });
 
+  test("sidebar rows share first-column and text-start geometry at every width", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const measure = () => {
+      const sidebar = document.querySelector<HTMLElement>("#desktop-sidebar");
+
+      if (!sidebar) return null;
+
+      const sidebarLeft = sidebar.getBoundingClientRect().left;
+
+      const row = (el: Element | null) => {
+        if (!el) return null;
+
+        const rect = el.getBoundingClientRect();
+        const lead = el.children[0]?.getBoundingClientRect();
+        const textSpan = el.children[1];
+
+        const textNode = [...el.childNodes].find(
+          (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim(),
+        );
+
+        const range = document.createRange();
+
+        if (textSpan) range.selectNodeContents(textSpan);
+        else if (textNode) range.selectNodeContents(textNode);
+
+        const text = textSpan || textNode ? range.getBoundingClientRect() : undefined;
+
+        return {
+          height: rect.height,
+          leadCenter: lead ? lead.left + lead.width / 2 : 0,
+          textStart: text ? text.left : 0,
+          edge: sidebarLeft,
+        };
+      };
+
+      return {
+        sidebarWidth: sidebar.getBoundingClientRect().width,
+        bot: row(sidebar.querySelector('nav[aria-label="Bots"] a[href^="/b/"]')),
+        session: row(sidebar.querySelector('nav[aria-label="Sessions"] a[href^="/b/"]')),
+        all: row(sidebar.querySelector('a[href="/sessions"]')),
+        separatorTabIndex: sidebar.querySelector('[aria-label="Resize sidebar"]')?.getAttribute("tabindex"),
+      };
+    };
+
+    for (const width of [180, 260, 380]) {
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      await browser.addInitScript((w: number) => {
+        if (location.protocol === "about:") return;
+        localStorage.setItem("dex-sidebar", "open");
+        localStorage.setItem("dex-sidebar-width", String(w));
+        localStorage.setItem(
+          "dex-recent-sessions",
+          JSON.stringify([{ botId: "default", id: 7, title: "Geometry probe", at: 1 }]),
+        );
+      }, width);
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      await app.open("/");
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      const measured = await browser.evaluate(measure);
+
+      expect(measured, `sidebar measures at width ${width}`).not.toBeNull();
+      expect(Math.abs(measured!.sidebarWidth - width)).toBeLessThanOrEqual(1);
+
+      const rows = [measured!.bot, measured!.session, measured!.all];
+      expect(rows.every(Boolean), `bot, session, and all-sessions rows render at width ${width}`).toBe(true);
+
+      const centers = rows.map((r) => r!.leadCenter);
+      const starts = rows.map((r) => r!.textStart - r!.edge);
+      expect(Math.max(...centers) - Math.min(...centers), "first-column centers align").toBeLessThanOrEqual(
+        1,
+      );
+      expect(Math.max(...starts) - Math.min(...starts), "text starts align").toBeLessThanOrEqual(1);
+
+      for (const start of starts) expect(Math.abs(start - 46)).toBeLessThanOrEqual(1.5);
+
+      for (const r of rows) expect(Math.abs(r!.height - 36)).toBeLessThanOrEqual(1);
+    }
+
+    // Collapsed rail: 52px wide, 36px targets, keyboard-resizable.
+    // eslint-disable-next-line no-await-in-loop -- rail follows the width sweep on the same page
+    await browser.addInitScript(() => {
+      if (location.protocol !== "about:") localStorage.setItem("dex-sidebar", "rail");
+    });
+    // eslint-disable-next-line no-await-in-loop -- rail follows the width sweep on the same page
+    await app.open("/");
+
+    // eslint-disable-next-line no-await-in-loop -- rail follows the width sweep on the same page
+    const rail = await browser.evaluate(() => {
+      const sidebar = document.querySelector<HTMLElement>("#desktop-sidebar");
+      const bot = sidebar?.querySelector('nav[aria-label="Bots"] a[href^="/b/"]')?.getBoundingClientRect();
+
+      return {
+        width: sidebar?.getBoundingClientRect().width ?? 0,
+        botWidth: bot?.width ?? 0,
+        botHeight: bot?.height ?? 0,
+        separatorTabIndex: sidebar?.querySelector('[aria-label="Resize sidebar"]')?.getAttribute("tabindex"),
+      };
+    });
+
+    expect(Math.abs(rail.width - 52)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rail.botWidth - 36)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rail.botHeight - 36)).toBeLessThanOrEqual(1);
+    expect(rail.separatorTabIndex).toBe("0");
+
+    // Mobile drawer rows keep a 44px minimum height.
+    await browser.setViewport({ width: 390, height: 800 });
+    await screen.getByRole("button", /^Open navigation/).click();
+
+    const drawerBot = await browser.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"][aria-label="Navigation"]');
+      const link = dialog?.querySelector('a[href^="/b/"]');
+
+      return {
+        height: link?.getBoundingClientRect().height ?? 0,
+        minHeight: link ? parseFloat(getComputedStyle(link).minHeight) : 0,
+      };
+    });
+
+    expect(drawerBot.minHeight).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(drawerBot.height - Math.max(drawerBot.minHeight, 36))).toBeLessThanOrEqual(1);
+  });
+
+  test("sidebar recent rows hide machine payload titles and keep bracketed readable titles", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.addInitScript(() => {
+      if (location.protocol === "about:") return;
+      localStorage.setItem("dex-sidebar", "open");
+      localStorage.setItem(
+        "dex-recent-sessions",
+        JSON.stringify([
+          { botId: "default", id: 421, title: 'bash {"command":"echo hello"}', at: 3 },
+          { botId: "default", id: 422, title: 'session_report {"text":"done"}', at: 2 },
+          { botId: "default", id: 423, title: "[iOS] 修复设置页", at: 1 },
+        ]),
+      );
+    });
+    await app.open("/");
+
+    const recent = screen.getByRole("region", { name: "Recent" });
+
+    await expect(recent.getByText("[iOS] 修复设置页")).toBeVisible();
+    await expect(recent.getByText(/bash \{"command"/)).toHaveCount(0);
+    await expect(recent.getByText(/session_report/)).toHaveCount(0);
+
+    const labels = await browser.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('section[aria-label="Recent"] a')].map((a) =>
+        a.getAttribute("aria-label"),
+      ),
+    );
+
+    expect(labels.some((label) => label?.startsWith("[iOS] 修复设置页"))).toBe(true);
+    expect(labels.some((label) => label?.includes("bash"))).toBe(false);
+    expect(labels.some((label) => label?.includes("session_report"))).toBe(false);
+  });
+
   test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {
     await app.open("/bots");
 

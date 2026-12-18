@@ -115,7 +115,7 @@ not UI state. Quick Ask and the native store use the same workspace client.
   Light, or Dark through the `appearance` host message. Dex restores it at
   launch and sends `dex-native-appearance` to the ready pane. The widget
   follows the OS surface appearance. The native surfaces use the
-  [Teapot theme](../../apps/web/theme/dex-teapot.json).
+  [Dex theme](../../apps/web/theme/tokens.json).
 - **Reading width:** Desktop layout tier (`width >= 1024` and `height >= 500`)
   stores the chat reading width (`centered` or `wide`, up to `1280px`) under
   `dex.chat.width`, exposes a quick toggle in the Desktop chat header and the

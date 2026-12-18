@@ -285,7 +285,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-0 @lg/composer:gap-y-0.5 overflow-hidden rounded-3xl dex-touch:rounded-dex-group border border-border bg-card px-2 py-1 @lg/composer:px-3 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-0 @lg/composer:gap-y-0.5 overflow-hidden rounded-3xl border border-border bg-card px-2 py-1 @lg/composer:px-3 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls && "@max-lg/composer:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
           dropping && "border-primary focus-within:border-primary",
         )}

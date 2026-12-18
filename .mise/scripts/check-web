@@ -24,8 +24,48 @@ if git grep -nE 'text-\[[0-9.]+px\]|rounded-(chip|control|card|window|bubble)($|
   echo 'arbitrary font size or retired radius token found; use the Tailwind scale or generated Dex sizes' >&2
   exit 1
 fi
-if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]+|(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-\[(#|rgb|hsl|oklch|oklab|lab|lch)' -- src ':!src/components/ui/'; then
+if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]+|(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-\[(#|rgb|hsl|oklch|oklab|lab|lch)' -- src; then
   echo 'raw color found; use a semantic token from src/styles.css' >&2
+  exit 1
+fi
+# All-Radix guards (DESIGN.md section 3): product UI uses semantic tokens from
+# theme/tokens.json only. Shadows and frosted backdrops stay as effects;
+# their colors must resolve to generated tokens, never raw literals.
+# Narrow exemptions: generated theme output (not under src/), test fixtures,
+# and third-party brand icon data in src/lib/mcp-presets.json (.json, not
+# matched below). Opacity modifiers on semantic tokens (bg-muted/60) inherit
+# the token color and stay allowed; color-mix()/var() references likewise.
+if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|via|to|placeholder|caret|accent|shadow)-(black|white)(/|[^-[:alnum:]_]|$)' -- src ':!*.test.*'; then
+  echo 'raw black/white utility found; use a semantic token such as bg-overlay or text-destructive-foreground' >&2
+  exit 1
+fi
+if git grep -nE '#[0-9a-fA-F]{3,8}\b|\[(#|rgb\(|rgba\(|hsl\(|hsla\(|oklch\(|oklab\(|lab\(|lch\()[^]]*\]|\[color-mix\([^]]*(#|rgb\(|hsl\(|oklch\()[^]]*\]|\[[^]]*:(#|rgb\(|hsl\(|oklch\()|\b(rgba?|hsla?)\(\s*[0-9]|\b(oklch|oklab|lch)\(\s*[0-9]|var\([^)]*,\s*(#|rgba?\(|hsla?\(|oklch\(|white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta)|\b(color|fill|stroke|background|backgroundColor|borderColor)\s*[:=]\s*\W?(white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta)\b' -- 'src/*.ts' 'src/*.tsx' 'src/**/*.ts' 'src/**/*.tsx' ':!*.test.*'; then
+  echo 'raw color literal found; use a semantic token from src/styles.css' >&2
+  exit 1
+fi
+node "$root/.mise/scripts/check-css-colors.mjs" --self-test
+node "$root/.mise/scripts/check-css-colors.mjs"
+# Shadow/backdrop effects are allowed; their colors must come from generated
+# tokens. Hand-written stacks may only reference the generator's dex shadow
+# vars, and arbitrary shadow/backdrop values may not carry literal colors.
+if git grep -nE 'shadow-inner\b' -- src ':!*.test.*'; then
+  echo 'shadow-inner has no dex stack alias yet; use a generated shadow token' >&2
+  exit 1
+fi
+shadow_def=$(git grep -nE -- '--shadow-' -- 'src/*.css' 'src/**/*.css' | grep -vE -- ': var\(--dex-shadow-[a-z0-9-]+\);' || true)
+if [[ -n "$shadow_def" ]]; then
+  echo "$shadow_def"
+  echo 'hand-written shadow stack found; compose it in theme/generate.mjs from Radix steps' >&2
+  exit 1
+fi
+box_decl=$(git grep -nE '(box-shadow|text-shadow)\s*:' -- 'src/*.css' 'src/**/*.css' | grep -vE ':\s*(none|var\(--dex-shadow-[a-z0-9-]+\))\s*;' || true)
+if [[ -n "$box_decl" ]]; then
+  echo "$box_decl"
+  echo 'box-shadow with a hand-written color found; use a generated dex shadow token' >&2
+  exit 1
+fi
+if git grep -nE 'shadow-\[[^]]*_(black|white|red|blue|green|yellow|orange|purple|pink|gray)(_|\])|backdrop-\[[^]]*(#|rgb\(|hsl\(|oklch\()' -- src ':!*.test.*'; then
+  echo 'raw color in shadow/backdrop value; use a semantic token' >&2
   exit 1
 fi
 # Keep status roles and platform boundaries explicit.

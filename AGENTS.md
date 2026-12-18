@@ -34,7 +34,7 @@ below for product scope and engineering references.
   document per subsystem in `docs/dev/`, such as [Plugins](docs/dev/plugins.md).
 - [Development](docs/dev/development.md): local setup, tasks, tests, and debug.
 - [Releasing](docs/dev/releasing.md): CI shards and release workflow.
-- [Design System](DESIGN.md): Teapot Precision visual language, Bot-First + Board IA, and cross-platform rules.
+- [Design System](DESIGN.md): Visual language, Bot-First + Board IA, and cross-platform rules.
 - [Web UI rules](apps/web/AGENTS.md): components and theme. See the
   [Web client](docs/dev/web.md) for routes, state, host handshakes, and previews.
 

@@ -1,4 +1,4 @@
-# Dex Design System (`Teapot Precision`)
+# Dex Design System
 
 This document defines the visual direction, design roles, and cross-platform
 review criteria for `dex` across Web (`apps/web`) and native clients
@@ -30,7 +30,7 @@ parity across Desktop and Mobile.
   (Bot metadata, raw tool traces, full diffs) in on-demand drawers or overlays
   rather than crowding the default view.
 
-## 2. Aesthetic direction: Teapot Precision
+## 2. Visual direction
 
 Dex is a calm, cold-white and near-black product. The canvas is cool Radix
 gray, panels sit on it as large-radius cards with hairline borders and soft
@@ -41,7 +41,7 @@ is the gray scale doing hierarchy work through three or more distinguishable
 steps, in both Light and Dark.
 
 All colors come from Radix Colors references (`gray`, `grayA`, `green`,
-`amber`, `red` and their alpha scales) in `dex-teapot.json`; there are no
+`amber`, `red` and their alpha scales) in `tokens.json`; there are no
 white or black literals and no hex values in theme source. Overlays, shadows,
 and translucent fills use the alpha scales (`grayA`, `blackA`, `whiteA`).
 Settings text and controls must still meet WCAG AA.
@@ -87,6 +87,77 @@ while rising 8px over 1100ms on the strong ease curve, staggered where lists
 arrive together. Working state uses the ring spinner (`dex-spinner`): 15px,
 2px track in border gray, loaded quadrant in metadata ink, 0.9s linear.
 Both stop under `prefers-reduced-motion`.
+
+### Layout baseline
+
+Rows of the same role share one layout: pin both ends, then give the title
+the remaining width, so status, counts, and actions never move the title
+start. Spacing comes from 4 / 8 / 12 / 16 / 24 / 32, plus the 1px hairline
+and a 10px icon-to-text gap. Desktop measures in CSS px, native in platform
+logic units. Type tiers: desktop body 14, chat body 14–15, auxiliary 12–13,
+content page titles 30/560 at −0.03em, section titles 18/560. Light and dark
+share layout and weights. Group with weight, size, and whitespace — do not
+repeat the same grouping with extra borders. Narrow Web keeps the body tier
+and gives drawer rows at least 44px. The native touch tier keeps its
+generated metrics (34/700 tab-root title, 17 body, 15 detail, 13 section,
+12 caption, 52px minimum rows, 44×44 targets); rows may grow or wrap when
+text enlarges, never crop focus or body text.
+
+### Sidebar, Chat, Board, and Settings geometry
+
+**Sidebar and drawer.** Bots and Sessions are peer groups. Sessions stack
+Needs you, Running, Unread, Recent (empty groups hidden, Recent capped at
+five, All sessions pinned at the bottom); search, workspace navigation, and
+the create-Bot action stay. Session grouping itself follows the B scheme in
+the sidebar session-groups work; the geometry below is shared. On desktop,
+expanded Bot, Session, and All sessions rows all use 8px side padding, a
+20px first column, a 10px column gap, and 36px height, so body text starts
+46px from the sidebar's inner edge at every sidebar width (180–380). Icons
+center in the first column; status glyphs are 14–16px. Touch keeps 40px
+avatars but the same equal-width first column at a 12px gap, and safe areas
+count once. Every row shares the selected ground and radius. Level-1 group
+titles (Bots, Sessions) sit at 14/600 aligned to the first column's left
+edge, 16px above and 8px below; level-2 group titles are 12/500 in metadata
+ink, 12px above and 4px below, with the count tight after the title. There
+is no subgroup rule line or extra indent; the two group titles align with
+each other, and so do the two body columns. Only Bot rows show avatars.
+Sessions lead with one primary status glyph — amber for pending, an error
+symbol for failed, an arc for running (static under reduced motion), a dot
+for unread, a low-emphasis clock for recent — with shape and accessible
+name, never color alone. The collapsed rail keeps a recognizable name hint
+and keyboard access per row. Unread's title row carries mark-all-read;
+per-row actions never shift the title, and touch never depends on hover.
+Session titles prefer the user-named or readable title, then a short task
+summary, then a localized name with number; tool JSON, command arguments,
+and internal reports are never default titles. Show the Bot name only to
+disambiguate duplicate titles (plus number if still duplicated); full title
+and ownership stay available in details and accessible names. User naming
+is preserved and history is never rewritten.
+
+**Chat.** The message column and composer share one container boundary at
+the 760 and 1280 reading widths: 16px side padding on narrow panes, 24px on
+wide ones. Rows inside a turn sit 8px apart; turns sit 24px apart. User
+messages align right, replies left; time, tools, and progress stay in the
+auxiliary tier with the single-line running step, visible failure, and
+expand control. The composer radius is 24px. The chat header carries
+session identity without a second content title, and a side panel only
+recomputes available width.
+
+**Board and Settings.** Standard and wide content containers cap at 816 and
+1120, measured on the available content area excluding side navigation,
+with 24px horizontal padding (16px narrow). Title to first block is 24px,
+each section pads 24px vertically around its hairline, section title to
+its cards 12px. Cards are 16px
+radius on desktop and 20px on touch, with 16px inner list padding and one
+shared hairline between adjacent rows; titles, card edges, and page
+toolbars share the content boundary. Board task titles are the row's
+primary text (number, owner, time secondary), desktop rows at least 44px
+with columns aligned across groups; Needs you keeps its short left bar
+without a glowing ring, and narrow screens wrap secondary fields first.
+Settings labels share one start edge, controls share a right edge, desktop
+rows are at least 52px, and the hint sits 4px under its label; cramped
+widths move the control below without shrinking its target. Embedded pages
+never repeat a title the native shell already shows.
 
 ### Core rules (Do / Don't)
 
@@ -156,31 +227,99 @@ The needs-you state has one shared token set across Board and Bot avatars: amber
 
 ## 3. Color and surface tokens
 
-[`dex-teapot.json`](apps/web/theme/dex-teapot.json) owns shared semantic colors
-and the two native-only primary fills. Its `meta.sizes` map defines both size tiers. `mise run generate theme` produces
-[Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
-Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
+[`tokens.json`](apps/web/theme/tokens.json) is the single semantic
+color source. Every value is an official Radix step reference (`gray.4`,
+`red.11`, `blackA.5`, …; steps 1–12). `blackA`/`whiteA` ship one alpha scale
+for both modes — the generator never invents Dark variants for them. Alpha
+roles (`overlay`, `overlay-soft`) keep real transparency in Web CSS and emit
+raw RGB + alpha to `apps/native`, so both clients consume the same source
+values. `mise run generate theme` produces the
+[Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go);
+Web layout stays in `apps/web/src/styles.css`. Hand-written CSS, components,
+and native views reference semantic tokens only — never hex/rgb/hsl literals,
+named colors, CSS palette utilities (`bg-blue-500`), raw `black`/`white`
+utilities, or fallback literals in `var()`. Opacity modifiers on a semantic
+token (`bg-muted/60`, native `ui.Alpha(tokenColor, a)`) and `color-mix()` of
+token references inherit the token color and stay allowed. Third-party brand
+icon colors in `apps/web/src/lib/mcp-presets.json` are external identity data,
+not Dex palette values.
 
-| Design role     | Shipped Web token                         | Light Radix step                    | Dark Radix step                    |
-| :-------------- | :---------------------------------------- | :---------------------------------- | :--------------------------------- |
-| Canvas          | `sidebar`                                 | `gray.2`                            | `gray.1`                           |
-| Surface         | `background`                              | `gray.4`                            | `gray.3`                           |
-| Elevated        | `card` / `popover`                        | `gray.1` / `gray.1`                 | `gray.4` / `gray.5`                |
-| Subtle          | `secondary` / `muted`                     | `gray.3`                            | `gray.5`                           |
-| Primary ink     | `foreground`                              | `gray.12`                           | `gray.12`                          |
-| Metadata ink    | `muted-foreground`                        | `gray.11`                           | `gray.11`                          |
-| Primary action  | `primary` / `ring`                        | `gray.12` (ink `gray.1`)            | `gray.12` (ink `gray.1`)           |
-| Selected tint   | `accent` / `sidebar-accent`               | `gray.3` / `gray.4` (ink `gray.12`) | `gray.5` (ink `gray.12`)           |
-| Needs-you state | `orange` / `orange-solid` / `orange-tint` | `amber.11` / `amber.9` / `amber.3`  | `amber.11` / `amber.9` / `amber.3` |
-| Status          | `green` / `orange` / `red`                | `green.11` / `amber.11` / `red.11`  | `green.11` / `amber.11` / `red.11` |
-| Unread dot      | `blue-solid` (session status glyph only)  | `blue.9`                            | `blue.9`                           |
-| Status tint     | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`     | `green.3` / `amber.3` / `red.3`    |
+| Design role     | Shipped Web token                        | Light step             | Dark step              |
+| :-------------- | :--------------------------------------- | :--------------------- | :--------------------- |
+| Canvas          | `sidebar`                                | `gray.2`               | `gray.1`               |
+| Surface         | `background`                             | `gray.4`               | `gray.3`               |
+| Elevated        | `card` / `popover`                       | `gray.1`               | `gray.4` / `gray.5`    |
+| Subtle          | `secondary` / `muted`                    | `gray.3`               | `gray.5`               |
+| Primary ink     | `foreground`                             | `gray.12`              | `gray.12`              |
+| Metadata ink    | `muted-foreground`                       | `gray.11`              | `gray.11`              |
+| Primary accent  | `primary`                                | `gray.12`              | `gray.12`              |
+| On-primary ink  | `primary-foreground`                     | `gray.1`               | `gray.1`               |
+| Running / Warn  | `orange` / `orange-tint`                 | `amber.11` / `amber.3` | `amber.11` / `amber.3` |
+| Healthy / Done  | `green` / `green-tint`                   | `green.11` / `green.3` | `green.11` / `green.3` |
+| Destructive     | `red` / `red-tint`                       | `red.11` / `red.3`     | `red.11` / `red.3`     |
+| Scrim           | `overlay`                                | `blackA.5`             | `blackA.5`             |
+| Soft scrim      | `overlay-soft`                           | `blackA.1`             | `whiteA.1`             |
+| Strong scrim    | `overlay-strong`                         | `blackA.6`             | `blackA.6`             |
+| Vibrancy chrome | `vibrant-*` (5 roles)                    | `blackA.1`–`blackA.8`  | `whiteA.2`–`whiteA.9`  |
+| On-destructive  | `destructive-foreground`                 | `gray.1`               | `whiteA.12`            |
+| Always-paper    | `paper`                                  | `gray.1`               | `whiteA.12`            |
+| Unread dot      | `blue-solid` (session status glyph only) | `blue.9`               | `blue.9`               |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
-foreground ink at 12% opacity. Keep the existing desktop surfaces.
+foreground ink at 12% opacity (the generated `--dex-separator-alpha` touch
+size). Keep the existing desktop surfaces.
 
 All text and interactive controls must meet WCAG AA contrast (`>= 4.5:1` for
 body and metadata text, `>= 3:1` for large text and UI boundaries).
+
+### Shadows, scrims, and frosted glass keep their effects — from tokens
+
+Shadows, scrims, backdrop blur, and the macOS vibrancy sidebar stay exactly
+as designed; only their **color source** moves into `tokens.json`. The
+generator composes every shadow stack from the alpha steps configured in
+`tokens.json` (`meta.shadows`; `--dex-shadow-card/raised/sm/lg/xl` in
+`tokens.gen.css`, aliased onto Tailwind's `--shadow-*` scale in
+`styles.css`): geometry lives in the generator, colors in the JSON, and
+each former `rgb(0 0 0 / a)` layer becomes its configured `blackA` step. Scrims use
+the `overlay` roles. The macOS vibrancy overrides (sidebar tint plus the
+light/dark chrome alphas) resolve to the generated `vibrant-*` tokens; the
+60% sidebar tint stays a token `color-mix()` of `var(--sidebar)`. On native,
+shadow/backdrop styles take palette colors (scrims read the generated
+`overlay`/`overlayStrong` RGBA entries).
+
+| Surface                 | Before                                                                             | After                                                    | Δ                                                         |
+| :---------------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------- | :-------------------------------------------------------- |
+| Shadow-card layers      | `rgb(0 0 0 / .04)` + `rgb(0 0 0 / .14)`                                            | `blackA.1` (5%) + `blackA.3` (15%)                       | +1pt each                                                 |
+| Shadow-raised layer     | `rgb(0 0 0 / .12)`                                                                 | `blackA.2` (10%)                                         | −2pt                                                      |
+| Shadow sm/lg/xl layers  | Tailwind default `rgb(0 0 0 / .1)`                                                 | `blackA.2` (10%)                                         | 0                                                         |
+| Dialog/drawer scrim     | `bg-black/30` + `backdrop-blur-sm`                                                 | `overlay` = `blackA.5` (30%), blur kept                  | 0                                                         |
+| Quota popover scrim     | `bg-foreground/3` + `backdrop-blur-none`                                           | `overlay-soft` = `blackA.1`/`whiteA.1` (5%)              | +2pt                                                      |
+| Native drawer scrim     | `ui.Black(0.4)`                                                                    | `overlay-strong` = `blackA.6` (40%)                      | 0                                                         |
+| Native sheet scrim      | text color at 30% (near-black in light, near-white in dark)                        | `overlay` = `blackA.5` (30%)                             | light ≈0; dark flips light-gray → black, unified with Web |
+| macOS vibrancy chrome   | `rgb(0 0 0 / .06–.62)` light, `rgb(255 255 255 / .09–.68)` dark + 60% sidebar tint | `vibrant-*` = nearest `blackA`/`whiteA` steps, tint kept | ≤2.5pt per step (card tint rounds down)                   |
+| Destructive button text | `text-white`                                                                       | `destructive-foreground` (`gray.1` / `whiteA.12`)        | ≈0                                                        |
+| QR code ground          | `bg-white`                                                                         | `paper` (`gray.1` / `whiteA.12`)                         | ≈0 (stays scannable)                                      |
+
+### Enforcement
+
+`mise run check web` (including the PostCSS-based
+`.mise/scripts/check-css-colors.mjs`, which parses every tracked
+stylesheet under `apps/web/src` and rejects literal colors in declaration
+values) and `.mise/scripts/check-native-colors` (wired into
+`check native`, the fast local gate, and the PR `check-fast` workflow) fail
+on wrong color **sources**, not on effects: raw `black`/`white` or palette
+utilities (including `components/ui/`), hex/rgb/hsl/oklch literals, named
+colors, literal `var()` fallbacks, literal-composed `color-mix()`, arbitrary
+shadow/backdrop values carrying literal colors, hand-written shadow stacks in CSS
+that do not resolve to the generator's dex shadow vars (the unaliased
+`shadow-inner` tier is banned until it gets a dex stack), and native literal
+sRGB values / `core.RGB(0x…)` / `ui.Black` / `ui.White`. A token-based
+`shadow-card`, `backdrop-blur-sm`, or native shadow style passes. Generator
+drift is checked by `mise run generate --check theme`. Test fixtures and
+generated output are exempt; `shadow-none` only resets stock component
+defaults; entrance `filter: blur()` is motion, not a backdrop. The native
+`overlaySoft` palette entry currently has no consumer — it is generated for
+Web/native parity. See the scripts for the exact patterns.
 
 ## 4. Typography and density
 
@@ -405,6 +544,8 @@ enabled.
   arbitrary layout pixels.
 - Browser contracts run with `cd apps/web && bunx --no-install e2e run tests/design-contract.e2e.ts`.
   The suite checks focal accents, mobile touch targets, embedded chrome ownership,
-  and overlay focus restoration.
+  overlay focus restoration, and sidebar geometry: at 180 / 260 / 380 widths and the
+  52px rail, first-column centers and text starts agree across Bot, Session, and
+  All sessions rows within 1px, and rows hold 36px (44px in the mobile drawer).
 - Native size and shell contracts run with `mise run check native` and
   `go test ./apps/native/...`.

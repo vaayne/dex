@@ -299,7 +299,7 @@ export function FramedPage(props: PageProps) {
             ) : null}
           </div>
         ) : (
-          <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+          <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1
@@ -401,9 +401,9 @@ export function Section({
   return (
     <section
       aria-labelledby={id}
-      className="dex-section dex-touch:border-0 dex-touch:py-4 border-t border-border py-7 first-of-type:border-t-0 first-of-type:pt-0 last:border-t-0"
+      className="dex-section dex-touch:border-0 dex-touch:py-4 border-t border-border py-6 first-of-type:border-t-0 first-of-type:pt-0 last:border-t-0"
     >
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
           <h2
             id={id}
@@ -514,7 +514,7 @@ export function SettingRow({
           <p className="text-sm font-medium text-foreground">{label}</p>
         )}
         {hint ? (
-          <p id={hintId} className="mt-0.5 text-xs text-muted-foreground">
+          <p id={hintId} className="mt-1 text-xs text-muted-foreground">
             {hint}
           </p>
         ) : null}

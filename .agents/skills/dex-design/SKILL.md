@@ -36,9 +36,9 @@ For changes to routes, state, host handshakes, or previews, read the
   and macOS. Use generated touch sizes on iOS and Android at every width.
   Under `.dex-mobile`, group `bg-card` rows on `bg-sidebar` and use semantic
   utilities such as `dex-touch:text-dex-body` and `dex-touch:rounded-dex-group`.
-- **Primary accent**: Use official Radix indigo step `indigo.9` for primary interaction color
-  with AA-compliant `primary-foreground` (`#fffbf4` light / `#150a07` dark)
-  strictly for primary actions and human-in-the-loop approvals.
+- **Primary action**: Use the `primary` and `primary-foreground` roles from
+  [tokens.json](../../../apps/web/theme/tokens.json). Follow the action and
+  selection rules in [DESIGN.md](../../../DESIGN.md).
 - **State labels**: Keep status text visible beside a shape marker. Map business
   states through the shared `StatusBadge` vocabulary so Web and native reviews
   can compare the same state semantics.
@@ -80,5 +80,5 @@ Web content uses exactly two density modes, `Pointer` and `Touch`. Never branch 
   composer and actions reachable and text selectable. Check real mobile IME
   and native Quick Ask focus separately from Chromium.
 
-See the [capture and verification matrix](../../../docs/dev/teapot-precision.md#browser-capture)
+See the [capture and verification matrix](../../../docs/dev/design-system.md#browser-capture)
 for fixture and device coverage.

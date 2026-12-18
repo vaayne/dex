@@ -44,6 +44,14 @@ jobs:
       - run: mise run install web
       - run: mise run check web static
 
+  native-colors:
+    name: Native colors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: .mise/scripts/check-native-colors
+
   go:
     name: Go lint and build
     runs-on: ubuntu-24.04

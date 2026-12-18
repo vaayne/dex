@@ -1,6 +1,6 @@
-# Teapot Precision
+# Dex Design System
 
-[Teapot Precision](../../DESIGN.md) defines the visual rules for the shared
+[Dex Design System](../../DESIGN.md) defines the visual rules for the shared
 workspace and its native surfaces. This guide maps the work to source files
 and shows which checks each host can run.
 
@@ -8,7 +8,7 @@ and shows which checks each host can run.
 
 - [Web foundation](../../apps/web/components.json): shadcn base-luma, Radix gray,
   Base UI, Tailwind v4, and Lucide. [Page layout](../../apps/web/src/components/page.tsx)
-  uses `FramedPage` and `MainPane`. [Theme JSON](../../apps/web/theme/dex-teapot.json)
+  uses `FramedPage` and `MainPane`. [Theme JSON](../../apps/web/theme/tokens.json)
   generates the [Web colors](../../apps/web/theme/tokens.gen.css) and the
   [native colors](../../apps/native/internal/theme/tokens_gen.go).
 - [Modal](../../apps/web/src/components/dialog.tsx) checks for a pending
@@ -41,7 +41,7 @@ it does not demonstrate read state or selection.
    [Dex Design checklist](../../.agents/skills/dex-design/SKILL.md). Git tracks
    the checklist with this project. The installer handles only the ignored
    upstream skills.
-2. **Theme and host.** Edit `dex-teapot.json` and run `mise run generate theme`
+2. **Theme and host.** Edit `tokens.json` and run `mise run generate theme`
    to update Web CSS and native sRGB tokens. `mise run generate --check theme` checks
    both artifacts without rewriting them. `styles.css` owns shared layout.
    The [native client contract](native-client.md#phase-2-os-services) defines

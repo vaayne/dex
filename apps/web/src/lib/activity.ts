@@ -2,6 +2,7 @@ import type { BoardAttention, BoardAttentionSession } from "../api/generated/typ
 import { sidebarStatus } from "./board-attention";
 import { sessionKey, type RecentSession } from "./recent-sessions";
 import { sortSessions, type SessionState } from "./sessions";
+import { readableSessionTitle, sessionDisplayTitle } from "./session-title";
 
 export type LiveSessionRow = Omit<BoardAttentionSession, "state"> & {
   updatedAt?: number;
@@ -74,12 +75,14 @@ export function activity(
     .slice(0, recentLimit)
     .map((row) => ({
       ...row,
-      title: titles.get(sessionKey(row))?.trim() || row.title.trim() || "New session",
+      title:
+        readableSessionTitle(titles.get(sessionKey(row)) ?? "") ||
+        readableSessionTitle(row.title) ||
+        "New session",
     }));
 
   // Same-title Sessions on one Bot show #id in the subtitle so each row is distinct.
-  const displayTitle = (row: Pick<LiveSessionRow, "id" | "main" | "title">) =>
-    row.main ? "Main" : row.title.trim() || `Session #${row.id}`;
+  const displayTitle = (row: Pick<LiveSessionRow, "id" | "main" | "title">) => sessionDisplayTitle(row);
 
   const titleCounts = new Map<string, Map<string, number>>();
 
