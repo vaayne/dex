@@ -362,7 +362,7 @@ func TestUserOpensSessionsFromTheDesktopMenu(t *testing.T) {
 	t.Parallel()
 	app := desktopTestWorkspace(t, startNativeTestHTTP(t))
 	app.Resize(1280, 800)
-	app.ChooseMenu("View", "Activity")
+	app.ChooseMenu("View", "All sessions")
 	app.WaitFor("id:sessions-view", 5*time.Second)
 	if app.Exists("id:right-panel") {
 		t.Fatal("desktop opened a right panel")

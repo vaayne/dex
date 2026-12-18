@@ -616,7 +616,7 @@ func (s *workspaceShell) liveSessionsList(
 					default:
 						dot, text := colors.Up, colors.Muted
 						if cur.state == api.SessionActivityStateFailed {
-							dot, text = colors.Danger, colors.Danger
+							dot, text = func() core.Color { return statusCx.Palette().Colors["dangerSolid"] }, colors.Danger
 						}
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 							Children: []core.Node{
@@ -736,7 +736,7 @@ func (s *workspaceShell) liveSessionsList(
 								OnPress:   func(core.PressEvent) { state.needsExpanded.Set(!state.needsExpanded.GetUntracked()) },
 								Children: []core.Node{
 									chevronIcon(state.needsExpanded.Get),
-									groupDot(colors.Warn),
+									groupDot(func() core.Color { return cx.Palette().Colors["warningSolid"] }),
 									core.Text{Content: "Needs you", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexGrow: 1}), StyleFunc: ui.Colored(colors.Text)},
 									countPill(func() int { return model().need }, colors.Warn, func() core.Color { return ui.Alpha(colors.Warn(), 0.14) }),
 								},
@@ -800,7 +800,7 @@ func (s *workspaceShell) liveSessionsList(
 								OnPress:   func(core.PressEvent) { state.toggleGroup("running") },
 								Children: []core.Node{
 									chevronIcon(func() bool { return prefs().Running }),
-									groupDot(colors.Up),
+									groupDot(func() core.Color { return cx.Palette().Colors["successSolid"] }),
 									core.Text{Content: "Running", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexGrow: 1}), StyleFunc: ui.Colored(colors.Muted)},
 									countPill(func() int { return len(model().running) }, colors.Muted, func() core.Color { return ui.Alpha(colors.Text(), 0.08) }),
 								},
@@ -839,7 +839,9 @@ func (s *workspaceShell) liveSessionsList(
 									chevronIcon(func() bool { return prefs().Recent }),
 									core.Show{
 										When: func() bool { return len(model().unreadDone) > 0 },
-										Then: func(*core.Scope) core.Node { return groupDot(colors.Up) },
+										Then: func(*core.Scope) core.Node {
+											return groupDot(func() core.Color { return cx.Palette().Colors["successSolid"] })
+										},
 									},
 									core.Text{Content: "Recent", Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexGrow: 1}), StyleFunc: ui.Colored(colors.Muted)},
 									core.Show{
