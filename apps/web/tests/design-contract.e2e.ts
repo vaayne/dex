@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
@@ -337,6 +338,8 @@ test.describe("design contracts", () => {
     await app.open("/design-preview");
     await expect(screen.getByRole("heading", { name: "Page not found" })).toBeVisible();
     await expect(browser.locator("#page-title")).not.toHaveText("Design system preview");
+    const assets = await readdir("dist/assets");
+    expect(assets.filter((name) => name.startsWith("design-preview-"))).toEqual([]);
   });
 
   test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {
