@@ -1,8 +1,9 @@
 package main
 
 import (
-	teapot "github.com/recally-io/dex/apps/native/internal/theme"
 	"testing"
+
+	teapot "github.com/recally-io/dex/apps/native/internal/theme"
 )
 
 func TestTouchThemeMeetsDesignContract(t *testing.T) {
