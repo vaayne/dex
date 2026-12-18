@@ -869,6 +869,21 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/runners/{runnerId}/desktop:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    get:
+      operationId: getRunnerDesktop
+      description: Live remote desktop (VNC) status of an outbound Runner. The desktop view itself is a WebSocket at /api/settings/runners/{runnerId}/desktop/ws, outside this API.
+      responses:
+        "200":
+          description: Desktop status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerDesktop" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners/{runnerId}/forget-host-key:
     parameters:
       - $ref: "#/components/parameters/RunnerId"
@@ -4780,6 +4795,26 @@ components:
         timeoutSeconds: { type: integer }
         autoPause: { type: boolean }
 
+    RunnerDesktop:
+      type: object
+      required: [supported, running]
+      properties:
+        supported:
+          type: boolean
+          description: Whether the Runner platform can serve a desktop at all.
+        running:
+          type: boolean
+          description: Whether a VNC server answers on the Runner loopback port.
+        port:
+          type: integer
+          description: Loopback VNC port on the Runner.
+        hint:
+          type: string
+          description: How to enable a desktop server when none is running.
+        tailRemoteUrl:
+          type: string
+          description: Optional external desktop address reported by an independently installed tailremote on the Runner. Dex does not bundle tailremote.
+
     RunnerStatus:
       type: object
       required: [online]
@@ -4790,6 +4825,9 @@ components:
         version: { type: string }
         canSelfUpdate: { type: boolean }
         selfUpdateReason: { type: string }
+        desktop:
+          $ref: "#/components/schemas/RunnerDesktop"
+          description: Desktop snapshot from when the Runner connected. Use the live desktop endpoint for current values.
 
     Runner:
       type: object

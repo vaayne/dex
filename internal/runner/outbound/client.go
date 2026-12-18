@@ -44,12 +44,13 @@ type Client struct {
 	nextID      atomic.Uint64
 	mu          sync.Mutex
 	calls       map[uint64]*clientCall
+	streams     map[uint64]*PortStream
 }
 
 // Connect takes ownership of socket and waits for the machine to report ready.
 func Connect(ctx context.Context, socket *websocket.Conn, environment string) (*Client, error) {
 	ready := make(chan Ready, 1)
-	c := &Client{environment: environment, done: make(chan struct{}), calls: make(map[uint64]*clientCall)}
+	c := &Client{environment: environment, done: make(chan struct{}), calls: make(map[uint64]*clientCall), streams: make(map[uint64]*PortStream)}
 	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
 	c.stop = stop
 	// The handler runs in the read loop, so output arrives before the reply that ends its call.
@@ -347,6 +348,18 @@ func (h *clientHandler) Handle(ctx context.Context, _ *jsonrpc2.Conn, req *jsonr
 		}
 	case MethodSpawned, MethodStdout:
 		h.client.handleProcess(req)
+	case MethodStreamData:
+		var params StreamDataParams
+		if req.Params == nil || decode(req.Params, &params) != nil || params.Tag == 0 {
+			return
+		}
+		h.client.deliverStream(ctx, params)
+	case MethodStreamClose:
+		var params StreamCloseParams
+		if req.Params == nil || decode(req.Params, &params) != nil || params.Tag == 0 {
+			return
+		}
+		h.client.endStream(params.Tag)
 	case MethodOutput:
 		var output OutputParams
 		if req.Params == nil || decode(req.Params, &output) != nil {

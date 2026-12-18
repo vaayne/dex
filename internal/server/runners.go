@@ -236,6 +236,10 @@ func (h *handler) runnerView(env settings.Runner) (api.Runner, error) {
 		if st.Online {
 			runnerStatus.CanSelfUpdate = new(st.CanSelfUpdate)
 		}
+		if st.Desktop != nil {
+			desktop := runnerDesktopView(*st.Desktop)
+			runnerStatus.Desktop = &desktop
+		}
 		out.Runner = &runnerStatus
 	}
 	return out, nil

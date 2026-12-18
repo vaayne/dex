@@ -1,0 +1,180 @@
+package outbound
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sync"
+)
+
+const (
+	// streamChunkBytes bounds one stream-data notification on the agent side.
+	streamChunkBytes = 16 << 10
+	// Bounded queues keep a fast Runner from buffering unboundedly behind a
+	// slow browser; overflow ends only that stream.
+	maxStreamChunks = 64
+	// maxStreamsPerClient bounds concurrent desktop views on one session.
+	maxStreamsPerClient = 4
+)
+
+// ErrStreamUnsupported reports an agent too old to forward a desktop stream.
+var ErrStreamUnsupported = errors.New("the machine agent does not support remote desktop streaming; update dex-agent")
+
+// ErrStreamLimit reports too many concurrent streams on one session.
+var ErrStreamLimit = errors.New("too many remote desktop streams on this machine session")
+
+// DesktopStatus asks the machine for its live desktop status.
+func (c *Client) DesktopStatus(ctx context.Context) (Desktop, error) {
+	var status Desktop
+	if !c.Info().HasCapability(CapPortStream) {
+		return Desktop{Hint: "Update dex-agent on this Runner to enable remote desktop."}, nil
+	}
+	if err := c.Call(ctx, MethodDesktopStatus, &PathParams{}, &status); err != nil {
+		return Desktop{}, err
+	}
+	return status, nil
+}
+
+// PortStream is one forwarded byte stream between Dex and a Runner loopback VNC
+// port. Recv yields chunks in arrival order; Send writes one chunk. Safe for
+// one concurrent sender and one concurrent receiver.
+type PortStream struct {
+	client   *Client
+	id       uint64
+	incoming chan []byte
+	done     chan struct{}
+	once     sync.Once
+}
+
+// OpenStream dials a loopback VNC port on the Runner and returns the stream.
+// The port must be in the VNC display range (5900-5999).
+func (c *Client) OpenStream(ctx context.Context, port int) (*PortStream, error) {
+	if !validVNCPort(port) {
+		return nil, errors.New("remote desktop port is outside the VNC display range")
+	}
+	if !c.Info().HasCapability(CapPortStream) {
+		return nil, ErrStreamUnsupported
+	}
+	id := c.nextID.Add(1)
+	stream := &PortStream{
+		client:   c,
+		id:       id,
+		incoming: make(chan []byte, maxStreamChunks),
+		done:     make(chan struct{}),
+	}
+	c.mu.Lock()
+	if len(c.streams) >= maxStreamsPerClient {
+		c.mu.Unlock()
+		return nil, ErrStreamLimit
+	}
+	c.streams[id] = stream
+	c.mu.Unlock()
+	if err := c.Call(ctx, MethodStreamOpen, &StreamOpenParams{Stream: id, Port: port}, nil); err != nil {
+		c.removeStream(id)
+		return nil, err
+	}
+	return stream, nil
+}
+
+// Send carries one chunk of bytes toward the Runner VNC server.
+func (s *PortStream) Send(ctx context.Context, data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	if len(data) > streamChunkBytes {
+		data = data[:streamChunkBytes]
+	}
+	select {
+	case <-s.client.Done():
+		return ErrOffline
+	case <-s.done:
+		return io.EOF
+	default:
+	}
+	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
+	defer cancel()
+	if err := s.client.conn.Notify(sendCtx, MethodStreamData, StreamDataParams{Tag: s.id, Data: data}); err != nil {
+		if errors.Is(err, errStreamWrite) {
+			s.client.Close()
+			return errors.Join(ErrUnknown, err)
+		}
+		return err
+	}
+	return nil
+}
+
+// Recv returns the next chunk from the Runner, io.EOF when the stream ends.
+func (s *PortStream) Recv(ctx context.Context) ([]byte, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.client.Done():
+		// Drain what already arrived before reporting the end.
+		select {
+		case data := <-s.incoming:
+			return data, nil
+		default:
+			return nil, io.EOF
+		}
+	case data, ok := <-s.incoming:
+		if !ok {
+			return nil, io.EOF
+		}
+		return data, nil
+	case <-s.done:
+		select {
+		case data := <-s.incoming:
+			return data, nil
+		default:
+			return nil, io.EOF
+		}
+	}
+}
+
+// Close ends the stream on both sides. It is idempotent.
+func (s *PortStream) Close(ctx context.Context) error {
+	var err error
+	s.once.Do(func() {
+		close(s.done)
+		s.client.removeStream(s.id)
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
+		defer cancel()
+		err = s.client.conn.Notify(closeCtx, MethodStreamClose, StreamCloseParams{Tag: s.id})
+	})
+	return err
+}
+
+func (c *Client) removeStream(id uint64) {
+	c.mu.Lock()
+	stream := c.streams[id]
+	delete(c.streams, id)
+	c.mu.Unlock()
+	if stream != nil {
+		select {
+		case <-stream.done:
+		default:
+			stream.once.Do(func() { close(stream.done) })
+		}
+	}
+}
+
+// deliverStream routes one agent notification to its stream without blocking
+// the read loop. A full queue ends only that stream.
+func (c *Client) deliverStream(ctx context.Context, params StreamDataParams) {
+	c.mu.Lock()
+	stream := c.streams[params.Tag]
+	c.mu.Unlock()
+	if stream == nil {
+		return
+	}
+	select {
+	case stream.incoming <- params.Data:
+	default:
+		_ = stream.Close(ctx)
+	}
+}
+
+// endStream closes a stream the Runner ended.
+func (c *Client) endStream(id uint64) {
+	c.removeStream(id)
+}

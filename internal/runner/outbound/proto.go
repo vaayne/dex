@@ -34,6 +34,19 @@ const (
 	MethodSpawned = "spawned"
 	MethodStdout  = "stdout"
 
+	// CapPortStream marks a Runner that can forward a loopback VNC port as a byte
+	// stream over this session (remote desktop). Older agents do not report it.
+	CapPortStream = "port-stream"
+
+	MethodDesktopStatus = "desktop-status"
+	// MethodStreamOpen opens one stream to a loopback VNC port and returns at once;
+	// bytes then flow as stream-data notifications in both directions until
+	// stream-close. The stream ID is StreamOpenParams.Stream, independent of the
+	// open call's own tag, so data notifications can reuse the tag field.
+	MethodStreamOpen  = "stream-open"
+	MethodStreamData  = "stream-data"
+	MethodStreamClose = "stream-close"
+
 	MethodExec      = "exec"
 	MethodRead      = "read"
 	MethodWrite     = "write"
@@ -61,12 +74,46 @@ type Ready struct {
 	CanSelfUpdate    bool     `json:"canSelfUpdate,omitzero"`
 	SelfUpdateReason string   `json:"selfUpdateReason,omitempty"`
 	Capabilities     []string `json:"capabilities,omitempty"`
+	Desktop          *Desktop `json:"desktop,omitempty"`
 	CLIHostKey       string   `json:"cliHostKey,omitempty"`
 	CLIMCPCommand    string   `json:"cliMcpCommand,omitempty"`
 	CLIMCPURL        string   `json:"cliMcpUrl,omitempty"`
 }
 
 func (r Ready) HasCapability(name string) bool { return slices.Contains(r.Capabilities, name) }
+
+// Desktop describes the remote desktop (VNC) server of the machine. Supported is
+// a platform property; Running is live and may differ from the Ready snapshot.
+type Desktop struct {
+	Supported bool   `json:"supported"`
+	Running   bool   `json:"running"`
+	Port      int    `json:"port,omitzero"`
+	Hint      string `json:"hint,omitempty"`
+	// TailRemoteURL is the address an externally installed tailremote reported,
+	// when one is running. Dex never bundles or runs tailremote code itself.
+	TailRemoteURL string `json:"tailRemoteUrl,omitempty"`
+}
+
+// StreamOpenParams asks the machine to dial a loopback VNC port. Only ports in
+// the VNC display range are accepted; there is no arbitrary forwarding.
+type StreamOpenParams struct {
+	Identity
+	Stream uint64 `json:"stream"`
+	Port   int    `json:"port"`
+}
+
+// StreamDataParams carries one chunk of stream bytes.
+type StreamDataParams struct {
+	Identity
+	Data []byte `json:"data"`
+}
+
+// StreamCloseParams ends one stream. Reason is diagnostic only; it is never
+// derived from stream content.
+type StreamCloseParams struct {
+	Identity
+	Reason string `json:"reason,omitempty"`
+}
 
 // Identity names one call, so a cancel notification can stop it and so output can follow
 // its call. Every params message embeds it.
