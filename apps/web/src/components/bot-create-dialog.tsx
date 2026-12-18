@@ -89,6 +89,7 @@ function CreateForm({
           </Button>
           <Button
             type="submit"
+
             form="create-bot"
             disabled={!trimmed || Array.from(trimmed).length > 40 || create.isPending}
           >

@@ -108,7 +108,12 @@ export function ContextWindowRow({
             tokens
           </label>
           {changed ? (
-            <Button type="submit" aria-label="Save context window" disabled={mutation.isPending}>
+            <Button
+              type="submit"
+
+              aria-label="Save context window"
+              disabled={mutation.isPending}
+            >
               {mutation.isPending ? "Saving…" : "Save"}
             </Button>
           ) : null}

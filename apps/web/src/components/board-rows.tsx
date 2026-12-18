@@ -112,7 +112,7 @@ export function ReasonTag({ children, muted = false }: { children: React.ReactNo
 export function RowBot({ bot }: { bot: Pick<Bot, "id" | "name"> }) {
   return (
     <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-sm:w-auto">
-      <BotAvatar bot={bot} className="size-4 text-xs" />
+      <BotAvatar bot={bot} className="size-5 text-xs" />
       <span className="truncate max-sm:hidden">{bot.name}</span>
     </span>
   );

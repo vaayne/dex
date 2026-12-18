@@ -53,7 +53,7 @@ const roles = [
   "red-solid",
 ];
 
-// Resolve the only accepted source values: official Radix steps or white.
+// Resolve the only accepted source values: official Radix steps (solid or alpha).
 function compositeAlpha(value, background) {
   const hex = /^#([0-9a-f]{8})$/i.exec(value);
 
@@ -89,8 +89,6 @@ function compositeAlpha(value, background) {
 }
 
 function resolve(color, darkMode = false, background = "#ffffff", composite = false) {
-  if (color === "white") return "#ffffff";
-
   const match = /^(grayA|indigoA|greenA|amberA|redA|gray|indigo|green|amber|red)\.(\d+)$/.exec(color);
 
   if (!match) throw new Error(`Unsupported theme color reference: ${color}`);
@@ -122,7 +120,7 @@ function srgb(color, darkMode = false, background = "ffffff") {
 const roleRules = {
   surfaces: ["sidebar", "background", "card", "popover"],
 
-  alpha: ["accent", "sidebar-accent"],
+  wells: ["accent", "sidebar-accent", "secondary", "muted"],
 
   borders: ["border", "sidebar-border"],
 
@@ -140,16 +138,22 @@ function assertSchema(colors, darkMode) {
     return m ? Number(m[1]) : 0;
   };
 
-  for (const role of roleRules.alpha)
-    if (!/^grayA\.[3-5]$/.test(colors[role])) throw new Error(`${role} must use grayA.3-5`);
+  for (const role of roleRules.wells)
+    if (!/^gray\.[2-5]$/.test(colors[role])) throw new Error(`${role} must use a solid gray.2-5 well`);
 
   for (const role of roleRules.borders)
     if (!/^gray(?:A)?\.6$/.test(colors[role])) throw new Error(`${role} must use gray.6 or grayA.6`);
 
   if (!/^gray(?:A)?\.7$/.test(colors.input)) throw new Error("input must use gray.7 or grayA.7");
 
-  for (const role of roleRules.solid)
-    if (step(role) < 9 || step(role) > 10) throw new Error(`${role} must use step 9-10`);
+  for (const role of roleRules.solid) {
+    const allowed =
+      role === "primary" || role === "sidebar-primary"
+        ? [9, 10, 12].includes(step(role))
+        : step(role) >= 9 && step(role) <= 10;
+
+    if (!allowed) throw new Error(`${role} must use step 9-10 (gray.12 for near-black/near-white primaries)`);
+  }
 
   for (const role of ["destructive", "green-solid", "orange-solid", "red-solid"])
     if (step(role) !== 9) throw new Error(`${role} must use step 9`);
@@ -158,8 +162,7 @@ function assertSchema(colors, darkMode) {
     if (step(role) < 11 || step(role) > 12) throw new Error(`${role} must use step 11-12`);
 
   for (const role of roleRules.surfaces)
-    if (!(colors[role] === "white" || /^gray\.[1-3]$/.test(colors[role])))
-      throw new Error(`${role} must use gray.1-3 or white`);
+    if (!/^gray\.[1-5]$/.test(colors[role])) throw new Error(`${role} must use a Radix gray.1-5 step`);
 
   const lum = (role) => {
     const c = resolve(colors[role], darkMode);
@@ -173,16 +176,32 @@ function assertSchema(colors, darkMode) {
     return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
   };
 
-  if (
-    darkMode
-      ? !(
-          lum("sidebar") <= lum("background") &&
-          lum("background") < lum("card") &&
-          lum("card") <= lum("popover")
-        )
-      : !(lum("sidebar") <= lum("background") && lum("background") <= lum("card"))
-  )
-    throw new Error(`${darkMode ? "dark" : "light"} surface luminance order is invalid`);
+  // Layering is by step separation, never by white/black literals: light stacks canvas deepest
+  // (background > sidebar > card steps), dark rises sidebar < background < card <= popover.
+  if (darkMode) {
+    if (!(
+      step("sidebar") < step("background") &&
+      step("background") < step("card") &&
+      step("card") <= step("popover")
+    ))
+      throw new Error("dark sidebar, background, and card must use three rising gray steps");
+
+    if (!(
+      lum("sidebar") <= lum("background") &&
+      lum("background") < lum("card") &&
+      lum("card") <= lum("popover")
+    ))
+      throw new Error("dark surface luminance order is invalid");
+  } else {
+    if (!(step("background") > step("sidebar") && step("sidebar") > step("card")))
+      throw new Error("light background, sidebar, and card must use three falling gray steps");
+
+    if (!(lum("card") >= lum("sidebar") && lum("sidebar") >= lum("background")))
+      throw new Error("light surface luminance order is invalid");
+  }
+
+  if (resolve(colors.sidebar, darkMode) === resolve(colors.background, darkMode))
+    throw new Error(`${darkMode ? "dark" : "light"} sidebar and background must be distinguishable layers`);
 }
 
 assertSchema(light, false);

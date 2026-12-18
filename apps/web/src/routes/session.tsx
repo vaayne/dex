@@ -1063,10 +1063,13 @@ function Session({
                   )}
                 >
                   {blank ? (
-                    <div className="mb-4 px-2">
-                      <BotAvatar bot={settings.bot} className="mb-3 size-12 rounded-2xl text-xl" />
-                      <p className="text-xl leading-tight font-semibold tracking-[-0.01em] text-foreground">
+                    <div className="dex-rise-in mb-4 px-2">
+                      <BotAvatar bot={settings.bot} className="mb-4 size-16 rounded-3xl text-2xl" />
+                      <p className="text-xl leading-tight font-dex-display tracking-[-0.02em] text-foreground">
                         {`What should ${settings.bot.name} do?`}
+                      </p>
+                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                        Ask anything — Dex can search, write, and track work on your Board.
                       </p>
                       {!session.data?.main && (
                         <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
