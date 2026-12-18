@@ -64,17 +64,17 @@ and the two native-only primary fills. Its `meta.sizes` map defines both size ti
 [Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
 Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
 
-| Design role | Shipped Web token | Light Radix step | Dark Radix step |
-| :-- | :-- | :-- | :-- |
-| Canvas | `sidebar` | `gray.2` | `grayDark.2` |
-| Surface | `background` | `gray.1` | `grayDark.1` |
-| Elevated | `card` / `popover` | `gray.1` | `grayDark.2` |
-| Subtle | `secondary` / `muted` | `gray.3` | `grayDark.3` |
-| Primary ink | `foreground` | `gray.12` | `grayDark.12` |
-| Metadata ink | `muted-foreground` | `gray.11` | `grayDark.11` |
-| Primary accent | `primary` / `ring` | `indigo.9` | `indigoDark.9` |
-| Status | `green` / `orange` / `red` | `green.11` / `amber.11` / `red.11` | matching Dark steps |
-| Status tint | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3` | matching Dark steps |
+| Design role    | Shipped Web token                         | Light Radix step                   | Dark Radix step     |
+| :------------- | :---------------------------------------- | :--------------------------------- | :------------------ |
+| Canvas         | `sidebar`                                 | `gray.2`                           | `grayDark.2`        |
+| Surface        | `background`                              | `gray.1`                           | `grayDark.1`        |
+| Elevated       | `card` / `popover`                        | `gray.1`                           | `grayDark.2`        |
+| Subtle         | `secondary` / `muted`                     | `gray.3`                           | `grayDark.3`        |
+| Primary ink    | `foreground`                              | `gray.12`                          | `grayDark.12`       |
+| Metadata ink   | `muted-foreground`                        | `gray.11`                          | `grayDark.11`       |
+| Primary accent | `primary` / `ring`                        | `indigo.9`                         | `indigoDark.9`      |
+| Status         | `green` / `orange` / `red`                | `green.11` / `amber.11` / `red.11` | matching Dark steps |
+| Status tint    | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`    | matching Dark steps |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
 foreground ink at 12% opacity. Keep the existing desktop surfaces.
