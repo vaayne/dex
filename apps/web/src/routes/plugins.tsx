@@ -588,7 +588,7 @@ function EditDialog({
           <Button variant="secondary" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="accent" disabled={pending || disabled} onClick={onSave}>
+          <Button disabled={pending || disabled} onClick={onSave}>
             {pending ? "Please wait…" : label}
           </Button>
         </>

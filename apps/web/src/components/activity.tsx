@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity as Pulse, Check, ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
+import { Activity as Pulse, Check, ChevronDown, ChevronRight, X } from "lucide-react";
 import { listTasksOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { markSessionSeen } from "../api/generated/sdk.gen";
 import { activity, type LiveSessionRow, type RecentRow } from "../lib/activity";
@@ -157,7 +157,7 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
               row.text ? (
                 <span className="text-muted-foreground">{row.text}</span>
               ) : (
-                <LoaderCircle className="size-3 shrink-0 text-primary motion-safe:animate-spin" aria-hidden />
+                <span aria-hidden className="dex-spinner" />
               )
             ) : (
               <>

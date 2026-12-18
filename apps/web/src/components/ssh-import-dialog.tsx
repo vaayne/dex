@@ -75,7 +75,7 @@ export function ImportSshConfigDialog({
           <Button variant="secondary" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button variant="accent" onClick={() => void submit()} disabled={pending || selected.length === 0}>
+          <Button onClick={() => void submit()} disabled={pending || selected.length === 0}>
             {pending ? (
               <Spinner className="border-primary-foreground/40 border-t-primary-foreground" />
             ) : null}

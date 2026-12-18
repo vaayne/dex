@@ -312,7 +312,7 @@ function BoardUpdates({
           </Button>
           <Button
             size="sm"
-            variant="accent"
+
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
             onClick={(event) => void apply("done", event)}
@@ -490,7 +490,7 @@ function QuickAddTask({
 }
 
 /** Every Board row shares this shape: status, key, title, tag, Bot, time, then hover actions. */
-const groupClass = "dex-group divide-y divide-border rounded-lg bg-card px-1.5 shadow-card dex-touch:px-3";
+const groupClass = "dex-group divide-y divide-border rounded-2xl bg-card px-1.5 shadow-card dex-touch:px-3";
 
 function TaskRow({
   task,

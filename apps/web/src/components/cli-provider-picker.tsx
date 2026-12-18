@@ -688,7 +688,6 @@ function CliRuntimeDetail({
           ) : null}
           <CommandText text={installCommand} />
           <Button
-            variant="accent"
             className="min-h-11 w-full rounded-md"
             disabled={busy}
             onClick={() => void runSetup("install")}
@@ -779,7 +778,6 @@ function CliRuntimeDetail({
               </p>
               <CommandText text={loginCommand} />
               <Button
-                variant="accent"
                 className="min-h-11 w-full rounded-md"
                 disabled={busy}
                 onClick={() => void runSetup("login")}
@@ -796,7 +794,7 @@ function CliRuntimeDetail({
                   <strong className="text-foreground">Full access.</strong> {access}
                 </span>
               </p>
-              <Button variant="accent" className="min-h-11 w-full rounded-md" disabled={busy} onClick={onAdd}>
+              <Button className="min-h-11 w-full rounded-md" disabled={busy} onClick={onAdd}>
                 {saving ? <Spinner /> : <Plus aria-hidden />} {saving ? "Adding provider…" : `Add ${name}`}
               </Button>
             </div>

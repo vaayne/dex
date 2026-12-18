@@ -846,13 +846,13 @@ function UserText({ text, queued }: { text: string; queued?: boolean }) {
     <div
       data-user-message
       className={cn(
-        "max-w-full rounded-2xl dex-touch:rounded-dex-group dex-touch:text-dex-body border border-border bg-muted/70 px-3.5 py-2.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]",
+        "max-w-full rounded-2xl dex-touch:rounded-dex-group dex-touch:text-dex-body bg-foreground px-3.5 py-2.5 text-sm leading-relaxed text-background [overflow-wrap:anywhere] [&_a]:text-background [&_code]:bg-background/15 [&_code]:text-background",
         queued && "opacity-70",
       )}
     >
       <div id={id} className={cn(!expanded && "max-h-[15lh] overflow-hidden", clipped && "dex-message-fade")}>
         <div ref={ref} className="flow-root">
-          {answer ? <span className="block text-xs text-muted-foreground">{answer.question}</span> : null}
+          {answer ? <span className="block text-xs text-background/70">{answer.question}</span> : null}
           <Markdown text={answer?.answer ?? text} clipped={clipped} user />
         </div>
       </div>

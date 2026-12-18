@@ -285,7 +285,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-0 @lg/composer:gap-y-0.5 overflow-hidden rounded-xl dex-touch:rounded-dex-group border border-border bg-card px-2 py-1 @lg/composer:px-3 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-0 @lg/composer:gap-y-0.5 overflow-hidden rounded-3xl dex-touch:rounded-dex-group border border-border bg-card px-2 py-1 @lg/composer:px-3 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls && "@max-lg/composer:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
           dropping && "border-primary focus-within:border-primary",
         )}
@@ -450,14 +450,13 @@ export function Composer({
             <Button
               type="button"
               variant="default"
-              data-emphasis={blocked ? undefined : "accent"}
               size="icon-sm"
               aria-label="Stop run"
               title="Stop this run and its background work"
               // A missing model blocks new messages, not stopping the current run.
               disabled={pending}
               onClick={onStop}
-              className="shrink-0 rounded-md bg-foreground text-card hover:bg-foreground max-sm:size-11 pointer-coarse:size-11"
+              className="shrink-0 rounded-md bg-primary text-primary-foreground hover:bg-primary max-sm:size-11 pointer-coarse:size-11"
             >
               <span aria-hidden className="size-2.5 rounded-xs bg-current" />
             </Button>
@@ -472,7 +471,6 @@ export function Composer({
             >
               <button
                 type="submit"
-                data-emphasis={blocked ? undefined : "accent"}
                 aria-label={sendLabel}
                 title={splitTitle}
                 disabled={!canSend}

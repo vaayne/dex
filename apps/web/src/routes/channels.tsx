@@ -221,7 +221,7 @@ function Telegram({ settings }: { settings: Settings }) {
               <li>Enter the token in Dex.</li>
             </Steps>
             {!telegram.managedCreationAvailable ? (
-              <Button className="mt-4" size="sm" variant="accent" onClick={() => setEdit(true)}>
+              <Button className="mt-4" size="sm" onClick={() => setEdit(true)}>
                 Connect bot
               </Button>
             ) : null}
@@ -276,7 +276,7 @@ function Telegram({ settings }: { settings: Settings }) {
                 </p>
                 <Button
                   size="sm"
-                  variant="accent"
+
                   disabled={pairing.isPending}
                   onClick={() => pairing.mutate({ path: { botId } })}
                 >

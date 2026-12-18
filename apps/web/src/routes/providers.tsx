@@ -67,11 +67,7 @@ export function ProvidersPage() {
       page="/settings/providers"
       title="Providers"
       description="A provider connects Dex to a model service or a local CLI. Each bot chooses its model from one of them."
-      actions={
-        <Button variant="accent" onClick={() => setDialog("new")}>
-          Add provider
-        </Button>
-      }
+      actions={<Button onClick={() => setDialog("new")}>Add provider</Button>}
     >
       {data ? (
         <>

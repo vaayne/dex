@@ -210,7 +210,7 @@ function AutomationsSection({
         title={activeBot ? `${activeBot.name} automations` : "All automations"}
         caption={`${on} of ${list.length} on. Open one to see its runs.`}
         action={
-          <Button disabled={noModel} variant="accent" onClick={() => setCreate(true)}>
+          <Button disabled={noModel} onClick={() => setCreate(true)}>
             New automation
           </Button>
         }

@@ -118,7 +118,7 @@ export function IntegrationsPage({
         mode === "mcp" ? (
           <Button
             size="sm"
-            variant="accent"
+
             className="dex-touch:h-10 dex-touch:rounded-lg"
             onClick={(event) => openMcp(event.currentTarget)}
           >
@@ -357,7 +357,7 @@ function InstallSkillDialog({
           <Button variant="secondary" disabled={install.isPending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="accent" form="install-skill" disabled={!canStart}>
+          <Button type="submit" form="install-skill" disabled={!canStart}>
             {install.isPending ? "Starting…" : failedSession ? "Retry sending" : "Start install"}
           </Button>
         </>
@@ -547,7 +547,7 @@ function AddMcpServerDialog({
           <Button variant="secondary" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="accent" form="add-mcp-server" disabled={!canSave}>
+          <Button type="submit" form="add-mcp-server" disabled={!canSave}>
             {saving ? "Adding…" : "Add server"}
           </Button>
         </>
@@ -888,7 +888,6 @@ function AddedMcpServer({
           </Button>
           {canAuthorize ? (
             <Button
-              variant="accent"
               disabled={authorize.isPending}
               onClick={() =>
                 authorize.mutate(

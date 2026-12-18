@@ -910,7 +910,7 @@ export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assi
           <Button
             type="submit"
             size="sm"
-            variant="accent"
+
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={!text.trim() || busy}
           >

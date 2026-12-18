@@ -298,7 +298,7 @@ export function FramedPage(props: PageProps) {
                 <h1
                   id="page-title"
                   tabIndex={-1}
-                  className="text-2xl leading-tight font-semibold tracking-[-0.015em] text-foreground outline-none [overflow-wrap:anywhere]"
+                  className="text-2xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere]"
                 >
                   {title}
                 </h1>
@@ -352,7 +352,7 @@ function PanePage({
                 id="page-title"
                 tabIndex={-1}
                 className={cn(
-                  "text-lg leading-tight font-semibold tracking-[-0.01em] text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
+                  "text-lg leading-tight font-dex-display tracking-[-0.02em] text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
                   tabRoot && isEmbeddedNativeWeb() && "dex-touch:hidden",
                 )}
               >
@@ -420,7 +420,7 @@ export function Section({
 /** The white hairline card that holds the content of a section. */
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn("dex-group overflow-hidden rounded-lg bg-card shadow-card", className)}>
+    <div className={cn("dex-group overflow-hidden rounded-2xl bg-card shadow-card", className)}>
       {children}
     </div>
   );

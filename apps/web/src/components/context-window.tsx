@@ -110,7 +110,7 @@ export function ContextWindowRow({
           {changed ? (
             <Button
               type="submit"
-              variant="accent"
+
               aria-label="Save context window"
               disabled={mutation.isPending}
             >

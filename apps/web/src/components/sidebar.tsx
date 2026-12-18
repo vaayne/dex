@@ -19,7 +19,7 @@ import { BotCreateDialog } from "./bot-create-dialog";
 import { Button, buttonVariants } from "./ui/button";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
-// The open page and the open Bot share one mark: the accent tint (indigo.3 / indigo.11).
+// The open page and the open Bot share one mark: the neutral accent tint (gray.3 / gray.12 ink).
 const current =
   "aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground";
 

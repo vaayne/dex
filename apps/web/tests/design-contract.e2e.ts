@@ -3,44 +3,58 @@ import { expect } from "e2e";
 
 const coreRoutes = ["/", "/board", "/settings"] as const;
 
+// Framed and in-pane pages name themselves with a display-weight page title:
+// the 24px display tier standalone, the compact semibold pane header when
+// embedded. Chat uses a medium-weight session header by design (DESIGN
+// section 5), so it is held to the background-layer floor only.
+const titledRoutes: readonly string[] = ["/board", "/settings"];
+
 test.describe("design contracts", () => {
-  test("core pages keep one focal accent and at least one brand anchor", async ({ app, browser }) => {
-    /* eslint-disable no-await-in-loop */
+  test("core pages keep a display-weight page title and two background layers", async ({ browser }) => {
     for (const route of coreRoutes) {
-      // eslint-disable-next-line no-await-in-loop
-      await app.open(route);
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      await browser.goto(route, { waitUntil: "networkidle" });
 
-      await expect(browser.locator('[data-slot="button"]:visible').first()).toBeVisible();
+      // Hierarchy floor: framed/in-pane pages carry their title at display
+      // weight (>= 560) on #page-title.
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      const titleTier = await browser.evaluate(() => {
+        const el = document.querySelector("#page-title");
 
-      const accents = browser.locator('[data-emphasis="accent"]:visible:not([data-allow-multi-accent])');
-
-      const accentCount = await accents.count();
-
-      expect(accentCount, route).toBeLessThanOrEqual(1);
-
-      // 80/20 Color is bidirectional: ≤1 solid accent and ≥1 brand anchor
-      // (solid accent action, selected row in accent tint, or needs-you tint).
-      const anchor = await browser.evaluate(() => {
-        const visibleAccent = [...document.querySelectorAll('[data-emphasis="accent"]')].some((el) => {
-          const r = el.getBoundingClientRect();
-
-          return r.width > 0 && r.height > 0;
-        });
-
-        if (visibleAccent) return true;
-
-        const current = document.querySelector('[aria-current="page"]');
-        const bg = current ? getComputedStyle(current).backgroundColor : "";
+        if (!el) return false;
+        const style = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
 
         return (
-          (bg !== "" && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent") ||
-          !!document.querySelector(".bg-orange-tint")
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          parseInt(style.fontWeight, 10) >= 560
         );
       });
 
-      expect(anchor, route).toBe(true);
+      if (titledRoutes.includes(route))
+        expect(titleTier, `${route} has no display-weight page title`).toBe(true);
+
+      // Hierarchy floor: at least two distinguishable background layers
+      // (sidebar canvas, page field, first card panel).
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      const layers = await browser.evaluate(() => {
+        const bg = (el: Element | null) => (el ? getComputedStyle(el).backgroundColor : "");
+
+        // <main> itself is transparent; the page field is its first child section.
+        const candidates = [
+          document.querySelector("#desktop-sidebar"),
+          document.querySelector("main")?.firstElementChild,
+          document.querySelector(".dex-group"),
+        ].map(bg);
+
+        return new Set(candidates.filter((c) => c && c !== "rgba(0, 0, 0, 0)" && c !== "transparent")).size;
+      });
+
+      expect(layers, `${route} has fewer than two background layers`).toBeGreaterThanOrEqual(2);
     }
-    /* eslint-enable no-await-in-loop */
   });
 
   test("mobile primary actions meet the touch target contract", async ({ app, browser }) => {

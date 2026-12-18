@@ -215,7 +215,7 @@ export function RunnerDialog({
               Cancel
             </Button>
             {kind === "runner" && !existing ? null : (
-              <Button variant="accent" onClick={submit} disabled={pending}>
+              <Button onClick={submit} disabled={pending}>
                 {pending ? (
                   <Spinner className="border-primary-foreground/40 border-t-primary-foreground" />
                 ) : null}

@@ -114,7 +114,7 @@ export function QuestionCard({
           />
           <Button
             type="submit"
-            variant="accent"
+
             disabled={pending || !other.trim()}
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
           >
