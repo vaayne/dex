@@ -247,7 +247,23 @@ function TaskDetailRoute() {
 const generalSettings = page("/settings/general", GeneralSettingsPage);
 const providers = page("/settings/providers", ProvidersPage);
 
-const runners = page("/settings/runners", RunnersPage);
+const runners = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/runners",
+  validateSearch: (search: { desktop?: unknown }) => {
+    // eslint-disable-next-line anti-slop/no-runtime-typeof
+    if (typeof search.desktop === "string" && search.desktop) return { desktop: search.desktop };
+
+    return {};
+  },
+  component: withPagePreload(RunnersRoute, RunnersPage),
+});
+
+function RunnersRoute() {
+  const { desktop } = runners.useSearch();
+
+  return <RunnersPage desktopRunnerId={desktop} />;
+}
 
 const sharedSecrets = createRoute({
   getParentRoute: () => root,

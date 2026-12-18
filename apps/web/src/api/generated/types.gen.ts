@@ -1365,6 +1365,29 @@ export type RunnerConfig = {
     autoPause?: boolean;
 };
 
+export type RunnerDesktop = {
+    /**
+     * Whether the Runner platform can serve a desktop at all.
+     */
+    supported: boolean;
+    /**
+     * Whether a VNC server answers on the Runner loopback port.
+     */
+    running: boolean;
+    /**
+     * Loopback VNC port on the Runner.
+     */
+    port?: number;
+    /**
+     * How to enable a desktop server when none is running.
+     */
+    hint?: string;
+    /**
+     * Optional external desktop address reported by an independently installed tailremote on the Runner. Dex does not bundle tailremote.
+     */
+    tailRemoteUrl?: string;
+};
+
 export type RunnerStatus = {
     online: boolean;
     os?: string;
@@ -1372,6 +1395,7 @@ export type RunnerStatus = {
     version?: string;
     canSelfUpdate?: boolean;
     selfUpdateReason?: string;
+    desktop?: RunnerDesktop;
 };
 
 export type Runner = {
@@ -3807,6 +3831,37 @@ export type TestRunnerResponses = {
 };
 
 export type TestRunnerResponse = TestRunnerResponses[keyof TestRunnerResponses];
+
+export type GetRunnerDesktopData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/runners/{runnerId}/desktop';
+};
+
+export type GetRunnerDesktopErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetRunnerDesktopError = GetRunnerDesktopErrors[keyof GetRunnerDesktopErrors];
+
+export type GetRunnerDesktopResponses = {
+    /**
+     * Desktop status.
+     */
+    200: RunnerDesktop;
+};
+
+export type GetRunnerDesktopResponse = GetRunnerDesktopResponses[keyof GetRunnerDesktopResponses];
 
 export type ForgetRunnerHostKeyData = {
     body?: never;
