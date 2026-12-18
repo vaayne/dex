@@ -697,8 +697,30 @@ func receiptError(sub sqlc.Submission) error {
 	return nil
 }
 
+// isPayloadTitle reports whether content is a machine envelope (tool JSON,
+// task brief, code fence) rather than a readable first message. Such
+// inputs never become session titles; the position stays open so a later
+// readable message can still name the session. Keep the web mirror in
+// apps/web/src/lib/session-title.ts in sync.
+func isPayloadTitle(t string) bool {
+	switch {
+	case t == "":
+		return true
+	case strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") || strings.HasPrefix(t, "```"):
+		return true
+	case strings.HasPrefix(t, "Dex Task: {"):
+		return true
+	case strings.HasPrefix(t, "<tool") || strings.HasPrefix(t, "<function") || strings.HasPrefix(t, "<invoke"):
+		return true
+	}
+	return false
+}
+
 func title(content string) string {
 	t := strings.Join(strings.Fields(content), " ")
+	if isPayloadTitle(t) {
+		return ""
+	}
 	if utf8.RuneCountInString(t) <= titleLength {
 		return t
 	}

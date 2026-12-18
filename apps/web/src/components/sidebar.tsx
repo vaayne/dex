@@ -24,6 +24,7 @@ import { activity } from "../lib/activity";
 import { boardAttentionOptions, type BotStatus } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
 import { sessionKey, useRecentSessions } from "../lib/recent-sessions";
+import { sessionDisplayTitle } from "../lib/session-title";
 import { BotContext } from "../lib/bot-scope";
 import { refreshBoardAttention } from "../lib/queries";
 import { useApp } from "../lib/app-state";
@@ -436,7 +437,7 @@ function SidebarSessionGroups({
         } as const);
 
   const displayTitleOf = (session: { id: number; main?: boolean; title: string }) =>
-    session.main ? "Main" : session.title.trim() || "Session #" + session.id;
+    sessionDisplayTitle(session);
 
   const titleCounts = new Map<string, number>();
 
