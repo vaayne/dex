@@ -1592,6 +1592,9 @@ type BotActivity = bot.Activity
 
 // BotInput defines model for BotInput.
 type BotInput struct {
+	// Avatar Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+	Avatar *string `json:"avatar,omitempty"`
+
 	// ContextWindow Cap in tokens. Null restores inheritance and omission keeps the saved override.
 	ContextWindow jsontext.Value `json:"contextWindow"`
 
@@ -1729,6 +1732,9 @@ type ContextWindowInput struct {
 
 // CreateBotInput defines model for CreateBotInput.
 type CreateBotInput struct {
+	// Avatar Bot avatar. Empty uses the default mascot. mascot:<name> selects a built-in mascot. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
+	Avatar *string `json:"avatar,omitempty"`
+
 	// FallbackModelId Omitted copies the default bot's fallback model. Empty chooses none.
 	FallbackModelId  *string `json:"fallbackModelId,omitempty"`
 	FallbackProvider *string `json:"fallbackProvider,omitempty"`
@@ -3287,6 +3293,11 @@ type ListAutomationResultsParams struct {
 	IncludeDismissed *bool `form:"includeDismissed,omitempty" json:"includeDismissed,omitempty"`
 }
 
+// PutBotAvatarImageMultipartBody defines body for PutBotAvatarImage for multipart/form-data ContentType.
+type PutBotAvatarImageMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
 // PollWechatLoginJSONBody defines body for PollWechatLogin for application/json ContentType.
 type PollWechatLoginJSONBody struct {
 	VerifyCode *string `json:"verifyCode,omitempty"`
@@ -3565,6 +3576,9 @@ type CreateAutomationJSONRequestBody = AutomationInput
 
 // UpdateAutomationJSONRequestBody defines body for UpdateAutomation for application/json ContentType.
 type UpdateAutomationJSONRequestBody = AutomationInput
+
+// PutBotAvatarImageMultipartRequestBody defines body for PutBotAvatarImage for multipart/form-data ContentType.
+type PutBotAvatarImageMultipartRequestBody PutBotAvatarImageMultipartBody
 
 // SetFeishuJSONRequestBody defines body for SetFeishu for application/json ContentType.
 type SetFeishuJSONRequestBody = FeishuInput
@@ -4382,6 +4396,12 @@ type ServerInterface interface {
 
 	// (GET /api/bots/{botId}/automations/{automationId}/runs)
 	ListAutomationRuns(w http.ResponseWriter, r *http.Request, botId string, automationId AutomationId)
+
+	// (GET /api/bots/{botId}/avatar-image)
+	GetBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string)
+
+	// (PUT /api/bots/{botId}/avatar-image)
+	PutBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string)
 
 	// (GET /api/bots/{botId}/channels)
 	GetChannels(w http.ResponseWriter, r *http.Request, botId BotId)
@@ -5418,6 +5438,58 @@ func (siw *ServerInterfaceWrapper) ListAutomationRuns(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAutomationRuns(w, r, botId, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBotAvatarImage operation middleware
+func (siw *ServerInterfaceWrapper) GetBotAvatarImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBotAvatarImage(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutBotAvatarImage operation middleware
+func (siw *ServerInterfaceWrapper) PutBotAvatarImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutBotAvatarImage(w, r, botId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8915,6 +8987,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots", wrapper.CreateBot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}", wrapper.GetBot)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}", wrapper.UpdateBot)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/avatar-image", wrapper.GetBotAvatarImage)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/avatar-image", wrapper.PutBotAvatarImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/runners", wrapper.ListBotRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/runner/reset", wrapper.ResetBotRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/main", wrapper.GetMainSession)
@@ -10286,6 +10360,190 @@ type ListAutomationRunsdefaultJSONResponse struct {
 }
 
 func (response ListAutomationRunsdefaultJSONResponse) VisitListAutomationRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotAvatarImageRequestObject struct {
+	BotId string `json:"botId"`
+}
+
+type GetBotAvatarImageResponseObject interface {
+	VisitGetBotAvatarImageResponse(w http.ResponseWriter) error
+}
+
+type GetBotAvatarImage200ResponseHeaders struct {
+	CacheControl        *string
+	ETag                *string
+	XContentTypeOptions *string
+}
+
+type GetBotAvatarImage200AsteriskResponse struct {
+	Body          io.Reader
+	Headers       GetBotAvatarImage200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetBotAvatarImage200AsteriskResponse) VisitGetBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetBotAvatarImage304Response struct {
+}
+
+func (response GetBotAvatarImage304Response) VisitGetBotAvatarImageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(304)
+	return nil
+}
+
+type GetBotAvatarImage404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetBotAvatarImage404JSONResponse) VisitGetBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotAvatarImagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetBotAvatarImagedefaultJSONResponse) VisitGetBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImageRequestObject struct {
+	BotId string `json:"botId"`
+	Body  *multipart.Reader
+}
+
+type PutBotAvatarImageResponseObject interface {
+	VisitPutBotAvatarImageResponse(w http.ResponseWriter) error
+}
+
+type PutBotAvatarImage200JSONResponse Bot
+
+func (response PutBotAvatarImage200JSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImage400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PutBotAvatarImage400JSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImage404JSONResponse Error
+
+func (response PutBotAvatarImage404JSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImage413JSONResponse Error
+
+func (response PutBotAvatarImage413JSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutBotAvatarImagedefaultJSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -16704,6 +16962,12 @@ type StrictServerInterface interface {
 	// (GET /api/bots/{botId}/automations/{automationId}/runs)
 	ListAutomationRuns(ctx context.Context, request ListAutomationRunsRequestObject) (ListAutomationRunsResponseObject, error)
 
+	// (GET /api/bots/{botId}/avatar-image)
+	GetBotAvatarImage(ctx context.Context, request GetBotAvatarImageRequestObject) (GetBotAvatarImageResponseObject, error)
+
+	// (PUT /api/bots/{botId}/avatar-image)
+	PutBotAvatarImage(ctx context.Context, request PutBotAvatarImageRequestObject) (PutBotAvatarImageResponseObject, error)
+
 	// (GET /api/bots/{botId}/channels)
 	GetChannels(ctx context.Context, request GetChannelsRequestObject) (GetChannelsResponseObject, error)
 
@@ -17753,6 +18017,65 @@ func (sh *strictHandler) ListAutomationRuns(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListAutomationRunsResponseObject); ok {
 		if err := validResponse.VisitListAutomationRunsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBotAvatarImage operation middleware
+func (sh *strictHandler) GetBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string) {
+	var request GetBotAvatarImageRequestObject
+
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBotAvatarImage(ctx, request.(GetBotAvatarImageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBotAvatarImage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBotAvatarImageResponseObject); ok {
+		if err := validResponse.VisitGetBotAvatarImageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutBotAvatarImage operation middleware
+func (sh *strictHandler) PutBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string) {
+	var request PutBotAvatarImageRequestObject
+
+	request.BotId = botId
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutBotAvatarImage(ctx, request.(PutBotAvatarImageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutBotAvatarImage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutBotAvatarImageResponseObject); ok {
+		if err := validResponse.VisitPutBotAvatarImageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
