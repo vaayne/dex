@@ -48,7 +48,13 @@
       "overlay": "blackA.5",
       "overlay-soft": "blackA.1",
       "destructive-foreground": "gray.1",
-      "paper": "gray.1"
+      "paper": "gray.1",
+      "overlay-strong": "blackA.6",
+      "vibrant-border": "blackA.2",
+      "vibrant-muted": "blackA.2",
+      "vibrant-accent": "blackA.1",
+      "vibrant-card": "blackA.1",
+      "vibrant-muted-foreground": "blackA.8"
     },
     "dark": {
       "background": "gray.3",
@@ -95,7 +101,13 @@
       "overlay": "blackA.5",
       "overlay-soft": "whiteA.1",
       "destructive-foreground": "whiteA.12",
-      "paper": "whiteA.12"
+      "paper": "whiteA.12",
+      "overlay-strong": "blackA.6",
+      "vibrant-border": "whiteA.2",
+      "vibrant-muted": "whiteA.2",
+      "vibrant-accent": "whiteA.2",
+      "vibrant-card": "whiteA.2",
+      "vibrant-muted-foreground": "whiteA.9"
     }
   },
   "meta": {

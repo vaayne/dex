@@ -116,8 +116,8 @@ export function BotAvatarSettings({ bot }: { bot: BotAvatarChoice }) {
               className={cn(
                 "aspect-square overflow-hidden rounded-lg outline-none transition-shadow disabled:opacity-60",
                 selected
-                  ? "ring-2 ring-primary"
-                  : "hover:ring-2 hover:ring-border focus-visible:ring-2 focus-visible:ring-primary",
+                  ? "shadow-[0_0_0_2px_var(--primary)]"
+                  : "hover:shadow-[0_0_0_2px_var(--border)] focus-visible:shadow-[0_0_0_2px_var(--primary)]",
               )}
             >
               <img

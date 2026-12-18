@@ -126,7 +126,7 @@ export function AppearanceSegments() {
           aria-label={`${label} mode`}
           aria-pressed={selected === value}
           onClick={() => setThemeChoice(value)}
-          className="flex min-h-10 dex-touch:min-h-dex-target dex-touch:text-dex-detail items-center justify-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:ring-1 ring-border"
+          className="flex min-h-10 dex-touch:min-h-dex-target dex-touch:text-dex-detail items-center justify-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card"
         >
           <Icon className="size-3.5" aria-hidden />
           {label}

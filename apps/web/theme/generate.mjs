@@ -54,6 +54,7 @@ const roles = [
   "overlay",
   "overlay-soft",
   "blue-solid",
+  "overlay-strong",
 ];
 
 // Resolve the only accepted source values: official Radix steps (solid or alpha).
@@ -155,7 +156,7 @@ function srgb(color, darkMode = false, background = "ffffff") {
 
 // Overlay roles keep their alpha on native (they sit over arbitrary content),
 // unlike solid roles which composite over the canvas background.
-const alphaNativeRoles = ["overlay", "overlay-soft"];
+const alphaNativeRoles = ["overlay", "overlay-soft", "overlay-strong"];
 
 function nativeValue(role, colors, darkMode, background) {
   const value = resolve(colors[role], darkMode);
@@ -205,6 +206,19 @@ function assertSchema(colors, darkMode) {
     throw new Error(
       `overlay-soft must use ${darkMode ? "whiteA" : "blackA"} in ${darkMode ? "dark" : "light"}`,
     );
+
+  if (!/^blackA\.\d+$/.test(colors["overlay-strong"]))
+    throw new Error("overlay-strong must use a blackA alpha step in both modes");
+
+  for (const role of [
+    "vibrant-border",
+    "vibrant-muted",
+    "vibrant-accent",
+    "vibrant-card",
+    "vibrant-muted-foreground",
+  ])
+    if (!new RegExp(`^${darkMode ? "whiteA" : "blackA"}\\.\\d+$`).test(colors[role]))
+      throw new Error(`${role} must use ${darkMode ? "whiteA" : "blackA"} in ${darkMode ? "dark" : "light"}`);
 
   for (const role of ["destructive-foreground", "paper"])
     if (colors[role] !== (darkMode ? "whiteA.12" : "gray.1"))
@@ -289,8 +303,24 @@ if (
 )
   throw new Error("Teapot light and dark must define the same roles, including those used by native Dex");
 
+// Shadow stacks keep their geometry; only the color layers change source:
+// each former rgb(0 0 0 / a) literal becomes the nearest Radix blackA step.
+function shadowVars(darkMode) {
+  const a1 = resolve("blackA.1", darkMode);
+  const a2 = resolve("blackA.2", darkMode);
+  const a3 = resolve("blackA.3", darkMode);
+
+  return [
+    `  --dex-shadow-card:\n    0 0 0 1px var(--border), 0 1px 2px ${a1}, 0 10px 28px -12px ${a3};`,
+    `  --dex-shadow-raised: 0 0 0 1px var(--ring), 0 12px 32px ${a2};`,
+    `  --dex-shadow-sm: 0 1px 3px 0 ${a2}, 0 1px 2px -1px ${a2};`,
+    `  --dex-shadow-lg: 0 10px 15px -3px ${a2}, 0 4px 6px -4px ${a2};`,
+    `  --dex-shadow-xl: 0 20px 25px -5px ${a2}, 0 8px 10px -6px ${a2};`,
+  ].join("\n");
+}
+
 function cssBlock(selector, colors, darkMode) {
-  return `${selector} {\n${tokens.map((role) => `  --${role}: ${resolve(colors[role], darkMode)};`).join("\n")}\n}`;
+  return `${selector} {\n${tokens.map((role) => `  --${role}: ${resolve(colors[role], darkMode)};`).join("\n")}\n${shadowVars(darkMode)}\n}`;
 }
 
 const field = (role) => role.replace(/(^|-)([a-z])/g, (_, _prefix, letter) => letter.toUpperCase());

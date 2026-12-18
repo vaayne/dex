@@ -31,7 +31,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
   return (
     <li
       className={cn(
-        "flex h-10 max-w-full min-w-0 animate-[pop-in_200ms_var(--ease-out-strong)_both] items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs ring-1 ring-border pointer-coarse:h-auto",
+        "flex h-10 max-w-full min-w-0 animate-[pop-in_200ms_var(--ease-out-strong)_both] items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs shadow-card pointer-coarse:h-auto",
         file.error ? "bg-red-tint" : "bg-card",
       )}
     >
@@ -85,7 +85,7 @@ export function resolveEnterSendMode(
 }
 
 const menuPopup =
-  "w-[272px] origin-(--transform-origin) animate-[pop-in_160ms_var(--ease-out-strong)_both] rounded-lg bg-card p-1 ring-1 ring-border outline-none";
+  "w-[272px] origin-(--transform-origin) animate-[pop-in_160ms_var(--ease-out-strong)_both] rounded-lg bg-card p-1 shadow-raised outline-none";
 
 const menuItem =
   "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left text-foreground data-highlighted:bg-accent data-disabled:opacity-40";

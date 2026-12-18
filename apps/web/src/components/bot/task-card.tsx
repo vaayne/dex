@@ -323,7 +323,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
       data-task-status={status}
       data-expanded={expanded ? "true" : "false"}
       className={cn(
-        "my-2 min-w-0 overflow-hidden rounded-lg border bg-card text-sm transition-colors",
+        "my-2 min-w-0 overflow-hidden rounded-lg border bg-card text-sm shadow-card transition-colors",
         cardToneClass,
       )}
     >

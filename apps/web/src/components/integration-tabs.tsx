@@ -25,7 +25,7 @@ export function IntegrationTabs({
           key={next}
           type="button"
           aria-pressed={mode === next}
-          className="flex h-8 dex-touch:min-h-dex-target dex-touch:text-dex-detail items-center justify-center rounded-md px-3 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:ring-1 ring-border sm:h-7 sm:text-xs"
+          className="flex h-8 dex-touch:min-h-dex-target dex-touch:text-dex-detail items-center justify-center rounded-md px-3 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card sm:h-7 sm:text-xs"
           onClick={() => onSectionChange(next)}
         >
           {label}

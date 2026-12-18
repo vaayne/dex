@@ -573,7 +573,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
           {latestRun ? (
             <div
               role="status"
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted px-3.5 py-2.5 text-xs ring-1 ring-border"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted px-3.5 py-2.5 text-xs shadow-card"
             >
               <span className="text-muted-foreground">Run now</span>
               <RunPill run={latestRun} />

@@ -244,7 +244,10 @@ export function GenUIView({
     <section
       aria-label="Interactive UI"
       data-genui-state={streaming ? "streaming" : canRenderSpec ? "ready" : "error"}
-      className={cn("my-2.5 max-w-full overflow-hidden rounded-lg border border-border bg-card", className)}
+      className={cn(
+        "my-2.5 max-w-full overflow-hidden rounded-lg border border-border bg-card shadow-card",
+        className,
+      )}
     >
       <div
         className={cn(

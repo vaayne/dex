@@ -427,7 +427,7 @@ export function Section({
 /** The white hairline card that holds the content of a section. */
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn("dex-group overflow-hidden rounded-2xl border border-border bg-card", className)}>
+    <div className={cn("dex-group overflow-hidden rounded-2xl bg-card shadow-card", className)}>
       {children}
     </div>
   );
@@ -470,9 +470,7 @@ export function Note({ children, tone = "neutral" }: { children: ReactNode; tone
     <div
       className={cn(
         "rounded-lg px-3.5 py-2.5 text-xs leading-relaxed",
-        tone === "warn"
-          ? "bg-orange-tint text-foreground"
-          : "bg-muted text-muted-foreground ring-1 ring-border",
+        tone === "warn" ? "bg-orange-tint text-foreground" : "bg-muted text-muted-foreground shadow-card",
       )}
     >
       {children}

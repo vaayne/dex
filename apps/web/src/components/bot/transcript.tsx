@@ -790,7 +790,7 @@ function Files({ files }: { files: Attachment[] }) {
             <ImagePreview
               src={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
               alt={f.name}
-              className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover ring-1 ring-border"
+              className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover shadow-card"
             />
           </li>
         ) : (
@@ -798,7 +798,7 @@ function Files({ files }: { files: Attachment[] }) {
             <a
               href={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
               download={f.name}
-              className="flex h-10 min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-2.5 pl-1 text-xs ring-1 ring-border transition-colors hover:bg-accent"
+              className="flex h-10 min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-2.5 pl-1 text-xs shadow-card transition-colors hover:bg-accent"
             >
               <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                 <FileText size={15} />
@@ -1159,7 +1159,7 @@ function TranscriptItem({
           role={item.aborted ? "status" : "alert"}
           className={cn(
             "flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-2 rounded-md dex-touch:rounded-dex-group dex-touch:text-dex-body px-3.5 py-3 text-sm",
-            item.aborted ? "bg-muted ring-1 ring-border" : "bg-red-tint",
+            item.aborted ? "bg-muted shadow-card" : "bg-red-tint",
           )}
         >
           <div className="flex items-center gap-2">
@@ -1654,7 +1654,7 @@ export function RetryNotice({ retry }: { retry: Retry }) {
   return (
     <div
       role="status"
-      className="flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-1 rounded-md bg-muted px-3.5 py-3 ring-1 ring-border"
+      className="flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-1 rounded-md bg-muted px-3.5 py-3 shadow-card"
     >
       <span className="truncate text-sm font-medium text-muted-foreground">
         Provider error · retry {retry.attempt} in {Math.max(0, Math.ceil((retry.at - now) / 1000))} s
