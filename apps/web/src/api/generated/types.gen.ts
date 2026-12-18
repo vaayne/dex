@@ -1499,6 +1499,10 @@ export type Bot = {
     fallbackModelId: string;
     instructions: string;
     /**
+     * Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     */
+    avatar?: string;
+    /**
      * Additional instructions for Main. Omit to keep the value.
      */
     mainInstructions?: string;
@@ -1533,6 +1537,10 @@ export type BotInput = {
      */
     fallbackModelId?: string;
     instructions?: string;
+    /**
+     * Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     */
+    avatar?: string;
     /**
      * Additional instructions for Main. Omit to keep the value.
      */
@@ -1576,6 +1584,10 @@ export type CreateBotInput = {
      * Additional instructions for work sessions. Omit to keep the value.
      */
     workInstructions?: string;
+    /**
+     * Bot avatar. Empty uses the default mascot. mascot:<name> selects a built-in mascot. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
+     */
+    avatar?: string;
 };
 
 /**
@@ -2216,6 +2228,10 @@ export type BotWritable = {
      */
     fallbackModelId: string;
     instructions: string;
+    /**
+     * Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     */
+    avatar?: string;
     /**
      * Additional instructions for Main. Omit to keep the value.
      */
@@ -4722,6 +4738,78 @@ export type UpdateBotResponses = {
 };
 
 export type UpdateBotResponse = UpdateBotResponses[keyof UpdateBotResponses];
+
+export type GetBotAvatarImageData = {
+    body?: never;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/avatar-image';
+};
+
+export type GetBotAvatarImageErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetBotAvatarImageError = GetBotAvatarImageErrors[keyof GetBotAvatarImageErrors];
+
+export type GetBotAvatarImageResponses = {
+    /**
+     * The image.
+     */
+    200: Blob | File;
+};
+
+export type GetBotAvatarImageResponse = GetBotAvatarImageResponses[keyof GetBotAvatarImageResponses];
+
+export type PutBotAvatarImageData = {
+    body: {
+        file: Blob | File;
+    };
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/avatar-image';
+};
+
+export type PutBotAvatarImageErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    413: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type PutBotAvatarImageError = PutBotAvatarImageErrors[keyof PutBotAvatarImageErrors];
+
+export type PutBotAvatarImageResponses = {
+    /**
+     * The saved Bot with the uploaded avatar selected.
+     */
+    200: Bot;
+};
+
+export type PutBotAvatarImageResponse = PutBotAvatarImageResponses[keyof PutBotAvatarImageResponses];
 
 export type ListBotRunnersData = {
     body?: never;
