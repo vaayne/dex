@@ -17,7 +17,7 @@ declare module "@novnc/novnc" {
   }
 
   export default class RFB {
-    constructor(target: HTMLElement, url: string, options?: RFBOptions);
+    constructor(target: HTMLElement, urlOrSocket: string | WebSocket, options?: RFBOptions);
     scaleViewport: boolean;
     viewOnly: boolean;
     addEventListener(type: string, listener: (event: { detail: RFBEventDetail }) => void): void;

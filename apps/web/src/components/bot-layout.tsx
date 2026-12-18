@@ -218,9 +218,15 @@ function BotPane({ settings }: { settings: Settings }) {
 
   const runners = useQuery({ ...listRunnersOptions(), refetchInterval: 10000 });
 
-  const desktopRunner = runners.data?.runners.find((env) => env.id === effectiveRunnerId);
+  // The local Runner is the workspace host itself; it is not a registered
+  // environment, so synthesize its entry instead of looking it up.
+  const desktopRunner =
+    effectiveRunnerId === "local"
+      ? { id: "local", name: "Local", kind: "local", runner: { online: true } }
+      : runners.data?.runners.find((env) => env.id === effectiveRunnerId);
 
-  const desktopAvailable = Boolean(shown) && chatRoute && desktopRunner?.kind === "runner";
+  const desktopAvailable =
+    Boolean(shown) && chatRoute && (effectiveRunnerId === "local" || desktopRunner?.kind === "runner");
 
   const [desktopOpen, setDesktopOpen] = useState(false);
 

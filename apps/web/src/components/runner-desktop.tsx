@@ -4,6 +4,7 @@ import type RFB from "@novnc/novnc";
 import type { RFBCredentials } from "@novnc/novnc";
 import { ArrowLeft, Monitor, X } from "lucide-react";
 import { getRunnerDesktopOptions } from "../api/generated/@tanstack/react-query.gen";
+import { isLocalNativeWorkspace, localDesktopSocket, type DesktopBridgeSocket } from "../lib/native-host";
 import { runnerDesktopSummary } from "../lib/runners";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -40,15 +41,46 @@ async function connectDesktop(
   callbacks: DesktopCallbacks,
   viewOnly: boolean,
 ): Promise<RFB> {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const url = `${protocol}//${window.location.host}/api/settings/runners/${encodeURIComponent(runnerId)}/desktop/ws`;
+  // Transport follows where this page is served from. Inside a native
+  // local workspace (dex-local://workspace) there is no WebSocket to build —
+  // the host bridge pumps the machine's loopback VNC instead, and only for
+  // the local Runner: the bridge dials this host, never a remote machine.
+  // Everywhere else the desktop rides a WebSocket to the Dex server, which
+  // forwards it over the Runner tunnel (remote) or dials its own loopback
+  // (local).
+  let socket: WebSocket | DesktopBridgeSocket;
+
+  if (isLocalNativeWorkspace()) {
+    if (runnerId !== "local") {
+      throw new Error(
+        "Remote Runner desktops are not available inside a local workspace. Open Dex in a browser connected to your server to use this Runner's desktop.",
+      );
+    }
+
+    const factory = localDesktopSocket();
+
+    if (!factory) {
+      throw new Error(
+        "This Dex app version cannot show this machine's desktop. Update the app, or open Dex in a browser workspace.",
+      );
+    }
+
+    socket = factory("/api/settings/runners/local/desktop/ws");
+  } else {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${protocol}//${window.location.host}/api/settings/runners/${encodeURIComponent(runnerId)}/desktop/ws`;
+
+    socket = new WebSocket(url, "binary");
+  }
 
   // Loaded on demand: the noVNC module expects a browser window at import
   // time, and several surfaces (tests, native shells) import this file
   // without one.
   const { default: RFB } = await import("@novnc/novnc");
 
-  const client = new RFB(target, url, { wsProtocols: ["binary"] });
+  // SAFETY: both transports implement the socket surface RFB drives —
+  // send/close plus open/message/close/error events with binary payloads.
+  const client = new RFB(target, socket as WebSocket, { wsProtocols: ["binary"] });
 
   client.scaleViewport = true;
   client.viewOnly = viewOnly;
@@ -245,16 +277,23 @@ function DesktopView({
 
     let client: RFB | null = null;
 
-    void connectDesktop(target, runnerId, callbacks(generation), startViewOnly).then((connected) => {
-      if (cancelled || generation !== connectGeneration.current) {
-        connected.disconnect();
+    void connectDesktop(target, runnerId, callbacks(generation), startViewOnly)
+      .then((connected) => {
+        if (cancelled || generation !== connectGeneration.current) {
+          connected.disconnect();
 
-        return;
-      }
+          return;
+        }
 
-      client = connected;
-      clientRef.current = connected;
-    });
+        client = connected;
+        clientRef.current = connected;
+      })
+      .catch((error) => {
+        if (cancelled || generation !== connectGeneration.current) return;
+
+        setPhase("failed");
+        setMessage(error instanceof Error ? error.message : "Desktop connection failed.");
+      });
 
     return () => {
       cancelled = true;
@@ -295,15 +334,22 @@ function DesktopView({
 
     const generation = ++connectGeneration.current;
 
-    void connectDesktop(target, runnerId, callbacks(generation), startViewOnly).then((connected) => {
-      if (generation !== connectGeneration.current) {
-        connected.disconnect();
+    void connectDesktop(target, runnerId, callbacks(generation), startViewOnly)
+      .then((connected) => {
+        if (generation !== connectGeneration.current) {
+          connected.disconnect();
 
-        return;
-      }
+          return;
+        }
 
-      clientRef.current = connected;
-    });
+        clientRef.current = connected;
+      })
+      .catch((error) => {
+        if (generation !== connectGeneration.current) return;
+
+        setPhase("failed");
+        setMessage(error instanceof Error ? error.message : "Desktop connection failed.");
+      });
   }
 
   function closeNow() {

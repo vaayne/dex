@@ -109,9 +109,20 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
                 ["Disk", <Mono key="w">{"Persistent · <dataDir>/agents/<bot-id>/workspace"}</Mono>],
               ]}
             />
+            <div className="flex flex-col gap-2 border-t border-border p-3">
+              <RunnerDesktop
+                runnerId="local"
+                runnerName="Local"
+                online
+                autoOpen={desktopRunnerId === "local"}
+              />
+            </div>
           </Panel>
 
-          {desktopRunnerId && envs.length > 0 && !envs.some((env) => env.id === desktopRunnerId) ? (
+          {desktopRunnerId &&
+          desktopRunnerId !== "local" &&
+          envs.length > 0 &&
+          !envs.some((env) => env.id === desktopRunnerId) ? (
             <p className="text-sm text-muted-foreground">
               No Runner with that ID. Open a Runner below to use its desktop.
             </p>
