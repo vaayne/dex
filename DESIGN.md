@@ -64,17 +64,17 @@ and the two native-only primary fills. Its `meta.sizes` map defines both size ti
 [Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
 Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
 
-| Design role    | Shipped Web token                         | Light Radix step                   | Dark Radix step     |
-| :------------- | :---------------------------------------- | :--------------------------------- | :------------------ |
-| Canvas         | `sidebar`             | `gray.2`                           | `gray.1`                           |
-| Surface        | `background`          | `gray.1`                           | `gray.1`                           |
-| Elevated       | `card` / `popover`    | `white` / `white`                  | `gray.2` / `gray.3`                |
-| Subtle         | `secondary` / `muted` | `gray.3`                           | `gray.3`                           |
-| Primary ink    | `foreground`          | `gray.12`                          | `gray.12`                          |
-| Metadata ink   | `muted-foreground`    | `gray.11`                          | `gray.11`                          |
-| Primary accent | `primary` / `ring`    | `indigo.9`                         | `indigo.9`                         |
-| Status         | `green` / `orange` / `red` | `green.12` / `amber.12` / `red.12` | `green.11` / `amber.11` / `red.11` |
-| Status tint     | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3` | `green.3` / `amber.3` / `red.3` |
+| Design role    | Shipped Web token                         | Light Radix step                   | Dark Radix step                    |
+| :------------- | :---------------------------------------- | :--------------------------------- | :--------------------------------- |
+| Canvas         | `sidebar`                                 | `gray.2`                           | `gray.1`                           |
+| Surface        | `background`                              | `gray.1`                           | `gray.1`                           |
+| Elevated       | `card` / `popover`                        | `white` / `white`                  | `gray.2` / `gray.3`                |
+| Subtle         | `secondary` / `muted`                     | `gray.3`                           | `gray.3`                           |
+| Primary ink    | `foreground`                              | `gray.12`                          | `gray.12`                          |
+| Metadata ink   | `muted-foreground`                        | `gray.11`                          | `gray.11`                          |
+| Primary accent | `primary` / `ring`                        | `indigo.9`                         | `indigo.9`                         |
+| Status         | `green` / `orange` / `red`                | `green.12` / `amber.12` / `red.12` | `green.11` / `amber.11` / `red.11` |
+| Status tint    | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`    | `green.3` / `amber.3` / `red.3`    |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
 foreground ink at 12% opacity. Keep the existing desktop surfaces.
