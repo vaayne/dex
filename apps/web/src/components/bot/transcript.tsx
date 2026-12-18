@@ -1409,6 +1409,7 @@ export function Transcript({
   // Place notices between turns so they cannot split a tool group or enter a system trace.
   const rows: ReactNode[] = [];
   let next = 0;
+  let seenTurnStart = false;
 
   grouped.forEach((block, index) => {
     if (block.kind === "fold") {
@@ -1425,7 +1426,7 @@ export function Transcript({
         rows.push(notificationRow(notice));
     }
 
-    rows.push(
+    const node =
       block.kind === "system" ? (
         <SystemSection
           key={block.item.id}
@@ -1441,8 +1442,33 @@ export function Transcript({
         />
       ) : (
         content(block)
-      ),
-    );
+      );
+
+    // Quiet system wakes render nothing (see SystemSection); never wrap or count them.
+    const wakeId = item?.id.toLowerCase() ?? "";
+
+    const quietEmpty =
+      block.kind === "system" &&
+      item?.kind === "wake" &&
+      !item.reason &&
+      ((wakeId.startsWith("background:") && item.status === "exited") ||
+        (wakeId.startsWith("monitor:") && item.status === "terminal check")) &&
+      block.blocks.every(
+        (part) => part.kind !== "item" || part.item.kind !== "assistant" || !part.item.text.trim(),
+      );
+
+    // Turn starts sit 24px below the previous turn (mt-4 over the shared 8px row gap).
+    if (item && isTurnStart(item) && seenTurnStart && node != null && !quietEmpty) {
+      rows.push(
+        <div key={`turn:${item.id}`} className="mt-4">
+          {node}
+        </div>,
+      );
+    } else {
+      rows.push(node);
+    }
+
+    if (item && isTurnStart(item) && node != null && !quietEmpty) seenTurnStart = true;
   });
 
   for (const notice of notifications?.slice(next) ?? []) rows.push(notificationRow(notice));

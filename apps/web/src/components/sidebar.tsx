@@ -41,11 +41,14 @@ const current =
   "aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground";
 
 const row = cn(
-  "h-8 min-w-0 justify-start gap-2 rounded-lg border-0 px-2 text-sm font-normal text-muted-foreground hover:bg-accent hover:text-foreground",
+  "h-9 min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-sm font-normal text-muted-foreground hover:bg-accent hover:text-foreground",
   current,
 );
 
 const statusLabel = { needs: "Needs attention", working: "Working" } as const;
+
+/** First column: every sidebar row leads with a 20px slot so icons and status glyphs center alike. */
+const rowLead = "flex w-5 shrink-0 items-center justify-center";
 export const sidebarWidth = { min: 180, max: 380, default: 260, rail: 52 } as const;
 
 const sidebarSize = (compact: boolean, width: number) => (compact ? `${sidebarWidth.rail}px` : `${width}px`);
@@ -253,6 +256,7 @@ export function Sidebar({
         attentionCount={attentionCount}
         automationFailed={anyAutomationFailed}
         compact={compact}
+        mobileDrawer={mobileDrawer}
       />
       <div
         className={cn(
@@ -262,7 +266,7 @@ export function Sidebar({
       >
         <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
           {compact ? null : (
-            <div className="mt-2 flex items-center justify-between px-2 pt-2 pb-2">
+            <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
               <h2 className="text-sm font-semibold text-foreground">Bots</h2>
               <button
                 type="button"
@@ -317,7 +321,7 @@ export function Sidebar({
         />
       </div>
       <AllSessionsLink compact={compact} mobileDrawer={mobileDrawer} onNavigate={onNavigate} />
-      <Footer area={area} compact={compact} />
+      <Footer area={area} compact={compact} mobileDrawer={mobileDrawer} />
       <WorkspaceSwitcher
         compact={compact}
         className={cn(
@@ -696,7 +700,7 @@ function AllSessionsLink({
   mobileDrawer?: boolean;
   onNavigate?: () => void;
 }) {
-  const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row);
+  const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row, mobileDrawer && "min-h-11");
 
   return (
     <div className={cn("shrink-0", compact ? "flex justify-center pb-1" : "px-2 pb-1")}>
@@ -736,11 +740,13 @@ function WorkspaceNav({
   attentionCount,
   automationFailed,
   compact,
+  mobileDrawer,
 }: {
   area: string | undefined;
   attentionCount: number;
   automationFailed: boolean;
   compact: boolean;
+  mobileDrawer?: boolean;
 }) {
   const boardLabel = attentionCount
     ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
@@ -752,6 +758,7 @@ function WorkspaceNav({
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
     compact ? "relative size-9 justify-center rounded-lg p-0" : "w-full",
+    mobileDrawer && !compact && "min-h-11",
   );
 
   return (
@@ -771,7 +778,9 @@ function WorkspaceNav({
         title={compact ? boardLabel : undefined}
         className={link}
       >
-        <ListTodo size={15} aria-hidden />
+        <span className={rowLead}>
+          <ListTodo size={15} aria-hidden />
+        </span>
         {compact ? null : "Board"}
         {attentionCount ? (
           compact ? (
@@ -794,7 +803,9 @@ function WorkspaceNav({
         title={compact ? automationsLabel : undefined}
         className={link}
       >
-        <CalendarClock size={15} aria-hidden />
+        <span className={rowLead}>
+          <CalendarClock size={15} aria-hidden />
+        </span>
         {compact ? null : "Automations"}
         {automationFailed ? (
           compact ? (
@@ -816,7 +827,9 @@ function WorkspaceNav({
         title={compact ? "Artifacts" : undefined}
         className={link}
       >
-        <FolderOpen size={15} aria-hidden />
+        <span className={rowLead}>
+          <FolderOpen size={15} aria-hidden />
+        </span>
         {compact ? null : "Artifacts"}
       </Link>
       <Link
@@ -826,7 +839,9 @@ function WorkspaceNav({
         title={compact ? "Integrations" : undefined}
         className={link}
       >
-        <Cable size={15} aria-hidden />
+        <span className={rowLead}>
+          <Cable size={15} aria-hidden />
+        </span>
         {compact ? null : "Integrations"}
       </Link>
     </nav>
@@ -834,7 +849,15 @@ function WorkspaceNav({
 }
 
 /** Settings stays anchored in a single compact row at the bottom of the sidebar. */
-function Footer({ area, compact }: { area: string | undefined; compact: boolean }) {
+function Footer({
+  area,
+  compact,
+  mobileDrawer,
+}: {
+  area: string | undefined;
+  compact: boolean;
+  mobileDrawer?: boolean;
+}) {
   const settings = useQuery(getSettingsOptions());
   const errors = settings.data?.providers.filter((p) => p.error).length ?? 0;
   const label = `${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`;
@@ -844,6 +867,7 @@ function Footer({ area, compact }: { area: string | undefined; compact: boolean 
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
     compact ? "relative size-9 justify-center rounded-lg p-0" : "w-full",
+    mobileDrawer && !compact && "min-h-11",
   );
 
   const dot = "absolute top-1.5 right-1.5 size-2 rounded-full";
@@ -866,7 +890,9 @@ function Footer({ area, compact }: { area: string | undefined; compact: boolean 
         title={compact ? settingsLabel : undefined}
         className={link}
       >
-        <Settings size={15} aria-hidden />
+        <span className={rowLead}>
+          <Settings size={15} aria-hidden />
+        </span>
         {compact ? null : "Settings"}
         {errors ? (
           compact ? (
