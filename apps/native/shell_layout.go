@@ -782,7 +782,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		Open:          drawerOpen.Get,
 		Label:         locales.Navigation(cx),
 		OnOpenChange:  func(open bool, _ base.Reason) { drawerOpen.Set(open) },
-		BackdropStyle: core.Style{Background: cx.Palette().Colors["overlay"]},
+		BackdropStyle: core.Style{Background: cx.Palette().Colors["overlayStrong"]},
 		PopupStyleFunc: func() core.Style {
 			env := cx.Env()
 			safe := env.SafeArea()

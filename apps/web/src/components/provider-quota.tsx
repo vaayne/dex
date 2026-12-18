@@ -481,7 +481,7 @@ function QuotaPanel({
       <DialogContent
         showCloseButton={false}
         finalFocus={trigger}
-        overlayClassName="bg-foreground/3 supports-backdrop-filter:backdrop-blur-none"
+        overlayClassName="bg-overlay-soft supports-backdrop-filter:backdrop-blur-none"
         style={{ left: anchor.left, bottom: Math.min(88, anchor.bottom) }}
         className="top-auto flex max-h-[calc(100dvh-96px)] w-[374px] origin-bottom-left translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-raised ring-0 motion-reduce:animate-none"
       >

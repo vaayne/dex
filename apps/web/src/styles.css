@@ -2,9 +2,8 @@
  * tokens, the theme, the base rules and the keyframes that dex uses. The dex additions are at
  * the end. */
 @import "tailwindcss";
-/* shadow-plugin (flornkm) — smooth, layered shadow stacks. The unprefixed
- * entry maps them onto Tailwind's --shadow-xs…2xl scale; our semantic tokens
- * below build on those values so the whole app picks up the smooth shadows. */
+/* tw-animate-css: animation utilities plus the smooth shadow stacks the
+ * theme generator composes from Radix steps (see the dex shadow vars). */
 @import "tw-animate-css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
@@ -54,13 +53,17 @@
   --color-blue-solid: var(--blue-solid);
   --color-overlay: var(--overlay);
   --color-overlay-soft: var(--overlay-soft);
+  --color-overlay-strong: var(--overlay-strong);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-paper: var(--paper);
 
-  /* shadows: a hairline ring at rest, a ring plus height for what floats. The other sizes are
-     Tailwind's defaults. */
-  --shadow-card: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.04), 0 10px 28px -12px rgb(0 0 0 / 0.14);
-  --shadow-raised: 0 0 0 1px var(--ring), 0 12px 32px rgb(0 0 0 / 0.12);
+  /* shadows: stacks are composed by the theme generator from Radix blackA
+     steps (the dex shadow vars in tokens.gen.css); geometry is unchanged. */
+  --shadow-card: var(--dex-shadow-card);
+  --shadow-raised: var(--dex-shadow-raised);
+  --shadow-sm: var(--dex-shadow-sm);
+  --shadow-lg: var(--dex-shadow-lg);
+  --shadow-xl: var(--dex-shadow-xl);
 
   /* type — Geist carries Latin UI text; the system faces carry CJK. Code and IDs use the bundled
      mono faces, Geist Mono first. */
@@ -199,19 +202,19 @@ html.dex-macos-vibrancy body,
 .dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] {
   /* The glass tint is the sidebar color, so the sidebar and the pane share one warm tone. */
   background-color: color-mix(in oklch, var(--sidebar) 60%, transparent);
-  --border: rgb(0 0 0 / 0.08);
-  --muted: rgb(0 0 0 / 0.08);
-  --accent: rgb(0 0 0 / 0.06);
-  --card: rgb(0 0 0 / 0.075);
-  --muted-foreground: rgb(0 0 0 / 0.62);
+  --border: var(--vibrant-border);
+  --muted: var(--vibrant-muted);
+  --accent: var(--vibrant-accent);
+  --card: var(--vibrant-card);
+  --muted-foreground: var(--vibrant-muted-foreground);
 }
 
 .dark.dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] {
-  --border: rgb(255 255 255 / 0.09);
-  --muted: rgb(255 255 255 / 0.12);
-  --accent: rgb(255 255 255 / 0.09);
-  --card: rgb(255 255 255 / 0.12);
-  --muted-foreground: rgb(255 255 255 / 0.68);
+  --border: var(--vibrant-border);
+  --muted: var(--vibrant-muted);
+  --accent: var(--vibrant-accent);
+  --card: var(--vibrant-card);
+  --muted-foreground: var(--vibrant-muted-foreground);
 }
 
 .dex-macos-chrome .dex-skip-link:focus {
@@ -334,7 +337,7 @@ input[type="radio"] {
   accent-color: var(--primary);
 }
 
-/* Running-window tail (#729): fixed single row, enter transition without layout shift. */
+/* Running-window tail: fixed single row, enter transition without layout shift. */
 @keyframes dex-step-in {
   from {
     opacity: 0;
