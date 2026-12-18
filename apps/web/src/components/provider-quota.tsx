@@ -382,7 +382,7 @@ function QuotaPanel({
 
   const content = (
     <>
-      <div className="flex h-[54px] shrink-0 items-center gap-1.5 pl-4 pr-2.5">
+      <div className="flex h-14 shrink-0 items-center gap-1.5 pl-4 pr-2.5">
         <Title className="flex-1 text-sm font-bold">CLI quota</Title>
         <Button
           variant="outline"
@@ -572,7 +572,7 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
       aria-haspopup="dialog"
       className={cn(
         "relative flex shrink-0 items-center gap-2 rounded-lg bg-foreground/5 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring dex-touch:bg-card dex-touch:text-dex-body",
-        compact ? "size-9 justify-center" : "@container h-[54px] w-full",
+        compact ? "size-9 justify-center" : "@container h-14 w-full",
       )}
       onClick={(e) => ctx.open(e.currentTarget)}
     >

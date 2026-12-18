@@ -9,7 +9,7 @@ import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib
 import { useNow } from "../lib/clock";
 import { isEditableTarget } from "../lib/board-keyboard";
 import { Popover, PopoverTrigger, PopoverContent } from "./ui/popover";
-import { isNativeMobile, useNativeBackOverlay } from "../lib/native-host";
+import { isMacPlatform, isNativeMobile, useNativeBackOverlay } from "../lib/native-host";
 import { sessionKey, updateRecents, useRecentSessions } from "../lib/recent-sessions";
 import { sessionStateName } from "../lib/sessions";
 import { cn } from "../lib/utils";
@@ -461,9 +461,7 @@ export function ActivityPanel({ close }: { close: () => void }) {
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-4">
           <h2 className="flex-1 text-sm font-semibold">Activity</h2>
-          <kbd className="text-xs text-muted-foreground">
-            {navigator.platform.includes("Mac") ? "⌘." : "Ctrl+."}
-          </kbd>
+          <kbd className="text-xs text-muted-foreground">{isMacPlatform() ? "⌘." : "Ctrl+."}</kbd>
           <Button variant="ghost" size="icon-sm" aria-label="Close Activity" onClick={close}>
             <X />
           </Button>

@@ -294,7 +294,7 @@ export function Composer({
           // Three rows at most; more files scroll, so the composer stays usable on a phone.
           <ul
             aria-label="Attached files"
-            className="col-span-full -m-1 flex max-h-[142px] flex-wrap gap-1.5 overflow-y-auto overscroll-contain p-1"
+            className="col-span-full -m-1 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto overscroll-contain p-1"
           >
             {files.files.map((file) => (
               <FileChip key={file.key} file={file} onRemove={() => files.remove(file.key)} />

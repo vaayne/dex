@@ -300,3 +300,11 @@ enabled.
   decorative entrance animations. Respect `prefers-reduced-motion`.
 - Follow [verification](.agents/rules/verification.md) for Web checks,
   screenshots, and native-host and keyboard checks.
+- Static gates run with `mise run check web`. They reject bare status colors,
+  business-layer platform branching, direct dialog primitives, and off-grid
+  arbitrary layout pixels.
+- Browser contracts run with `cd apps/web && bunx --no-install e2e run tests/design-contract.e2e.ts`.
+  The suite checks focal accents, mobile touch targets, embedded chrome ownership,
+  and overlay focus restoration.
+- Native size and shell contracts run with `mise run check native` and
+  `go test ./apps/native/...`.

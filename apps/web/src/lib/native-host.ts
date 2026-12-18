@@ -330,6 +330,10 @@ export function isNativeMac(userAgent?: string): boolean {
   return hostPlatform(userAgent) === "macos";
 }
 
+export function isMacPlatform(): boolean {
+  return globalThis.navigator?.platform.includes("Mac") ?? false;
+}
+
 export function isNativeMobile(userAgent?: string): boolean {
   const host = hostPlatform(userAgent);
 

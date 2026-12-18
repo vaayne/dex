@@ -28,6 +28,26 @@ if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divi
   echo 'raw color found; use a semantic token from src/styles.css' >&2
   exit 1
 fi
+# Keep status roles and platform boundaries explicit.
+if git grep -nE '(^|[^[:alnum:]_-])bg-(green|orange|red)([^-[:alnum:]_]|$)' -- src ':!src/components/ui/'; then
+  echo 'bare status color found; use bg-*-solid or bg-*-tint' >&2
+  exit 1
+fi
+if git grep -nE 'navigator(\?)?\.(userAgent|platform)' -- 'src/routes/**' 'src/components/**' 'src/lib/**' ':!src/components/ui/**' ':!src/lib/native-host.ts' ':!src/lib/native-host.test.ts'; then
+  echo 'business-layer platform detection found' >&2
+  exit 1
+fi
+if git grep -nE 'components/ui/(dialog|drawer)' -- 'src/routes/**' 'src/components/**' ':!src/components/ui/**' ':!src/components/dialog.tsx' ':!src/components/confirm.tsx' ':!src/components/search-dialog.tsx'; then
+  echo 'direct dialog/drawer primitive import found' >&2
+  exit 1
+fi
+layout_pixels=$(git grep -nE '(rounded|h|p|px|py|pt|pb|pl|pr|gap)-\[[0-9]+px\]' -- src ':!src/components/ui/**' || true)
+off_grid_pixels=$(printf '%s\n' "$layout_pixels" | grep -vE '\[(2|4|8|12|16|20|24|28|32|36|40|44|48|52|56|60|64|68|72|76|80|84|88|92|96|100|104|108|112|116|120|124|128)px\]' | grep -vE '\[(min|max)?[a-z-]*calc' || true)
+if [[ -n "$off_grid_pixels" ]]; then
+  echo "$off_grid_pixels"
+  echo 'off-grid arbitrary pixel class found' >&2
+  exit 1
+fi
 bunx --no-install tsc --noEmit
 bunx --no-install vp lint
 bunx --no-install vp fmt --check
