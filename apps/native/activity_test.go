@@ -438,3 +438,15 @@ func TestActivityCountsOnlyOwnerActions(t *testing.T) {
 		t.Fatalf("ops %d, activity %+v", n, v)
 	}
 }
+
+func TestReadableSessionTitleMatchesWebGuard(t *testing.T) {
+	if got := readableSessionTitle(`bash {"command":"echo hello"}`); got != "" {
+		t.Errorf("tool payload title = %q, want empty", got)
+	}
+	if got := readableSessionTitle(`session_report {"text":"done"}`); got != "" {
+		t.Errorf("tool payload title = %q, want empty", got)
+	}
+	if got := readableSessionTitle("[iOS] 修复设置页"); got != "[iOS] 修复设置页" {
+		t.Errorf("bracketed readable title = %q, want preserved", got)
+	}
+}

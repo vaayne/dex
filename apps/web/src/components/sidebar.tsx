@@ -445,7 +445,7 @@ function SidebarSessionGroups({
     ...needs.map(displayTitleOf),
     ...running.map(displayTitleOf),
     ...unreadDone.map(displayTitleOf),
-    ...recent.map((session) => session.title),
+    ...recent.map(displayTitleOf),
   ]) {
     titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
   }
@@ -497,7 +497,7 @@ function SidebarSessionGroups({
     const compactSessionLink = (session: (typeof needs)[number], group: "needs" | "running" | "unread") => {
       const bot = botOf(session.botId);
 
-      const title = session.main ? "Main" : session.title.trim() || "Session #" + session.id;
+      const title = displayTitleOf(session);
 
       const label = title + ", " + statusOf(session, group) + ", " + bot.name;
 
@@ -527,7 +527,7 @@ function SidebarSessionGroups({
         {recent.map((session) => {
           const bot = botOf(session.botId);
 
-          const label = session.title + ", " + bot.name;
+          const label = displayTitleOf(session) + ", " + bot.name;
 
           return (
             <Link
@@ -559,7 +559,7 @@ function SidebarSessionGroups({
   const sessionRow = (session: (typeof needs)[number], group: "needs" | "running" | "unread") => {
     const bot = botOf(session.botId);
 
-    const title = session.main ? "Main" : session.title.trim() || "Session #" + session.id;
+    const title = displayTitleOf(session);
 
     const status = statusOf(session, group);
     const hint = duplicateHint(session);
@@ -657,13 +657,15 @@ function SidebarSessionGroups({
           {recent.map((session) => {
             const bot = botOf(session.botId);
 
+            const title = displayTitleOf(session);
+
             return (
               <Link
                 key={sessionKey(session)}
                 to="/b/$botId/s/$sessionId"
                 params={{ botId: session.botId, sessionId: String(session.id) }}
                 activeOptions={{ exact: true, includeSearch: false }}
-                aria-label={session.title + ", " + bot.name}
+                aria-label={title + ", " + bot.name}
                 title={bot.name}
                 onClick={onNavigate}
                 className={cn(
@@ -673,7 +675,7 @@ function SidebarSessionGroups({
                 )}
               >
                 <SessionStatusGlyph dim />
-                <span className="min-w-0 flex-1 truncate text-sm">{session.title}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">{title}</span>
                 {duplicateHint(session) ? (
                   <span className="shrink-0 text-xs text-muted-foreground">{duplicateHint(session)}</span>
                 ) : null}

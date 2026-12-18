@@ -230,6 +230,42 @@ test.describe("design contracts", () => {
     expect(Math.abs(drawerBot.height - Math.max(drawerBot.minHeight, 36))).toBeLessThanOrEqual(1);
   });
 
+  test("sidebar recent rows hide machine payload titles and keep bracketed readable titles", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.addInitScript(() => {
+      if (location.protocol === "about:") return;
+      localStorage.setItem("dex-sidebar", "open");
+      localStorage.setItem(
+        "dex-recent-sessions",
+        JSON.stringify([
+          { botId: "default", id: 421, title: 'bash {"command":"echo hello"}', at: 3 },
+          { botId: "default", id: 422, title: 'session_report {"text":"done"}', at: 2 },
+          { botId: "default", id: 423, title: "[iOS] 修复设置页", at: 1 },
+        ]),
+      );
+    });
+    await app.open("/");
+
+    const recent = screen.getByRole("region", { name: "Recent" });
+
+    await expect(recent.getByText("[iOS] 修复设置页")).toBeVisible();
+    await expect(recent.getByText(/bash \{"command"/)).toHaveCount(0);
+    await expect(recent.getByText(/session_report/)).toHaveCount(0);
+
+    const labels = await browser.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('section[aria-label="Recent"] a')].map((a) =>
+        a.getAttribute("aria-label"),
+      ),
+    );
+
+    expect(labels.some((label) => label?.startsWith("[iOS] 修复设置页"))).toBe(true);
+    expect(labels.some((label) => label?.includes("bash"))).toBe(false);
+    expect(labels.some((label) => label?.includes("session_report"))).toBe(false);
+  });
+
   test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {
     await app.open("/bots");
 
