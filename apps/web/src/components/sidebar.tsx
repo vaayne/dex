@@ -2,13 +2,16 @@ import { QuotaButton } from "./provider-quota";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Cable, CalendarClock, FolderOpen, ListTodo, Plus, Search, Settings } from "lucide-react";
+import { Cable, CalendarClock, FolderOpen, ListTodo, Plus, Radio, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { activity } from "../lib/activity";
+import { boardAttentionOptions, type BotStatus } from "../lib/board-attention";
+import { useNow } from "../lib/clock";
+import { sessionKey, useRecentSessions } from "../lib/recent-sessions";
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import type { BotStatus } from "../lib/board-attention";
 import { titleBarDragProps } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { BotAvatar } from "./bot-avatar";
@@ -288,6 +291,7 @@ export function Sidebar({
             </p>
           ) : null}
         </nav>
+        <SessionsNav bots={bots.data?.bots ?? []} compact={compact} onNavigate={onNavigate} />
       </div>
       <Footer area={area} compact={compact} />
       <WorkspaceSwitcher
@@ -323,6 +327,114 @@ export function Sidebar({
         </BotContext.Provider>
       ) : null}
     </aside>
+  );
+}
+
+function SessionsNav({
+  bots,
+  compact,
+  onNavigate,
+}: {
+  bots: Bot[];
+  compact: boolean;
+  onNavigate?: () => void;
+}) {
+  const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row);
+
+  return (
+    <nav
+      aria-label="Sessions"
+      className={cn("flex flex-col gap-0.5", compact ? "items-center pt-1" : "pt-2")}
+    >
+      {compact ? null : (
+        <>
+          <h2 className="px-2 py-1 text-xs font-semibold text-muted-foreground">Sessions</h2>
+          <SidebarSessionRows bots={bots} onNavigate={onNavigate} />
+        </>
+      )}
+      <Link
+        to="/sessions"
+        search={{}}
+        activeOptions={{ exact: true, includeSearch: false }}
+        aria-label="All sessions"
+        title={compact ? "All sessions" : undefined}
+        className={cn(link, compact ? "size-9 justify-center p-0" : "w-full")}
+        onClick={onNavigate}
+      >
+        <Radio size={15} aria-hidden />
+        {compact ? null : "All sessions"}
+      </Link>
+    </nav>
+  );
+}
+
+function SidebarSessionRows({ bots, onNavigate }: { bots: Bot[]; onNavigate?: () => void }) {
+  const board = useQuery(boardAttentionOptions());
+  const now = useNow();
+  const visits = useRecentSessions();
+  const { needs, running, unreadDone, recent } = activity(board.data, now, visits);
+  const sessions = [...needs, ...running, ...unreadDone, ...recent].slice(0, 5);
+
+  return (
+    <div className="flex min-w-0 flex-col">
+      {sessions.map((session) => {
+        const live = "state" in session ? session : undefined;
+
+        const bot = bots.find((item) => item.id === session.botId) ?? {
+          id: session.botId,
+          name: session.botId,
+        };
+
+        const title = live?.main ? "Main" : session.title.trim() || "Session #" + session.id;
+        const needsAttention = live?.state === "attention";
+        const failed = live?.state === "failed";
+        const unread = live?.state === "done" && live.unread;
+
+        const tone = needsAttention
+          ? "bg-orange-solid"
+          : failed
+            ? "bg-red-solid"
+            : unread
+              ? "bg-green-solid"
+              : "bg-green-solid";
+
+        const status = needsAttention
+          ? "Needs you"
+          : failed
+            ? "Failed"
+            : unread
+              ? "Unread"
+              : live
+                ? "Running"
+                : "Recent";
+
+        const destination = live?.main
+          ? ({ to: "/b/$botId", params: { botId: session.botId } } as const)
+          : ({
+              to: "/b/$botId/s/$sessionId",
+              params: { botId: session.botId, sessionId: String(session.id) },
+            } as const);
+
+        return (
+          <Link
+            key={sessionKey(session)}
+            {...destination}
+            activeOptions={{ exact: true, includeSearch: false }}
+            aria-label={title + ", " + status + ", " + bot.name}
+            title={status + " · " + bot.name}
+            onClick={onNavigate}
+            className={cn(
+              "flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 text-sm hover:bg-accent",
+              current,
+            )}
+          >
+            <BotAvatar bot={bot} className="size-4 rounded-sm" />
+            <span className="min-w-0 flex-1 truncate">{title}</span>
+            <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone)} />
+          </Link>
+        );
+      })}
+    </div>
   );
 }
 

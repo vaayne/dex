@@ -180,7 +180,7 @@ func TestSessionActivityCompactTextAndDisambiguator(t *testing.T) {
 	}
 }
 
-func TestLiveSessionsDesktopPillAndSheetControls(t *testing.T) {
+func TestUserFindsUnreadSessionsInDesktopSidebar(t *testing.T) {
 	t.Parallel()
 	client := startNativeTestHTTP(t)
 	setNativeTestModel(t, client, "echo")
@@ -193,33 +193,13 @@ func TestLiveSessionsDesktopPillAndSheetControls(t *testing.T) {
 	}
 
 	app := desktopTestWorkspace(t, client)
-	// Sidebar no longer embeds a Sessions section.
-	app.WaitFor("id:desktop-sidebar >> text:Dex", 15*time.Second)
-	if app.Exists("id:sidebar-sessions") {
-		t.Fatal("desktop sidebar should not render sidebar-sessions")
+	app.WaitFor("id:sidebar-sessions-recent", 15*time.Second)
+	app.WaitFor("id:sidebar-session-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
+	if app.Exists("id:open-activity") || app.Exists("id:right-panel") {
+		t.Fatal("desktop has an Activity control outside the sidebar")
 	}
-
-	// Desktop expanded sidebar always shows the header status pill.
-	app.WaitFor(`label:"Sessions: 1 unread"`, 20*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	// Recent is expanded by default in the overlay, and desktop sheet mark-read keeps 32pt target size.
-	rowID := "id:overlay-sessions-row-default-" + strconv.FormatInt(session.Id, 10)
-	app.WaitFor(rowID, 10*time.Second)
-	markBtn := app.WaitFor("id:overlay-sessions-mark-read-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
-	if markBtn.Frame.Size.Width != 32 || markBtn.Frame.Size.Height != 32 {
-		t.Fatalf("desktop sheet mark-read size = %v, want 32x32", markBtn.Frame.Size)
-	}
-
-	// Clicking All sessions navigates to the native Sessions view.
-	app.Press("id:all-sessions")
+	app.Press("id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 15*time.Second)
-
-	// Collapsing and re-expanding the desktop sidebar keeps open-activity present.
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor("id:open-activity", 10*time.Second)
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor("id:open-activity", 10*time.Second)
 }
 
 func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
@@ -285,12 +265,8 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 		t.Fatalf("worker bot working dot = %v, want Accent %v", workingDot.Style.Background, theme.Light.Accent)
 	}
 
-	// A review with no Sessions still appears. Updates do not add to the badge.
-	app.WaitFor(`label:"Sessions: 1 needs you"`, 10*time.Second)
+	// The review adds one item to the badge. Automation updates add none.
 	app.WaitUntil(10*time.Second, func() bool { return app.Badge == 1 })
-	app.Press("id:open-activity")
-	app.WaitFor("id:overlay-sessions-task-T-1", 5*time.Second)
-	app.Press("id:close-activity")
 
 	// Resize to Pad tier and check rail indicators and bot status colors.
 	app.Resize(800, 760)
@@ -360,9 +336,8 @@ func TestUserKeepsTheDrawerInANarrowMacWindow(t *testing.T) {
 	if app.Exists("id:new-isolated-session-"+secondID) || app.Exists("id:bot-settings-"+secondID) {
 		t.Fatal("unselected bot should not show inline + or gear buttons")
 	}
-	if app.Exists("id:sidebar-sessions") {
-		t.Fatal("mobile drawer should not embed sidebar-sessions")
-	}
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-session-default-"+strconv.FormatInt(session.Id, 10), 15*time.Second)
 
 	// Drawer close button and footer controls have 44pt touch targets.
 	closeBtn := app.Find("id:close-drawer")
@@ -378,32 +353,20 @@ func TestUserKeepsTheDrawerInANarrowMacWindow(t *testing.T) {
 		t.Fatalf("drawer-settings size = %v, want >= 44x44", settingsBtn.Frame.Size)
 	}
 
-	app.Press("id:close-drawer")
+	app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
-	app.WaitFor(`label:"Sessions: 1 unread"`, 15*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("id:activity-sheet", 10*time.Second)
-	for _, width := range []core.Points{900, 1023, 1024, 1279} {
-		app.Resize(width, 852)
-		app.WaitFor("id:activity-overlay", 5*time.Second)
-	}
-	app.Back()
-	app.WaitForGone("id:activity-overlay", 5*time.Second)
+	app.WaitFor("id:sessions-view", 10*time.Second)
 }
 
-func TestUserKeepsActivityDockedAcrossNavigation(t *testing.T) {
+func TestUserOpensSessionsFromTheDesktopMenu(t *testing.T) {
 	t.Parallel()
 	app := desktopTestWorkspace(t, startNativeTestHTTP(t))
 	app.Resize(1280, 800)
-	app.ChooseMenu("View", "Activity")
-	app.WaitFor("id:right-panel >> id:all-sessions", 5*time.Second)
-	app.Press("id:all-sessions")
+	app.ChooseMenu("View", "All sessions")
 	app.WaitFor("id:sessions-view", 5*time.Second)
-	app.WaitFor("id:right-panel", 5*time.Second)
-	app.Resize(1279, 800)
-	app.WaitFor("id:activity-overlay", 5*time.Second)
-	app.Press("id:all-sessions")
-	app.WaitForGone("id:activity-overlay", 5*time.Second)
+	if app.Exists("id:right-panel") {
+		t.Fatal("desktop opened a right panel")
+	}
 }
 
 func TestActivityCountsOnlyOwnerActions(t *testing.T) {
