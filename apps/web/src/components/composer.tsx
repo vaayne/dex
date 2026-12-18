@@ -450,6 +450,7 @@ export function Composer({
             <Button
               type="button"
               variant="default"
+              data-emphasis={blocked ? undefined : "accent"}
               size="icon-sm"
               aria-label="Stop run"
               title="Stop this run and its background work"
@@ -471,6 +472,7 @@ export function Composer({
             >
               <button
                 type="submit"
+                data-emphasis={blocked ? undefined : "accent"}
                 aria-label={sendLabel}
                 title={splitTitle}
                 disabled={!canSend}

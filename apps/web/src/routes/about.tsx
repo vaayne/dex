@@ -515,6 +515,7 @@ export function AboutPage() {
                       {sys?.updateAvailable && sys.latest && sys.capability.supported ? (
                         <Button
                           size="sm"
+                          variant="accent"
                           disabled={busyOp || upgrade.isPending}
                           onClick={() => setConfirmUpgrade(true)}
                         >

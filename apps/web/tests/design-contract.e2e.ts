@@ -4,7 +4,7 @@ import { expect } from "e2e";
 const coreRoutes = ["/", "/board", "/settings"] as const;
 
 test.describe("design contracts", () => {
-  test("core pages keep one focal accent", async ({ app, browser }) => {
+  test("core pages keep one focal accent and at least one brand anchor", async ({ app, browser }) => {
     /* eslint-disable no-await-in-loop */
     for (const route of coreRoutes) {
       // eslint-disable-next-line no-await-in-loop
@@ -12,13 +12,33 @@ test.describe("design contracts", () => {
 
       await expect(browser.locator('[data-slot="button"]:visible').first()).toBeVisible();
 
-      const accents = browser.locator(
-        '[data-slot="button"][data-emphasis="accent"]:not([data-allow-multi-accent])',
-      );
+      const accents = browser.locator('[data-emphasis="accent"]:visible:not([data-allow-multi-accent])');
 
       const accentCount = await accents.count();
 
       expect(accentCount, route).toBeLessThanOrEqual(1);
+
+      // 80/20 Color is bidirectional: ≤1 solid accent and ≥1 brand anchor
+      // (solid accent action, selected row in accent tint, or needs-you tint).
+      const anchor = await browser.evaluate(() => {
+        const visibleAccent = [...document.querySelectorAll('[data-emphasis="accent"]')].some((el) => {
+          const r = el.getBoundingClientRect();
+
+          return r.width > 0 && r.height > 0;
+        });
+
+        if (visibleAccent) return true;
+
+        const current = document.querySelector('[aria-current="page"]');
+        const bg = current ? getComputedStyle(current).backgroundColor : "";
+
+        return (
+          (bg !== "" && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent") ||
+          !!document.querySelector(".bg-orange-tint")
+        );
+      });
+
+      expect(anchor, route).toBe(true);
     }
     /* eslint-enable no-await-in-loop */
   });

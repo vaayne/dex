@@ -32,9 +32,13 @@ parity across Desktop and Mobile.
 
 ## 2. Aesthetic direction: Teapot Precision
 
-`dex` uses a warm, utilitarian aesthetic: warm ceramic taupe surfaces, crisp
-`1px` structural borders, high-contrast ink typography, and a single
-kiln-terracotta primary accent reserved for primary actions and human decisions.
+`dex` uses a calm, utilitarian aesthetic: cool Radix gray surfaces, crisp `1px`
+structural borders, high-contrast ink typography, and a single indigo primary
+accent. At most one solid indigo action appears per screen — the primary action
+or a human-in-the-loop approval. All other chromatic surface is tint: selected
+rows and hover use the accent tint (`indigo.3` ground, `indigo.11` ink), and
+status uses solid dots and tint surfaces. Color is spent on state, never as
+decoration.
 
 ### Core rules (Do / Don't)
 
@@ -64,9 +68,9 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
   Desktop tiers from the available window size and keep touch-first ergonomics
   on touch devices.
 
-## 3. 80/20 architecture and machine-checkable primitive contracts
+## 3. 80/20 Architecture, 80/20 Color, and machine-checkable primitive contracts
 
-Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% platform-native behavior for the `apps/native` shell. The Web contract has exactly two density modes, `Pointer` for Web and macOS pointer input and `Touch` for iOS and Android touch input. Web CSS must not branch on iOS versus Android. Business components must not branch on the operating system.
+Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% platform-native behavior for the `apps/native` shell. This 80/20 is an ownership split, not a color ratio. The color budget is separate (80/20 Color, below) and applies identically on Web, macOS, iOS, and Android: the native shell consumes the same generated palette, so primary actions and selected states match across hosts. The Web contract has exactly two density modes, `Pointer` for Web and macOS pointer input and `Touch` for iOS and Android touch input. Web CSS must not branch on iOS versus Android. Business components must not branch on the operating system.
 
 | Surface or behavior        | Web content contract                                                    | Platform-native owner                            |
 | :------------------------- | :---------------------------------------------------------------------- | :----------------------------------------------- |
@@ -89,7 +93,11 @@ Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% pla
 | `destructive` | `negative`      | Destructive action                            |
 | `link`        | `link`          | Inline navigation                             |
 
-Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. A single visible screen must contain at most one element with `data-emphasis="accent"`. PR checks may assert this contract directly.
+Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. A single visible screen must contain at most one solid accent element (`data-emphasis="accent"`). The composer send action carries the same emphasis marker because it is the Chat screen's one solid accent. Dialog and drawer confirms are the accent of their modal context; the page behind them is inert.
+
+**80/20 Color (area budget, bidirectional).** Neutral gray surfaces carry at least 80% of any screen. The remaining chromatic area is budgeted: solid accent at most 2% (the one-fill rule above), accent tint at most 13% (selected rows, hover, tint chips), status color at most 5% (dots and tint surfaces). The gate is bidirectional: at most one solid accent **and** every core screen must show at least one brand anchor — the solid accent action, a selected row in accent tint, or the needs-you amber surface. All-gray screens fail the anchor check. PR checks assert this contract directly (see `apps/web/tests/design-contract.e2e.ts`).
+
+The needs-you state has one shared token set across Board and Bot avatars: amber tint ground (`orange-tint`), amber.9 solid dot or ring (`orange-solid`), and amber.11 text (`orange`). Board's Needs you section and the avatar needs-you ring use these tokens; do not introduce a separate orange ramp.
 
 `StatusBadge` must use the shared `Badge` primitive and one of the fixed tones `neutral`, `positive`, `notice`, `negative`, or `accent`. Badge text classes and status-dot classes are separate semantic slots. Positive, notice, and negative dots use `bg-green-solid`, `bg-orange-solid`, and `bg-red-solid` respectively after the generated Radix step-9 tokens land. A status text token must never style a solid status dot.
 
@@ -100,17 +108,19 @@ and the two native-only primary fills. Its `meta.sizes` map defines both size ti
 [Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
 Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
 
-| Design role    | Shipped Web token                         | Light Radix step                   | Dark Radix step                    |
-| :------------- | :---------------------------------------- | :--------------------------------- | :--------------------------------- |
-| Canvas         | `sidebar`                                 | `gray.2`                           | `gray.1`                           |
-| Surface        | `background`                              | `gray.1`                           | `gray.1`                           |
-| Elevated       | `card` / `popover`                        | `white` / `white`                  | `gray.2` / `gray.3`                |
-| Subtle         | `secondary` / `muted`                     | `gray.3`                           | `gray.3`                           |
-| Primary ink    | `foreground`                              | `gray.12`                          | `gray.12`                          |
-| Metadata ink   | `muted-foreground`                        | `gray.11`                          | `gray.11`                          |
-| Primary accent | `primary` / `ring`                        | `indigo.9`                         | `indigo.9`                         |
-| Status         | `green` / `orange` / `red`                | `green.12` / `amber.12` / `red.12` | `green.11` / `amber.11` / `red.11` |
-| Status tint    | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`    | `green.3` / `amber.3` / `red.3`    |
+| Design role     | Shipped Web token                         | Light Radix step                   | Dark Radix step                    |
+| :-------------- | :---------------------------------------- | :--------------------------------- | :--------------------------------- |
+| Canvas          | `sidebar`                                 | `gray.2`                           | `gray.1`                           |
+| Surface         | `background`                              | `gray.1`                           | `gray.1`                           |
+| Elevated        | `card` / `popover`                        | `white` / `white`                  | `gray.2` / `gray.3`                |
+| Subtle          | `secondary` / `muted`                     | `gray.3`                           | `gray.3`                           |
+| Primary ink     | `foreground`                              | `gray.12`                          | `gray.12`                          |
+| Metadata ink    | `muted-foreground`                        | `gray.11`                          | `gray.11`                          |
+| Primary accent  | `primary` / `ring`                        | `indigo.9`                         | `indigo.9`                         |
+| Selected tint   | `accent` / `sidebar-accent`               | `indigo.3` (ink `indigo.11`)       | `indigo.3` (ink `indigo.11`)       |
+| Needs-you state | `orange` / `orange-solid` / `orange-tint` | `amber.11` / `amber.9` / `amber.3` | `amber.11` / `amber.9` / `amber.3` |
+| Status          | `green` / `orange` / `red`                | `green.12` / `amber.12` / `red.12` | `green.11` / `amber.11` / `red.11` |
+| Status tint     | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`    | `green.3` / `amber.3` / `red.3`    |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
 foreground ink at 12% opacity. Keep the existing desktop surfaces.
@@ -211,8 +221,8 @@ sets the order of the shell and workspace changes.
   The sliders button toggles the settings row above the input.
   Show the Context ring only in this row when usage is available.
   The ring opens usage details. A single line without attachments takes
-  about 54px with settings closed and 98px with settings open. Use disabled or terracotta send when idle,
-  ink stop when running without a draft, and a terracotta split button for
+  about 54px with settings closed and 98px with settings open. Use disabled muted or indigo send when idle,
+  ink stop when running without a draft, and an indigo split button for
   `Steer` / `Queue` and `Stop` when running with a draft.
   Center the island in the reading column. Limit it to 490px when collapsed
   and 760px when expanded. Show the priority item first. For concurrent work,
@@ -223,7 +233,7 @@ sets the order of the shell and workspace changes.
   unconfirmed reminders, checks, and processes in Monitors, omit ended
   monitors, and keep Outbox out of this island. Use tiered collapsed cues
   (red error, warm orange for needs-attention sub-sessions or unknown state,
-  terracotta pulse with live `tabular-nums` elapsed time for running processes
+  indigo pulse with live `tabular-nums` elapsed time for running processes
   and sub-sessions, and quiet clock with countdown for scheduled waits; hide
   the island once all work ends) while showing explicit process labels and
   on-demand live masked output tails in expanded command details. Keep approvals,
@@ -262,7 +272,7 @@ sets the order of the shell and workspace changes.
   `Bot / Settings / Page` breadcrumbs on both Web and native shells.
 - **Board.** Use a wide page (`max-w-[1120px]`) with one quick-add bar and a
   3-layer "ball in whose court" layout:
-  1. Full-width **Needs you** at the top (the single `primary` focal anchor,
+  1. Full-width **Needs you** at the top (the amber focal surface — the shared needs-you state token,
      hidden when empty): owns every `in_review` task, open `needs_attention`
      tasks, `ask_user` questions, unconfigured
      Automations, and held events, with an accurate non-duplicated count.

@@ -303,7 +303,7 @@ export function ProviderDialog({
           <Button variant="secondary" onClick={onClose} disabled={save.isPending}>
             {listingError ? "Close" : "Cancel"}
           </Button>
-          <Button onClick={submit} disabled={save.isPending}>
+          <Button variant="accent" onClick={submit} disabled={save.isPending}>
             {save.isPending ? (
               <Spinner className="border-primary-foreground/30 border-t-primary-foreground" />
             ) : null}

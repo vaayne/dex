@@ -82,7 +82,7 @@ export function Runners() {
               Import SSH config
             </Button>
           ) : null}
-          <Button size="sm" onClick={() => setDialog("new")}>
+          <Button size="sm" variant="accent" onClick={() => setDialog("new")}>
             Add Runner
           </Button>
         </div>

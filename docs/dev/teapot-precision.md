@@ -6,7 +6,7 @@ and shows which checks each host can run.
 
 ## Starting point
 
-- [Web foundation](../../apps/web/components.json): shadcn base-luma, taupe,
+- [Web foundation](../../apps/web/components.json): shadcn base-luma, Radix gray,
   Base UI, Tailwind v4, and Lucide. [Page layout](../../apps/web/src/components/page.tsx)
   uses `FramedPage` and `MainPane`. [Theme JSON](../../apps/web/theme/dex-teapot.json)
   generates the [Web colors](../../apps/web/theme/tokens.gen.css) and the

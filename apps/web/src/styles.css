@@ -320,6 +320,11 @@ html.dex-macos-vibrancy body,
 /* ── interface hygiene (interfaces.dev cheat sheet) ────── */
 
 /* headings balance; descriptions avoid orphans (skip long-form — we have none) */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--primary);
+}
+
 @layer base {
   h1,
   h2,

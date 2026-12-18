@@ -141,7 +141,8 @@ function assertSchema(colors, darkMode) {
   };
 
   for (const role of roleRules.alpha)
-    if (!/^grayA\.[3-5]$/.test(colors[role])) throw new Error(`${role} must use grayA.3-5`);
+    if (!/^(grayA|indigoA)\.[3-5]$|^indigo\.3$/.test(colors[role]))
+      throw new Error(`${role} must use grayA/indigoA.3-5 or indigo.3`);
 
   for (const role of roleRules.borders)
     if (!/^gray(?:A)?\.6$/.test(colors[role])) throw new Error(`${role} must use gray.6 or grayA.6`);

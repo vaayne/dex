@@ -45,7 +45,7 @@ export function SignIn() {
             )}
           </Field>
           <div>
-            <Button type="submit" disabled={signIn.isPending || token.trim() === ""}>
+            <Button type="submit" variant="accent" disabled={signIn.isPending || token.trim() === ""}>
               Sign in
             </Button>
           </div>
