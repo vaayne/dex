@@ -5,15 +5,52 @@
 // titled before that guard existed fall back here at display time without
 // rewriting stored data. User-typed readable titles pass through untouched.
 
-const payloadPrefixes = ["{", "[", "```", "Dex Task: {", "<tool", "<function", "<invoke"];
+function parsesAsJSONValue(text: string): boolean {
+  const trimmed = text.trim();
+
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return false;
+
+  try {
+    JSON.parse(trimmed);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isToolName(text: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(text);
+}
+
+// One whole JSON object/array, or a tool-input payload such as
+// `bash {"command":"…"}`. Bracketed prose such as "[iOS] fix the settings
+// page" is not an envelope, so readable titles starting with a bracket stay.
+function isJSONEnvelope(text: string): boolean {
+  if (parsesAsJSONValue(text)) return true;
+
+  const space = text.indexOf(" ");
+
+  return space > 0 && isToolName(text.slice(0, space)) && parsesAsJSONValue(text.slice(space + 1));
+}
+
+function isPayloadTitle(text: string): boolean {
+  if (text === "") return true;
+
+  if (text.startsWith("Dex Task: {")) return true;
+
+  if (text.startsWith("<tool") || text.startsWith("<function") || text.startsWith("<invoke")) return true;
+
+  if (text.startsWith("```")) return true;
+
+  return isJSONEnvelope(text);
+}
 
 /** The trimmed readable title, or "" when the stored title is empty or a machine payload. */
 export function readableSessionTitle(title: string): string {
   const text = title.trim().replace(/\s+/g, " ");
 
-  if (payloadPrefixes.some((prefix) => text.startsWith(prefix))) return "";
-
-  return text;
+  return isPayloadTitle(text) ? "" : text;
 }
 
 /** Sidebar/activity display title: Main, else the readable title, else the numbered fallback. */

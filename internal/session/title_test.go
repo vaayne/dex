@@ -10,6 +10,8 @@ func TestTitleSkipsPayloadFirstMessages(t *testing.T) {
 		"```json\n{\"a\":1}\n```",
 		`<tool_call>{"name":"bash"}</tool_call>`,
 		`<invoke name="bash">cat file</invoke>`,
+		`bash {"command":"echo hello"}`,
+		`session_report {"text":"done"}`,
 		"   \n\t  ",
 	} {
 		if got := title(content); got != "" {
@@ -23,6 +25,8 @@ func TestTitleKeepsReadableFirstMessages(t *testing.T) {
 		"Fix the build please":        "Fix the build please",
 		"  spaced   out\n\tmessage ":  "spaced out message",
 		"Dex Task: build the sidebar": "Dex Task: build the sidebar",
+		"[iOS] 修复设置页":                 "[iOS] 修复设置页",
+		"[TODO] fix the build":        "[TODO] fix the build",
 	}
 	for content, want := range cases {
 		if got := title(content); got != want {

@@ -706,14 +706,47 @@ func isPayloadTitle(t string) bool {
 	switch {
 	case t == "":
 		return true
-	case strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") || strings.HasPrefix(t, "```"):
-		return true
 	case strings.HasPrefix(t, "Dex Task: {"):
 		return true
 	case strings.HasPrefix(t, "<tool") || strings.HasPrefix(t, "<function") || strings.HasPrefix(t, "<invoke"):
 		return true
+	case strings.HasPrefix(t, "```"):
+		return true
 	}
-	return false
+	return isJSONEnvelope(t)
+}
+
+// isJSONEnvelope reports whether text is one whole JSON object or array, or a
+// tool-input payload such as `bash {"command":"…"}`. Bracketed prose such as
+// "[iOS] fix the settings page" is not an envelope, so readable titles that
+// merely start with a bracket stay titles.
+func isJSONEnvelope(t string) bool {
+	if isJSONValue(t) {
+		return true
+	}
+	head, rest, ok := strings.Cut(t, " ")
+	return ok && isToolName(head) && isJSONValue(rest)
+}
+
+func isJSONValue(t string) bool {
+	t = strings.TrimSpace(t)
+	if t == "" || (t[0] != '{' && t[0] != '[') {
+		return false
+	}
+	var value any
+	return json.Unmarshal([]byte(t), &value) == nil
+}
+
+func isToolName(s string) bool {
+	for i, r := range s {
+		switch {
+		case r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z'):
+		case i > 0 && (('0' <= r && r <= '9') || r == '.' || r == '-'):
+		default:
+			return false
+		}
+	}
+	return s != ""
 }
 
 func title(content string) string {
