@@ -207,7 +207,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			if saved, ok := parseNativeRoute(raw); ok && (saved.kind != routeBots || tabs()) {
 				initial = saved
 				if saved.kind == routeSettingsIndex {
-					initial = workspaceWebRoute("/settings/general")
+					initial = workspaceWebRoute(map[bool]string{true: "/settings", false: "/settings/general"}[tabs()])
 				}
 			}
 		})
@@ -282,7 +282,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		drawerOpen.Set(false)
 		switch next.kind {
 		case routeSettingsIndex:
-			next = workspaceWebRoute("/settings/general")
+			next = workspaceWebRoute(map[bool]string{true: "/settings", false: "/settings/general"}[tabs()])
 		case routeBots:
 			if !tabs() {
 				next = nativeRoute{kind: routeChat, botID: s.defaultBot()}
@@ -808,7 +808,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		r := active()
 		path, _, _ := strings.Cut(r.path(), "?")
-		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings/general"
+		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings" || path == "/settings/general"
 	}
 	layout := ui.SidebarShell{
 		Variant:      ui.SidebarShellPlain,

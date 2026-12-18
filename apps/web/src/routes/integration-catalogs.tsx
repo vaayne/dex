@@ -91,7 +91,7 @@ function CatalogSearch({
         value={search.text}
         maxLength={200}
         placeholder={placeholder}
-        className="rounded-md pl-9 focus-visible:ring-1 focus-visible:ring-ring"
+        className="h-10 rounded-lg border-transparent bg-muted/60 pl-9 focus-visible:ring-1 focus-visible:ring-ring"
         onChange={(event) => search.setText(event.target.value)}
       />
     </div>
@@ -284,8 +284,10 @@ export function McpCatalog({
   });
 
   return (
-    <div className="space-y-6">
-      <DirectoryHeading title="MCP servers" heading={heading} count={servers?.length} />
+    <div className="space-y-6 pb-24 dex-touch:pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 ref={heading} tabIndex={-1} className="sr-only">
+        MCP servers
+      </h2>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="sm:w-72 sm:shrink-0">
           <CatalogSearch
@@ -298,7 +300,7 @@ export function McpCatalog({
         {/* One menu instead of a chip strip, so no category is cut off at the window edge. */}
         <Select
           aria-label="MCP server category"
-          className="sm:w-52"
+          className="h-10 rounded-lg border-transparent bg-muted/60 sm:w-52"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         >

@@ -51,7 +51,14 @@ export function SettingsPage({
       headerTitle="Settings"
       {...props}
       sideNavigation={
-        hideSideNavigation ? undefined : (
+        hideSideNavigation ? (
+          <Link
+            to="/settings"
+            className="flex min-h-dex-target items-center gap-1 px-2 text-sm font-medium text-muted-foreground"
+          >
+            <span aria-hidden>‹</span> Settings
+          </Link>
+        ) : (
           <nav
             aria-label="Settings pages"
             className="flex shrink-0 flex-wrap gap-1 border-b border-border px-4 py-2 md:block md:w-52 md:space-y-1 md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-5"

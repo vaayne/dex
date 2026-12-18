@@ -87,9 +87,12 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 						nodes = append(nodes, ui.Badge{Text: attentionBadge(unread), Variant: ui.BadgeAccent})
 					}
 					if status != "" {
-						tint := colors.Warn
-						if status == "needs" {
-							tint = colors.Accent
+						tint := colors.Up
+						switch status {
+						case "needs":
+							tint = colors.Warn
+						case "failed":
+							tint = colors.Danger
 						}
 						nodes = append(nodes, core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5}, StyleFunc: ui.Filled(tint)})
 					}
@@ -115,7 +118,7 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 			ui.Icon(lucide.Search, sizes.HeaderIcon, colors.Muted), core.Text{Content: locales.Search(cx), Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Text)},
 		}},
 	}}
-	list := viewScroll("bots-view", search, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, Overflow: core.Hidden, Borders: core.All(1)}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface, BorderColor: separator()} }, Children: []core.Node{rows}})
+	list := viewScroll("bots-view", search, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, Overflow: core.Hidden}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface} }, Children: []core.Node{rows}})
 	refreshing := core.NewSignal(cx, false)
 	list.Ref = &s.botsScroll
 	list.Refreshing = refreshing.Get

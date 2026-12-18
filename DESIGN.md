@@ -244,11 +244,7 @@ sets the order of the shell and workspace changes.
   scripts. See
   [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
 - **Settings.** Keep Global Settings focused on five system areas (`General`,
-  `Providers`, `Runners`, `Secrets`, and `About`). On every platform (Web,
-  macOS, iOS, iPadOS, and Android), open Settings directly at General with
-  Settings sub-navigation beside the page at `md` and above (or above the page
-  when narrower), Appearance, a compact native Workspace row when embedded, Bot
-  defaults, and Archived bots. `Secrets` manages the shared Vault and
+  `Providers`, `Runners`, `Secrets`, and `About`). On Web and desktop, open Settings directly at General with Settings sub-navigation beside the page. On iOS and Android, open `/settings` as a grouped navigation list, then push General, Providers, Runners, Secrets, or About as a child page with a Settings back control. Keep Appearance, a compact native Workspace row when embedded, Bot defaults, and Archived bots. `Secrets` manages the shared Vault and
   1Password.
 - **Integrations.** Put `MCP servers`, `Skills`, and `Plugins` in the top-level
   `Integrations` directory so all capability extensions live in one place.

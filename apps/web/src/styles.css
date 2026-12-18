@@ -133,7 +133,7 @@ html.dex-native body {
 
 .dex-mobile .dex-group {
   --border: color-mix(in srgb, var(--foreground) calc(var(--dex-separator-alpha) * 100%), transparent);
-  @apply rounded-dex-group border-0 bg-card shadow-none inset-ring inset-ring-border;
+  @apply rounded-dex-group border-0 bg-card shadow-none;
 }
 
 .dex-mobile .dex-group :where(.text-sm:not(.text-muted-foreground)) {

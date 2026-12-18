@@ -63,8 +63,8 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.Back()
 	app.SelectTab("id:tab-bar", 3)
 	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings/general"`) })
-	embeddedRoute(app, "/settings/general")
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings"`) })
+	embeddedRoute(app, "/settings")
 
 	app.SelectTab("id:tab-bar", 0)
 	app.Press("id:bot-default")

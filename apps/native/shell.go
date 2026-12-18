@@ -148,7 +148,7 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		if path == "/integrations" {
 			return locales.TabIntegrations(cx)
 		}
-		if strings.HasPrefix(path, "/settings/") {
+		if path == "/settings" || strings.HasPrefix(path, "/settings/") {
 			return locales.TabSettings(cx)
 		}
 		for _, page := range configurationPages {
