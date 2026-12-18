@@ -7,10 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- List provider summaries with `provider_list` and inspect model capabilities with `provider_get`.
-  Filter models by ID or name, reasoning, and image input. Model results are limited per provider.
-  Main can create and update providers at the Owner's explicit request. Provider tool results never include the API key.
-- Use `session_update` with `cwd` to change the project directory. It replaces the dedicated directory-setting tool and also updates model and thinking overrides. The result reports the effective model and thinking settings.
+## [v0.28.0] - 2026-12-18
+
+### Upgrade notes
+
+- `session_set_cwd` is removed. Replace calls with `session_update` and set `cwd` to change the project directory (#730).
+- Global and Bot Secrets moved into **Integrations → Secrets**. Legacy links at `/settings/secrets` and `/b/<botId>/secrets` redirect automatically (#733).
+- On startup, a database migration marks stale pending inputs from superseded Task generations as `stopped`, so restarted Tasks reuse their original Session without replaying old commands (#732).
+
+### Added
+
+- Add `provider_list`, `provider_get`, `provider_create`, and `provider_update` tools. `provider_list` returns lightweight summaries by default and filters models across providers by `query`, `reasoning`, or `image` with bounded results; `provider_get` shows compact model capabilities (`context`, `maxOut`, `reasoning`, `image`, `thinking`). Provider tool results never expose API keys (#730).
+- Add `session_update` to update `provider`, `modelId`, `thinkingLevel`, and `cwd` for the current Session, direct children, or Main-managed Task delivery Sessions, returning the effective settings (#730).
+- Add automated 80/20 design-contract checks and Playwright audits covering color tokens, single focal accent, touch targets, and overlay focus restoration (#723).
+
+### Changed
+
+- **Task delivery**: Each Task now reuses its earliest linked top-level Session for the current Assignee Bot across Stop, Done/Cancelled Reopen, and reassignment, preserving conversation history, model overrides, and project settings (#732).
+- **Navigation and IA**: Move active Sessions into the left sidebar under Bots as compact single-line rows (capped at 5 plus **All sessions**) and remove the desktop right-side Activity panel and top-right Activity pill (#726). Unify Global and Bot **Integrations** into four symmetric tabs (**MCP | Skills | Plugins | Secrets**), simplify Global **Settings** to four areas (**General / Providers / Runners / About**), and shorten `MCP servers` to `MCP` (#733).
+- **Bot status dot**: Left-sidebar Bot status dots now reflect only that Bot's Main Session (`needs` or `working`); child Sessions, Tasks, and Automations no longer light them (#731).
+- **Design system and iOS HIG**: Migrate Web and Native palettes to official `@radix-ui/colors` with split status text and solid dot tokens (#720), enforce Spectrum dual-track `Button` emphasis and `StatusBadge` primitives (#721), and polish iOS touch surfaces (mobile `/settings` grouped list with `< Settings` back navigation, borderless mobile groups, two-line Board cards, and aligned Integrations search and safe-area spacing) (#727).
+- **Chat and Sidebar polish**: Keep running tool steps in a 3-line rolling window (`+N earlier steps`) and stop auto-expanding failed tool outputs during active turns while keeping raw bash commands intact (#729). Upgrade sidebar Usage with official colored Provider logos, rounded integer percentages, Codex-style dual-arc compact rings, and colored MCP preset brand logos (#725).
+- **Built-in guidance and runtime**: Require native Task delivery flow (`task_new` and `task_update` with `status="in_progress"`) in the built-in system prompt (#728), note automatic child result reporting in `session_new` (#732), upgrade NSGo to `v0.7.0` with signed update manifests (#722), and publish Linux and Android release artifacts without waiting on macOS (#703–#719).
 
 ## [v0.27.0] - 2026-12-17
 
@@ -353,7 +371,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.28.0...HEAD
+[v0.28.0]: https://github.com/vaayne/dex/compare/v0.27.0...v0.28.0
 [v0.27.0]: https://github.com/vaayne/dex/compare/v0.26.0...v0.27.0
 [v0.26.0]: https://github.com/vaayne/dex/compare/v0.25.0...v0.26.0
 [v0.25.0]: https://github.com/vaayne/dex/compare/v0.24.0...v0.25.0
