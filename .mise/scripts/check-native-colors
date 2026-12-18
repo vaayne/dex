@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Native all-Radix guard (DESIGN.md section 3): apps/native consumes only the
+# Native all-Radix guard (DESIGN.md section 4): apps/native consumes only the
 # generated palette in internal/theme/tokens_gen.go plus token-alpha helpers
 # (ui.Alpha(tokenColor, a), Color.Faded) applied to palette colors. Literal
 # sRGB values and raw black/white helpers are banned outside the generated
@@ -24,3 +24,9 @@ if git grep -nE '(ShadowColor|TextShadowColor)\s*:\s*[^,}\n]*(0x[0-9a-fA-F]{3,}|
   echo 'raw color in native shadow; use a palette color' >&2
   exit 1
 fi
+
+# Native design lint: generated-size and 4pt-grid rules for Go layouts
+# (FontSize literals, numeric weights, off-grid Pt sizes and radii). The
+# numeric scales come from apps/web/theme/tokens.json via the shared checker.
+node "$root/.mise/scripts/check-design-lint.mjs" --self-test-native
+node "$root/.mise/scripts/check-design-lint.mjs" --native

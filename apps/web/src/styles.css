@@ -131,7 +131,7 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--dex-body);
   line-height: 1.5;
 }
 
@@ -360,7 +360,7 @@ input[type="radio"] {
 }
 
 .dex-running-step > * {
-  animation: dex-step-in 180ms ease-out;
+  animation: dex-step-in var(--dex-duration-180) ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -498,7 +498,7 @@ p:has(+ .stream-caret) {
 }
 
 .dex-rise-in {
-  animation: dex-rise-in 1100ms cubic-bezier(0.19, 1, 0.22, 1) both;
+  animation: dex-rise-in var(--dex-duration-1100) cubic-bezier(0.19, 1, 0.22, 1) both;
 }
 
 /* Working spinner: a 15px ring with one loaded quadrant. */
@@ -510,7 +510,34 @@ p:has(+ .stream-caret) {
   border-radius: 50%;
   border: 2px solid var(--border);
   border-top-color: var(--muted-foreground);
-  animation: spin 0.9s linear infinite;
+  animation: spin var(--dex-duration-900) linear infinite;
+}
+
+/* Named entrances used by components: durations come from the generated
+ * --dex-duration-* tokens (theme/tokens.json meta.motion). The design lint
+ * bans arbitrary animate values in TSX, so motion is composed here. */
+.dex-anim-pop-sm {
+  animation: pop-in var(--dex-duration-160) var(--ease-out-strong) both;
+}
+
+.dex-anim-pop {
+  animation: pop-in var(--dex-duration-200) var(--ease-out-strong) both;
+}
+
+.dex-anim-fade-up {
+  animation: fade-up var(--dex-duration-300) var(--ease-out-strong) both;
+}
+
+.dex-anim-drawer-in {
+  animation: drawer-in var(--dex-duration-240) var(--ease-out-strong) both;
+}
+
+.dex-anim-spin-fast {
+  animation: spin var(--dex-duration-700) linear infinite;
+}
+
+.dex-anim-bob {
+  animation: bob var(--dex-duration-1200) ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -559,7 +586,7 @@ p:has(+ .stream-caret) {
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: dex-shimmer 2s linear infinite;
+  animation: dex-shimmer var(--dex-duration-2000) linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -600,7 +627,7 @@ p:has(+ .stream-caret) {
 }
 
 .dex-code-highlight [data-token="property"] {
-  font-weight: 600;
+  font-weight: var(--dex-weight-name);
 }
 
 /* Chart colors have enough contrast for text only on the dark code surface. */
@@ -673,15 +700,15 @@ p:has(+ .stream-caret) {
 .activity-island {
   interpolate-size: allow-keywords;
   transition:
-    width 240ms ease-out,
-    max-width 240ms ease-out,
-    border-radius 200ms ease-out;
+    width var(--dex-duration-240) ease-out,
+    max-width var(--dex-duration-240) ease-out,
+    border-radius var(--dex-duration-200) ease-out;
 }
 
 .activity-details {
   transition:
-    max-height 220ms ease-out,
-    opacity 160ms ease-out;
+    max-height var(--dex-duration-220) ease-out,
+    opacity var(--dex-duration-160) ease-out;
 
   @starting-style {
     max-height: 0;

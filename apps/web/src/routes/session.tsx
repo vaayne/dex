@@ -247,14 +247,14 @@ function OriginPill({ session }: { session: SessionInfo }) {
   if (!["web", "automation"].includes(session.channel))
     return (
       <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
-        <Send className="size-[11px]" /> {session.channel}
+        <Send className="size-[12px]" /> {session.channel}
       </Badge>
     );
 
   if (session.channel === "automation") {
     const pill = (
       <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
-        <Clock className="size-[11px]" /> Automation
+        <Clock className="size-[12px]" /> Automation
       </Badge>
     );
 
@@ -983,7 +983,7 @@ function Session({
         items.at(-1)?.kind !== "assistant" &&
         items.at(-1)?.kind !== "thinking" ? (
           <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
-            <BotAvatar bot={settings.bot} className="animate-[bob_1.2s_ease-in-out_infinite]" />
+            <BotAvatar bot={settings.bot} className="dex-anim-bob" />
             {`${settings.bot.name} is working…`}
           </div>
         ) : null}

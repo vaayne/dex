@@ -55,14 +55,14 @@ func (s *workspaceShell) quotaButton(prefix string, wide func() bool, target cor
 			if !s.activeRoute().isWeb() {
 				s.open(nativeRoute{kind: routeSettingsIndex})
 			}
-		}, Style: core.Style{Height: core.Pt(54), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink, CornerRadius: 7, Background: cx.Palette().Text.Faded(0.05)}}
+		}, Style: core.Style{Height: core.Pt(52), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink, CornerRadius: 6, Background: cx.Palette().Text.Faded(0.05)}}
 		if wide == nil {
 			button.Style.Width = core.Pt(target)
 			button.Style.Height = core.Pt(target)
 			button.Style.JustifyContent = core.JustifyCenter
 			button.Children = []core.Node{ui.Icon(lucide.Gauge, 16, tone)}
 			if q.Warning || q.Others > 0 {
-				button.Children = append(button.Children, core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(4), Right: core.Pt(4), Height: core.Pt(6), Width: core.Pt(6), CornerRadius: 3, Background: colors.Warn()}})
+				button.Children = append(button.Children, core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(4), Right: core.Pt(4), Height: core.Pt(8), Width: core.Pt(8), CornerRadius: 4, Background: colors.Warn()}})
 			}
 			return button
 		}
@@ -73,7 +73,7 @@ func (s *workspaceShell) quotaButton(prefix string, wide func() bool, target cor
 			button.Style.Gap = 8
 		}
 		text := func(value string, color func() core.Color) core.Text {
-			return core.Text{Content: value, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(color)}
+			return core.Text{Content: value, MaxLines: 1, Style: core.Style{FontSize: shellSizes(cx).Caption, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(color)}
 		}
 		name := text(q.Name, colors.Text)
 		name.Style.FontWeight = ui.Semibold
@@ -124,11 +124,11 @@ func (s *workspaceShell) quotaButton(prefix string, wide func() bool, target cor
 				fill, ink = colors.Warn, colors.Warn
 			}
 			if full {
-				row.Children = append(row.Children, core.View{Style: core.Style{Width: core.Pt(35), Height: core.Pt(4), CornerRadius: 2, Background: cx.Palette().Text.Faded(0.1)}, Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(4), CornerRadius: 2, Width: core.Pt(core.Points(min(100, max(0, w.Value)) * .35)), Background: fill()}}}})
+				row.Children = append(row.Children, core.View{Style: core.Style{Width: core.Pt(36), Height: core.Pt(4), CornerRadius: 2, Background: cx.Palette().Text.Faded(0.1)}, Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(4), CornerRadius: 2, Width: core.Pt(core.Points(min(100, max(0, w.Value)) * .35)), Background: fill()}}}})
 			}
 			number := text(value, ink)
 			number.Style.FontWeight = ui.Semibold
-			number.Style.MinWidth = core.Pt(38)
+			number.Style.MinWidth = core.Pt(40)
 			number.Style.TextAlign = core.TextAlignRight
 			row.Children = append(row.Children, number)
 			right.Children = append(right.Children, row)

@@ -267,6 +267,17 @@ const plugins = createRoute({
 
 const about = page("/settings/about", AboutPage);
 
+// Keep the dynamic import inside the development branch so production emits no preview chunk.
+const devRoutes = import.meta.env.DEV
+  ? [
+      createRoute({
+        getParentRoute: () => root,
+        path: "/design-preview",
+        component: lazyRouteComponent(() => import("./routes/design-preview"), "DesignPreviewPage"),
+      }),
+    ]
+  : [];
+
 const channel = createRoute({
   getParentRoute: () => botPages,
   path: "/channels/$channelId",
@@ -475,6 +486,7 @@ const router = createRouter({
     globalIntegrations,
     plugins,
     about,
+    ...devRoutes,
     defaultSettings,
   ]),
   defaultErrorComponent: ({ error, reset }) => (

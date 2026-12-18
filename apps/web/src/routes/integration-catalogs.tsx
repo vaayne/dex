@@ -229,11 +229,7 @@ function PresetIcon({ preset }: { preset: McpPreset }) {
   if (!icon) return preset.title[0];
 
   return (
-    <svg
-      viewBox="0 0 24 24"
-      className="size-5 fill-current"
-      style={icon.color ? { color: icon.color } : undefined}
-    >
+    <svg viewBox="0 0 24 24" className="size-5" fill={icon.color || "currentColor"}>
       <path d={icon.path} />
     </svg>
   );

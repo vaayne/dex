@@ -48,6 +48,18 @@ font size, and radius rules.
 The default Bot shows the teapot (`dex-avatar.png`). Read
 `apps/assets/bots/README.md` before you add a mascot.
 
+The design lint (`.mise/scripts/check-design-lint.mjs`, run by
+`mise run check web`) enforces the statically decidable rules from
+[DESIGN.md](../../DESIGN.md) §3: no arbitrary font-size/weight/leading, no
+off-grid spacing or sizes, and no arbitrary radius utilities. These checks
+include `components/ui`, CSS declarations and literal JSX styles. Use whole
+or half steps for Tailwind spacing and 4px multiples for px/rem literals.
+Use named animations in `styles.css`. Use durations from `theme/tokens.json`
+or zero for Tailwind durations and delays. Only Button sets `data-emphasis`.
+Pair `outline-none` with a `focus-visible` treatment on controls. The dev-only
+`/design-preview` route composes the shipped primitives for review and is
+absent from production builds.
+
 `src/styles.css` owns shared styles and imports generated semantic colors. Use
 its tokens and the font stacks in [DESIGN.md](../../DESIGN.md). `src/components/theme.tsx` applies the system
 theme until the Owner chooses a theme. The ready native Shell also sends

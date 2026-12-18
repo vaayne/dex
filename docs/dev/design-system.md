@@ -86,7 +86,10 @@ the existing ready bridge. Chromium does not draw the native tab bar, traffic
 lights, or window material. The baseline can lack `data-host` and run selection;
 do not fabricate them. `browser-evidence.json` records the actual viewport,
 image dimensions, controls, keyboard focus, and rendered contrast samples.
-The default screenshot task still takes the six ordinary Web views.
+Each run checks a minimum 4.5:1 contrast ratio on the Board action and the
+running session's metadata. Desktop runs also check the action on hover.
+The driver locates the seeded session by its link and reads the text that
+contains its state. The default screenshot task takes seven ordinary Web views.
 
 ## Host geometry and focus
 
@@ -118,3 +121,39 @@ or SSH access to one. It also has no Android SDK or device.
 | macOS        | Run `mise run check apple`. Check Quick Ask focus, traffic lights, full screen, drag, and appearance.                                                       |
 | iOS          | Use Xcode and an iOS device or simulator. Check safe areas, keyboard, zoom, selection, swipe, and VoiceOver.                                                |
 | Android      | Run `mise run build android` with SDK 35. Check safe areas, keyboard, Back, selection, swipe, and TalkBack.                                                 |
+
+## Design lint gates and preview
+
+Statically decidable rules from [DESIGN.md](../../DESIGN.md) §3 are enforced
+by `.mise/scripts/check-design-lint.mjs`, wired into
+`.mise/scripts/check-web` (Web) and `.mise/scripts/check-native-colors`
+(native Go), so `mise run check`, the pre-push hook, and PR CI run identical
+rules and a violation fails with file, line, reason, and the compliant
+replacement. The checker reads radii and durations from
+`apps/web/theme/tokens.json`. PostCSS parses declarations and `@apply`.
+TypeScript parses JSX styles and class strings, including shared primitives.
+Run `node .mise/scripts/check-design-lint.mjs --self-test` for all positive
+and negative fixtures. The native job runs `--self-test-native` without
+Web dependencies. Rendered rules (actual sizes, alignment, focus,
+dynamic type, reduced motion) belong to the browser contracts below, and
+subjective visual judgment to screenshots on real devices.
+
+| Rule domain                | Checker / test                                                                   | Platforms                     | Not covered by automation                           |
+| :------------------------- | :------------------------------------------------------------------------------- | :---------------------------- | :-------------------------------------------------- |
+| Color sources (Radix only) | check-css-colors, check-native-colors (pre-existing #741 gates)                  | Web, native Go                | —                                                   |
+| Font size/weight/leading   | design lint (arbitrary values, CSS literals, native FontSize/FontWeight)         | Web, native Go                | Hierarchy choice per screen (screenshot review)     |
+| Spacing/sizing/radius grid | design lint (4px grid, px/rem; native Pt grid + token radii)                     | Web, native Go                | Optical alignment (browser contracts + screenshots) |
+| Motion duration/easing     | design lint (duration tokens, named easing, zero to disable)                     | Web                           | Native animation feel (device review)               |
+| Component/state bypass     | design lint (inline styles, hand-set emphasis, raw status classes via check-web) | Web                           | Screen-level accent count (browser contract)        |
+| Focus visibility           | design lint (outline-none pairing) + browser contract (tab to a ring)            | Web/Chromium                  | VoiceOver/TalkBack order (devices)                  |
+| Reduced motion             | browser contract (emulated media)                                                | Web/Chromium                  | iOS/Android system Reduce Motion (devices)          |
+| Hierarchy floors           | browser contract (title tier, layers, accent ≤1, touch targets)                  | Web/Chromium, simulated hosts | Native shell hierarchy (device screenshots)         |
+
+The development-only preview lives at `/design-preview` in the dev server
+(`mise run dev:web` or the Vite dev server); production builds answer
+not-found, which the browser contract asserts. It composes the shipped
+primitives (`Button`, `StatusBadge`, inputs, `BotAvatar`, page frames) with
+fixed specimens for colors, type, spacing, radii, shadows, controls,
+business rows, and a core page composition, and switches Light/Dark and
+Pointer/Touch through the same `.dark` / `.dex-mobile` mechanisms the hosts
+use. It is a review instrument, not a shipped route.
