@@ -50,8 +50,6 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
     case "integrations":
     case "skills":
       return [{ label: "Settings", to: "/b/$botId/bot" }, { label: "Integrations" }];
-    case "secrets":
-      return [{ label: "Settings", to: "/b/$botId/bot" }, { label: "Secrets" }];
     case "channels":
       return [
         { label: "Settings", to: "/b/$botId/bot" },

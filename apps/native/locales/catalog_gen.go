@@ -5,6 +5,9 @@ package locales
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
+	"maps"
+	"sync"
+	"sync/atomic"
 )
 
 // Source is the language the messages are written in.
@@ -24,11 +27,19 @@ func init() {
 type Messages struct {
 	lang, hc string
 	mark     bool
+	overlay  *i18n.Overlay
 }
 
 // In returns the messages in the catalog's language that suits locale
 // best, as zh-Hant suits zh-TW, else in the source language.
 func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
+
+// In returns the messages in the catalog's language that suits locale
+// best, keeping msgs's surface overrides and hour cycle.
+func (msgs Messages) In(locale string) Messages {
+	msgs.lang = Catalog.MatchOverlay(msgs.overlay, locale)
+	return msgs
+}
 
 // For returns the messages in the language the app shows under cx
 // (i18n.Language), their times as the user reads them; a binding that
@@ -36,9 +47,12 @@ func In(locale string) Messages { return Messages{lang: Catalog.Match(locale)} }
 //
 //go:noinline
 func For(cx *core.Scope) Messages {
-	msgs := In(i18n.Language(cx))
-	msgs.hc = cx.Env().LocaleSettings().HourCycle
-	return msgs
+	overlay := Catalog.Overlay(cx)
+	return Messages{
+		lang:    Catalog.MatchFor(cx, i18n.Language(cx)),
+		hc:      cx.Env().LocaleSettings().HourCycle,
+		overlay: overlay,
+	}
 }
 
 // Parameters names the parameters of each message that has some, by
@@ -61,7 +75,9 @@ type Translation struct {
 	RunningSessions    func(count string) string
 }
 
-var supplied = map[string]Translation{}
+var supplyMu sync.Mutex
+
+var supplied atomic.Pointer[map[string]Translation]
 
 // The indexes of the messages without arguments in the tables.
 const (
@@ -173,7 +189,6 @@ const (
 	textRunners
 	textRunnersSummary
 	textSecrets
-	textSecretsSummary
 	textPlugins
 	textAbout
 	textAboutSummary
@@ -330,7 +345,6 @@ var keyOfText = [numTexts]string{
 	"runners",
 	"runnersSummary",
 	"secrets",
-	"secretsSummary",
 	"plugins",
 	"about",
 	"aboutSummary",
@@ -376,7 +390,7 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("DexBotsBoardIntegrationsSettingsConnect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Check for App Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarUse a workspace on this device or connect to a remote Dex server.Local WorkspaceRuns privately on this device. No server or token required.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Enter the HTTPS address of an existing Dex server that this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceOpen the main window to connect before you use Quick Ask.Sign in with DexSign in in the main window to use Quick Ask.Start with a questionSend a message to Main. You can continue the conversation in Dex.Message this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectReconnect to load the latest messages.Could not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestWorkspaceSearchSearch Bots, pages, and actionsSessionsAll sessionsNo background sessions yet.Main ChatNew isolated sessionBot SettingsChannelsAutomationsVaultGeneralAppearance and Bot defaultsProvidersModel APIs and local CLIsRunnersLocal, SSH, and sandbox RunnersSecretsShared vault and 1PasswordPluginsAboutVersion, updates, and logsConfigurationAppearanceSystemLightDarkSelectedForget WorkspaceThis removes the saved selection and sign-in. It keeps local workspace files.Needs AttentionNavigationActionsNo items to show.BackUpgrade this Dex server to use the embedded workspace pane.Loading…Create BotBot nameInstructions (optional)Session actionsFork sessionCompact sessionClear MainStart a new context for Main? Old messages stay in the Timeline.IdleStalledNeeds youRunningQueuedOfflineDoneFailedThis session has no committed history to fork.ArtifactsSession artifactsAll artifactsNo artifacts in this session yet.Could not save artifactUse wide reading widthUse centered reading width",
+var textsEn = i18n.NewTexts("DexBotsBoardIntegrationsSettingsConnect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Check for App Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarUse a workspace on this device or connect to a remote Dex server.Local WorkspaceRuns privately on this device. No server or token required.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Enter the HTTPS address of an existing Dex server that this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceOpen the main window to connect before you use Quick Ask.Sign in with DexSign in in the main window to use Quick Ask.Start with a questionSend a message to Main. You can continue the conversation in Dex.Message this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectReconnect to load the latest messages.Could not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestWorkspaceSearchSearch Bots, pages, and actionsSessionsAll sessionsNo background sessions yet.Main ChatNew isolated sessionBot SettingsChannelsAutomationsVaultGeneralAppearance and Bot defaultsProvidersModel APIs and local CLIsRunnersLocal, SSH, and sandbox RunnersSecretsPluginsAboutVersion, updates, and logsConfigurationAppearanceSystemLightDarkSelectedForget WorkspaceThis removes the saved selection and sign-in. It keeps local workspace files.Needs AttentionNavigationActionsNo items to show.BackUpgrade this Dex server to use the embedded workspace pane.Loading…Create BotBot nameInstructions (optional)Session actionsFork sessionCompact sessionClear MainStart a new context for Main? Old messages stay in the Timeline.IdleStalledNeeds youRunningQueuedOfflineDoneFailedThis session has no committed history to fork.ArtifactsSession artifactsAll artifactsNo artifacts in this session yet.Could not save artifactUse wide reading widthUse centered reading width",
 	[]uint16{
 		3, 4, 5, 12, 8, 14, 16, 8, 16, 20, 24, 8, 4, 4, 4, 9,
 		8, 12, 11, 19, 10, 9, 14, 65, 15, 59, 13, 7, 20, 26, 26, 22,
@@ -384,10 +398,10 @@ var textsEn = i18n.NewTexts("DexBotsBoardIntegrationsSettingsConnect to DexSwitc
 		13, 13, 45, 39, 52, 117, 77, 53, 73, 47, 50, 19, 21, 12, 6, 18,
 		68, 12, 9, 11, 16, 22, 57, 16, 44, 21, 65, 19, 4, 4, 10, 21,
 		15, 9, 38, 26, 34, 29, 9, 4, 14, 9, 6, 31, 8, 12, 27, 9,
-		20, 12, 8, 11, 5, 7, 27, 9, 25, 7, 31, 7, 26, 7, 5, 26,
-		13, 10, 6, 5, 4, 8, 16, 77, 15, 10, 7, 17, 4, 59, 10, 10,
-		8, 23, 15, 12, 15, 10, 64, 4, 7, 9, 7, 6, 7, 4, 6, 46,
-		9, 17, 13, 33, 23, 22, 26,
+		20, 12, 8, 11, 5, 7, 27, 9, 25, 7, 31, 7, 7, 5, 26, 13,
+		10, 6, 5, 4, 8, 16, 77, 15, 10, 7, 17, 4, 59, 10, 10, 8,
+		23, 15, 12, 15, 10, 64, 4, 7, 9, 7, 6, 7, 4, 6, 46, 9,
+		17, 13, 33, 23, 22, 26,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -402,7 +416,7 @@ func texts(lang string) *i18n.Texts {
 
 // suppliedTexts are the messages without arguments other packages
 // supply, by language and index.
-var suppliedTexts = map[string]*[numTexts]string{}
+var suppliedTexts atomic.Pointer[map[string]*[numTexts]string]
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
@@ -412,11 +426,30 @@ func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
 	}
+	st := suppliedTexts.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if t := suppliedTexts[lang]; t != nil && t[i] != "" {
-			return t[i]
-		}
-		if lang == "" {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if s, ok := msgs.overlay.Text(lang, keyOfText[i]); ok {
+					return s
+				}
+			}
+			if st != nil {
+				if t := (*st)[lang]; t != nil && t[i] != "" {
+					return t[i]
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if s, ok := msgs.overlay.Text(Source, keyOfText[i]); ok {
+					return s
+				}
+			}
+			if st != nil {
+				if t := (*st)[Source]; t != nil && t[i] != "" {
+					return t[i]
+				}
+			}
 			return textsEn.At(i)
 		}
 		if t := texts(lang); t != nil {
@@ -432,26 +465,49 @@ func (msgs Messages) text(i int) string {
 //
 //go:noinline
 func textFor(cx *core.Scope, i int) string {
-	return In(i18n.Language(cx)).text(i)
+	overlay := Catalog.Overlay(cx)
+	return Messages{lang: Catalog.MatchFor(cx, i18n.Language(cx)), overlay: overlay}.text(i)
+}
+
+// Register the catalog's message schema for runtime partial merges.
+func init() {
+	Catalog.Define(keyOfText[:],
+		i18n.MessageSpec{Key: "localStartFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "navExternalMessage", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "runningSessions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+	)
 }
 
 // Supply adds the messages t has in lang to the catalog, over its own.
 // nsgo writes the calls, in the package that supplies them, which runs
 // them as it initializes.
 func Supply(lang string, t Translation) {
+	supplyMu.Lock()
+	defer supplyMu.Unlock()
 	if len(t.Texts) > 0 {
-		st := suppliedTexts[lang]
-		if st == nil {
-			st = new([numTexts]string)
-			suppliedTexts[lang] = st
+		next := map[string]*[numTexts]string{}
+		if old := suppliedTexts.Load(); old != nil {
+			next = make(map[string]*[numTexts]string, len(*old)+1)
+			maps.Copy(next, *old)
+		}
+		var st [numTexts]string
+		if prev := next[lang]; prev != nil {
+			st = *prev
 		}
 		for i, key := range keyOfText {
 			if s, ok := t.Texts[key]; ok {
 				st[i] = s
 			}
 		}
+		next[lang] = &st
+		suppliedTexts.Store(&next)
 	}
-	s := supplied[lang]
+	next := map[string]Translation{}
+	if old := supplied.Load(); old != nil {
+		next = make(map[string]Translation, len(*old)+1)
+		maps.Copy(next, *old)
+	}
+	s := next[lang]
 	if t.LocalStartFailed != nil {
 		s.LocalStartFailed = t.LocalStartFailed
 	}
@@ -461,7 +517,8 @@ func Supply(lang string, t Translation) {
 	if t.RunningSessions != nil {
 		s.RunningSessions = t.RunningSessions
 	}
-	supplied[lang] = s
+	next[lang] = s
+	supplied.Store(&next)
 	Catalog.Add(lang)
 }
 
@@ -707,9 +764,30 @@ func (msgs Messages) LocalStartFailed(reason string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LocalStartFailed(reason))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].LocalStartFailed; f != nil {
-			return f(reason)
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "localStartFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LocalStartFailed; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "localStartFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LocalStartFailed; f != nil {
+					return f(reason)
+				}
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -930,9 +1008,30 @@ func (msgs Messages) NavExternalMessage(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NavExternalMessage(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].NavExternalMessage; f != nil {
-			return f(host)
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "navExternalMessage", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NavExternalMessage; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "navExternalMessage", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NavExternalMessage; f != nil {
+					return f(host)
+				}
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -1202,9 +1301,30 @@ func (msgs Messages) RunningSessions(count string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RunningSessions(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].RunningSessions; f != nil {
-			return f(count)
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "runningSessions", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RunningSessions; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "runningSessions", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RunningSessions; f != nil {
+					return f(count)
+				}
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -1289,13 +1409,6 @@ func Secrets(cx *core.Scope) string { return textFor(cx, textSecrets) }
 
 // Secrets is the package's Secrets in the language of msgs.
 func (msgs Messages) Secrets() string { return msgs.text(textSecrets) }
-
-// SecretsSummary says "Shared vault and 1Password"
-// in the language the app shows under cx.
-func SecretsSummary(cx *core.Scope) string { return textFor(cx, textSecretsSummary) }
-
-// SecretsSummary is the package's SecretsSummary in the language of msgs.
-func (msgs Messages) SecretsSummary() string { return msgs.text(textSecretsSummary) }
 
 // Plugins says "Plugins"
 // in the language the app shows under cx.

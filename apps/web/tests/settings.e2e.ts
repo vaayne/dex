@@ -46,7 +46,7 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   expect(new URL(await browser.url()).pathname).toBe("/settings/general");
 
   const pages = screen.getByRole("navigation", "Settings pages", { exact: true });
-  await expect(pages.getByRole("link")).toHaveCount(5);
+  await expect(pages.getByRole("link")).toHaveCount(4);
   await expect(pages.getByRole("link", "General", { exact: true })).toHaveAttribute("aria-current", "page");
   expect(
     await browser.evaluate(() => {
@@ -62,11 +62,6 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   await expect(browser).toHaveURL("/settings/providers");
   await screen.getByRole("heading", "Connections", { exact: true }).waitFor();
 
-  await pages.getByRole("link", "Secrets", { exact: true }).tap();
-  await expect(browser).toHaveURL("/settings/secrets");
-  await expect(screen.getByRole("heading", "Secret vault", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", "1Password", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("button", "Add Runner")).toHaveCount(0);
   await pages.getByRole("link", "Runners", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/runners");
   await expect(screen.getByRole("heading", "Local", { exact: true })).toBeVisible();
@@ -107,7 +102,7 @@ test("keeps all Settings pages available in a narrow browser", async ({ app, bro
   await expect(browser).toHaveURL("/settings/general");
   await expect(screen.getByRole("button", /^Open navigation/)).toBeVisible();
   const pages = screen.getByRole("navigation", "Settings pages");
-  await expect(pages.getByRole("link")).toHaveCount(5);
+  await expect(pages.getByRole("link")).toHaveCount(4);
   await pages.getByRole("link", "About", { exact: true }).click();
   await expect(browser).toHaveURL("/settings/about");
 });
@@ -131,24 +126,27 @@ test("uses the single-page Bot settings profile and unified Secrets", async ({ a
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Settings", { exact: true }).tap();
   await expect(browser).toHaveURL("/b/default/bot");
 
-  // Integrations drills down from the Capabilities card and breadcrumbs back to Settings.
-  await screen.getByRole("link", /Skills, MCP servers/).tap();
+  await expect(screen.getByRole("link", /Inherited shared secrets/)).toHaveCount(0);
+  await screen.getByRole("link", /MCP, Skills, Plugins, and Secrets/).tap();
   await expect(browser).toHaveURL("/b/default/integrations");
-  await expect(screen.getByRole("heading", "Integrations", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", "MCP servers", { exact: true })).toBeVisible();
+  const tabs = screen.getByRole("group", "Integration type");
+  await expect(tabs.getByRole("button")).toHaveCount(4);
+  await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
   await screen.getByRole("button", "Reload", { exact: true }).tap();
-  await expect(screen.getByRole("button", "Reload", { exact: true })).toBeVisible();
-  await expect(screen.getByText("Could not reload tools and MCP servers")).toHaveCount(0);
-  await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Settings", { exact: true }).tap();
-  await expect(browser).toHaveURL("/b/default/bot");
-
-  // Bot Secrets stays inside the Bot with inherited shared secrets plus Bot-specific overrides.
-  await screen.getByRole("link", /Inherited shared secrets/).tap();
-  await expect(browser).toHaveURL("/b/default/secrets");
+  await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
+  await tabs.getByRole("button", "Skills").tap();
+  await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
+  await tabs.getByRole("button", "Plugins").tap();
+  await expect(screen.getByRole("heading", "Plugin tools", { exact: true })).toBeVisible();
+  await tabs.getByRole("button", "Secrets").tap();
+  await expect(browser).toHaveURL("/b/default/integrations?section=secrets");
+  await expect(tabs.getByRole("button", "Secrets")).toHaveAttribute("aria-pressed", "true");
+  await expect(screen.getByRole("heading", "Integrations", { exact: true })).toBeVisible();
   await expect(screen.getByRole("heading", "Secret vault", { exact: true })).toBeVisible();
   await expect(screen.getByRole("heading", "Shared secrets", { exact: true })).toBeVisible();
   await expect(screen.getByRole("heading", "1Password", { exact: true })).toHaveCount(0);
+  await app.open("/b/default/secrets");
+  await expect(browser).toHaveURL("/b/default/integrations?section=secrets");
   await screen.getByRole("navigation", "Breadcrumb").getByRole("link", "Settings", { exact: true }).tap();
   await expect(browser).toHaveURL("/b/default/bot");
 });

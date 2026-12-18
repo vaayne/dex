@@ -242,18 +242,24 @@ sets the order of the shell and workspace changes.
   and the platform's isolation limits. Keep Source available without running
   scripts. See
   [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
-- **Settings.** Keep Global Settings focused on five system areas (`General`,
-  `Providers`, `Runners`, `Secrets`, and `About`). On Web and desktop, open Settings directly at General with Settings sub-navigation beside the page. On iOS and Android, open `/settings` as a grouped navigation list, then push General, Providers, Runners, Secrets, or About as a child page with a Settings back control. Keep Appearance, a compact native Workspace row when embedded, Bot defaults, and Archived bots. `Secrets` manages the shared Vault and
-  1Password.
-- **Integrations.** Put `MCP servers`, `Skills`, and `Plugins` in the top-level
-  `Integrations` directory so all capability extensions live in one place.
+- **Settings.** Keep Global Settings focused on four system areas (`General`,
+  `Providers`, `Runners`, and `About`). On Web and desktop, open Settings
+  directly at General with Settings sub-navigation beside the page. On iOS and
+  Android, open `/settings` as a grouped navigation list, then push General,
+  Providers, Runners, or About as a child page with a Settings back control.
+  Keep Appearance, a compact native Workspace row when embedded, and Bot
+  defaults.
+- **Integrations.** Put `MCP`, `Skills`, `Plugins`, and `Secrets` in the
+  top-level `Integrations` directory and in each Bot's `Integrations` page as
+  four tabs (`MCP | Skills | Plugins | Secrets`) so all capability extensions
+  and secret configuration live in one place. Keep `/settings/secrets` and
+  `/b/$botId/secrets` as redirects to the Secrets tab.
 - **Bot Profile.** Render Bot settings (`/b/$botId/bot`) as a single-column
   profile page with no top sub-navigation bar: Profile & Model, Instructions,
-  inline Channels (drilling into per-channel setup), Capabilities rows
-  (drilling into Bot Integrations and Bot Secrets, which stay inside the Bot
-  and show inherited shared entries alongside Bot overrides), and Archive.
-  Show clickable `Bot / Settings / Page` breadcrumbs on both Web and native
-  shells.
+  inline Channels (drilling into per-channel setup), one Capabilities row
+  (drilling into Bot Integrations, which stays inside the Bot and shows
+  inherited shared entries alongside Bot overrides), and Delete. Show clickable
+  `Bot / Settings / Page` breadcrumbs on both Web and native shells.
 - **Board.** Use a wide page (`max-w-[1120px]`) with one quick-add bar and a
   3-layer "ball in whose court" layout:
   1. Full-width **Needs you** at the top (the single `primary` focal anchor,

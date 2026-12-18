@@ -81,6 +81,7 @@ func (s *workspaceShell) commandItems(cx *core.Scope) []base.CommandItem {
 	add(navigation, locales.Artifacts(cx), artifactsPath)
 	add(navigation, locales.TabIntegrations(cx), "/integrations")
 	add(navigation, locales.Plugins(cx), "/integrations?section=plugins")
+	add(navigation, locales.Secrets(cx), "/integrations?section=secrets")
 	add(navigation, locales.AllSessions(cx), "/sessions")
 	add(navigation, locales.TabSettings(cx), "/settings")
 	for _, item := range configurationPages {
