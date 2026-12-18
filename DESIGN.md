@@ -263,15 +263,19 @@ display-tier title floor and touch targets.
 [Spectrum attention hierarchy](https://spectrum.adobe.com/foundations/attention-hierarchy).
 Current: 4px spacing scale (4/8/12/16/24/32 plus the 1px hairline and 10px
 icon gap); content measures 816/1120, chat column 760/1280; radii and row
-minimums generated per density. Adopted: spacing comes from the Tailwind
-scale; arbitrary px/rem values must land on the 4px grid; radii are the
-generated dex radii or the Tailwind scale; pages compose through
+minimums generated per density. Use whole or half steps on the Tailwind
+spacing scale. Half steps keep compact controls and icons aligned. Use
+4px multiples for literal px/rem spacing and sizes. Use named or generated
+radii on components. Pages compose through
 `FramedPage`/`MainPane` with the §2/§6 geometry for Chat, Sidebar, Board,
 and Settings. Exceptions: viewport-relative sizes (`%`, `vw`, `dvh`) and
 line-relative caps (`lh`) for content sizing, `env()` safe-area insets, and
-1px hairlines are deliberate non-grid values. Verification: lint's
-spacing/size/radius rules (px and rem checked, em rejected for spacing);
-sidebar geometry and drawer-row contracts in the browser suite.
+hairlines (1px on Web, 0.5pt or 1pt on native) are deliberate non-grid
+values. Only the streaming caret and
+working spinner need fixed optical adjustments in `styles.css`. Lint checks
+their exact declarations. The same layout checks cover CSS, JSX style
+strings and Tailwind classes throughout `src`, including `components/ui`.
+Browser contracts check sidebar geometry and drawer rows.
 
 **Components and states.** Sources: [Spectrum Button](https://spectrum.adobe.com/web/rsp/components/button),
 [HIG buttons](https://developer.apple.com/design/human-interface-guidelines/buttons),
@@ -291,13 +295,13 @@ accent actions per core screen (≤1).
 Current: named entrance/spinner/step classes in `styles.css`, strong ease
 curve defined once, durations generated from `meta.motion`. Adopted: motion
 communicates state or spatial continuity only; components use named
-`dex-anim-*`/`dex-rise-in` classes or stock `animate-*`; no component carries
-its own duration or easing. Exceptions: E5; the reduced-motion kill switch
-(0.01ms) is the mechanism that enforces reduction and is the one sanctioned
-raw duration. Verification: lint bans arbitrary `animate-[…]`,
-`duration-[…]`, `ease-[…]`, raw CSS durations, and non-token duration
-variables; the reduced-motion contract emulates `prefers-reduced-motion`
-and asserts collapsed durations.
+`dex-anim-*`/`dex-rise-in` classes or stock `animate-*`. Tailwind duration
+and delay utilities must use a value from `meta.motion.durations` or zero
+to disable motion. CSS uses the generated variables. The reduced-motion
+rule uses 0.01ms to preserve completion events (E5). Lint rejects arbitrary
+motion utilities, raw nonzero CSS durations outside that rule and unknown
+duration tokens. The browser contract emulates `prefers-reduced-motion`
+and checks the resulting durations.
 
 **Accessibility.** Sources: [HIG accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility),
 [Material accessible design](https://m3.material.io/foundations/accessible-design/overview),
@@ -655,14 +659,12 @@ enabled.
 - Follow [verification](.agents/rules/verification.md) for Web checks,
   screenshots, and native-host and keyboard checks.
 - Static gates run with `mise run check web` (and `mise run check native` for
-  Go). The design lint (`check-design-lint.mjs`, §3) rejects bare status
-  colors, business-layer platform branching, direct dialog primitives,
-  arbitrary type sizes/weights/leadings, off-grid spacing/sizing/radii,
-  component-carried motion durations, banned inline styles, hand-set
-  emphasis attributes, and `outline-none` without a focus replacement.
-  Every rule carries `--self-test` positive/negative fixtures and reports
-  file, line, reason, and the compliant replacement.
-- Browser contracts run with `cd apps/web && bunx --no-install e2e run tests/design-contract.e2e.ts`,
+  Go). The Web guard rejects bare status colors, business-layer platform
+  branching and direct dialog imports outside overlay owners. The design
+  lint (`check-design-lint.mjs`, §3) checks type, layout, motion, inline
+  styles, emphasis attributes and focus replacements. Run `--self-test`
+  for its positive and negative fixtures.
+- Browser contracts run with `mise run e2e tests/design-contract.e2e.ts`,
   and in CI for every UI change (check-fast `design-contract` job). The suite
   checks focal accents (title tier, background layers, ≤1 accent action),
   keyboard focus rings, reduced-motion durations, production absence of the

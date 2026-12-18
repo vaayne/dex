@@ -163,6 +163,8 @@
 }
 
 :root {
+  --dex-duration-100: 100ms;
+  --dex-duration-150: 150ms;
   --dex-duration-160: 160ms;
   --dex-duration-180: 180ms;
   --dex-duration-200: 200ms;

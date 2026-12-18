@@ -1,18 +1,17 @@
 // Design lint: statically decidable Dex design rules for Web (TSX/CSS) and
 // native Go. Docs explain the rules; this checker enforces them. Numeric
-// sources are shared, never re-typed here: type sizes, radii, and motion
+// sources are shared, never re-typed here: radii and motion
 // durations come from apps/web/theme/tokens.json (the same file the theme
 // generator reads), spacing follows the 4px grid in DESIGN.md.
 //
 // Web rules (TSX and CSS under apps/web/src, tests exempt as fixtures):
 //   font-size / font-weight / line-height arbitrary values and CSS literals
-//   spacing and sizing arbitrary values off the 4px grid (px or rem)
-//   arbitrary border radii
+//   spacing, sizing, and radii in Tailwind utilities and style declarations
 //   arbitrary motion (animate/duration/ease values in classes, raw durations
 //     or easings in CSS; durations must be generated --dex-duration-* vars)
 //   banned inline-style properties and numeric inline sizes
 //   hand-set data-emphasis / data-slot="button" outside ui/button.tsx
-//   outline-none without a focus-visible replacement (stock ui/ exempt)
+//   outline-none without a focus-visible replacement on focusable elements
 // Native rules (apps/native Go, tests and generated tokens exempt):
 //   FontSize literals outside widgets.go (use shellSizes(cx) token sizes)
 //   numeric FontWeight literals
@@ -20,11 +19,12 @@
 //   CornerRadius literals outside the token radii (dot halves excepted)
 //   LineHeight literals off the 4px grid
 //
-// Usage: node .mise/scripts/check-design-lint.mjs [--native|--self-test]
+// Usage: node .mise/scripts/check-design-lint.mjs [--native|--self-test|--self-test-native]
 // Wired into .mise/scripts/check-web and .mise/scripts/check-native-colors,
 // so `mise run check` locally and PR CI run the identical rules.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,15 +32,6 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const tokens = JSON.parse(readFileSync(`${root}/apps/web/theme/tokens.json`, "utf8"));
 const sizes = tokens.meta.sizes;
-const tokenFontSizes = new Set(
-  Object.values(sizes)
-    .flatMap((tier) =>
-      Object.entries(tier)
-        .filter(([key]) => /^(title-lg|title|body|detail|section|caption)$/.test(key))
-        .map(([, value]) => value),
-    )
-    .filter((value) => typeof value === "number"),
-);
 const tokenRadii = new Set(
   Object.values(sizes)
     .flatMap((tier) =>
@@ -66,189 +57,243 @@ function trackedFiles(patterns) {
   return out.split("\n").filter(Boolean);
 }
 
-// A multiple-of-4 check shared by the px and rem forms. rem converts at the
-// 16px root the Tailwind scale is built on; em is relative to local font
-// size, so it can never prove grid compliance and is always rejected.
-function gridViolation(raw) {
-  const value = raw.trim();
-  if (/^(calc|min|max|clamp|var|env)\(/.test(value)) return null;
-  let m = /^([0-9]*\.?[0-9]+)px$/.exec(value);
-  if (m) return Number(m[1]) % 4 === 0 ? null : `${value} is off the 4px spacing grid`;
-  m = /^([0-9]*\.?[0-9]+)rem$/.exec(value);
-  if (m) return (Number(m[1]) * 16) % 4 === 0 ? null : `${value} is off the 4px spacing grid`;
-  if (/^[0-9]*\.?[0-9]+(vw|vh|dvw|dvh|svw|svh|lvw|lvh|lh|%)$/.test(value)) return "relative-length";
-  if (/^[0-9]*\.?[0-9]+em$/.test(value)) return "em-length";
-  return `unsupported arbitrary length ${value}`;
+const SPACING = /^(?:padding|margin|scroll-(?:margin|padding)|inset|gap|translate)(?:-|$)|^(?:top|right|bottom|left|column-gap|row-gap)$/;
+const SIZE = /^(?:(?:min|max)-)?(?:width|height|inline-size|block-size)$|^(?:flex-basis|size)$/;
+const RADIUS = /^border(?:-[a-z]+)*-radius$/;
+const TW_SPACING = /^(?:[pm][xytrblse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xyse])?|start|end|top|right|bottom|left|scroll-[mp][xytrblse]?|translate(?:-[xyz])?)$/;
+const TW_SIZE = /^(?:(?:min|max)-)?[wh]$|^(?:size|basis)$/;
+const TW_RADIUS = /^rounded(?:-[trblse]{1,2})?$/;
+const STATIC_FUNCTION = /^(?:calc|min|max|clamp|var|env|fit-content|--spacing)\(/;
+
+let ts, postcss;
+function loadWebParsers() {
+  const requireWeb = createRequire(join(root, "apps/web/package.json"));
+  ts = requireWeb("typescript");
+  postcss = requireWeb("postcss");
 }
 
-const SPACING_PREFIX =
-  "(?:p[xytrbl]?|m[xytrbl]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?|top|right|bottom|left|scroll-m[xytrbl]?|scroll-p[xytrbl]?|translate-[xy])";
-const SIZE_PREFIX = "(?:w|h|min-w|max-w|min-h|max-h|size|basis)";
+function lengthProblem(value, kind, property) {
+  if (STATIC_FUNCTION.test(value) || /^--[\w-]+$/.test(value)) return;
+  const length = /^([+-]?(?:\d*\.)?\d+)([a-z%]*)$/i.exec(value);
+  if (!length) {
+    if (/^(?:auto|none|normal|min-content|max-content|fit-content|stretch|inherit|initial|unset|revert(?:-layer)?)$/.test(value)) return;
+    return "unsupported length";
+  }
+  const number = Number(length[1]);
+  const unit = length[2].toLowerCase();
+  if (number === 0 && !unit) return;
+  if (unit === "px" || unit === "rem") {
+    const px = unit === "rem" ? number * 16 : number;
+    if (px % 4 === 0 || (kind === "radius" && tokenRadii.has(px))) return;
+    return "off the 4px grid";
+  }
+  if (kind === "size" && /^(?:[dls]?v[wh]|lh|%)$/.test(unit)) return;
+  // Percentage offsets position an element relative to its container or itself.
+  if (unit === "%" && /^(?:top|right|bottom|left|start|end|translate|inset)(?:-|$)/.test(property)) return;
+  return "unsupported length unit";
+}
 
-function checkArbitraryLengths(file, text, kind, lineNo) {
-  const prefix = kind === "spacing" ? SPACING_PREFIX : SIZE_PREFIX;
-  const re = new RegExp(`(^|[\\s"'\\\`])((?:[a-z-]+:)*-?${prefix})-\\[([^\\]]+)\\]`, "g");
-  for (const match of text.matchAll(re)) {
-    const [, , cls, raw] = match;
-    const problem = gridViolation(raw);
-    if (!problem) continue;
-    const relative = problem === "relative-length" || problem === "em-length";
-    if (relative && kind === "size" && !raw.includes("em")) continue;
-    if (relative && kind === "size") {
-      report(file, lineNo, `${kind}-arbitrary`, `${cls}-[${raw}]: em lengths cannot be grid-checked`, "use the Tailwind scale, a generated dex size, or a px/rem multiple of 4");
+function checkLengths(add, kind, property, value) {
+  // Radius may have separate horizontal and vertical sizes.
+  const values = kind === "radius" ? postcss.list.split(value, [" ", "\t", "\r", "\n", "/"]) : postcss.list.space(value);
+  for (const part of values) {
+    const problem = lengthProblem(part, kind, property);
+    if (problem)
+      add(`${kind}-literal`, `${property}: ${part} is ${problem}`, "use the spacing scale, a generated token, or a px/rem multiple of 4");
+  }
+}
+
+function layoutKind(property) {
+  if (SPACING.test(property)) return "spacing";
+  if (SIZE.test(property)) return "size";
+  if (RADIUS.test(property)) return "radius";
+}
+
+function utilityName(candidate) {
+  let start = 0;
+  let depth = 0;
+  for (let i = 0; i < candidate.length; i++) {
+    const char = candidate[i];
+    if (char === "\\") i++;
+    else if (char === "[") depth++;
+    else if (char === "]") depth--;
+    else if (char === ":" && depth === 0) start = i + 1;
+  }
+  return candidate.slice(start).replace(/^!|!$/g, "");
+}
+
+function checkClasses(add, value) {
+  for (const candidate of value.split(/\s+/)) {
+    // Colons inside arbitrary variants, properties, and values are literal.
+    const cls = utilityName(candidate);
+    if (/^text-\[|^\[font-size:/.test(cls))
+      add("font-size-arbitrary", "arbitrary font-size bypasses the type scale", "use a Tailwind text size or text-dex-body/detail/section/title/caption");
+    if (/^font-\[|^\[font-weight:/.test(cls))
+      add("font-weight-arbitrary", "arbitrary font-weight bypasses the weight scale", "use font-medium/semibold/bold or font-dex-display");
+    if (/^leading-\[|^\[line-height:/.test(cls))
+      add("line-height-arbitrary", "arbitrary line-height bypasses the leading scale", "use a Tailwind leading-* utility");
+
+    if (/^(?:animate|duration|ease|delay)-\[|^\[(?:animation|transition)(?:-[a-z]+)?:/.test(cls) || /^transition-\[.*\d(?:ms|s)\b/.test(cls))
+      add("motion-arbitrary", `${candidate} uses arbitrary motion`, "compose motion in styles.css from --dex-duration-* tokens");
+    const duration = /^(?:animate-)?(?:duration|delay)-(\d+(?:\.\d+)?)$/.exec(cls);
+    if (duration && Number(duration[1]) !== 0 && !tokenDurations.has(Number(duration[1])))
+      add("motion-token", `${candidate} is absent from tokens.json meta.motion.durations`, "use a duration from tokens.json meta.motion");
+
+    const arbitraryProperty = /^\[([a-z-]+):(.+)\]$/.exec(cls);
+    const arbitraryValue = /^-?([a-z-]+)-\[(.+)\]$/.exec(cls);
+    const numeric = /^-?([a-z-]+)-(\d+(?:\.\d+)?)$/.exec(cls);
+    const [, name, raw] = arbitraryProperty ?? arbitraryValue ?? numeric ?? [];
+    if (!name) continue;
+    const kind = arbitraryProperty ? layoutKind(name) :
+      TW_SPACING.test(name) ? "spacing" : TW_SIZE.test(name) ? "size" : TW_RADIUS.test(name) ? "radius" : undefined;
+    if (!kind) continue;
+    if (kind === "radius") {
+      if (raw !== "inherit" && !/^(?:var\(|--[\w-]+$)/.test(raw))
+        add("radius-arbitrary", `${candidate} uses an arbitrary radius`, "use rounded-dex-group/field or the Tailwind rounded scale");
+    } else if (numeric) {
+      // Tailwind's named scale includes half steps (2px).
+      if (Number(raw) * 2 % 1 !== 0)
+        add(`${kind}-literal`, `${candidate} is off the Tailwind half-step scale`, "use a whole or half-step Tailwind spacing utility");
+    } else {
+      checkLengths(add, kind, name, raw.replace(/(?<!\\)_/g, " "));
+    }
+  }
+}
+
+const CSS_EXCEPTIONS = new Map([
+  // WKWebView zooms when a smaller text field receives focus.
+  ['.dex-mobile :is(input, textarea, select, [contenteditable]:not([contenteditable="false"]))', new Map([["font-size", "16px"]])],
+  // The caret aligns with the active prose line and uses a thin stroke.
+  [".stream-caret", new Map([
+    ["width", "2px"], ["height", "1.05em"], ["margin-left", "1.5px"], ["translate", "0 -0.5px"], ["border-radius", "1px"],
+  ])],
+  // The working indicator uses a 15px circular ring.
+  [".dex-spinner", new Map([["width", "15px"], ["height", "15px"], ["border-radius", "50%"]])],
+]);
+const STYLES_CSS = "apps/web/src/styles.css";
+
+function checkCss(file, text, atLine) {
+  const css = postcss.parse(text, { from: file });
+  css.walkAtRules("apply", (rule) => checkClasses(atLine(rule.source.start.line), rule.params));
+  css.walkDecls((decl) => {
+    const { value, parent } = decl;
+    const property = decl.prop.toLowerCase();
+    const add = atLine(decl.source.start.line);
+    const kind = layoutKind(property);
+    if (file === STYLES_CSS && parent.type === "rule" && CSS_EXCEPTIONS.get(parent.selector)?.get(property) === value) return;
+    if (kind) checkLengths(add, kind, property, value);
+    for (const [, duration] of value.matchAll(/var\(\s*--dex-duration-(\d+)\s*[,)]/g))
+      if (!tokenDurations.has(Number(duration)))
+        add("motion-token", `duration token --dex-duration-${duration} is not in tokens.json meta.motion`, "use a duration from tokens.json meta.motion");
+    if (/^(?:animation|transition)(?:-|$)/.test(property)) {
+      for (const [, duration, unit] of value.matchAll(/(?<![\w.-])([+-]?(?:\d*\.)?\d+)(ms|s)\b/gi)) {
+        // Reduced motion still needs a transition end event.
+        const reducedMotion = duration === "0.01" && unit === "ms" &&
+          /^(?:animation|transition)-duration$/.test(property) && value === "0.01ms" &&
+          parent.parent?.name === "media" && parent.parent.params === "(prefers-reduced-motion: reduce)";
+        if (Number(duration) !== 0 && !reducedMotion)
+          add("motion-arbitrary", `raw duration ${duration}${unit} in CSS`, "use a generated --dex-duration-* variable from tokens.json");
+      }
+    }
+    if (/cubic-bezier\(/.test(value) && file !== STYLES_CSS)
+      add("motion-arbitrary", "cubic-bezier easing outside styles.css", "define motion once in styles.css (--ease-out-strong)");
+    if (property === "font-size" && !value.startsWith("var(--dex-"))
+      add("font-size-literal", `CSS font-size: ${value}`, "use var(--dex-body) or a text-dex-* token (16px input guard excepted)");
+    if (property === "font-weight" && !value.startsWith("var(--"))
+      add("font-weight-literal", `CSS font-weight: ${value}`, "use var(--dex-weight-name) or font-dex-display");
+    if (property === "line-height" && !value.startsWith("var(") && !/^\d(?:\.\d+)?$/.test(value))
+      add("line-height-literal", `CSS line-height: ${value}`, "use a unitless ratio in styles.css or a leading-* utility");
+  });
+}
+
+const INLINE_BANNED = /^(?:fontSize|fontWeight|lineHeight|letterSpacing|color|background|backgroundColor|borderColor|borderRadius|(?:transition|animation)(?:Duration|Delay|TimingFunction)?|boxShadow)$/;
+const UI = "apps/web/src/components/ui/";
+// These Base UI popups receive programmatic focus. Their controls show focus.
+const FOCUS_POPUPS = new Map([
+  [`${UI}dialog.tsx`, "DialogPrimitive.Popup"],
+  [`${UI}drawer.tsx`, "DrawerPrimitive.Popup"],
+  [`${UI}dropdown-menu.tsx`, "MenuPrimitive.Popup"],
+]);
+
+function unwrap(node) {
+  while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node))
+    node = node.expression;
+  return node;
+}
+
+function checkInlineStyles(addAt, expression) {
+  const object = unwrap(expression);
+  if (ts.isConditionalExpression(object)) {
+    checkInlineStyles(addAt, object.whenTrue);
+    checkInlineStyles(addAt, object.whenFalse);
+    return;
+  }
+  if (!ts.isObjectLiteralExpression(object)) return;
+  for (const prop of object.properties) {
+    if (ts.isSpreadAssignment(prop)) checkInlineStyles(addAt, prop.expression);
+    if (!ts.isPropertyAssignment(prop)) continue;
+    const name = ts.isComputedPropertyName(prop.name) ? prop.name.expression : prop.name;
+    if (!ts.isIdentifier(name) && !ts.isStringLiteral(name)) continue;
+    if (ts.isComputedPropertyName(prop.name) && ts.isIdentifier(name)) continue;
+    const key = name.text;
+    const add = addAt(prop);
+    if (INLINE_BANNED.test(key)) {
+      add("inline-style", `inline style sets ${key}, bypassing tokens`, "use a semantic utility class or generated token");
       continue;
     }
-    report(
-      file,
-      lineNo,
-      `${kind}-arbitrary`,
-      `${cls}-[${raw}]: ${problem}`,
-      "use the spacing scale (p-4, gap-2, …) or an arbitrary px/rem multiple of 4",
-    );
-  }
-}
-
-const INLINE_BANNED_PROPS = [
-  "fontSize", "fontWeight", "lineHeight", "letterSpacing", "color",
-  "background", "backgroundColor", "borderColor", "borderRadius",
-  "transition", "animation", "boxShadow",
-];
-
-function checkInlineStyles(file, text) {
-  for (const style of text.matchAll(/(?<![\w-])style\s*=\s*\{\s*\{/g)) {
-    const start = style.index + style[0].length;
-    let depth = 1;
-    // Ignore braces inside strings and comments when finding the object end.
-    const tokens = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*|[{}]/g;
-    tokens.lastIndex = start;
-    for (let token; (token = tokens.exec(text)); ) {
-      if (token[0] === "{") depth++;
-      if (token[0] === "}") depth--;
-      if (depth !== 0) continue;
-
-      const body = text.slice(start, token.index);
-      const lineNo = text.slice(0, style.index).split("\n").length;
-      for (const prop of INLINE_BANNED_PROPS)
-        if (new RegExp(`\\b${prop}\\s*:`).test(body))
-          report(file, lineNo, "inline-style", `inline style sets ${prop}, bypassing tokens`, "use a semantic utility class or generated token");
-      const numeric = /\b(width|height|maxWidth|minWidth|maxHeight|minHeight|top|left|right|bottom|gap|margin[A-Za-z]*|padding[A-Za-z]*)\s*:\s*-?\d/.exec(body);
-      if (numeric)
-        report(file, lineNo, "inline-style", `inline style sets literal ${numeric[1]}`, "use a utility class or a data-driven variable");
-      break;
+    const property = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+    const kind = layoutKind(property);
+    if (!kind) continue;
+    const value = unwrap(prop.initializer);
+    if (ts.isNumericLiteral(value) ||
+      (ts.isPrefixUnaryExpression(value) && ts.isNumericLiteral(value.operand))) {
+      add("inline-style", `inline style sets literal ${key}`, "use a utility class or a data-driven variable");
+    } else if (ts.isStringLiteralLike(value)) {
+      checkLengths(add, kind, property, value.text);
     }
   }
 }
 
-function checkCssMotion(file, text) {
-  const css = text.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
-  for (const match of css.matchAll(/(?:^|(?<=[{;]))[ \t]*((?:animation|transition)(?:-[a-z]+)?\s*:[^;{}]+)/gm)) {
-    const declaration = match[1];
-    // The reduced-motion kill switch may use the raw 0.01ms duration.
-    const durations = [...declaration.matchAll(/(?<![\w-])(\d+(?:\.\d+)?)(ms|s)\b/g)]
-      .map((m) => m[0])
-      .filter((value) => value !== "0.01ms");
-    if (durations.length > 0) {
-      const lineNo = css.slice(0, match.index).split("\n").length;
-      report(file, lineNo, "motion-arbitrary", `raw duration ${durations.join(", ")} in CSS`, "use a generated --dex-duration-* variable from tokens.json");
-    }
-  }
-}
-
-function checkWebLine(file, line, lineNo, isCss) {
-  const inUi = file.includes("/components/ui/");
-  const add = (rule, detail, fix) => report(file, lineNo, rule, detail, fix);
-
-  if (!/\.(test)\./.test(file)) {
-    if (/\btext-\[/.test(line) || /\[font-size:/.test(line))
-      add("font-size-arbitrary", "arbitrary font-size bypasses the type scale", "use a Tailwind text size or text-dex-body/detail/section/title/caption");
-    if (/\bfont-\[/.test(line) || /\[font-weight:/.test(line))
-      add("font-weight-arbitrary", "arbitrary font-weight bypasses the weight scale", "use font-medium/semibold/bold or font-dex-display");
-    if (/\bleading-\[/.test(line) || /\[line-height:/.test(line))
-      add("line-height-arbitrary", "arbitrary line-height bypasses the leading scale", "use a Tailwind leading-* utility");
-  }
-
-  if (!inUi) {
-    checkArbitraryLengths(file, line, "spacing", lineNo);
-    checkArbitraryLengths(file, line, "size", lineNo);
-    if (/\brounded(?:-[a-z]+)?-\[(?!inherit\])/.test(line))
-      add("radius-arbitrary", "arbitrary border radius", "use rounded-dex-group/field or the Tailwind rounded scale");
-    if (/animate-\[/.test(line))
-      add("motion-arbitrary", "arbitrary animate value carries its own duration/easing", "use a dex-anim-* class from styles.css (durations are generated tokens)");
-    if (/\b(duration|ease)-\[/.test(line))
-      add("motion-arbitrary", "arbitrary duration/easing", "use a named Tailwind duration-* or a dex-anim-* class");
-    if (/^\s*.*\[(animation|transition):/.test(line) || /\[(animation|transition):[^\]]*\d+(ms|s)\b/.test(line))
-      add("motion-arbitrary", "arbitrary animation/transition property", "compose motion in styles.css from --dex-duration-* tokens");
-    if (/transition-\[[^\]]*\d+(?:ms|s)\b/.test(line))
-      add("motion-arbitrary", "duration inside arbitrary transition", "use a named duration-* utility with transition-[property] only");
-
-    if (!file.endsWith(".css")) {
-      if (/data-emphasis\s*=/.test(line) && !file.endsWith("components/ui/button.tsx"))
-        add("component-bypass", "hand-set data-emphasis outside the Button primitive", "pass variant to Button; it owns the emphasis mapping");
-      if (/data-slot\s*=\s*["{]\s*"?button"?/.test(line) && !file.endsWith("components/ui/button.tsx"))
-        add("component-bypass", 'hand-set data-slot="button" outside the Button primitive', "use the Button component");
-    }
-  }
-
-  if (isCss) {
-    const motionVar = /var\(--dex-duration-(\d+)\)/.exec(line);
-    if (motionVar && !tokenDurations.has(Number(motionVar[1])))
-      add("motion-token", `duration token --dex-duration-${motionVar[1]} is not in tokens.json meta.motion`, "add the value to tokens.json meta.motion.durations and regenerate the theme");
-    if (/cubic-bezier\(/.test(line) && !file.endsWith("src/styles.css"))
-      add("motion-arbitrary", "cubic-bezier easing outside styles.css", "define motion once in styles.css (--ease-out-strong)");
-    const fontSize = /font-size\s*:\s*([^;]+);/.exec(line);
-    if (fontSize && !fontSize[1].startsWith("var(--dex-") && fontSize[1].trim() !== "16px")
-      add("font-size-literal", `CSS font-size: ${fontSize[1].trim()}`, "use var(--dex-body) or a text-dex-* token (16px input guard excepted)");
-    const fontWeight = /font-weight\s*:\s*([^;]+);/.exec(line);
-    if (fontWeight && !fontWeight[1].startsWith("var(--"))
-      add("font-weight-literal", `CSS font-weight: ${fontWeight[1].trim()}`, "use var(--dex-weight-name) or font-dex-display");
-    const lineHeight = /line-height\s*:\s*([^;]+);/.exec(line);
-    if (lineHeight && !lineHeight[1].startsWith("var(") && !/^\d(?:\.\d+)?$/.test(lineHeight[1].trim()))
-      add("line-height-literal", `CSS line-height: ${lineHeight[1].trim()}`, "use a unitless ratio in styles.css or a leading-* utility");
-  }
-}
-
-function checkFocus(file, text) {
-  // outline-none must be paired with a focus-visible treatment in the same
-  // element, otherwise keyboard focus disappears. Programmatic-focus targets
-  // are exempt by design: tabIndex={-1} landmarks/headings (skip links, page
-  // titles, question cards), overlay panels that receive focus themselves
-  // (*Content primitives), and non-interactive elements never take focus.
-  let i = 0;
-  while (i < text.length) {
-    const start = text.indexOf("<", i);
-    if (start < 0) break;
-    let depth = 0;
-    let end = -1;
-    for (let j = start + 1; j < text.length; j++) {
-      const ch = text[j];
-      if (ch === "{") depth++;
-      else if (ch === "}") depth--;
-      else if (ch === ">" && depth === 0) { end = j; break; }
-    }
-    if (end < 0) break;
-    const tag = text.slice(start, end + 1);
-    i = end + 1;
-    if (!/outline-none/.test(tag) || /focus-visible/.test(tag)) continue;
-    const nameMatch = /^<([A-Za-z][A-Za-z0-9.]*)/.exec(tag);
-    const name = nameMatch ? nameMatch[1] : "";
-    if (/tabIndex=\{-1\}|tabIndex="-1"/.test(tag)) continue;
-    if (/^(main|section|h[1-6])$/.test(name)) continue;
-    if (/(Dialog|Popover|Drawer)Content/.test(name)) continue;
-    const focusable = /^(button|a|input|select|textarea)$/.test(name) || /tabIndex=\{(0|[1-9])\}/.test(tag);
-    if (!focusable) continue;
-    const lineNo = text.slice(0, start).split("\n").length;
-    report(file, lineNo, "focus-outline", "outline-none without focus-visible in the same element", "add focus-visible:ring-2 focus-visible:ring-ring (or use Button/Input primitives)");
-  }
+function checkFocus(file, tag, node, source, add) {
+  const props = node.attributes.properties.filter(ts.isJsxAttribute);
+  const classes = props.find((prop) => prop.name.getText(source) === "className")?.initializer?.getText(source);
+  if (!classes || !/\boutline-none\b/.test(classes) || /(?:^|[\s"'`])focus-visible:/.test(classes)) return;
+  const tabIndex = props.find((prop) => prop.name.getText(source) === "tabIndex")?.initializer?.getText(source);
+  if (/^(?:\{-1\}|["']-1["'])$/.test(tabIndex) || /^(?:main|section|h[1-6])$/.test(tag)) return;
+  if (/^(?:Dialog|Popover|Drawer)Content$/.test(tag)) return;
+  if (FOCUS_POPUPS.get(file) === tag) return;
+  const focusable = /^(?:[Bb]utton|a|[Ii]nput|select|[Tt]extarea)$|\.(?:Trigger|Input|Textarea|Popup)$/.test(tag) ||
+    /^(?:\{[0-9]+\}|["'][0-9]+["'])$/.test(tabIndex);
+  if (focusable)
+    add("focus-outline", "outline-none without focus-visible in the same element", "add focus-visible:ring-2 focus-visible:ring-ring (or use Button/Input primitives)");
 }
 
 function checkWebFile(file, text) {
-  const isCss = file.endsWith(".css");
-  text.split("\n").forEach((line, i) => checkWebLine(file, line, i + 1, isCss));
-  if (isCss) checkCssMotion(file, text);
-  else if (!file.includes("/components/ui/")) {
-    checkInlineStyles(file, text);
-    checkFocus(file, text);
+  const atLine = (line) => (rule, detail, fix) => report(file, line, rule, detail, fix);
+  if (file.endsWith(".css")) {
+    checkCss(file, text, atLine);
+    return;
   }
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const addAt = (node) => atLine(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1);
+  function visit(node) {
+    if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
+      checkClasses(addAt(node), node.text);
+    if (ts.isJsxAttribute(node)) {
+      const name = node.name.getText(source);
+      const add = addAt(node);
+      const expr = node.initializer && ts.isJsxExpression(node.initializer) && node.initializer.expression;
+      const value = expr ? unwrap(expr) : node.initializer;
+      if (name === "style" && value) checkInlineStyles(addAt, value);
+      if (file !== `${UI}button.tsx` &&
+        (name === "data-emphasis" || (name === "data-slot" && value && ts.isStringLiteralLike(value) && value.text === "button")))
+        add("component-bypass", `hand-set ${name} outside the Button primitive`, "use the Button component");
+    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))
+      checkFocus(file, node.tagName.getText(source), node, source, addAt(node));
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
 }
 
 function runWeb() {
@@ -261,17 +306,17 @@ function runWeb() {
 
 function checkNativeLine(file, line, lineNo) {
   const add = (rule, detail, fix) => report(file, lineNo, rule, detail, fix);
-  if (!file.endsWith("widgets.go")) {
+  if (file !== "apps/native/widgets.go") {
     const fontSize = /FontSize\s*:\s*(\d+)/.exec(line);
     if (fontSize)
       add("native-font-size", `FontSize: ${fontSize[1]} literal bypasses the generated sizes`, "use shellSizes(cx).Body/Detail/Caption/Section or ui.Type*");
   }
   if (/FontWeight\s*[:=]\s*\d/.test(line))
     add("native-font-weight", "numeric FontWeight literal", "use ui.Medium/Semibold/Bold or sizes.WeightName");
-  for (const [, field, value] of line.matchAll(/(MinWidth|MinHeight|MaxWidth|MaxHeight|Width|Height)\s*[:=]\s*core\.Pt\((\d+)\)/g)) {
-    // A 1pt rule is a platform hairline (dividers), not a layout size.
+  for (const [, field, value] of line.matchAll(/(MinWidth|MinHeight|MaxWidth|MaxHeight|Width|Height)\s*[:=]\s*core\.Pt\((\d+(?:\.\d+)?)\)/g)) {
+    // Dividers use 1pt or one physical pixel on a 2x display (Quick Ask).
     const points = Number(value);
-    if (points !== 1 && points % 4 !== 0)
+    if (points !== 0.5 && points !== 1 && points % 4 !== 0)
       add("native-size-grid", `${field} core.Pt(${value}) is off the 4pt grid`, "round to a multiple of 4 or use a shellSizes token");
   }
   const radius = /CornerRadius\s*:\s*(\d+)/.exec(line);
@@ -312,18 +357,20 @@ const selfTestCases = [
   ["web", `<div className="rounded-[9px]" />`, true],
   ["web", `<div className="rounded-dex-group" />`, false],
   ["web", `<div className="animate-[pop-in_160ms_ease_both]" />`, true],
-  ["web", `<div className="dex-anim-pop-sm duration-150" />`, false],
-  ["web", `style={{ fontSize: 13 }}`, true],
+  ["web", `<div className="dex-anim-pop-sm duration-160" />`, false],
+  ["web", `<p style={{ fontSize: 13 }} />`, true],
   ["web", `<p style={{
     fontSize: 13
   }}>x</p>`, true],
   ["web", `<p style={{
     width: \`\${usage.pct}%\`
   }}>x</p>`, false],
-  ["web", `style={{ width: w.value + "%" }}`, false],
-  ["web", `style={{ maxWidth: 390 }}`, true],
+  ["web", `<p style={{ width: w.value + "%" }} />`, false],
+  ["web", `<p style={{ maxWidth: 390 }} />`, true],
   ["web", `<span data-emphasis="accent" />`, true],
   ["css", `.a { font-size: 13px; }`, true],
+  ["css", `.a { font-size: 16px; }`, true],
+  ["css", `.dex-mobile :is(input, textarea, select, [contenteditable]:not([contenteditable="false"])) { font-size: 16px; }`, false],
   ["css", `.a { font-size: var(--dex-body); }`, false],
   ["css", `.a { animation: pop 160ms ease-out; }`, true],
   ["css", `.a { transition: width var(--dex-duration-240), opacity 240ms; }`, true],
@@ -338,10 +385,56 @@ const selfTestCases = [
   ["css", `.a { animation: pop var(--dex-duration-160) ease-out; }`, false],
   ["css", `.a { animation: pop var(--dex-duration-999) ease-out; }`, true],
   ["css", `@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }`, false],
+  ["web", `<button className="p-[13px]" />`, true, `${UI}button.tsx`],
+  ["web", `<button className="rounded-[9px]" />`, true, `${UI}button.tsx`],
+  ["web", `<button className="outline-none" />`, true, `${UI}button.tsx`],
+  ["web", `<button className="outline-none focus-visible:ring-2" data-emphasis="accent" />`, false, `${UI}button.tsx`],
+  ["web", `<button data-emphasis="accent" />`, true, `${UI}toggle.tsx`],
+  ["web", `<MenuPrimitive.Popup className="outline-none" />`, false, `${UI}dropdown-menu.tsx`],
+  ["web", `<MenuPrimitive.Popup className="outline-none" />`, true, `${UI}button.tsx`],
+  ["web", `<DialogPrimitive.Popup className="outline-none" />`, false, `${UI}dialog.tsx`],
+  ["web", `<DrawerPrimitive.Popup className="outline-none" />`, false, `${UI}drawer.tsx`],
+  ["web", `<p style={{ padding: "13px" }} />`, true, `${UI}button.tsx`],
+  ["web", `<p style={{ padding: "13px" }} />`, true, "apps/web/src/routes/a.tsx"],
+  ["web", `<p style={open ? { padding: "13px" } : {}} />`, true],
+  ["web", `<p style={{ ...{ transitionDuration: "347ms" } }} />`, true],
+  ["web", `<p style={{ padding: "12px", top: "50%" }} className="translate-x-[-50%]" />`, false],
+  ["web", `<p style={{ padding: \`4px 13px\` }} />`, true],
+  ["web", `<p style={{
+    padding: 13
+  }} />`, true],
+  ["web", `<p style={{ padding: "4px var(--gap)", width: "85vw" }} />`, false],
+  ["web", `<p className="p-3.25" />`, true],
+  ["web", `<p className="sm:data-[state=open]:w-3.25!" />`, true],
+  ["web", `<p className="[&>div]:[padding:4px_13px]" />`, true],
+  ["web", `<p className="[border-radius:9px]" />`, true],
+  ["web", `<p className="hover:[max-width:85vw] p-3.5 rounded-[inherit] -translate-x-1/2" />`, false],
+  ["web", `<p className="motion-safe:duration-347" />`, true],
+  ["web", `<p className="data-[state=open]:animate-duration-347" />`, true],
+  ["web", `<p className="duration-160 motion-reduce:duration-0" />`, false],
+  ["css", `.x { padding: 13px; }`, true],
+  ["css", `.x { @apply p-3.25; }`, true],
+  ["css", `.x { @apply p-3.5 duration-150; }`, false],
+  ["css", `.x { border-radius: 9px; }`, true],
+  ["css", `.x { margin: 4px 0.875rem; }`, true],
+  ["css", `.x { border-radius: 8px / 4px 9px; }`, true],
+  ["css", `.x {
+    padding: 4px var(--gap);
+    border-radius: 8px / 4px 12px;
+    transition-duration: 0s;
+  }`, false],
+  ["css", `.stream-caret { width: 2px; height: 1.05em; margin-left: 1.5px; translate: 0 -0.5px; border-radius: 1px; }
+    .dex-spinner { width: 15px; height: 15px; border-radius: 50%; }`, false],
+  ["css", `.stream-caret { width: 3px; }`, true],
+  ["css", `.dex-spinner { width: 15px; }`, true, "apps/web/src/components/ui/probe.css"],
+  ["css", `.dex-spinner, .x { width: 15px; }`, true],
+  ["css", `.stream-caret { padding: 2px; }`, true],
   ["native", `core.Text{Content: "x", Style: core.Style{FontSize: 13}}`, true],
   ["native", `core.Text{Content: "x", Style: core.Style{FontSize: sizes.Body}}`, false],
   ["native", `core.Style{FontWeight: 600}`, true],
   ["native", `core.Style{MaxWidth: core.Pt(110)}`, true],
+  ["native", `core.Style{Height: core.Pt(12.5)}`, true],
+  ["native", `core.Style{Height: core.Pt(0.5)}`, false],
   ["native", `core.Style{MaxWidth: core.Pt(112)}`, false],
   ["native", `core.Style{Width: core.Pt(16), Height: core.Pt(18)}`, true],
   ["native", `core.Style{Width: core.Pt(16), Height: core.Pt(20)}`, false],
@@ -352,45 +445,45 @@ const selfTestCases = [
   ["native", `core.Style{Height: core.Pt(4), CornerRadius: 2}`, false],
 ];
 
-function runSelfTest() {
+function runSelfTest(nativeOnly) {
   let failures = 0;
-  for (const [mode, code, shouldFail] of selfTestCases) {
+  let count = 0;
+  for (const [mode, code, shouldFail, path] of selfTestCases) {
+    if (nativeOnly && mode !== "native") continue;
+    count++;
     violations.length = 0;
-    if (mode === "css") checkWebFile("apps/web/src/styles.css", code);
-    else if (mode === "web") checkWebFile("apps/web/src/components/probe.tsx", code);
+    if (mode === "css") checkWebFile(path ?? STYLES_CSS, code);
+    else if (mode === "web") checkWebFile(path ?? "apps/web/src/components/probe.tsx", code);
     else checkNativeLine("apps/native/probe.go", code, 1);
     const failed = violations.length > 0;
     if (failed !== shouldFail) {
       failures++;
-      console.error(`self-test ${failed ? "unexpected FAIL" : "unexpected PASS"} (${mode}): ${code} -> ${JSON.stringify(violations)}`);
+      console.error(`self-test ${failed ? "unexpected FAIL" : "unexpected PASS"} (${path ?? mode}): ${code} -> ${JSON.stringify(violations)}`);
     }
   }
-  // Focus is a multi-line tag rule; exercise it directly.
-  violations.length = 0;
-  checkFocus("apps/web/src/components/probe.tsx", `<button className="outline-none">x</button>`);
-  if (violations.length === 0) { failures++; console.error("self-test focus: outline-none without focus-visible passed"); }
-  violations.length = 0;
-  checkFocus("apps/web/src/components/probe.tsx", `<button className="outline-none focus-visible:ring-2">x</button>`);
-  if (violations.length > 0) { failures++; console.error("self-test focus: paired focus-visible failed"); }
   if (failures > 0) {
     console.error(`check-design-lint self-test: ${failures} case(s) wrong`);
     process.exit(1);
   }
-  console.log(`check-design-lint self-test: ${selfTestCases.length + 2} cases ok`);
+  console.log(`check-design-lint self-test: ${count} cases ok`);
 }
 
 const mode = process.argv[2];
-if (mode === "--self-test") runSelfTest();
+if (mode === "--self-test-native") runSelfTest(true);
 else if (mode === "--native") runNative();
-else if (mode === undefined) runWeb();
+else if (mode === undefined || mode === "--self-test") {
+  loadWebParsers();
+  if (mode === "--self-test") runSelfTest(false);
+  else runWeb();
+}
 else {
-  console.error("Usage: check-design-lint.mjs [--native|--self-test]");
+  console.error("Usage: check-design-lint.mjs [--native|--self-test|--self-test-native]");
   process.exit(2);
 }
 
-if (mode !== "--self-test") {
+if (mode === undefined || mode === "--native") {
   violations.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
-  for (const v of violations) console.error(`${v.file}:${v.line}: ${v.rule}:${v.detail} — use: ${v.fix}`);
+  for (const v of violations) console.error(`${v.file}:${v.line}: ${v.rule}: ${v.detail}. ${v.fix}`);
   console.error(`check-design-lint: ${violations.length} violation(s)`);
   process.exit(violations.length > 0 ? 1 : 0);
 }

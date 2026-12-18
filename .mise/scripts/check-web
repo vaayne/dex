@@ -13,8 +13,13 @@ case "$mode" in
   *) echo "Usage: .mise/scripts/check-web [all|static]" >&2; exit 2 ;;
 esac
 
-if git grep -nE '(^|/)atoms/|(^|/)primitives/|@central-icons-react|@base-ui/react' -- 'src/*.ts' 'src/*.tsx' 'src/*.css' ':!src/components/ui/'; then
+if git grep -nE '(^|/)atoms/|(^|/)primitives/|@central-icons-react' -- 'src/*.ts' 'src/*.tsx' 'src/*.css'; then
   echo 'retired web UI import found' >&2
+  exit 1
+fi
+# Only the shared primitives wrap Base UI directly.
+if git grep -nF '@base-ui/react' -- 'src/*.ts' 'src/*.tsx' 'src/*.css' ':!src/components/ui/'; then
+  echo 'use a shared component from src/components/ui instead of importing Base UI directly' >&2
   exit 1
 fi
 # OAR uses --line with a space before its argument. CSS declarations and var() references use punctuation.
@@ -71,20 +76,26 @@ if git grep -nE 'shadow-\[[^]]*_(black|white|red|blue|green|yellow|orange|purple
   exit 1
 fi
 # Keep status roles and platform boundaries explicit.
-if git grep -nE '(^|[^[:alnum:]_-])bg-(green|orange|red)([^-[:alnum:]_]|$)' -- src ':!src/components/ui/'; then
+if git grep -nE '(^|[^[:alnum:]_-])bg-(green|orange|red)([^-[:alnum:]_]|$)' -- src; then
   echo 'bare status color found; use bg-*-solid or bg-*-tint' >&2
   exit 1
 fi
-if git grep -nE 'navigator(\?)?\.(userAgent|platform)' -- 'src/routes/**' 'src/components/**' 'src/lib/**' ':!src/components/ui/**' ':!src/lib/native-host.ts' ':!src/lib/native-host.test.ts'; then
+if git grep -nE 'navigator(\?)?\.(userAgent|platform)' -- 'src/routes/**' 'src/components/**' 'src/lib/**' ':!src/lib/native-host.ts' ':!src/lib/native-host.test.ts'; then
   echo 'business-layer platform detection found' >&2
   exit 1
 fi
-if git grep -nE 'components/ui/(dialog|drawer)' -- 'src/routes/**' 'src/components/**' ':!src/components/ui/**' ':!src/components/dialog.tsx' ':!src/components/confirm.tsx' ':!src/components/search-dialog.tsx'; then
-  echo 'direct dialog/drawer primitive import found' >&2
+# Only overlay owners import the primitives. Search owns input focus, shell
+# owns navigation, previews own fullscreen, and the quota and monitor sheets
+# restore focus to their trigger on native Back.
+if git grep -nE '/ui/(dialog|drawer)' -- 'src/routes/**' 'src/components/**' \
+  ':!src/components/dialog.tsx' ':!src/components/ui/command.tsx' ':!src/components/search-dialog.tsx' \
+  ':!src/components/shell.tsx' ':!src/components/artifact-preview.tsx' ':!src/components/bot/markdown-view.tsx' \
+  ':!src/components/provider-quota.tsx' ':!src/components/session-monitors.tsx'; then
+  echo 'direct dialog/drawer primitive import found; use AdaptiveOverlay from components/dialog' >&2
   exit 1
 fi
 # Design lint: type/density/motion/component rules that are statically
-# decidable (DESIGN.md section 4). The checker reads its numeric scales from
+# decidable (DESIGN.md section 3). The checker reads its numeric scales from
 # theme/tokens.json, so tokens, generator output, and lint share one source.
 node "$root/.mise/scripts/check-design-lint.mjs" --self-test
 node "$root/.mise/scripts/check-design-lint.mjs"

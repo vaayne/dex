@@ -86,7 +86,10 @@ the existing ready bridge. Chromium does not draw the native tab bar, traffic
 lights, or window material. The baseline can lack `data-host` and run selection;
 do not fabricate them. `browser-evidence.json` records the actual viewport,
 image dimensions, controls, keyboard focus, and rendered contrast samples.
-The default screenshot task still takes the six ordinary Web views.
+Each run checks a minimum 4.5:1 contrast ratio on the Board action and the
+running session's metadata. Desktop runs also check the action on hover.
+The driver locates the seeded session by its link and reads the text that
+contains its state. The default screenshot task takes seven ordinary Web views.
 
 ## Host geometry and focus
 
@@ -126,11 +129,12 @@ by `.mise/scripts/check-design-lint.mjs`, wired into
 `.mise/scripts/check-web` (Web) and `.mise/scripts/check-native-colors`
 (native Go), so `mise run check`, the pre-push hook, and PR CI run identical
 rules and a violation fails with file, line, reason, and the compliant
-replacement. The checker reads its numeric scales from
-`apps/web/theme/tokens.json` (type sizes, radii, motion durations) — there is
-no second table to drift. Each rule has `--self-test` positive/negative
-fixtures; run `node .mise/scripts/check-design-lint.mjs --self-test` after
-changing the checker. Rendered rules (actual sizes, alignment, focus,
+replacement. The checker reads radii and durations from
+`apps/web/theme/tokens.json`. PostCSS parses declarations and `@apply`.
+TypeScript parses JSX styles and class strings, including shared primitives.
+Run `node .mise/scripts/check-design-lint.mjs --self-test` for all positive
+and negative fixtures. The native job runs `--self-test-native` without
+Web dependencies. Rendered rules (actual sizes, alignment, focus,
 dynamic type, reduced motion) belong to the browser contracts below, and
 subjective visual judgment to screenshots on real devices.
 
@@ -139,7 +143,7 @@ subjective visual judgment to screenshots on real devices.
 | Color sources (Radix only) | check-css-colors, check-native-colors (pre-existing #741 gates)                  | Web, native Go                | —                                                   |
 | Font size/weight/leading   | design lint (arbitrary values, CSS literals, native FontSize/FontWeight)         | Web, native Go                | Hierarchy choice per screen (screenshot review)     |
 | Spacing/sizing/radius grid | design lint (4px grid, px/rem; native Pt grid + token radii)                     | Web, native Go                | Optical alignment (browser contracts + screenshots) |
-| Motion duration/easing     | design lint (generated `--dex-duration-*` tokens only)                           | Web                           | Native animation feel (device review)               |
+| Motion duration/easing     | design lint (duration tokens, named easing, zero to disable)                     | Web                           | Native animation feel (device review)               |
 | Component/state bypass     | design lint (inline styles, hand-set emphasis, raw status classes via check-web) | Web                           | Screen-level accent count (browser contract)        |
 | Focus visibility           | design lint (outline-none pairing) + browser contract (tab to a ring)            | Web/Chromium                  | VoiceOver/TalkBack order (devices)                  |
 | Reduced motion             | browser contract (emulated media)                                                | Web/Chromium                  | iOS/Android system Reduce Motion (devices)          |

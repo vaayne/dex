@@ -428,7 +428,7 @@ function QuotaPanel({
       <div
         role="group"
         aria-label="Quota display"
-        className="mx-3.5 mb-3 flex shrink-0 rounded-xl bg-foreground/5 p-0.75"
+        className="mx-3.5 mb-3 flex shrink-0 rounded-xl bg-foreground/5 p-1"
       >
         {["Used", "Remaining"].map((m) => (
           <Button
@@ -450,7 +450,7 @@ function QuotaPanel({
             <QuotaRow key={i.p.id} item={i} mode={mode.toLowerCase()} now={now} />
           ))}
       </div>
-      <div className="flex shrink-0 items-center gap-2 border-t border-border bg-foreground/5 px-4 pt-2.5 pb-2.75 text-xs text-muted-foreground">
+      <div className="flex shrink-0 items-center gap-2 border-t border-border bg-foreground/5 px-4 py-2.5 text-xs text-muted-foreground">
         <span aria-live="polite" className="flex-1">
           {busy
             ? "Checking " + busy + " of " + items.length
@@ -867,7 +867,7 @@ export function QuotaRow({
               aria-valuemax={100}
               aria-valuenow={w.value}
               aria-valuetext={w.text + " " + mode}
-              className="mt-1.5 h-1.25 overflow-hidden rounded-full bg-foreground/10"
+              className="mt-1.5 h-1 overflow-hidden rounded-full bg-foreground/10"
             >
               <div
                 className={cn(

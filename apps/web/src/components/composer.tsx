@@ -523,7 +523,7 @@ export function Composer({
                       "text-red data-highlighted:bg-red-tint data-highlighted:text-red",
                     )}
                   >
-                    <span aria-hidden className="mt-1 ml-0.75 size-2.5 shrink-0 rounded-xs bg-current" />
+                    <span aria-hidden className="mt-1 ml-1 size-2.5 shrink-0 rounded-xs bg-current" />
                     <MenuText title="Stop" help="Stop this run. Your draft stays." />
                   </DropdownMenuItem>
                 </DropdownMenuContent>
