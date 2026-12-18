@@ -156,31 +156,88 @@ The needs-you state has one shared token set across Board and Bot avatars: amber
 
 ## 3. Color and surface tokens
 
-[`dex-teapot.json`](apps/web/theme/dex-teapot.json) owns shared semantic colors
-and the two native-only primary fills. Its `meta.sizes` map defines both size tiers. `mise run generate theme` produces
-[Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
-Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
+[`dex-teapot.json`](apps/web/theme/dex-teapot.json) is the single semantic
+color source. Every value is an official Radix step reference (`gray.4`,
+`red.11`, `blackA.5`, …; steps 1–12). `blackA`/`whiteA` ship one alpha scale
+for both modes — the generator never invents Dark variants for them. Alpha
+roles (`overlay`, `overlay-soft`) keep real transparency in Web CSS and emit
+raw RGB + alpha to `apps/native`, so both clients consume the same source
+values. `mise run generate theme` produces the
+[Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go);
+Web layout stays in `apps/web/src/styles.css`. Hand-written CSS, components,
+and native views reference semantic tokens only — never hex/rgb/hsl literals,
+named colors, CSS palette utilities (`bg-blue-500`), raw `black`/`white`
+utilities, or fallback literals in `var()`. Opacity modifiers on a semantic
+token (`bg-muted/60`, native `ui.Alpha(tokenColor, a)`) and `color-mix()` of
+token references inherit the token color and stay allowed. Third-party brand
+icon colors in `apps/web/src/lib/mcp-presets.json` are external identity data,
+not Dex palette values.
 
-| Design role     | Shipped Web token                         | Light Radix step                    | Dark Radix step                    |
-| :-------------- | :---------------------------------------- | :---------------------------------- | :--------------------------------- |
-| Canvas          | `sidebar`                                 | `gray.2`                            | `gray.1`                           |
-| Surface         | `background`                              | `gray.4`                            | `gray.3`                           |
-| Elevated        | `card` / `popover`                        | `gray.1` / `gray.1`                 | `gray.4` / `gray.5`                |
-| Subtle          | `secondary` / `muted`                     | `gray.3`                            | `gray.5`                           |
-| Primary ink     | `foreground`                              | `gray.12`                           | `gray.12`                          |
-| Metadata ink    | `muted-foreground`                        | `gray.11`                           | `gray.11`                          |
-| Primary action  | `primary` / `ring`                        | `gray.12` (ink `gray.1`)            | `gray.12` (ink `gray.1`)           |
-| Selected tint   | `accent` / `sidebar-accent`               | `gray.3` / `gray.4` (ink `gray.12`) | `gray.5` (ink `gray.12`)           |
-| Needs-you state | `orange` / `orange-solid` / `orange-tint` | `amber.11` / `amber.9` / `amber.3`  | `amber.11` / `amber.9` / `amber.3` |
-| Status          | `green` / `orange` / `red`                | `green.11` / `amber.11` / `red.11`  | `green.11` / `amber.11` / `red.11` |
-| Unread dot      | `blue-solid` (session status glyph only)  | `blue.9`                            | `blue.9`                           |
-| Status tint     | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`     | `green.3` / `amber.3` / `red.3`    |
+| Design role    | Shipped Web token                        | Light step             | Dark step              |
+| :------------- | :--------------------------------------- | :--------------------- | :--------------------- |
+| Canvas         | `sidebar`                                | `gray.2`               | `gray.1`               |
+| Surface        | `background`                             | `gray.4`               | `gray.3`               |
+| Elevated       | `card` / `popover`                       | `gray.1`               | `gray.4` / `gray.5`    |
+| Subtle         | `secondary` / `muted`                    | `gray.3`               | `gray.5`               |
+| Primary ink    | `foreground`                             | `gray.12`              | `gray.12`              |
+| Metadata ink   | `muted-foreground`                       | `gray.11`              | `gray.11`              |
+| Primary accent | `primary`                                | `gray.12`              | `gray.12`              |
+| On-primary ink | `primary-foreground`                     | `gray.1`               | `gray.1`               |
+| Running / Warn | `orange` / `orange-tint`                 | `amber.11` / `amber.3` | `amber.11` / `amber.3` |
+| Healthy / Done | `green` / `green-tint`                   | `green.11` / `green.3` | `green.11` / `green.3` |
+| Destructive    | `red` / `red-tint`                       | `red.11` / `red.3`     | `red.11` / `red.3`     |
+| Scrim          | `overlay`                                | `blackA.5`             | `blackA.5`             |
+| Soft scrim     | `overlay-soft`                           | `blackA.1`             | `whiteA.1`             |
+| On-destructive | `destructive-foreground`                 | `gray.1`               | `whiteA.12`            |
+| Always-paper   | `paper`                                  | `gray.1`               | `whiteA.12`            |
+| Unread dot     | `blue-solid` (session status glyph only) | `blue.9`               | `blue.9`               |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
-foreground ink at 12% opacity. Keep the existing desktop surfaces.
+foreground ink at 12% opacity (the generated `--dex-separator-alpha` touch
+size). Keep the existing desktop surfaces.
 
 All text and interactive controls must meet WCAG AA contrast (`>= 4.5:1` for
 body and metadata text, `>= 3:1` for large text and UI boundaries).
+
+### No shadows, no frosted glass
+
+Product UI carries **no box/text shadows and no backdrop blur**. Hierarchy
+comes from surface steps plus a `1px` `border`/`ring` hairline (the former
+shadow-card ring layer, kept as a ring or border). The macOS sidebar uses the The two
+group surfaces that gained a real `border` (Panel, Board groups) grow by
+1px per side on auto-height containers; on touch hosts `.dex-group` still
+drops the outer border and relies on the surface step and separator alpha,
+so mobile groups keep their borderless look.
+solid `sidebar` token; the AppKit window material, when shown, stays behind
+the opaque pane and only the merged titlebar strip reveals it — content never
+relies on translucent glass.
+
+Alpha migrations onto Radix steps (original → new step):
+
+| Surface                  | Before                                                                                | After                                             | Δ                                                         |
+| :----------------------- | :------------------------------------------------------------------------------------ | :------------------------------------------------ | :-------------------------------------------------------- |
+| Dialog/drawer scrim      | `bg-black/30` + `backdrop-blur-sm`                                                    | `overlay` = `blackA.5` (30%), blur removed        | 0                                                         |
+| Quota popover scrim      | `bg-foreground/3` + `backdrop-blur-none`                                              | `overlay-soft` = `blackA.1`/`whiteA.1` (5%)       | +2pt                                                      |
+| Native drawer scrim      | `ui.Black(0.4)`                                                                       | `overlay` = `blackA.5` (30%)                      | −10pt                                                     |
+| Native sheet scrim       | text color at 30% (near-black in light, near-white in dark)                           | `overlay` = `blackA.5` (30%)                      | light ≈0; dark flips light-gray → black, unified with Web |
+| macOS vibrancy overrides | hand-written `rgb(0 0 0 / .06–.62)` / `rgb(255 255 255 / .09–.68)` + 60% sidebar tint | deleted; solid semantic tokens                    | fills now opaque                                          |
+| Destructive button text  | `text-white`                                                                          | `destructive-foreground` (`gray.1` / `whiteA.12`) | ≈0                                                        |
+| QR code ground           | `bg-white`                                                                            | `paper` (`gray.1` / `whiteA.12`)                  | ≈0 (stays scannable)                                      |
+
+### Enforcement
+
+`mise run check web` and `.mise/scripts/check-native-colors` (wired into
+`check native`, the fast local gate, and the PR `check-fast` workflow) fail on: shadow utilities or
+`box-shadow` declarations, backdrop filters, raw `black`/`white` or palette
+utilities (including `components/ui/`), hex/rgb/hsl/oklch literals, named
+colors, literal `var()` fallbacks, and literal-composed `color-mix()` in
+hand-written CSS/components; native literal sRGB values, `core.RGB(0x…)`,
+`ui.Black`/`ui.White`, and shadow/backdrop style fields. Generator drift is
+checked by `mise run generate --check theme`. Test fixtures and generated
+output are exempt; `shadow-none` only resets stock component defaults and
+paints nothing; entrance `filter: blur()` is motion, not a backdrop. The
+native `overlaySoft` palette entry currently has no consumer — it is
+generated for Web/native parity. See the scripts for the exact patterns.
 
 ## 4. Typography and density
 
