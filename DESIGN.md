@@ -67,26 +67,26 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
 
 Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% platform-native behavior for the `apps/native` shell. The Web contract has exactly two density modes, `Pointer` for Web and macOS pointer input and `Touch` for iOS and Android touch input. Web CSS must not branch on iOS versus Android. Business components must not branch on the operating system.
 
-| Surface or behavior | Web content contract | Platform-native owner |
-| :--- | :--- | :--- |
-| Density and targets | Exactly `Pointer` or `Touch`; select from input and viewport capability | Native touch shell integration |
-| Window title bar | Web content stays platform-neutral | `apps/native` HIG or Material window chrome |
-| Menus and command surfaces | Shared Web primitives | `apps/native` HIG menus or Material menus |
-| Tabs and bottom navigation | Shared Web navigation semantics | `apps/native` HIG Tab Bar or Material navigation |
-| Overlays and sheets | `AdaptiveOverlay` owns Web responsive presentation | `apps/native` Sheet, Back bridge, and dismissal |
-| Widgets and touch shell | No OS-specific Web CSS | `apps/native` Widgets and touch shell |
+| Surface or behavior        | Web content contract                                                    | Platform-native owner                            |
+| :------------------------- | :---------------------------------------------------------------------- | :----------------------------------------------- |
+| Density and targets        | Exactly `Pointer` or `Touch`; select from input and viewport capability | Native touch shell integration                   |
+| Window title bar           | Web content stays platform-neutral                                      | `apps/native` HIG or Material window chrome      |
+| Menus and command surfaces | Shared Web primitives                                                   | `apps/native` HIG menus or Material menus        |
+| Tabs and bottom navigation | Shared Web navigation semantics                                         | `apps/native` HIG Tab Bar or Material navigation |
+| Overlays and sheets        | `AdaptiveOverlay` owns Web responsive presentation                      | `apps/native` Sheet, Back bridge, and dismissal  |
+| Widgets and touch shell    | No OS-specific Web CSS                                                  | `apps/native` Widgets and touch shell            |
 
 `Button` is the only action prop contract. Its legal `variant` to `data-emphasis` mapping is fixed:
 
-| `variant` | `data-emphasis` | Use |
-| :--- | :--- | :--- |
-| `accent` | `accent` | The single primary CTA or human approval gate |
-| `default` | `primary` | Regular high-contrast primary action |
-| `secondary` | `secondary` | Supporting action |
-| `outline` | `outline` | Bounded secondary action |
-| `ghost` | `quiet` | Low-emphasis action |
-| `destructive` | `negative` | Destructive action |
-| `link` | `link` | Inline navigation |
+| `variant`     | `data-emphasis` | Use                                           |
+| :------------ | :-------------- | :-------------------------------------------- |
+| `accent`      | `accent`        | The single primary CTA or human approval gate |
+| `default`     | `primary`       | Regular high-contrast primary action          |
+| `secondary`   | `secondary`     | Supporting action                             |
+| `outline`     | `outline`       | Bounded secondary action                      |
+| `ghost`       | `quiet`         | Low-emphasis action                           |
+| `destructive` | `negative`      | Destructive action                            |
+| `link`        | `link`          | Inline navigation                             |
 
 Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. A single visible screen must contain at most one element with `data-emphasis="accent"`. PR checks may assert this contract directly.
 
