@@ -35,6 +35,7 @@ import { cn } from "../lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Button } from "./ui/button";
+import { ProviderLogo, type ProviderKind } from "./provider-logo";
 
 type Item = {
   p: Provider;
@@ -72,8 +73,6 @@ export function useCurrentCLI(visible: boolean, id?: string) {
   }, [visible, id, set]);
 }
 
-type ProviderKind = "codex" | "claude" | "antigravity" | "unknown";
-
 function providerKind(provider?: Pick<Provider, "id" | "name" | "args">): ProviderKind {
   const value = [provider?.id, provider?.name, provider?.args].filter(Boolean).join(" ").toLowerCase();
 
@@ -81,7 +80,15 @@ function providerKind(provider?: Pick<Provider, "id" | "name" | "args">): Provid
 
   if (value.includes("claude") || value.includes("anthropic")) return "claude";
 
-  if (value.includes("antigravity") || value.includes("gemini")) return "antigravity";
+  if (value.includes("antigravity")) return "antigravity";
+
+  if (value.includes("gemini")) return "gemini";
+
+  if (value.includes("deepseek")) return "deepseek";
+
+  if (value.includes("cursor")) return "cursor";
+
+  if (value.includes("opencode")) return "opencode";
 
   return "unknown";
 }
@@ -545,41 +552,6 @@ function QuotaDemand({
   }, [demand, data, tick]);
 
   return null;
-}
-
-function ProviderLogo({ kind, className }: { kind: ProviderKind; className?: string }) {
-  if (kind === "unknown") return <Gauge className={className} aria-hidden="true" />;
-
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={cn("size-4 shrink-0", className)}
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {kind === "codex" ? (
-        <>
-          <path d="M12 3.5 19.4 7.8v8.4L12 20.5 4.6 16.2V7.8z" />
-          <path d="m8.2 9.8 3.8 2.2 3.8-2.2M12 12v5" />
-        </>
-      ) : null}
-      {kind === "claude" ? (
-        <>
-          <path d="m12 2.8 1.9 6.1 6.1 1.9-6.1 1.9-1.9 6.1-1.9-6.1L4 10.8l6.1-1.9z" />
-          <path d="m12 5.5.8 4.5 4.5.8-4.5.8-.8 4.5-.8-4.5-4.5-.8 4.5-.8z" />
-        </>
-      ) : null}
-      {kind === "antigravity" ? (
-        <>
-          <path d="m12 3 1.7 7.3L21 12l-7.3 1.7L12 21l-1.7-7.3L3 12l7.3-1.7z" />
-        </>
-      ) : null}
-    </svg>
-  );
 }
 
 function DualArc({ windows, warning, status }: Pick<Summary, "windows" | "warning" | "status">) {

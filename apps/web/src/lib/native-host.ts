@@ -861,5 +861,5 @@ export type QuotaSummary = {
   others: number;
   status: string;
   windows: { label: string; text: string; value: number; low: boolean }[];
-  kind: "codex" | "claude" | "antigravity" | "unknown";
+  kind: "codex" | "claude" | "antigravity" | "gemini" | "deepseek" | "cursor" | "opencode" | "unknown";
 };
