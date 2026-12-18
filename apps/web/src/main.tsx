@@ -16,12 +16,12 @@ import {
 import { errorText, queryClient } from "./lib/queries";
 import { BoardPage } from "./routes/board";
 import { BotsPage } from "./routes/bots";
-import type { DirectorySection, IntegrationsSearch } from "./routes/integrations";
+import type { IntegrationsSearch } from "./routes/integrations";
 import { Shell } from "./components/shell";
 import { BotLayout } from "./components/bot-layout";
 import { SessionPage } from "./routes/session";
 import { SessionsPage } from "./routes/sessions";
-import type { IntegrationSection } from "./routes/skills";
+import type { IntegrationSection } from "./components/integration-tabs";
 import { AppProvider } from "./lib/app-state";
 import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
@@ -49,9 +49,7 @@ const SettingsIndexPage = lazyRouteComponent(() => import("./routes/settings-ind
 const ProvidersPage = lazyRouteComponent(() => import("./routes/providers"), "ProvidersPage");
 const ChannelPage = lazyRouteComponent(() => import("./routes/channels"), "ChannelPage");
 const BotIntegrationsPage = lazyRouteComponent(() => import("./routes/skills"), "BotIntegrationsPage");
-const BotSecretsPage = lazyRouteComponent(() => import("./routes/skills"), "BotSecretsPage");
 const RunnersPage = lazyRouteComponent(() => import("./routes/runners"), "RunnersPage");
-const SharedSecretsPage = lazyRouteComponent(() => import("./routes/runners"), "SharedSecretsPage");
 const AboutPage = lazyRouteComponent(() => import("./routes/about"), "AboutPage");
 
 function Missing({ title, description }: { title: string; description: string }) {
@@ -119,22 +117,29 @@ const skills = createRoute({
 });
 
 function sectionSearch({ section }: { section?: unknown }): { section?: IntegrationSection } {
-  return section === "skills" || section === "mcp" ? { section } : {};
-}
-
-function directorySectionSearch({ section }: { section?: unknown }): { section?: DirectorySection } {
-  return section === "skills" || section === "mcp" || section === "plugins" ? { section } : {};
+  return section === "skills" || section === "mcp" || section === "plugins" || section === "secrets"
+    ? { section }
+    : {};
 }
 
 const botIntegrations = createRoute({
   getParentRoute: () => botPages,
   path: "/integrations",
   validateSearch: sectionSearch,
-  component: withPagePreload(
-    () => <BotIntegrationsPage section={botIntegrations.useSearch().section} />,
-    BotIntegrationsPage,
-  ),
+  component: withPagePreload(BotIntegrationsRoute, BotIntegrationsPage),
 });
+
+function BotIntegrationsRoute() {
+  const { section } = botIntegrations.useSearch();
+  const navigate = botIntegrations.useNavigate();
+
+  return (
+    <BotIntegrationsPage
+      section={section}
+      onSectionChange={(nextSection) => void navigate({ search: { section: nextSection } })}
+    />
+  );
+}
 
 const botChannels = createRoute({
   getParentRoute: () => botPages,
@@ -144,7 +149,13 @@ const botChannels = createRoute({
   },
 });
 
-const botSecrets = botPage("/secrets", BotSecretsPage);
+const botSecrets = createRoute({
+  getParentRoute: () => botPages,
+  path: "/secrets",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/b/$botId/integrations", params, search: { section: "secrets" }, replace: true });
+  },
+});
 
 const legacyAutomations = createRoute({
   getParentRoute: () => botPages,
@@ -200,7 +211,7 @@ const integrations = createRoute({
   getParentRoute: () => root,
   path: "/integrations",
   validateSearch: (search: { section?: unknown; add?: unknown; target?: unknown }): IntegrationsSearch => ({
-    ...directorySectionSearch(search),
+    ...sectionSearch(search),
     add: search.add === "mcp" || search.add === "skill" ? search.add : undefined,
     // The router parses JSON in the URL. Keep an invalid target distinct from an absent target.
     // eslint-disable-next-line anti-slop/no-runtime-typeof
@@ -237,7 +248,14 @@ const generalSettings = page("/settings/general", GeneralSettingsPage);
 const providers = page("/settings/providers", ProvidersPage);
 
 const runners = page("/settings/runners", RunnersPage);
-const sharedSecrets = page("/settings/secrets", SharedSecretsPage);
+
+const sharedSecrets = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/secrets",
+  beforeLoad: () => {
+    throw redirect({ to: "/integrations", search: { section: "secrets" }, replace: true });
+  },
+});
 
 const plugins = createRoute({
   getParentRoute: () => root,

@@ -531,7 +531,7 @@ function WorkspaceNav({
         to="/integrations"
         aria-current={area === "integrations" ? "page" : undefined}
         aria-label="Integrations"
-        title={compact ? "Integrations" : "Shared skills and MCP servers"}
+        title={compact ? "Integrations" : undefined}
         className={link}
       >
         <Cable size={15} aria-hidden />

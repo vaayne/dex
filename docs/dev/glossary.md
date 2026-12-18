@@ -39,18 +39,18 @@ storage, and execution boundaries.
 ## Views and navigation
 
 - **Bots**: Select a Bot. Its workspace has **Sessions**, **Automations**, and
-  Bot **Settings**, with separate Integrations, Channels, and Secrets pages.
+  Bot **Settings**, with Channels and an Integrations drill-down with MCP,
+  Skills, Plugins, and Secrets tabs.
 - **Board** (`/board`): The single global workspace across Bots. It shows Tasks,
   **Needs you**, and grouped Automation **Updates**. **Board attention** covers
   active questions, `in_review` and `needs_attention` Tasks, Automations that need a model, held
   events, and unhandled Automation results. Queued Task questions stay in Task
   detail until active. One-way notices stay in transcripts and Channels.
-- **Integrations** (`/integrations`): The hub for shared Skills and MCP
-  declarations and for finding new entries. Bot Integrations shows the
-  effective Skills and MCP connections for that Bot, and the Owner selects
-  the plugin tools of the Bot there. Settings lists Sources.
-- **Settings**: Global General, Providers, Runners, Secrets, Plugins,
-  and About pages.
+- **Integrations** (`/integrations`): The hub for shared MCP, Skills, Plugins,
+  and Secrets. Bot Integrations shows the effective Skills and MCP connections
+  for that Bot, lets the Owner select its plugin tools, and shows its Bot
+  secret overrides. Settings lists Sources.
+- **Settings**: Global General, Providers, Runners, and About pages.
 
 ## Session features
 
@@ -98,7 +98,7 @@ storage, and execution boundaries.
 - **MCP Registry**: The public directory of MCP servers. Dex lists current
   versions and can add compatible Streamable HTTP remotes from the directory.
 - **Plugin**: An optional JS package that translates webhook deliveries and
-  polled pages into Events. The Owner installs it in Settings → Plugins.
+  polled pages into Events. The Owner installs it in Integrations → Plugins.
 - **Source**: An inbound event feed. A JS Source has its own webhook URL,
   settings, credentials, and Event namespace. Source switches take effect
   immediately.
@@ -131,12 +131,12 @@ storage, and execution boundaries.
 | Bot workdir                     | General and Bot settings                                   | `workdir.runnerId`, `workdir.path`, `bots.runner_id`, `bots.cwd`                                                                |
 | Runner                          | Runners; `runner_list`                                     | `/api/settings/runners`, `/api/bots/{id}/runners`, `runners`, `runner_id`, Outbound `runner_pairing`, `internal/runner`         |
 | Runner change in copied history | Runner boundary                                            | `dex.runner` entry; `boundary: "runner"` in the transcript                                                                      |
-| Secrets                         | Secrets; `secret_list`                                     | Vault APIs, `vault_entries`, `/api/settings/onepassword`, `internal/vault`                                                      |
+| Secrets                         | Integrations → Secrets; `secret_list`                      | Vault APIs, `vault_entries`, `/api/settings/onepassword`, `internal/vault`                                                      |
 | Skills                          | Bot Skills; `skill_*`                                      | `/api/bots/{id}/integrations`, `internal/engine/skills.go`                                                                      |
 | Channel, MCP Server             | Integrations; `mcp_server_*` and Owner channel tools       | Channel APIs, `/api/bots/{id}/integrations*`, `mcp_servers`                                                                     |
-| Plugin, Source                  | Settings → Plugins                                         | `/api/settings/plugins`, `/hooks/{sourceId}`, `plugins`, `plugin_sources`, `internal/pluginhost`                                |
-| Plugin Hook                     | Settings → Plugins, Hooks                                  | `task.changed`, `plugins.hook_cursor`, `internal/pluginhost/hooks.go`; not the `/hooks/{sourceId}` webhook route                |
-| Tool policy, tool approval      | Settings → Plugins, Tool policies; Question card           | `toolBefore`, `tool-gate` extension, `questions.approval`, `internal/pluginhost/policy.go`, `internal/session/tool_approval.go` |
+| Plugin, Source                  | Integrations → Plugins                                     | `/api/settings/plugins`, `/hooks/{sourceId}`, `plugins`, `plugin_sources`, `internal/pluginhost`                                |
+| Plugin Hook                     | Integrations → Plugins, Hooks                              | `task.changed`, `plugins.hook_cursor`, `internal/pluginhost/hooks.go`; not the `/hooks/{sourceId}` webhook route                |
+| Tool policy, tool approval      | Integrations → Plugins, Tool policies; Question card       | `toolBefore`, `tool-gate` extension, `questions.approval`, `internal/pluginhost/policy.go`, `internal/session/tool_approval.go` |
 
 **Responsible Session**: The dedicated execution context for one Task generation.
 The Assignee Bot owns delivery. A historical Session link is not this binding.

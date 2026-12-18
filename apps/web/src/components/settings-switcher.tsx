@@ -1,6 +1,6 @@
 import { useContext, type ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
-import { Info, KeyRound, Plug, Server, SlidersHorizontal } from "lucide-react";
+import { Info, Plug, Server, SlidersHorizontal } from "lucide-react";
 import { FramedPage, ShellContext } from "./page";
 
 /** The pages that belong to the whole Dex installation rather than to one Bot. */
@@ -22,12 +22,6 @@ export const globalPages = [
     label: "Runners",
     icon: Server,
     summary: "Local, SSH, and sandbox Runners",
-  },
-  {
-    to: "/settings/secrets",
-    label: "Secrets",
-    icon: KeyRound,
-    summary: "Shared vault and 1Password",
   },
   {
     to: "/settings/about",

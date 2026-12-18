@@ -80,7 +80,7 @@ Dex workflow sections add automatic reference introductions.
 
 `GET /api/integrations` reads only `<data dir>/.agents/skills` on the control host.
 It reports duplicate names and import warnings in `errors`. It does not open a
-Bot or lease a Runner. Global Integrations shows these skills. Bot Settings →
+Bot or lease a Runner. Global Integrations shows these skills. Bot
 Integrations shows the effective skills for that Bot.
 
 **Add skill** opens the Skill catalog search on global Integrations.
@@ -184,9 +184,9 @@ derived from a name prefix. It does not change the OAR catalog.
 
 ### Secret vault
 
-Use Settings → Secrets to set shared values. Use a bot's Secrets page to
-set values for that bot. A bot entry overrides a shared entry with the same
-name. `GET /api/bots/{botId}/vault` returns names, scopes, and last change
+Use Integrations → Secrets to set shared values. Use a bot's Integrations →
+Secrets tab to set values for that bot. A bot entry overrides a shared entry
+with the same name. `GET /api/bots/{botId}/vault` returns names, scopes, and last change
 times. `PUT` sets a value and `DELETE` removes it. Neither returns a value.
 The bot has only `secret_list`, which shows effective names and metadata.
 
@@ -338,9 +338,9 @@ Plain values in declarations are stored as plain text.
 `GET /api/bots/{botId}/integrations` reads file metadata and MCP status.
 For an open Harness, the request uses the default Runner's lease to inspect
 workspace skills. If the lease has not opened, this request can open it without
-blocking admission on other Runners. Bot Settings → Integrations shows
-loaded MCP server state and the current OAuth grant state. Reload is available
-from Bot Integrations.
+blocking admission on other Runners. Bot Integrations shows loaded MCP server
+state and the current OAuth grant state. Reload is available from Bot
+Integrations.
 Before the bot opens, the API shows connection state `idle` for declarations
 that are not disabled.
 

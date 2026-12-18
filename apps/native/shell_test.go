@@ -784,6 +784,33 @@ func TestCommandItemsIncludeNavigationAttentionAndDeduplicatedSessions(t *testin
 		if !find("Navigation", "All sessions", "/sessions") {
 			t.Errorf("missing All sessions in Navigation: %+v", items)
 		}
+		for _, item := range []struct {
+			label, route string
+		}{
+			{"Integrations", "/integrations"},
+			{"Plugins", "/integrations?section=plugins"},
+			{"Secrets", "/integrations?section=secrets"},
+			{"General", "/settings/general"},
+			{"Providers", "/settings/providers"},
+			{"Runners", "/settings/runners"},
+			{"About", "/settings/about"},
+		} {
+			if !find("Navigation", item.label, item.route) {
+				t.Errorf("missing %s in Navigation: %+v", item.label, items)
+			}
+		}
+		if find("Navigation", "Secrets", "/settings/secrets") {
+			t.Errorf("legacy Secrets route is still in Navigation: %+v", items)
+		}
+		integrationsCount := 0
+		for _, item := range items {
+			if item.Group == "Navigation" && item.Label == "Integrations" {
+				integrationsCount++
+			}
+		}
+		if integrationsCount != 1 {
+			t.Errorf("Integrations appears %d times in Navigation, want 1: %+v", integrationsCount, items)
+		}
 		if !find("Needs Attention", "Main Chat", "/b/default") {
 			t.Errorf("missing Main CLI attention item: %+v", items)
 		}

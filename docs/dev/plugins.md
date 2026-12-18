@@ -4,7 +4,7 @@ JS plugins translate webhook deliveries and polled pages into Events. Dex valida
 and commits it. A plugin can also give model tools to the Bots that select it,
 a `task.changed` Hook can read each committed Task change, and a `toolBefore`
 Hook can decide tool calls before they run. The Owner installs, enables, and configures a plugin in
-**Settings → Plugins**. A built-in package is available to install. Dex does
+**Integrations → Plugins**. A built-in package is available to install. Dex does
 not install it automatically.
 
 ![JS plugin Trigger data flow and Event intake](../assets/plugins.png)
@@ -293,7 +293,7 @@ failure count and clears the last error.
 
 A full VM budget is not a failure. Dex tries again after one second. Dex
 gives each plugin at most one change at a time in turn, so a slow or
-failing Hook does not hold the Hooks of the other plugins. **Settings →
+failing Hook does not hold the Hooks of the other plugins. **Integrations →
 Plugins** shows the last Task change, the failure count, and the last error
 of each Hook that started.
 
@@ -404,7 +404,7 @@ Board, or link a PR to a Task with `github_comment`.
 
 Dex no longer has the Go GitHub and Email adapters or the `internal/plugin`
 seam. Their routes, polls, tools, settings API, and **Settings →
-Integrations** page are gone. The old page opens **Settings → Plugins**.
+Integrations** page are gone. The old page opens **Integrations → Plugins**.
 `/api/health` no longer lists plugins. The name `email` stays reserved, so a
 JS plugin cannot use the old `email/<sourceId>` namespaces.
 
