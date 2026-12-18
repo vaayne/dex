@@ -156,7 +156,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
               <BoardSection
                 title="In Progress"
                 count={groups.inProgress.length}
-                dotClass="size-2 shrink-0 rounded-full bg-green"
+                dotClass="size-2 shrink-0 rounded-full bg-green-solid"
               >
                 <ul className={groupClass}>
                   {groups.inProgress.map((task) => (
@@ -370,7 +370,7 @@ function BoardSection({
     <section aria-label={title} className="dex-section min-w-0">
       <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          {isNeeds ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" /> : null}
+          {isNeeds ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" /> : null}
           {dotClass ? <span aria-hidden className={dotClass} /> : null}
           <h2
             className={cn(
@@ -530,7 +530,7 @@ function taskStatusHint(task: TaskSummary): TaskHint {
 function taskStatusDotClass(task: TaskSummary) {
   if (isClosed(task.status)) {
     return task.status === "done"
-      ? "size-2 shrink-0 rounded-full bg-green"
+      ? "size-2 shrink-0 rounded-full bg-green-solid"
       : "size-2 shrink-0 rounded-full bg-muted-foreground/35";
   }
 
@@ -540,11 +540,11 @@ function taskStatusDotClass(task: TaskSummary) {
     task.workState === "needs_input" ||
     task.status === "in_review"
   ) {
-    return "size-2 shrink-0 rounded-full bg-orange";
+    return "size-2 shrink-0 rounded-full bg-orange-solid";
   }
 
   if (task.workState === "deciding" || task.workState === "working") {
-    return "size-2 shrink-0 rounded-full bg-green";
+    return "size-2 shrink-0 rounded-full bg-green-solid";
   }
 
   if (task.status === "ready") {

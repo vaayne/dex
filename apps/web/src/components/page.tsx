@@ -137,7 +137,7 @@ export function MenuButton() {
           {sidebar.attention ? (
             <span
               aria-hidden
-              className="absolute top-1 right-1 size-2 rounded-full bg-orange ring-2 ring-background"
+              className="absolute top-1 right-1 size-2 rounded-full bg-orange-solid ring-2 ring-background"
             />
           ) : null}
         </button>
@@ -152,7 +152,7 @@ export function MenuButton() {
         {attention ? (
           <span
             aria-hidden
-            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-orange ring-2 ring-background"
+            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-orange-solid ring-2 ring-background"
           />
         ) : null}
       </button>

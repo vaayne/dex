@@ -55,7 +55,7 @@ export function NeedsYouRows({
       ))}
       {setup.map(({ botId, id, name, targetSessionId }) => (
         <li key={id} className={rowClass}>
-          {!onNavigate && <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />}
+          {!onNavigate && <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />}
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
             {name}
             {!onNavigate && (
@@ -159,7 +159,7 @@ function NeedsYouTaskRow({
       >
         {!onNavigate && (
           <>
-            <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
             <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
           </>
         )}

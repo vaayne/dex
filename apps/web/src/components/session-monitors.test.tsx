@@ -125,7 +125,7 @@ test("visual tiers: needs-attention child or unknown monitor uses warm orange an
 
   const html = renderStrip([proc], board);
 
-  expect(html).toContain("bg-orange");
+  expect(html).toContain("bg-orange-solid");
   expect(html).toContain("border-orange/40");
   expect(html).toContain(
     'aria-label="Monitors: 2 active, 1 sub-session, 1 active monitor, Deploy check, Needs you"',
@@ -206,7 +206,7 @@ test("visual tiers: ended monitors and empty state render nothing, while unconfi
 
   const unconfirmedHtml = renderStrip([unknownProc, ...endedMonitors], undefined);
 
-  expect(unconfirmedHtml).toContain("bg-orange");
+  expect(unconfirmedHtml).toContain("bg-orange-solid");
   expect(unconfirmedHtml).toContain("border-orange/40");
   expect(unconfirmedHtml).toContain("1 unconfirmed monitor");
   expect(unconfirmedHtml).not.toContain("Migrate DB");

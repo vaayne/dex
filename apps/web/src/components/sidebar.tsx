@@ -371,7 +371,7 @@ function WorkspaceNav({
         {compact ? null : "Board"}
         {attentionCount ? (
           compact ? (
-            <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-orange" />
+            <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-orange-solid" />
           ) : (
             <span
               aria-hidden
@@ -394,13 +394,13 @@ function WorkspaceNav({
         {compact ? null : "Automations"}
         {automationFailed ? (
           compact ? (
-            <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-red" />
+            <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-red-solid" />
           ) : (
             <span
               role="img"
               aria-label="Latest run failed"
               title="Latest run failed"
-              className="ml-auto size-2 rounded-full bg-red"
+              className="ml-auto size-2 rounded-full bg-red-solid"
             />
           )
         ) : null}
@@ -466,9 +466,9 @@ function Footer({ area, compact }: { area: string | undefined; compact: boolean 
         {compact ? null : "Settings"}
         {errors ? (
           compact ? (
-            <span aria-hidden className={cn(dot, "bg-red")} />
+            <span aria-hidden className={cn(dot, "bg-red-solid")} />
           ) : (
-            <span role="img" aria-label={label} title={label} className="size-2 rounded-full bg-red" />
+            <span role="img" aria-label={label} title={label} className="size-2 rounded-full bg-red-solid" />
           )
         ) : null}
       </Link>
@@ -521,7 +521,7 @@ function BotGroup({
             title={statusLabel[status]}
             className={cn(
               "absolute top-1 right-1 size-2 shrink-0 rounded-full",
-              status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-green",
+              status === "needs" ? "bg-orange-solid" : "motion-safe:animate-pulse bg-green-solid",
             )}
           />
         ) : null}
@@ -553,7 +553,7 @@ function BotGroup({
           title={statusLabel[status]}
           className={cn(
             "size-2 shrink-0 rounded-full",
-            status === "needs" ? "bg-orange" : "motion-safe:animate-pulse bg-green",
+            status === "needs" ? "bg-orange-solid" : "motion-safe:animate-pulse bg-green-solid",
           )}
         />
       ) : null}

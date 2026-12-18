@@ -1,10 +1,13 @@
+// oxlint-disable require-readable-spacing
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import * as radix from "@radix-ui/colors";
 
 const source = "apps/web/theme/dex-teapot.json";
 
 const {
   cssVars,
+
   meta: { native, sizes },
 } = JSON.parse(readFileSync(source, "utf8"));
 
@@ -12,56 +15,179 @@ const { light, dark } = cssVars;
 
 const roles = [
   "sidebar",
+
   "background",
+
   "foreground",
+
   "card",
+
   "popover",
+
   "accent",
+
+  "sidebar-accent",
+
   "border",
+
   "input",
+
   "muted-foreground",
+
   "primary",
+
   "primary-foreground",
+
   "ring",
+
   "red",
+
   "orange",
+
   "green",
+
+  "green-solid",
+
+  "orange-solid",
+
+  "red-solid",
 ];
 
-// Convert OKLCH to linear sRGB through OKLab, then encode to the native 8-bit
-// sRGB format. Clip out-of-gamut channels at the sRGB boundary.
-function srgb(color) {
-  if (/^#[\da-f]{6}$/i.test(color)) return color.slice(1).toLowerCase();
+// Resolve the only accepted source values: official Radix steps or white.
+function compositeAlpha(value, background) {
+  const hex = /^#([0-9a-f]{8})$/i.exec(value);
 
-  const match = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(color);
+  const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(value);
 
-  if (!match) throw new Error(`Unsupported theme color: ${color}`);
+  const channels = hex
+    ? [
+        parseInt(hex[1].slice(0, 2), 16),
+        parseInt(hex[1].slice(2, 4), 16),
+        parseInt(hex[1].slice(4, 6), 16),
+        parseInt(hex[1].slice(6, 8), 16) / 255,
+      ]
+    : rgba
+      ? [Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), Number(rgba[4])]
+      : null;
 
-  const [lightness, chroma, hue] = match.slice(1).map(Number);
-  const radians = (hue * Math.PI) / 180;
-  const a = chroma * Math.cos(radians);
-  const b = chroma * Math.sin(radians);
-  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  if (!channels) throw new Error(`Unsupported Radix alpha color: ${value}`);
 
-  const channels = [
-    +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ];
+  const bg = /^#([\da-f]{6})$/i.exec(background);
 
-  return channels
-    .map((value) => {
-      const channel = Math.min(1, Math.max(0, value));
-      const encoded = channel <= 0.0031308 ? 12.92 * channel : 1.055 * channel ** (1 / 2.4) - 0.055;
+  if (!bg) throw new Error(`Alpha colors require a solid background: ${background}`);
 
-      return Math.round(255 * encoded)
+  const base = [0, 2, 4].map((i) => parseInt(bg[1].slice(i, i + 2), 16));
+
+  return `#${channels
+    .slice(0, 3)
+    .map((v, i) =>
+      Math.round(v * channels[3] + base[i] * (1 - channels[3]))
         .toString(16)
-        .padStart(2, "0");
-    })
-    .join("");
+        .padStart(2, "0"),
+    )
+    .join("")}`;
 }
+
+function resolve(color, darkMode = false, background = "#ffffff", composite = false) {
+  if (color === "white") return "#ffffff";
+
+  const match = /^(grayA|indigoA|greenA|amberA|redA|gray|indigo|green|amber|red)\.(\d+)$/.exec(color);
+
+  if (!match) throw new Error(`Unsupported theme color reference: ${color}`);
+
+  const base = match[1].endsWith("A") ? match[1].slice(0, -1) : match[1];
+
+  const palette = radix[base + (darkMode ? "Dark" : "") + (match[1].endsWith("A") ? "A" : "")];
+
+  const value = palette?.[match[1] + match[2]];
+
+  if (!value) throw new Error(`Unsupported Radix color step: ${color}`);
+
+  if (!composite || !/^(?:#(?:[\da-f]{8})|rgba\()/i.test(value)) return value;
+
+  return compositeAlpha(value, background);
+}
+
+function srgb(color, darkMode = false, background = "ffffff") {
+  const value = resolve(color, darkMode, background, true);
+
+  const out = value.slice(1).toLowerCase();
+
+  if (!/^[\da-f]{6}$/.test(out))
+    throw new Error(`Native color must resolve to 6-digit sRGB: ${color} -> ${value}`);
+
+  return out;
+}
+
+const roleRules = {
+  surfaces: ["sidebar", "background", "card", "popover"],
+
+  alpha: ["accent", "sidebar-accent"],
+
+  borders: ["border", "sidebar-border"],
+
+  input: ["input"],
+
+  solid: ["primary", "sidebar-primary", "destructive", "green-solid", "orange-solid", "red-solid"],
+
+  text: ["foreground", "muted-foreground", "green", "orange", "red"],
+};
+
+function assertSchema(colors, darkMode) {
+  const step = (name) => {
+    const m = /^(?:gray|grayA|indigo|green|amber|red)\.(\d+)$/.exec(colors[name]);
+
+    return m ? Number(m[1]) : 0;
+  };
+
+  for (const role of roleRules.alpha)
+    if (!/^grayA\.[3-5]$/.test(colors[role])) throw new Error(`${role} must use grayA.3-5`);
+
+  for (const role of roleRules.borders)
+    if (!/^gray(?:A)?\.6$/.test(colors[role])) throw new Error(`${role} must use gray.6 or grayA.6`);
+
+  if (!/^gray(?:A)?\.7$/.test(colors.input)) throw new Error("input must use gray.7 or grayA.7");
+
+  for (const role of roleRules.solid)
+    if (step(role) < 9 || step(role) > 10) throw new Error(`${role} must use step 9-10`);
+
+  for (const role of ["destructive", "green-solid", "orange-solid", "red-solid"])
+    if (step(role) !== 9) throw new Error(`${role} must use step 9`);
+
+  for (const role of roleRules.text)
+    if (step(role) < 11 || step(role) > 12) throw new Error(`${role} must use step 11-12`);
+
+  for (const role of roleRules.surfaces)
+    if (!(colors[role] === "white" || /^gray\.[1-3]$/.test(colors[role])))
+      throw new Error(`${role} must use gray.1-3 or white`);
+
+  const lum = (role) => {
+    const c = resolve(colors[role], darkMode);
+
+    const v = c
+      .slice(1)
+      .match(/../g)
+      .map((x) => parseInt(x, 16) / 255)
+      .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  };
+
+  if (
+    darkMode
+      ? !(
+          lum("sidebar") <= lum("background") &&
+          lum("background") < lum("card") &&
+          lum("card") <= lum("popover")
+        )
+      : !(lum("sidebar") <= lum("background") && lum("background") <= lum("card"))
+  )
+    throw new Error(`${darkMode ? "dark" : "light"} surface luminance order is invalid`);
+}
+
+assertSchema(light, false);
+
+assertSchema(dark, true);
 
 const tokens = Object.keys(light);
 
@@ -72,18 +198,20 @@ if (
 )
   throw new Error("Teapot light and dark must define the same roles, including those used by native Dex");
 
-function cssBlock(selector, colors) {
-  return `${selector} {\n${tokens.map((role) => `  --${role}: ${colors[role]};`).join("\n")}\n}`;
+function cssBlock(selector, colors, darkMode) {
+  return `${selector} {\n${tokens.map((role) => `  --${role}: ${resolve(colors[role], darkMode)};`).join("\n")}\n}`;
 }
 
 const field = (role) => role.replace(/(^|-)([a-z])/g, (_, _prefix, letter) => letter.toUpperCase());
 const nativeRoles = [...roles, "primary-hover", "primary-pressed"];
 const padding = Math.max(...nativeRoles.map((role) => field(role).length));
 
-function goPalette(appearance, colors) {
+function goPalette(appearance, colors, darkMode) {
+  const background = resolve(colors.background, darkMode);
+
   return `func ${appearance}() Colors {
 \treturn Colors{
-${nativeRoles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${srgb(colors[role])},`).join("\n")}
+${nativeRoles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${srgb(colors[role], darkMode, background)},`).join("\n")}
 \t}
 }`;
 }
@@ -112,7 +240,8 @@ ${dimensions.map((key) => `\t\t${(field(key) + ":").padEnd(sizeWidth + 2)}${tier
 }
 
 const output = {
-  "apps/web/theme/tokens.gen.css": `/* ${header} */\n\n${cssBlock(":root", light)}\n\n${cssBlock(".dark", dark)}\n\n${cssSizes(":root", sizes.pointer)}\n\n${cssSizes(".dex-mobile", sizes.touch)}\n`,
+  "apps/web/theme/tokens.gen.css": `/* ${header} */\n\n${cssBlock(":root", light, false)}\n\n${cssBlock(".dark", dark, true)}\n\n${cssSizes(":root", sizes.pointer)}\n\n${cssSizes(".dex-mobile", sizes.touch)}\n`,
+
   "apps/native/internal/theme/tokens_gen.go": `// ${header}
 
 package theme
@@ -121,6 +250,7 @@ import "github.com/nsgo-dev/nsgo/core"
 
 type Sizes struct {
 ${dimensions
+
   .map((key) => {
     const type = key.startsWith("weight-")
       ? "core.FontWeight"
@@ -130,6 +260,7 @@ ${dimensions
 
     return `\t${field(key).padEnd(sizeWidth + 1)}${type}`;
   })
+
   .join("\n")}
 }
 
@@ -142,9 +273,9 @@ type Colors struct {
 ${nativeRoles.map((role) => `\t${field(role).padEnd(padding + 1)}uint32`).join("\n")}
 }
 
-${goPalette("Light", { ...light, ...native.light })}
+${goPalette("Light", { ...light, ...native.light }, false)}
 
-${goPalette("Dark", { ...dark, ...native.dark })}
+${goPalette("Dark", { ...dark, ...native.dark }, true)}
 `,
 };
 

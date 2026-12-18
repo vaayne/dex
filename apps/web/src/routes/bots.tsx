@@ -62,7 +62,7 @@ export function BotsPage() {
                       <span className="block truncate text-sm font-medium">{bot.name}</span>
                       {status === "needs" ? (
                         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <span aria-hidden className="size-1.5 rounded-full bg-orange" />
+                          <span aria-hidden className="size-1.5 rounded-full bg-orange-solid" />
                           Needs attention
                         </span>
                       ) : null}
