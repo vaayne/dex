@@ -174,20 +174,18 @@ func TestUserKeepsMainOnTheBotRowWhenOpeningItByID(t *testing.T) {
 		t.Fatal("Main opened by ID should select only the Bot row")
 	}
 
-	// A Session still selects its Bot after the pane identifies it as non-Main.
+	// A child Session selects its own recent row.
 	id := strconv.FormatInt(session.Id, 10)
 	path := "/b/default/s/" + id
 	embeddedRoute(app, path)
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":`+strconv.Quote(path)+`,"title":"Old session","main":false}`)
 	app.WaitFor("id:route-header >> text:Old session", 10*time.Second)
-	if app.Exists(sidebar+"id:sidebar-session-"+id) || !app.Find(botRow).Props.Selected {
-		t.Fatal("Session should select only its Bot")
+	app.WaitFor(sidebar+"id:sidebar-session-default-"+id, 10*time.Second)
+	if !app.Find(sidebar + "id:sidebar-session-default-" + id).Props.Selected {
+		t.Fatal("the current Session row is not selected")
 	}
 	embeddedRoute(app, "/board")
-	// With the desktop sidebar expanded, Recent lives in the header Activity popover.
-	app.WaitFor("id:open-activity", 10*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("text:Old session", 10*time.Second)
+	app.WaitFor(sidebar+"text:Old session", 10*time.Second)
 }
 
 func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
@@ -521,12 +519,11 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
 
-	// Desktop Chat header shows Bot dropdown, New session, 0-state Session artifacts, Wide width toggle, and Sessions pill.
+	// Desktop Chat header shows Bot dropdown, New session, 0-state Session artifacts, Wide width toggle.
 	app.WaitFor("id:bot-header-menu", 10*time.Second)
 	app.WaitFor("id:new-isolated-session", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
 	app.WaitFor("id:toggle-chat-width", 10*time.Second)
-	app.WaitFor("id:open-activity", 10*time.Second)
 
 	// 0-state Session artifacts opens empty state cleanly.
 	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
@@ -574,7 +571,6 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	if app.Exists("id:new-isolated-session") || app.Exists("id:open-artifacts") || app.Exists("id:toggle-chat-width") {
 		t.Fatal("Bot settings page should not render chat header actions")
 	}
-	app.WaitFor("id:open-activity", 10*time.Second)
 
 	// Bot header dropdown on Bot settings navigates to All sessions.
 	app.Press("id:bot-header-menu")
@@ -583,33 +579,7 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	app.WaitFor("id:sessions-view", 10*time.Second)
 }
 
-func TestActivityPanelPreferenceOnTouch(t *testing.T) {
-	t.Parallel()
-	if nsgotest.Target() != "" {
-		t.Skip("uses headless window sizes")
-	}
-	for _, width := range []core.Points{393, 834, 1280} {
-		app := nsgotest.Start(t, root, nsgotest.Size(width, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, "dex.activity.open": "true"}))
-		app.WaitFor("id:open-activity", 15*time.Second)
-		if width == 393 {
-			if app.Exists("id:activity-sheet") {
-				t.Fatal("Mobile restored the panel preference")
-			}
-			app.Press("id:open-activity")
-			app.WaitFor("id:activity-sheet", 5*time.Second)
-			app.Back()
-		} else {
-			app.WaitFor("id:close-activity", 5*time.Second)
-			app.Press("id:close-activity")
-		}
-		app.WaitForGone("id:all-sessions", 5*time.Second)
-		if saved, _ := app.Storage().GetItem("dex.activity.open"); saved != strconv.FormatBool(width == 393) {
-			t.Fatalf("width %v: saved open = %q", width, saved)
-		}
-	}
-}
-
-func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
+func TestUserOpensSessionsOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless shell at two window sizes")
@@ -624,47 +594,25 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		app.WaitFor(workspaceView, 30*time.Second)
 		embeddedReady(app)
 		embeddedRoute(app, "/b/default")
-		// Header status pill is always present at both phone and desktop widths (even with sidebar expanded).
-		app.WaitFor("id:open-activity", 10*time.Second)
-		// When Activity opens on Chat, and later Board.
-		app.AccessibilityAction("id:open-activity", core.ActionActivate)
-		app.WaitFor("id:all-sessions", 10*time.Second)
-		if got := app.Exists("id:activity-sheet"); got != (width == 393) {
-			t.Fatalf("width %v: Activity sheet = %v", width, got)
-		}
-		if width == 1120 {
-			for _, w := range []core.Points{1120, 834, 1210, 640} {
-				app.Resize(w, 852)
-				closeBtn := app.WaitFor("id:activity-overlay >> id:close-activity", 5*time.Second)
-				if closeBtn.Frame.Size.Width < 44 || closeBtn.Frame.Size.Height < 44 {
-					t.Fatalf("close target %v", closeBtn.Frame)
-				}
-				if f := app.Find("id:all-sessions").Frame; f.Size.Width != 300 || f.Size.Height < 52 {
-					t.Fatalf("overlay footer %v", f)
-				}
-			}
-			app.Resize(639, 852)
-			app.WaitFor("id:activity-sheet", 5*time.Second)
-			app.Resize(1280, 499)
-			app.WaitFor("id:activity-sheet", 5*time.Second)
-			app.Resize(1280, 852)
-			app.WaitFor("id:right-panel >> id:all-sessions", 5*time.Second)
-			app.Back()
-			app.WaitForGone("id:all-sessions", 5*time.Second)
-			app.Resize(width, 852)
+		if width == 393 {
 			app.Press("id:open-activity")
-			app.WaitFor("id:activity-overlay", 5*time.Second)
-			if saved, _ := app.Storage().GetItem("dex.activity.open"); saved != "true" {
-				t.Fatalf("Android panel open = %q", saved)
+			app.WaitFor("id:activity-sheet", 10*time.Second)
+			app.Back()
+			app.WaitForGone("id:activity-sheet", 10*time.Second)
+		} else {
+			app.WaitFor("id:sidebar-all-sessions", 10*time.Second)
+			if app.Exists("id:open-activity") || app.Exists("id:right-panel") {
+				t.Fatal("desktop has an Activity control outside the sidebar")
 			}
 		}
-		app.Back()
-		app.WaitForGone("id:all-sessions", 10*time.Second)
 		embeddedRoute(app, "/board")
 		app.WaitFor("id:route-header >> text:Board", 10*time.Second)
-		app.AccessibilityAction("id:open-activity", core.ActionActivate)
-		app.WaitFor("id:all-sessions", 10*time.Second)
-		app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+		if width == 393 {
+			app.Press("id:open-activity")
+			app.Press("id:all-sessions")
+		} else {
+			app.Press("id:sidebar-all-sessions")
+		}
 		app.WaitFor("id:sessions-view", 10*time.Second)
 		// Then All sessions keeps Board as its source, even when the Bot filter changes.
 		app.AccessibilityAction("id:sessions-bot-filter", core.ActionActivate)
@@ -1089,7 +1037,7 @@ func TestUserOpensDrawerQuota(t *testing.T) {
 	// Then the sheet closes before the canvas displays the quota.
 	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-open", "true") })
-	app.Focus("id:open-activity")
+	app.Focus("id:new-isolated-session")
 	app.Emit(workspaceView, "hostMessage", `{"op":"quotaClosed"}`)
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("role:button Toggle Sidebar").Focused })
 }

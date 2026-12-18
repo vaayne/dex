@@ -86,15 +86,9 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	if err := client.SendMessage(t.Context(), created.ID, newer.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Newer workshop work"}); err != nil {
 		t.Fatal(err)
 	}
-	// Collapse the desktop sidebar to inspect the header status pill, and verify sidebar has no standalone bot-row sessions.
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor(`label:"Sessions: 2 unread"`, 15*time.Second)
-	if app.Exists("id:desktop-sidebar >> id:sidebar-session-" + strconv.FormatInt(extra.Id, 10)) {
-		t.Fatal("sidebar shows the Session instead of only its Bot")
-	}
-	app.Press("id:open-activity")
-	app.WaitFor("text:Newer workshop work", 15*time.Second)
-	app.Press("id:all-sessions")
+	// The Recent group shows completed work and All sessions opens the directory.
+	app.WaitFor("id:desktop-sidebar >> text:Newer workshop work", 15*time.Second)
+	app.Press("id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 15*time.Second)
 	app.WaitFor("id:sessions-view >> text:Main Chat >> nth=0", 15*time.Second)
 	app.WaitFor("id:sessions-view >> text:"+extra.Title, 15*time.Second)
@@ -107,9 +101,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	extraPath := "/b/" + created.ID + "/s/" + strconv.FormatInt(extra.Id, 10)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", strconv.Quote(extraPath)) })
 	embeddedRoute(app, extraPath)
-	app.Press("id:open-activity")
-	app.WaitFor("id:overlay-sessions-recent", 10*time.Second)
-	app.Press("id:all-sessions")
+	app.Press("id:sidebar-all-sessions")
 	app.WaitFor(actions, 10*time.Second)
 	app.Press(actions)
 	app.Press("text:Fork session")
@@ -158,7 +150,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	app.WaitForGone("id:desktop-sidebar >> text:Native Workshop", 15*time.Second)
 }
 
-func TestUserOpensANeedsAttentionSessionFromActivity(t *testing.T) {
+func TestUserOpensANeedsAttentionSessionFromTheSidebar(t *testing.T) {
 	t.Parallel()
 	// Given a Session of the default Bot that waits for an answer.
 	client := startNativeTestHTTP(t)
@@ -176,32 +168,20 @@ func TestUserOpensANeedsAttentionSessionFromActivity(t *testing.T) {
 	// When the desktop workspace opens.
 	app := desktopTestWorkspace(t, client)
 	id := strconv.FormatInt(session.Id, 10)
-	// Then the header status pill is always visible even while the desktop sidebar is expanded.
-	app.WaitFor(`label:"Sessions: 1 needs you"`, 15*time.Second)
-	if app.Exists("id:sidebar-sessions") {
-		t.Fatal("desktop sidebar should not render sidebar-sessions")
-	}
-	if app.Exists("id:desktop-sidebar >> id:sidebar-session-" + id) {
-		t.Fatal("desktop sidebar contains a Session under Bots")
-	}
-	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, ReduceMotion: true})
-	app.Resize(800, 760)
-	app.WaitFor("id:pad-rail", 10*time.Second)
-	app.WaitFor(`label:"Sessions: 1 needs you"`, 15*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("id:overlay-sessions-row-default-"+id, 10*time.Second)
-	app.Press("id:overlay-sessions-row-default-" + id)
+	// Then the Needs you group links to the waiting Session.
+	app.WaitFor("id:sidebar-sessions-needs", 15*time.Second)
+	app.Press("id:sidebar-session-default-" + id)
 	app.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default/s/"+id)
 }
 
-func TestUserKeepsActivityKeyboardFocusAcrossClockTicks(t *testing.T) {
+func TestUserKeepsSidebarKeyboardFocusAcrossClockTicks(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless clock")
 	}
-	// Given a completed Session and an open Activity popover.
+	// Given a completed Session and an expanded sidebar.
 	client := startNativeTestHTTP(t)
 	setNativeTestModel(t, client, "echo")
 	var session api.Session
@@ -216,35 +196,22 @@ func TestUserKeepsActivityKeyboardFocusAcrossClockTicks(t *testing.T) {
 	app := desktopTestWorkspace(t, client)
 	app.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(app)
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor(`label:"Sessions: 1 unread"`, 15*time.Second)
-	app.Press("id:open-activity")
-	const row = `label:"Clock tick notes, Done · Dex"`
-	app.WaitFor(row, 10*time.Second)
-	if !app.Find(row).Focused {
-		t.Fatal("Activity did not initially focus the first row")
-	}
+	row := "id:sidebar-session-default-" + strconv.FormatInt(session.Id, 10)
+	app.WaitFor(row, 15*time.Second)
+	app.Focus(row)
 
-	// When the Owner moves focus to the footer and back, then the clock ticks.
-	app.Key("up")
-	if !app.Find("id:all-sessions").Focused {
-		t.Fatal("Up did not move focus to All sessions")
-	}
-	app.Key("down")
-	if !app.Find(row).Focused {
-		t.Fatal("Down did not move focus back to the row")
-	}
+	// When the clock ticks, the Owner can still activate the same row.
 	app.FastForward(15 * time.Second)
 	app.Key("Return")
 
 	// Then Enter opens the same Session without moving focus again.
 	want := strconv.Quote("/b/default/s/" + strconv.FormatInt(session.Id, 10))
 	if !webCommand(app, "dex-native-navigate", want) {
-		t.Fatalf("Enter after the Activity clock tick did not open %s", want)
+		t.Fatalf("Enter after the clock tick did not open %s", want)
 	}
 }
 
-func TestUserReadsWorkInActivityAndFindsItInAllSessions(t *testing.T) {
+func TestUserReadsWorkFromTheSidebarAndFindsItInAllSessions(t *testing.T) {
 	t.Parallel()
 	// Given a Desktop workspace where a spawned Session is actively running.
 	client := startNativeTestHTTP(t)
@@ -261,21 +228,19 @@ func TestUserReadsWorkInActivityAndFindsItInAllSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// When the Owner collapses the sidebar and opens the status pill, running work is visible there.
+	// When the work ends, its row moves from Running to Recent.
 	app := desktopTestWorkspace(t, client)
 	id := strconv.FormatInt(session.Id, 10)
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor(`label:"Sessions: 1 running"`, 15*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("id:overlay-sessions-running", 15*time.Second)
+	app.WaitFor("id:sidebar-sessions-running", 15*time.Second)
 	if err := os.Remove(gate); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:overlay-sessions-mark-read", 15*time.Second)
-	app.Press("id:overlay-sessions-mark-read")
-	// Then the result leaves unread Recent without leaving history.
-	app.WaitFor("text:No recent sessions yet.", 15*time.Second)
-	app.Press("id:all-sessions")
+	app.WaitFor("id:sidebar-sessions-recent", 15*time.Second)
+	app.Press("id:sidebar-session-default-" + id)
+	app.WaitFor("id:route-header", 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default/s/"+id)
+	app.Press("id:sidebar-all-sessions")
 	row := "id:sessions-view >> label:Session #" + id + ", Idle"
 	app.WaitUntil(15*time.Second, func() bool {
 		updated, err := client.GetSession(t.Context(), "default", session.Id)
