@@ -30,7 +30,6 @@ import {
   useNativeOverlayCount,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
-import { Activity, ActivityPanel, useActivityPanel } from "./activity";
 import { InPaneContext, ShellContext } from "./page";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
@@ -360,8 +359,6 @@ function FullShell() {
     }
   }, [bots.isSuccess, summary.data, path]);
 
-  const { open: activityOpen, toggle: toggleActivity } = useActivityPanel();
-
   const shell = useMemo(() => {
     return {
       openDrawer: () => setMenu(true),
@@ -369,7 +366,6 @@ function FullShell() {
       nativeMobileTabs,
       mobileParent: nativeMobileTabs ? parent : null,
       attention,
-      activity: <Activity open={activityOpen} toggle={toggleActivity} />,
       sidebar: {
         open: sidebarOpen,
         rail: sidebarMode === "rail",
@@ -377,17 +373,7 @@ function FullShell() {
         attention,
       },
     };
-  }, [
-    activityOpen,
-    toggleActivity,
-    attention,
-    changeSearch,
-    nativeMobileTabs,
-    parent,
-    sidebarMode,
-    sidebarOpen,
-    toggleSidebar,
-  ]);
+  }, [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar]);
 
   useSystemTheme(bots.isSuccess);
   useChatWidthSync(bots.isSuccess);
@@ -514,7 +500,6 @@ function FullShell() {
             </BotContext.Provider>
           </main>
         </div>
-        {activityOpen && toggleActivity && <ActivityPanel close={toggleActivity} />}
       </div>
       <Dialog open={menu} onOpenChange={setMenu}>
         <DialogContent

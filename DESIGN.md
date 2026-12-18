@@ -170,31 +170,26 @@ sets the order of the shell and workspace changes.
   Artifacts, and Integrations. Put Create Bot in the Bots section title. Keep
   Bot row positions fixed and minimal: show only `[BotAvatar] [name] [status dot]`
   (no inline `+` or `⚙` buttons; native desktop keeps a right-click context
-  menu). Do not place a Sessions section in the sidebar or drawer. Anchor
-  Settings and workspace switching in one compact footer row.
-- **Top-bar live status pill.** Always show one compact status pill with a
-  count (`Needs you` → `Running` → `Unread` → `Idle`) at the far right of the
-  header across all viewports (Desktop, Pad, and Mobile, whether the sidebar is
-  expanded, rail, or collapsed). It opens the Live Sessions list (`Needs you`,
-  `Running`, and `Recent` — all expanded by default, with PR #652 compact
-  layout, `shrink-0` Bot names, `#id` disambiguation, and an `All sessions`
-  footer link to `/sessions`) in a `360px` popover on Desktop and Pad, and a
-  bottom sheet on a phone.
+  menu). Put Sessions below Bots in the expanded sidebar and drawer. Show
+  Needs you, Running, and Recent from the session activity data. Hide empty
+  groups. Include the Bot name on each row and link to All sessions at
+  `/sessions`. In the rail, use one icon for the same destination.
+  Anchor Settings and workspace switching in the footer.
+- **Session navigation.** Use the left sidebar and drawer for session
+  navigation. On native phones with bottom tabs, the header status button
+  opens the Live Sessions sheet.
 - **Chat.** Use one left-aligned shell header where the Bot title is a
   `[BotAvatar + Bot name + ChevronDown]` dropdown menu across Main Chat, child
   Sessions, Task Sessions, Automation runs, and Bot sub-pages (`Main chat`,
   `Bot settings` with unsaved draft indicator, `Automations` with failure
   indicator, and `All sessions`). Child Sessions render `/ Session` (plus
   parent/origin metadata) after the Bot menu, and Bot sub-pages render `/
-  Settings` breadcrumbs after it. On Chat routes, place three unified actions
-  to the left of a vertical divider before the always-present Sessions status
-  pill: **New isolated session** (`SquarePen`, all viewports), **Session
+  Settings` breadcrumbs after it. On Chat routes, show **New isolated session** (`SquarePen`, all viewports), **Session
   artifacts** (`FolderOpen`, always visible on Chat routes, showing the count
   only when `> 0`, querying `includeDescendants=true`, and listing child
   Artifacts with their source Session title), and **Wide reading width**
   (`Maximize2` / `Minimize2`, Desktop only, synced with `dex-chat-width` and
-  Settings → General under Appearance). Omit chat actions and the vertical
-  divider on non-chat Bot sub-pages.
+  Settings → General under Appearance). Omit chat actions on other Bot sub-pages.
   Use one composer card for all Sessions, including Main, Automations, and child Sessions.
   Keep the area above the card empty when idle. Use it for alerts,
   notices, the Dynamic Activity Island (aggregating this

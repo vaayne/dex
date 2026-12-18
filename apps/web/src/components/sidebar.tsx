@@ -2,18 +2,22 @@ import { QuotaButton } from "./provider-quota";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Cable, CalendarClock, FolderOpen, ListTodo, Plus, Search, Settings } from "lucide-react";
+import { Cable, CalendarClock, FolderOpen, ListTodo, Plus, Radio, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { activity, type LiveSessionRow, type RecentRow } from "../lib/activity";
+import { boardAttentionOptions, type BotStatus } from "../lib/board-attention";
+import { useNow } from "../lib/clock";
+import { sessionKey, useRecentSessions } from "../lib/recent-sessions";
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import type { BotStatus } from "../lib/board-attention";
 import { titleBarDragProps } from "../lib/native-host";
 import { cn } from "../lib/utils";
-import { BotAvatar } from "./bot-avatar";
+import { BotAvatar, BotMeta } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
 import { Button, buttonVariants } from "./ui/button";
+import { StatusBadge } from "./ui/status-badge";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
 // The open page and the open Bot share one mark.
@@ -288,6 +292,7 @@ export function Sidebar({
             </p>
           ) : null}
         </nav>
+        <SessionsNav bots={bots.data?.bots ?? []} compact={compact} onNavigate={onNavigate} />
       </div>
       <Footer area={area} compact={compact} />
       <WorkspaceSwitcher
@@ -323,6 +328,102 @@ export function Sidebar({
         </BotContext.Provider>
       ) : null}
     </aside>
+  );
+}
+
+function SessionsNav({
+  bots,
+  compact,
+  onNavigate,
+}: {
+  bots: Bot[];
+  compact: boolean;
+  onNavigate?: () => void;
+}) {
+  const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row);
+
+  return (
+    <nav
+      aria-label="Sessions"
+      className={cn("flex flex-col gap-0.5", compact ? "items-center pt-1" : "pt-2")}
+    >
+      {compact ? null : (
+        <>
+          <h2 className="px-2 py-1 text-xs font-semibold text-muted-foreground">Sessions</h2>
+          <SidebarSessionRows bots={bots} onNavigate={onNavigate} />
+        </>
+      )}
+      <Link
+        to="/sessions"
+        search={{}}
+        activeOptions={{ exact: true, includeSearch: false }}
+        aria-label="All sessions"
+        title={compact ? "All sessions" : undefined}
+        className={cn(link, compact ? "size-9 justify-center p-0" : "w-full")}
+        onClick={onNavigate}
+      >
+        <Radio size={15} aria-hidden />
+        {compact ? null : "All sessions"}
+      </Link>
+    </nav>
+  );
+}
+
+function SidebarSessionRows({ bots, onNavigate }: { bots: Bot[]; onNavigate?: () => void }) {
+  const board = useQuery(boardAttentionOptions());
+  const now = useNow();
+  const visits = useRecentSessions();
+  const { needs, running, unreadDone, recent } = activity(board.data, now, visits);
+
+  const groups = [
+    { label: "Needs you", rows: needs },
+    { label: "Running", rows: running },
+    { label: "Recent", rows: [...unreadDone, ...recent] },
+  ];
+
+  function sessionLink(session: LiveSessionRow | RecentRow) {
+    const live = "state" in session ? session : undefined;
+    const bot = bots.find((item) => item.id === session.botId) ?? { id: session.botId, name: session.botId };
+    const title = live?.main ? "Main" : session.title.trim() || `Session #${session.id}`;
+
+    const destination = live?.main
+      ? ({ to: "/b/$botId", params: { botId: session.botId } } as const)
+      : ({
+          to: "/b/$botId/s/$sessionId",
+          params: { botId: session.botId, sessionId: String(session.id) },
+        } as const);
+
+    return (
+      <Link
+        key={sessionKey(session)}
+        {...destination}
+        activeOptions={{ exact: true, includeSearch: false }}
+        title={title}
+        onClick={onNavigate}
+        className={cn(
+          "flex min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-sm hover:bg-accent focus-visible:outline-ring",
+          current,
+        )}
+      >
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate">{title}</span>
+          <BotMeta bot={bot} suffix={session.disambiguator} />
+        </span>
+        {live?.state === "failed" ? <StatusBadge status="failed" size="sm" /> : null}
+        {live?.state === "done" && live.unread ? (
+          <StatusBadge status="done" label="Unread" size="sm" />
+        ) : null}
+      </Link>
+    );
+  }
+
+  return groups.map(({ label, rows }) =>
+    rows.length ? (
+      <div key={label} role="group" aria-label={label} className="flex min-w-0 flex-col gap-0.5">
+        <h3 className="px-2 py-1 text-xs text-muted-foreground">{label}</h3>
+        {rows.map(sessionLink)}
+      </div>
+    ) : null,
   );
 }
 

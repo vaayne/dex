@@ -366,10 +366,10 @@ type liveSessionsState struct {
 	markAction    viewAction
 }
 
-func newLiveSessionsState(cx *core.Scope, s *workspaceShell, active func() nativeRoute, mode func() activityMode) *liveSessionsState {
+func newLiveSessionsState(cx *core.Scope, s *workspaceShell, active func() nativeRoute, tabs func() bool) *liveSessionsState {
 	model := core.NewMemoFunc(cx, func() sessionActivityView {
 		var current sessionKey
-		if mode() == activityBottom {
+		if tabs() {
 			r := active()
 			current = sessionKey{r.botID, r.sessionID}
 		}
@@ -897,52 +897,40 @@ func (s *workspaceShell) liveSessionsList(
 	}
 }
 
-func (s *workspaceShell) activityContent(cx *core.Scope, mode activityMode, active func() nativeRoute, state *liveSessionsState) core.Node {
+func (s *workspaceShell) activityContent(cx *core.Scope, active func() nativeRoute, state *liveSessionsState) core.Node {
 	colors := ui.ColorsOf(cx)
 	model := state.model
 	return core.Dynamic(func(overlayCx *core.Scope) core.Node {
-		var footer *core.Ref
-		var nav *liveSessionsNav
-		focusFooter := false
-		if mode != activityDocked {
-			footer = new(core.Ref)
-			initial := core.Untracked(overlayCx, model)
-			focusFooter = initial.need == 0 && len(initial.status) == 0 && len(initial.recent) == 0
-			nav = &liveSessionsNav{
-				links:   map[*core.Ref]struct{}{footer: {}},
-				focused: focusFooter,
-			}
-			move := func(delta int) {
-				rows := slices.SortedFunc(maps.Keys(nav.links), func(a, b *core.Ref) int {
-					if a.Before(b) {
-						return -1
-					}
-					if b.Before(a) {
-						return 1
-					}
-					return 0
-				})
-				for i, ref := range rows {
-					if ref.HoldsFocus() {
-						rows[(i+delta+len(rows))%len(rows)].Focus()
-						return
-					}
+		footer := new(core.Ref)
+		initial := core.Untracked(overlayCx, model)
+		focusFooter := initial.need == 0 && len(initial.status) == 0 && len(initial.recent) == 0
+		nav := &liveSessionsNav{
+			links:   map[*core.Ref]struct{}{footer: {}},
+			focused: focusFooter,
+		}
+		move := func(delta int) {
+			rows := slices.SortedFunc(maps.Keys(nav.links), func(a, b *core.Ref) int {
+				if a.Before(b) {
+					return -1
 				}
-				rows[0].Focus()
+				if b.Before(a) {
+					return 1
+				}
+				return 0
+			})
+			for i, ref := range rows {
+				if ref.HoldsFocus() {
+					rows[(i+delta+len(rows))%len(rows)].Focus()
+					return
+				}
 			}
-			overlayCx.OnKey("down", func() { move(1) })
-			overlayCx.OnKey("up", func() { move(-1) })
+			rows[0].Focus()
 		}
-		style := core.Style{}
-		if mode != activityBottom {
-			style = ui.FillRest
-		}
-		return core.View{Style: style, Children: []core.Node{
+		overlayCx.OnKey("down", func() { move(1) })
+		overlayCx.OnKey("up", func() { move(-1) })
+		return core.View{Children: []core.Node{
 			core.Scroll{
 				StyleFunc: func() core.Style {
-					if mode != activityBottom {
-						return ui.FillRest
-					}
 					return core.Style{MaxHeight: core.Pt(min(424, overlayCx.Env().Window().Height*0.65)), FlexShrink: core.Shrink(1)}
 				},
 				Children: []core.Node{
@@ -981,7 +969,56 @@ func (s *workspaceShell) activityContent(cx *core.Scope, mode activityMode, acti
 	})
 }
 
-func (s *workspaceShell) activityControl(cx *core.Scope, opened func() bool, anchor *core.Ref, compact bool, state *liveSessionsState) core.Node {
+func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionActivityView) []ui.SidebarSection {
+	sections := []ui.SidebarSection{{Title: locales.Sessions(cx), TestID: "sidebar-sessions", Items: []ui.SidebarItem{
+		{ID: "/sessions", Text: locales.AllSessions(cx), Icon: lucide.Activity, TestID: "sidebar-all-sessions"},
+	}}}
+	groups := []struct {
+		title, testID string
+		rows          []activityRow
+	}{
+		{locales.SessionNeedsYou(cx), "sidebar-sessions-needs", model.needs},
+		{locales.SessionRunning(cx), "sidebar-sessions-running", model.running},
+		{"Recent", "sidebar-sessions-recent", model.unreadDone},
+	}
+	item := func(key sessionKey, path, title, suffix string) ui.SidebarItem {
+		detail := s.botName(cx, key.BotID)
+		if suffix != "" {
+			detail += " · " + suffix
+		}
+		return ui.SidebarItem{
+			ID: path, Text: title, Subtitle: detail,
+			TestID: fmt.Sprintf("sidebar-session-%s-%d", key.BotID, key.ID),
+		}
+	}
+	for _, group := range groups {
+		section := ui.SidebarSection{Title: group.title, TestID: group.testID}
+		for _, row := range group.rows {
+			id := row.route().path()
+			if row.main {
+				id = "session:" + id
+			}
+			entry := item(row.sessionKey, id, row.title, row.disambiguator)
+			if row.state == api.SessionActivityStateFailed {
+				entry.Subtitle += " · " + locales.SessionFailed(cx)
+			} else if activityUnread(row.state) && row.unread {
+				entry.Subtitle += " · Unread"
+			}
+			section.Items = append(section.Items, entry)
+		}
+		if group.testID == "sidebar-sessions-recent" {
+			for _, row := range model.recent {
+				section.Items = append(section.Items, item(row.sessionKey, row.sessionKey.route().path(), row.Title, row.disambiguator))
+			}
+		}
+		if len(section.Items) > 0 {
+			sections = append(sections, section)
+		}
+	}
+	return sections
+}
+
+func (s *workspaceShell) activityControl(cx *core.Scope, opened func() bool, anchor *core.Ref, state *liveSessionsState) core.Node {
 	colors := ui.ColorsOf(cx)
 	model := state.model
 	idleSize := core.Points(32)
@@ -989,7 +1026,7 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened func() bool, anc
 	if touchPlatform(cx) {
 		iconSize = shellSizes(cx).HeaderIcon
 		idleSize = shellSizes(cx).Target
-	} else if compact {
+	} else {
 		idleSize = 44
 	}
 	face := core.Dynamic(func(*core.Scope) core.Node {
@@ -1001,7 +1038,6 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened func() bool, anc
 			}
 		}
 		var dotTint, textTint, bgTint func() core.Color
-		var toneText string
 		switch pill.tone {
 		case pillToneIdle:
 			return nil
@@ -1009,21 +1045,14 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened func() bool, anc
 			dotTint = colors.Warn
 			textTint = colors.Warn
 			bgTint = func() core.Color { return ui.Alpha(colors.Warn(), 0.14) }
-			toneText = "Needs you"
 		case pillToneRunning:
 			dotTint = colors.Up
 			textTint = colors.Text
 			bgTint = func() core.Color { return ui.Alpha(colors.Text(), 0.08) }
-			toneText = "Running"
 		case pillToneUnread:
 			dotTint = colors.Up
 			textTint = colors.Up
 			bgTint = func() core.Color { return ui.Alpha(colors.Up(), 0.14) }
-			toneText = "Unread"
-		}
-		pillHeight := core.Points(28)
-		if compact {
-			pillHeight = 32
 		}
 		children := []core.Node{
 			core.View{
@@ -1036,22 +1065,12 @@ func (s *workspaceShell) activityControl(cx *core.Scope, opened func() bool, anc
 				StyleFunc: ui.Colored(textTint),
 			},
 		}
-		if !compact {
-			children = append(children, core.Text{
-				Content:   toneText,
-				Style:     ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium}),
-				StyleFunc: ui.Colored(textTint),
-			})
-		}
-		if !compact && pill.tone == pillToneNeeds && len(model().running) > 0 {
-			children = append(children, core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: ui.Filled(colors.Up)}, core.Text{Content: strconv.Itoa(len(model().running)), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Text)})
-		}
 		return core.View{
 			Style: core.Style{
 				Direction: core.Row, AlignItems: core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
 				Gap:            6,
-				Height:         core.Pt(pillHeight),
+				Height:         core.Pt(32),
 				Padding:        core.Symmetric(0, 8),
 				CornerRadius:   999,
 			},
