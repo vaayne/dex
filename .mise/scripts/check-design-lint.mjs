@@ -25,8 +25,11 @@
 // so `mise run check` locally and PR CI run the identical rules.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+// A Git hook can set GIT_WORK_TREE to "." before check-web changes directories.
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const tokens = JSON.parse(readFileSync(`${root}/apps/web/theme/tokens.json`, "utf8"));
 const sizes = tokens.meta.sizes;
 const tokenFontSizes = new Set(
