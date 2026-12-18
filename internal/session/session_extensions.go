@@ -183,7 +183,7 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 	sessions := handlers.Sessions
 	idProperty := map[string]any{"type": "string", "minLength": 1, "description": "The ID of a child session of this conversation. The child can belong to another bot."}
 	tools := []*durable.ToolRegistration{
-		engine.NewContextJSONTool("session_new", "Create a child session and send its first message. Results arrive asynchronously. Give parallel writers separate files. The target Bot supplies instructions, memory, skills and credentials. Omitted settings follow this conversation unless bot selects Bot defaults.",
+		engine.NewContextJSONTool("session_new", "Create a child session and send its first message. The parent receives the result automatically when the child finishes, so there is no need to wait or poll. Give parallel writers separate files. The target Bot supplies instructions, memory, skills and credentials. Omitted settings follow this conversation unless bot selects Bot defaults.",
 			engine.ObjectSchema([]string{"title", "message"}, map[string]any{
 				"bot":           map[string]any{"type": "string", "description": "A bot ID or name. Choose the bot that has the right skills or credentials. Omit it for this bot."},
 				"title":         map[string]any{"type": "string", "minLength": 1, "description": "A short name for this work in the user's language."},
