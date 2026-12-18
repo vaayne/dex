@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Keep the signed app feed and archive checksums behind their downloads.
-set -euxo pipefail
+set -euo pipefail
 
 feed=appcast-macos_arm64.xml
 repo=${GITHUB_REPOSITORY:?}
@@ -8,6 +8,7 @@ base="https://github.com/$repo/releases/download"
 api="repos/$repo/releases"
 
 root=$PWD
+source "$root/.mise/scripts/release-updates"
 verify_signature() {
   local key
   key=$(awk '/^  key:/ {print $2}' "$root/apps/native/nsgo.yaml")
@@ -42,77 +43,160 @@ digest() {
   jq -r --arg name "$1" '.[] | select(.name == $name and .state == "uploaded") | .digest' <<< "$assets"
 }
 
-merged=
+# Inspect the asset list before downloading optional files. Download failures
+# for listed assets must fail the job.
+case "$1" in
+  build-number)
+    if uses_update_manifest; then
+      stage_android_updates "$work"
+      printf '%s\n' "$android_build"
+    else
+      printf '%s\n' "$GITHUB_RUN_NUMBER"
+    fi
+    exit
+    ;;
+  pending)
+    app_missing=true
+    if has_asset "$feed"; then
+      download_asset "$feed" .
+      if grep -Fq "/download/$tag/" "$feed"; then app_missing=false; fi
+    fi
+    if uses_update_manifest; then
+      if ! has_asset "$android_manifest"; then
+        echo "Missing original signed Android manifest for $tag." >&2
+        exit 1
+      fi
+      if has_asset "$update_manifest"; then
+        download_asset "$update_manifest" .
+        mac_target=$(bun -e '
+          const m = Bun.YAML.parse(await Bun.file(process.argv[1]).text());
+          console.log(Boolean(m.targets?.macos_arm64?.length));
+        ' "$update_manifest")
+        if [[ $mac_target != true ]]; then app_missing=true; fi
+      else
+        app_missing=true
+      fi
+    fi
+    download_asset checksums.txt .
+    if ! grep -q 'dex-agent_.*_darwin_arm64[.]tar[.]gz' checksums.txt; then
+      app_missing=true
+    fi
+    printf '%s\n' "$app_missing"
+    exit
+    ;;
+esac
+
+replace_asset() {
+  local file=$1 fallback=$2
+  # gh deletes the previous asset before a replacement upload.
+  if ! gh release upload "$tag" --repo "$repo" "$file" --clobber 2>&1 | sed 's/^/[upload] /'; then
+    if [[ -f $fallback ]]; then
+      gh release upload "$tag" --repo "$repo" "$fallback" 2>/dev/null || true
+    fi
+    return 1
+  fi
+}
+
 if [[ $1 == app ]]; then
-  manifest=$feed
-  gh run download "$GITHUB_RUN_ID" --repo "$repo" --name mac-app
   version=${tag#v}
   dmg="dex-${version%%-*}-macos-arm64.dmg"
+  complete_updates=false
+  if [[ $tag != *-* ]] && uses_update_manifest; then
+    stage_android_updates "$work"
+    complete_updates=true
+  fi
+  mkdir -p releases previous
+  cd releases
+  if has_asset "$feed"; then download_asset "$feed" ../previous; fi
+  mac_published=false
+  if [[ -f ../previous/$feed ]] && grep -Fq "url=\"$base/$tag/$dmg\"" "../previous/$feed"; then
+    # The XML already points to this tag. Keep the published DMG on retry.
+    mac_published=true
+    cp "../previous/$feed" "$feed"
+    download_asset "$dmg" .
+    download_asset "$dmg.sha256" .
+  else
+    gh run download "$GITHUB_RUN_ID" --repo "$repo" --name mac-app
+    # NSGo uses the numeric Apple version in the URL. Candidates use the tag.
+    sed -i "/<enclosure /s|/download/v${version%%-*}/|/download/$tag/|g" "$feed"
+  fi
   sha256sum -c "$dmg.sha256"
-  # NSGo signs the DMG bytes and uses the numeric Apple version for its URL.
-  sed -i "/<enclosure /s|/download/v${version%%-*}/|/download/$tag/|g" "$feed"
   enclosure=$(grep '<enclosure ' "$feed")
   grep -Fq "url=\"$base/$tag/$dmg\"" <<< "$enclosure"
   grep -Fq "sparkle:sha256=\"$(cut -d' ' -f1 "$dmg.sha256")\"" <<< "$enclosure"
   verify_signature
-  files=("$dmg" "$dmg.sha256")
-else
-  manifest=checksums.txt
-  gh run download "$GITHUB_RUN_ID" --repo "$repo" --name server
-  sha256sum -c checksums.txt
-  files=(*_darwin_*.tar.gz)
+
+  if [[ $complete_updates == true ]]; then
+    (cd "$root/apps/native" && go tool nsgo sign updates -o "$work/releases/$update_manifest" \
+      "$work/releases/$android_manifest" "macos_arm64=$work/releases/$dmg")
+    update_preflight "$work" android_arm64,macos_arm64 "$version" "$android_build" "$work/releases/$update_manifest"
+    if has_asset "$update_manifest"; then download_asset "$update_manifest" ../previous; fi
+    # The initial Android manifest also restores service if the shared asset is absent.
+    if [[ ! -f ../previous/$update_manifest ]]; then
+      cp "$android_manifest" "../previous/$update_manifest"
+    fi
+  fi
+
+  if [[ $mac_published == false ]]; then
+    gh release upload "$tag" --repo "$repo" "$dmg" "$dmg.sha256" --clobber
+    replace_asset "$feed" "../previous/$feed"
+  fi
+  if [[ $complete_updates == true ]] && ! cmp -s "$update_manifest" "../previous/$update_manifest"; then
+    replace_asset "$update_manifest" "../previous/$update_manifest"
+  fi
+  exit
 fi
+
+merged=
+manifest=checksums.txt
+gh run download "$GITHUB_RUN_ID" --repo "$repo" --name server
+sha256sum -c checksums.txt
+files=(*_darwin_*.tar.gz)
 
 if [[ -n $(digest "$manifest") ]]; then
   mkdir -p previous
-  gh release download "$tag" --repo "$repo" --pattern "$manifest" --dir previous
-  # Re-running the failed smoke test can produce a different signed DMG.
-  if [[ $manifest == "$feed" ]] && grep -Fq "url=\"$base/$tag/$dmg\"" "previous/$feed"; then
-    exit 0
-  fi
+  download_asset "$manifest" previous
   if cmp -s "previous/$manifest" "$manifest"; then exit 0; fi
-  if [[ $manifest == checksums.txt ]]; then
-    # A retry must keep the published archives byte-for-byte, but tar member
-    # timestamps make rebuilt archives hash differently. So compare contents:
-    # every archive already in the published manifest must be present in this
-    # build with identical extracted contents, and the uploaded manifest keeps
-    # the published lines verbatim plus the new darwin lines.
-    # Build the merged manifest under a distinct name, then move it over
-    # checksums.txt only after the content compare passes. Writing it directly
-    # to checksums.txt would truncate the build's own manifest before reading it.
-    new_manifest=checksums.txt.new
-    cat previous/checksums.txt > "$new_manifest"
-    # Append a darwin line only when its digest matches the published asset (or the
-    # file is not yet published). Rebuilt hashes differ by tar timestamps, so a
-    # mismatched rebuild must not overwrite the published line.
-    while read -r digest file; do
-      [[ $file == *_darwin_* ]] || continue
-      published_digest=$(digest "$file")
-      if [[ -n $published_digest && $published_digest != "sha256:$digest" ]]; then
-        echo "keeping published digest for $file" >&2
-        continue
-      fi
-      grep -Fqx "$digest  $file" "$new_manifest" || echo "$digest  $file" >> "$new_manifest"
-    done < checksums.txt
-    manifest=$new_manifest
-    merged=1
-    build=$(mktemp -d)
-    trap 'rm -rf "$build"' RETURN
-    while read -r digest file; do
-      [[ -f $file ]] || { echo "published archive $file is not in this build" >&2; exit 1; }
-      gh release download "$tag" --repo "$repo" --pattern "$file" --dir "$build/pub"
-      mkdir -p "$build/pubx" "$build/builtx"
-      tar -xzf "$build/pub/$file" -C "$build/pubx"
-      tar -xzf "$file" -C "$build/builtx"
-      if ! diff -rq "$build/pubx" "$build/builtx" >/dev/null; then
-        echo "$file content differs from the published archive" >&2
-        exit 1
-      fi
-      rm -rf "$build/pub"/* "$build/pubx"/* "$build/builtx"/*
-    done < previous/checksums.txt
-    mv "$new_manifest" checksums.txt
-    manifest=checksums.txt
-  fi
+  # A retry must keep the published archives byte-for-byte, but tar member
+  # timestamps make rebuilt archives hash differently. So compare contents:
+  # every archive already in the published manifest must be present in this
+  # build with identical extracted contents, and the uploaded manifest keeps
+  # the published lines verbatim plus the new darwin lines.
+  # Build the merged manifest under a distinct name, then move it over
+  # checksums.txt only after the content compare passes. Writing it directly
+  # to checksums.txt would truncate the build's own manifest before reading it.
+  new_manifest=checksums.txt.new
+  cat previous/checksums.txt > "$new_manifest"
+  # Append a darwin line only when its digest matches the published asset (or the
+  # file is not yet published). Rebuilt hashes differ by tar timestamps, so a
+  # mismatched rebuild must not overwrite the published line.
+  while read -r digest file; do
+    [[ $file == *_darwin_* ]] || continue
+    published_digest=$(digest "$file")
+    if [[ -n $published_digest && $published_digest != "sha256:$digest" ]]; then
+      echo "keeping published digest for $file" >&2
+      continue
+    fi
+    grep -Fqx "$digest  $file" "$new_manifest" || echo "$digest  $file" >> "$new_manifest"
+  done < checksums.txt
+  manifest=$new_manifest
+  merged=1
+  build=$(mktemp -d)
+  trap 'rm -rf "$build"' RETURN
+  while read -r digest file; do
+    [[ -f $file ]] || { echo "published archive $file is not in this build" >&2; exit 1; }
+    gh release download "$tag" --repo "$repo" --pattern "$file" --dir "$build/pub"
+    mkdir -p "$build/pubx" "$build/builtx"
+    tar -xzf "$build/pub/$file" -C "$build/pubx"
+    tar -xzf "$file" -C "$build/builtx"
+    if ! diff -rq "$build/pubx" "$build/builtx" >/dev/null; then
+      echo "$file content differs from the published archive" >&2
+      exit 1
+    fi
+    rm -rf "$build/pub"/* "$build/pubx"/* "$build/builtx"/*
+  done < previous/checksums.txt
+  mv "$new_manifest" checksums.txt
+  manifest=checksums.txt
 fi
 
 for file in "${files[@]}"; do
@@ -125,18 +209,9 @@ for file in "${files[@]}"; do
       echo "keeping published $file" >&2
       continue
     fi
-    # Only an unfinished app can change on a retry.
-    [[ $manifest == "$feed" ]] || exit 1
+    exit 1
   fi
   gh release upload "$tag" --repo "$repo" "$file" --clobber
 done
 
-# gh deletes the previous asset before a replacement upload. Restore it on failure.
-if ! gh release upload "$tag" --repo "$repo" "$manifest" --clobber 2>&1 | sed 's/^/[upload] /'; then
-  if [[ -f previous/$manifest ]]; then
-    gh release upload "$tag" --repo "$repo" "previous/$manifest" 2>/dev/null || true
-  elif [[ $manifest == checksums.txt && -f previous/checksums.txt ]]; then
-    gh release upload "$tag" --repo "$repo" "previous/checksums.txt" 2>/dev/null || true
-  fi
-  exit 1
-fi
+replace_asset "$manifest" "previous/$manifest"

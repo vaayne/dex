@@ -29,7 +29,7 @@ func buildNativeAppInfo(app core.AppInfo, state updater.State) nativeAppInfo {
 		Build:     app.Build,
 		Managed:   updaterManagedName(state.Capability.Managed),
 		Store:     state.Capability.Store,
-		Available: state.Available,
+		Available: state.Available.Version,
 		Phase:     updaterPhaseName(state.Phase),
 	}
 	if !state.LastCheck.IsZero() {
@@ -63,7 +63,8 @@ func updaterManagedName(m updater.Managed) string {
 
 func updaterPhaseName(p updater.Phase) string {
 	switch p {
-	case updater.PhaseIdle:
+	// The native updater handles the ready-to-install prompt.
+	case updater.PhaseIdle, updater.PhaseReady:
 		return "idle"
 	case updater.PhaseDownloading:
 		return "downloading"
