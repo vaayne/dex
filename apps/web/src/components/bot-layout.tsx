@@ -388,7 +388,7 @@ function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path:
               role="img"
               aria-label="Unsaved draft"
               title="Unsaved draft"
-              className="ml-auto size-2 rounded-full bg-orange"
+              className="ml-auto size-2 rounded-full bg-orange-solid"
             />
           ) : null}
         </DropdownMenuItem>
@@ -404,7 +404,7 @@ function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path:
               role="img"
               aria-label="Latest run failed"
               title="Latest run failed"
-              className="ml-auto size-2 rounded-full bg-red"
+              className="ml-auto size-2 rounded-full bg-red-solid"
             />
           ) : null}
         </DropdownMenuItem>

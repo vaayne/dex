@@ -99,19 +99,17 @@ and the two native-only primary fills. Its `meta.sizes` map defines both size ti
 [Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
 Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
 
-| Design role    | Shipped Web token     | Light (`Porcelain & Taupe`)         | Dark (`Cast Iron`)                 |
-| :------------- | :-------------------- | :---------------------------------- | :--------------------------------- |
-| Canvas         | `sidebar`             | `oklch(0.965 0.01 80)` (`#f7f3ec`)  | `oklch(0.19 0.008 75)` (`#161310`) |
-| Surface        | `background`          | `oklch(0.985 0.006 85)` (`#fcfaf6`) | `oklch(0.21 0.008 75)` (`#1a1814`) |
-| Elevated       | `card` / `popover`    | `oklch(1 0 0)` (`#ffffff`)          | `oklch(0.25 0.009 75)` (`#24211d`) |
-| Subtle         | `secondary` / `muted` | `oklch(0.955 0.012 80)` (`#f2efe8`) | `oklch(0.29 0.01 75)` (`#2e2a25`)  |
-| Primary ink    | `foreground`          | `oklch(0.28 0.012 70)` (`#2d2823`)  | `oklch(0.93 0.01 85)` (`#ebe7e0`)  |
-| Metadata ink   | `muted-foreground`    | `oklch(0.52 0.015 75)` (`#6e6860`)  | `oklch(0.72 0.015 80)` (`#aaa49a`) |
-| Primary accent | `primary`             | `oklch(0.515 0.145 36)` (`#aa4124`) | `oklch(0.72 0.138 36)` (`#ed8366`) |
-| On-primary ink | `primary-foreground`  | `oklch(0.99 0.01 85)` (`#fffbf4`)   | `oklch(0.16 0.02 36)` (`#150a07`)  |
-| Running / Warn | `--orange`            | `#b45309`                           | `#e0a25a`                          |
-| Healthy / Done | `--green`             | `#2e7d32`                           | `#3fc07a`                          |
-| Destructive    | `--red`               | `#c4242a`                           | `#e5566f`                          |
+| Design role    | Shipped Web token                         | Light Radix step                   | Dark Radix step                    |
+| :------------- | :---------------------------------------- | :--------------------------------- | :--------------------------------- |
+| Canvas         | `sidebar`                                 | `gray.2`                           | `gray.1`                           |
+| Surface        | `background`                              | `gray.1`                           | `gray.1`                           |
+| Elevated       | `card` / `popover`                        | `white` / `white`                  | `gray.2` / `gray.3`                |
+| Subtle         | `secondary` / `muted`                     | `gray.3`                           | `gray.3`                           |
+| Primary ink    | `foreground`                              | `gray.12`                          | `gray.12`                          |
+| Metadata ink   | `muted-foreground`                        | `gray.11`                          | `gray.11`                          |
+| Primary accent | `primary` / `ring`                        | `indigo.9`                         | `indigo.9`                         |
+| Status         | `green` / `orange` / `red`                | `green.12` / `amber.12` / `red.12` | `green.11` / `amber.11` / `red.11` |
+| Status tint    | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`    | `green.3` / `amber.3` / `red.3`    |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
 foreground ink at 12% opacity. Keep the existing desktop surfaces.

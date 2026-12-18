@@ -167,7 +167,7 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
                 <span
                   className={cn(
                     "size-1.5 shrink-0 rounded-full",
-                    row.state === "failed" ? "bg-red" : "bg-green",
+                    row.state === "failed" ? "bg-red-solid" : "bg-green-solid",
                   )}
                   aria-hidden
                 />
@@ -260,7 +260,7 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
             ) : (
               <ChevronRight className="size-3.5 shrink-0" aria-hidden />
             )}
-            {!panel && <span className="size-1.5 shrink-0 rounded-full bg-orange" aria-hidden />}
+            {!panel && <span className="size-1.5 shrink-0 rounded-full bg-orange-solid" aria-hidden />}
             <span className={cn("text-foreground", panel && "order-first")}>Needs you</span>
             <span className="ml-auto rounded-full bg-orange-tint px-1.5 font-mono text-xs text-orange tabular-nums">
               {need}
@@ -313,7 +313,7 @@ function LiveSessionsList({ onNavigate, panel }: { onNavigate: () => void; panel
             )}
             {!panel && (
               <span
-                className="size-1.5 shrink-0 rounded-full bg-green motion-safe:animate-pulse"
+                className="size-1.5 shrink-0 rounded-full bg-green-solid motion-safe:animate-pulse"
                 aria-hidden
               />
             )}
@@ -527,10 +527,10 @@ export function Activity({ open, toggle }: ReturnType<typeof useActivityPanel>) 
           className={cn(
             "size-2 shrink-0 rounded-full",
             pill.tone === "needs"
-              ? "bg-orange"
+              ? "bg-orange-solid"
               : pill.tone === "running"
-                ? "bg-green motion-safe:animate-pulse"
-                : "bg-green",
+                ? "bg-green-solid motion-safe:animate-pulse"
+                : "bg-green-solid",
           )}
         />
         <span>{pill.count}</span>
@@ -539,7 +539,7 @@ export function Activity({ open, toggle }: ReturnType<typeof useActivityPanel>) 
         </span>
         {toggle && pill.tone === "needs" && running.length > 0 && (
           <span className="flex items-center gap-1 text-foreground">
-            <span className="size-2 rounded-full bg-green" />
+            <span className="size-2 rounded-full bg-green-solid" />
             {running.length}
           </span>
         )}

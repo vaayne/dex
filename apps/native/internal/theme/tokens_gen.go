@@ -79,6 +79,7 @@ type Colors struct {
 	Card              uint32
 	Popover           uint32
 	Accent            uint32
+	SidebarAccent     uint32
 	Border            uint32
 	Input             uint32
 	MutedForeground   uint32
@@ -88,50 +89,61 @@ type Colors struct {
 	Red               uint32
 	Orange            uint32
 	Green             uint32
+	GreenSolid        uint32
+	OrangeSolid       uint32
+	RedSolid          uint32
 	PrimaryHover      uint32
 	PrimaryPressed    uint32
 }
 
 func Light() Colors {
 	return Colors{
-		Sidebar:           0xf7f3ec,
-		Background:        0xfcfaf6,
-		Foreground:        0x2d2823,
+		Sidebar:           0xf9f9f9,
+		Background:        0xfcfcfc,
+		Foreground:        0x202020,
 		Card:              0xffffff,
 		Popover:           0xffffff,
-		Accent:            0xeee7db,
-		Border:            0xe5e1d9,
-		Input:             0xe5e1d9,
-		MutedForeground:   0x6e6860,
-		Primary:           0xaa4124,
-		PrimaryForeground: 0xfffbf4,
-		Ring:              0xaa4124,
-		Red:               0xc4242a,
-		Orange:            0xb45309,
-		Green:             0x2e7d32,
-		PrimaryHover:      0x9c3619,
-		PrimaryPressed:    0x8c2c10,
+		Accent:            0xe5e5e5,
+		SidebarAccent:     0xe5e5e5,
+		Border:            0xd9d9d9,
+		Input:             0xcecece,
+		MutedForeground:   0x646464,
+		Primary:           0x3e63dd,
+		PrimaryForeground: 0xffffff,
+		Ring:              0x3e63dd,
+		Red:               0xce2c31,
+		Orange:            0xab6400,
+		Green:             0x218358,
+		GreenSolid:        0x30a46c,
+		OrangeSolid:       0xffc53d,
+		RedSolid:          0xe5484d,
+		PrimaryHover:      0x3358d4,
+		PrimaryPressed:    0x3a5bc7,
 	}
 }
 
 func Dark() Colors {
 	return Colors{
-		Sidebar:           0x161310,
-		Background:        0x1a1814,
-		Foreground:        0xebe7e0,
-		Card:              0x24211d,
-		Popover:           0x24211d,
-		Accent:            0x352f28,
-		Border:            0x383530,
-		Input:             0x383530,
-		MutedForeground:   0xaaa49a,
-		Primary:           0xed8366,
-		PrimaryForeground: 0x150a07,
-		Ring:              0xed8366,
-		Red:               0xe5566f,
-		Orange:            0xe0a25a,
-		Green:             0x3fc07a,
-		PrimaryHover:      0xf89276,
-		PrimaryPressed:    0xe07559,
+		Sidebar:           0x111111,
+		Background:        0x111111,
+		Foreground:        0xeeeeee,
+		Card:              0x191919,
+		Popover:           0x222222,
+		Accent:            0x2a2a2a,
+		SidebarAccent:     0x2a2a2a,
+		Border:            0x3a3a3a,
+		Input:             0x484848,
+		MutedForeground:   0xb4b4b4,
+		Primary:           0x3e63dd,
+		PrimaryForeground: 0xffffff,
+		Ring:              0x3e63dd,
+		Red:               0xff9592,
+		Orange:            0xffca16,
+		Green:             0x3dd68c,
+		GreenSolid:        0x30a46c,
+		OrangeSolid:       0xffc53d,
+		RedSolid:          0xe5484d,
+		PrimaryHover:      0x5472e4,
+		PrimaryPressed:    0x435db1,
 	}
 }

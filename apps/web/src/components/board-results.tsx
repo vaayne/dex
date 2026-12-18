@@ -104,7 +104,7 @@ export function QuestionRow({
     <div className="flex items-start gap-2.5">
       {!onNavigate && (
         <>
-          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
+          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange-solid" />
           <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
         </>
       )}

@@ -5,6 +5,10 @@ set -euo pipefail
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
 
+if git grep -nE 'core\.RGB\(0x[0-9a-fA-F]+\)' -- 'apps/native/**/*.go' ':!apps/native/internal/theme/**' ':!*_test.go'; then
+  echo 'hard-coded native color found; use generated theme tokens' >&2
+  exit 1
+fi
 if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
   mise run build web
 fi

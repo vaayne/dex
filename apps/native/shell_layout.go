@@ -469,10 +469,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				ui.Icon(lucide.ListTodo, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.TabBoard(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, badgeNode,
 			},
 		}}
-		var automationDot core.Node
-		if anyAutomationFailed() {
-			automationDot = dangerDot("sidebar-automations-error", core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, FlexShrink: core.NoShrink})
-		}
+		automationDot := core.Show{When: anyAutomationFailed, Then: func(*core.Scope) core.Node {
+			return dangerDot("sidebar-automations-error", core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, FlexShrink: core.NoShrink})
+		}}
 		automationsItem := ui.SidebarItem{ID: automationsPath, TestID: "sidebar-automations", Text: locales.Automations(cx), Content: core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 				ui.Icon(lucide.CalendarClock, 16, ui.ColorsOf(cx).Muted), core.Text{Content: locales.Automations(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})}, automationDot,

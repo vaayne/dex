@@ -49,7 +49,7 @@ function StatusGlyph({ status }: { status: TaskStatus }) {
       ) : status === "cancelled" ? (
         <X className="size-3.5 text-muted-foreground" />
       ) : status === "in_review" ? (
-        <span className="size-2 rounded-full bg-orange" />
+        <span className="size-2 rounded-full bg-orange-solid" />
       ) : status === "in_progress" ? (
         <span className="size-2 rounded-full bg-primary motion-safe:animate-pulse" />
       ) : (
@@ -130,11 +130,11 @@ function SessionAction({
 }
 
 function timelineDotClass(entry: TaskEntry, isNewest: boolean) {
-  if (entry.decision === "approve") return "bg-green";
+  if (entry.decision === "approve") return "bg-green-solid";
 
-  if (entry.decision || entry.status === "in_review") return "bg-orange";
+  if (entry.decision || entry.status === "in_review") return "bg-orange-solid";
 
-  if (entry.status === "done") return "bg-green";
+  if (entry.status === "done") return "bg-green-solid";
 
   if (entry.trust === "owner") return "bg-foreground";
 

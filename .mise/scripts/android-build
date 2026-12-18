@@ -4,6 +4,7 @@ set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
+source .mise/scripts/release-updates
 
 if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
   mise run build web
@@ -50,6 +51,18 @@ if [[ $# == 1 ]]; then
   "$tools/aapt" dump badging "${apks[0]}" > "$work/badging"
   grep -F "package: name='io.recally.dex' versionCode='$GITHUB_RUN_NUMBER' versionName='${tag#v}'" "$work/badging"
   grep -Fx "native-code: 'arm64-v8a'" "$work/badging"
+  stage="$work/build/releases"
+  apk=$(basename "$out")
+  (cd "$stage" && sha256sum "$apk" > "$apk.sha256")
+  update_preflight "$work/build" "$target" "${tag#v}" "$GITHUB_RUN_NUMBER" "$stage/$update_manifest"
+  mkdir -p "$(dirname "$out")"
+  cp "$stage/$apk.sha256" "$(dirname "$out")/"
+  if [[ $tag != *-* ]]; then
+    cp "$stage/$update_manifest" "$(dirname "$out")/$android_manifest"
+    cp "$stage/$update_manifest" "$(dirname "$out")/"
+    notes="$stage/nsgo-update-notes-${tag#v}.md"
+    if [[ -f $notes ]]; then cp "$notes" "$(dirname "$out")/"; fi
+  fi
 fi
 mkdir -p "$(dirname "$out")"
 mv "${apks[0]}" "$out"
