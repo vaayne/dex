@@ -21,9 +21,15 @@ as a visual reference. Follow the
 [cross-platform UI parity rule](../../.agents/rules/implementation.md#cross-platform-ui)
 to keep Web and native clients in sync.
 
+The Web primitive contract is machine-checkable. `Button` variants are exactly `accent`, `default`, `secondary`, `outline`, `ghost`, `destructive`, and `link`, mapped to `data-emphasis` values `accent`, `primary`, `secondary`, `outline`, `quiet`, `negative`, and `link`. Every Button emits `data-slot="button"`; a visible screen has at most one `data-emphasis="accent"`. Use `accent` only for the single primary CTA or human approval gate. Use `default` for regular high-contrast actions.
+
+`StatusBadge` accepts only `neutral`, `positive`, `notice`, `negative`, and `accent`. Keep its text tone and status-dot class as separate slots. Status dots must use solid status tokens, while badge text uses status text tokens. Web content has exactly Pointer and Touch density modes. Do not add iOS or Android branches in Web CSS or business components. HIG and Material differences belong in `apps/native`.
+
 Compose the stock shadcn components in `src/components/ui/` (including
-`collapsible.tsx` and `trace.tsx`) in domain
-components. Keep route logic outside `ui/`. Do not add new primitives,
+`collapsible.tsx`, `trace.tsx`, `button.tsx`, and `status-badge.tsx`) in
+domain components. Use `Button` for actions and `StatusBadge` for task and
+session state labels. Pass a state label when business wording differs from
+the shared default. Keep route logic outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in
 `src/components/dialog.tsx`, `confirm.tsx`, `shell.tsx`, and `icon-button.tsx`
@@ -33,9 +39,10 @@ presentation when the form opens. A pending save blocks all dismissal paths.
 Keep the stock Tailwind scale for browsers and macOS. In native iOS and Android
 views at every width, use the generated sizes under `.dex-mobile` with utilities
 such as `dex-touch:text-dex-body` and `dex-touch:rounded-dex-group`. Do not use arbitrary pixel sizes such as `text-[13px]`. Use semantic color
-tokens only. Do not use palette colors such as `bg-blue-500` or raw colors
-such as `text-[#fff]` outside `ui/`. The Web check enforces import, token,
-color, font size, and radius rules.
+tokens only. Status tones must come from `StatusBadge` or `Button` variants.
+Do not use palette colors such as `bg-blue-500` or raw colors such as
+`text-[#fff]` outside `ui/`. The Web check enforces import, token, color,
+font size, and radius rules.
 
 `BotAvatar` shows a mascot from `apps/assets/bots/` that the Bot ID selects.
 The default Bot shows the teapot (`dex-avatar.png`). Read

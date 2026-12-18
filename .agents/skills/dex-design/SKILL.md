@@ -26,8 +26,9 @@ For changes to routes, state, host handshakes, or previews, read the
 ## Non-negotiable constraints
 
 - **Foundation**: Compose existing components in `apps/web/src/components/ui/`
-  (`shadcn/ui` on `@base-ui/react` + Tailwind v4). Do not add new UI libraries,
-  icon packages, or literal `canvas`/`surface` token aliases.
+  (`shadcn/ui` on `@base-ui/react` + Tailwind v4). Use `Button` for actions
+  and `StatusBadge` for task and session state labels. Do not add new UI
+  libraries, icon packages, or literal `canvas`/`surface` token aliases.
 - **Containers**: Place pages inside `FramedPage` or `MainPane` from
   `apps/web/src/components/page.tsx`.
 - **Tokens**: Use shipped semantic color tokens (`sidebar`, `background`,
@@ -38,6 +39,17 @@ For changes to routes, state, host handshakes, or previews, read the
 - **Primary accent**: Use official Radix indigo step `indigo.9` for primary interaction color
   with AA-compliant `primary-foreground` (`#fffbf4` light / `#150a07` dark)
   strictly for primary actions and human-in-the-loop approvals.
+- **State labels**: Keep status text visible beside a shape marker. Map business
+  states through the shared `StatusBadge` vocabulary so Web and native reviews
+  can compare the same state semantics.
+
+## Machine-checkable Spectrum contract
+
+Web content uses exactly two density modes, `Pointer` and `Touch`. Never branch Web CSS or business components on iOS versus Android. HIG and Material differences belong in the `apps/native` shell, including title bars, menus, tabs, sheets, Back bridges, widgets, and touch chrome.
+
+`Button` has one prop, `variant`, with this fixed mapping: `accent` → `data-emphasis="accent"`, `default` → `primary`, `secondary` → `secondary`, `outline` → `outline`, `ghost` → `quiet`, `destructive` → `negative`, and `link` → `link`. Every Button emits `data-slot="button"`. A visible screen may contain at most one `data-emphasis="accent"`.
+
+`StatusBadge` tones are limited to `neutral`, `positive`, `notice`, `negative`, and `accent`. Keep badge text and status-dot classes separate. Text uses status text tokens. Dots use solid status tokens such as `bg-green-solid`, `bg-orange-solid`, and `bg-red-solid`.
 
 ## Implementation workflow
 

@@ -26,6 +26,7 @@ import { cn } from "../../lib/utils";
 import { BotAvatar } from "../bot-avatar";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { StatusBadge, type StatusBadgeStatus } from "../ui/status-badge";
 
 class TaskConflict extends Error {}
 
@@ -58,33 +59,21 @@ function StatusGlyph({ status }: { status: TaskStatus }) {
   );
 }
 
-function statusPillMeta(status: TaskStatus, workState?: TaskWorkState, blocked?: boolean) {
-  if (blocked) {
-    return { label: "Blocked", className: "bg-orange-tint text-orange" };
-  }
+type StatusPillMeta = { label: string; status: StatusBadgeStatus };
+
+function statusPillMeta(status: TaskStatus, workState?: TaskWorkState, blocked?: boolean): StatusPillMeta {
+  if (blocked) return { label: "Blocked", status: "blocked" };
 
   if (status === "in_progress") {
     const label = workState ? boardState(workState) : "In progress";
 
-    return {
-      label,
-      className: label === "In progress" ? "bg-primary/10 text-primary" : "bg-orange-tint text-orange",
-    };
+    const badgeStatus: StatusBadgeStatus =
+      label === "In progress" ? "in_progress" : label === "Blocked" ? "blocked" : "needs_attention";
+
+    return { label, status: badgeStatus };
   }
 
-  if (status === "in_review") {
-    return { label: "In review", className: "bg-orange-tint text-orange" };
-  }
-
-  if (status === "done") {
-    return { label: "Done", className: "bg-green-tint text-green" };
-  }
-
-  if (status === "cancelled") {
-    return { label: "Cancelled", className: "bg-secondary text-muted-foreground" };
-  }
-
-  return { label: statusLabel[status], className: "bg-secondary text-muted-foreground" };
+  return { label: statusLabel[status], status };
 }
 
 function PrChip({ pr }: { pr: PrLink }) {
@@ -367,14 +356,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               <BotAvatar bot={assigneeBot} className="size-3.5 rounded-sm" />
               <span className="max-w-24 truncate">{assigneeBot.name}</span>
             </span>
-            <span
-              className={cn(
-                "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
-                pill.className,
-              )}
-            >
-              {pill.label}
-            </span>
+            <StatusBadge status={pill.status} label={pill.label} size="sm" className="font-semibold" />
           </button>
 
           {/* Row 2: Progress summary + optional PR chip */}

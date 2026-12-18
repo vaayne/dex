@@ -8,7 +8,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/95 dark:hover:bg-primary/80",
+        default: "bg-foreground text-background hover:bg-foreground/90",
+        accent: "bg-primary text-primary-foreground hover:bg-primary/95 dark:hover:bg-primary/85",
         outline:
           "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:bg-transparent dark:hover:bg-input/30",
         secondary:
@@ -43,9 +44,20 @@ function Button({
   size = "default",
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  const emphasis = {
+    accent: "accent",
+    default: "primary",
+    secondary: "secondary",
+    outline: "outline",
+    ghost: "quiet",
+    destructive: "negative",
+    link: "link",
+  }[variant ?? "default"];
+
   return (
     <ButtonPrimitive
       data-slot="button"
+      data-emphasis={emphasis}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

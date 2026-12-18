@@ -44,6 +44,12 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
   literal `canvas` or `surface` token aliases in `apps/web`.
 - **Do** keep one primary focal anchor per screen. Reserve `primary` for
   primary actions and human-in-the-loop approvals.
+- **Do** use the shared `Button` primitive for actions. Use `StatusBadge` for
+  durable state labels. Status badges include a text label and a shape marker,
+  so status remains readable without color.
+- **Do** map task and session states to the shared status vocabulary. Keep
+  business components responsible for labels and actions, while primitives own
+  tone, spacing, focus, and contrast.
 - **Do** render live reasoning and tool steps as a flat, single-line `Trace`
   timeline (aggregating only consecutive read-only exploration runs of 2+
   steps), auto-expanding active thinking with text and failed tool steps while
@@ -56,6 +62,35 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
 - **Don't** lock iOS or Android tablets to a phone layout. Pick Mobile, Pad, or
   Desktop tiers from the available window size and keep touch-first ergonomics
   on touch devices.
+
+## 3. 80/20 architecture and machine-checkable primitive contracts
+
+Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% platform-native behavior for the `apps/native` shell. The Web contract has exactly two density modes, `Pointer` for Web and macOS pointer input and `Touch` for iOS and Android touch input. Web CSS must not branch on iOS versus Android. Business components must not branch on the operating system.
+
+| Surface or behavior        | Web content contract                                                    | Platform-native owner                            |
+| :------------------------- | :---------------------------------------------------------------------- | :----------------------------------------------- |
+| Density and targets        | Exactly `Pointer` or `Touch`; select from input and viewport capability | Native touch shell integration                   |
+| Window title bar           | Web content stays platform-neutral                                      | `apps/native` HIG or Material window chrome      |
+| Menus and command surfaces | Shared Web primitives                                                   | `apps/native` HIG menus or Material menus        |
+| Tabs and bottom navigation | Shared Web navigation semantics                                         | `apps/native` HIG Tab Bar or Material navigation |
+| Overlays and sheets        | `AdaptiveOverlay` owns Web responsive presentation                      | `apps/native` Sheet, Back bridge, and dismissal  |
+| Widgets and touch shell    | No OS-specific Web CSS                                                  | `apps/native` Widgets and touch shell            |
+
+`Button` is the only action prop contract. Its legal `variant` to `data-emphasis` mapping is fixed:
+
+| `variant`     | `data-emphasis` | Use                                           |
+| :------------ | :-------------- | :-------------------------------------------- |
+| `accent`      | `accent`        | The single primary CTA or human approval gate |
+| `default`     | `primary`       | Regular high-contrast primary action          |
+| `secondary`   | `secondary`     | Supporting action                             |
+| `outline`     | `outline`       | Bounded secondary action                      |
+| `ghost`       | `quiet`         | Low-emphasis action                           |
+| `destructive` | `negative`      | Destructive action                            |
+| `link`        | `link`          | Inline navigation                             |
+
+Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. A single visible screen must contain at most one element with `data-emphasis="accent"`. PR checks may assert this contract directly.
+
+`StatusBadge` must use the shared `Badge` primitive and one of the fixed tones `neutral`, `positive`, `notice`, `negative`, or `accent`. Badge text classes and status-dot classes are separate semantic slots. Positive, notice, and negative dots use `bg-green-solid`, `bg-orange-solid`, and `bg-red-solid` respectively after the generated Radix step-9 tokens land. A status text token must never style a solid status dot.
 
 ## 3. Color and surface tokens
 
@@ -255,6 +290,11 @@ sets the order of the shell and workspace changes.
   explicit answers. **Send** in the Timeline leaves open questions unchanged.
 
 ## 6. Motion and verification
+
+Status badges use compact motion-free markers. Buttons may show a pressed
+translation and a state transition. Running indicators may animate only when
+motion is allowed. Every state change must remain visible when reduced motion is
+enabled.
 
 - Motion must communicate spatial continuity or state change only. Avoid
   decorative entrance animations. Respect `prefers-reduced-motion`.
