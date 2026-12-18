@@ -211,9 +211,6 @@ type OutboundStatus struct {
 	Version          string
 	CanSelfUpdate    bool
 	SelfUpdateReason string
-	// Desktop is the snapshot the machine reported when it connected. Live
-	// values come from DesktopStatus.
-	Desktop *outbound.Desktop
 }
 
 // Status reports whether id is currently online and the metadata reported by its live session.
@@ -232,7 +229,6 @@ func (rt *Runners) Status(id string) OutboundStatus {
 		Version:          info.Version,
 		CanSelfUpdate:    info.CanSelfUpdate,
 		SelfUpdateReason: info.SelfUpdateReason,
-		Desktop:          info.Desktop,
 	}
 }
 
@@ -248,16 +244,6 @@ func (rt *Runners) DesktopStatus(ctx context.Context, id string) (outbound.Deskt
 		return outbound.Desktop{}, err
 	}
 	return client.DesktopStatus(ctx)
-}
-
-// OpenDesktopStream opens a byte stream to the VNC port of the live Runner
-// session of id. The connection is the caller's; close the stream to end it.
-func (rt *Runners) OpenDesktopStream(ctx context.Context, id string) (*outbound.PortStream, error) {
-	client, err := rt.Connection(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return client.OpenStream(ctx, outbound.DefaultDesktopPort)
 }
 
 func (rt *Runners) online(id string) *outbound.Client {

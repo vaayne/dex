@@ -28,7 +28,7 @@ func Serve(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv) 
 func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	home, _ := os.UserHomeDir()
-	m := &machine{local: local, home: home, path: cmp.Or(loginPath, os.Getenv("PATH")), active: make(map[uint64]context.CancelFunc), streams: make(map[uint64]*agentStream), sessionCtx: ctx}
+	m := &machine{local: local, home: home, path: cmp.Or(loginPath, os.Getenv("PATH")), active: make(map[uint64]context.CancelFunc)}
 	conn := jsonrpc2.NewConn(ctx, NewStream(ctx, socket), m)
 	defer func() {
 		cancel()
@@ -38,7 +38,6 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		m.draining = true
 		m.mu.Unlock()
 		m.calls.Wait()
-		m.closeStreams()
 		_ = local.Cleanup(context.WithoutCancel(ctx))
 	}()
 	ready, readyCancel := context.WithTimeout(ctx, messageTimeout)
@@ -51,8 +50,7 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Desktop:          func() *Desktop { snap := desktopSnapshot(ready); return &snap }(),
-		Capabilities:     append([]string{MethodSpawn, CapPortStream}, meta.Capabilities...),
+		Capabilities:     append([]string{MethodSpawn, CapDesktopStatus}, meta.Capabilities...),
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -67,17 +65,13 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 
 // machine answers the calls of one session.
 type machine struct {
-	local      env.ExecutionEnv
-	home       string
-	path       string
-	mu         sync.Mutex
-	active     map[uint64]context.CancelFunc
-	streams    map[uint64]*agentStream
-	streamWg   sync.WaitGroup
-	pumpWg     sync.WaitGroup
-	sessionCtx context.Context
-	calls      sync.WaitGroup
-	draining   bool
+	local    env.ExecutionEnv
+	home     string
+	path     string
+	mu       sync.Mutex
+	active   map[uint64]context.CancelFunc
+	calls    sync.WaitGroup
+	draining bool
 }
 
 func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
@@ -90,11 +84,6 @@ func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2
 	}
 	m.mu.Lock()
 	if req.Notif {
-		if req.Method == MethodStreamData || req.Method == MethodStreamClose {
-			m.mu.Unlock()
-			m.handleStreamNotification(req)
-			return
-		}
 		if stop := m.active[id.Tag]; req.Method == MethodCancel && stop != nil {
 			stop()
 		}
@@ -165,12 +154,6 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 			return nil, err
 		}
 		return DesktopStatus(ctx), nil
-	case MethodStreamOpen:
-		var params StreamOpenParams
-		if err := decode(req.Params, &params); err != nil {
-			return nil, err
-		}
-		return nil, m.openAgentStream(m.sessionCtx, conn, params) //nolint:contextcheck // The stream outlives this call; it uses the session context.
 	case MethodSpawn:
 		var params SpawnParams
 		if err := decode(req.Params, &params); err != nil {

@@ -858,7 +858,7 @@ export const testRunnerMutation = (options?: Partial<Options<TestRunnerData>>): 
 export const getRunnerDesktopQueryKey = (options: Options<GetRunnerDesktopData>) => createQueryKey('getRunnerDesktop', options);
 
 /**
- * Live remote desktop (VNC) status of an outbound Runner. The desktop view itself is a WebSocket at /api/settings/runners/{runnerId}/desktop/ws, outside this API.
+ * Check TailRemote on the local machine or an outbound Runner. SSH connections do not support this operation.
  */
 export const getRunnerDesktopOptions = (options: Options<GetRunnerDesktopData>) => queryOptions<GetRunnerDesktopResponse, GetRunnerDesktopError, GetRunnerDesktopResponse, ReturnType<typeof getRunnerDesktopQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

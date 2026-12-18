@@ -337,7 +337,8 @@ public final class WorkspaceView extends FrameLayout {
                 closeViewer();
                 Uri uri = Uri.parse(url);
                 if (!"https".equals(uri.getScheme()) || uri.getHost() == null ||
-                    uri.getUserInfo() != null || uri.getQuery() != null) return true;
+                    uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null ||
+                    (!"".equals(uri.getEncodedPath()) && !"/".equals(uri.getEncodedPath()))) return true;
                 viewer = new WebView(getContext());
                 WebSettings prefs = viewer.getSettings();
                 prefs.setJavaScriptEnabled(true);

@@ -10,10 +10,6 @@ import (
 	"github.com/ebitengine/purego/objc"
 )
 
-// Script callbacks run on the Apple main thread after the origin check.
-// Keep the ephemeral session alive across views, separate from the Dex bridge.
-var viewerStore objc.ID
-
 func (w *dexAppleWebView) closeViewer() {
 	if w.viewer != 0 {
 		dexUnmountAppleWebView(w.viewer, 0)
@@ -40,19 +36,20 @@ func (w *dexAppleWebView) viewerMessage(raw string) bool {
 	if m.URL != "" {
 		w.closeViewer()
 		u, err := url.Parse(m.URL)
-		if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.EscapedPath() != "/") ||
+			(u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "127.0.0.1")) {
 			return true
 		}
 		address := dexClass("NSURL").Send(dexSel("URLWithString:"), dexNSString(m.URL))
 		if address == 0 {
 			return true
 		}
-		if viewerStore == 0 {
-			viewerStore = dexClass("WKWebsiteDataStore").Send(dexSel("nonPersistentDataStore")).Send(dexSel("retain"))
+		if w.viewerStore == 0 {
+			w.viewerStore = dexClass("WKWebsiteDataStore").Send(dexSel("nonPersistentDataStore")).Send(dexSel("retain"))
 		}
 		config := dexClass("WKWebViewConfiguration").Send(dexSel("new"))
 		defer config.Send(dexSel("release"))
-		config.Send(dexSel("setWebsiteDataStore:"), viewerStore)
+		config.Send(dexSel("setWebsiteDataStore:"), w.viewerStore)
 		config.Send(dexSel("setMediaTypesRequiringUserActionForPlayback:"), 0)
 		if runtime.GOOS == "ios" {
 			config.Send(dexSel("setAllowsInlineMediaPlayback:"), true)

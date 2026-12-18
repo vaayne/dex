@@ -1371,19 +1371,15 @@ export type RunnerDesktop = {
      */
     supported: boolean;
     /**
-     * Whether a VNC server answers on the Runner loopback port.
+     * Whether TailRemote reports an HTTPS Viewer address.
      */
     running: boolean;
-    /**
-     * Loopback VNC port on the Runner.
-     */
-    port?: number;
     /**
      * How to enable a desktop server when none is running.
      */
     hint?: string;
     /**
-     * Optional external desktop address reported by an independently installed tailremote on the Runner. Dex does not bundle tailremote.
+     * HTTPS Viewer origin without credentials, query parameters, or fragments.
      */
     tailRemoteUrl?: string;
 };
@@ -1395,7 +1391,6 @@ export type RunnerStatus = {
     version?: string;
     canSelfUpdate?: boolean;
     selfUpdateReason?: string;
-    desktop?: RunnerDesktop;
 };
 
 export type Runner = {

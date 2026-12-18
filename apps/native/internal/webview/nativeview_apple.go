@@ -355,16 +355,17 @@ func (h *dexWorkspaceHost) Close() {
 }
 
 type dexAppleWebView struct {
-	viewer     objc.ID
-	view       objc.ID
-	delegate   objc.ID
-	controller objc.ID
-	origin     dexOrigin
-	storeID    uuid.UUID
-	emit       func(string, any)
-	local      *dexAppleLocal
-	embedded   bool
-	previews   artifactPreviewPermits
+	viewer      objc.ID
+	viewerStore objc.ID
+	view        objc.ID
+	delegate    objc.ID
+	controller  objc.ID
+	origin      dexOrigin
+	storeID     uuid.UUID
+	emit        func(string, any)
+	local       *dexAppleLocal
+	embedded    bool
+	previews    artifactPreviewPermits
 
 	openPanel    objc.ID
 	pickingFiles bool
@@ -603,6 +604,10 @@ func (w *dexAppleWebView) load(raw, method string) {
 
 func (w *dexAppleWebView) close() {
 	w.closeViewer()
+	if w.viewerStore != 0 {
+		w.viewerStore.Send(dexSel("release"))
+		w.viewerStore = 0
+	}
 	clear(w.previews)
 	w.stopObservingWindow()
 	w.finishOpenPanel(nil)

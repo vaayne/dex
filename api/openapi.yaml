@@ -874,7 +874,7 @@ paths:
       - $ref: "#/components/parameters/RunnerId"
     get:
       operationId: getRunnerDesktop
-      description: Live remote desktop (VNC) status of an outbound Runner. The desktop view itself is a WebSocket at /api/settings/runners/{runnerId}/desktop/ws, outside this API.
+      description: Check TailRemote on the local machine or an outbound Runner. SSH connections do not support this operation.
       responses:
         "200":
           description: Desktop status.
@@ -4804,16 +4804,13 @@ components:
           description: Whether the Runner platform can serve a desktop at all.
         running:
           type: boolean
-          description: Whether a VNC server answers on the Runner loopback port.
-        port:
-          type: integer
-          description: Loopback VNC port on the Runner.
+          description: Whether TailRemote reports an HTTPS Viewer address.
         hint:
           type: string
           description: How to enable a desktop server when none is running.
         tailRemoteUrl:
           type: string
-          description: Optional external desktop address reported by an independently installed tailremote on the Runner. Dex does not bundle tailremote.
+          description: HTTPS Viewer origin without credentials, query parameters, or fragments.
 
     RunnerStatus:
       type: object
@@ -4825,9 +4822,6 @@ components:
         version: { type: string }
         canSelfUpdate: { type: boolean }
         selfUpdateReason: { type: string }
-        desktop:
-          $ref: "#/components/schemas/RunnerDesktop"
-          description: Desktop snapshot from when the Runner connected. Use the live desktop endpoint for current values.
 
     Runner:
       type: object

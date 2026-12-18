@@ -81,6 +81,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const toggle = button("Session settings");
       const compact = width <= 520;
       const settings = [model, location];
+      await page.getByTitle("Remote desktop: Local", { exact: true }).waitFor();
       expect(await activity.count()).toBe(0);
 
       if (compact) {

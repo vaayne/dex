@@ -353,8 +353,6 @@ func (b *Bridge) HandleMessage(ctx context.Context, raw string, static bool, sen
 		}
 	case "sseClose":
 		b.closeSSE(msg.ID)
-	case "desktopOpen":
-		send("eval", localJSEvent("desktopOpen", msg.ID, "Use TailRemote"))
 	}
 }
 

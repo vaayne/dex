@@ -2482,16 +2482,13 @@ type RunnerDesktop struct {
 	// Hint How to enable a desktop server when none is running.
 	Hint *string `json:"hint,omitempty"`
 
-	// Port Loopback VNC port on the Runner.
-	Port *int `json:"port,omitempty"`
-
-	// Running Whether a VNC server answers on the Runner loopback port.
+	// Running Whether TailRemote reports an HTTPS Viewer address.
 	Running bool `json:"running"`
 
 	// Supported Whether the Runner platform can serve a desktop at all.
 	Supported bool `json:"supported"`
 
-	// TailRemoteUrl Optional external desktop address reported by an independently installed tailremote on the Runner. Dex does not bundle tailremote.
+	// TailRemoteUrl HTTPS Viewer origin without credentials, query parameters, or fragments.
 	TailRemoteUrl *string `json:"tailRemoteUrl,omitempty"`
 }
 
@@ -2533,13 +2530,12 @@ type RunnerProbeInput struct {
 
 // RunnerStatus defines model for RunnerStatus.
 type RunnerStatus struct {
-	Arch             *string        `json:"arch,omitempty"`
-	CanSelfUpdate    *bool          `json:"canSelfUpdate,omitempty"`
-	Desktop          *RunnerDesktop `json:"desktop,omitempty"`
-	Online           bool           `json:"online"`
-	Os               *string        `json:"os,omitempty"`
-	SelfUpdateReason *string        `json:"selfUpdateReason,omitempty"`
-	Version          *string        `json:"version,omitempty"`
+	Arch             *string `json:"arch,omitempty"`
+	CanSelfUpdate    *bool   `json:"canSelfUpdate,omitempty"`
+	Online           bool    `json:"online"`
+	Os               *string `json:"os,omitempty"`
+	SelfUpdateReason *string `json:"selfUpdateReason,omitempty"`
+	Version          *string `json:"version,omitempty"`
 }
 
 // RunnerTestResult defines model for RunnerTestResult.

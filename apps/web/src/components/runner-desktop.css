@@ -20,13 +20,13 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 8px 4px 14px;
+  padding: 4px 8px 4px 16px;
   border-bottom: 1px solid var(--border);
 }
 .desktop-grip {
   position: absolute;
-  inset: 0 auto 0 -7px;
-  width: 14px;
+  inset: 0 auto 0 -8px;
+  width: 20px;
   cursor: col-resize;
   display: grid;
   place-items: center;
@@ -36,7 +36,7 @@
 }
 .desktop-grip svg {
   background: var(--background);
-  border-radius: 5px;
+  border-radius: 4px;
 }
 .desktop-aside:has([data-layout="full"]) {
   width: 0;
@@ -68,9 +68,9 @@
     height: var(--desktop-share, 46%);
   }
   .desktop-grip {
-    inset: auto 0 -7px;
+    inset: auto 0 -8px;
     width: auto;
-    height: 14px;
+    height: 20px;
     cursor: row-resize;
   }
   .desktop-grip svg {
@@ -94,26 +94,16 @@
 .chat-handle span {
   background: var(--muted-foreground);
   height: 4px;
-  width: 42px;
+  width: 40px;
   border-radius: 4px;
 }
 .desktop-view:has(.desktop-grip) {
   padding-left: 12px;
 }
-.desktop-grip {
-  left: -6px;
-  width: 18px;
-}
 @media (orientation: portrait), (max-width: 760px) {
   .desktop-view:has(.desktop-grip) {
     padding-left: 0;
     padding-bottom: 12px;
-  }
-  .desktop-grip {
-    width: auto;
-    height: 18px;
-    left: 0;
-    bottom: -6px;
   }
   .desktop-aside:has([data-layout="full"]) {
     height: 0;

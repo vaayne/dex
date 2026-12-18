@@ -131,8 +131,10 @@ export function RunnerDesktop({
     url &&
     !url.username &&
     !url.password &&
-    (url.protocol === "https:" || (native && hostPlatform() !== "android" && url.protocol === "http:")) &&
-    ((!url.search && !url.hash) || (native && hostPlatform() !== "android"));
+    url.protocol === "https:" &&
+    url.pathname === "/" &&
+    !url.search &&
+    !url.hash;
 
   const close = () => {
     setActive(false);

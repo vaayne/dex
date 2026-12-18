@@ -190,31 +190,7 @@ declare global {
     webkit?: { messageHandlers?: { dexHost?: { postMessage(json: string): void } } };
     dexHost?: { postMessage(token: string, json: string): void };
     __dexHostToken?: string;
-    __dexLocalDesktopSocket?: (url: string) => DesktopBridgeSocket;
   }
-}
-
-/**
- * The local-workspace bridge socket for the host machine's desktop. The
- * native bridge pumps loopback VNC bytes as messages because the
- * dex-local:// origin cannot upgrade a real WebSocket. Absent on app
- * versions that predate desktop bridging.
- */
-export interface DesktopBridgeSocket {
-  send(data: ArrayBuffer | Uint8Array): void;
-  close(): void;
-  addEventListener(type: string, listener: EventListener): void;
-  removeEventListener(type: string, listener: EventListener): void;
-  readyState: number;
-  binaryType: string;
-}
-
-export function localDesktopSocket(): ((url: string) => DesktopBridgeSocket) | undefined {
-  if (typeof window === "undefined") return undefined;
-
-  const { __dexLocalDesktopSocket: factory } = window;
-
-  return factory;
 }
 
 function agentTokens(userAgent?: string) {

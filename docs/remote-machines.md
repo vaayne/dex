@@ -218,13 +218,14 @@ For foreground use, run `dex-agent run` as the install account, or run
 
 ## Remote desktop
 
-An outbound machine can show its desktop in **Settings → Runners**. The
-machine needs a VNC server on its loopback port 5900. On macOS, enable Screen
-Sharing. On Windows, install a VNC server such as TightVNC. On Linux, run
-`x11vnc -localhost` against your X server, or run `wayvnc`. Dex-agent forwards
-the desktop over its existing outbound connection. No inbound port and no
-Tailscale are needed. A bot that needs you for a prompt can link you straight
-to the view at `/settings/runners?desktop=<runner-id>`.
+In a chat, select **Remote desktop** for the current Bot and session. Dex
+supports the local workspace host and outbound Runners. SSH connections
+do not provide desktop discovery. Use a different device to view the host.
+
+Install [TailRemote](https://github.com/LewisOrton/tailremote) on the host.
+Enable Tailscale mode and check the HTTPS address with `tailremote status`.
+The viewing device must have access to the host on the tailnet. Open the
+Viewer and follow its authentication prompts. Dex does not accept Direct links.
 
 See [Remote desktop](dev/remote-desktop.md) for the protocol and limits.
 

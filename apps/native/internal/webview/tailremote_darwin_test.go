@@ -31,7 +31,11 @@ func TestUserReopensTailRemote(t *testing.T) {
 	defer server.Close()
 	ws := startArtifactWorkspace(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<body>Chat</body>") }))
 	runApplePreviewMain(t, func() { ws.page.view.Send(dexSel("setFrame:"), dexRect{Width: 1000, Height: 650}) })
-	for _, want := range []string{"/first", "/yes"} {
+	for i, want := range []string{"/first", "/yes", "/first"} {
+		if i == 2 {
+			ws = startArtifactWorkspace(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<body>Other workspace</body>") }))
+			runApplePreviewMain(t, func() { ws.page.view.Send(dexSel("setFrame:"), dexRect{Width: 1000, Height: 650}) })
+		}
 		ws.eval(fmt.Sprintf(`webkit.messageHandlers.dexHost.postMessage(JSON.stringify({op:"tailRemote",url:%q,x:.34,y:0,width:.66,height:1}))`, server.URL))
 		select {
 		case got := <-events:

@@ -3,48 +3,23 @@ package outbound
 import (
 	"context"
 	"errors"
-	"net"
 	"net/url"
 	"os/exec"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
 )
 
-// DefaultDesktopPort is the VNC port of display :0, where both macOS Screen
-// Sharing and typical headless VNC servers listen.
-const DefaultDesktopPort = 5900
-
-const (
-	tailRemoteTimeout = 3 * time.Second
-)
-
-var desktopURLPattern = regexp.MustCompile(`https?://[^\s\"'<>]+`)
-
 func DesktopStatus(ctx context.Context) Desktop {
-	return desktopStatus(ctx, true)
-}
-
-// desktopSnapshot is the light probe reported in Ready at connect time; the
-// tailremote companion is only consulted on live status requests, so a slow
-// companion cannot delay the session.
-func desktopSnapshot(ctx context.Context) Desktop {
-	return desktopStatus(ctx, false)
-}
-
-func desktopStatus(ctx context.Context, withTailRemote bool) Desktop {
 	status := Desktop{Supported: desktopSupported()}
 	if !status.Supported {
 		status.Hint = "Remote desktop is not supported on this platform. Use a macOS, Windows, or Linux Runner."
 		return status
 	}
-	if withTailRemote {
-		status.TailRemoteURL = queryTailRemote(ctx)
-		status.Running = status.TailRemoteURL != ""
-		if !status.Running {
-			status.Hint = "Start TailRemote on this Runner and check tailremote status."
-		}
+	status.TailRemoteURL = queryTailRemote(ctx)
+	status.Running = status.TailRemoteURL != ""
+	if !status.Running {
+		status.Hint = "Start TailRemote on this Runner and check tailremote status."
 	}
 	return status
 }
@@ -58,29 +33,8 @@ func desktopSupported() bool {
 	}
 }
 
-func vncAddress(port int) string {
-	return net.JoinHostPort("127.0.0.1", itoa(port))
-}
-
-// The local TailRemote build accepts no legacy stream ports.
-func validVNCPort(int) bool {
-	return false
-}
-
-func itoa(value int) string {
-	if value == 0 {
-		return "0"
-	}
-	var digits []byte
-	for value > 0 {
-		digits = append([]byte{byte('0' + value%10)}, digits...)
-		value /= 10
-	}
-	return string(digits)
-}
-
 func queryTailRemote(ctx context.Context) string {
-	runCtx, cancel := context.WithTimeout(ctx, tailRemoteTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "tailremote", "status")
 	if runtime.GOOS == "darwin" && errors.Is(cmd.Err, exec.ErrNotFound) {
@@ -90,24 +44,33 @@ func queryTailRemote(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	direct := false
 	for line := range strings.Lines(string(out)) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "Direct:") {
-			direct = strings.Contains(line, "enabled")
-			continue
-		}
-		if direct && !strings.HasPrefix(line, "- ") {
-			direct = false
-		}
-		if !strings.HasPrefix(line, "URL:") && !direct {
-			continue
-		}
-		raw := desktopURLPattern.FindString(line)
-		u, err := url.Parse(raw)
-		if err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "https" || direct && u.Query().Has("token")) {
-			return raw
+		if raw, ok := strings.CutPrefix(strings.TrimSpace(line), "URL:"); ok && validViewerURL(strings.TrimSpace(raw)) {
+			return strings.TrimSpace(raw)
 		}
 	}
 	return ""
+}
+
+// Direct links contain bearer credentials. Only expose a bare HTTPS origin.
+func validViewerURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil &&
+		(u.Path == "" || u.EscapedPath() == "/") && !strings.ContainsAny(raw, "?#")
+}
+
+// DesktopStatus asks the machine for its live desktop status.
+func (c *Client) DesktopStatus(ctx context.Context) (Desktop, error) {
+	var status Desktop
+	if !c.Info().HasCapability(CapDesktopStatus) {
+		return Desktop{Hint: "Update dex-agent on this Runner to enable remote desktop."}, nil
+	}
+	if err := c.Call(ctx, MethodDesktopStatus, &PathParams{}, &status); err != nil {
+		return Desktop{}, err
+	}
+	if !validViewerURL(status.TailRemoteURL) {
+		status.TailRemoteURL = ""
+		status.Running = false
+	}
+	return status, nil
 }

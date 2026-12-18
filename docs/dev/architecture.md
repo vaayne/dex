@@ -273,4 +273,4 @@ later Sessions; Git history records the edits.
 - [Automations](automations.md): schedules, runs, and results.
 - [Web client](web.md): routes, client state, embedded panes, and previews.
 - [Native Client](native-client.md): workspace hosting, Web contract, and OS services.
-- [Remote Desktop](remote-desktop.md): Runner desktop streaming over the agent session.
+- [Remote Desktop](remote-desktop.md): TailRemote discovery and Viewer lifecycle.

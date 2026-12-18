@@ -227,86 +227,6 @@
     }
   }
 
-  // Desktop socket over the bridge: the local workspace origin cannot
-  // upgrade a real WebSocket, so the host pumps this machine's loopback VNC
-  // bytes as bridge messages. The shape mirrors the WebSocket subset noVNC
-  // uses (send/close, open/message/close/error events).
-  class LocalDesktopSocket extends EventTarget {
-    static CONNECTING = 0;
-    static OPEN = 1;
-    static CLOSING = 2;
-    static CLOSED = 2;
-    CONNECTING = 0;
-    OPEN = 1;
-    CLOSING = 2;
-    CLOSED = 2;
-    readyState = 0;
-    url = "";
-    binaryType = "arraybuffer";
-    bufferedAmount = 0;
-    extensions = "";
-    protocol = "";
-    onopen = null;
-    onmessage = null;
-    onclose = null;
-    onerror = null;
-    #id;
-
-    constructor(url) {
-      super();
-      this.url = new URL(url, location.href).href;
-      this.#id = nextID();
-      streams.set(this.#id, this);
-      send({ op: "desktopOpen", id: this.#id, url: new URL(url, location.href).pathname });
-    }
-
-    #dispatch(event) {
-      this.dispatchEvent(event);
-      if (["open", "message", "close", "error"].includes(event.type)) this[`on${event.type}`]?.(event);
-    }
-
-    open(ok) {
-      if (this.readyState !== this.CONNECTING) return;
-      if (ok === true) {
-        this.readyState = this.OPEN;
-        this.#dispatch(new Event("open"));
-      } else {
-        this.#dispatch(new Event("error"));
-        this.end(true);
-      }
-    }
-
-    data(bytes) {
-      if (this.readyState !== this.OPEN) return;
-      this.#dispatch(new MessageEvent("message", { data: decode(bytes).buffer }));
-    }
-
-    end(failed) {
-      if (this.readyState === this.CLOSED) return;
-      streams.delete(this.#id);
-      this.readyState = this.CLOSED;
-      if (failed) this.#dispatch(new Event("error"));
-      this.#dispatch(new CloseEvent("close", { code: failed ? 1011 : 1000, wasClean: !failed }));
-    }
-
-    send(data) {
-      if (this.readyState !== this.OPEN) throw new Error("Local desktop socket is not open");
-      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-      for (let offset = 0; offset < bytes.length; offset += 262144) {
-        send({ op: "desktopSend", id: this.#id, body: encode(bytes.subarray(offset, offset + 262144)) });
-      }
-    }
-
-    close() {
-      if (this.readyState === this.CLOSED) return;
-      this.readyState = this.CLOSED;
-      if (streams.delete(this.#id)) send({ op: "desktopClose", id: this.#id });
-      this.#dispatch(new CloseEvent("close", { code: 1000, wasClean: true }));
-    }
-  }
-
-  window.__dexLocalDesktopSocket = (url) => new LocalDesktopSocket(url);
-
   window.EventSource = LocalEventSource;
   window.__dexLocalReceive = (kind, id, data) => {
     if (kind === "fetch") {
@@ -318,12 +238,6 @@
     } else if (kind === "chunk") {
       streams.get(id)?.chunk(data);
     } else if (kind === "end") {
-      streams.get(id)?.end(data);
-    } else if (kind === "desktopOpen") {
-      streams.get(id)?.open(data);
-    } else if (kind === "desktopData") {
-      streams.get(id)?.data(data);
-    } else if (kind === "desktopEnd") {
       streams.get(id)?.end(data);
     }
   };

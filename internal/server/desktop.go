@@ -51,8 +51,5 @@ func runnerDesktopView(status outbound.Desktop) api.RunnerDesktop {
 		Hint:          optional(status.Hint),
 		TailRemoteUrl: optional(status.TailRemoteURL),
 	}
-	if status.Port != 0 {
-		out.Port = new(status.Port)
-	}
 	return out
 }

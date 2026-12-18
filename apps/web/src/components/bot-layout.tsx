@@ -304,7 +304,7 @@ function BotPane({ settings }: { settings: Settings }) {
 
   return (
     <InPaneContext.Provider value>
-      <RunnerDesktopContext.Provider value={desktopContext}>
+      <RunnerDesktopContext.Provider value={embedded ? desktopContext : null}>
         <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background dex-touch:bg-sidebar">
           {!embedded ? (
             <header
