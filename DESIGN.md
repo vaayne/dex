@@ -276,10 +276,11 @@ body and metadata text, `>= 3:1` for large text and UI boundaries).
 
 Shadows, scrims, backdrop blur, and the macOS vibrancy sidebar stay exactly
 as designed; only their **color source** moves into `dex-teapot.json`. The
-generator composes every shadow stack from Radix `blackA` steps
-(`--dex-shadow-card/raised/sm/lg/xl` in `tokens.gen.css`, aliased onto
-Tailwind's `--shadow-*` scale in `styles.css`): geometry is unchanged, each
-former `rgb(0 0 0 / a)` layer becomes the nearest `blackA` step. Scrims use
+generator composes every shadow stack from the alpha steps configured in
+`dex-teapot.json` (`meta.shadows`; `--dex-shadow-card/raised/sm/lg/xl` in
+`tokens.gen.css`, aliased onto Tailwind's `--shadow-*` scale in
+`styles.css`): geometry lives in the generator, colors in the JSON, and
+each former `rgb(0 0 0 / a)` layer becomes its configured `blackA` step. Scrims use
 the `overlay` roles. The macOS vibrancy overrides (sidebar tint plus the
 light/dark chrome alphas) resolve to the generated `vibrant-*` tokens; the
 60% sidebar tint stays a token `color-mix()` of `var(--sidebar)`. On native,
@@ -301,7 +302,10 @@ shadow/backdrop styles take palette colors (scrims read the generated
 
 ### Enforcement
 
-`mise run check web` and `.mise/scripts/check-native-colors` (wired into
+`mise run check web` (including the PostCSS-based
+`.mise/scripts/check-css-colors.mjs`, which parses every tracked
+stylesheet under `apps/web/src` and rejects literal colors in declaration
+values) and `.mise/scripts/check-native-colors` (wired into
 `check native`, the fast local gate, and the PR `check-fast` workflow) fail
 on wrong color **sources**, not on effects: raw `black`/`white` or palette
 utilities (including `components/ui/`), hex/rgb/hsl/oklch literals, named
