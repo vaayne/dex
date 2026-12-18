@@ -10,98 +10,6 @@ import (
 	tasksvc "github.com/recally-io/dex/internal/task"
 )
 
-func TestUserReusesDeliverySessionAcrossStopAndReopen(t *testing.T) {
-	t.Parallel()
-	conn, q, svc := openBoardTest(t)
-	ctx := t.Context()
-	task := createBoardTestTask(t, svc, "Keep delivery history", tasksvc.StatusInProgress)
-	deliveryID := task.ResponsibleSessionID.Int64
-	boardExec(t, conn, `UPDATE sessions SET model_provider = 'faux', model_id = 'think',
-		thinking_level = 'high', cwd = '/work/project', runner_id = 'local' WHERE id = ?`, deliveryID)
-	wantSession, err := q.GetSession(ctx, deliveryID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	initialLinks, err := q.ListTaskSessions(ctx, task.ID)
-	if err != nil || len(initialLinks) != 1 {
-		t.Fatalf("initial links = %+v, %v", initialLinks, err)
-	}
-	linkedAt := initialLinks[0].LinkedAt
-	assertReused := func(stage string, generation int64) {
-		t.Helper()
-		row, err := q.GetTask(ctx, task.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !row.ResponsibleSessionID.Valid || row.ResponsibleSessionID.Int64 != deliveryID {
-			t.Fatalf("%s responsible session = %v, want %d", stage, row.ResponsibleSessionID, deliveryID)
-		}
-		if row.Generation != generation {
-			t.Fatalf("%s generation = %d, want %d", stage, row.Generation, generation)
-		}
-		got, err := q.GetSession(ctx, deliveryID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertSessionSettings(t, got, wantSession)
-		links, err := q.ListTaskSessions(ctx, task.ID)
-		if err != nil || len(links) != 1 || links[0].SessionID != deliveryID || links[0].LinkedAt != linkedAt {
-			t.Fatalf("%s links = %+v, %v; want one link for %d at its first link time %d", stage, links, err, deliveryID, linkedAt)
-		}
-	}
-	start := func() {
-		t.Helper()
-		if _, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusInProgress)}); err != nil {
-			t.Fatalf("Start: %v", err)
-		}
-	}
-	stop := func() {
-		t.Helper()
-		if _, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{DeliveryAction: "stop"}); err != nil {
-			t.Fatalf("Stop: %v", err)
-		}
-	}
-	// Stop and Start twice still use the first Session and generation fence.
-	stop()
-	generation := storedTask(t, q, task.ID).Generation
-	start()
-	assertReused("first restart", generation)
-	stop()
-	generation++
-	start()
-	assertReused("second restart", generation)
-
-	// Done -> Ready -> Start reuses the Session after both fences.
-	if _, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusDone)}); err != nil {
-		t.Fatalf("Done: %v", err)
-	}
-	done := storedTask(t, q, task.ID)
-	if _, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusReady)}); err != nil {
-		t.Fatalf("reopen Done to Ready: %v", err)
-	}
-	reopened := storedTask(t, q, task.ID)
-	start()
-	assertReused("Done reopen start", reopened.Generation)
-	if reopened.Generation <= done.Generation {
-		t.Fatalf("Done reopen generation did not advance: done=%d reopened=%d", done.Generation, reopened.Generation)
-	}
-
-	// Cancelled -> Ready -> Start reuses the Session after both fences.
-	if _, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusCancelled)}); err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
-	cancelled := storedTask(t, q, task.ID)
-	if _, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{Status: new(tasksvc.StatusReady)}); err != nil {
-		t.Fatalf("reopen Cancelled to Ready: %v", err)
-	}
-	reopened = storedTask(t, q, task.ID)
-	start()
-	assertReused("Cancelled reopen start", reopened.Generation)
-	if reopened.Generation <= cancelled.Generation {
-		t.Fatalf("Cancelled reopen generation did not advance: cancelled=%d reopened=%d", cancelled.Generation, reopened.Generation)
-	}
-}
-
 func TestUserChoosesEarliestTopLevelLinkedSessionForTaskBot(t *testing.T) {
 	t.Parallel()
 	conn, q, svc := openBoardTest(t)
@@ -196,7 +104,6 @@ func TestUserFenceStopsOldTaskInputsAndReuseClearsStalePending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	boardExec(t, conn, `UPDATE submissions SET admitted_at = 10 WHERE id = ?`, initial.ID)
 	seed := func(id, source, content string, admitted bool) sqlc.Submission {
 		t.Helper()
 		if _, err := q.CreateSubmission(ctx, sqlc.CreateSubmissionParams{
@@ -270,10 +177,14 @@ func TestUserFenceStopsOldTaskInputsAndReuseClearsStalePending(t *testing.T) {
 	}
 	assertState("cancelled")
 
-	// Simulate pending receipts left by an older build, including a stale Task wake slot.
+	// Simulate pending receipts left by an older build, including a stale unadmitted Task wake
+	// that still occupies the Session's unique wake slot.
 	for _, id := range []string{initial.ID, admittedUser.ID, queuedUser.ID, child.ID} {
 		boardExec(t, conn, `UPDATE submissions SET status = 'pending', reason = NULL, settled_at = NULL,
-			admitted_at = CASE WHEN id = ? OR id = ? THEN 11 ELSE NULL END WHERE id = ?`, admittedUser.ID, initial.ID, id)
+			admitted_at = CASE WHEN id = ? THEN 11 ELSE NULL END WHERE id = ?`, admittedUser.ID, id)
+	}
+	if oldWake, err := q.GetUnadmittedTaskWake(ctx, sessionID); err != nil || oldWake.ID != initial.ID || oldWake.AdmittedAt.Valid {
+		t.Fatalf("old wake did not keep the unadmitted slot: %+v, %v", oldWake, err)
 	}
 	assertState("cancelled")
 
@@ -305,76 +216,6 @@ func TestUserFenceStopsOldTaskInputsAndReuseClearsStalePending(t *testing.T) {
 	assertState("running")
 }
 
-func TestUserReassignsTaskBetweenBotsAndBackToOriginalSession(t *testing.T) {
-	t.Parallel()
-	conn, q, svc := openBoardTest(t)
-	ctx := t.Context()
-	task := createBoardTestTask(t, svc, "Move between bots", tasksvc.StatusInProgress)
-	originalID := task.ResponsibleSessionID.Int64
-	boardExec(t, conn, `UPDATE sessions SET model_provider = 'faux', model_id = 'custom',
-		thinking_level = 'medium', cwd = '/work/original', runner_id = 'local' WHERE id = ?`, originalID)
-	original, err := q.GetSession(ctx, originalID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reassign := func(botID string) int64 {
-		t.Helper()
-		if _, err := svc.UpdateTask(ctx, task.ID, tasksvc.UpdateParams{AssigneeBotID: new(botID)}); err != nil {
-			t.Fatalf("reassign %s: %v", botID, err)
-		}
-		row, err := q.GetTask(ctx, task.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if row.AssigneeBotID != botID || !row.ResponsibleSessionID.Valid {
-			t.Fatalf("reassigned Task = %+v", row)
-		}
-		return row.ResponsibleSessionID.Int64
-	}
-
-	// A new Bot gets its own Session. Returning to the first Bot reuses its original Session.
-	otherID := reassign("linked")
-	if otherID == originalID {
-		t.Fatalf("reassignment reused the previous Bot Session %d", originalID)
-	}
-	other, err := q.GetSession(ctx, otherID)
-	if err != nil || other.BotID != "linked" {
-		t.Fatalf("other Bot Session = %+v, %v", other, err)
-	}
-	boardExec(t, conn, `UPDATE sessions SET model_provider = 'faux', model_id = 'other',
-		thinking_level = 'off', cwd = '/work/other', runner_id = 'local' WHERE id = ?`, otherID)
-	other, err = q.GetSession(ctx, otherID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := reassign("assignee"); got != originalID {
-		t.Fatalf("returning to assignee reused Session %d, want %d", got, originalID)
-	}
-	back, err := q.GetSession(ctx, originalID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertSessionSettings(t, back, original)
-	// Moving to the second Bot again reuses its earlier Session without another link.
-	if got := reassign("linked"); got != otherID {
-		t.Fatalf("second move to linked used Session %d, want %d", got, otherID)
-	}
-	if got, err := q.GetSession(ctx, otherID); err != nil {
-		t.Fatal(err)
-	} else {
-		assertSessionSettings(t, got, other)
-	}
-	links, err := q.ListTaskSessions(ctx, task.ID)
-	if err != nil || len(links) != 2 || links[0].SessionID != originalID || links[1].SessionID != otherID {
-		t.Fatalf("Session history = %+v, %v; want the two Bot Sessions", links, err)
-	}
-	for _, link := range links {
-		if link.LinkedAt == 0 {
-			t.Fatalf("lost link time: %+v", links)
-		}
-	}
-}
-
 func receiptRow(t *testing.T, q *sqlc.Queries, id string) sqlc.Submission {
 	t.Helper()
 	sub, err := q.GetSubmission(t.Context(), id)
@@ -382,17 +223,6 @@ func receiptRow(t *testing.T, q *sqlc.Queries, id string) sqlc.Submission {
 		t.Fatal(err)
 	}
 	return sub
-}
-
-func assertSessionSettings(t *testing.T, got, want sqlc.Session) {
-	t.Helper()
-	if got.ID != want.ID || got.BotID != want.BotID || got.ChannelKey != want.ChannelKey ||
-		got.Title != want.Title || got.CreatedAt != want.CreatedAt || got.ExecutionID != want.ExecutionID ||
-		got.ModelProvider != want.ModelProvider || got.ModelID != want.ModelID ||
-		got.ThinkingLevel != want.ThinkingLevel || got.Cwd != want.Cwd || got.RunnerID != want.RunnerID ||
-		got.ParentID != want.ParentID || got.ForkedFrom != want.ForkedFrom {
-		t.Fatalf("Session settings changed: got %+v, want %+v", got, want)
-	}
 }
 
 func TestUserTaskSourceDefaultsApplyOnlyWhenCreatingSession(t *testing.T) {

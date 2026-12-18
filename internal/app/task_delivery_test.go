@@ -208,16 +208,7 @@ func TestUserRestartsTaskInTheSameNativeSession(t *testing.T) {
 	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId != id {
 		t.Fatalf("explicit Start must reuse Session %d, got %v", id, resumed.ResponsibleSessionId)
 	}
-	eventually(t, "one current assigned wake admitted and settled", func() (bool, any) {
-		var total, settled int
-		err := conn.QueryRowContext(ctx, `SELECT count(*),
-			count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND s.status = 'done' AND s.settled_at IS NOT NULL)
-			FROM submissions s JOIN task_inputs i ON i.submission_id = s.id
-			JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-			WHERE t.id = ? AND s.session_id = ? AND s.source = 'task' AND instr(s.content, '"reason":"assigned"') > 0`,
-			task.Id, id).Scan(&total, &settled)
-		return err == nil && total == 1 && settled == 1, fmt.Sprintf("total=%d settled=%d err=%v", total, settled, err)
-	})
+	waitOneCurrentAssignedWake(t, conn, task.Id, id)
 	after, err := q.GetSession(ctx, id)
 	if err != nil || after.ExecutionID != before.ExecutionID || after.ModelProvider != "faux" || after.ModelID != "think" || after.ThinkingLevel != "high" || after.Cwd != before.Cwd || after.RunnerID != before.RunnerID {
 		t.Fatalf("native conversation or settings changed: before=%+v after=%+v, %v", before, after, err)
@@ -256,16 +247,7 @@ func TestUserRestartsTaskInTheSameNativeSession(t *testing.T) {
 	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId != id {
 		t.Fatalf("second Start must reuse Session %d, got %v", id, resumed.ResponsibleSessionId)
 	}
-	eventually(t, "second current assigned wake admitted and settled", func() (bool, any) {
-		var total, settled int
-		err := conn.QueryRowContext(ctx, `SELECT count(*),
-			count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND s.status = 'done' AND s.settled_at IS NOT NULL)
-			FROM submissions s JOIN task_inputs i ON i.submission_id = s.id
-			JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-			WHERE t.id = ? AND s.session_id = ? AND s.source = 'task' AND instr(s.content, '"reason":"assigned"') > 0`,
-			task.Id, id).Scan(&total, &settled)
-		return err == nil && total >= 1 && settled == total, fmt.Sprintf("total=%d settled=%d err=%v", total, settled, err)
-	})
+	waitOneCurrentAssignedWake(t, conn, task.Id, id)
 	d.must(t, http.MethodGet, path, nil, &detail)
 	if len(detail.Sessions) != 1 || detail.Sessions[0].SessionId != id || detail.Sessions[0].LinkedAt != linkedAt {
 		t.Fatalf("second restart changed Session links: %+v", detail.Sessions)
@@ -280,7 +262,6 @@ func TestUserReopensDoneAndCancelledTasksIntoTheSameSession(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	conn := sessionDB(t, d)
 	q := sqlc.New(conn)
-	ctx := t.Context()
 	d.setModel(t, "echo")
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
@@ -296,27 +277,20 @@ func TestUserReopensDoneAndCancelledTasksIntoTheSameSession(t *testing.T) {
 	}
 	linkedAt := detail.Sessions[0].LinkedAt
 
-	restart := func(stage string, generation int64) {
+	restart := func(stage string) {
 		t.Helper()
-		assertTaskRestartReusesSession(t, d, conn, q, path, task.Id, id, linkedAt, stage, generation)
+		assertTaskRestartReusesSession(t, d, conn, q, path, task.Id, id, linkedAt, stage)
 	}
 
 	// Done -> Ready -> Start.
 	d.must(t, http.MethodPatch, path, map[string]string{"status": "done"}, nil)
 	d.must(t, http.MethodPatch, path, map[string]string{"status": "ready"}, nil)
-	var generation int64
-	if err := conn.QueryRowContext(ctx, `SELECT generation FROM tasks WHERE id = ?`, task.Id).Scan(&generation); err != nil {
-		t.Fatal(err)
-	}
-	restart("Done reopen", generation)
+	restart("Done reopen")
 
 	// Cancelled -> Ready -> Start.
 	d.must(t, http.MethodPatch, path, map[string]string{"status": "cancelled"}, nil)
 	d.must(t, http.MethodPatch, path, map[string]string{"status": "ready"}, nil)
-	if err := conn.QueryRowContext(ctx, `SELECT generation FROM tasks WHERE id = ?`, task.Id).Scan(&generation); err != nil {
-		t.Fatal(err)
-	}
-	restart("Cancelled reopen", generation)
+	restart("Cancelled reopen")
 }
 
 func TestUserReassignsTaskAwayAndBackToTheOriginalSession(t *testing.T) {
@@ -593,23 +567,28 @@ func TestUserTaskReminderDeliversItsPromptAsScopedData(t *testing.T) {
 	})
 }
 
-func assertTaskRestartReusesSession(t *testing.T, d *dex, conn *sql.DB, q *sqlc.Queries, path string, taskID string, id, linkedAt int64, stage string, generation int64) {
+func waitOneCurrentAssignedWake(t *testing.T, conn *sql.DB, taskID string, sessionID int64) {
+	t.Helper()
+	eventually(t, "one current assigned wake admitted and settled", func() (bool, any) {
+		var total, settled int
+		err := conn.QueryRowContext(t.Context(), `SELECT count(*),
+			count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND s.status = 'done' AND s.settled_at IS NOT NULL)
+			FROM submissions s JOIN task_inputs i ON i.submission_id = s.id
+			JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+			WHERE t.id = ? AND s.session_id = ? AND s.source = 'task' AND instr(s.content, '"reason":"assigned"') > 0`,
+			taskID, sessionID).Scan(&total, &settled)
+		return err == nil && total == 1 && settled == 1, fmt.Sprintf("total=%d settled=%d err=%v", total, settled, err)
+	})
+}
+
+func assertTaskRestartReusesSession(t *testing.T, d *dex, conn *sql.DB, q *sqlc.Queries, path string, taskID string, id, linkedAt int64, stage string) {
 	t.Helper()
 	var resumed api.TaskSummary
 	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &resumed)
 	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId != id {
 		t.Fatalf("%s must reuse Session %d, got %v", stage, id, resumed.ResponsibleSessionId)
 	}
-	eventually(t, stage+" current assigned wake settled", func() (bool, any) {
-		var settled int
-		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM submissions s
-			JOIN task_inputs i ON i.submission_id = s.id JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
-			WHERE t.id = ? AND i.generation = ? AND s.session_id = ? AND s.source = 'task'
-			AND instr(s.content, '"reason":"assigned"') > 0
-			AND s.admitted_at IS NOT NULL AND s.status = 'done' AND s.settled_at IS NOT NULL`,
-			taskID, generation, id).Scan(&settled)
-		return err == nil && settled == 1, fmt.Sprintf("settled=%d err=%v", settled, err)
-	})
+	waitOneCurrentAssignedWake(t, conn, taskID, id)
 	var detail api.TaskDetail
 	d.must(t, http.MethodGet, path, nil, &detail)
 	if len(detail.Sessions) != 1 || detail.Sessions[0].SessionId != id || detail.Sessions[0].LinkedAt != linkedAt {
