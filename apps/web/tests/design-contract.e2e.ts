@@ -470,15 +470,25 @@ test.describe("design contracts", () => {
     // rows must show that mascot (the same source the sidebar uses).
     const boardBaseUrl = new URL(await browser.url()).origin;
 
-    const taskList = await (await fetch(`${boardBaseUrl}/api/tasks?includeClosed=true`)).json();
+    // The fixture seeds tasks around first render; poll until an open,
+    // non-default-owned task is visible (CI timing differs from local).
+    let ownerId: string | undefined;
 
-    const ownerId: string | undefined = (taskList.tasks ?? []).find(
-      (task: { assigneeBotId?: string; status?: string }) =>
-        task.assigneeBotId &&
-        task.assigneeBotId !== "default" &&
-        task.status !== "done" &&
-        task.status !== "cancelled",
-    )?.assigneeBotId;
+    for (let attempt = 0; attempt < 60 && !ownerId; attempt++) {
+      // eslint-disable-next-line no-await-in-loop -- polling fixture readiness in order
+      const taskList = await (await fetch(`${boardBaseUrl}/api/tasks?includeClosed=true`)).json();
+
+      ownerId = (taskList.tasks ?? []).find(
+        (task: { assigneeBotId?: string; status?: string }) =>
+          task.assigneeBotId &&
+          task.assigneeBotId !== "default" &&
+          task.status !== "done" &&
+          task.status !== "cancelled",
+      )?.assigneeBotId;
+
+      // eslint-disable-next-line no-await-in-loop -- polling fixture readiness in order
+      if (!ownerId) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
 
     expect(ownerId, "fixture has a non-default bot owning open tasks").toBeTruthy();
 
