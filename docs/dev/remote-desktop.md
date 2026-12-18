@@ -16,6 +16,8 @@ The desktop bytes do not use a new public port. They do not use Tailscale.
 3. Dex bridges the bytes to one authenticated browser WebSocket.
 4. The Web UI renders the bytes with noVNC (MPL-2.0).
 
+The MPL-2.0 text and attribution ship at `/assets/third-party/notices.txt`.
+
 Dex does not inspect the desktop bytes. Dex does not log them. The VNC
 password, if any, stays between the browser and the VNC server.
 
@@ -26,10 +28,11 @@ calls. A stream-open call dials the VNC port and returns at once. After that,
 stream-data and stream-close notifications carry the bytes in both directions.
 The stream ID is independent of the call tag.
 
-Streams do not use the 16 operation slots. A normal command still runs while
-a desktop stream is open. One session allows at most four streams. Each
-direction buffers at most 64 chunks of 16 KiB. Overflow closes only that
-stream.
+A live stream does not use the 16 operation slots. The open call and a status
+call use a slot briefly, like any other call. A normal command still runs
+while a desktop stream is open. One session allows at most four streams.
+Each direction buffers at most 64 chunks of 16 KiB. Overflow closes only
+that stream. An oversized chunk also closes only that stream.
 
 The agent accepts only loopback ports 5900 to 5999. There is no arbitrary
 port forwarding. There is no public listen socket on the Runner.
