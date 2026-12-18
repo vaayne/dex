@@ -111,6 +111,7 @@ Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the
 | Primary accent | `primary` / `ring`                        | `indigo.9`                         | `indigo.9`                         |
 | Status         | `green` / `orange` / `red`                | `green.12` / `amber.12` / `red.12` | `green.11` / `amber.11` / `red.11` |
 | Status tint    | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`    | `green.3` / `amber.3` / `red.3`    |
+| Unread dot     | `blue-solid` (avatar dot only)            | `blue.9`                           | `blue.9`                           |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
 foreground ink at 12% opacity. Keep the existing desktop surfaces.
@@ -174,20 +175,29 @@ sets the order of the shell and workspace changes.
   menu). The status dot reflects only that Bot's Main session: `needs` when Main
   waits for the Owner, asks a question, or is stalled, and `working` while Main
   runs or queues input; child sessions, Tasks, and Automations never light it.
-  Put Sessions below Bots in the expanded sidebar and drawer. Group them
-  Needs you → Running → Unread → Recent from the session activity data, with
-  a count in each heading. Hide empty groups, show at most five Recent
-  visits, and pin All sessions at `/sessions` below the groups. A Session
-  appears in only its highest-priority group: Needs you holds open questions,
-  Tasks in review or needing attention, and failures; Running holds
-  in-progress turns; Unread holds finished results the Owner has not read.
-  Rows are a single line — status avatar plus title — with the Bot name in
-  the tooltip and accessible label. State is drawn on the avatar (the shared
-  `BotAvatarStatus` variant): a rotating accent arc while Running (static
-  under reduced motion), a static orange ring for Needs you, a blue corner
-  dot for Unread and a red one for Failed, and a desaturated, dimmed avatar
-  for Recent. Green never denotes Session state. The compact rail and Pad
-  rail show the same grouped avatars as icon buttons above All sessions.
+  Put Sessions below Bots in the expanded sidebar and drawer as parallel
+  first-level groups with identical headings. Inside Sessions, Needs you →
+  Running → Unread → Recent are secondary subgroups — indented under a left
+  rule with lighter headings that carry a count — derived from the session
+  activity data. Hide empty subgroups, show at most five Recent visits, and
+  put All sessions at `/sessions` as the Sessions group's own bottom entry
+  (pinned below the scrolling groups on Web, last inside the group on
+  Native). A Session appears in only its highest-priority subgroup: Needs
+  you holds open questions, Tasks in review or needing attention (marked
+  `Task`), and failures; Running holds in-progress turns; Unread holds
+  finished results the Owner has not read. Rows are a single line — status
+  avatar plus title; when a title repeats across the visible subgroups the
+  row also shows its Bot name and `#id` so duplicates stay distinguishable
+  without hover (the Bot name is always in the tooltip and accessible
+  label). Unread rows can be marked read in place, one at a time or all at
+  once, without opening the Session. State is drawn on the avatar (the
+  shared `BotAvatarStatus` variant): a rotating accent (indigo) arc while
+  Running (static under reduced motion), a static orange ring for Needs
+  you with an additional red corner dot for Failed, a blue corner dot for
+  Unread, and a desaturated, dimmed avatar for Recent. Green never denotes
+  Session state. The compact rail and Pad rail show the same grouped
+  avatars as icon buttons in the same order below a divider under the Bots,
+  with All sessions below a second divider.
   Anchor Settings and workspace switching in the footer.
 - **Session navigation.** Use the left sidebar and drawer for session
   navigation on every platform. There is no separate header Sessions button

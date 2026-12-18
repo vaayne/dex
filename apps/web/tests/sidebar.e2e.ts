@@ -266,6 +266,37 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
       .toBe(true);
     await expect(sidebar.getByRole("link", "All sessions", { exact: true })).toBeVisible();
 
+    // Hierarchy: Bots and Sessions are parallel first-level headings; Running/Unread/Recent are
+    // indented subgroups inside Sessions, set off by a left rule (not first-level headings).
+    await expect(sidebar.getByRole("heading", { name: "Bots" })).toBeVisible();
+    await expect(sidebar.getByRole("heading", { name: "Sessions" })).toBeVisible();
+
+    const hierarchy = await browser.evaluate(() => {
+      const nav = document.querySelector('#desktop-sidebar nav[aria-label="Sessions"]');
+      const runningSection = nav?.querySelector('section[aria-label="Running"]');
+      const style = runningSection ? getComputedStyle(runningSection) : null;
+
+      return {
+        parent: nav?.querySelector("h2")?.textContent,
+        subgroups: Array.from(nav?.querySelectorAll("section[aria-label]") ?? []).map((node) =>
+          node.getAttribute("aria-label"),
+        ),
+        runningMarginLeft: style?.marginLeft,
+        runningBorderLeftWidth: style?.borderLeftWidth,
+      };
+    });
+
+    expect(hierarchy.parent).toBe("Sessions");
+    expect(hierarchy.subgroups).toEqual(["Running", "Unread", "Recent"]);
+    expect(hierarchy.runningMarginLeft).toBe("8px");
+    expect(hierarchy.runningBorderLeftWidth).toBe("1px");
+
+    // An unread row can be marked read without opening it; it leaves Unread immediately.
+    await sidebar.getByRole("button", { name: /^Mark .* as read$/ }).click();
+    await expect(browser.locator(`#desktop-sidebar a[href="${unreadPath}"]`)).toHaveCount(0, {
+      timeout: 15_000,
+    });
+
     // The compact rail keeps one labelled avatar link per session.
     const separator = sidebar.getByRole("separator", "Resize sidebar");
     await separator.press("Home");

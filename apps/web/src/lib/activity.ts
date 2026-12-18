@@ -83,9 +83,9 @@ export function activity(
 
   const titleCounts = new Map<string, Map<string, number>>();
 
-  for (const row of unreadDone
+  for (const row of [...needs, ...running, ...unreadDone]
     .map((item) => ({ botId: item.botId, title: displayTitle(item) }))
-    .concat(recent)) {
+    .concat(recent.map((visit) => ({ botId: visit.botId, title: visit.title })))) {
     const counts = titleCounts.get(row.botId) ?? new Map<string, number>();
     counts.set(row.title, (counts.get(row.title) ?? 0) + 1);
     titleCounts.set(row.botId, counts);
@@ -93,11 +93,12 @@ export function activity(
 
   const duplicated = (botId: string, title: string) => (titleCounts.get(botId)?.get(title) ?? 0) > 1;
 
-  const unreadRows = unreadDone.map((row) => {
-    const title = displayTitle(row);
+  const withDisambiguator = (row: LiveSessionRow) =>
+    duplicated(row.botId, displayTitle(row)) ? { ...row, disambiguator: `#${row.id}` } : row;
 
-    return duplicated(row.botId, title) ? { ...row, disambiguator: `#${row.id}` } : row;
-  });
+  const needsRows = needs.map(withDisambiguator);
+  const runningRows = running.map(withDisambiguator);
+  const unreadRows = unreadDone.map(withDisambiguator);
 
   const recentRows = recent.map((row) =>
     duplicated(row.botId, row.title) ? { ...row, disambiguator: `#${row.id}` } : row,
@@ -125,11 +126,11 @@ export function activity(
   const taskNeeds = board?.taskAttention ?? [];
 
   return {
-    needs,
+    needs: needsRows,
     taskNeeds,
-    running,
+    running: runningRows,
     unreadDone: unreadRows,
-    status,
+    status: [...needsRows, ...runningRows, ...unreadRows],
     recent: recentRows,
     need,
     pill,

@@ -139,6 +139,11 @@ idle: Idle
 stalled: Stalled
 sessionNeedsYou: Needs you
 sessionRunning: Running
+sessionUnread: Unread
+sessionRecent: Recent
+sessionTask: Task
+markSessionRead: Mark as read
+markAllSessionsRead: Mark all as read
 sessionQueued: Queued
 sessionOffline: Offline
 sessionDone: Done

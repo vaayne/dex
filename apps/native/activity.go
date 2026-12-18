@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -249,16 +250,27 @@ func sessionActivity(board *api.BoardAttention, held *api.ListHeldEvents200JSONR
 		}
 		titleCounts[botID][title]++
 	}
-	for _, row := range view.unreadDone {
-		countTitle(row.BotID, row.title)
+	for _, rows := range [][]activityRow{view.needs, view.running, view.unreadDone} {
+		for _, row := range rows {
+			countTitle(row.BotID, row.title)
+		}
 	}
 	for _, row := range view.recent {
 		countTitle(row.BotID, row.Title)
 	}
-	for i := range view.unreadDone {
-		if titleCounts[view.unreadDone[i].BotID][view.unreadDone[i].title] > 1 {
-			view.unreadDone[i].disambiguator = "#" + strconv.FormatInt(view.unreadDone[i].ID, 10)
+	markDisambiguated := func(row *activityRow) {
+		if titleCounts[row.BotID][row.title] > 1 {
+			row.disambiguator = "#" + strconv.FormatInt(row.ID, 10)
 		}
+	}
+	for i := range view.needs {
+		markDisambiguated(&view.needs[i])
+	}
+	for i := range view.running {
+		markDisambiguated(&view.running[i])
+	}
+	for i := range view.unreadDone {
+		markDisambiguated(&view.unreadDone[i])
 	}
 	for i := range view.recent {
 		if titleCounts[view.recent[i].BotID][view.recent[i].Title] > 1 {
@@ -391,67 +403,181 @@ func avatarDot(row activityRow, group string) string {
 	return ""
 }
 
-func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionActivityView) []ui.SidebarSection {
-	groups := []struct {
-		title, testID, group string
-		rows                 []activityRow
-	}{
-		{locales.SessionNeedsYou(cx), "sidebar-sessions-needs", "needs", model.needs},
-		{locales.SessionRunning(cx), "sidebar-sessions-running", "running", model.running},
-		{"Unread", "sidebar-sessions-unread", "unread", model.unreadDone},
+func (s *workspaceShell) markSessionsSeen(cx *core.Scope, keys []sessionKey) {
+	if len(keys) == 0 {
+		return
 	}
+	ctx := s.ctx
+	go func() {
+		var failure error
+		marked := false
+		for _, key := range keys {
+			if err := s.client.MarkSessionSeen(ctx, key.BotID, key.ID); err != nil {
+				failure = err
+				break
+			}
+			marked = true
+		}
+		postCurrent(ctx, cx, func() {
+			if errors.Is(failure, errDexAuthRequired) {
+				s.authExpired()
+				return
+			}
+			if marked {
+				s.store.refreshAttention()
+			}
+			if failure != nil {
+				cx.ShowAlert(core.AlertConfig{Title: locales.MarkSessionRead(cx), Message: viewError(failure),
+					Actions: []core.AlertAction{{Label: locales.NavCancel(cx)}}}, nil)
+			}
+		})
+	}()
+}
+
+func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionActivityView) []ui.SidebarSection {
+	// Bots and Sessions are parallel first-level groups. Sessions is one parent section;
+	// Needs you / Running / Unread / Recent are indented subgroups inside it, and All
+	// sessions is the parent group's bottom entry — never sibling sections.
+	colors := ui.ColorsOf(cx)
+
+	// A title repeated anywhere in the visible groups gets its Bot name (and #id on the same Bot)
+	// as a subtitle, so duplicate rows stay distinguishable without hover.
+	globalTitles := map[string]int{}
+	countGlobal := func(title string) { globalTitles[title]++ }
+	for _, rows := range [][]activityRow{model.needs, model.running, model.unreadDone} {
+		for _, row := range rows {
+			countGlobal(row.title)
+		}
+	}
+	for _, visit := range model.recent {
+		countGlobal(visit.Title)
+	}
+	for _, task := range model.tasks {
+		countGlobal(task.title)
+	}
+	subtitleFor := func(title, botID, disambiguator string) string {
+		if globalTitles[title] <= 1 {
+			return ""
+		}
+		parts := []string{s.botName(cx, botID)}
+		if disambiguator != "" {
+			parts = append(parts, disambiguator)
+		}
+		return strings.Join(parts, " · ")
+	}
+
+	headingItem := func(title string, count int, testID string) ui.SidebarItem {
+		text := fmt.Sprintf("%s (%d)", title, count)
+		return ui.SidebarItem{
+			ID: "session-group:" + testID, Text: text, TestID: testID,
+			Content: core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 8, Top: 4, Bottom: 1}},
+				Children: []core.Node{
+					core.Text{Content: text, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
+				},
+			},
+		}
+	}
+
+	rowContent := func(avatar core.Node, title, subtitle string) core.Node {
+		texts := []core.Node{
+			core.Text{Content: title, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail})},
+		}
+		if subtitle != "" {
+			texts = append(texts, core.Text{Content: subtitle, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)})
+		}
+		return core.View{
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 16}},
+			Children: []core.Node{avatar, core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1}, Children: texts}},
+		}
+	}
+
 	item := func(row activityRow, group string) ui.SidebarItem {
 		id := row.route().path()
 		if row.main {
 			id = "session:" + id
 		}
-		return ui.SidebarItem{
+		item := ui.SidebarItem{
 			ID: id, Text: row.title,
-			Leading:      botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 20, avatarRing(group), avatarDot(row, group), false),
-			LeadingWidth: 28,
-			TestID:       fmt.Sprintf("sidebar-session-%s-%d", row.BotID, row.ID),
+			Content: rowContent(
+				botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 20, avatarRing(group), avatarDot(row, group), false),
+				row.title, subtitleFor(row.title, row.BotID, row.disambiguator)),
+			TestID: fmt.Sprintf("sidebar-session-%s-%d", row.BotID, row.ID),
+		}
+		if group == "unread" {
+			key := row.sessionKey
+			item.Menu = []core.Node{ui.MenuItem{
+				Text: locales.MarkSessionRead(cx), TestID: fmt.Sprintf("sidebar-session-%s-%d-mark-read", key.BotID, key.ID),
+				OnSelect: func() { s.markSessionsSeen(cx, []sessionKey{key}) },
+			}}
+		}
+		return item
+	}
+
+	section := ui.SidebarSection{Title: locales.Sessions(cx), TestID: "sidebar-sessions"}
+
+	if len(model.needs)+len(model.tasks) > 0 {
+		section.Items = append(section.Items, headingItem(locales.SessionNeedsYou(cx), len(model.needs)+len(model.tasks), "sidebar-sessions-needs"))
+		for _, row := range model.needs {
+			section.Items = append(section.Items, item(row, "needs"))
+		}
+		for _, task := range model.tasks {
+			section.Items = append(section.Items, ui.SidebarItem{
+				ID: task.route.path(), Text: task.title + " · " + locales.SessionTask(cx),
+				Content: rowContent(
+					botAvatarStatus(cx, task.botID, s.botName(cx, task.botID), 20, "needs", "", false),
+					task.title+" · "+locales.SessionTask(cx), subtitleFor(task.title, task.botID, "")),
+				TestID: "sidebar-task-" + task.detail,
+			})
 		}
 	}
-	var sections []ui.SidebarSection
-
-	for _, group := range groups {
-		section := ui.SidebarSection{Title: group.title, TestID: group.testID}
-		for _, row := range group.rows {
-			section.Items = append(section.Items, item(row, group.group))
+	if len(model.running) > 0 {
+		section.Items = append(section.Items, headingItem(locales.SessionRunning(cx), len(model.running), "sidebar-sessions-running"))
+		for _, row := range model.running {
+			section.Items = append(section.Items, item(row, "running"))
 		}
-		if group.group == "needs" {
-			for _, task := range model.tasks {
-				section.Items = append(section.Items, ui.SidebarItem{
-					ID: task.route.path(), Text: task.title,
-					Leading:      botAvatarStatus(cx, task.botID, s.botName(cx, task.botID), 20, "needs", "", false),
-					LeadingWidth: 28,
-					TestID:       "sidebar-task-" + task.detail,
-				})
-			}
-		}
-		if len(section.Items) > 0 {
-			sections = append(sections, section)
+	}
+	if len(model.unreadDone) > 0 {
+		section.Items = append(section.Items, headingItem(locales.SessionUnread(cx), len(model.unreadDone), "sidebar-sessions-unread"))
+		section.Items = append(section.Items, ui.SidebarItem{
+			ID: "session-action:mark-all-read", Text: locales.MarkAllSessionsRead(cx), TestID: "sidebar-mark-all-read",
+			Content: core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 20}},
+				Children: []core.Node{
+					ui.Icon(lucide.CheckCheck, 14, colors.Muted),
+					core.Text{Content: locales.MarkAllSessionsRead(cx), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
+				},
+			},
+		})
+		for _, row := range model.unreadDone {
+			section.Items = append(section.Items, item(row, "unread"))
 		}
 	}
 	if len(model.recent) > 0 {
-		section := ui.SidebarSection{Title: "Recent", TestID: "sidebar-sessions-recent"}
+		section.Items = append(section.Items, headingItem(locales.SessionRecent(cx), len(model.recent), "sidebar-sessions-recent"))
 		for _, visit := range model.recent {
 			section.Items = append(section.Items, ui.SidebarItem{
 				ID: visit.sessionKey.route().path(), Text: visit.Title,
-				Leading:      botAvatarStatus(cx, visit.BotID, s.botName(cx, visit.BotID), 20, "", "", true),
-				LeadingWidth: 28,
-				TestID:       fmt.Sprintf("sidebar-session-%s-%d", visit.BotID, visit.ID),
+				Content: rowContent(
+					botAvatarStatus(cx, visit.BotID, s.botName(cx, visit.BotID), 20, "", "", true),
+					visit.Title, subtitleFor(visit.Title, visit.BotID, visit.disambiguator)),
+				TestID: fmt.Sprintf("sidebar-session-%s-%d", visit.BotID, visit.ID),
 			})
 		}
-		sections = append(sections, section)
 	}
-	// All sessions stays last, below every group.
-	sections = append(sections, ui.SidebarSection{Title: locales.Sessions(cx), TestID: "sidebar-sessions", Items: []ui.SidebarItem{
-		{ID: "/sessions", Text: locales.AllSessions(cx), Icon: lucide.Activity, TestID: "sidebar-all-sessions"},
-	}})
-	return sections
+	// All sessions is the Sessions group's own bottom entry, below every subgroup.
+	section.Items = append(section.Items, ui.SidebarItem{
+		ID: "/sessions", Text: locales.AllSessions(cx), TestID: "sidebar-all-sessions",
+		Content: core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 8, Top: 4}},
+			Children: []core.Node{
+				ui.Icon(lucide.Activity, 16, colors.Muted),
+				core.Text{Content: locales.AllSessions(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail})},
+			},
+		},
+	})
+	return []ui.SidebarSection{section}
 }
-
 func activityUnread(state api.SessionActivityState) bool {
 	return state == api.SessionActivityStateDone || state == api.SessionActivityStateFailed
 }

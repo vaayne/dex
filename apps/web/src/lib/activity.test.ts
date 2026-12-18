@@ -193,4 +193,22 @@ test("same-title Sessions on one Bot get #id only where Recent shows duplicates"
 
   expect(mixed.unreadDone[0]?.disambiguator).toBe("#4");
   expect(mixed.recent[0]?.disambiguator).toBe("#30");
+
+  // The same #id applies when the duplicate spans Needs you and Running, not just Unread/Recent.
+  const crossBoard = {
+    sessions: [
+      session(8, "attention", { title: "Same" }),
+      session(9, "running", { title: "Same", busy: true }),
+      same(4),
+    ],
+    recent: [{ ...same(4), updatedAt: 1 }],
+    automations: [],
+    results: [],
+  } satisfies BoardAttention;
+
+  const cross = activity(crossBoard, 10, [], undefined);
+
+  expect(cross.needs[0]?.disambiguator).toBe("#8");
+  expect(cross.running[0]?.disambiguator).toBe("#9");
+  expect(cross.unreadDone[0]?.disambiguator).toBe("#4");
 });

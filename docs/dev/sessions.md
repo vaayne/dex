@@ -87,11 +87,14 @@ Child Sessions report to their parent.
 
 Activity groups work across Bots. It uses the Board attention snapshot and held events.
 
-- **Needs you** lists open questions and approvals, Tasks that need attention, automation setup, and held events. The unfiltered count includes the full held total. Open Board to decide on a held event. Automation results stay in Updates.
-- **Running** lists running, queued, stalled, and offline Sessions, plus Sessions with active Monitors. Main appears here only with an active Monitor. Sessions in Needs you do not repeat here.
-- **Recent** lists unread failures (red) and eligible completions (green) with a mark-read action. Local visits fill the remaining slots up to five rows. The footer opens **All sessions**.
+The sidebar Sessions group (below Bots, a parallel first-level group) shows these as indented subgroups, each with a count; empty subgroups are hidden:
 
-The native header pill opens a bottom sheet on Mobile. Other native windows show a 300pt right panel. It overlays content below 1280pt and docks at 1280pt or wider. See [the native client](native-client.md) for sizing and navigation.
+- **Needs you** lists open questions and approvals, Tasks that need attention (marked `Task`), and failures. Opening Board to decide on a held event or configure an Automation uses the Board counts, which also include held totals and automation setup; those do not appear as Session rows. Automation results stay in Updates.
+- **Running** lists running, queued, stalled, and offline Sessions, plus Sessions with active Monitors. Main appears here only with an active Monitor. Sessions in Needs you do not repeat here.
+- **Unread** lists finished top-level results the Owner has not read. Each row can be marked read in place, and the subgroup heading offers Mark all read; opening the Session also marks it read (see below).
+- **Recent** lists local visits not already shown above, at most five rows. The Sessions footer opens **All sessions**.
+
+There is no separate header Sessions button, sheet, or right panel: the sidebar and drawer are the session navigation on every platform, and the compact/Pad rails show the same grouped avatars in the same order. See [the native client](native-client.md) for sizing and navigation.
 
 Recently opened keeps up to twenty visits on this device, newest visit first.
 Only opening a loaded non-Main Session records a visit. A title change

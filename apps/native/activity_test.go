@@ -180,6 +180,36 @@ func TestSessionActivityCompactTextAndDisambiguator(t *testing.T) {
 	}
 }
 
+func TestSessionActivityDisambiguatesTitlesAcrossGroups(t *testing.T) {
+	t.Parallel()
+	now := int64(10 * time.Minute / time.Millisecond)
+	ago := now - 2*time.Minute.Milliseconds()
+
+	board := &api.BoardAttention{
+		Recent: []api.BoardRecentSession{{BotId: "ops", Id: 3, Title: "Deploy"}},
+		Sessions: []api.BoardAttentionSession{
+			{BotId: "ops", Id: 1, Title: "Deploy", State: api.BoardAttentionSessionStateAttention, Since: &ago},
+			{BotId: "ops", Id: 2, Title: "Deploy", State: api.BoardAttentionSessionStateRunning, Busy: true, Since: &ago},
+			{BotId: "ops", Id: 3, Title: "Deploy", State: api.BoardAttentionSessionStateDone, Since: &ago},
+		},
+	}
+	visits := []recentVisit{{sessionKey: sessionKey{"ops", 4}, Title: "Deploy", At: 100}}
+
+	view := sessionActivity(board, nil, now, visits, sessionKey{})
+	if len(view.needs) != 1 || view.needs[0].disambiguator != "#1" {
+		t.Fatalf("needs = %+v, want #1 for the cross-group duplicate", view.needs)
+	}
+	if len(view.running) != 1 || view.running[0].disambiguator != "#2" {
+		t.Fatalf("running = %+v, want #2 for the cross-group duplicate", view.running)
+	}
+	if len(view.unreadDone) != 1 || view.unreadDone[0].disambiguator != "#3" {
+		t.Fatalf("unreadDone = %+v, want #3 for the cross-group duplicate", view.unreadDone)
+	}
+	if len(view.recent) != 1 || view.recent[0].disambiguator != "#4" {
+		t.Fatalf("recent = %+v, want #4 for the cross-group duplicate", view.recent)
+	}
+}
+
 func TestUserFindsUnreadSessionsInDesktopSidebar(t *testing.T) {
 	t.Parallel()
 	client := startNativeTestHTTP(t)
@@ -195,6 +225,11 @@ func TestUserFindsUnreadSessionsInDesktopSidebar(t *testing.T) {
 	app := desktopTestWorkspace(t, client)
 	app.WaitFor("id:sidebar-sessions-unread", 15*time.Second)
 	app.WaitFor("id:sidebar-session-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
+	// Sessions is one parent group: the Unread subgroup heading and All sessions live inside it,
+	// parallel to the Bots group rather than as sibling sections.
+	app.WaitFor("id:sidebar-sessions >> id:sidebar-sessions-unread", 10*time.Second)
+	app.WaitFor("id:sidebar-sessions >> id:sidebar-all-sessions", 10*time.Second)
+	app.WaitFor("id:sidebar-bots", 10*time.Second)
 	if app.Exists("id:open-activity") || app.Exists("id:right-panel") {
 		t.Fatal("desktop has an Activity control outside the sidebar")
 	}

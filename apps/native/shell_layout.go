@@ -567,10 +567,30 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}}
 	}
 
+	// Session subgroup headings are labels, not destinations; the mark-all-read row acts in place.
+	chooseSessionPath := func(path string) bool {
+		if strings.HasPrefix(path, "session-group:") {
+			return true
+		}
+		if path == "session-action:mark-all-read" {
+			model := liveSessions.model()
+			keys := make([]sessionKey, 0, len(model.unreadDone))
+			for _, row := range model.unreadDone {
+				keys = append(keys, row.sessionKey)
+			}
+			s.markSessionsSeen(cx, keys)
+			return true
+		}
+		return false
+	}
+
 	dockedSide := ui.Sidebar{
 		TestID:   "desktop-sidebar",
 		Selected: selectedRoute,
 		OnSelect: func(path string) {
+			if chooseSessionPath(path) {
+				return
+			}
 			if next, ok := parseNativeRoute(strings.TrimPrefix(path, "session:")); ok {
 				s.open(next)
 			}
@@ -694,6 +714,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 						}
 						items = append(items, railButton("rail-create-bot", locales.CreateBot(cx), nil, func() { s.createBot.Set(true) }, ui.Icon(lucide.Plus, 16, colors.Muted)))
 						model := liveSessions.model()
+						if len(model.needs)+len(model.tasks)+len(model.running)+len(model.unreadDone)+len(model.recent) > 0 {
+							items = append(items, railDivider())
+						}
 						railAvatar := func(testID, label string, route nativeRoute, avatar core.Node) {
 							items = append(items, railButton(testID, label, func() bool { return route == active() }, func() { s.open(route) }, avatar))
 						}
@@ -715,12 +738,12 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 						}
 						for _, row := range model.unreadDone {
 							r := row.route()
-							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · Unread · "+s.botName(cx, row.BotID), r, botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 24, avatarRing("unread"), avatarDot(row, "unread"), false))
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+locales.SessionUnread(cx)+" · "+s.botName(cx, row.BotID), r, botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 24, avatarRing("unread"), avatarDot(row, "unread"), false))
 						}
 						for _, visit := range model.recent {
 							railAvatar(fmt.Sprintf("rail-session-%s-%d", visit.BotID, visit.ID), visit.Title+" · "+s.botName(cx, visit.BotID), visit.route(), botAvatarStatus(cx, visit.BotID, s.botName(cx, visit.BotID), 24, "", "", true))
 						}
-						items = append(items, railButton("rail-sessions", locales.AllSessions(cx), func() bool { return active().kind == routeSessions }, func() { s.open(nativeRoute{kind: routeSessions}) }, ui.Icon(lucide.Activity, 16, colors.Muted)))
+						items = append(items, railDivider(), railButton("rail-sessions", locales.AllSessions(cx), func() bool { return active().kind == routeSessions }, func() { s.open(nativeRoute{kind: routeSessions}) }, ui.Icon(lucide.Activity, 16, colors.Muted)))
 						return core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 0)}, Children: items}
 					}),
 				},
@@ -788,6 +811,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				TestID:   "drawer-sidebar",
 				Selected: selectedRoute,
 				OnSelect: func(path string) {
+					if chooseSessionPath(path) {
+						return
+					}
 					drawerOpen.Set(false)
 					if next, ok := parseNativeRoute(strings.TrimPrefix(path, "session:")); ok {
 						s.open(next)
