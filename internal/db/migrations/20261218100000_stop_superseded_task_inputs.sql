@@ -16,10 +16,5 @@ WHERE status = 'pending'
   );
 
 -- +goose Down
--- Stopped stale inputs and their settlement times cannot be restored.
-CREATE TEMP VIEW stop_superseded_task_inputs_down AS SELECT 1 AS v;
--- +goose StatementBegin
-CREATE TEMP TRIGGER stop_superseded_task_inputs_down_trg INSTEAD OF INSERT ON stop_superseded_task_inputs_down
-BEGIN SELECT RAISE(ABORT, 'cannot downgrade after stopping superseded Task inputs'); END;
--- +goose StatementEnd
-INSERT INTO stop_superseded_task_inputs_down VALUES (1);
+-- Data-only no-op: stopped inputs stay stopped, so rollback cannot requeue old side effects.
+SELECT 1;
