@@ -68,6 +68,13 @@ type Bot struct {
 	ThinkingLevel             string         `json:"thinking_level"`
 	MainInstructions          string         `json:"main_instructions"`
 	WorkInstructions          string         `json:"work_instructions"`
+	Avatar                    string         `json:"avatar"`
+}
+
+type BotAvatar struct {
+	BotID       string `json:"bot_id"`
+	ContentType string `json:"content_type"`
+	Data        []byte `json:"data"`
 }
 
 type BotDeletion struct {
