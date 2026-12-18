@@ -610,19 +610,22 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	if ui.Touch(cx) {
 		searchShortcut = ""
 	}
-	searchRow := core.View{
-		Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 8}, FlexShrink: core.NoShrink},
-		Children: []core.Node{
-			ui.SidebarButton{
-				TestID:   "sidebar-search",
-				Text:     locales.Search(cx),
-				Icon:     lucide.Search,
-				Shortcut: searchShortcut,
-				Variant:  ui.SidebarButtonField,
-				OnPress:  func() { s.search.Set(true) },
+	makeSearchRow := func(bottom core.Points) core.Node {
+		return core.View{
+			Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: bottom}, FlexShrink: core.NoShrink},
+			Children: []core.Node{
+				ui.SidebarButton{
+					TestID:   "sidebar-search",
+					Text:     locales.Search(cx),
+					Icon:     lucide.Search,
+					Shortcut: searchShortcut,
+					Variant:  ui.SidebarButtonField,
+					OnPress:  func() { s.search.Set(true) },
+				},
 			},
-		},
+		}
 	}
+	searchRow := makeSearchRow(8)
 
 	railTarget := core.Points(36)
 	if touch {
@@ -671,6 +674,14 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			}
 		},
 		Children: []core.Node{
+			railButton("open-drawer", locales.MenuToggleSidebar(cx), nil, toggle,
+				ui.Icon(lucide.PanelLeft, sizes.HeaderIcon, colors.Text),
+				core.Show{When: func() bool { m := liveSessions.model(); return len(m.needs) > 0 }, Then: func(mc *core.Scope) core.Node {
+					return core.View{TestID: "menu-needs-badge", Style: core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style {
+						return core.Style{Background: mc.Palette().Colors["warningSolid"]}
+					}}
+				}},
+			),
 			railButton("rail-search", locales.Search(cx), nil, func() { s.search.Set(true) }, ui.Icon(lucide.Search, 16, colors.Muted)),
 			railButton("rail-board", locales.TabBoard(cx), func() bool { return routeTab(active()) == 1 }, func() { s.open(nativeRoute{kind: routeBoard}) },
 				ui.Icon(lucide.ListTodo, 16, colors.Muted),
@@ -858,15 +869,30 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			width.Set(next)
 			_ = storage.SetItem(sidebarWidthKey, strconv.FormatFloat(float64(next), 'f', -1, 64))
 		},
-		DefaultWidth:  240,
-		MinWidth:      180,
-		MaxWidth:      360,
-		Sidebar:       []core.Node{searchRow, dockedSide},
+		DefaultWidth: 240,
+		MinWidth:     180,
+		MaxWidth:     360,
+		Sidebar: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
+			// On desktop the search field sits in the sidebar header row, beside
+			// the shell toggle (SidebarActions), as on Web; other tiers keep it
+			// as the first row of the sidebar list.
+			if tier() == tierDesktop {
+				return nil
+			}
+			return searchRow
+		}), dockedSide},
+		SidebarActions: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
+			if tier() != tierDesktop {
+				return nil
+			}
+			return core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{makeSearchRow(0)}}
+		})},
 		SidebarFooter: sidebarFooter("sidebar", false),
 		Header: []core.Node{core.Dynamic(func(menuCx *core.Scope) core.Node {
-			// Phone shows the drawer toggle except on the Bots tab; Pad always shows it
-			// at the top-left (above the rail) so the full sidebar drawer stays reachable.
-			showToggle := (tabs() && active().kind != routeBots) || (touch && tier() == tierPad)
+			// Phone shows the drawer toggle except on the Bots tab. On Pad the toggle
+			// is the first item of the rail itself (see padRail), so it aligns with
+			// the rail column instead of floating in the title bar.
+			showToggle := tabs() && active().kind != routeBots
 			if !showToggle {
 				return nil
 			}

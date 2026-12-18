@@ -316,7 +316,7 @@ export function Sidebar({
           onNavigate={onNavigate}
         />
       </div>
-      <AllSessionsLink compact={compact} onNavigate={onNavigate} />
+      <AllSessionsLink compact={compact} mobileDrawer={mobileDrawer} onNavigate={onNavigate} />
       <Footer area={area} compact={compact} />
       <WorkspaceSwitcher
         compact={compact}
@@ -570,7 +570,7 @@ function SidebarSessionGroups({
         className={cn(
           "flex min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent " +
             (mobileDrawer ? "min-h-11" : "h-9"),
-          group === "unread" && "pr-8",
+          group === "unread" && (mobileDrawer ? "pr-11" : "pr-8"),
           current,
         )}
       >
@@ -597,7 +597,10 @@ function SidebarSessionGroups({
             event.stopPropagation();
             markRead(session);
           }}
-          className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-60 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+          className={cn(
+            "absolute top-1/2 flex -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-60 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100",
+            mobileDrawer ? "right-0 size-11" : "right-1 size-6",
+          )}
         >
           <Check className="size-3.5" aria-hidden />
         </button>
@@ -631,7 +634,10 @@ function SidebarSessionGroups({
               title="Mark all as read"
               disabled={seen.isPending}
               onClick={() => void markAllRead()}
-              className="flex items-center gap-1 rounded-md px-1.5 py-0.5 font-normal text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+              className={cn(
+                "flex items-center gap-1 rounded-md font-normal text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50",
+                mobileDrawer ? "min-h-11 min-w-11 justify-center px-2" : "px-1.5 py-0.5",
+              )}
             >
               <CheckCheck className="size-3.5" aria-hidden />
               Mark all read
@@ -681,7 +687,15 @@ function SidebarSessionGroups({
 }
 
 /** All sessions stays pinned below the scrolling Bots and session groups. */
-function AllSessionsLink({ compact, onNavigate }: { compact: boolean; onNavigate?: () => void }) {
+function AllSessionsLink({
+  compact,
+  mobileDrawer,
+  onNavigate,
+}: {
+  compact: boolean;
+  mobileDrawer?: boolean;
+  onNavigate?: () => void;
+}) {
   const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row);
 
   return (
@@ -696,7 +710,8 @@ function AllSessionsLink({ compact, onNavigate }: { compact: boolean; onNavigate
           link,
           compact
             ? "size-9 justify-center p-0"
-            : "h-9 w-full gap-2.5 px-2 text-foreground hover:text-foreground",
+            : (mobileDrawer ? "min-h-11 " : "h-9 ") +
+                "w-full gap-2.5 px-2 text-foreground hover:text-foreground",
         )}
         onClick={onNavigate}
       >

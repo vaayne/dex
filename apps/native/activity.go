@@ -492,6 +492,12 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 		return strings.Join(parts, " · ")
 	}
 
+	markAllButtonSize := func() core.Points {
+		if touchPlatform(cx) {
+			return 44
+		}
+		return 24
+	}
 	headingItem := func(title, group, testID string) ui.SidebarItem {
 		label := func() string {
 			m := live()
@@ -516,7 +522,10 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 				core.View{Style: core.Style{FlexGrow: 1}},
 				ui.IconButton{
 					TestID: "sidebar-mark-all-read", Icon: lucide.CheckCheck, Label: locales.MarkAllSessionsRead(cx),
-					Size: 24, IconSize: 12,
+					// The glyph stays 12pt; on touch platforms the button box grows to a
+					// 44pt target (Size is the hit box; the framework does not enlarge it).
+					Size:     markAllButtonSize(),
+					IconSize: 12,
 					OnPress: func() {
 						keys := make([]sessionKey, 0)
 						for _, row := range live().unreadDone {

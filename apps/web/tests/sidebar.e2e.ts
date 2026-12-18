@@ -224,6 +224,19 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
 
   await awaitDone(unreadSession.id);
 
+  // A second unread Session exercises the mobile drawer's touch targets below.
+  const { data: drawerUnread } = await createBotSession({
+    client,
+    path: { botId: bot.id },
+    throwOnError: true,
+  });
+
+  const drawerUnreadPath = `/b/${bot.id}/s/${drawerUnread.id}`;
+
+  await sendWork(drawerUnread.id, 'bash {"command":"echo drawer-work"}');
+
+  await awaitDone(drawerUnread.id);
+
   // Running: a gated command that stays busy until cleanup.
   const gate = await mkdtemp(join(tmpdir(), "dex-sidebar-groups-"));
   const { data: running } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
@@ -325,6 +338,48 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
     expect(Math.abs((hierarchy.sessionTitleLeft ?? -1) - (hierarchy.sidebarLeft ?? -2) - 46)).toBeLessThan(1);
     expect(hierarchy.sessionRowHeight).toBe(36);
     expect(hierarchy.botRowHeight).toBe(36);
+
+    // Mobile drawer at 390px: session rows and both read actions keep 44px touch
+    // targets, and tapping Mark read marks without opening the Session.
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/b/default");
+    await screen.getByRole("button", /^Open navigation/).click();
+    const drawer = screen.getByRole("dialog", "Navigation");
+
+    await expect(drawer.getByText("Sessions", { exact: true })).toBeVisible({ timeout: 15_000 });
+
+    const drawerRow = browser.locator(`[role="dialog"] a[href="${drawerUnreadPath}"]`);
+
+    const singleButton = browser.locator(
+      `[role="dialog"] div.group:has(> a[href="${drawerUnreadPath}"]) > button`,
+    );
+
+    const markAllButton = browser.locator('[role="dialog"] button[aria-label="Mark all as read"]');
+
+    const allSessionsLink = browser.locator('[role="dialog"] a[href="/sessions"]');
+
+    // Poll until the drawer's slide-in settles, then every measured target must
+    // meet the 44px touch minimum in both dimensions.
+    await expect
+      .poll(async () => {
+        const measured = await Promise.all(
+          [drawerRow, singleButton, markAllButton, allSessionsLink].map((target) => target.boundingBox()),
+        );
+
+        return Math.min(...measured.map((box) => Math.min(box?.width ?? 0, box?.height ?? 0)));
+      })
+      .toBeGreaterThanOrEqual(44);
+
+    const urlBefore = await browser.url();
+
+    await singleButton.click();
+    await expect(browser.locator(`[role="dialog"] a[href="${drawerUnreadPath}"]`)).toHaveCount(0, {
+      timeout: 15_000,
+    });
+    expect(await browser.url()).toBe(urlBefore);
+
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open("/b/default");
 
     // An unread row can be marked read without opening it; it leaves Unread immediately.
     await browser
