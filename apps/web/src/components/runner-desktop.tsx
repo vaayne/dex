@@ -40,7 +40,19 @@ async function connectDesktop(
   runnerId: string,
   callbacks: DesktopCallbacks,
   viewOnly: boolean,
+  isCancelled: () => boolean,
 ): Promise<RFB> {
+  // Loaded on demand: the noVNC module expects a browser window at import
+  // time, and several surfaces (tests, native shells) import this file
+  // without one. The module loads BEFORE any socket exists: a socket
+  // created first starts receiving at once (the VNC banner arrives
+  // immediately), and on a cold load those first bytes would land before
+  // RFB attaches its handlers and be lost. It also means a view closed
+  // during the import dials nothing at all.
+  const { default: RFB } = await import("@novnc/novnc");
+
+  if (isCancelled()) throw new Error("Desktop connection cancelled.");
+
   // Transport follows where this page is served from. Inside a native
   // local workspace (dex-local://workspace) there is no WebSocket to build —
   // the host bridge pumps the machine's loopback VNC instead, and only for
@@ -73,25 +85,28 @@ async function connectDesktop(
     socket = new WebSocket(url, "binary");
   }
 
-  // Loaded on demand: the noVNC module expects a browser window at import
-  // time, and several surfaces (tests, native shells) import this file
-  // without one.
-  const { default: RFB } = await import("@novnc/novnc");
+  // The socket and RFB attach in the same task: no message can arrive
+  // between creating the socket and RFB owning its handlers.
+  try {
+    // SAFETY: both transports implement the socket surface RFB drives —
+    // send/close plus open/message/close/error events with binary payloads.
+    const client = new RFB(target, socket as WebSocket, { wsProtocols: ["binary"] });
 
-  // SAFETY: both transports implement the socket surface RFB drives —
-  // send/close plus open/message/close/error events with binary payloads.
-  const client = new RFB(target, socket as WebSocket, { wsProtocols: ["binary"] });
+    client.scaleViewport = true;
+    client.viewOnly = viewOnly;
+    client.addEventListener("connect", () => callbacks.onConnect());
+    client.addEventListener("disconnect", (event) => callbacks.onDisconnect(event.detail.clean ?? false));
+    client.addEventListener("securityfailure", () => callbacks.onSecurityFailure());
+    client.addEventListener("credentialsrequired", (event) =>
+      callbacks.onCredentialsRequired(event.detail.types ?? ["password"]),
+    );
 
-  client.scaleViewport = true;
-  client.viewOnly = viewOnly;
-  client.addEventListener("connect", () => callbacks.onConnect());
-  client.addEventListener("disconnect", (event) => callbacks.onDisconnect(event.detail.clean ?? false));
-  client.addEventListener("securityfailure", () => callbacks.onSecurityFailure());
-  client.addEventListener("credentialsrequired", (event) =>
-    callbacks.onCredentialsRequired(event.detail.types ?? ["password"]),
-  );
+    return client;
+  } catch (error) {
+    socket.close();
 
-  return client;
+    throw error;
+  }
 }
 
 /**
@@ -277,7 +292,13 @@ function DesktopView({
 
     let client: RFB | null = null;
 
-    void connectDesktop(target, runnerId, callbacks(generation), startViewOnly)
+    void connectDesktop(
+      target,
+      runnerId,
+      callbacks(generation),
+      startViewOnly,
+      () => cancelled || generation !== connectGeneration.current,
+    )
       .then((connected) => {
         if (cancelled || generation !== connectGeneration.current) {
           connected.disconnect();
@@ -334,7 +355,13 @@ function DesktopView({
 
     const generation = ++connectGeneration.current;
 
-    void connectDesktop(target, runnerId, callbacks(generation), startViewOnly)
+    void connectDesktop(
+      target,
+      runnerId,
+      callbacks(generation),
+      startViewOnly,
+      () => generation !== connectGeneration.current,
+    )
       .then((connected) => {
         if (generation !== connectGeneration.current) {
           connected.disconnect();
@@ -496,7 +523,11 @@ export function ChatRunnerDesktop({
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
+      {/* Wide screens keep the chat header (and its desktop toggle) visible
+          beside the panel, so a second panel title bar would only repeat the
+          Runner name. This bar exists for narrow fullscreen, where it covers
+          the chat header and needs its own way back. */}
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 lg:hidden">
         <Button size="xs" variant="ghost" className="lg:hidden" onClick={onClose}>
           <ArrowLeft aria-hidden className="size-4" /> Chat
         </Button>
@@ -511,9 +542,6 @@ export function ChatRunnerDesktop({
           onClick={onClose}
         >
           <X aria-hidden className="size-4" />
-        </Button>
-        <Button size="xs" variant="ghost" className="hidden lg:inline-flex" onClick={onClose}>
-          Close
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
