@@ -87,14 +87,14 @@ Child Sessions report to their parent.
 
 Activity groups work across Bots. It uses the Board attention snapshot and held events.
 
-The sidebar Sessions group (below Bots, a parallel first-level group) shows these as indented subgroups, each with a count; empty subgroups are hidden:
+The sidebar Sessions group (below Bots, a parallel first-level group) shows these as subgroups at the same left edge as the rows, each with a count; empty subgroups are hidden. Session rows carry a status glyph in a column as wide as the Bot avatar (Bots rows keep the avatar itself), so titles align across both groups:
 
 - **Needs you** lists open questions and approvals, and failures. Tasks never appear as Session rows: Task state stays on the Board, whose counts also include Tasks needing attention, held totals, and automation setup; none of those are Session rows. Opening Board to decide on a held event or configure an Automation uses those Board counts. Automation results stay in Updates.
 - **Running** lists running, queued, stalled, and offline Sessions, plus Sessions with active Monitors. Main appears here only with an active Monitor. Sessions in Needs you do not repeat here.
 - **Unread** lists finished top-level results the Owner has not read. Each row can be marked read in place, and the subgroup heading offers Mark all read; opening the Session also marks it read (see below).
 - **Recent** lists local visits not already shown above, at most five rows. The Sessions footer opens **All sessions**.
 
-There is no separate header Sessions button, sheet, or right panel: the sidebar and drawer are the session navigation on every platform, and the compact/Pad rails show the same grouped avatars in the same order. See [the native client](native-client.md) for sizing and navigation.
+There is no separate header Sessions button, sheet, or right panel: the sidebar and drawer are the session navigation on every platform, and the compact/Pad rails show the same grouped status glyphs in the same order. See [the native client](native-client.md) for sizing and navigation.
 
 Recently opened keeps up to twenty visits on this device, newest visit first.
 Only opening a loaded non-Main Session records a visit. A title change

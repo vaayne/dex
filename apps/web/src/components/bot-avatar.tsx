@@ -73,42 +73,29 @@ export function BotAvatar({ bot, className }: { bot: BotAvatarChoice; className?
 }
 
 /**
- * Session state drawn on the Bot avatar: a rotating accent arc while Running, a static orange
- * ring while it Needs you, and a corner dot for Unread (blue) or Failed (red). Recent avatars
- * are desaturated and dimmed. At most a ring plus a dot; the image source stays BotAvatar's.
+ * The status glyph of a Session row: a rotating arc while Running, a static orange ring while
+ * it Needs you, a blue dot for Unread, a red corner dot for Failed, and a muted dot for Recent.
+ * Session rows do not repeat the Bot avatar; the glyph sits in a 20px column exactly as wide
+ * as the Bot avatar in Bots rows, so session titles align with Bot names. Bot identity stays
+ * in the accessible label (and a low-emphasis subtitle for duplicate titles).
  */
-export function BotAvatarStatus({
-  bot,
+export function SessionStatusGlyph({
   ring,
   dot,
   dim = false,
-  className,
 }: {
-  bot: BotAvatarChoice;
   ring?: "running" | "needs";
   dot?: "unread" | "failed";
   dim?: boolean;
-  className?: string;
 }) {
   return (
-    <span className="relative inline-flex shrink-0">
-      <BotAvatar bot={bot} className={cn(className, dim && "saturate-50 brightness-75")} />
-      {ring === "needs" ? (
-        <span aria-hidden className="absolute -inset-0.5 rounded-lg border-2 border-orange-solid" />
-      ) : null}
-      {ring === "running" ? (
-        <span aria-hidden className="absolute -inset-[3px] text-primary">
-          <LoaderCircle className="size-full motion-safe:animate-spin" />
-        </span>
-      ) : null}
-      {dot ? (
-        <span
-          aria-hidden
-          className={cn(
-            "absolute -right-0.5 -bottom-0.5 size-2 rounded-full",
-            dot === "failed" ? "bg-red-solid" : "bg-blue-solid",
-          )}
-        />
+    <span aria-hidden className="relative flex size-5 shrink-0 items-center justify-center">
+      {dim ? <span className="size-1.5 rounded-full bg-muted-foreground/50" /> : null}
+      {ring === "needs" ? <span className="size-4 rounded-full border-2 border-orange-solid" /> : null}
+      {ring === "running" ? <LoaderCircle className="size-5 text-primary motion-safe:animate-spin" /> : null}
+      {!ring && !dim && dot === "unread" ? <span className="size-2 rounded-full bg-blue-solid" /> : null}
+      {dot === "failed" ? (
+        <span className="absolute right-0 bottom-0 size-2 rounded-full bg-red-solid" />
       ) : null}
     </span>
   );

@@ -30,7 +30,7 @@ import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import { titleBarDragProps } from "../lib/native-host";
 import { cn } from "../lib/utils";
-import { BotAvatar, BotAvatarStatus } from "./bot-avatar";
+import { BotAvatar, SessionStatusGlyph } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
 import { Failure } from "./feedback";
 import { Button, buttonVariants } from "./ui/button";
@@ -458,17 +458,14 @@ function SidebarSessionGroups({
     return `${bot.name} ${id}`;
   };
 
-  const sessionAvatar = (
+  const sessionGlyph = (
     session: (typeof needs)[number],
     group: "needs" | "running" | "unread" | "recent",
-    avatarClass: string,
   ) => (
-    <BotAvatarStatus
-      bot={botOf(session.botId)}
+    <SessionStatusGlyph
       ring={ringOf(group)}
       dot={group === "recent" ? undefined : dotOf(session, group)}
       dim={group === "recent"}
-      className={avatarClass}
     />
   );
 
@@ -506,7 +503,7 @@ function SidebarSessionGroups({
           onClick={onNavigate}
           className={cn("flex size-9 items-center justify-center rounded-lg hover:bg-accent", current)}
         >
-          {sessionAvatar(session, group, "size-6 rounded-md")}
+          {sessionGlyph(session, group)}
         </Link>
       );
     };
@@ -535,7 +532,7 @@ function SidebarSessionGroups({
               onClick={onNavigate}
               className={cn("flex size-9 items-center justify-center rounded-lg hover:bg-accent", current)}
             >
-              <BotAvatarStatus bot={bot} dim className="size-6 rounded-md" />
+              <SessionStatusGlyph dim />
             </Link>
           );
         })}
@@ -568,12 +565,12 @@ function SidebarSessionGroups({
         title={status + " · " + bot.name}
         onClick={onNavigate}
         className={cn(
-          "flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 hover:bg-accent",
+          "flex h-8 min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent",
           group === "unread" && "pr-8",
           current,
         )}
       >
-        {sessionAvatar(session, group, "size-4 rounded-sm")}
+        {sessionGlyph(session, group)}
         <span className={cn("min-w-0 flex-1 truncate text-sm", group !== "running" && "font-medium")}>
           {title}
         </span>
@@ -608,19 +605,19 @@ function SidebarSessionGroups({
     <nav aria-label="Sessions" className="flex flex-col gap-0.5 pt-2">
       <h2 className="px-2 pt-3 pb-1.5 text-sm font-semibold text-foreground">Sessions</h2>
       {needs.length > 0 ? (
-        <section aria-label="Needs you" className="ml-2 border-l border-border pl-1">
+        <section aria-label="Needs you">
           {heading("Needs you", needs.length)}
           {needs.map((session) => sessionRow(session, "needs"))}
         </section>
       ) : null}
       {running.length > 0 ? (
-        <section aria-label="Running" className="ml-2 border-l border-border pl-1">
+        <section aria-label="Running">
           {heading("Running", running.length)}
           {running.map((session) => sessionRow(session, "running"))}
         </section>
       ) : null}
       {unreadDone.length > 0 ? (
-        <section aria-label="Unread" className="ml-2 border-l border-border pl-1">
+        <section aria-label="Unread">
           {heading(
             "Unread",
             unreadDone.length,
@@ -640,7 +637,7 @@ function SidebarSessionGroups({
         </section>
       ) : null}
       {recent.length > 0 ? (
-        <section aria-label="Recent" className="ml-2 border-l border-border pl-1">
+        <section aria-label="Recent">
           {heading("Recent", recent.length)}
           {recent.map((session) => {
             const bot = botOf(session.botId);
@@ -654,9 +651,12 @@ function SidebarSessionGroups({
                 aria-label={session.title + ", " + bot.name}
                 title={bot.name}
                 onClick={onNavigate}
-                className={cn("flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 hover:bg-accent", current)}
+                className={cn(
+                  "flex h-8 min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent",
+                  current,
+                )}
               >
-                <BotAvatarStatus bot={bot} dim className="size-4 rounded-sm" />
+                <SessionStatusGlyph dim />
                 <span className="min-w-0 flex-1 truncate text-sm">{session.title}</span>
                 {duplicateHint(session) ? (
                   <span className="shrink-0 text-xs text-muted-foreground">{duplicateHint(session)}</span>

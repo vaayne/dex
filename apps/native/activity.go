@@ -508,13 +508,30 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 			}
 			return fmt.Sprintf("%s (%d)", title, count)
 		}
+		children := []core.Node{
+			core.Text{ContentFunc: label, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
+		}
+		if group == "unread" {
+			children = append(children,
+				core.View{Style: core.Style{FlexGrow: 1}},
+				ui.IconButton{
+					TestID: "sidebar-mark-all-read", Icon: lucide.CheckCheck, Label: locales.MarkAllSessionsRead(cx),
+					Size: 24, IconSize: 12,
+					OnPress: func() {
+						keys := make([]sessionKey, 0)
+						for _, row := range live().unreadDone {
+							keys = append(keys, row.sessionKey)
+						}
+						s.markSessionsSeen(cx, keys)
+					},
+				},
+			)
+		}
 		return ui.SidebarItem{
 			ID: "session-group:" + testID, Text: label(), TextFunc: label, TestID: testID,
 			Content: core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 8, Top: 4, Bottom: 1}},
-				Children: []core.Node{
-					core.Text{ContentFunc: label, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
-				},
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Top: 4, Bottom: 1}},
+				Children: children,
 			},
 		}
 	}
@@ -541,12 +558,12 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 		avatar := core.Dynamic(func(*core.Scope) core.Node {
 			row, group, ok := findLive(key)
 			if !ok {
-				return s.botAvatarStatus(cx, key.BotID, 20, "", "", false)
+				return sessionStatusGlyph(cx, 20, "", "", false)
 			}
-			return s.botAvatarStatus(cx, row.BotID, 20, avatarRing(group), avatarDot(row, group), group == "recent")
+			return sessionStatusGlyph(cx, 20, avatarRing(group), avatarDot(row, group), group == "recent")
 		})
 		return core.View{
-			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 16}},
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
 			Children: []core.Node{avatar, core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1}, Children: texts}},
 		}
 	}
@@ -587,16 +604,6 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 	}
 	if len(model.unreadDone) > 0 {
 		section.Items = append(section.Items, headingItem(locales.SessionUnread(cx), "unread", "sidebar-sessions-unread"))
-		section.Items = append(section.Items, ui.SidebarItem{
-			ID: "session-action:mark-all-read", Text: locales.MarkAllSessionsRead(cx), TestID: "sidebar-mark-all-read",
-			Content: core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 20}},
-				Children: []core.Node{
-					ui.Icon(lucide.CheckCheck, 14, colors.Muted),
-					core.Text{Content: locales.MarkAllSessionsRead(cx), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
-				},
-			},
-		})
 		for _, row := range model.unreadDone {
 			section.Items = append(section.Items, item(row, "unread"))
 		}

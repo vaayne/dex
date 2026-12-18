@@ -267,7 +267,9 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
     await expect(sidebar.getByRole("link", "All sessions", { exact: true })).toBeVisible();
 
     // Hierarchy: Bots and Sessions are parallel first-level headings; Running/Unread/Recent are
-    // indented subgroups inside Sessions, set off by a left rule (not first-level headings).
+    // subgroups inside Sessions with no extra indent or left rule. Session rows carry only a
+    // status glyph (no repeated Bot avatar), in a column as wide as the Bot avatar, so
+    // session titles start exactly where Bot names start.
     await expect(sidebar.getByRole("heading", { name: "Bots" })).toBeVisible();
     await expect(sidebar.getByRole("heading", { name: "Sessions" })).toBeVisible();
 
@@ -276,6 +278,14 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
       const runningSection = nav?.querySelector('section[aria-label="Running"]');
       const style = runningSection ? getComputedStyle(runningSection) : null;
 
+      const botNameLeft = document
+        .querySelector('#desktop-sidebar nav[aria-label="Bots"] a span.min-w-0')
+        ?.getBoundingClientRect().left;
+
+      const sessionTitleLeft = nav
+        ?.querySelector('section[aria-label="Running"] a span.min-w-0')
+        ?.getBoundingClientRect().left;
+
       return {
         parent: nav?.querySelector("h2")?.textContent,
         subgroups: Array.from(nav?.querySelectorAll("section[aria-label]") ?? []).map((node) =>
@@ -283,13 +293,20 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
         ),
         runningMarginLeft: style?.marginLeft,
         runningBorderLeftWidth: style?.borderLeftWidth,
+        botNameLeft,
+        sessionTitleLeft,
+        sessionImages: nav?.querySelectorAll("img").length ?? -1,
       };
     });
 
     expect(hierarchy.parent).toBe("Sessions");
-    expect(hierarchy.subgroups).toEqual(["Running", "Unread", "Recent"]);
-    expect(hierarchy.runningMarginLeft).toBe("8px");
-    expect(hierarchy.runningBorderLeftWidth).toBe("1px");
+    expect(hierarchy.subgroups.indexOf("Running")).toBeGreaterThanOrEqual(0);
+    expect(hierarchy.subgroups.indexOf("Running")).toBeLessThan(hierarchy.subgroups.indexOf("Unread"));
+    expect(hierarchy.subgroups.indexOf("Unread")).toBeLessThan(hierarchy.subgroups.indexOf("Recent"));
+    expect(hierarchy.runningMarginLeft).toBe("0px");
+    expect(hierarchy.runningBorderLeftWidth).toBe("0px");
+    expect(hierarchy.sessionImages).toBe(0);
+    expect(Math.abs((hierarchy.sessionTitleLeft ?? -1) - (hierarchy.botNameLeft ?? -2))).toBeLessThan(1);
 
     // An unread row can be marked read without opening it; it leaves Unread immediately.
     await browser

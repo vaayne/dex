@@ -24,42 +24,51 @@ func botAvatarFor(id, name, avatar string, uploaded []byte, size core.Points) co
 	return ui.Avatar{Name: cmp.Or(name, id), Size: size}
 }
 
-// Session state drawn on the Bot avatar, mirroring Web BotAvatarStatus: a rotating accent arc
-// while Running, a static warning ring while it Needs you, and a corner dot for Unread (blue)
-// or Failed (red). Recent avatars are dimmed. At most a ring plus a dot.
-func (s *workspaceShell) botAvatarStatus(cx *core.Scope, id string, size core.Points, ring, dot string, dim bool) core.Node {
-	avatar := s.botAvatarNode(id, size)
-	if dim {
-		avatar = core.View{StyleFunc: func() core.Style { return core.Style{Opacity: core.Alpha(0.55)} }, Children: []core.Node{avatar}}
-	}
-	children := []core.Node{avatar}
-	switch ring {
-	case "needs":
+// sessionStatusGlyph is the status symbol of a Session row, mirroring Web SessionStatusGlyph:
+// a rotating arc while Running, a static warning ring while it Needs you, a blue dot for
+// Unread, a red corner dot for Failed, and a muted dot for Recent. Session rows do not repeat
+// the Bot avatar; the glyph box is exactly as wide as the Bot avatar in Bots rows (20pt in the
+// sidebar, 24pt in the rail), so session titles align with Bot names. Bot identity stays in
+// the accessible label (and a low-emphasis subtitle for duplicate titles).
+func sessionStatusGlyph(cx *core.Scope, size core.Points, ring, dot string, dim bool) core.Node {
+	var children []core.Node
+	switch {
+	case ring == "needs":
 		children = append(children, core.View{
-			Style: core.Style{Position: core.Absolute, Top: core.Pt(-2), Left: core.Pt(-2), Width: core.Pt(size + 4), Height: core.Pt(size + 4), Borders: core.All(2), CornerRadius: 8},
+			Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Borders: core.All(2), CornerRadius: 8, FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style {
 				return core.Style{BorderColor: cx.Palette().Colors["warningSolid"]}
 			},
 		})
-	case "running":
+	case ring == "running":
+		children = append(children, sessionStatusIcon(cx, api.SessionActivityStateRunning, size))
+	case dim:
 		children = append(children, core.View{
-			Style:    core.Style{Position: core.Absolute, Top: core.Pt(-3), Left: core.Pt(-3)},
-			Children: []core.Node{sessionStatusIcon(cx, api.SessionActivityStateRunning, size+6)},
-		})
-	}
-	if dot != "" {
-		colorName := "blueSolid"
-		if dot == "failed" {
-			colorName = "dangerSolid"
-		}
-		children = append(children, core.View{
-			Style: core.Style{Position: core.Absolute, Right: core.Pt(-2), Bottom: core.Pt(-2), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
+			Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style {
-				return core.Style{Background: cx.Palette().Colors[colorName]}
+				return core.Style{Background: ui.ColorsOf(cx).Muted()}
+			},
+		})
+	case dot == "unread":
+		children = append(children, core.View{
+			Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: cx.Palette().Colors["blueSolid"]}
 			},
 		})
 	}
-	return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink}, Children: children}
+	if dot == "failed" {
+		children = append(children, core.View{
+			Style: core.Style{Position: core.Absolute, Right: core.Pt(0), Bottom: core.Pt(0), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: cx.Palette().Colors["dangerSolid"]}
+			},
+		})
+	}
+	return core.View{
+		Style:    core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
+		Children: children,
+	}
 }
 
 // botAvatarNode is the avatar of a Bot from the workspace store: a chosen mascot

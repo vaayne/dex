@@ -726,19 +726,19 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 							if row.state == api.SessionActivityStateFailed {
 								statusLabel = locales.SessionFailed(cx)
 							}
-							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, s.botAvatarStatus(cx, row.BotID, 24, avatarRing("needs"), avatarDot(row, "needs"), false))
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, sessionStatusGlyph(cx, 24, avatarRing("needs"), avatarDot(row, "needs"), false))
 						}
 						for _, row := range model.running {
 							r := row.route()
 							_, _, statusLabel := sessionStatus(cx, row.state)
-							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, s.botAvatarStatus(cx, row.BotID, 24, avatarRing("running"), avatarDot(row, "running"), false))
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, sessionStatusGlyph(cx, 24, avatarRing("running"), avatarDot(row, "running"), false))
 						}
 						for _, row := range model.unreadDone {
 							r := row.route()
-							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+locales.SessionUnread(cx)+" · "+s.botName(cx, row.BotID), r, s.botAvatarStatus(cx, row.BotID, 24, avatarRing("unread"), avatarDot(row, "unread"), false))
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+locales.SessionUnread(cx)+" · "+s.botName(cx, row.BotID), r, sessionStatusGlyph(cx, 24, avatarRing("unread"), avatarDot(row, "unread"), false))
 						}
 						for _, visit := range model.recent {
-							railAvatar(fmt.Sprintf("rail-session-%s-%d", visit.BotID, visit.ID), visit.Title+" · "+s.botName(cx, visit.BotID), visit.route(), s.botAvatarStatus(cx, visit.BotID, 24, "", "", true))
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", visit.BotID, visit.ID), visit.Title+" · "+s.botName(cx, visit.BotID), visit.route(), sessionStatusGlyph(cx, 24, "", "", true))
 						}
 						items = append(items, railDivider(), railButton("rail-sessions", locales.AllSessions(cx), func() bool { return active().kind == routeSessions }, func() { s.open(nativeRoute{kind: routeSessions}) }, ui.Icon(lucide.Activity, 16, colors.Muted)))
 						return core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 0)}, Children: items}
