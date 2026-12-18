@@ -36,6 +36,7 @@ func applyTeapot(p *core.Palette, c teapot.Colors) {
 	p.SetColor("dangerSolid", core.RGB(c.RedSolid))
 	p.SetColor("warningSolid", core.RGB(c.OrangeSolid))
 	p.SetColor("successSolid", core.RGB(c.GreenSolid))
+	p.SetColor("blueSolid", core.RGB(c.BlueSolid))
 	p.Focus = core.RGB(c.Ring)
 
 	p.SurfaceHover = core.RGB(c.Accent)

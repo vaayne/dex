@@ -51,6 +51,8 @@ const roles = [
   "orange-solid",
 
   "red-solid",
+
+  "blue-solid",
 ];
 
 // Resolve the only accepted source values: official Radix steps (solid or alpha).
@@ -89,7 +91,9 @@ function compositeAlpha(value, background) {
 }
 
 function resolve(color, darkMode = false, background = "#ffffff", composite = false) {
-  const match = /^(grayA|indigoA|greenA|amberA|redA|gray|indigo|green|amber|red)\.(\d+)$/.exec(color);
+  const match = /^(grayA|indigoA|greenA|amberA|redA|blueA|gray|indigo|green|amber|red|blue)\.(\d+)$/.exec(
+    color,
+  );
 
   if (!match) throw new Error(`Unsupported theme color reference: ${color}`);
 
@@ -126,14 +130,22 @@ const roleRules = {
 
   input: ["input"],
 
-  solid: ["primary", "sidebar-primary", "destructive", "green-solid", "orange-solid", "red-solid"],
+  solid: [
+    "primary",
+    "sidebar-primary",
+    "destructive",
+    "green-solid",
+    "orange-solid",
+    "red-solid",
+    "blue-solid",
+  ],
 
   text: ["foreground", "muted-foreground", "green", "orange", "red"],
 };
 
 function assertSchema(colors, darkMode) {
   const step = (name) => {
-    const m = /^(?:gray|grayA|indigo|green|amber|red)\.(\d+)$/.exec(colors[name]);
+    const m = /^(?:gray|grayA|indigo|green|amber|red|blue)\.(\d+)$/.exec(colors[name]);
 
     return m ? Number(m[1]) : 0;
   };
@@ -155,7 +167,7 @@ function assertSchema(colors, darkMode) {
     if (!allowed) throw new Error(`${role} must use step 9-10 (gray.12 for near-black/near-white primaries)`);
   }
 
-  for (const role of ["destructive", "green-solid", "orange-solid", "red-solid"])
+  for (const role of ["destructive", "green-solid", "orange-solid", "red-solid", "blue-solid"])
     if (step(role) !== 9) throw new Error(`${role} must use step 9`);
 
   for (const role of roleRules.text)

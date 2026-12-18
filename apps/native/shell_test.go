@@ -74,9 +74,9 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 		t.Fatal("navigating via the tabs replaced the canvas")
 	}
 
-	app.AccessibilityAction("id:open-activity", core.ActionActivate)
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
+	app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.WaitForGone(workspaceView, 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, canvasVisible, "false") })
@@ -97,9 +97,9 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes","main":false}`)
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
-	app.AccessibilityAction("id:open-activity", core.ActionActivate)
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
+	app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.Back()
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
@@ -237,9 +237,13 @@ func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
 		t.Fatal("Pad tier should not show the docked wide sidebar")
 	}
 
-	if app.Exists("role:button Toggle Sidebar") || len(app.QueryMounted("id:tab-bar")) != 0 {
-		t.Fatal("unexpected Pad navigation controls")
+	if len(app.QueryMounted("id:tab-bar")) != 0 {
+		t.Fatal("unexpected Pad tab bar")
 	}
+	// The top-left toggle above the rail opens the full sidebar drawer (Bots + Sessions groups).
+	app.WaitFor("id:open-drawer", 10*time.Second)
+	app.Press("id:open-drawer")
+	app.WaitFor("id:sidebar-drawer >> id:drawer-sidebar >> text:Sessions", 10*time.Second)
 	// Resize to the docked desktop sidebar.
 	app.Resize(1280, 800)
 	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
@@ -620,10 +624,13 @@ func TestUserOpensSessionsOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		embeddedReady(app)
 		embeddedRoute(app, "/b/default")
 		if width == 393 {
-			app.Press("id:open-activity")
-			app.WaitFor("id:activity-sheet", 10*time.Second)
+			if app.Exists("id:open-activity") {
+				t.Fatal("phone has an Activity button outside the drawer")
+			}
+			app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+			app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
 			app.Back()
-			app.WaitForGone("id:activity-sheet", 10*time.Second)
+			app.WaitForGone("id:sidebar-drawer", 10*time.Second)
 		} else {
 			app.WaitFor("id:sidebar-all-sessions", 10*time.Second)
 			if app.Exists("id:open-activity") || app.Exists("id:right-panel") {
@@ -633,8 +640,8 @@ func TestUserOpensSessionsOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		embeddedRoute(app, "/board")
 		app.WaitFor("id:route-header >> text:Board", 10*time.Second)
 		if width == 393 {
-			app.Press("id:open-activity")
-			app.Press("id:all-sessions")
+			app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+			app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 		} else {
 			app.Press("id:sidebar-all-sessions")
 		}
@@ -1022,7 +1029,7 @@ func TestUserReturnsToListSourceAfterChangingBotFilter(t *testing.T) {
 	app.WaitFor("id:bot-default", time.Second)
 }
 
-func TestUserSeesOnlyThisBotsRunningSubsessionsInMainChat(t *testing.T) {
+func TestUserSeesNoSubtitleInMainChatOnTablet(t *testing.T) {
 	t.Parallel()
 	// Given two running Bots and a queued session for Dex.
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -1039,9 +1046,12 @@ func TestUserSeesOnlyThisBotsRunningSubsessionsInMainChat(t *testing.T) {
 		shell := workspaceShell{store: store}
 		return shell.chatHeading(cx, nativeRoute{kind: routeChat, botID: "default"}, false, func() string { return "Dex" })
 	}, nsgotest.Size(834, 1210), nsgotest.Environment(core.Environment{OS: core.OSIOS}))
-	// Then the subtitle excludes Main, the queue, and the other Bot.
-	if !app.Exists("text:Main · 1 running") {
-		t.Fatal("expected one running sub-session for Dex")
+	// Then the heading is single-line: no "Main" label and no running count.
+	if app.Exists("text:Main") || app.Exists("text:1 running") {
+		t.Fatal("main heading must not carry a Main or running-count subtitle")
+	}
+	if !app.Exists("text:Dex") {
+		t.Fatal("expected the Bot name as the only heading line")
 	}
 }
 

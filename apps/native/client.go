@@ -202,6 +202,10 @@ func (a *workspaceClient) GetSession(ctx context.Context, botID string, id int64
 	return out, err
 }
 
+func (a *workspaceClient) MarkSessionSeen(ctx context.Context, botID string, id int64) error {
+	return a.doJSON(ctx, http.MethodPost, sessionPath(botID, id)+"/seen", nil, nil)
+}
+
 func (a *workspaceClient) SendMessage(ctx context.Context, botID string, id int64, input api.MessageInput) error {
 	return a.doJSON(ctx, http.MethodPost, sessionPath(botID, id)+"/messages", input, nil)
 }

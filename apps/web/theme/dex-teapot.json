@@ -43,7 +43,8 @@
       "red-tint": "red.3",
       "green-solid": "green.9",
       "orange-solid": "amber.9",
-      "red-solid": "red.9"
+      "red-solid": "red.9",
+      "blue-solid": "blue.9"
     },
     "dark": {
       "background": "gray.3",
@@ -85,7 +86,8 @@
       "red-tint": "red.3",
       "green-solid": "green.9",
       "orange-solid": "amber.9",
-      "red-solid": "red.9"
+      "red-solid": "red.9",
+      "blue-solid": "blue.9"
     }
   },
   "meta": {

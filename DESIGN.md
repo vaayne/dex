@@ -150,7 +150,7 @@ Every Button must emit `data-slot="button"` and exactly one listed `data-emphasi
 
 **Hierarchy floors (bidirectional).** The gray scale must visibly layer every screen: at most one solid primary action, and a display-tier page title (≥24px, weight ≥560) plus two distinguishable background layers on every core screen. Flat, single-step screens fail the design contract check (`apps/web/tests/design-contract.e2e.ts`), just as screens with competing solid primaries do. Color beyond the gray scale is spent only on Bot avatars and state.
 
-The needs-you state has one shared token set across Board and Bot avatars: amber tint ground (`orange-tint`), amber.9 solid dot or ring (`orange-solid`), and amber.11 text (`orange`). Board's Needs you section and the avatar needs-you ring use these tokens; do not introduce a separate orange ramp.
+The needs-you state has one shared token set across Board and Bot avatars: amber tint ground (`orange-tint`), amber.9 solid dot or ring (`orange-solid`), and amber.11 text (`orange`). Board's Needs you section and the session needs-you ring use these tokens; do not introduce a separate orange ramp.
 
 `StatusBadge` must use the shared `Badge` primitive and one of the fixed tones `neutral`, `positive`, `notice`, `negative`, or `accent`. Badge text classes and status-dot classes are separate semantic slots. Positive, notice, and negative dots use `bg-green-solid`, `bg-orange-solid`, and `bg-red-solid` respectively after the generated Radix step-9 tokens land. A status text token must never style a solid status dot.
 
@@ -173,6 +173,7 @@ Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the
 | Selected tint   | `accent` / `sidebar-accent`               | `gray.3` / `gray.4` (ink `gray.12`) | `gray.5` (ink `gray.12`)           |
 | Needs-you state | `orange` / `orange-solid` / `orange-tint` | `amber.11` / `amber.9` / `amber.3`  | `amber.11` / `amber.9` / `amber.3` |
 | Status          | `green` / `orange` / `red`                | `green.11` / `amber.11` / `red.11`  | `green.11` / `amber.11` / `red.11` |
+| Unread dot      | `blue-solid` (session status glyph only)  | `blue.9`                            | `blue.9`                           |
 | Status tint     | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`     | `green.3` / `amber.3` / `red.3`    |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
@@ -242,14 +243,44 @@ sets the order of the shell and workspace changes.
   menu). The status dot reflects only that Bot's Main session: `needs` when Main
   waits for the Owner, asks a question, or is stalled, and `working` while Main
   runs or queues input; child sessions, Tasks, and Automations never light it.
-  Put Sessions below Bots in the expanded sidebar and drawer. Show
-  Needs you, Running, and Recent from the session activity data. Hide empty
-  groups. Include the Bot name on each row and link to All sessions at
-  `/sessions`. In the rail, use one icon for the same destination.
+  Put Sessions below Bots in the expanded sidebar and drawer as parallel
+  first-level groups with identical headings. Inside Sessions, Needs you →
+  Running → Unread → Recent are secondary subgroups — lighter headings that
+  carry a count, at the same left edge as the rows (no extra indent or rule)
+  — derived from the session activity data. Hide empty subgroups, show at
+  most five Recent visits, and
+  put All sessions at `/sessions` as the Sessions group's own bottom entry
+  (pinned below the scrolling groups on Web, last inside the group on
+  Native). A Session appears in only its highest-priority subgroup: Needs
+  you holds open questions and failures; Running holds in-progress turns;
+  Unread holds finished results the Owner has not read. Tasks never appear
+  as Session rows — Task state stays on the Board, out of Needs you.
+  Rows are a single line — status glyph plus title. Bots rows keep the Bot
+  avatar; Session rows never repeat it. The glyph occupies a column exactly
+  as wide as the Bot avatar and titles start where Bot names start, on Web
+  and Native alike. Desktop geometry is shared by Bot, Session, and All
+  sessions rows: 8px container inset, 8px row padding, a 20px first column,
+  a 10px column gap, 36px row height, so titles start 46px from the sidebar
+  edge on every surface (the mobile drawer grows rows to at least 44px).
+  Native touch platforms use the theme touch sizes instead: a 40pt first
+  column, a 12pt gap, and 52pt rows. When a title repeats across the visible subgroups the
+  row also shows its Bot name (plus `#id` on the same Bot) as a low-emphasis
+  subtitle so duplicates stay distinguishable without hover (the Bot name
+  is always in the tooltip and accessible label). Unread rows can be marked
+  read in place, one at a time or all at once from the Unread heading,
+  without opening the Session. State is drawn as the glyph (the shared
+  `SessionStatusGlyph` variant): a rotating arc in the primary ink while
+  Running (static under reduced motion), a static orange ring for Needs
+  you with an additional red corner dot for Failed, a blue dot for Unread,
+  and a muted clock for Recent. Green never denotes Session state. The
+  compact rail and Pad rail show the same grouped glyphs as icon buttons in
+  the same order below a divider under the Bots, with All sessions below a
+  second divider.
   Anchor Settings and workspace switching in the footer.
 - **Session navigation.** Use the left sidebar and drawer for session
-  navigation. On native phones with bottom tabs, the header status button
-  opens the Live Sessions sheet.
+  navigation on every platform. There is no separate header Sessions button
+  or sheet; on native phones the sidebar toggle carries an orange badge
+  while anything Needs you.
 - **Chat.** Use one left-aligned shell header where the Bot title is a
   `[BotAvatar + Bot name + ChevronDown]` dropdown menu across Main Chat, child
   Sessions, Task Sessions, Automation runs, and Bot sub-pages (`Main chat`,

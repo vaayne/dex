@@ -1,21 +1,38 @@
 import { QuotaButton } from "./provider-quota";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Cable, CalendarClock, FolderOpen, ListTodo, Plus, Radio, Search, Settings } from "lucide-react";
+import {
+  Cable,
+  CalendarClock,
+  Check,
+  CheckCheck,
+  FolderOpen,
+  ListTodo,
+  Plus,
+  Radio,
+  Search,
+  Settings,
+} from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
-import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
+import {
+  getSettingsOptions,
+  listBotsOptions,
+  markSessionSeenMutation,
+} from "../api/generated/@tanstack/react-query.gen";
 import { activity } from "../lib/activity";
 import { boardAttentionOptions, type BotStatus } from "../lib/board-attention";
 import { useNow } from "../lib/clock";
 import { sessionKey, useRecentSessions } from "../lib/recent-sessions";
 import { BotContext } from "../lib/bot-scope";
+import { refreshBoardAttention } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import { titleBarDragProps } from "../lib/native-host";
 import { cn } from "../lib/utils";
-import { BotAvatar } from "./bot-avatar";
+import { BotAvatar, SessionStatusGlyph } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
+import { Failure } from "./feedback";
 import { Button, buttonVariants } from "./ui/button";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
@@ -245,8 +262,8 @@ export function Sidebar({
       >
         <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
           {compact ? null : (
-            <div className="mt-2 flex items-center justify-between px-2 py-1">
-              <span className="text-xs font-semibold text-muted-foreground">Bots</span>
+            <div className="mt-2 flex items-center justify-between px-2 pt-2 pb-2">
+              <h2 className="text-sm font-semibold text-foreground">Bots</h2>
               <button
                 type="button"
                 aria-label="New bot"
@@ -291,8 +308,15 @@ export function Sidebar({
             </p>
           ) : null}
         </nav>
-        <SessionsNav bots={bots.data?.bots ?? []} compact={compact} onNavigate={onNavigate} />
+        <SidebarSessionGroups
+          bots={bots.data?.bots ?? []}
+          compact={compact}
+          mobileDrawer={mobileDrawer}
+          currentKey={currentSessionKey(path)}
+          onNavigate={onNavigate}
+        />
       </div>
+      <AllSessionsLink compact={compact} mobileDrawer={mobileDrawer} onNavigate={onNavigate} />
       <Footer area={area} compact={compact} />
       <WorkspaceSwitcher
         compact={compact}
@@ -330,110 +354,378 @@ export function Sidebar({
   );
 }
 
-function SessionsNav({
+/**
+ * Session groups in priority order: Needs you, Running, Unread, then Recent visits (at most
+ * five). A Session appears in only its highest-priority group and empty groups are hidden.
+ * Rows are a single line — status avatar plus title — because the avatar carries the state. When a
+ * title repeats across the visible groups, the row also shows its Bot name and #id; Task rows carry
+ * a Task marker. Unread rows can be marked read in place, one at a time or all at once. The compact
+ * rail shows the same avatars as icon buttons.
+ */
+function currentSessionKey(path: string) {
+  const match = /^\/b\/([^/]+)\/s\/(\d+)/.exec(path);
+
+  return match ? `${decodeURIComponent(match[1]!)}:${match[2]}` : undefined;
+}
+
+function SidebarSessionGroups({
   bots,
   compact,
+  mobileDrawer,
+  currentKey,
   onNavigate,
 }: {
   bots: Bot[];
   compact: boolean;
+  mobileDrawer?: boolean;
+  currentKey?: string;
+  onNavigate?: () => void;
+}) {
+  const board = useQuery(boardAttentionOptions());
+  const now = useNow();
+  const visits = useRecentSessions();
+  const { needs, running, unreadDone, recent } = activity(board.data, now, visits, currentKey);
+  const seen = useMutation(markSessionSeenMutation());
+
+  const markRead = (session: (typeof unreadDone)[number]) => {
+    seen.mutate(
+      { path: { botId: session.botId, sessionId: session.id } },
+      { onSuccess: () => void refreshBoardAttention() },
+    );
+  };
+
+  const markAllRead = async () => {
+    await Promise.all(
+      unreadDone.map((session) =>
+        seen.mutateAsync({ path: { botId: session.botId, sessionId: session.id } }),
+      ),
+    );
+
+    await refreshBoardAttention();
+  };
+
+  const botOf = (botId: string) => bots.find((item) => item.id === botId) ?? { id: botId, name: botId };
+
+  const ringOf = (group: "needs" | "running" | "unread" | "recent") =>
+    group === "needs" ? "needs" : group === "running" ? "running" : undefined;
+
+  const dotOf = (session: (typeof needs)[number], group: "needs" | "running" | "unread") =>
+    session.state === "failed" ? "failed" : group === "unread" ? "unread" : undefined;
+
+  const statusOf = (session: (typeof needs)[number], group: "needs" | "running" | "unread") =>
+    group === "needs"
+      ? session.state === "failed"
+        ? "Failed"
+        : "Needs you"
+      : group === "running"
+        ? session.state === "running"
+          ? "Running"
+          : session.text || "Running"
+        : "Unread";
+
+  const destinationOf = (session: (typeof needs)[number]) =>
+    session.main
+      ? ({ to: "/b/$botId", params: { botId: session.botId } } as const)
+      : ({
+          to: "/b/$botId/s/$sessionId",
+          params: { botId: session.botId, sessionId: String(session.id) },
+        } as const);
+
+  const displayTitleOf = (session: { id: number; main?: boolean; title: string }) =>
+    session.main ? "Main" : session.title.trim() || "Session #" + session.id;
+
+  const titleCounts = new Map<string, number>();
+
+  for (const title of [
+    ...needs.map(displayTitleOf),
+    ...running.map(displayTitleOf),
+    ...unreadDone.map(displayTitleOf),
+    ...recent.map((session) => session.title),
+  ]) {
+    titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
+  }
+
+  const duplicateHint = (session: {
+    botId: string;
+    id: number;
+    main?: boolean;
+    title: string;
+    disambiguator?: string;
+  }) => {
+    const title = displayTitleOf(session);
+
+    if ((titleCounts.get(title) ?? 0) <= 1) return null;
+    const bot = botOf(session.botId);
+    const id = session.disambiguator ?? `#${session.id}`;
+
+    return `${bot.name} ${id}`;
+  };
+
+  const sessionGlyph = (
+    session: (typeof needs)[number],
+    group: "needs" | "running" | "unread" | "recent",
+  ) => (
+    <SessionStatusGlyph
+      ring={ringOf(group)}
+      dot={group === "recent" ? undefined : dotOf(session, group)}
+      dim={group === "recent"}
+    />
+  );
+
+  const hasGroups = needs.length + running.length + unreadDone.length + recent.length > 0;
+
+  if (!hasGroups) {
+    if (!board.isError) return null;
+
+    return compact ? (
+      <p role="alert" className="sr-only">
+        Could not load sessions.
+      </p>
+    ) : (
+      <div className="px-2 pt-2">
+        <Failure title="Could not load sessions" error={board.error} retry={() => void board.refetch()} />
+      </div>
+    );
+  }
+
+  if (compact) {
+    const compactSessionLink = (session: (typeof needs)[number], group: "needs" | "running" | "unread") => {
+      const bot = botOf(session.botId);
+
+      const title = session.main ? "Main" : session.title.trim() || "Session #" + session.id;
+
+      const label = title + ", " + statusOf(session, group) + ", " + bot.name;
+
+      return (
+        <Link
+          key={sessionKey(session)}
+          {...destinationOf(session)}
+          activeOptions={{ exact: true, includeSearch: false }}
+          aria-label={label}
+          title={label}
+          onClick={onNavigate}
+          className={cn("flex size-9 items-center justify-center rounded-lg hover:bg-accent", current)}
+        >
+          {sessionGlyph(session, group)}
+        </Link>
+      );
+    };
+
+    return (
+      <nav
+        aria-label="Sessions"
+        className="mt-2 flex flex-col items-center gap-1 border-t border-border pt-3"
+      >
+        {needs.map((session) => compactSessionLink(session, "needs"))}
+        {running.map((session) => compactSessionLink(session, "running"))}
+        {unreadDone.map((session) => compactSessionLink(session, "unread"))}
+        {recent.map((session) => {
+          const bot = botOf(session.botId);
+
+          const label = session.title + ", " + bot.name;
+
+          return (
+            <Link
+              key={sessionKey(session)}
+              to="/b/$botId/s/$sessionId"
+              params={{ botId: session.botId, sessionId: String(session.id) }}
+              activeOptions={{ exact: true, includeSearch: false }}
+              aria-label={label}
+              title={label}
+              onClick={onNavigate}
+              className={cn("flex size-9 items-center justify-center rounded-lg hover:bg-accent", current)}
+            >
+              <SessionStatusGlyph dim />
+            </Link>
+          );
+        })}
+      </nav>
+    );
+  }
+
+  const heading = (label: string, count: number, actions?: ReactNode) => (
+    <h3 className="flex items-center gap-1.5 px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">
+      {label}
+      <span className="font-normal tabular-nums">({count})</span>
+      {actions ? <span className="ml-auto">{actions}</span> : null}
+    </h3>
+  );
+
+  const sessionRow = (session: (typeof needs)[number], group: "needs" | "running" | "unread") => {
+    const bot = botOf(session.botId);
+
+    const title = session.main ? "Main" : session.title.trim() || "Session #" + session.id;
+
+    const status = statusOf(session, group);
+    const hint = duplicateHint(session);
+
+    const link = (
+      <Link
+        key={sessionKey(session)}
+        {...destinationOf(session)}
+        activeOptions={{ exact: true, includeSearch: false }}
+        aria-label={title + ", " + status + ", " + bot.name}
+        title={status + " · " + bot.name}
+        onClick={onNavigate}
+        className={cn(
+          "flex min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent " +
+            (mobileDrawer ? "min-h-11" : "h-9"),
+          group === "unread" && (mobileDrawer ? "pr-11" : "pr-8"),
+          current,
+        )}
+      >
+        {sessionGlyph(session, group)}
+        <span className={cn("min-w-0 flex-1 truncate text-sm", group !== "running" && "font-medium")}>
+          {title}
+        </span>
+        {hint ? <span className="shrink-0 text-xs text-muted-foreground">{hint}</span> : null}
+      </Link>
+    );
+
+    if (group !== "unread") return link;
+
+    return (
+      <div key={sessionKey(session)} className="group relative">
+        {link}
+        <button
+          type="button"
+          aria-label={`Mark ${title} as read`}
+          title="Mark as read"
+          disabled={seen.isPending}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            markRead(session);
+          }}
+          className={cn(
+            "absolute top-1/2 flex -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-60 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100",
+            mobileDrawer ? "right-0 size-11" : "right-1 size-6",
+          )}
+        >
+          <Check className="size-3.5" aria-hidden />
+        </button>
+      </div>
+    );
+  };
+
+  return (
+    <nav aria-label="Sessions" className="flex flex-col gap-0.5">
+      <h2 className="px-2 pt-3 pb-2 text-sm font-semibold text-foreground">Sessions</h2>
+      {needs.length > 0 ? (
+        <section aria-label="Needs you">
+          {heading("Needs you", needs.length)}
+          {needs.map((session) => sessionRow(session, "needs"))}
+        </section>
+      ) : null}
+      {running.length > 0 ? (
+        <section aria-label="Running">
+          {heading("Running", running.length)}
+          {running.map((session) => sessionRow(session, "running"))}
+        </section>
+      ) : null}
+      {unreadDone.length > 0 ? (
+        <section aria-label="Unread">
+          {heading(
+            "Unread",
+            unreadDone.length,
+            <button
+              type="button"
+              aria-label="Mark all as read"
+              title="Mark all as read"
+              disabled={seen.isPending}
+              onClick={() => void markAllRead()}
+              className={cn(
+                "flex items-center gap-1 rounded-md font-normal text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50",
+                mobileDrawer ? "min-h-11 min-w-11 justify-center px-2" : "px-1.5 py-0.5",
+              )}
+            >
+              <CheckCheck className="size-3.5" aria-hidden />
+              Mark all read
+            </button>,
+          )}
+          {unreadDone.map((session) => sessionRow(session, "unread"))}
+        </section>
+      ) : null}
+      {recent.length > 0 ? (
+        <section aria-label="Recent">
+          {heading("Recent", recent.length)}
+          {recent.map((session) => {
+            const bot = botOf(session.botId);
+
+            return (
+              <Link
+                key={sessionKey(session)}
+                to="/b/$botId/s/$sessionId"
+                params={{ botId: session.botId, sessionId: String(session.id) }}
+                activeOptions={{ exact: true, includeSearch: false }}
+                aria-label={session.title + ", " + bot.name}
+                title={bot.name}
+                onClick={onNavigate}
+                className={cn(
+                  "flex min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent " +
+                    (mobileDrawer ? "min-h-11" : "h-9"),
+                  current,
+                )}
+              >
+                <SessionStatusGlyph dim />
+                <span className="min-w-0 flex-1 truncate text-sm">{session.title}</span>
+                {duplicateHint(session) ? (
+                  <span className="shrink-0 text-xs text-muted-foreground">{duplicateHint(session)}</span>
+                ) : null}
+              </Link>
+            );
+          })}
+        </section>
+      ) : null}
+      {seen.isError ? (
+        <div className="px-2 pt-2">
+          <Failure title="Could not mark as read" error={seen.error} />
+        </div>
+      ) : null}
+    </nav>
+  );
+}
+
+/** All sessions stays pinned below the scrolling Bots and session groups. */
+function AllSessionsLink({
+  compact,
+  mobileDrawer,
+  onNavigate,
+}: {
+  compact: boolean;
+  mobileDrawer?: boolean;
   onNavigate?: () => void;
 }) {
   const link = cn(buttonVariants({ variant: "ghost", size: "sm" }), row);
 
   return (
-    <nav
-      aria-label="Sessions"
-      className={cn("flex flex-col gap-0.5", compact ? "items-center pt-1" : "pt-2")}
-    >
-      {compact ? null : (
-        <>
-          <h2 className="px-2 py-1 text-xs font-semibold text-muted-foreground">Sessions</h2>
-          <SidebarSessionRows bots={bots} onNavigate={onNavigate} />
-        </>
-      )}
+    <div className={cn("shrink-0", compact ? "flex justify-center pb-1" : "px-2 pb-1")}>
       <Link
         to="/sessions"
         search={{}}
         activeOptions={{ exact: true, includeSearch: false }}
         aria-label="All sessions"
         title={compact ? "All sessions" : undefined}
-        className={cn(link, compact ? "size-9 justify-center p-0" : "w-full")}
+        className={cn(
+          link,
+          compact
+            ? "size-9 justify-center p-0"
+            : (mobileDrawer ? "min-h-11 " : "h-9 ") +
+                "w-full gap-2.5 px-2 text-foreground hover:text-foreground",
+        )}
         onClick={onNavigate}
       >
-        <Radio size={15} aria-hidden />
-        {compact ? null : "All sessions"}
+        {compact ? (
+          <Radio size={15} aria-hidden />
+        ) : (
+          <>
+            <span className="flex w-5 shrink-0 justify-center">
+              <Radio size={16} aria-hidden />
+            </span>
+            All sessions
+          </>
+        )}
       </Link>
-    </nav>
-  );
-}
-
-function SidebarSessionRows({ bots, onNavigate }: { bots: Bot[]; onNavigate?: () => void }) {
-  const board = useQuery(boardAttentionOptions());
-  const now = useNow();
-  const visits = useRecentSessions();
-  const { needs, running, unreadDone, recent } = activity(board.data, now, visits);
-  const sessions = [...needs, ...running, ...unreadDone, ...recent].slice(0, 5);
-
-  return (
-    <div className="flex min-w-0 flex-col">
-      {sessions.map((session) => {
-        const live = "state" in session ? session : undefined;
-
-        const bot = bots.find((item) => item.id === session.botId) ?? {
-          id: session.botId,
-          name: session.botId,
-        };
-
-        const title = live?.main ? "Main" : session.title.trim() || "Session #" + session.id;
-        const needsAttention = live?.state === "attention";
-        const failed = live?.state === "failed";
-        const unread = live?.state === "done" && live.unread;
-
-        const tone = needsAttention
-          ? "bg-orange-solid"
-          : failed
-            ? "bg-red-solid"
-            : unread
-              ? "bg-green-solid"
-              : "bg-green-solid";
-
-        const status = needsAttention
-          ? "Needs you"
-          : failed
-            ? "Failed"
-            : unread
-              ? "Unread"
-              : live
-                ? "Running"
-                : "Recent";
-
-        const destination = live?.main
-          ? ({ to: "/b/$botId", params: { botId: session.botId } } as const)
-          : ({
-              to: "/b/$botId/s/$sessionId",
-              params: { botId: session.botId, sessionId: String(session.id) },
-            } as const);
-
-        return (
-          <Link
-            key={sessionKey(session)}
-            {...destination}
-            activeOptions={{ exact: true, includeSearch: false }}
-            aria-label={title + ", " + status + ", " + bot.name}
-            title={status + " · " + bot.name}
-            onClick={onNavigate}
-            className={cn(
-              "flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 text-sm hover:bg-accent",
-              current,
-            )}
-          >
-            <BotAvatar bot={bot} className="size-4 rounded-sm" />
-            <span className="min-w-0 flex-1 truncate">{title}</span>
-            <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone)} />
-          </Link>
-        );
-      })}
     </div>
   );
 }

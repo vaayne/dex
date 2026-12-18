@@ -40,9 +40,9 @@ export function activity(
     now,
   ).map((row) => ({ ...row, ...sidebarStatus(row, now) }));
 
-  // Needs you: open questions and approvals, including penetrated child sessions.
-  // Stalled and offline Sessions are still running; failed results are unread.
-  const needs = projected.filter((row) => row.state === "attention");
+  // Needs you: open questions and approvals including penetrated child sessions, and failures.
+  // Stalled and offline Sessions are still running.
+  const needs = projected.filter((row) => row.state === "attention" || row.state === "failed");
   const needsKeys = new Set(needs.map(sessionKey));
 
   // Running: active work, queued work, or sessions holding active Monitors.
@@ -54,21 +54,20 @@ export function activity(
       (runningStates.has(row.state) || (row.activeMonitors ?? 0) > 0),
   );
 
-  // Unread results live at the top of Recent with a green or red dot and one-click mark-read.
+  // Unread results are finished Sessions the Owner has not read yet.
   // A done Session that still holds active Monitors stays only in Running.
   const runningKeys = new Set(running.map(sessionKey));
 
   const unreadDone = projected.filter(
     (row) =>
-      !runningKeys.has(sessionKey(row)) &&
-      (row.state === "failed" || (!row.main && row.state === "done" && eligible.has(sessionKey(row)))),
+      !runningKeys.has(sessionKey(row)) && !row.main && row.state === "done" && eligible.has(sessionKey(row)),
   );
 
   const status = [...needs, ...running, ...unreadDone];
   const occupied = new Set(status.map(sessionKey));
 
-  // Keep Recent compact: unread completions and visits share five rows.
-  const recentLimit = Math.max(0, 5 - unreadDone.length);
+  // Recent holds only read visits, capped at five rows. Unread results are their own group.
+  const recentLimit = 5;
 
   const recent: RecentRow[] = visits
     .filter((row) => !occupied.has(sessionKey(row)) && sessionKey(row) !== current)
@@ -84,9 +83,9 @@ export function activity(
 
   const titleCounts = new Map<string, Map<string, number>>();
 
-  for (const row of unreadDone
+  for (const row of [...needs, ...running, ...unreadDone]
     .map((item) => ({ botId: item.botId, title: displayTitle(item) }))
-    .concat(recent)) {
+    .concat(recent.map((visit) => ({ botId: visit.botId, title: visit.title })))) {
     const counts = titleCounts.get(row.botId) ?? new Map<string, number>();
     counts.set(row.title, (counts.get(row.title) ?? 0) + 1);
     titleCounts.set(row.botId, counts);
@@ -94,11 +93,12 @@ export function activity(
 
   const duplicated = (botId: string, title: string) => (titleCounts.get(botId)?.get(title) ?? 0) > 1;
 
-  const unreadRows = unreadDone.map((row) => {
-    const title = displayTitle(row);
+  const withDisambiguator = (row: LiveSessionRow) =>
+    duplicated(row.botId, displayTitle(row)) ? { ...row, disambiguator: `#${row.id}` } : row;
 
-    return duplicated(row.botId, title) ? { ...row, disambiguator: `#${row.id}` } : row;
-  });
+  const needsRows = needs.map(withDisambiguator);
+  const runningRows = running.map(withDisambiguator);
+  const unreadRows = unreadDone.map(withDisambiguator);
 
   const recentRows = recent.map((row) =>
     duplicated(row.botId, row.title) ? { ...row, disambiguator: `#${row.id}` } : row,
@@ -121,11 +121,14 @@ export function activity(
     unreadDone.length && `${unreadDone.length} unread`,
   ].filter(Boolean);
 
+  // Tasks awaiting the Owner stay on the Board; they are not Session rows, so they
+  // never enter the sidebar's Needs you subgroup.
+
   return {
-    needs,
-    running,
+    needs: needsRows,
+    running: runningRows,
     unreadDone: unreadRows,
-    status,
+    status: [...needsRows, ...runningRows, ...unreadRows],
     recent: recentRows,
     need,
     pill,

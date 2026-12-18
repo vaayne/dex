@@ -65,8 +65,8 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 
 	view := sessionActivity(board, nil, now, visits, sessionKey{"ops", 20})
 
-	if len(view.needs) != 1 {
-		t.Fatalf("needs = %+v, want 1 item", view.needs)
+	if len(view.needs) != 2 {
+		t.Fatalf("needs = %+v, want the Main wait and the failed child", view.needs)
 	}
 	if view.needs[0].BotID != "default" || view.needs[0].ID != 100 || !view.needs[0].main || view.needs[0].title != "Main" {
 		t.Fatalf("main needs row = %+v, want real ID 100 and main=true", view.needs[0])
@@ -75,7 +75,7 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		t.Fatalf("main row route() = %+v, want /b/default", got)
 	}
 	var foundChild bool
-	for _, row := range view.unreadDone {
+	for _, row := range view.needs {
 		if row.BotID == "ops" && row.ID == 2 {
 			foundChild = true
 			if row.parentTitle != parentTitle || !row.unread {
@@ -87,7 +87,7 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		}
 	}
 	if !foundChild {
-		t.Fatal("penetrated child failed session missing from Recent")
+		t.Fatal("penetrated child failed session missing from Needs you")
 	}
 
 	if len(view.running) != 5 {
@@ -101,19 +101,19 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		t.Fatalf("running texts = %+v, want 101:'1 monitor', 5:'2 monitors', 6:'Queued'", monitorTexts)
 	}
 
-	if len(view.unreadDone) != 2 || view.unreadDone[0].ID != 10 || !view.unreadDone[0].unread {
-		t.Fatalf("unreadDone = %+v, want failed and eligible done", view.unreadDone)
+	if len(view.unreadDone) != 1 || view.unreadDone[0].ID != 10 || !view.unreadDone[0].unread {
+		t.Fatalf("unreadDone = %+v, want only the eligible done session", view.unreadDone)
 	}
 
-	if len(view.recent) != 3 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[2].ID != 32 {
-		t.Fatalf("recent = %+v, want 3 items starting with id 30 ('Visited live title') and ending with 32", view.recent)
+	if len(view.recent) != 5 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[4].ID != 34 {
+		t.Fatalf("recent = %+v, want 5 visit items starting with id 30 ('Visited live title') and ending with 34", view.recent)
 	}
 
 	// Pill priority: needs > running > unread > idle.
 	if view.pill.tone != pillToneNeeds || view.pill.count != 1 || view.pill.text != "1 needs you" {
 		t.Fatalf("pill = %+v, want needs(1)", view.pill)
 	}
-	if view.label != "Sessions: 1 needs you, 5 running, 2 unread" {
+	if view.label != "Sessions: 1 needs you, 5 running, 1 unread" {
 		t.Fatalf("label = %q", view.label)
 	}
 
@@ -180,6 +180,36 @@ func TestSessionActivityCompactTextAndDisambiguator(t *testing.T) {
 	}
 }
 
+func TestSessionActivityDisambiguatesTitlesAcrossGroups(t *testing.T) {
+	t.Parallel()
+	now := int64(10 * time.Minute / time.Millisecond)
+	ago := now - 2*time.Minute.Milliseconds()
+
+	board := &api.BoardAttention{
+		Recent: []api.BoardRecentSession{{BotId: "ops", Id: 3, Title: "Deploy"}},
+		Sessions: []api.BoardAttentionSession{
+			{BotId: "ops", Id: 1, Title: "Deploy", State: api.BoardAttentionSessionStateAttention, Since: &ago},
+			{BotId: "ops", Id: 2, Title: "Deploy", State: api.BoardAttentionSessionStateRunning, Busy: true, Since: &ago},
+			{BotId: "ops", Id: 3, Title: "Deploy", State: api.BoardAttentionSessionStateDone, Since: &ago},
+		},
+	}
+	visits := []recentVisit{{sessionKey: sessionKey{"ops", 4}, Title: "Deploy", At: 100}}
+
+	view := sessionActivity(board, nil, now, visits, sessionKey{})
+	if len(view.needs) != 1 || view.needs[0].disambiguator != "#1" {
+		t.Fatalf("needs = %+v, want #1 for the cross-group duplicate", view.needs)
+	}
+	if len(view.running) != 1 || view.running[0].disambiguator != "#2" {
+		t.Fatalf("running = %+v, want #2 for the cross-group duplicate", view.running)
+	}
+	if len(view.unreadDone) != 1 || view.unreadDone[0].disambiguator != "#3" {
+		t.Fatalf("unreadDone = %+v, want #3 for the cross-group duplicate", view.unreadDone)
+	}
+	if len(view.recent) != 1 || view.recent[0].disambiguator != "#4" {
+		t.Fatalf("recent = %+v, want #4 for the cross-group duplicate", view.recent)
+	}
+}
+
 func TestUserFindsUnreadSessionsInDesktopSidebar(t *testing.T) {
 	t.Parallel()
 	client := startNativeTestHTTP(t)
@@ -193,8 +223,13 @@ func TestUserFindsUnreadSessionsInDesktopSidebar(t *testing.T) {
 	}
 
 	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:sidebar-sessions-recent", 15*time.Second)
+	app.WaitFor("id:sidebar-sessions-unread", 15*time.Second)
 	app.WaitFor("id:sidebar-session-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
+	// Sessions is one parent group: the Unread subgroup heading and All sessions live inside it,
+	// parallel to the Bots group rather than as sibling sections.
+	app.WaitFor("id:sidebar-sessions >> id:sidebar-sessions-unread", 10*time.Second)
+	app.WaitFor("id:sidebar-sessions >> id:sidebar-all-sessions", 10*time.Second)
+	app.WaitFor("id:sidebar-bots", 10*time.Second)
 	if app.Exists("id:open-activity") || app.Exists("id:right-panel") {
 		t.Fatal("desktop has an Activity control outside the sidebar")
 	}

@@ -41,6 +41,7 @@
   --green-solid: #30a46c;
   --orange-solid: #ffc53d;
   --red-solid: #e5484d;
+  --blue-solid: #0090ff;
 }
 
 .dark {
@@ -84,6 +85,7 @@
   --green-solid: #30a46c;
   --orange-solid: #ffc53d;
   --red-solid: #e5484d;
+  --blue-solid: #0090ff;
 }
 
 :root {

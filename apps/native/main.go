@@ -588,8 +588,8 @@ func root(cx *core.Scope) core.Node {
 				shell.open(nativeRoute{kind: routeBoard})
 			case "search":
 				shell.search.Set(true)
-			case "toggleActivity":
-				shell.toggleActivity()
+			case "allSessions":
+				shell.open(nativeRoute{kind: routeSessions})
 			case "toggleSidebar":
 				if toggleSidebar != nil {
 					toggleSidebar()

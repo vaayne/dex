@@ -51,6 +51,7 @@
   --color-red: var(--red);
   --color-red-tint: var(--red-tint);
   --color-red-solid: var(--red-solid);
+  --color-blue-solid: var(--blue-solid);
 
   /* shadows: a hairline ring at rest, a ring plus height for what floats. The other sizes are
      Tailwind's defaults. */
