@@ -296,7 +296,7 @@ function TaskPropertyStrip({
 
         <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Assignee Bot">
-            <BotAvatar bot={assignee} className="size-4 text-xs" />
+            <BotAvatar bot={assignee} className="size-5 text-xs" />
             <span className="font-medium">{assignee.name}</span>
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
@@ -312,7 +312,7 @@ function TaskPropertyStrip({
                 }}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
-                <BotAvatar bot={bot} className="size-4 text-xs" />
+                <BotAvatar bot={bot} className="size-5 text-xs" />
                 <span className="min-w-0 flex-1 truncate">{bot.name}</span>
                 {bot.id === task.assigneeBotId ? <Check className="size-3.5 text-foreground" /> : null}
               </button>
@@ -773,7 +773,7 @@ function TaskTimeline({
                 <div className="overflow-hidden rounded-lg border border-border bg-card">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3.5 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {bot ? <BotAvatar bot={bot} className="size-4 text-xs" /> : null}
+                      {bot ? <BotAvatar bot={bot} className="size-5 text-xs" /> : null}
                       {isExternal ? (
                         <Badge variant="outline" className="text-xs">
                           External
@@ -910,6 +910,7 @@ export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assi
           <Button
             type="submit"
             size="sm"
+
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={!text.trim() || busy}
           >

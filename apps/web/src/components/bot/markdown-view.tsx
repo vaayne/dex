@@ -342,8 +342,11 @@ export const Markdown = memo(function Markdown({
     <div
       className={cn(
         "max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-relaxed [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
-        compact ? "text-muted-foreground [&_p]:my-1.5" : "text-foreground",
-        user && "[&_p]:whitespace-pre-line",
+        user
+          ? "text-current [&_strong]:text-current [&_a]:text-current [&_code]:bg-background/15 [&_code]:text-current [&_pre]:bg-background/15 [&_pre]:text-current [&_blockquote]:text-current [&_blockquote]:border-current/40 [&_li]:marker:text-current [&_p]:whitespace-pre-line"
+          : compact
+            ? "text-muted-foreground [&_p]:my-1.5"
+            : "text-foreground",
       )}
     >
       <MarkdownState.Provider value={state}>

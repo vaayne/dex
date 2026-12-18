@@ -548,9 +548,9 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 		avatar := core.Dynamic(func(*core.Scope) core.Node {
 			row, group, ok := findLive(key)
 			if !ok {
-				return botAvatarStatus(cx, key.BotID, s.botName(cx, key.BotID), 20, "", "", false)
+				return s.botAvatarStatus(cx, key.BotID, s.botName(cx, key.BotID), 20, "", "", false)
 			}
-			return botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 20, avatarRing(group), avatarDot(row, group), group == "recent")
+			return s.botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 20, avatarRing(group), avatarDot(row, group), group == "recent")
 		})
 		return core.View{
 			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 16}},
@@ -592,7 +592,7 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 				Content: core.View{
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 16}},
 					Children: []core.Node{
-						botAvatarStatus(cx, task.botID, s.botName(cx, task.botID), 20, "needs", "", false),
+						s.botAvatarStatus(cx, task.botID, s.botName(cx, task.botID), 20, "needs", "", false),
 						core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
 							core.Text{Content: taskTitle, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail})},
 							core.Show{When: func() bool { return subtitleFor(task.title, task.botID, "") != "" }, Then: func(*core.Scope) core.Node {

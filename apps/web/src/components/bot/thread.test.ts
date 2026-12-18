@@ -118,11 +118,11 @@ test("user sees one card with native execution status and no copied child text",
     }),
   );
 
-  expect(html).toContain("+1 earlier step");
+  expect(html).toContain("+3 earlier steps");
   expect(html).not.toContain('data-tool="earliest"');
+  expect(html).not.toContain('data-tool="a"');
+  expect(html).not.toContain('data-tool="more"');
   expect(html.match(/Child session: Check logs/g)).toHaveLength(1);
-  expect(html.indexOf('data-tool="a"')).toBeLessThan(html.indexOf('data-tool="more"'));
-  expect(html.indexOf('data-tool="more"')).toBeLessThan(html.indexOf("Child session"));
   expect(html.indexOf("Child session")).toBeLessThan(html.indexOf('data-tool="b"'));
   expect(html).toContain('data-state="running"');
   expect(html).not.toContain("First line");
@@ -512,8 +512,9 @@ test("user sees a child report to its parent as a step, never as a thread line",
     transcript(milestone, final),
   ]);
 
-  expect(liveGroupedHtml.match(/>Reported to parent<\/span>/g)).toHaveLength(2);
-  expect(liveGroupedHtml).toContain("Half done");
+  expect(liveGroupedHtml.match(/>Reported to parent<\/span>/g)).toHaveLength(1);
+  expect(liveGroupedHtml).toContain("+1 earlier step");
+  expect(liveGroupedHtml).not.toContain("Half done");
   expect(liveGroupedHtml).toContain("Checks pass");
   expect(foldedGroupedHtml).not.toContain("Sent to");
   expect(foldedGroupedHtml).not.toContain("Internal trace (silent)");

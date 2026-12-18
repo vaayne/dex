@@ -557,8 +557,7 @@ function QuotaDemand({
 function DualArc({ windows, warning, status }: Pick<Summary, "windows" | "warning" | "status">) {
   const error = status === "Check failed" || status === "Expired";
 
-  const arc = (value: number, start: number, length: number) => {
-    const r = 9;
+  const arc = (value: number, start: number, length: number, r = 9) => {
     const circumference = 2 * Math.PI * r;
 
     return {
@@ -585,37 +584,37 @@ function DualArc({ windows, warning, status }: Pick<Summary, "windows" | "warnin
           <circle
             cx="12"
             cy="12"
-            r="9"
+            r="9.5"
             className="text-foreground/20"
-            transform="rotate(-145 12 12)"
-            strokeDasharray={arc(100, 0, 110).strokeDasharray}
+            transform="rotate(-90 12 12)"
+            strokeDasharray={arc(100, 0, 360, 9.5).strokeDasharray}
             strokeLinecap="round"
           />
           <circle
             cx="12"
             cy="12"
-            r="9"
+            r="5"
             className="text-foreground/20"
-            transform="rotate(-5 12 12)"
-            strokeDasharray={arc(100, 0, 190).strokeDasharray}
+            transform="rotate(-90 12 12)"
+            strokeDasharray={arc(100, 0, 360, 5).strokeDasharray}
             strokeLinecap="round"
           />
           <circle
             cx="12"
             cy="12"
-            r="9"
+            r="9.5"
             className={colors(windows[0].low)}
-            transform="rotate(-145 12 12)"
-            strokeDasharray={arc(windows[0].value, 0, 110).strokeDasharray}
+            transform="rotate(-90 12 12)"
+            strokeDasharray={arc(windows[0].value, 0, 360, 9.5).strokeDasharray}
             strokeLinecap="round"
           />
           <circle
             cx="12"
             cy="12"
-            r="9"
+            r="5"
             className={colors(windows[1].low)}
-            transform="rotate(-5 12 12)"
-            strokeDasharray={arc(windows[1].value, 0, 190).strokeDasharray}
+            transform="rotate(-90 12 12)"
+            strokeDasharray={arc(windows[1].value, 0, 360, 5).strokeDasharray}
             strokeLinecap="round"
           />
         </>
@@ -639,16 +638,18 @@ function DualArc({ windows, warning, status }: Pick<Summary, "windows" | "warnin
           strokeLinecap="round"
         />
       ) : null}
-      <rect
-        x="9.5"
-        y="9.5"
-        width="5"
-        height="5"
-        rx="1.2"
-        transform="rotate(45 12 12)"
-        className={error ? "fill-red-solid" : warning ? "fill-orange-solid" : "fill-foreground/25"}
-        stroke="none"
-      />
+      {windows.length <= 1 ? (
+        <rect
+          x="9.5"
+          y="9.5"
+          width="5"
+          height="5"
+          rx="1.2"
+          transform="rotate(45 12 12)"
+          className={error ? "fill-red-solid" : warning ? "fill-orange-solid" : "fill-foreground/25"}
+          stroke="none"
+        />
+      ) : null}
     </svg>
   );
 }
@@ -693,7 +694,7 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
       aria-haspopup="dialog"
       className={cn(
         "relative flex shrink-0 items-center gap-2 rounded-lg bg-foreground/5 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring dex-touch:bg-card dex-touch:text-dex-body",
-        compact ? "size-9 justify-center" : "@container h-14 w-full",
+        compact ? "size-9 justify-center" : "@container min-h-16 w-full py-1",
       )}
       onClick={(e) => ctx.open(e.currentTarget)}
     >
@@ -712,16 +713,11 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
           {flag}
         </span>
       ) : (
-        <span className="flex w-full items-center gap-1 px-1 tabular-nums @min-[210px]:gap-2 @min-[210px]:px-2.25">
-          <span
-            className={cn(
-              "grid min-w-0 flex-1 grid-cols-1 gap-0.75",
-              s.others > 0 && s.mode === "Remaining" && "@min-[210px]:min-w-[90px]",
-            )}
-          >
-            <span className="flex min-w-0 items-center gap-1 font-bold @min-[210px]:text-sm">
-              <ProviderLogo kind={s.kind} className="size-5" />
-              <span className="hidden min-w-0 truncate @min-[230px]:block" title={s.name}>
+        <span className="flex w-full flex-col gap-1 px-2 py-0.5 tabular-nums">
+          <span className="flex min-w-0 w-full items-center gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <ProviderLogo kind={s.kind} className="size-6 shrink-0" />
+              <span className="min-w-0 truncate text-sm font-bold" title={s.name}>
                 {s.name}
               </span>
               {s.extra ? <span className={s.extra.endsWith("!") ? "text-orange" : ""}>{s.extra}</span> : null}
@@ -731,29 +727,26 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
                 </span>
               ) : null}
             </span>
-            <span className="flex items-center gap-0.5 tracking-tight text-muted-foreground">
-              <span className="truncate">{s.mode}</span>
+            <span className="flex shrink-0 items-center gap-1 tracking-tight font-medium text-foreground/70">
+              <span>{s.mode}</span>
               {flag}
             </span>
           </span>
           {s.windows.length ? (
-            <span className="grid min-w-0 gap-0.75 @min-[210px]:flex-[1.75]">
+            <span className="grid w-full gap-1">
               {s.windows.map((w) => (
-                <span
-                  key={w.label}
-                  className="grid grid-cols-[44px_minmax(38px,auto)] items-center gap-px @min-[210px]:grid-cols-[46px_1fr_minmax(38px,auto)] @min-[210px]:gap-1.25"
-                >
-                  <span className="truncate text-muted-foreground">{w.label}</span>
-                  <span className="hidden h-1 overflow-hidden rounded-full bg-foreground/10 @min-[210px]:block">
+                <span key={w.label} className="grid grid-cols-[2.5rem_1fr_2.75rem] items-center gap-2">
+                  <span className="truncate font-medium text-foreground/70">{w.label}</span>
+                  <span className="block h-1.5 overflow-hidden rounded-full bg-foreground/10">
                     <span
                       className={cn(
                         "block h-full rounded-full",
-                        w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-foreground/70",
+                        w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-primary",
                       )}
                       style={{ width: w.value + "%" }}
                     />
                   </span>
-                  <b className={cn("text-right", w.low && "text-orange")}>
+                  <b className={cn("text-right text-sm font-bold tabular-nums", w.low && "text-orange")}>
                     {stale && w.text !== "Expired" ? "≈" : ""}
                     {w.text}
                   </b>

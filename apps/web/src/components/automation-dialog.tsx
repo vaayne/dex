@@ -162,7 +162,6 @@ export function AutomationDialog({
             Cancel
           </Button>
           <Button
-            variant="default"
             type="submit"
             form={formId}
             disabled={pending || !validSchedule || !validTarget || !name.trim() || !prompt.trim()}

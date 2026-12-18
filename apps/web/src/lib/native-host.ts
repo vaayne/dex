@@ -220,7 +220,11 @@ export function supportsNativeArtifactViewer(userAgent?: string): boolean {
 
 export const ArtifactPreviewVisibility = createContext(true);
 
-export function isNativeOwnedRoute(path: string): boolean {
+export function isNativeOwnedRoute(path: string, userAgent?: string): boolean {
+  // A phone embedded pane renders the Settings index itself: the native shell
+  // sends the pane to /settings and expects it to stay there.
+  if (/^\/settings\/?$/.test(path) && isEmbeddedNativeMobile(userAgent)) return false;
+
   return /^\/(?:bots|sessions|settings|b\/[\w-]+\/sessions)\/?$/.test(path);
 }
 
@@ -338,6 +342,11 @@ export function isNativeMobile(userAgent?: string): boolean {
   const host = hostPlatform(userAgent);
 
   return host === "ios" || host === "android";
+}
+
+/** A phone or tablet embedded pane, whose native shell sends it to /settings for the index. */
+export function isEmbeddedNativeMobile(userAgent?: string): boolean {
+  return isEmbeddedNativeWeb(userAgent) && isNativeMobile(userAgent);
 }
 
 export function supportsNativeMobileTabs(userAgent?: string): boolean {

@@ -360,7 +360,7 @@ function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path:
           />
         }
       >
-        <BotAvatar bot={bot} className="size-5 shrink-0 rounded-md text-xs" />
+        <BotAvatar bot={bot} className="size-6 shrink-0 rounded-md text-xs" />
         <span className={cn("truncate", !onMain && "max-w-20 sm:max-w-28")}>{bot.name}</span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </DropdownMenuTrigger>

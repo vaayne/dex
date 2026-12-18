@@ -10,7 +10,11 @@ import (
 )
 
 func botAvatar(id, name string, size core.Points) core.Node {
-	if data := web.BotAvatar(id, name); len(data) > 0 {
+	return botAvatarFor(id, name, "", nil, size)
+}
+
+func botAvatarFor(id, name, avatar string, uploaded []byte, size core.Points) core.Node {
+	if data := web.BotAvatarFor(id, name, avatar, uploaded); len(data) > 0 {
 		return core.Image{
 			Source: core.ImageSource{Data: data, Size: core.Size{Width: size, Height: size}}, ResizeMode: core.Cover,
 			Style:          core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: 6, Overflow: core.Hidden, FlexShrink: core.NoShrink},
@@ -23,8 +27,8 @@ func botAvatar(id, name string, size core.Points) core.Node {
 // Session state drawn on the Bot avatar, mirroring Web BotAvatarStatus: a rotating accent arc
 // while Running, a static warning ring while it Needs you, and a corner dot for Unread (blue)
 // or Failed (red). Recent avatars are dimmed. At most a ring plus a dot.
-func botAvatarStatus(cx *core.Scope, id, name string, size core.Points, ring, dot string, dim bool) core.Node {
-	avatar := botAvatar(id, name, size)
+func (s *workspaceShell) botAvatarStatus(cx *core.Scope, id, name string, size core.Points, ring, dot string, dim bool) core.Node {
+	avatar := s.botAvatarNode(id, size)
 	if dim {
 		avatar = core.View{StyleFunc: func() core.Style { return core.Style{Opacity: core.Alpha(0.55)} }, Children: []core.Node{avatar}}
 	}
@@ -56,4 +60,29 @@ func botAvatarStatus(cx *core.Scope, id, name string, size core.Points, ring, do
 		})
 	}
 	return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink}, Children: children}
+}
+
+// botAvatarNode is the avatar of a Bot from the workspace store: a chosen mascot
+// or an uploaded image when the Bot has one, and the default otherwise. It
+// re-renders when the Bot list or a fetched uploaded image changes.
+func (s *workspaceShell) botAvatarNode(botID string, size core.Points) core.Node {
+	return core.Dynamic(func(*core.Scope) core.Node {
+		name, avatar := botID, ""
+		var uploaded []byte
+		if s.store != nil {
+			if s.store.bots != nil {
+				for _, bot := range s.store.bots.Get() {
+					if bot.ID == botID {
+						name, avatar = cmp.Or(bot.Name, botID), bot.Avatar
+						break
+					}
+				}
+			}
+			if s.store.avatarImages != nil {
+				uploaded = s.store.avatarImages.Get()[botID]
+			}
+		}
+		return botAvatarFor(botID, name, avatar, uploaded, size)
+	})
+
 }

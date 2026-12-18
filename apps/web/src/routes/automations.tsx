@@ -199,7 +199,7 @@ function AutomationsSection({
                     : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
               >
-                <BotAvatar bot={bot} className="size-4 text-xs" />
+                <BotAvatar bot={bot} className="size-5 text-xs" />
                 <span className="max-w-32 truncate">{bot.name}</span>
               </button>
             );
@@ -242,7 +242,7 @@ function AutomationsSection({
                         </span>
                         {!botFilter && ownerBot ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                            <BotAvatar bot={ownerBot} className="size-3.5 text-xs" />
+                            <BotAvatar bot={ownerBot} className="size-5 text-xs" />
                             <span>{ownerBot.name}</span>
                           </span>
                         ) : null}

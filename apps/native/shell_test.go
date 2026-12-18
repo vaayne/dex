@@ -144,6 +144,31 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	}
 }
 
+func TestUserOpensSettingsIndexFromEmbeddedPaneAndReturnsToIt(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless mobile shell")
+	}
+	// Given the warm embedded canvas on a chat page.
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:bot-default", 15*time.Second)
+	app.Press("id:bot-default")
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
+
+	// When the pane reports the Settings index, the native shell follows it.
+	embeddedRoute(app, "/settings")
+	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
+
+	// When the user opens a Settings subpage and presses Back, they return to the index.
+	embeddedRoute(app, "/settings/providers")
+	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
+	app.Press("id:mobile-back")
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings"`) })
+}
+
 func TestUserKeepsMainOnTheBotRowWhenOpeningItByID(t *testing.T) {
 	t.Parallel()
 	client := startNativeTestHTTP(t)
@@ -916,7 +941,7 @@ func TestUserRestoresMobileRouteUnlessOpeningALink(t *testing.T) {
 	// Given a saved Settings route from the local workspace.
 	key := "dex-last-route:" + localWorkspaceTarget
 	start := func() *nsgotest.App {
-		return nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, key: "/settings/general"}))
+		return nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, key: "/settings"}))
 	}
 	app := start()
 	app.WaitFor("id:route-header >> text:Settings", 15*time.Second)

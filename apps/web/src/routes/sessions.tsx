@@ -223,9 +223,8 @@ function SessionRow({
           {session.title || "New session"}
         </span>
         <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-          <BotAvatar bot={bot} className="size-3.5 rounded-sm text-xs" /> {bot.name} ·{" "}
-          {sessionStateName[state]} · {parent === undefined ? kind : `Started by ${parent}`} ·{" "}
-          {sessionTime(session.updatedAt)}
+          <BotAvatar bot={bot} className="size-5 rounded-md text-xs" /> {bot.name} · {sessionStateName[state]}{" "}
+          · {parent === undefined ? kind : `Started by ${parent}`} · {sessionTime(session.updatedAt)}
           {recent ? <Badge variant="secondary">Recently opened</Badge> : null}
         </span>
       </Link>

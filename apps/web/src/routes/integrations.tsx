@@ -118,6 +118,7 @@ export function IntegrationsPage({
         mode === "mcp" ? (
           <Button
             size="sm"
+
             className="dex-touch:h-10 dex-touch:rounded-lg"
             onClick={(event) => openMcp(event.currentTarget)}
           >

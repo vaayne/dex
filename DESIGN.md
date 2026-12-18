@@ -32,18 +32,70 @@ parity across Desktop and Mobile.
 
 ## 2. Aesthetic direction: Teapot Precision
 
-`dex` uses a warm, utilitarian aesthetic: warm ceramic taupe surfaces, crisp
-`1px` structural borders, high-contrast ink typography, and a single
-kiln-terracotta primary accent reserved for primary actions and human decisions.
+Dex is a calm, cold-white and near-black product. The canvas is cool Radix
+gray, panels sit on it as large-radius cards with hairline borders and soft
+shadows, and ink does the talking: near-black text, near-black pill primary
+actions, and a black user bubble. Color is rare by design — it appears only on
+Bot avatars and on state (running, needs-you, success, error). Everything else
+is the gray scale doing hierarchy work through three or more distinguishable
+steps, in both Light and Dark.
+
+All colors come from Radix Colors references (`gray`, `grayA`, `green`,
+`amber`, `red` and their alpha scales) in `dex-teapot.json`; there are no
+white or black literals and no hex values in theme source. Overlays, shadows,
+and translucent fills use the alpha scales (`grayA`, `blackA`, `whiteA`).
+Settings text and controls must still meet WCAG AA.
+
+**Type.** Web content uses Geist, with system CJK fallbacks (PingFang SC,
+Hiragino Sans GB, Noto Sans SC); code and IDs use Geist Mono. Desktop type
+tiers: page titles in the content area at 30px, weight 560, tracking −0.03em
+(`font-dex-display`; the pane title bar keeps a compact semibold echo);
+section headings at 18px weight 560; body 14–15px; auxiliary text 12–13px in
+metadata ink. The native shell keeps platform faces for its own chrome
+(see §4 dual-track).
+
+**Surfaces and layering.** Separate hierarchy with three conceptual surface
+roles mapped to shipped tokens: **canvas** (`bg-sidebar` behind everything,
+`bg-background` as the page field), **surface** (`bg-card`), and **elevated**
+(`bg-popover`). Light stacks canvas deepest (`background` gray.4, `sidebar`
+gray.2, `card`/`popover` gray.1); Dark rises (`sidebar` gray.1, `background`
+gray.3, `card` gray.4, `popover` gray.5). Panels use large radii (16px groups,
+24px composer) with a hairline border plus a soft shadow (`shadow-card`,
+`shadow-raised`) so layers read even where two steps are close. Every screen
+names itself with a desktop content title of at least 24px at display weight
+(560 or heavier) and shows at least two distinguishable background layers;
+flat single-step screens fail the design contract check.
+
+**Actions and selection.** The primary action is a near-black pill
+(`primary` = `gray.12`, foreground `gray.1`; Dark inverts through the dark
+scale). One primary action per screen or modal context. Selected rows and
+hover wells use the neutral accent tint (`accent`/`sidebar-accent` = gray.3
+Light, gray.4 Dark, ink `gray.12`), so selection is a step change, not a brand
+color. The composer is a rounded pill shell; its send action is the Chat
+screen's primary action, and the running stop action uses the same primary
+fill. User messages are inverted bubbles (`bg-foreground` / `text-background`):
+near-black with light text in Light, near-white with dark text in Dark.
+
+**State and avatars.** Status color is spent only on state: solid step-9 dots
+and step-3 tint surfaces (`green`, `amber`, `red` families), plus the shared
+needs-you amber set. Bot avatars carry the product's saturated color (Radix
+step 9 imagery). Avatar sizes: 20px inline in desktop rows, 24px in lists,
+40px on touch hosts.
+
+**Motion.** Entrances use the rise-in (`dex-rise-in`): opacity and blur settle
+while rising 8px over 1100ms on the strong ease curve, staggered where lists
+arrive together. Working state uses the ring spinner (`dex-spinner`): 15px,
+2px track in border gray, loaded quadrant in metadata ink, 0.9s linear.
+Both stop under `prefers-reduced-motion`.
 
 ### Core rules (Do / Don't)
 
-- **Do** separate hierarchy with three conceptual surface roles mapped to
-  shipped semantic tokens: **canvas** (`bg-sidebar`), **surface**
-  (`bg-background`), and **elevated** (`bg-card` / `bg-popover`). Do not create
-  literal `canvas` or `surface` token aliases in `apps/web`.
-- **Do** keep one primary focal anchor per screen. Reserve `primary` for
-  primary actions and human-in-the-loop approvals.
+- **Do** separate hierarchy with the canvas / surface / elevated roles above,
+  mapped to shipped semantic tokens. Do not create literal `canvas` or
+  `surface` token aliases in `apps/web`.
+- **Do** keep one primary action per screen. Reserve the solid `primary`
+  fill for primary actions and human-in-the-loop approvals; keep everything
+  else in the gray steps or a status tint.
 - **Do** use the shared `Button` primitive for actions. Use `StatusBadge` for
   durable state labels. Status badges include a text label and a shape marker,
   so status remains readable without color.
@@ -51,8 +103,13 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
   business components responsible for labels and actions, while primitives own
   tone, spacing, focus, and contrast.
 - **Do** render live reasoning and tool steps as a flat, single-line `Trace`
-  timeline. While a turn runs, keep the latest three steps visible and collect
-  earlier steps behind a compact `+N earlier steps` disclosure. Keep its open
+  timeline. While a turn runs, show only the latest step as one fixed-height
+  row (single-line preview; a live thought previews its first line instead of
+  streaming open) and collect earlier steps behind a compact `+N earlier steps`
+  disclosure, so new steps never shift the layout below; the tail row enters
+  with a short fade/slide (disabled under `prefers-reduced-motion`). Failed
+  steps are never hidden: they stay in the flow, collapsed, and the disclosure
+  label counts them (`+N earlier steps · M failed`). Keep the disclosure's open
   state as new steps arrive. Group consecutive read-only exploration steps within
   each part of the trace. Show failed tools as red rows with details available
   on demand. Collapse finished turns before a non-empty final answer into a
@@ -64,9 +121,9 @@ kiln-terracotta primary accent reserved for primary actions and human decisions.
   Desktop tiers from the available window size and keep touch-first ergonomics
   on touch devices.
 
-## 3. 80/20 architecture and machine-checkable primitive contracts
+## 3. 80/20 Architecture and machine-checkable primitive contracts
 
-Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% platform-native behavior for the `apps/native` shell. The Web contract has exactly two density modes, `Pointer` for Web and macOS pointer input and `Touch` for iOS and Android touch input. Web CSS must not branch on iOS versus Android. Business components must not branch on the operating system.
+Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% platform-native behavior for the `apps/native` shell. This 80/20 is an ownership split, not a color ratio. The visual direction in §2 applies identically on Web, macOS, iOS, and Android: the native shell consumes the same generated palette, so primary actions and selected states match across hosts. The Web contract has exactly two density modes, `Pointer` for Web and macOS pointer input and `Touch` for iOS and Android touch input. Web CSS must not branch on iOS versus Android. Business components must not branch on the operating system.
 
 | Surface or behavior        | Web content contract                                                    | Platform-native owner                            |
 | :------------------------- | :---------------------------------------------------------------------- | :----------------------------------------------- |
@@ -89,7 +146,11 @@ Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% pla
 | `destructive` | `negative`      | Destructive action                            |
 | `link`        | `link`          | Inline navigation                             |
 
-Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. A single visible screen must contain at most one element with `data-emphasis="accent"`. PR checks may assert this contract directly.
+Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. The `accent` variant is the solid primary fill reserved for the one primary action of a screen or modal context; `default` is the regular high-contrast action. Dialog and drawer confirms are the primary action of their modal context; the page behind them is inert.
+
+**Hierarchy floors (bidirectional).** The gray scale must visibly layer every screen: at most one solid primary action, and a display-tier page title (≥24px, weight ≥560) plus two distinguishable background layers on every core screen. Flat, single-step screens fail the design contract check (`apps/web/tests/design-contract.e2e.ts`), just as screens with competing solid primaries do. Color beyond the gray scale is spent only on Bot avatars and state.
+
+The needs-you state has one shared token set across Board and Bot avatars: amber tint ground (`orange-tint`), amber.9 solid dot or ring (`orange-solid`), and amber.11 text (`orange`). Board's Needs you section and the avatar needs-you ring use these tokens; do not introduce a separate orange ramp.
 
 `StatusBadge` must use the shared `Badge` primitive and one of the fixed tones `neutral`, `positive`, `notice`, `negative`, or `accent`. Badge text classes and status-dot classes are separate semantic slots. Positive, notice, and negative dots use `bg-green-solid`, `bg-orange-solid`, and `bg-red-solid` respectively after the generated Radix step-9 tokens land. A status text token must never style a solid status dot.
 
@@ -100,18 +161,20 @@ and the two native-only primary fills. Its `meta.sizes` map defines both size ti
 [Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
 Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
 
-| Design role    | Shipped Web token                         | Light Radix step                   | Dark Radix step                    |
-| :------------- | :---------------------------------------- | :--------------------------------- | :--------------------------------- |
-| Canvas         | `sidebar`                                 | `gray.2`                           | `gray.1`                           |
-| Surface        | `background`                              | `gray.1`                           | `gray.1`                           |
-| Elevated       | `card` / `popover`                        | `white` / `white`                  | `gray.2` / `gray.3`                |
-| Subtle         | `secondary` / `muted`                     | `gray.3`                           | `gray.3`                           |
-| Primary ink    | `foreground`                              | `gray.12`                          | `gray.12`                          |
-| Metadata ink   | `muted-foreground`                        | `gray.11`                          | `gray.11`                          |
-| Primary accent | `primary` / `ring`                        | `indigo.9`                         | `indigo.9`                         |
-| Status         | `green` / `orange` / `red`                | `green.12` / `amber.12` / `red.12` | `green.11` / `amber.11` / `red.11` |
-| Status tint    | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`    | `green.3` / `amber.3` / `red.3`    |
-| Unread dot     | `blue-solid` (avatar dot only)            | `blue.9`                           | `blue.9`                           |
+| Design role     | Shipped Web token                         | Light Radix step                    | Dark Radix step                    |
+| :-------------- | :---------------------------------------- | :---------------------------------- | :--------------------------------- |
+| Canvas          | `sidebar`                                 | `gray.2`                            | `gray.1`                           |
+| Surface         | `background`                              | `gray.4`                            | `gray.3`                           |
+| Elevated        | `card` / `popover`                        | `gray.1` / `gray.1`                 | `gray.4` / `gray.5`                |
+| Subtle          | `secondary` / `muted`                     | `gray.3`                            | `gray.5`                           |
+| Primary ink     | `foreground`                              | `gray.12`                           | `gray.12`                          |
+| Metadata ink    | `muted-foreground`                        | `gray.11`                           | `gray.11`                          |
+| Primary action  | `primary` / `ring`                        | `gray.12` (ink `gray.1`)            | `gray.12` (ink `gray.1`)           |
+| Selected tint   | `accent` / `sidebar-accent`               | `gray.3` / `gray.4` (ink `gray.12`) | `gray.5` (ink `gray.12`)           |
+| Needs-you state | `orange` / `orange-solid` / `orange-tint` | `amber.11` / `amber.9` / `amber.3`  | `amber.11` / `amber.9` / `amber.3` |
+| Status          | `green` / `orange` / `red`                | `green.11` / `amber.11` / `red.11`  | `green.11` / `amber.11` / `red.11` |
+| Unread dot      | `blue-solid` (avatar dot only)            | `blue.9`                            | `blue.9`                            |
+| Status tint     | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`     | `green.3` / `amber.3` / `red.3`    |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
 foreground ink at 12% opacity. Keep the existing desktop surfaces.
@@ -122,10 +185,14 @@ body and metadata text, `>= 3:1` for large text and UI boundaries).
 ## 4. Typography and density
 
 - **Dual-track typography**:
-  - Use the native platform sans-serif stack (`SF Pro` on macOS/iOS, `Roboto`
-    on Android, system sans on Web) for prose, navigation, and headings.
-  - Use local `JetBrains Mono Variable` for commands, tool names, logs, code,
-    shortcuts, host status, and timestamps.
+  - Web content uses Geist (`Geist Variable` first in the `--font-sans` stack,
+    then system faces carrying CJK) for prose, navigation, and headings.
+    Display titles use weight 560 with tight tracking (`font-dex-display`).
+  - The native shell keeps the platform sans stack (`SF Pro` on macOS/iOS,
+    `Roboto` on Android) for its own chrome; the embedded Web canvas uses
+    the Geist stack above.
+  - Use local `Geist Mono Variable` (JetBrains Mono fallback) for commands,
+    tool names, logs, code, shortcuts, host status, and timestamps.
   - Apply `tabular-nums` to counts, durations, and timestamps.
 - **Scale and density**: Select sizes by host OS, independently of window width.
   - Keep Desktop compact. macOS and browsers at all widths use the pointer
@@ -164,9 +231,10 @@ sets the order of the shell and workspace changes.
 
 ### Screen layout parity
 
-- **Bot identity.** Web and native use the same mascot for each Bot ID. The
-  default Bot uses the Dex teapot. Show the avatar beside Bot names in the
-  sidebar, Bots list, Chat header, Board rows, and Task Detail.
+- **Bot identity.** Web and native use the same avatar for each Bot: the
+  mascot or uploaded image the Bot chose in its settings, else the mascot its
+  ID hashes to, with the Dex teapot for the default Bot. Show the avatar beside
+  Bot names in the sidebar, Bots list, Chat header, Board rows, and Task Detail.
 - **Sidebar and drawer.** Put Search at the top of the sidebar above the four
   global views: Board, Automations (`/automations`, with `?bot=$botId` filter),
   Artifacts, and Integrations. Put Create Bot in the Bots section title. Keep
@@ -191,7 +259,7 @@ sets the order of the shell and workspace changes.
   without hover (the Bot name is always in the tooltip and accessible
   label). Unread rows can be marked read in place, one at a time or all at
   once, without opening the Session. State is drawn on the avatar (the
-  shared `BotAvatarStatus` variant): a rotating accent (indigo) arc while
+  shared `BotAvatarStatus` variant): a rotating arc in the primary ink while
   Running (static under reduced motion), a static orange ring for Needs
   you with an additional red corner dot for Failed, a blue corner dot for
   Unread, and a desaturated, dimmed avatar for Recent. Green never denotes
@@ -232,9 +300,9 @@ sets the order of the shell and workspace changes.
   The sliders button toggles the settings row above the input.
   Show the Context ring only in this row when usage is available.
   The ring opens usage details. A single line without attachments takes
-  about 54px with settings closed and 98px with settings open. Use disabled or terracotta send when idle,
-  ink stop when running without a draft, and a terracotta split button for
-  `Steer` / `Queue` and `Stop` when running with a draft.
+  about 54px with settings closed and 98px with settings open. Use disabled muted or primary send when idle,
+  and the same primary fill for the stop action and the split button for
+  `Steer` / `Queue` and `Stop` when running.
   Center the island in the reading column. Limit it to 490px when collapsed
   and 760px when expanded. Show the priority item first. For concurrent work,
   show up to two Bot avatars with a child count and a terminal or clock with
@@ -244,7 +312,7 @@ sets the order of the shell and workspace changes.
   unconfirmed reminders, checks, and processes in Monitors, omit ended
   monitors, and keep Outbox out of this island. Use tiered collapsed cues
   (red error, warm orange for needs-attention sub-sessions or unknown state,
-  terracotta pulse with live `tabular-nums` elapsed time for running processes
+  primary-ink pulse with live `tabular-nums` elapsed time for running processes
   and sub-sessions, and quiet clock with countdown for scheduled waits; hide
   the island once all work ends) while showing explicit process labels and
   on-demand live masked output tails in expanded command details. Keep approvals,
@@ -283,7 +351,7 @@ sets the order of the shell and workspace changes.
   `Bot / Settings / Page` breadcrumbs on both Web and native shells.
 - **Board.** Use a wide page (`max-w-[1120px]`) with one quick-add bar and a
   3-layer "ball in whose court" layout:
-  1. Full-width **Needs you** at the top (the single `primary` focal anchor,
+  1. Full-width **Needs you** at the top (the amber focal surface — the shared needs-you state token,
      hidden when empty): owns every `in_review` task, open `needs_attention`
      tasks, `ask_user` questions, unconfigured
      Automations, and held events, with an accurate non-duplicated count.

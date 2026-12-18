@@ -20,6 +20,7 @@ import { boardState, isClosed, partitionBoardTasks, statusLabel } from "../lib/t
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
+  const [selectionActive, setSelectionActive] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
 
   useEffect(() => {
@@ -115,7 +116,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
         </div>
       }
     >
-      <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} />
+      <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} selectionActive={selectionActive} />
 
       {tasks.isError ? (
         <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
@@ -185,7 +186,12 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
           </div>
         ) : null}
 
-        <BoardUpdates key={bot ?? "all"} results={results} botOf={botOf} />
+        <BoardUpdates
+          key={bot ?? "all"}
+          results={results}
+          botOf={botOf}
+          onSelectionActiveChange={setSelectionActive}
+        />
 
         {tasks.isSuccess && summary.isSuccess && held.isSuccess && !hasAnyContent ? (
           <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
@@ -222,14 +228,19 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
 }
 
 function BoardUpdates({
+  onSelectionActiveChange,
   results,
   botOf,
 }: {
   results: AutomationResultSummary[];
   botOf: (id: string) => Pick<Bot, "id" | "name">;
+  onSelectionActiveChange?: (active: boolean) => void;
 }) {
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const selected = new Set(results.filter((run) => selection.has(run.runId)).map((run) => run.runId));
+  useEffect(() => {
+    onSelectionActiveChange?.(selected.size > 0);
+  }, [selected.size, onSelectionActiveChange]);
   const batch = useBatchResults();
   const dismissAll = useDismissResults();
   const pending = batch.isPending || dismissAll.isPending;
@@ -301,6 +312,7 @@ function BoardUpdates({
           </Button>
           <Button
             size="sm"
+
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
             onClick={(event) => void apply("done", event)}
@@ -375,7 +387,7 @@ function BoardSection({
           {dotClass ? <span aria-hidden className={dotClass} /> : null}
           <h2
             className={cn(
-              "dex-section-label text-xs font-semibold",
+              "dex-section-label text-sm font-dex-display tracking-[-0.01em]",
               isNeeds ? "text-orange" : "text-muted-foreground",
             )}
           >
@@ -383,7 +395,7 @@ function BoardSection({
           </h2>
           <span
             className={cn(
-              "font-mono text-xs tabular-nums",
+              "font-mono text-sm tabular-nums",
               isNeeds ? "font-semibold text-orange" : "text-muted-foreground",
             )}
           >
@@ -392,12 +404,20 @@ function BoardSection({
         </div>
         {action}
       </div>
-      {children}
+      <div className={cn(isNeeds && "border-l-4 border-orange-solid pl-2")}>{children}</div>
     </section>
   );
 }
 
-function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
+function QuickAddTask({
+  bot,
+  bots,
+  selectionActive = false,
+}: {
+  bot?: string;
+  bots: Bot[];
+  selectionActive?: boolean;
+}) {
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState("");
   const client = useQueryClient();
@@ -454,7 +474,12 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
           </select>
         ) : null}
         {title.trim() ? (
-          <Button type="submit" size="xs" disabled={!canSubmit}>
+          <Button
+            type="submit"
+            size="xs"
+            variant={selectionActive ? "default" : "accent"}
+            disabled={!canSubmit}
+          >
             Add
           </Button>
         ) : null}
@@ -465,7 +490,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
 }
 
 /** Every Board row shares this shape: status, key, title, tag, Bot, time, then hover actions. */
-const groupClass = "dex-group divide-y divide-border rounded-lg bg-card px-1.5 shadow-card dex-touch:px-3";
+const groupClass = "dex-group divide-y divide-border rounded-2xl bg-card px-1.5 shadow-card dex-touch:px-3";
 
 function TaskRow({
   task,
