@@ -427,7 +427,7 @@ func TestActivityCountsOnlyOwnerActions(t *testing.T) {
 	board.TaskAttention = &[]api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "ops"}}
 	board.Automations = []api.BoardAttentionAutomation{{BotId: "editor", Name: "Digest", Setup: true}}
 	v := sessionActivity(board, nil, 0, nil, sessionKey{})
-	if v.need != 2 || len(v.targets) != 2 || len(v.tasks) != 1 || v.tasks[0].botID != "ops" || v.targets[0].route.path() != "/board/T-1" || v.targets[1].route.path() != "/b/editor/bot" {
+	if v.need != 2 || len(v.targets) != 2 || v.targets[0].route.path() != "/board/T-1" || v.targets[1].route.path() != "/b/editor/bot" {
 		t.Fatalf("task and setup: %+v", v)
 	}
 	board.Sessions = []api.BoardAttentionSession{{BotId: "ops", Id: 42, Question: &api.BoardAttentionQuestion{Id: "ask"}}}

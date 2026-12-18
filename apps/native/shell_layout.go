@@ -714,7 +714,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 						}
 						items = append(items, railButton("rail-create-bot", locales.CreateBot(cx), nil, func() { s.createBot.Set(true) }, ui.Icon(lucide.Plus, 16, colors.Muted)))
 						model := liveSessions.model()
-						if len(model.needs)+len(model.tasks)+len(model.running)+len(model.unreadDone)+len(model.recent) > 0 {
+						if len(model.needs)+len(model.running)+len(model.unreadDone)+len(model.recent) > 0 {
 							items = append(items, railDivider())
 						}
 						railAvatar := func(testID, label string, route nativeRoute, avatar core.Node) {
@@ -726,22 +726,19 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 							if row.state == api.SessionActivityStateFailed {
 								statusLabel = locales.SessionFailed(cx)
 							}
-							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 24, avatarRing("needs"), avatarDot(row, "needs"), false))
-						}
-						for _, task := range model.tasks {
-							railAvatar("rail-task-"+task.detail, task.title+" · "+locales.SessionNeedsYou(cx)+" · "+s.botName(cx, task.botID), task.route, botAvatarStatus(cx, task.botID, s.botName(cx, task.botID), 24, "needs", "", false))
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, s.botAvatarStatus(cx, row.BotID, 24, avatarRing("needs"), avatarDot(row, "needs"), false))
 						}
 						for _, row := range model.running {
 							r := row.route()
 							_, _, statusLabel := sessionStatus(cx, row.state)
-							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 24, avatarRing("running"), avatarDot(row, "running"), false))
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+statusLabel+" · "+s.botName(cx, row.BotID), r, s.botAvatarStatus(cx, row.BotID, 24, avatarRing("running"), avatarDot(row, "running"), false))
 						}
 						for _, row := range model.unreadDone {
 							r := row.route()
-							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+locales.SessionUnread(cx)+" · "+s.botName(cx, row.BotID), r, botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 24, avatarRing("unread"), avatarDot(row, "unread"), false))
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", row.BotID, row.ID), row.title+" · "+locales.SessionUnread(cx)+" · "+s.botName(cx, row.BotID), r, s.botAvatarStatus(cx, row.BotID, 24, avatarRing("unread"), avatarDot(row, "unread"), false))
 						}
 						for _, visit := range model.recent {
-							railAvatar(fmt.Sprintf("rail-session-%s-%d", visit.BotID, visit.ID), visit.Title+" · "+s.botName(cx, visit.BotID), visit.route(), botAvatarStatus(cx, visit.BotID, s.botName(cx, visit.BotID), 24, "", "", true))
+							railAvatar(fmt.Sprintf("rail-session-%s-%d", visit.BotID, visit.ID), visit.Title+" · "+s.botName(cx, visit.BotID), visit.route(), s.botAvatarStatus(cx, visit.BotID, 24, "", "", true))
 						}
 						items = append(items, railDivider(), railButton("rail-sessions", locales.AllSessions(cx), func() bool { return active().kind == routeSessions }, func() { s.open(nativeRoute{kind: routeSessions}) }, ui.Icon(lucide.Activity, 16, colors.Muted)))
 						return core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 0)}, Children: items}
@@ -860,7 +857,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		Sidebar:       []core.Node{searchRow, dockedSide},
 		SidebarFooter: sidebarFooter("sidebar", false),
 		Header: []core.Node{core.Dynamic(func(menuCx *core.Scope) core.Node {
-			if !tabs() || active().kind == routeBots {
+			// Phone shows the drawer toggle except on the Bots tab; Pad always shows it
+			// at the top-left (above the rail) so the full sidebar drawer stays reachable.
+			showToggle := (tabs() && active().kind != routeBots) || (touch && tier() == tierPad)
+			if !showToggle {
 				return nil
 			}
 			return base.Button{
@@ -870,7 +870,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				Children: []core.Node{
 					ui.Icon(lucide.PanelLeft, sizes.HeaderIcon, colors.Text),
 					core.Show{
-						When: func() bool { m := liveSessions.model(); return len(m.needs)+len(m.tasks) > 0 },
+						When: func() bool { m := liveSessions.model(); return len(m.needs) > 0 },
 						Then: func(*core.Scope) core.Node {
 							return core.View{TestID: "menu-needs-badge", Style: core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style {
 								return core.Style{Background: menuCx.Palette().Colors["warningSolid"]}

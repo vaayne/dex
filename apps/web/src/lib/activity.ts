@@ -121,13 +121,11 @@ export function activity(
     unreadDone.length && `${unreadDone.length} unread`,
   ].filter(Boolean);
 
-  // Tasks awaiting the Owner (in review or needing attention) belong to Needs you.
-  // The Board endpoint already filters them; the sidebar shows them beside questions.
-  const taskNeeds = board?.taskAttention ?? [];
+  // Tasks awaiting the Owner stay on the Board; they are not Session rows, so they
+  // never enter the sidebar's Needs you subgroup.
 
   return {
     needs: needsRows,
-    taskNeeds,
     running: runningRows,
     unreadDone: unreadRows,
     status: [...needsRows, ...runningRows, ...unreadRows],

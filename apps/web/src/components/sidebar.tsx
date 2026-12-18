@@ -381,7 +381,7 @@ function SidebarSessionGroups({
   const board = useQuery(boardAttentionOptions());
   const now = useNow();
   const visits = useRecentSessions();
-  const { needs, taskNeeds, running, unreadDone, recent } = activity(board.data, now, visits, currentKey);
+  const { needs, running, unreadDone, recent } = activity(board.data, now, visits, currentKey);
   const seen = useMutation(markSessionSeenMutation());
 
   const markRead = (session: (typeof unreadDone)[number]) => {
@@ -438,7 +438,6 @@ function SidebarSessionGroups({
     ...running.map(displayTitleOf),
     ...unreadDone.map(displayTitleOf),
     ...recent.map((session) => session.title),
-    ...taskNeeds.map((task) => task.title),
   ]) {
     titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
   }
@@ -473,7 +472,7 @@ function SidebarSessionGroups({
     />
   );
 
-  const hasGroups = needs.length + taskNeeds.length + running.length + unreadDone.length + recent.length > 0;
+  const hasGroups = needs.length + running.length + unreadDone.length + recent.length > 0;
 
   if (!hasGroups) {
     if (!board.isError) return null;
@@ -518,25 +517,6 @@ function SidebarSessionGroups({
         className="mt-2 flex flex-col items-center gap-1 border-t border-border pt-3"
       >
         {needs.map((session) => compactSessionLink(session, "needs"))}
-        {taskNeeds.map((task) => {
-          const bot = botOf(task.assigneeBotId);
-
-          const label = task.title + ", Needs you, " + bot.name;
-
-          return (
-            <Link
-              key={task.key}
-              to="/board/$taskKey"
-              params={{ taskKey: task.key }}
-              aria-label={label}
-              title={label}
-              onClick={onNavigate}
-              className={cn("flex size-9 items-center justify-center rounded-lg hover:bg-accent", current)}
-            >
-              <BotAvatarStatus bot={bot} ring="needs" className="size-6 rounded-md" />
-            </Link>
-          );
-        })}
         {running.map((session) => compactSessionLink(session, "running"))}
         {unreadDone.map((session) => compactSessionLink(session, "unread"))}
         {recent.map((session) => {
@@ -627,31 +607,10 @@ function SidebarSessionGroups({
   return (
     <nav aria-label="Sessions" className="flex flex-col gap-0.5 pt-2">
       <h2 className="px-2 pt-3 pb-1.5 text-sm font-semibold text-foreground">Sessions</h2>
-      {needs.length + taskNeeds.length > 0 ? (
+      {needs.length > 0 ? (
         <section aria-label="Needs you" className="ml-2 border-l border-border pl-1">
-          {heading("Needs you", needs.length + taskNeeds.length)}
+          {heading("Needs you", needs.length)}
           {needs.map((session) => sessionRow(session, "needs"))}
-          {taskNeeds.map((task) => {
-            const bot = botOf(task.assigneeBotId);
-
-            return (
-              <Link
-                key={task.key}
-                to="/board/$taskKey"
-                params={{ taskKey: task.key }}
-                aria-label={task.title + ", Needs you, Task, " + bot.name}
-                title={"Needs you · Task · " + bot.name}
-                onClick={onNavigate}
-                className={cn("flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 hover:bg-accent", current)}
-              >
-                <BotAvatarStatus bot={bot} ring="needs" className="size-4 rounded-sm" />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{task.title}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {(titleCounts.get(task.title) ?? 0) > 1 ? `${bot.name} · Task` : "Task"}
-                </span>
-              </Link>
-            );
-          })}
         </section>
       ) : null}
       {running.length > 0 ? (

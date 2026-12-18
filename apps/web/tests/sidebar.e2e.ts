@@ -292,7 +292,11 @@ test("groups sidebar sessions as Running, Unread, then Recent with status names"
     expect(hierarchy.runningBorderLeftWidth).toBe("1px");
 
     // An unread row can be marked read without opening it; it leaves Unread immediately.
-    await sidebar.getByRole("button", { name: /^Mark .* as read$/ }).click();
+    await browser
+      .locator(
+        `#desktop-sidebar nav[aria-label="Sessions"] div.group:has(> a[href="${unreadPath}"]) > button`,
+      )
+      .click();
     await expect(browser.locator(`#desktop-sidebar a[href="${unreadPath}"]`)).toHaveCount(0, {
       timeout: 15_000,
     });
@@ -692,6 +696,8 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
   await expect(browser).toHaveURL(path);
   // Opening the child records a visit, so the sidebar Recent group now links to it once
   // (the hidden mobile drawer mounts a second copy, so count visible links only).
+  // Recent excludes the currently open Session, so step away first, then come back.
+  await app.open("/board");
   await expect
     .poll(() =>
       browser.evaluate(
@@ -703,6 +709,7 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
       ),
     )
     .toBe(1);
+  await app.open(path);
   await browser.reload();
   await screen.getByRole("textbox", `Message ${owner.name}`).fill("Owner follow-up");
   await screen.getByRole("button", "Send message", { exact: true }).click();

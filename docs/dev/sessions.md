@@ -89,7 +89,7 @@ Activity groups work across Bots. It uses the Board attention snapshot and held 
 
 The sidebar Sessions group (below Bots, a parallel first-level group) shows these as indented subgroups, each with a count; empty subgroups are hidden:
 
-- **Needs you** lists open questions and approvals, Tasks that need attention (marked `Task`), and failures. Opening Board to decide on a held event or configure an Automation uses the Board counts, which also include held totals and automation setup; those do not appear as Session rows. Automation results stay in Updates.
+- **Needs you** lists open questions and approvals, and failures. Tasks never appear as Session rows: Task state stays on the Board, whose counts also include Tasks needing attention, held totals, and automation setup; none of those are Session rows. Opening Board to decide on a held event or configure an Automation uses those Board counts. Automation results stay in Updates.
 - **Running** lists running, queued, stalled, and offline Sessions, plus Sessions with active Monitors. Main appears here only with an active Monitor. Sessions in Needs you do not repeat here.
 - **Unread** lists finished top-level results the Owner has not read. Each row can be marked read in place, and the subgroup heading offers Mark all read; opening the Session also marks it read (see below).
 - **Recent** lists local visits not already shown above, at most five rows. The Sessions footer opens **All sessions**.

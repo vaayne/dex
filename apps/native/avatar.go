@@ -27,7 +27,7 @@ func botAvatarFor(id, name, avatar string, uploaded []byte, size core.Points) co
 // Session state drawn on the Bot avatar, mirroring Web BotAvatarStatus: a rotating accent arc
 // while Running, a static warning ring while it Needs you, and a corner dot for Unread (blue)
 // or Failed (red). Recent avatars are dimmed. At most a ring plus a dot.
-func (s *workspaceShell) botAvatarStatus(cx *core.Scope, id, name string, size core.Points, ring, dot string, dim bool) core.Node {
+func (s *workspaceShell) botAvatarStatus(cx *core.Scope, id string, size core.Points, ring, dot string, dim bool) core.Node {
 	avatar := s.botAvatarNode(id, size)
 	if dim {
 		avatar = core.View{StyleFunc: func() core.Style { return core.Style{Opacity: core.Alpha(0.55)} }, Children: []core.Node{avatar}}

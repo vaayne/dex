@@ -173,7 +173,7 @@ Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the
 | Selected tint   | `accent` / `sidebar-accent`               | `gray.3` / `gray.4` (ink `gray.12`) | `gray.5` (ink `gray.12`)           |
 | Needs-you state | `orange` / `orange-solid` / `orange-tint` | `amber.11` / `amber.9` / `amber.3`  | `amber.11` / `amber.9` / `amber.3` |
 | Status          | `green` / `orange` / `red`                | `green.11` / `amber.11` / `red.11`  | `green.11` / `amber.11` / `red.11` |
-| Unread dot      | `blue-solid` (avatar dot only)            | `blue.9`                            | `blue.9`                            |
+| Unread dot      | `blue-solid` (avatar dot only)            | `blue.9`                            | `blue.9`                           |
 | Status tint     | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`     | `green.3` / `amber.3` / `red.3`    |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
@@ -251,9 +251,10 @@ sets the order of the shell and workspace changes.
   put All sessions at `/sessions` as the Sessions group's own bottom entry
   (pinned below the scrolling groups on Web, last inside the group on
   Native). A Session appears in only its highest-priority subgroup: Needs
-  you holds open questions, Tasks in review or needing attention (marked
-  `Task`), and failures; Running holds in-progress turns; Unread holds
-  finished results the Owner has not read. Rows are a single line — status
+  you holds open questions and failures; Running holds in-progress turns;
+  Unread holds finished results the Owner has not read. Tasks never appear
+  as Session rows — Task state stays on the Board, out of Needs you.
+  Rows are a single line — status
   avatar plus title; when a title repeats across the visible subgroups the
   row also shows its Bot name and `#id` so duplicates stay distinguishable
   without hover (the Bot name is always in the tooltip and accessible

@@ -117,7 +117,6 @@ type activityPill struct {
 
 type sessionActivityView struct {
 	needs      []activityRow
-	tasks      []activityTarget
 	targets    []activityTarget
 	heldNote   string
 	running    []activityRow
@@ -197,7 +196,6 @@ func sessionActivity(board *api.BoardAttention, held *api.ListHeldEvents200JSONR
 		if board.TaskAttention != nil {
 			for _, task := range *board.TaskAttention {
 				target := activityTarget{id: "task-" + task.Key, title: task.Title, detail: task.Key, botID: task.AssigneeBotId, route: nativeRoute{kind: routeTask, taskKey: task.Key}}
-				view.tasks = append(view.tasks, target)
 				view.targets = append(view.targets, target)
 			}
 		}
@@ -484,11 +482,6 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 				count++
 			}
 		}
-		for _, task := range m.tasks {
-			if task.title == title {
-				count++
-			}
-		}
 		if count <= 1 {
 			return ""
 		}
@@ -505,7 +498,7 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 			count := 0
 			switch group {
 			case "needs":
-				count = len(m.needs) + len(m.tasks)
+				count = len(m.needs)
 			case "running":
 				count = len(m.running)
 			case "unread":
@@ -548,9 +541,9 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 		avatar := core.Dynamic(func(*core.Scope) core.Node {
 			row, group, ok := findLive(key)
 			if !ok {
-				return s.botAvatarStatus(cx, key.BotID, s.botName(cx, key.BotID), 20, "", "", false)
+				return s.botAvatarStatus(cx, key.BotID, 20, "", "", false)
 			}
-			return s.botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 20, avatarRing(group), avatarDot(row, group), group == "recent")
+			return s.botAvatarStatus(cx, row.BotID, 20, avatarRing(group), avatarDot(row, group), group == "recent")
 		})
 		return core.View{
 			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 16}},
@@ -580,29 +573,10 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 
 	section := ui.SidebarSection{Title: locales.Sessions(cx), TestID: "sidebar-sessions"}
 
-	if len(model.needs)+len(model.tasks) > 0 {
+	if len(model.needs) > 0 {
 		section.Items = append(section.Items, headingItem(locales.SessionNeedsYou(cx), "needs", "sidebar-sessions-needs"))
 		for _, row := range model.needs {
 			section.Items = append(section.Items, item(row, "needs"))
-		}
-		for _, task := range model.tasks {
-			taskTitle := task.title + " · " + locales.SessionTask(cx)
-			section.Items = append(section.Items, ui.SidebarItem{
-				ID: task.route.path(), Text: taskTitle,
-				Content: core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 16}},
-					Children: []core.Node{
-						s.botAvatarStatus(cx, task.botID, s.botName(cx, task.botID), 20, "needs", "", false),
-						core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
-							core.Text{Content: taskTitle, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail})},
-							core.Show{When: func() bool { return subtitleFor(task.title, task.botID, "") != "" }, Then: func(*core.Scope) core.Node {
-								return core.Text{ContentFunc: func() string { return subtitleFor(task.title, task.botID, "") }, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)}
-							}},
-						}},
-					},
-				},
-				TestID: "sidebar-task-" + task.detail,
-			})
 		}
 	}
 	if len(model.running) > 0 {

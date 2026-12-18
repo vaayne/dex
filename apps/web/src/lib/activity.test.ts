@@ -92,7 +92,7 @@ test("a done Session holding active Monitors stays only in Running, not in unrea
   expect(view.unreadDone).toEqual([]);
 });
 
-test("an in-review Task joins Needs you beside open questions", () => {
+test("an in-review Task stays out of the sidebar Needs you group", () => {
   const board = {
     sessions: [session(1, "attention"), session(2, "running", { busy: true })],
     recent: [],
@@ -104,7 +104,7 @@ test("an in-review Task joins Needs you beside open questions", () => {
   const view = activity(board, 10, [], undefined);
 
   expect(view.needs.map(({ id }) => id)).toEqual([1]);
-  expect(view.taskNeeds).toEqual([{ key: "T-9", title: "Review the fix", assigneeBotId: "ops" }]);
+  expect("taskNeeds" in view).toBe(false);
 });
 
 test("Unread is its own group and Recent visits are capped at five on their own", () => {
