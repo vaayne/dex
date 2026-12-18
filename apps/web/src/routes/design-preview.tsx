@@ -14,7 +14,7 @@ import { cn } from "../lib/utils";
 // shipped primitives with fixed specimens so token, density, and state
 // changes can be reviewed without seeded product data. The single accent
 // Button below is deliberate: the one-primary-action rule applies here too.
-const colorRoles: readonly (readonly [string, string])[] = [
+const colorRoles: readonly (readonly [string, string, string?])[] = [
   ["sidebar", "bg-sidebar"],
   ["background", "bg-background"],
   ["card", "bg-card"],
@@ -30,13 +30,13 @@ const colorRoles: readonly (readonly [string, string])[] = [
   ["border", "bg-border"],
   ["input", "bg-input"],
   ["ring", "bg-ring"],
-  ["green", "bg-green"],
+  ["green", "text-green", "Aa"],
   ["green-tint", "bg-green-tint"],
   ["green-solid", "bg-green-solid"],
-  ["orange", "bg-orange"],
+  ["orange", "text-orange", "Aa"],
   ["orange-tint", "bg-orange-tint"],
   ["orange-solid", "bg-orange-solid"],
-  ["red", "bg-red"],
+  ["red", "text-red", "Aa"],
   ["red-tint", "bg-red-tint"],
   ["red-solid", "bg-red-solid"],
   ["blue-solid", "bg-blue-solid"],
@@ -141,9 +141,16 @@ export function DesignPreviewPage() {
               Alpha roles keep real transparency.
             </p>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-              {colorRoles.map(([name, swatch]) => (
+              {colorRoles.map(([name, swatch, sample]) => (
                 <div key={name} className="space-y-1.5">
-                  <div className={cn("h-10 rounded-dex-field border border-border", swatch)} />
+                  <div
+                    className={cn(
+                      "grid h-10 place-items-center rounded-dex-field border border-border",
+                      swatch,
+                    )}
+                  >
+                    {sample}
+                  </div>
                   <p className="font-mono text-xs text-muted-foreground">{name}</p>
                 </div>
               ))}

@@ -3,6 +3,8 @@
 set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+# Keep git grep in the repository when a hook supplies GIT_WORK_TREE=.
+if [[ -n ${GIT_WORK_TREE:-} ]]; then export GIT_WORK_TREE="$root"; fi
 cd "$root/apps/web"
 
 mode="${1:-all}"
