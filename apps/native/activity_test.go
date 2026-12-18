@@ -217,13 +217,20 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 				Bots: []api.Bot{
 					{ID: "default", Name: "Dex", Activity: &api.BotActivity{AutomationFailed: true}},
 					{ID: "worker", Name: "Worker", Activity: &api.BotActivity{ActiveSessions: 1}},
+					{ID: "quiet", Name: "Quiet", Activity: &api.BotActivity{ActiveSessions: 1}},
 				},
 			})
 			return
 		case r.Method == http.MethodGet && r.URL.Path == "/api/board/attention":
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.MarshalWrite(w, api.BoardAttention{
-				TaskAttention: &[]api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "default"}},
+				Sessions: []api.BoardAttentionSession{
+					{BotId: "default", Id: 100, Title: "Main", Main: true, State: api.BoardAttentionSessionStateAttention, Question: &api.BoardAttentionQuestion{Id: "ask-1", Text: "Review?", Options: []string{"Yes"}}},
+					{BotId: "worker", Id: 200, Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning, Busy: true},
+					// A child session alone never lights its Bot status dot, and ActiveSessions is ignored.
+					{BotId: "quiet", Id: 300, Title: "Child", Main: false, State: api.BoardAttentionSessionStateRunning, Busy: true},
+				},
+				TaskAttention: &[]api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "quiet"}},
 				Results:       []api.AutomationResultSummary{{BotId: "worker"}},
 			})
 			return
@@ -256,6 +263,7 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 	}
 
 	// Bot status dot colors: needs -> Warning (orange), working -> Accent (terracotta).
+	app.WaitFor("id:sidebar-bots >> text:Quiet", 10*time.Second)
 	needsDot := app.WaitFor("id:bot-status-default", 10*time.Second)
 	if needsDot.Style.Background != theme.Light.Warning {
 		t.Fatalf("default bot needs dot = %v, want Warning %v", needsDot.Style.Background, theme.Light.Warning)
@@ -264,9 +272,12 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 	if workingDot.Style.Background != theme.Light.Accent {
 		t.Fatalf("worker bot working dot = %v, want Accent %v", workingDot.Style.Background, theme.Light.Accent)
 	}
+	if app.Exists("id:bot-status-quiet") {
+		t.Fatal("quiet bot status dot is lit by a child session or task")
+	}
 
-	// The review adds one item to the badge. Automation updates add none.
-	app.WaitUntil(10*time.Second, func() bool { return app.Badge == 1 })
+	// The Main question and Review each add one item to the badge. Automation updates add none.
+	app.WaitUntil(10*time.Second, func() bool { return app.Badge == 2 })
 
 	// Resize to Pad tier and check rail indicators and bot status colors.
 	app.Resize(800, 760)
@@ -282,6 +293,9 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 	}
 	if app.WaitFor("id:rail-bot-status-worker", 10*time.Second).Style.Background != theme.Light.Accent {
 		t.Fatal("pad rail worker bot working dot is not Accent")
+	}
+	if app.Exists("id:rail-bot-status-quiet") {
+		t.Fatal("pad rail quiet bot status dot is lit by a child session or task")
 	}
 }
 

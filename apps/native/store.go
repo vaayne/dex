@@ -298,6 +298,33 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 	return count, working
 }
 
+// Match Web's botStatus: only the Bot's Main session lights its status dot.
+func botStatusFor(attention *api.BoardAttention, botID string, now int64) string {
+	if attention == nil {
+		return ""
+	}
+	needs, working := false, false
+	for _, session := range attention.Sessions {
+		if !session.Main || session.BotId != botID {
+			continue
+		}
+		state := boardSessionState(session, now)
+		if session.Question != nil || state == api.SessionActivityStateAttention || state == sessionStalledState {
+			needs = true
+		}
+		if state == api.SessionActivityStateRunning || state == api.SessionActivityStateQueued {
+			working = true
+		}
+	}
+	if needs {
+		return "needs"
+	}
+	if working {
+		return "working"
+	}
+	return ""
+}
+
 func questionNotificationTitle(base string, session api.BoardAttentionSession, bots []api.Bot) string {
 	var parts []string
 	if session.TaskKey != nil {
@@ -335,14 +362,11 @@ func sessionWaits(c api.BoardAttentionSession) bool {
 }
 
 func (s *workspaceStore) botStatus(bot api.Bot) string {
-	count, working := attentionForBot(s.attention.Get(), bot.ID)
-	if count > 0 {
-		return "needs"
+	now := time.Now().UnixMilli()
+	if s.now != nil {
+		now = s.now()
 	}
-	if working > 0 || bot.Activity != nil && bot.Activity.ActiveSessions > 0 {
-		return "working"
-	}
-	return ""
+	return botStatusFor(s.attention.Get(), bot.ID, now)
 }
 
 func workspaceCounts(attention *api.BoardAttention, held *api.ListHeldEvents200JSONResponse) (int, int) {

@@ -162,9 +162,7 @@ function FullShell() {
 
   const attention = attentionCount > 0;
 
-  const statuses = new Map(
-    (bots.data?.bots ?? []).map((bot) => [bot.id!, botStatus(bot.id!, summary.data, bot.activity)]),
-  );
+  const statuses = new Map((bots.data?.bots ?? []).map((bot) => [bot.id!, botStatus(bot.id!, summary.data)]));
 
   const [menu, setMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);

@@ -47,7 +47,7 @@ export function BotsPage() {
         <Panel>
           <ul aria-label="Bots" className="divide-y divide-border">
             {bots.data.bots.map((bot) => {
-              const status = botStatus(bot.id!, attention.data, bot.activity);
+              const status = botStatus(bot.id!, attention.data);
 
               return (
                 <li key={bot.id}>
