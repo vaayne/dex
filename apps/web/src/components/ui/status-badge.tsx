@@ -1,6 +1,7 @@
-/* oxlint-disable */
-import { cva, type VariantProps } from "class-variance-authority";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+
+export type StatusBadgeTone = "neutral" | "positive" | "notice" | "negative" | "accent";
 
 export type StatusBadgeStatus =
   | "ready"
@@ -19,51 +20,33 @@ export type StatusBadgeStatus =
   | "offline"
   | "idle";
 
-type StatusBadgeMeta = {
-  label: string;
-  tone: "neutral" | "accent" | "success" | "warning" | "danger";
-  marker: "ring" | "dot" | "check" | "dash" | "cross" | "alert";
+const statusMeta: Record<StatusBadgeStatus, { label: string; tone: StatusBadgeTone }> = {
+  ready: { label: "Ready", tone: "neutral" },
+  in_progress: { label: "In progress", tone: "accent" },
+  in_review: { label: "In review", tone: "notice" },
+  done: { label: "Done", tone: "positive" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+  blocked: { label: "Blocked", tone: "notice" },
+  needs_attention: { label: "Needs attention", tone: "notice" },
+  needs_input: { label: "Needs input", tone: "notice" },
+  waiting: { label: "Waiting", tone: "neutral" },
+  working: { label: "Working", tone: "accent" },
+  deciding: { label: "Deciding", tone: "accent" },
+  queued: { label: "Queued", tone: "neutral" },
+  failed: { label: "Failed", tone: "negative" },
+  offline: { label: "Offline", tone: "neutral" },
+  idle: { label: "Idle", tone: "neutral" },
 };
 
-const statusMeta: Record<StatusBadgeStatus, StatusBadgeMeta> = {
-  ready: { label: "Ready", tone: "neutral", marker: "ring" },
-  in_progress: { label: "In progress", tone: "accent", marker: "dot" },
-  in_review: { label: "In review", tone: "warning", marker: "alert" },
-  done: { label: "Done", tone: "success", marker: "check" },
-  cancelled: { label: "Cancelled", tone: "neutral", marker: "cross" },
-  blocked: { label: "Blocked", tone: "warning", marker: "alert" },
-  needs_attention: { label: "Needs attention", tone: "warning", marker: "alert" },
-  needs_input: { label: "Needs input", tone: "warning", marker: "alert" },
-  waiting: { label: "Waiting", tone: "neutral", marker: "dash" },
-  working: { label: "Working", tone: "accent", marker: "dot" },
-  deciding: { label: "Deciding", tone: "accent", marker: "dot" },
-  queued: { label: "Queued", tone: "neutral", marker: "dash" },
-  failed: { label: "Failed", tone: "danger", marker: "cross" },
-  offline: { label: "Offline", tone: "neutral", marker: "dash" },
-  idle: { label: "Idle", tone: "neutral", marker: "ring" },
+const toneClasses: Record<StatusBadgeTone, string> = {
+  neutral: "bg-secondary text-muted-foreground",
+  positive: "bg-green-tint text-green",
+  notice: "bg-orange-tint text-orange",
+  negative: "bg-red-tint text-red",
+  accent: "bg-primary/10 text-primary",
 };
 
-const statusBadgeVariants = cva(
-  "inline-flex h-6 w-fit shrink-0 items-center gap-1.5 rounded-full border px-2 text-xs font-medium whitespace-nowrap",
-  {
-    variants: {
-      tone: {
-        neutral: "border-border bg-secondary text-muted-foreground",
-        accent: "border-primary/25 bg-primary/10 text-primary",
-        success: "border-green/25 bg-green-tint text-green",
-        warning: "border-orange/25 bg-orange-tint text-orange",
-        danger: "border-red/25 bg-red-tint text-red",
-      },
-      size: {
-        sm: "h-5 px-1.5 text-xs",
-        md: "h-6 px-2 text-xs",
-      },
-    },
-    defaultVariants: { tone: "neutral", size: "md" },
-  },
-);
-
-export function statusBadgeMeta(status: StatusBadgeStatus): StatusBadgeMeta {
+export function statusBadgeMeta(status: StatusBadgeStatus) {
   return statusMeta[status];
 }
 
@@ -71,41 +54,34 @@ export function StatusBadge({
   status,
   label,
   tone,
-  size,
+  dot = true,
+  size = "md",
   className,
   ...props
-}: React.ComponentProps<"span"> &
-  VariantProps<typeof statusBadgeVariants> & {
-    status: StatusBadgeStatus;
-    label?: string;
-  }) {
+}: React.ComponentProps<typeof Badge> & {
+  status: StatusBadgeStatus;
+  tone?: StatusBadgeTone;
+  label?: string;
+  dot?: boolean;
+  size?: "sm" | "md";
+}) {
   const meta = statusMeta[status];
-  const marker = {
-    ring: { className: "size-1.5 rounded-full border border-current", glyph: "" },
-    dot: { className: "size-1.5 rounded-full bg-current", glyph: "" },
-    check: { className: "text-xs leading-none", glyph: "✓" },
-    dash: { className: "text-xs leading-none", glyph: "–" },
-    cross: { className: "text-xs leading-none", glyph: "×" },
-    alert: { className: "text-xs leading-none font-bold", glyph: "!" },
-  }[meta.marker];
+  const resolvedTone = tone ?? meta.tone;
 
   return (
-    <span
+    <Badge
       data-slot="status-badge"
       data-status={status}
-      data-tone={tone ?? meta.tone}
-      className={cn(statusBadgeVariants({ tone: tone ?? meta.tone, size }), className)}
+      data-tone={resolvedTone}
+      className={cn(
+        toneClasses[resolvedTone],
+        size === "sm" ? "h-5 px-1.5 text-xs" : "h-6 px-2 text-xs",
+        className,
+      )}
       {...props}
     >
-      <span
-        aria-hidden
-        className={cn("inline-flex size-3 shrink-0 items-center justify-center", marker.className)}
-      >
-        {marker.glyph}
-      </span>
-      <span>{label ?? meta.label}</span>
-    </span>
+      {dot && <span aria-hidden className="size-1.5 rounded-full bg-current" />}
+      {label ?? meta.label}
+    </Badge>
   );
 }
-
-export { statusBadgeVariants };

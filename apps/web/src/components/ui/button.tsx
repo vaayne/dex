@@ -8,7 +8,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/95 dark:hover:bg-primary/80",
+        default: "bg-foreground text-background hover:bg-foreground/90",
+        accent: "bg-primary text-primary-foreground hover:bg-primary/95 dark:hover:bg-primary/85",
         outline:
           "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:bg-transparent dark:hover:bg-input/30",
         secondary:
@@ -17,10 +18,6 @@ const buttonVariants = cva(
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
-        success:
-          "border-green/25 bg-green-tint text-green hover:bg-green-tint/80 focus-visible:border-green/40 focus-visible:ring-green/20",
-        warning:
-          "border-orange/25 bg-orange-tint text-orange hover:bg-orange-tint/80 focus-visible:border-orange/40 focus-visible:ring-orange/20",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
@@ -32,7 +29,6 @@ const buttonVariants = cva(
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
         "icon-lg": "size-10",
-        touch: "min-h-11 min-w-11 gap-1.5 px-4",
       },
     },
     defaultVariants: {
@@ -48,9 +44,20 @@ function Button({
   size = "default",
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  const emphasis = {
+    accent: "accent",
+    default: "primary",
+    secondary: "secondary",
+    outline: "outline",
+    ghost: "quiet",
+    destructive: "negative",
+    link: "link",
+  }[variant ?? "default"];
+
   return (
     <ButtonPrimitive
       data-slot="button"
+      data-emphasis={emphasis}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />
