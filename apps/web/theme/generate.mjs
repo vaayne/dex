@@ -162,7 +162,7 @@ function assertSchema(colors, darkMode) {
     if (step(role) < 11 || step(role) > 12) throw new Error(`${role} must use step 11-12`);
 
   for (const role of roleRules.surfaces)
-    if (!/^gray\.[1-4]$/.test(colors[role])) throw new Error(`${role} must use a Radix gray.1-4 step`);
+    if (!/^gray\.[1-5]$/.test(colors[role])) throw new Error(`${role} must use a Radix gray.1-5 step`);
 
   const lum = (role) => {
     const c = resolve(colors[role], darkMode);

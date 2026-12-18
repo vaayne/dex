@@ -45,7 +45,7 @@ test("theme drift reports each stale artifact without rewriting it", () => {
       write(path, baseline[i]!);
     }
 
-    write(source, theme.replace("gray.1", "gray.2"));
+    write(source, theme.replace('"sidebar": "gray.2"', '"sidebar": "gray.3"'));
 
     const checked = run("--check");
 

@@ -53,7 +53,7 @@ export function BotAvatar({ bot, className }: { bot: Pick<Bot, "id" | "name">; c
 export function BotMeta({ bot, suffix }: { bot: Pick<Bot, "id" | "name">; suffix?: string }) {
   return (
     <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-      <BotAvatar bot={bot} className="size-3.5 shrink-0 rounded-sm text-xs" />
+      <BotAvatar bot={bot} className="size-5 shrink-0 rounded-md text-xs" />
       <span className={cn("truncate", suffix ? "max-w-1/2 shrink-0" : "min-w-0")}>{bot.name}</span>
       {suffix ? (
         <>

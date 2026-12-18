@@ -387,7 +387,7 @@ function BoardSection({
           {dotClass ? <span aria-hidden className={dotClass} /> : null}
           <h2
             className={cn(
-              "dex-section-label text-xs font-semibold",
+              "dex-section-label text-sm font-dex-display tracking-[-0.01em]",
               isNeeds ? "text-orange" : "text-muted-foreground",
             )}
           >
@@ -395,7 +395,7 @@ function BoardSection({
           </h2>
           <span
             className={cn(
-              "font-mono text-xs tabular-nums",
+              "font-mono text-sm tabular-nums",
               isNeeds ? "font-semibold text-orange" : "text-muted-foreground",
             )}
           >
@@ -404,7 +404,7 @@ function BoardSection({
         </div>
         {action}
       </div>
-      <div className={cn("rounded-xl p-1.5", isNeeds && "bg-orange-tint")}>{children}</div>
+      <div className={cn(isNeeds && "border-l-4 border-orange-solid pl-2")}>{children}</div>
     </section>
   );
 }

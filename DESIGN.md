@@ -48,23 +48,23 @@ Settings text and controls must still meet WCAG AA.
 
 **Type.** Web content uses Geist, with system CJK fallbacks (PingFang SC,
 Hiragino Sans GB, Noto Sans SC); code and IDs use Geist Mono. Desktop type
-tiers: display/page titles at 24px, weight 560, tracking −0.03em; pane titles
-at 18px, weight 560, tracking −0.02em (`font-dex-display`); body 14–15px;
-auxiliary text 12–13px in metadata ink. The native shell keeps platform faces
-for its own chrome (see §4 dual-track).
+tiers: page titles in the content area at 30px, weight 560, tracking −0.03em
+(`font-dex-display`; the pane title bar keeps a compact semibold echo);
+section headings at 18px weight 560; body 14–15px; auxiliary text 12–13px in
+metadata ink. The native shell keeps platform faces for its own chrome
+(see §4 dual-track).
 
 **Surfaces and layering.** Separate hierarchy with three conceptual surface
 roles mapped to shipped tokens: **canvas** (`bg-sidebar` behind everything,
 `bg-background` as the page field), **surface** (`bg-card`), and **elevated**
-(`bg-popover`). Light stacks canvas deepest (`background` gray.3, `sidebar`
+(`bg-popover`). Light stacks canvas deepest (`background` gray.4, `sidebar`
 gray.2, `card`/`popover` gray.1); Dark rises (`sidebar` gray.1, `background`
-gray.2, `card` gray.3, `popover` gray.4). Panels use large radii (16px groups,
+gray.3, `card` gray.4, `popover` gray.5). Panels use large radii (16px groups,
 24px composer) with a hairline border plus a soft shadow (`shadow-card`,
 `shadow-raised`) so layers read even where two steps are close. Every screen
-names itself at display weight (560 or heavier: the 24px display tier on
-standalone framed pages, the compact semibold pane header in-pane) and shows
-at least two distinguishable background layers; flat single-step screens fail
-the design contract check.
+names itself with a desktop content title of at least 24px at display weight
+(560 or heavier) and shows at least two distinguishable background layers;
+flat single-step screens fail the design contract check.
 
 **Actions and selection.** The primary action is a near-black pill
 (`primary` = `gray.12`, foreground `gray.1`; Dark inverts through the dark
@@ -143,7 +143,7 @@ Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% pla
 
 Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. The `accent` variant is the solid primary fill reserved for the one primary action of a screen or modal context; `default` is the regular high-contrast action. Dialog and drawer confirms are the primary action of their modal context; the page behind them is inert.
 
-**Hierarchy floors (bidirectional).** The gray scale must visibly layer every screen: at most one solid primary action, and a display-weight page title plus two distinguishable background layers on every core screen. Flat, single-step screens fail the design contract check (`apps/web/tests/design-contract.e2e.ts`), just as screens with competing solid primaries do. Color beyond the gray scale is spent only on Bot avatars and state.
+**Hierarchy floors (bidirectional).** The gray scale must visibly layer every screen: at most one solid primary action, and a display-tier page title (≥24px, weight ≥560) plus two distinguishable background layers on every core screen. Flat, single-step screens fail the design contract check (`apps/web/tests/design-contract.e2e.ts`), just as screens with competing solid primaries do. Color beyond the gray scale is spent only on Bot avatars and state.
 
 The needs-you state has one shared token set across Board and Bot avatars: amber tint ground (`orange-tint`), amber.9 solid dot or ring (`orange-solid`), and amber.11 text (`orange`). Board's Needs you section and the avatar needs-you ring use these tokens; do not introduce a separate orange ramp.
 
@@ -156,19 +156,19 @@ and the two native-only primary fills. Its `meta.sizes` map defines both size ti
 [Web CSS](apps/web/theme/tokens.gen.css) and the [native sRGB palette](apps/native/internal/theme/tokens_gen.go).
 Web layout stays in `apps/web/src/styles.css`. Native chrome and widgets use the generated palette.
 
-| Design role     | Shipped Web token                         | Light Radix step                   | Dark Radix step                    |
-| :-------------- | :---------------------------------------- | :--------------------------------- | :--------------------------------- |
-| Canvas          | `sidebar`                                 | `gray.2`                           | `gray.1`                           |
-| Surface         | `background`                              | `gray.3`                           | `gray.2`                           |
-| Elevated        | `card` / `popover`                        | `gray.1` / `gray.1`                | `gray.3` / `gray.4`                |
-| Subtle          | `secondary` / `muted`                     | `gray.3`                           | `gray.4`                           |
-| Primary ink     | `foreground`                              | `gray.12`                          | `gray.12`                          |
-| Metadata ink    | `muted-foreground`                        | `gray.11`                          | `gray.11`                          |
-| Primary action  | `primary` / `ring`                        | `gray.12` (ink `gray.1`)           | `gray.12` (ink `gray.1`)           |
-| Selected tint   | `accent` / `sidebar-accent`               | `gray.3` (ink `gray.12`)           | `gray.4` (ink `gray.12`)           |
-| Needs-you state | `orange` / `orange-solid` / `orange-tint` | `amber.11` / `amber.9` / `amber.3` | `amber.11` / `amber.9` / `amber.3` |
-| Status          | `green` / `orange` / `red`                | `green.11` / `amber.11` / `red.11` | `green.11` / `amber.11` / `red.11` |
-| Status tint     | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`    | `green.3` / `amber.3` / `red.3`    |
+| Design role     | Shipped Web token                         | Light Radix step                    | Dark Radix step                    |
+| :-------------- | :---------------------------------------- | :---------------------------------- | :--------------------------------- |
+| Canvas          | `sidebar`                                 | `gray.2`                            | `gray.1`                           |
+| Surface         | `background`                              | `gray.4`                            | `gray.3`                           |
+| Elevated        | `card` / `popover`                        | `gray.1` / `gray.1`                 | `gray.4` / `gray.5`                |
+| Subtle          | `secondary` / `muted`                     | `gray.3`                            | `gray.5`                           |
+| Primary ink     | `foreground`                              | `gray.12`                           | `gray.12`                          |
+| Metadata ink    | `muted-foreground`                        | `gray.11`                           | `gray.11`                          |
+| Primary action  | `primary` / `ring`                        | `gray.12` (ink `gray.1`)            | `gray.12` (ink `gray.1`)           |
+| Selected tint   | `accent` / `sidebar-accent`               | `gray.3` / `gray.4` (ink `gray.12`) | `gray.5` (ink `gray.12`)           |
+| Needs-you state | `orange` / `orange-solid` / `orange-tint` | `amber.11` / `amber.9` / `amber.3`  | `amber.11` / `amber.9` / `amber.3` |
+| Status          | `green` / `orange` / `red`                | `green.11` / `amber.11` / `red.11`  | `green.11` / `amber.11` / `red.11` |
+| Status tint     | `green-tint` / `orange-tint` / `red-tint` | `green.3` / `amber.3` / `red.3`     | `green.3` / `amber.3` / `red.3`    |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
 foreground ink at 12% opacity. Keep the existing desktop surfaces.

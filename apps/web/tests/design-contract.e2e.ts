@@ -30,12 +30,13 @@ test.describe("design contracts", () => {
           style.visibility !== "hidden" &&
           rect.width > 0 &&
           rect.height > 0 &&
+          parseFloat(style.fontSize) >= 24 &&
           parseInt(style.fontWeight, 10) >= 560
         );
       });
 
       if (titledRoutes.includes(route))
-        expect(titleTier, `${route} has no display-weight page title`).toBe(true);
+        expect(titleTier, `${route} has no display-tier page title`).toBe(true);
 
       // Hierarchy floor: at least two distinguishable background layers
       // (sidebar canvas, page field, first card panel).

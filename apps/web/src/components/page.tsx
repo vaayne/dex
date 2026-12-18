@@ -247,11 +247,7 @@ export function FramedPage(props: PageProps) {
   const inTitleBar = !breadcrumb && !nativeMobileTabs && !mobileParent;
 
   const barTitle = inTitleBar ? (
-    <h1
-      id="page-title"
-      tabIndex={-1}
-      className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold outline-none"
-    >
+    <div className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
       {/* The area is visual context. The heading name stays the page title. */}
       {headerTitle === title ? (
         <span className="truncate">{title}</span>
@@ -267,7 +263,7 @@ export function FramedPage(props: PageProps) {
         </>
       )}
       {badge}
-    </h1>
+    </div>
   ) : (
     (breadcrumb ?? headerTitle)
   );
@@ -288,9 +284,20 @@ export function FramedPage(props: PageProps) {
         )}
       >
         {inTitleBar ? (
-          description ? (
-            <p className="mb-6 max-w-[640px] text-sm leading-relaxed text-muted-foreground">{description}</p>
-          ) : null
+          <div className="mb-6">
+            <h1
+              id="page-title"
+              tabIndex={-1}
+              className="text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere]"
+            >
+              {title}
+            </h1>
+            {description ? (
+              <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground">
+                {description}
+              </p>
+            ) : null}
+          </div>
         ) : (
           <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
             <div className="min-w-0">
@@ -298,7 +305,7 @@ export function FramedPage(props: PageProps) {
                 <h1
                   id="page-title"
                   tabIndex={-1}
-                  className="text-2xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere]"
+                  className="text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere]"
                 >
                   {title}
                 </h1>
@@ -352,7 +359,7 @@ function PanePage({
                 id="page-title"
                 tabIndex={-1}
                 className={cn(
-                  "text-lg leading-tight font-dex-display tracking-[-0.02em] text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
+                  "text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
                   tabRoot && isEmbeddedNativeWeb() && "dex-touch:hidden",
                 )}
               >
@@ -402,7 +409,7 @@ export function Section({
             id={id}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}
-            className="dex-section-label text-sm font-semibold text-foreground dex-touch:text-muted-foreground"
+            className="dex-section-label text-lg font-dex-display tracking-[-0.02em] text-foreground dex-touch:text-muted-foreground"
           >
             {title}
           </h2>

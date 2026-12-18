@@ -353,7 +353,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               {title}
             </span>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
-              <BotAvatar bot={assigneeBot} className="size-3.5 rounded-sm" />
+              <BotAvatar bot={assigneeBot} className="size-5 rounded-md" />
               <span className="max-w-24 truncate">{assigneeBot.name}</span>
             </span>
             <StatusBadge status={pill.status} label={pill.label} size="sm" className="font-semibold" />

@@ -99,12 +99,12 @@ type Colors struct {
 func Light() Colors {
 	return Colors{
 		Sidebar:           0xf9f9f9,
-		Background:        0xf0f0f0,
+		Background:        0xe8e8e8,
 		Foreground:        0x202020,
 		Card:              0xfcfcfc,
 		Popover:           0xfcfcfc,
 		Accent:            0xf0f0f0,
-		SidebarAccent:     0xf0f0f0,
+		SidebarAccent:     0xe8e8e8,
 		Border:            0xd9d9d9,
 		Input:             0xcecece,
 		MutedForeground:   0x646464,
@@ -118,19 +118,19 @@ func Light() Colors {
 		OrangeSolid:       0xffc53d,
 		RedSolid:          0xe5484d,
 		PrimaryHover:      0x646464,
-		PrimaryPressed:    0x1e1e1e,
+		PrimaryPressed:    0x1d1d1d,
 	}
 }
 
 func Dark() Colors {
 	return Colors{
 		Sidebar:           0x111111,
-		Background:        0x191919,
+		Background:        0x222222,
 		Foreground:        0xeeeeee,
-		Card:              0x222222,
-		Popover:           0x2a2a2a,
-		Accent:            0x2a2a2a,
-		SidebarAccent:     0x2a2a2a,
+		Card:              0x2a2a2a,
+		Popover:           0x313131,
+		Accent:            0x313131,
+		SidebarAccent:     0x313131,
 		Border:            0x3a3a3a,
 		Input:             0x484848,
 		MutedForeground:   0xb4b4b4,
