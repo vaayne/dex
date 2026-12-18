@@ -216,6 +216,18 @@ For foreground use, run `dex-agent run` as the install account, or run
 `$XDG_STATE_HOME/dex-agent`, `~/.local/state/dex-agent` on Linux, or
 `~/Library/Application Support/dex-agent` on macOS.
 
+## Remote desktop
+
+An outbound machine can show its desktop in **Settings → Runners**. The
+machine needs a VNC server on its loopback port 5900. On macOS, enable Screen
+Sharing. On Windows, install a VNC server such as TightVNC. On Linux, run
+`x11vnc -localhost` against your X server, or run `wayvnc`. Dex-agent forwards
+the desktop over its existing outbound connection. No inbound port and no
+Tailscale are needed. A bot that needs you for a prompt can link you straight
+to the view at `/settings/runners?desktop=<runner-id>`.
+
+See [Remote desktop](dev/remote-desktop.md) for the protocol and limits.
+
 ## Limits
 
 If a connection drops after Dex sent a request, Dex cannot tell whether the command ran. Inspect

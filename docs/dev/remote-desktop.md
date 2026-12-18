@@ -1,0 +1,82 @@
+# Remote desktop
+
+A bot can run tools on a desktop machine. The owner may need to take control of
+that desktop. Examples are a CAPTCHA, a two-factor prompt, or a permission
+dialog. Dex shows the desktop in the Runner settings. The owner controls it
+from the browser. The native clients load the same Web UI. They get the same
+panel.
+
+## Data path
+
+The desktop bytes do not use a new public port. They do not use Tailscale.
+
+1. A VNC server listens on the Runner loopback address, port 5900 by default.
+2. `dex-agent` dials that loopback port. It sends the bytes over the existing
+   outbound session. The session already carries commands and files.
+3. Dex bridges the bytes to one authenticated browser WebSocket.
+4. The Web UI renders the bytes with noVNC (MPL-2.0).
+
+Dex does not inspect the desktop bytes. Dex does not log them. The VNC
+password, if any, stays between the browser and the VNC server.
+
+## Protocol
+
+The outbound protocol (`dex-agent.v2`) adds stream messages beside the normal
+calls. A stream-open call dials the VNC port and returns at once. After that,
+stream-data and stream-close notifications carry the bytes in both directions.
+The stream ID is independent of the call tag.
+
+Streams do not use the 16 operation slots. A normal command still runs while
+a desktop stream is open. One session allows at most four streams. Each
+direction buffers at most 64 chunks of 16 KiB. Overflow closes only that
+stream.
+
+The agent accepts only loopback ports 5900 to 5999. There is no arbitrary
+port forwarding. There is no public listen socket on the Runner.
+
+## Status
+
+At connect time, the agent reports a desktop snapshot in its `ready` message.
+The snapshot says whether the platform supports a desktop. It says whether a
+VNC banner answers on port 5900. The settings page can ask for live status
+with the `desktop-status` call.
+
+Supported platforms are macOS, Windows, and Linux. Other platforms report
+unsupported. When no VNC server runs, the status carries a hint for the
+platform. The UI shows the hint. It does not start a VNC server itself.
+
+Enable a server before the first use:
+
+- macOS: enable Screen Sharing in System Settings > General > Sharing.
+- Windows: install a VNC server, such as TightVNC, on port 5900.
+- Linux: run a VNC server on the loopback port, such as Xvfb with
+  `x11vnc -localhost`, or run `wayvnc`.
+
+## TailRemote
+
+A machine may have the external `tailremote` tool installed. Dex never bundles
+it and never copies its code. Its license is AGPL-3.0. Dex only runs
+`tailremote status` on the Runner. It reads the address the tool reports. The
+UI offers that address as an optional external link. The link opens in a new
+tab. Dex does not embed it and does not proxy its media stream.
+
+## Access control
+
+The bridge route is `GET /api/settings/runners/{runnerId}/desktop/ws`. It sits
+behind the normal access token. The browser WebSocket uses the session cookie.
+A cross-origin browser cannot open it. Only an outbound Runner has a desktop.
+The Local Runner, SSH Runners, and sandboxes report none.
+
+## Human takeover
+
+A bot that needs the owner can link to
+`/settings/runners?desktop={runnerId}`. The page opens that Runner and starts
+the desktop view. The owner completes the prompt. The owner closes the view.
+The bot then continues the task.
+
+## Limits
+
+Dex-agent does not start or stop the VNC server. The owner or a local service
+manages it. The desktop stream ends when the browser closes, the Runner
+disconnects, or the session ends. Closing a view cleans up its stream on both
+sides.
