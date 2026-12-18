@@ -205,24 +205,28 @@ function BotPane({ settings }: { settings: Settings }) {
   const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain });
   const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
 
-  // The chat desktop follows the session's effective Runner. Switching bot or
-  // session binding closes the panel (and its stream) instead of following the
-  // new machine; opening again is always an explicit click.
-  const effectiveRunnerId = shown
-    ? effectiveSessionRunner(shown, settings.bot)
-    : settings.bot.workdir.runnerId || "local";
+  // The chat desktop follows the session's effective Runner, but only once
+  // that binding is confirmed. While the session is loading there is no safe
+  // default: a child session may override the bot's Runner, and guessing
+  // would briefly point the panel (and its input) at the wrong machine.
+  // Switching bot, leaving the chat routes, or changing binding closes the
+  // panel and disconnects; it never follows to a new machine, and reopening
+  // is always an explicit click.
+  const chatRoute = onMain || openSession > 0;
+
+  const effectiveRunnerId = shown ? effectiveSessionRunner(shown, settings.bot) : "";
 
   const runners = useQuery({ ...listRunnersOptions(), refetchInterval: 10000 });
 
   const desktopRunner = runners.data?.runners.find((env) => env.id === effectiveRunnerId);
 
-  const desktopAvailable = desktopRunner?.kind === "runner";
+  const desktopAvailable = Boolean(shown) && chatRoute && desktopRunner?.kind === "runner";
 
   const [desktopOpen, setDesktopOpen] = useState(false);
 
   const [desktopBinding, setDesktopBinding] = useState(`${botId}:${effectiveRunnerId}`);
 
-  const binding = `${botId}:${effectiveRunnerId}`;
+  const binding = `${botId}:${chatRoute ? effectiveRunnerId : ""}`;
 
   if (binding !== desktopBinding) {
     setDesktopBinding(binding);
