@@ -173,24 +173,26 @@ token references inherit the token color and stay allowed. Third-party brand
 icon colors in `apps/web/src/lib/mcp-presets.json` are external identity data,
 not Dex palette values.
 
-| Design role    | Shipped Web token                        | Light step             | Dark step              |
-| :------------- | :--------------------------------------- | :--------------------- | :--------------------- |
-| Canvas         | `sidebar`                                | `gray.2`               | `gray.1`               |
-| Surface        | `background`                             | `gray.4`               | `gray.3`               |
-| Elevated       | `card` / `popover`                       | `gray.1`               | `gray.4` / `gray.5`    |
-| Subtle         | `secondary` / `muted`                    | `gray.3`               | `gray.5`               |
-| Primary ink    | `foreground`                             | `gray.12`              | `gray.12`              |
-| Metadata ink   | `muted-foreground`                       | `gray.11`              | `gray.11`              |
-| Primary accent | `primary`                                | `gray.12`              | `gray.12`              |
-| On-primary ink | `primary-foreground`                     | `gray.1`               | `gray.1`               |
-| Running / Warn | `orange` / `orange-tint`                 | `amber.11` / `amber.3` | `amber.11` / `amber.3` |
-| Healthy / Done | `green` / `green-tint`                   | `green.11` / `green.3` | `green.11` / `green.3` |
-| Destructive    | `red` / `red-tint`                       | `red.11` / `red.3`     | `red.11` / `red.3`     |
-| Scrim          | `overlay`                                | `blackA.5`             | `blackA.5`             |
-| Soft scrim     | `overlay-soft`                           | `blackA.1`             | `whiteA.1`             |
-| On-destructive | `destructive-foreground`                 | `gray.1`               | `whiteA.12`            |
-| Always-paper   | `paper`                                  | `gray.1`               | `whiteA.12`            |
-| Unread dot     | `blue-solid` (session status glyph only) | `blue.9`               | `blue.9`               |
+| Design role     | Shipped Web token                        | Light step             | Dark step              |
+| :-------------- | :--------------------------------------- | :--------------------- | :--------------------- |
+| Canvas          | `sidebar`                                | `gray.2`               | `gray.1`               |
+| Surface         | `background`                             | `gray.4`               | `gray.3`               |
+| Elevated        | `card` / `popover`                       | `gray.1`               | `gray.4` / `gray.5`    |
+| Subtle          | `secondary` / `muted`                    | `gray.3`               | `gray.5`               |
+| Primary ink     | `foreground`                             | `gray.12`              | `gray.12`              |
+| Metadata ink    | `muted-foreground`                       | `gray.11`              | `gray.11`              |
+| Primary accent  | `primary`                                | `gray.12`              | `gray.12`              |
+| On-primary ink  | `primary-foreground`                     | `gray.1`               | `gray.1`               |
+| Running / Warn  | `orange` / `orange-tint`                 | `amber.11` / `amber.3` | `amber.11` / `amber.3` |
+| Healthy / Done  | `green` / `green-tint`                   | `green.11` / `green.3` | `green.11` / `green.3` |
+| Destructive     | `red` / `red-tint`                       | `red.11` / `red.3`     | `red.11` / `red.3`     |
+| Scrim           | `overlay`                                | `blackA.5`             | `blackA.5`             |
+| Soft scrim      | `overlay-soft`                           | `blackA.1`             | `whiteA.1`             |
+| Strong scrim    | `overlay-strong`                         | `blackA.6`             | `blackA.6`             |
+| Vibrancy chrome | `vibrant-*` (5 roles)                    | `blackA.1`–`blackA.8`  | `whiteA.2`–`whiteA.9`  |
+| On-destructive  | `destructive-foreground`                 | `gray.1`               | `whiteA.12`            |
+| Always-paper    | `paper`                                  | `gray.1`               | `whiteA.12`            |
+| Unread dot      | `blue-solid` (session status glyph only) | `blue.9`               | `blue.9`               |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
 foreground ink at 12% opacity (the generated `--dex-separator-alpha` touch
@@ -199,45 +201,49 @@ size). Keep the existing desktop surfaces.
 All text and interactive controls must meet WCAG AA contrast (`>= 4.5:1` for
 body and metadata text, `>= 3:1` for large text and UI boundaries).
 
-### No shadows, no frosted glass
+### Shadows, scrims, and frosted glass keep their effects — from tokens
 
-Product UI carries **no box/text shadows and no backdrop blur**. Hierarchy
-comes from surface steps plus a `1px` `border`/`ring` hairline (the former
-shadow-card ring layer, kept as a ring or border). The macOS sidebar uses the The two
-group surfaces that gained a real `border` (Panel, Board groups) grow by
-1px per side on auto-height containers; on touch hosts `.dex-group` still
-drops the outer border and relies on the surface step and separator alpha,
-so mobile groups keep their borderless look.
-solid `sidebar` token; the AppKit window material, when shown, stays behind
-the opaque pane and only the merged titlebar strip reveals it — content never
-relies on translucent glass.
+Shadows, scrims, backdrop blur, and the macOS vibrancy sidebar stay exactly
+as designed; only their **color source** moves into `dex-teapot.json`. The
+generator composes every shadow stack from Radix `blackA` steps
+(`--dex-shadow-card/raised/sm/lg/xl` in `tokens.gen.css`, aliased onto
+Tailwind's `--shadow-*` scale in `styles.css`): geometry is unchanged, each
+former `rgb(0 0 0 / a)` layer becomes the nearest `blackA` step. Scrims use
+the `overlay` roles. The macOS vibrancy overrides (sidebar tint plus the
+light/dark chrome alphas) resolve to the generated `vibrant-*` tokens; the
+60% sidebar tint stays a token `color-mix()` of `var(--sidebar)`. On native,
+shadow/backdrop styles take palette colors (scrims read the generated
+`overlay`/`overlayStrong` RGBA entries).
 
-Alpha migrations onto Radix steps (original → new step):
-
-| Surface                  | Before                                                                                | After                                             | Δ                                                         |
-| :----------------------- | :------------------------------------------------------------------------------------ | :------------------------------------------------ | :-------------------------------------------------------- |
-| Dialog/drawer scrim      | `bg-black/30` + `backdrop-blur-sm`                                                    | `overlay` = `blackA.5` (30%), blur removed        | 0                                                         |
-| Quota popover scrim      | `bg-foreground/3` + `backdrop-blur-none`                                              | `overlay-soft` = `blackA.1`/`whiteA.1` (5%)       | +2pt                                                      |
-| Native drawer scrim      | `ui.Black(0.4)`                                                                       | `overlay` = `blackA.5` (30%)                      | −10pt                                                     |
-| Native sheet scrim       | text color at 30% (near-black in light, near-white in dark)                           | `overlay` = `blackA.5` (30%)                      | light ≈0; dark flips light-gray → black, unified with Web |
-| macOS vibrancy overrides | hand-written `rgb(0 0 0 / .06–.62)` / `rgb(255 255 255 / .09–.68)` + 60% sidebar tint | deleted; solid semantic tokens                    | fills now opaque                                          |
-| Destructive button text  | `text-white`                                                                          | `destructive-foreground` (`gray.1` / `whiteA.12`) | ≈0                                                        |
-| QR code ground           | `bg-white`                                                                            | `paper` (`gray.1` / `whiteA.12`)                  | ≈0 (stays scannable)                                      |
+| Surface                 | Before                                                                             | After                                                    | Δ                                                         |
+| :---------------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------- | :-------------------------------------------------------- |
+| Shadow-card layers      | `rgb(0 0 0 / .04)` + `rgb(0 0 0 / .14)`                                            | `blackA.1` (5%) + `blackA.3` (15%)                       | +1pt each                                                 |
+| Shadow-raised layer     | `rgb(0 0 0 / .12)`                                                                 | `blackA.2` (10%)                                         | −2pt                                                      |
+| Shadow sm/lg/xl layers  | Tailwind default `rgb(0 0 0 / .1)`                                                 | `blackA.2` (10%)                                         | 0                                                         |
+| Dialog/drawer scrim     | `bg-black/30` + `backdrop-blur-sm`                                                 | `overlay` = `blackA.5` (30%), blur kept                  | 0                                                         |
+| Quota popover scrim     | `bg-foreground/3` + `backdrop-blur-none`                                           | `overlay-soft` = `blackA.1`/`whiteA.1` (5%)              | +2pt                                                      |
+| Native drawer scrim     | `ui.Black(0.4)`                                                                    | `overlay-strong` = `blackA.6` (40%)                      | 0                                                         |
+| Native sheet scrim      | text color at 30% (near-black in light, near-white in dark)                        | `overlay` = `blackA.5` (30%)                             | light ≈0; dark flips light-gray → black, unified with Web |
+| macOS vibrancy chrome   | `rgb(0 0 0 / .06–.62)` light, `rgb(255 255 255 / .09–.68)` dark + 60% sidebar tint | `vibrant-*` = nearest `blackA`/`whiteA` steps, tint kept | ≤2.5pt per step (card tint rounds down)                   |
+| Destructive button text | `text-white`                                                                       | `destructive-foreground` (`gray.1` / `whiteA.12`)        | ≈0                                                        |
+| QR code ground          | `bg-white`                                                                         | `paper` (`gray.1` / `whiteA.12`)                         | ≈0 (stays scannable)                                      |
 
 ### Enforcement
 
 `mise run check web` and `.mise/scripts/check-native-colors` (wired into
-`check native`, the fast local gate, and the PR `check-fast` workflow) fail on: shadow utilities or
-`box-shadow` declarations, backdrop filters, raw `black`/`white` or palette
+`check native`, the fast local gate, and the PR `check-fast` workflow) fail
+on wrong color **sources**, not on effects: raw `black`/`white` or palette
 utilities (including `components/ui/`), hex/rgb/hsl/oklch literals, named
-colors, literal `var()` fallbacks, and literal-composed `color-mix()` in
-hand-written CSS/components; native literal sRGB values, `core.RGB(0x…)`,
-`ui.Black`/`ui.White`, and shadow/backdrop style fields. Generator drift is
-checked by `mise run generate --check theme`. Test fixtures and generated
-output are exempt; `shadow-none` only resets stock component defaults and
-paints nothing; entrance `filter: blur()` is motion, not a backdrop. The
-native `overlaySoft` palette entry currently has no consumer — it is
-generated for Web/native parity. See the scripts for the exact patterns.
+colors, literal `var()` fallbacks, literal-composed `color-mix()`, arbitrary
+shadow/backdrop values carrying literal colors, hand-written shadow stacks
+that do not resolve to the generator's dex shadow vars, and native literal
+sRGB values / `core.RGB(0x…)` / `ui.Black` / `ui.White`. A token-based
+`shadow-card`, `backdrop-blur-sm`, or native shadow style passes. Generator
+drift is checked by `mise run generate --check theme`. Test fixtures and
+generated output are exempt; `shadow-none` only resets stock component
+defaults; entrance `filter: blur()` is motion, not a backdrop. The native
+`overlaySoft` palette entry currently has no consumer — it is generated for
+Web/native parity. See the scripts for the exact patterns.
 
 ## 4. Typography and density
 
