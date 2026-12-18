@@ -72,7 +72,16 @@ The Local Runner, SSH Runners, and sandboxes report none.
 
 ## Human takeover
 
-A bot that needs the owner can link to
+The bot chat header shows the effective Runner with a monitor icon. Click it
+to open the desktop beside the chat. On a narrow screen, the desktop fills
+the pane and a Chat button returns. The view starts read-only. Take control
+enables input; Stop controlling returns to read-only; Disconnect ends the
+stream. The panel binds to the session's effective Runner. A bot or binding
+change closes it and disconnects; it never follows to a new machine. The
+composer shows the same toggle for embedded native panes, where the header
+is hidden.
+
+A bot that needs the owner can also link to
 `/settings/runners?desktop={runnerId}`. The page opens that Runner and starts
 the desktop view. The owner completes the prompt. The owner closes the view.
 The bot then continues the task.
