@@ -55,3 +55,14 @@ and 1Password writes, and tool environment settings changes request a reload
 when the Bot is idle. Manual file or shell rc edits do not request a reload.
 Managed skill edits are checked on prompt render; reload from Bot Integrations
 or restart to apply shell environment changes.
+
+## Providers
+
+Use `provider_list` to find configured providers and their exact available
+model IDs. Use `provider_get` for one provider and its model settings.
+Provider tools report whether the API key is set and never return the key.
+
+Use `provider_create` or `provider_update` only in Main at the Owner's explicit
+request. The tools apply the same checks as Settings. Use Settings to enter a key
+outside the conversation. An update keeps a saved key when
+`apiKey` is omitted.

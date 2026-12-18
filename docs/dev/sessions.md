@@ -297,9 +297,12 @@ The catalog includes these platform tools when the native selection permits them
   without direct access to Board tools.
 - Sessions and projects: `session_new`, `session_send`, `session_stop`,
   `session_compact`, `session_fork`, `session_list`, `session_read`,
-  `session_search`, `runner_list`, `session_set_cwd`. An OAR child queues a
+  `session_search`, `runner_list`, `session_update`. An OAR child queues a
   message sent with `mode: steer`. A project change applies to inputs admitted
   after the change. The active CLI keeps its current directory.
+- Providers: `provider_list`, `provider_get`, `provider_create`, and
+  `provider_update`. Results never include the API key. Writes require an
+  explicit Owner request in Main.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
   Memory tools use the Bot's memory permissions. Reads reject images and check

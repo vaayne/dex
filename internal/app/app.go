@@ -269,9 +269,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		Extensions: func(ctx context.Context, rt engine.ExtensionRuntime) engine.ExtensionSet {
 			id := rt.BotID
 			sessionHandlers := session.Handlers{
-				SetProject: sessions.ToolSetProject,
 				Sessions: session.Tools{
-					New: sessions.ToolSessionNew, Send: sessions.ToolSessionSend,
+					Update: sessions.ToolSessionUpdate,
+					New:    sessions.ToolSessionNew, Send: sessions.ToolSessionSend,
 					Stop: sessions.ToolSessionStop, Compact: sessions.ToolSessionCompact,
 					Fork: sessions.ToolSessionFork, List: sessions.ToolSessionList, Read: sessions.ToolSessionRead, Search: sessions.ToolSessionSearch,
 				},
@@ -287,7 +287,7 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 			botHandlers := botTools.Handlers()
 			optional := []*engine.Extension{
 				session.FrontDeskExtension(rt.CLITools), session.OutboxExtension(id, rt.CLITools, outbox), session.ChildOutboxExtension(id, rt.CLITools, outbox),
-				session.AskUserExtension(id, rt.CLITools, sessions.ToolAskUser), bot.ReadExtension(id, rt.CLITools, botHandlers), bot.ManageExtension(id, rt.CLITools, botHandlers),
+				session.AskUserExtension(id, rt.CLITools, sessions.ToolAskUser), bot.ReadExtension(id, rt.CLITools, botHandlers), bot.ManageExtension(id, rt.CLITools, botHandlers), prefs.ProviderTools(id, rt.CLITools, sessions),
 			}
 			optional = append(optional, pairing.ChannelExtensions(id, pairing.ChannelTools{
 				Read: func(ctx context.Context, c engine.TaskContext, view, bot string) (any, error) {
@@ -319,9 +319,11 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 				Plugins:  botPluginTools(ctx, pluginHost, id),
 			}
 		},
-		InputExtensions:   inputExtensions,
-		HideToolArguments: pairing.IsChannelTool,
-		ToolGate:          gate,
+		InputExtensions: inputExtensions,
+		HideToolArguments: func(name string) bool {
+			return pairing.IsChannelTool(name) || name == "provider_create" || name == "provider_update"
+		},
+		ToolGate: gate,
 		ContextWindow: func(ctx context.Context, botID string) int {
 			window, err := q.EffectiveContextWindow(ctx, botID)
 			if err != nil {
