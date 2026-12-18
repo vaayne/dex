@@ -14,8 +14,8 @@ import (
 
 // Patch changes the fields that are not nil.
 type Patch struct {
-	Name, Instructions, MainInstructions, WorkInstructions, Provider, ModelID, ThinkingLevel, FallbackProvider, FallbackModelID *string
-	Workdir                                                                                                                     *Workdir
+	Name, Instructions, Avatar, MainInstructions, WorkInstructions, Provider, ModelID, ThinkingLevel, FallbackProvider, FallbackModelID *string
+	Workdir                                                                                                                             *Workdir
 }
 
 func applyPatch(a *Bot, p Patch) {
@@ -28,6 +28,7 @@ func applyPatch(a *Bot, p Patch) {
 	}{
 		{&a.Name, p.Name},
 		{&a.Instructions, p.Instructions},
+		{&a.Avatar, p.Avatar},
 		{&a.MainInstructions, p.MainInstructions}, {&a.WorkInstructions, p.WorkInstructions},
 		{&a.Provider, p.Provider},
 		{&a.ModelID, p.ModelID},
@@ -73,7 +74,7 @@ func (s *Service) patchBot(ctx context.Context, id string, p Patch) (Bot, error)
 			ContextWindow: oldRow.ContextWindow,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-			Instructions: a.Instructions, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
+			Instructions: a.Instructions, Avatar: a.Avatar, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
 		}); err != nil {
 			return err
 		}
@@ -128,7 +129,7 @@ func botInfo(a Bot) Info {
 	return Info{
 		ID: a.ID, Name: a.Name, Provider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 		FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-		Instructions: a.Instructions, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, Workdir: a.Workdir,
+		Instructions: a.Instructions, Avatar: a.Avatar, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, Workdir: a.Workdir,
 	}
 }
 
@@ -193,7 +194,7 @@ func (t *Tools) create(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 		return Info{}, err
 	}
 	created, err := t.Bots.CreateBot(ctx, Patch{
-		Name: p.Name, Instructions: p.Instructions, MainInstructions: p.MainInstructions, WorkInstructions: p.WorkInstructions, Provider: p.Provider, ModelID: p.ModelID,
+		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, MainInstructions: p.MainInstructions, WorkInstructions: p.WorkInstructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
 	})
 	return botInfo(created), err
@@ -208,7 +209,7 @@ func (t *Tools) update(ctx context.Context, c engine.TaskContext, p ToolPatch) (
 		return Info{}, err
 	}
 	updated, err := t.Bots.patchBot(ctx, target.ID, Patch{
-		Name: p.Name, Instructions: p.Instructions, MainInstructions: p.MainInstructions, WorkInstructions: p.WorkInstructions, Provider: p.Provider, ModelID: p.ModelID,
+		Name: p.Name, Avatar: p.Avatar, Instructions: p.Instructions, MainInstructions: p.MainInstructions, WorkInstructions: p.WorkInstructions, Provider: p.Provider, ModelID: p.ModelID,
 		ThinkingLevel: p.ThinkingLevel, FallbackProvider: p.FallbackProvider, FallbackModelID: p.FallbackModelID,
 		Workdir: p.Workdir,
 	})

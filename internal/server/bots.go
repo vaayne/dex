@@ -1,8 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
+	"io"
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/bot"
@@ -28,6 +33,7 @@ func (h *handler) CreateBot(ctx context.Context, req api.CreateBotRequestObject)
 	}
 	created, err := h.Bots.CreateBot(ctx, bot.Patch{
 		Name:             &b.Name,
+		Avatar:           b.Avatar,
 		Provider:         b.Provider,
 		ModelID:          b.ModelId,
 		ThinkingLevel:    thinking,
@@ -62,9 +68,9 @@ func (h *handler) UpdateBot(ctx context.Context, req api.UpdateBotRequestObject)
 			return nil, err
 		}
 	}
-	options := bot.SaveOptions{SetMainInstructions: b.MainInstructions != nil, SetWorkInstructions: b.WorkInstructions != nil, SetContextWindow: len(b.ContextWindow) != 0}
+	options := bot.SaveOptions{SetMainInstructions: b.MainInstructions != nil, SetWorkInstructions: b.WorkInstructions != nil, SetContextWindow: len(b.ContextWindow) != 0, SetAvatar: b.Avatar != nil}
 	a := bot.Bot{
-		Name: b.Name, Provider: b.Provider, ModelID: b.ModelId,
+		Name: b.Name, Avatar: deref(b.Avatar), Provider: b.Provider, ModelID: b.ModelId,
 		FallbackProvider: deref(b.FallbackProvider), FallbackModelID: deref(b.FallbackModelId),
 		Instructions: deref(b.Instructions), MainInstructions: deref(b.MainInstructions), WorkInstructions: deref(b.WorkInstructions), ContextWindow: window,
 	}
@@ -118,4 +124,50 @@ func (h *handler) SetPrimaryNotificationTarget(ctx context.Context, req api.SetP
 		return nil, err
 	}
 	return api.SetPrimaryNotificationTarget200JSONResponse(ok), nil
+}
+
+// PutBotAvatarImage stores the first part named file as the Bot avatar and selects it.
+func (h *handler) PutBotAvatarImage(ctx context.Context, req api.PutBotAvatarImageRequestObject) (api.PutBotAvatarImageResponseObject, error) {
+	for {
+		part, err := req.Body.NextPart()
+		if errors.Is(err, io.EOF) {
+			return nil, errors.Join(errInvalid, errors.New("the request has no file"))
+		}
+		if err != nil {
+			return nil, uploadError(err)
+		}
+		if part.FormName() != "file" {
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(part, bot.AvatarMaxSize+1))
+		if err != nil {
+			return nil, uploadError(err)
+		}
+		if _, err := bot.AvatarImageType(data); err != nil {
+			return nil, err
+		}
+		if err := h.Bots.SetAvatarImage(ctx, req.BotId, data); err != nil {
+			return nil, err
+		}
+		saved, err := h.Bots.Bot(ctx, req.BotId)
+		if err != nil {
+			return nil, err
+		}
+		return api.PutBotAvatarImage200JSONResponse(saved), nil
+	}
+}
+
+func (h *handler) GetBotAvatarImage(ctx context.Context, req api.GetBotAvatarImageRequestObject) (api.GetBotAvatarImageResponseObject, error) {
+	data, kind, err := h.Bots.AvatarImage(ctx, req.BotId)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(data)
+	etag := `"` + hex.EncodeToString(sum[:]) + `"`
+	cache := "private, no-cache"
+	nosniff := "nosniff"
+	return api.GetBotAvatarImage200AsteriskResponse{
+		Body: bytes.NewReader(data), ContentType: kind, ContentLength: int64(len(data)),
+		Headers: api.GetBotAvatarImage200ResponseHeaders{CacheControl: &cache, ETag: &etag, XContentTypeOptions: &nosniff},
+	}, nil
 }

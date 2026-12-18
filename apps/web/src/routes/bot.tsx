@@ -18,6 +18,7 @@ import { Input } from "../components/form";
 import { InstructionsEditor } from "../components/instructions-editor";
 import { Badge } from "../components/ui/badge";
 
+import { BotAvatarSettings } from "../components/bot-avatar-settings";
 import { BotChannelsSection } from "./channels";
 
 function WithSettings({ children }: { children: (settings: Settings) => React.ReactNode }) {
@@ -76,7 +77,10 @@ function Bot({ settings }: { settings: Settings }) {
         }
       >
         <Panel>
-          <NameRow name={settings.bot.name} />
+          <BotAvatarSettings bot={settings.bot} />
+          <div className="border-t border-border">
+            <NameRow name={settings.bot.name} />
+          </div>
           <div className="border-t border-border">
             <ModelSettings key={botId} settings={settings} />
           </div>

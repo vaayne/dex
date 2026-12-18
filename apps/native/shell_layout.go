@@ -446,7 +446,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			})
 			name := cmp.Or(bot.Name, botID)
 			rowChildren := []core.Node{
-				botAvatar(botID, name, 20),
+				s.botAvatarNode(botID, 20),
 				core.Text{Content: name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)})},
 				dot,
 			}
@@ -693,7 +693,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 							}
 							botID := bot.ID
 							name := cmp.Or(bot.Name, bot.ID)
-							children := []core.Node{botAvatar(botID, name, 24)}
+							children := []core.Node{s.botAvatarNode(botID, 24)}
 							if status := s.store.botStatus(bot); status != "" {
 								children = append(children, core.View{
 									TestID: "rail-bot-status-" + botID,
