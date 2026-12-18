@@ -189,6 +189,18 @@ test("theme schema rejects invalid Radix role assignments", () => {
         },
       ],
       [
+        "shadow colors must stay alpha steps from the JSON source",
+        (t: any) => {
+          t.meta.shadows.raised = "gray.2";
+        },
+      ],
+      [
+        "shadow card needs two configured layers",
+        (t: any) => {
+          t.meta.shadows.card = ["blackA.1"];
+        },
+      ],
+      [
         "paper must stay near-white",
         (t: any) => {
           t.cssVars.dark.paper = "gray.12";

@@ -121,6 +121,13 @@
         "primary-pressed": "gray.10"
       }
     },
+    "shadows": {
+      "card": ["blackA.1", "blackA.3"],
+      "raised": "blackA.2",
+      "sm": "blackA.2",
+      "lg": "blackA.2",
+      "xl": "blackA.2"
+    },
     "sizes": {
       "pointer": {
         "title-lg": 24,

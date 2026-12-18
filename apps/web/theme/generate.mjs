@@ -8,7 +8,7 @@ const source = "apps/web/theme/dex-teapot.json";
 const {
   cssVars,
 
-  meta: { native, sizes },
+  meta: { native, shadows, sizes },
 } = JSON.parse(readFileSync(source, "utf8"));
 
 const { light, dark } = cssVars;
@@ -113,9 +113,10 @@ function alphaParts(value) {
 }
 
 function resolve(color, darkMode = false, background = "#ffffff", composite = false) {
-  const match = /^(grayA|indigoA|greenA|amberA|redA|blueA|blackA|whiteA|gray|indigo|green|amber|red|blue)\.(\d+)$/.exec(
-    color,
-  );
+  const match =
+    /^(grayA|indigoA|greenA|amberA|redA|blueA|blackA|whiteA|gray|indigo|green|amber|red|blue)\.(\d+)$/.exec(
+      color,
+    );
 
   if (!match) throw new Error(`Unsupported theme color reference: ${color}`);
 
@@ -303,19 +304,35 @@ if (
 )
   throw new Error("Teapot light and dark must define the same roles, including those used by native Dex");
 
-// Shadow stacks keep their geometry; only the color layers change source:
-// each former rgb(0 0 0 / a) literal becomes the nearest Radix blackA step.
+// Shadow colors live in dex-teapot.json (meta.shadows, alpha steps only);
+// this generator owns only the stack geometry. Each former rgb(0 0 0 / a)
+// layer is configured as its nearest Radix blackA step in the JSON.
+function shadowStep(name, darkMode) {
+  const configured = shadows?.[name];
+  const steps = Array.isArray(configured) ? configured : [configured];
+
+  if (!configured || steps.some((step) => !/^(blackA|whiteA)\.(1[0-2]|[1-9])$/.test(step ?? "")))
+    throw new Error(`meta.shadows.${name} must configure alpha steps (blackA/whiteA 1-12)`);
+
+  return steps.map((step) => resolve(step, darkMode));
+}
+
 function shadowVars(darkMode) {
-  const a1 = resolve("blackA.1", darkMode);
-  const a2 = resolve("blackA.2", darkMode);
-  const a3 = resolve("blackA.3", darkMode);
+  const card = shadowStep("card", darkMode);
+
+  if (card.length !== 2) throw new Error("meta.shadows.card must configure exactly two alpha steps");
+
+  const raised = shadowStep("raised", darkMode)[0];
+  const sm = shadowStep("sm", darkMode)[0];
+  const lg = shadowStep("lg", darkMode)[0];
+  const xl = shadowStep("xl", darkMode)[0];
 
   return [
-    `  --dex-shadow-card:\n    0 0 0 1px var(--border), 0 1px 2px ${a1}, 0 10px 28px -12px ${a3};`,
-    `  --dex-shadow-raised: 0 0 0 1px var(--ring), 0 12px 32px ${a2};`,
-    `  --dex-shadow-sm: 0 1px 3px 0 ${a2}, 0 1px 2px -1px ${a2};`,
-    `  --dex-shadow-lg: 0 10px 15px -3px ${a2}, 0 4px 6px -4px ${a2};`,
-    `  --dex-shadow-xl: 0 20px 25px -5px ${a2}, 0 8px 10px -6px ${a2};`,
+    `  --dex-shadow-card:\n    0 0 0 1px var(--border), 0 1px 2px ${card[0]}, 0 10px 28px -12px ${card[1]};`,
+    `  --dex-shadow-raised: 0 0 0 1px var(--ring), 0 12px 32px ${raised};`,
+    `  --dex-shadow-sm: 0 1px 3px 0 ${sm}, 0 1px 2px -1px ${sm};`,
+    `  --dex-shadow-lg: 0 10px 15px -3px ${lg}, 0 4px 6px -4px ${lg};`,
+    `  --dex-shadow-xl: 0 20px 25px -5px ${xl}, 0 8px 10px -6px ${xl};`,
   ].join("\n");
 }
 
