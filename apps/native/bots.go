@@ -118,7 +118,7 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 			ui.Icon(lucide.Search, sizes.HeaderIcon, colors.Muted), core.Text{Content: locales.Search(cx), Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Text)},
 		}},
 	}}
-	list := viewScroll("bots-view", search, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, Overflow: core.Hidden, Borders: core.All(1)}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface, BorderColor: separator()} }, Children: []core.Node{rows}})
+	list := viewScroll("bots-view", search, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, Overflow: core.Hidden}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface} }, Children: []core.Node{rows}})
 	refreshing := core.NewSignal(cx, false)
 	list.Ref = &s.botsScroll
 	list.Refreshing = refreshing.Get
