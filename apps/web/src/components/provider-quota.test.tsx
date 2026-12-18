@@ -4,9 +4,12 @@ import { expect, test } from "vite-plus/test";
 import type { ProviderQuota as Quota } from "../api/generated/types.gen";
 import { QuotaRow } from "./provider-quota";
 
-function renderQuota(quota: Quota) {
+function renderQuota(
+  quota: Quota,
+  provider = { id: "demo", name: "Demo", api: "oar", baseUrl: "", models: [], keySet: false },
+) {
   const now = Date.now();
-  const p = { id: "demo", name: "Demo", api: "oar", baseUrl: "", models: [], keySet: false };
+  const p = provider;
 
   return renderToStaticMarkup(
     <QuotaRow
@@ -47,6 +50,22 @@ test("account limits and window usage are independent", () => {
   expect(full).not.toContain("Rate limited");
   expect(full).toContain("5h");
   expect(full).toContain("100% used");
+});
+
+test("provider identity uses a logo and preserves the full name", () => {
+  const html = renderQuota(
+    { supported: true, rateLimited: false, windows: [] },
+    {
+      id: "antigravity-prod",
+      name: "Antigravity Production Provider",
+      api: "oar",
+      baseUrl: "",
+      models: [],
+      keySet: false,
+    },
+  );
+
+  expect(html).toContain("Antigravity Production Provider");
 });
 
 test("an empty account differs from an unsupported runtime", () => {

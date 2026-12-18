@@ -72,6 +72,20 @@ export function useCurrentCLI(visible: boolean, id?: string) {
   }, [visible, id, set]);
 }
 
+type ProviderKind = "codex" | "claude" | "antigravity" | "unknown";
+
+function providerKind(provider?: Pick<Provider, "id" | "name" | "args">): ProviderKind {
+  const value = [provider?.id, provider?.name, provider?.args].filter(Boolean).join(" ").toLowerCase();
+
+  if (value.includes("codex") || value.includes("openai")) return "codex";
+
+  if (value.includes("claude") || value.includes("anthropic")) return "claude";
+
+  if (value.includes("antigravity") || value.includes("gemini")) return "antigravity";
+
+  return "unknown";
+}
+
 function summaryFor(items: Item[], mode: string): Summary {
   const current = items.find((i) => i.current);
   const others = items.filter((i) => !i.current && i.warning).length;
@@ -108,6 +122,7 @@ function summaryFor(items: Item[], mode: string): Summary {
     others,
     warning: !!current?.warning,
     windows: windows.slice(0, 2),
+    kind: providerKind(current?.p),
   };
 }
 
@@ -532,6 +547,111 @@ function QuotaDemand({
   return null;
 }
 
+function ProviderLogo({ kind, className }: { kind: ProviderKind; className?: string }) {
+  if (kind === "unknown") return <Gauge className={className} aria-hidden="true" />;
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={cn("size-4 shrink-0", className)}
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {kind === "codex" ? (
+        <>
+          <path d="M12 3.5 20 8v8l-8 4.5L4 16V8z" />
+          <path d="m8 10 4 2 4-2M12 12v5" />
+        </>
+      ) : null}
+      {kind === "claude" ? (
+        <>
+          <path d="M12 3 14.8 9.2 21 12l-6.2 2.8L12 21l-2.8-6.2L3 12l6.2-2.8z" />
+        </>
+      ) : null}
+      {kind === "antigravity" ? (
+        <>
+          <path d="M12 3 21 19H3z" />
+          <path d="m8 16 4-7 4 7" />
+        </>
+      ) : null}
+    </svg>
+  );
+}
+
+function DualArc({
+  windows,
+  warning,
+  status,
+  kind,
+}: Pick<Summary, "windows" | "warning" | "status" | "kind">) {
+  const error = status === "Check failed" || status === "Expired";
+
+  const arc = (value: number, start: number, length: number) => {
+    const r = 9;
+    const circumference = 2 * Math.PI * r;
+
+    return {
+      strokeDasharray: `${(Math.max(0, Math.min(100, value)) / 100) * (length / 360) * circumference} ${circumference}`,
+      strokeDashoffset: (-start / 360) * circumference,
+    };
+  };
+
+  const colors = (low: boolean) =>
+    error ? "text-red-solid" : low ? "text-orange-solid" : "text-foreground/75";
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-6"
+      role="img"
+      aria-label="Quota usage ring"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <circle cx="12" cy="12" r="9" className="text-foreground/20" strokeDasharray="8 4" />
+      {windows.length > 1 ? (
+        <>
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            className={colors(windows[0].low)}
+            transform="rotate(-140 12 12)"
+            strokeDasharray={arc(windows[0].value, 0, 110).strokeDasharray}
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            className={colors(windows[1].low)}
+            transform="rotate(40 12 12)"
+            strokeDasharray={arc(windows[1].value, 0, 190).strokeDasharray}
+          />
+        </>
+      ) : windows.length ? (
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          className={colors(windows[0].low)}
+          strokeDasharray={`${(windows[0].value / 100) * 2 * Math.PI * 9} ${2 * Math.PI * 9}`}
+        />
+      ) : null}
+      <foreignObject x="9" y="9" width="6" height="6">
+        <ProviderLogo kind={kind} className="size-1.5" />
+      </foreignObject>
+      {warning ? (
+        <circle cx="12" cy="12" r="1.5" className="fill-current text-orange-solid" stroke="none" />
+      ) : null}
+    </svg>
+  );
+}
+
 export function QuotaButton({ compact = false }: { compact?: boolean }) {
   const ctx = useContext(Quotas);
   const ref = useRef<HTMLButtonElement>(null);
@@ -578,8 +698,8 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
     >
       {compact ? (
         <>
-          <Gauge size={16} />
-          {s.warning || s.others ? (
+          <DualArc windows={s.windows} warning={s.warning} status={s.status} kind={s.kind} />
+          {s.others ? (
             <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-orange-solid" />
           ) : null}
         </>
@@ -599,7 +719,8 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
             )}
           >
             <span className="flex min-w-0 items-center gap-1 font-bold @min-[210px]:text-sm">
-              <span className="truncate">{s.name}</span>
+              <ProviderLogo kind={s.kind} />
+              <span title={s.name}>{s.name}</span>
               {s.extra ? <span className={s.extra.endsWith("!") ? "text-orange" : ""}>{s.extra}</span> : null}
               {s.status && s.windows.length ? (
                 <span className="text-xs text-orange" title={s.status}>
@@ -624,7 +745,7 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
                     <span
                       className={cn(
                         "block h-full rounded-full",
-                        w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-green-solid",
+                        w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-foreground/70",
                       )}
                       style={{ width: w.value + "%" }}
                     />
@@ -751,7 +872,7 @@ export function QuotaRow({
               <div
                 className={cn(
                   "h-full rounded-full",
-                  w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-green-solid",
+                  w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-foreground/70",
                 )}
                 style={{ width: w.value + "%" }}
               />
