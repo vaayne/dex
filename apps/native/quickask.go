@@ -85,8 +85,8 @@ var quickAskCenter = core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, Justi
 func quickAskIntro(cx *core.Scope, title, detail func(*core.Scope) string) core.Node {
 	muted := ui.Colored(ui.ColorsOf(cx).Muted)
 	return core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 6, MaxWidth: core.Pt(340)}, Children: []core.Node{
-		core.Text{Content: title(cx), Role: core.RoleHeader, Style: core.Style{FontSize: 18, FontWeight: ui.Semibold, TextAlign: core.TextAlignCenter}},
-		core.Text{Content: detail(cx), Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: muted},
+		core.Text{Content: title(cx), Role: core.RoleHeader, Style: core.Style{FontSize: shellSizes(cx).Title, FontWeight: ui.Semibold, TextAlign: core.TextAlignCenter}},
+		core.Text{Content: detail(cx), Style: core.Style{FontSize: shellSizes(cx).Detail, TextAlign: core.TextAlignCenter}, StyleFunc: muted},
 	}}
 }
 
@@ -99,7 +99,7 @@ func quickAskHeader(cx *core.Scope, bot, open core.Node) core.Node {
 	return core.View{StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} }, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 16), Gap: 8}, Children: []core.Node{
 			ui.Icon(lucide.Zap, 16, colors.Accent),
-			core.Text{Content: locales.QuickAskTitle(cx), Role: core.RoleHeader, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold}},
+			core.Text{Content: locales.QuickAskTitle(cx), Role: core.RoleHeader, Style: core.Style{FontSize: shellSizes(cx).Body, FontWeight: ui.Semibold}},
 			bot,
 			core.View{Style: core.Style{FlexGrow: 1}},
 			open,
@@ -319,7 +319,7 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 				return string(name)
 			}, LabelFunc: botName, Icon: lucide.ChevronsUpDown, Variant: ui.ButtonGhost, Style: buttonStyle, OnPress: cycle}
 		}, Else: func(*core.Scope) core.Node {
-			return core.Text{ContentFunc: botName, MaxLines: 1, Style: core.Style{MaxWidth: core.Pt(232), FontSize: 12, FontWeight: ui.Medium}, StyleFunc: ui.Colored(ui.ColorsOf(view).Muted)}
+			return core.Text{ContentFunc: botName, MaxLines: 1, Style: core.Style{MaxWidth: core.Pt(232), FontSize: shellSizes(view).Caption, FontWeight: ui.Medium}, StyleFunc: ui.Colored(ui.ColorsOf(view).Muted)}
 		}}
 		open := ui.Button{Text: locales.QuickAskOpenDex(view), Variant: ui.ButtonGhost, Style: buttonStyle,
 			Disabled: func() bool { return selected.Get().ID == "" }, OnPress: func() {
@@ -425,8 +425,8 @@ func (s quickAskTranscript) turns() []quickAskTurn {
 	return turns[max(0, len(turns)-12):]
 }
 
-func quickAskText(text func() string) core.Text {
-	return core.Text{ContentFunc: text, Style: core.Style{FontSize: 13, LineHeight: 19}}
+func quickAskText(cx *core.Scope, text func() string) core.Text {
+	return core.Text{ContentFunc: text, Style: core.Style{FontSize: shellSizes(cx).Detail, LineHeight: 20}}
 }
 
 func quickAskSteps(turn func() quickAskTurn, state *chat.ConversationState) []chat.Step {
@@ -442,7 +442,7 @@ func quickAskSteps(turn func() quickAskTurn, state *chat.ConversationState) []ch
 		}
 		steps = append(steps, chat.Step{ID: item.ID, Message: func(cx *core.Scope) core.Node {
 			if item.Kind != "tool" {
-				return quickAskText(func() string { return current().Text })
+				return quickAskText(cx, func() string { return current().Text })
 			}
 			return chat.ActivityRow{Conversation: state, Activity: func() chat.Activity {
 				item := current()
@@ -469,7 +469,7 @@ func quickAskConversation(cx *core.Scope, transcript func() quickAskTranscript, 
 				var prompt chat.View
 				if turn().prompt != "" {
 					prompt = func(*core.Scope) core.Node {
-						return quickAskText(func() string { return turn().prompt })
+						return quickAskText(cx, func() string { return turn().prompt })
 					}
 				}
 				return chat.Turn{Conversation: state, Prompt: prompt,
@@ -479,7 +479,7 @@ func quickAskConversation(cx *core.Scope, transcript func() quickAskTranscript, 
 					Steps:    func() []chat.Step { return quickAskSteps(turn, state) },
 					HasFinal: func() bool { return turn().final != "" },
 					Final: func(*core.Scope) core.Node {
-						return quickAskText(func() string { return turn().final })
+						return quickAskText(cx, func() string { return turn().final })
 					},
 				}
 			}),

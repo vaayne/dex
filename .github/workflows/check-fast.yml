@@ -44,6 +44,46 @@ jobs:
       - run: mise run install web
       - run: mise run check web static
 
+  # Browser design contracts are mandatory for UI changes: the job runs the
+  # same design-contract suite as `mise run e2e` locally whenever apps/web,
+  # apps/native, the theme, or the check scripts change. Non-UI PRs skip the
+  # browser run (the job still reports green) to keep the fast gate fast.
+  design-contract:
+    name: Design contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - id: paths
+        name: Detect UI changes
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+          else
+            base="${{ github.event.before }}"
+            head="${{ github.sha }}"
+          fi
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            echo "ui=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$base" "$head" | grep -qE '^(apps/web/|apps/native/|apps/assets/|\.mise/(scripts|tasks)/|.github/workflows/check-fast\.yml)'; then
+            echo "ui=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ui=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.paths.outputs.ui == 'true'
+        uses: jdx/mise-action@v5.6.0
+        with:
+          install: true
+          cache: true
+      - if: steps.paths.outputs.ui == 'true'
+        run: mise run install web
+      - if: steps.paths.outputs.ui == 'true'
+        name: Design contract browser tests
+        run: .mise/tasks/e2e tests/design-contract.e2e.ts
+
   native-colors:
     name: Native colors
     runs-on: ubuntu-24.04

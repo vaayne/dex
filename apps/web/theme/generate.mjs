@@ -8,7 +8,7 @@ const source = "apps/web/theme/tokens.json";
 const {
   cssVars,
 
-  meta: { native, shadows, sizes },
+  meta: { native, shadows, sizes, motion },
 } = JSON.parse(readFileSync(source, "utf8"));
 
 const { light, dark } = cssVars;
@@ -372,6 +372,28 @@ const header = `Code generated from ${source} by mise run generate theme; DO NOT
 const dimensions = Object.keys(sizes.pointer);
 const sizeWidth = Math.max(...dimensions.map((key) => field(key).length));
 
+// Motion durations are Web-only: tokens.json lists the allowed millisecond
+// values (meta.motion.durations) and the generator emits one CSS variable per
+// value. The design lint reads the same JSON list, so there is one duration
+// source for styles.css, TSX classes, and the checker (no second table).
+function cssMotion() {
+  const durations = motion?.durations;
+
+  if (
+    !Array.isArray(durations) ||
+    durations.length === 0 ||
+    durations.some((value) => !Number.isInteger(value) || value < 1 || value > 5000) ||
+    new Set(durations).size !== durations.length
+  )
+    throw new Error("meta.motion.durations must be unique integer milliseconds (1-5000)");
+
+  return `:root {\n${durations
+    .slice()
+    .sort((a, b) => a - b)
+    .map((value) => `  --dex-duration-${value}: ${value}ms;`)
+    .join("\n")}\n}`;
+}
+
 function cssSizes(selector, tier) {
   const values = dimensions.map((key) => {
     const unit = key.startsWith("weight-") || key.endsWith("-alpha") ? "" : "px";
@@ -391,7 +413,7 @@ ${dimensions.map((key) => `\t\t${(field(key) + ":").padEnd(sizeWidth + 2)}${tier
 }
 
 const output = {
-  "apps/web/theme/tokens.gen.css": `/* ${header} */\n\n${cssBlock(":root", light, false)}\n\n${cssBlock(".dark", dark, true)}\n\n${cssSizes(":root", sizes.pointer)}\n\n${cssSizes(".dex-mobile", sizes.touch)}\n`,
+  "apps/web/theme/tokens.gen.css": `/* ${header} */\n\n${cssBlock(":root", light, false)}\n\n${cssBlock(".dark", dark, true)}\n\n${cssSizes(":root", sizes.pointer)}\n\n${cssSizes(".dex-mobile", sizes.touch)}\n\n${cssMotion()}\n`,
 
   "apps/native/internal/theme/tokens_gen.go": `// ${header}
 

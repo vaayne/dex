@@ -285,7 +285,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 		faceStyle.MinHeight = core.Pt(shellSizes(cx).Target)
 	}
 	if !onMain {
-		faceStyle.MaxWidth = core.Pt(110)
+		faceStyle.MaxWidth = core.Pt(112)
 	}
 	var mainCheck core.Node
 	if onMain {
@@ -721,7 +721,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 			}
 			return locales.SessionArtifacts(cx)
 		},
-		Style: core.Style{CornerRadius: 8, Cursor: core.CursorDefault},
+		Style: core.Style{CornerRadius: 6, Cursor: core.CursorDefault},
 		StyleFunc: func() core.Style {
 			return core.Style{FocusVisible: ui.FocusRing(cx, -2)}
 		},
@@ -734,7 +734,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				Gap:            5,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
-				CornerRadius:   8,
+				CornerRadius:   6,
 			},
 			StyleFunc: func() core.Style {
 				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}}
@@ -762,7 +762,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				},
 			},
 		},
-		PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(290), MaxWidth: core.Pt(320)},
+		PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(288), MaxWidth: core.Pt(320)},
 		PopupStyleFunc: func() core.Style {
 			return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: colors.Text()})
 		},

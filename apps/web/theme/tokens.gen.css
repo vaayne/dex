@@ -161,3 +161,17 @@
   --dex-header-icon: 21px;
   --dex-separator-alpha: 0.12;
 }
+
+:root {
+  --dex-duration-160: 160ms;
+  --dex-duration-180: 180ms;
+  --dex-duration-200: 200ms;
+  --dex-duration-220: 220ms;
+  --dex-duration-240: 240ms;
+  --dex-duration-300: 300ms;
+  --dex-duration-700: 700ms;
+  --dex-duration-900: 900ms;
+  --dex-duration-1100: 1100ms;
+  --dex-duration-1200: 1200ms;
+  --dex-duration-2000: 2000ms;
+}

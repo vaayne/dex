@@ -1011,7 +1011,7 @@ function TranscriptItem({
       const actionable = !!item.entryId && (!!item.text || !!actions);
 
       return (
-        <div className="group mt-5 flex animate-[fade-up_300ms_var(--ease-out-strong)_both] flex-col items-end gap-1 pl-10 first:mt-0 sm:pl-24">
+        <div className="group mt-5 flex dex-anim-fade-up flex-col items-end gap-1 pl-10 first:mt-0 sm:pl-24">
           {item.attachments?.length ? (
             <div className={cn("max-w-full", item.queued && "opacity-70")}>
               <Files files={item.attachments} />

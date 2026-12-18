@@ -470,7 +470,11 @@ function QuotaPanel({
   if (sheet)
     return (
       <Drawer open onOpenChange={onOpenChange}>
-        <DrawerContent finalFocus={trigger} style={{ maxWidth: 390, maxHeight: "calc(100dvh - 80px)" }}>
+        <DrawerContent
+          finalFocus={trigger}
+          className="max-w-[388px]"
+          style={{ maxHeight: "calc(100dvh - 80px)" }}
+        >
           {content}
         </DrawerContent>
       </Drawer>
@@ -483,7 +487,7 @@ function QuotaPanel({
         finalFocus={trigger}
         overlayClassName="bg-overlay-soft supports-backdrop-filter:backdrop-blur-none"
         style={{ left: anchor.left, bottom: Math.min(88, anchor.bottom) }}
-        className="top-auto flex max-h-[calc(100dvh-96px)] w-[374px] origin-bottom-left translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-raised ring-0 motion-reduce:animate-none"
+        className="top-auto flex max-h-[calc(100dvh-96px)] w-[376px] origin-bottom-left translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-raised ring-0 motion-reduce:animate-none"
       >
         {content}
       </DialogContent>

@@ -118,3 +118,38 @@ or SSH access to one. It also has no Android SDK or device.
 | macOS        | Run `mise run check apple`. Check Quick Ask focus, traffic lights, full screen, drag, and appearance.                                                       |
 | iOS          | Use Xcode and an iOS device or simulator. Check safe areas, keyboard, zoom, selection, swipe, and VoiceOver.                                                |
 | Android      | Run `mise run build android` with SDK 35. Check safe areas, keyboard, Back, selection, swipe, and TalkBack.                                                 |
+
+## Design lint gates and preview
+
+Statically decidable rules from [DESIGN.md](../../DESIGN.md) §3 are enforced
+by `.mise/scripts/check-design-lint.mjs`, wired into
+`.mise/scripts/check-web` (Web) and `.mise/scripts/check-native-colors`
+(native Go), so `mise run check`, the pre-push hook, and PR CI run identical
+rules and a violation fails with file, line, reason, and the compliant
+replacement. The checker reads its numeric scales from
+`apps/web/theme/tokens.json` (type sizes, radii, motion durations) — there is
+no second table to drift. Each rule has `--self-test` positive/negative
+fixtures; run `node .mise/scripts/check-design-lint.mjs --self-test` after
+changing the checker. Rendered rules (actual sizes, alignment, focus,
+dynamic type, reduced motion) belong to the browser contracts below, and
+subjective visual judgment to screenshots on real devices.
+
+| Rule domain                | Checker / test                                                                   | Platforms                     | Not covered by automation                           |
+| :------------------------- | :------------------------------------------------------------------------------- | :---------------------------- | :-------------------------------------------------- |
+| Color sources (Radix only) | check-css-colors, check-native-colors (pre-existing #741 gates)                  | Web, native Go                | —                                                   |
+| Font size/weight/leading   | design lint (arbitrary values, CSS literals, native FontSize/FontWeight)         | Web, native Go                | Hierarchy choice per screen (screenshot review)     |
+| Spacing/sizing/radius grid | design lint (4px grid, px/rem; native Pt grid + token radii)                     | Web, native Go                | Optical alignment (browser contracts + screenshots) |
+| Motion duration/easing     | design lint (generated `--dex-duration-*` tokens only)                           | Web                           | Native animation feel (device review)               |
+| Component/state bypass     | design lint (inline styles, hand-set emphasis, raw status classes via check-web) | Web                           | Screen-level accent count (browser contract)        |
+| Focus visibility           | design lint (outline-none pairing) + browser contract (tab to a ring)            | Web/Chromium                  | VoiceOver/TalkBack order (devices)                  |
+| Reduced motion             | browser contract (emulated media)                                                | Web/Chromium                  | iOS/Android system Reduce Motion (devices)          |
+| Hierarchy floors           | browser contract (title tier, layers, accent ≤1, touch targets)                  | Web/Chromium, simulated hosts | Native shell hierarchy (device screenshots)         |
+
+The development-only preview lives at `/design-preview` in the dev server
+(`mise run dev:web` or the Vite dev server); production builds answer
+not-found, which the browser contract asserts. It composes the shipped
+primitives (`Button`, `StatusBadge`, inputs, `BotAvatar`, page frames) with
+fixed specimens for colors, type, spacing, radii, shadows, controls,
+business rows, and a core page composition, and switches Light/Dark and
+Pointer/Touch through the same `.dark` / `.dex-mobile` mechanisms the hosts
+use. It is a review instrument, not a shipped route.

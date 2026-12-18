@@ -51,6 +51,7 @@ const ChannelPage = lazyRouteComponent(() => import("./routes/channels"), "Chann
 const BotIntegrationsPage = lazyRouteComponent(() => import("./routes/skills"), "BotIntegrationsPage");
 const RunnersPage = lazyRouteComponent(() => import("./routes/runners"), "RunnersPage");
 const AboutPage = lazyRouteComponent(() => import("./routes/about"), "AboutPage");
+const DesignPreviewPage = lazyRouteComponent(() => import("./routes/design-preview"), "DesignPreviewPage");
 
 function Missing({ title, description }: { title: string; description: string }) {
   return (
@@ -267,6 +268,17 @@ const plugins = createRoute({
 
 const about = page("/settings/about", AboutPage);
 
+// Design System Preview is a development surface only: the route exists in
+// the dev server bundle and answers not-found in production builds.
+const designPreview = createRoute({
+  getParentRoute: () => root,
+  path: "/design-preview",
+  beforeLoad: () => {
+    if (!import.meta.env.DEV) throw notFound();
+  },
+  component: DesignPreviewPage,
+});
+
 const channel = createRoute({
   getParentRoute: () => botPages,
   path: "/channels/$channelId",
@@ -475,6 +487,7 @@ const router = createRouter({
     globalIntegrations,
     plugins,
     about,
+    designPreview,
     defaultSettings,
   ]),
   defaultErrorComponent: ({ error, reset }) => (

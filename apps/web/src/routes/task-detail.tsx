@@ -717,7 +717,7 @@ function TaskTimeline({
       {ordered.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">No activity yet.</p>
       ) : (
-        <ol className="relative space-y-3 pl-6 before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-px before:bg-border">
+        <ol className="relative space-y-3 pl-6 before:absolute before:top-2 before:bottom-2 before:left-2 before:w-px before:bg-border">
           {ordered.map((entry) => {
             const at = formatDistanceToNow(entry.createdAt, { addSuffix: true });
             const exactTime = new Date(entry.createdAt).toLocaleString();
@@ -731,7 +731,7 @@ function TaskTimeline({
                 >
                   <span
                     aria-hidden
-                    className="absolute top-2.5 -left-[21px] size-2 rounded-full border border-muted-foreground/50 bg-background"
+                    className="absolute top-2.5 -left-5 size-2 rounded-full border border-muted-foreground/50 bg-background"
                   />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {compactEntrySummary(entry, botOf)}
@@ -766,8 +766,8 @@ function TaskTimeline({
                   aria-hidden
                   className={
                     isExternal
-                      ? "absolute top-3.5 -left-[21px] size-2 rounded-full bg-muted-foreground/70"
-                      : "absolute top-3.5 -left-[21px] size-2 rounded-full bg-foreground/75"
+                      ? "absolute top-3.5 -left-5 size-2 rounded-full bg-muted-foreground/70"
+                      : "absolute top-3.5 -left-5 size-2 rounded-full bg-foreground/75"
                   }
                 />
                 <div className="overflow-hidden rounded-lg border border-border bg-card">

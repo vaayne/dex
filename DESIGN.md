@@ -52,7 +52,7 @@ tiers: page titles in the content area at 30px, weight 560, tracking −0.03em
 (`font-dex-display`; the pane title bar keeps a compact semibold echo);
 section headings at 18px weight 560; body 14–15px; auxiliary text 12–13px in
 metadata ink. The native shell keeps platform faces for its own chrome
-(see §4 dual-track).
+(see §5 dual-track).
 
 **Surfaces and layering.** Separate hierarchy with three conceptual surface
 roles mapped to shipped tokens: **canvas** (`bg-sidebar` behind everything,
@@ -192,18 +192,128 @@ never repeat a title the native shell already shows.
   Desktop tiers from the available window size and keep touch-first ergonomics
   on touch devices.
 
-## 3. 80/20 Architecture and machine-checkable primitive contracts
+## 3. Platform decision rules and machine-checkable contracts
 
-Dex uses 80% Adobe Spectrum semantics for cross-platform Web content and 20% platform-native behavior for the `apps/native` shell. This 80/20 is an ownership split, not a color ratio. The visual direction in §2 applies identically on Web, macOS, iOS, and Android: the native shell consumes the same generated palette, so primary actions and selected states match across hosts. The Web contract has exactly two density modes, `Pointer` for Web and macOS pointer input and `Touch` for iOS and Android touch input. Web CSS must not branch on iOS versus Android. Business components must not branch on the operating system.
+The former "80/20" split is retired. It named owners but never decided a
+conflict. The rules below decide by scenario. Color is never decided per
+platform: every surface consumes the same generated Radix semantic tokens
+(§4), so Spectrum, HIG, and Material supplies patterns and interaction
+behavior, never a second palette.
 
-| Surface or behavior        | Web content contract                                                    | Platform-native owner                            |
-| :------------------------- | :---------------------------------------------------------------------- | :----------------------------------------------- |
-| Density and targets        | Exactly `Pointer` or `Touch`; select from input and viewport capability | Native touch shell integration                   |
-| Window title bar           | Web content stays platform-neutral                                      | `apps/native` HIG or Material window chrome      |
-| Menus and command surfaces | Shared Web primitives                                                   | `apps/native` HIG menus or Material menus        |
-| Tabs and bottom navigation | Shared Web navigation semantics                                         | `apps/native` HIG Tab Bar or Material navigation |
-| Overlays and sheets        | `AdaptiveOverlay` owns Web responsive presentation                      | `apps/native` Sheet, Back bridge, and dismissal  |
-| Widgets and touch shell    | No OS-specific Web CSS                                                  | `apps/native` Widgets and touch shell            |
+| Scenario                                                                        | Governing source                                                     | Dex rule                                                                                                                                                                                                                          |
+| :------------------------------------------------------------------------------ | :------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shared Web content (browser chrome-less pages and the `DexEmbedded/1` canvas)   | Adobe Spectrum semantics (component states, focus behavior, density) | shadcn/Base UI primitives on generated tokens; Geist for Web text; exactly two densities, `Pointer` and `Touch`. Web CSS and business components never branch on iOS vs Android.                                                  |
+| macOS native shell (title bar, menus, vibrancy, window)                         | Apple HIG                                                            | NSGo/AppKit owns chrome; the canvas keeps actions, filters, and section headings and never repeats a title the shell shows.                                                                                                       |
+| macOS/iOS/iPadOS native shell views (tab bar, sheets, safe areas, Dynamic Type) | Apple HIG                                                            | HIG interaction and accessibility requirements win over Web patterns; touch tier sizes come from tokens (44pt targets, 52pt rows).                                                                                                |
+| Android native shell (Back, navigation, widgets, TalkBack)                      | Material Design 3                                                    | Material navigation/Back behavior owns the shell; the canvas keeps the shared Web rules above and receives only host signals through the bridge.                                                                                  |
+| Embedded boundary                                                               | Dex contracts (§6, native-client.md)                                 | One canvas per workspace; shell chrome is never duplicated inside it; the host sends appearance, safe-area, keyboard, and Back signals — product data stays in Web state.                                                         |
+| Conflict between sources                                                        | Priority order                                                       | Platform interaction and accessibility requirements (HIG/Material/WCAG) beat upstream visual patterns, which beat Dex preferences. A Dex preference that overrides a platform requirement must be recorded below with its reason. |
+
+**Dex exceptions (recorded, with reasons).**
+
+- **E1 — One Radix palette for all hosts.** Spectrum/Material provide no
+  colors here. Reason: a single `tokens.json` source feeds Web CSS and both
+  native shells through one generator, so state and selection cannot drift
+  per platform. Color beyond the gray scale is spent only on Bot avatars and
+  state.
+- **E2 — Geist on Web, platform faces in the native shell.** The canvas uses
+  Geist (system CJK fallbacks); SF Pro/Roboto stay in native chrome. Reason:
+  embedded content must look identical in browser and canvas, while shell
+  chrome should read as the OS.
+- **E3 — Exactly Pointer/Touch density on Web.** No compact/comfortable
+  Spectrum densities and no per-OS branches. Reason: density is selected by
+  host/input, while window size tiers (Mobile/Pad/Desktop) are a separate
+  axis (§5, §6).
+- **E4 — One accent action per screen.** Stricter than Spectrum/Material.
+  Reason: the Bot-First model has one focal surface ("Needs you"); a second
+  solid primary competes with human approvals.
+- **E5 — Generated motion tokens.** Durations live in `tokens.json`
+  (`meta.motion`) and are emitted as `--dex-duration-*` variables; entrances
+  are limited to the named classes in `styles.css`. Reason: motion stays
+  reviewable and lint-enforced instead of scattered per component.
+- **E6 — The design preview is development-only.** `/design-preview` exists
+  only in the dev bundle and answers not-found in production. Reason: it is
+  a review instrument composed of product primitives, not a shipped surface.
+
+### Five-domain audit
+
+Each domain lists the upstream source, the current state on `main`, the rule
+Dex adopts, recorded exceptions, and the check that verifies it. _"Lint"_
+means `.mise/scripts/check-design-lint.mjs` (web and `--native` modes, wired
+into `check-web` and `check-native-colors`, with `--self-test` fixtures);
+_"color checks"_ means `check-css-colors.mjs` plus `check-native-colors`;
+_"contracts"_ means `apps/web/tests/design-contract.e2e.ts`, which runs in
+CI for UI changes (check-fast `design-contract` job).
+
+**Typography and density.** Sources: [Spectrum typography](https://spectrum.adobe.com/foundations/typography/overview),
+[Apple HIG typography](https://developer.apple.com/design/human-interface-guidelines/typography),
+[Material 3 typography](https://m3.material.io/styles/typography/overview), [Radix Colors](https://www.radix-ui.com/colors).
+Current: generated Pointer/Touch type tiers in `tokens.json meta.sizes`;
+Geist stack in `styles.css`; native shell consumes `shellSizes(cx)`.
+Adopted: Web uses the Tailwind text scale or `text-dex-*` generated sizes;
+weights are the named scale or `font-dex-display` (560); `tabular-nums` for
+counts/timestamps; inputs ≥16px on touch (§5). Native `FontSize` values come
+from the generated sizes. Exceptions: E2/E3. Verification: lint bans
+arbitrary `text-[…]`, `font-[…]`, `leading-[…]`, CSS font literals, and
+native `FontSize:` literals outside the widget file; contracts verify the
+display-tier title floor and touch targets.
+
+**Layout and spacing.** Sources: [HIG layout](https://developer.apple.com/design/human-interface-guidelines/layout),
+[Material 3 layout](https://m3.material.io/foundations/layout/layout-overview),
+[Spectrum attention hierarchy](https://spectrum.adobe.com/foundations/attention-hierarchy).
+Current: 4px spacing scale (4/8/12/16/24/32 plus the 1px hairline and 10px
+icon gap); content measures 816/1120, chat column 760/1280; radii and row
+minimums generated per density. Adopted: spacing comes from the Tailwind
+scale; arbitrary px/rem values must land on the 4px grid; radii are the
+generated dex radii or the Tailwind scale; pages compose through
+`FramedPage`/`MainPane` with the §2/§6 geometry for Chat, Sidebar, Board,
+and Settings. Exceptions: viewport-relative sizes (`%`, `vw`, `dvh`) and
+line-relative caps (`lh`) for content sizing, `env()` safe-area insets, and
+1px hairlines are deliberate non-grid values. Verification: lint's
+spacing/size/radius rules (px and rem checked, em rejected for spacing);
+sidebar geometry and drawer-row contracts in the browser suite.
+
+**Components and states.** Sources: [Spectrum Button](https://spectrum.adobe.com/web/rsp/components/button),
+[HIG buttons](https://developer.apple.com/design/human-interface-guidelines/buttons),
+[Material buttons](https://m3.material.io/components/buttons).
+Current: one `Button` prop contract and one `StatusBadge` vocabulary on
+generated tokens (below). Adopted: business components compose the stock
+`ui/` primitives; status is text plus a shape marker, never color alone;
+selected/hover wells use the neutral accent step (§2). Exceptions: E4;
+native system widgets keep their platform text ramp (documented in the
+native lint). Verification: TypeScript variant/tone types plus lint bans on
+hand-set `data-emphasis`/`data-slot="button"`; contracts count visible
+accent actions per core screen (≤1).
+
+**Motion and interaction.** Sources: [Spectrum motion](https://spectrum.adobe.com/foundations/motion/overview),
+[HIG motion](https://developer.apple.com/design/human-interface-guidelines/motion),
+[Material motion](https://m3.material.io/styles/motion/overview).
+Current: named entrance/spinner/step classes in `styles.css`, strong ease
+curve defined once, durations generated from `meta.motion`. Adopted: motion
+communicates state or spatial continuity only; components use named
+`dex-anim-*`/`dex-rise-in` classes or stock `animate-*`; no component carries
+its own duration or easing. Exceptions: E5; the reduced-motion kill switch
+(0.01ms) is the mechanism that enforces reduction and is the one sanctioned
+raw duration. Verification: lint bans arbitrary `animate-[…]`,
+`duration-[…]`, `ease-[…]`, raw CSS durations, and non-token duration
+variables; the reduced-motion contract emulates `prefers-reduced-motion`
+and asserts collapsed durations.
+
+**Accessibility.** Sources: [HIG accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility),
+[Material accessible design](https://m3.material.io/foundations/accessible-design/overview),
+[WCAG](https://www.w3.org/WAI/standards-guidelines/wcag/).
+Current: AA contrast floors in §4's token table; global `:focus-visible`
+ring; reduced-motion global rule; touch targets and 16px inputs in §5.
+Adopted: body/metadata text ≥4.5:1, large text and UI boundaries ≥3:1;
+every state change remains visible under reduced motion; keyboard focus is
+never removed without a `focus-visible` replacement in the same element
+(programmatic-focus landmarks excluded — headings, `main`, `tabIndex={-1}`
+targets, and overlay panels). Exceptions: none for contrast; the focus
+exclusions above are recorded here. Verification: color checks keep the
+token-only pipeline that makes contrast auditable; contracts tab to a
+visible ring and emulate reduced motion; native VoiceOver/TalkBack and
+real-device Dynamic Type remain device checks (see the verification matrix
+in docs/dev/design-system.md) and are not claimed by browser tests.
 
 `Button` is the only action prop contract. Its legal `variant` to `data-emphasis` mapping is fixed:
 
@@ -223,9 +333,9 @@ Every Button must emit `data-slot="button"` and exactly one listed `data-emphasi
 
 The needs-you state has one shared token set across Board and Bot avatars: amber tint ground (`orange-tint`), amber.9 solid dot or ring (`orange-solid`), and amber.11 text (`orange`). Board's Needs you section and the session needs-you ring use these tokens; do not introduce a separate orange ramp.
 
-`StatusBadge` must use the shared `Badge` primitive and one of the fixed tones `neutral`, `positive`, `notice`, `negative`, or `accent`. Badge text classes and status-dot classes are separate semantic slots. Positive, notice, and negative dots use `bg-green-solid`, `bg-orange-solid`, and `bg-red-solid` respectively after the generated Radix step-9 tokens land. A status text token must never style a solid status dot.
+`StatusBadge` must use the shared `Badge` primitive and one of the fixed tones `neutral`, `positive`, `notice`, `negative`, or `accent`. Badge text classes and status-dot classes are separate semantic slots. Positive, notice, and negative dots use `bg-green-solid`, `bg-orange-solid`, and `bg-red-solid` respectively. A status text token must never style a solid status dot.
 
-## 3. Color and surface tokens
+## 4. Color and surface tokens
 
 [`tokens.json`](apps/web/theme/tokens.json) is the single semantic
 color source. Every value is an official Radix step reference (`gray.4`,
@@ -321,7 +431,7 @@ defaults; entrance `filter: blur()` is motion, not a backdrop. The native
 `overlaySoft` palette entry currently has no consumer — it is generated for
 Web/native parity. See the scripts for the exact patterns.
 
-## 4. Typography and density
+## 5. Typography and density
 
 - **Dual-track typography**:
   - Web content uses Geist (`Geist Variable` first in the `--font-sans` stack,
@@ -333,19 +443,24 @@ Web/native parity. See the scripts for the exact patterns.
   - Use local `Geist Mono Variable` (JetBrains Mono fallback) for commands,
     tool names, logs, code, shortcuts, host status, and timestamps.
   - Apply `tabular-nums` to counts, durations, and timestamps.
-- **Scale and density**: Select sizes by host OS, independently of window width.
-  - Keep Desktop compact. macOS and browsers at all widths use the pointer
-    tier with 14px body text and the existing Tailwind scale.
-  - Native iOS (including iPad) and Android use the touch tier. Use a 34/700
-    title on tab roots, 17/600 row names, 17 body, 15 detail, 13 uppercase
-    section labels and 12 captions. Use points in native views and CSS pixels
-    under `.dex-mobile`. Keep inputs at 16 or larger and primary targets at
-    least 44 × 44. Use a 52 minimum row height, 40 avatars and search fields,
-    12 field and avatar radii, and 20 group radii.
+- **Scale and density**: Density and window size are separate axes. Density
+  (`Pointer` or `Touch`) is selected by host and input — browsers and the
+  macOS embedded canvas are Pointer at every width; iOS, iPadOS, and Android
+  embedded canvases are Touch at every width — while Mobile/Pad/Desktop
+  size tiers (§6) follow the available window size. Web CSS never branches
+  on the operating system.
+  - Keep Desktop compact. Pointer hosts use 14px body text and the existing
+    Tailwind scale.
+  - Touch hosts use the generated touch tier: a 34/700 title on tab roots,
+    17/600 row names, 17 body, 15 detail, 13 uppercase section labels and 12
+    captions. Use points in native views and CSS pixels under `.dex-mobile`.
+    Keep inputs at 16 or larger and primary targets at least 44 × 44. Use a
+    52 minimum row height, 40 avatars and search fields, 12 field and avatar
+    radii, and 20 group radii.
   - The native shell owns tab titles. The embedded canvas keeps actions,
     filters, navigation and section headings, including General in Settings.
 
-## 5. Cross-platform shell parity
+## 6. Cross-platform shell parity
 
 The [native client contract](docs/dev/native-client.md#native-first-boundaries)
 sets the order of the shell and workspace changes.
@@ -528,7 +643,7 @@ sets the order of the shell and workspace changes.
   its result. Omit it from the list of transitions. Use the question card for
   explicit answers. **Send** in the Timeline leaves open questions unchanged.
 
-## 6. Motion and verification
+## 7. Motion and verification
 
 Status badges use compact motion-free markers. Buttons may show a pressed
 translation and a state transition. Running indicators may animate only when
@@ -539,13 +654,24 @@ enabled.
   decorative entrance animations. Respect `prefers-reduced-motion`.
 - Follow [verification](.agents/rules/verification.md) for Web checks,
   screenshots, and native-host and keyboard checks.
-- Static gates run with `mise run check web`. They reject bare status colors,
-  business-layer platform branching, direct dialog primitives, and off-grid
-  arbitrary layout pixels.
-- Browser contracts run with `cd apps/web && bunx --no-install e2e run tests/design-contract.e2e.ts`.
-  The suite checks focal accents, mobile touch targets, embedded chrome ownership,
-  overlay focus restoration, and sidebar geometry: at 180 / 260 / 380 widths and the
+- Static gates run with `mise run check web` (and `mise run check native` for
+  Go). The design lint (`check-design-lint.mjs`, §3) rejects bare status
+  colors, business-layer platform branching, direct dialog primitives,
+  arbitrary type sizes/weights/leadings, off-grid spacing/sizing/radii,
+  component-carried motion durations, banned inline styles, hand-set
+  emphasis attributes, and `outline-none` without a focus replacement.
+  Every rule carries `--self-test` positive/negative fixtures and reports
+  file, line, reason, and the compliant replacement.
+- Browser contracts run with `cd apps/web && bunx --no-install e2e run tests/design-contract.e2e.ts`,
+  and in CI for every UI change (check-fast `design-contract` job). The suite
+  checks focal accents (title tier, background layers, ≤1 accent action),
+  keyboard focus rings, reduced-motion durations, production absence of the
+  design preview, mobile touch targets, embedded chrome ownership, overlay
+  focus restoration, and sidebar geometry: at 180 / 260 / 380 widths and the
   52px rail, first-column centers and text starts agree across Bot, Session, and
   All sessions rows within 1px, and rows hold 36px (44px in the mobile drawer).
+- The development-only preview at `/design-preview` (dev server only, E6)
+  composes the shipped primitives for token/density review; it is not a
+  shipped route and no production test depends on it beyond its absence.
 - Native size and shell contracts run with `mise run check native` and
   `go test ./apps/native/...`.

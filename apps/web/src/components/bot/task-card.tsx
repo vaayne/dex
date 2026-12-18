@@ -487,7 +487,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                 return (
                   <li key={entry.id} className="relative flex items-start gap-2.5 py-1.5 text-xs">
                     {!isLast ? (
-                      <span aria-hidden className="absolute top-4 bottom-0 left-[3.5px] w-px bg-border" />
+                      <span aria-hidden className="absolute top-4 bottom-0 left-1 w-px bg-border" />
                     ) : null}
                     <span
                       aria-hidden

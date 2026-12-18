@@ -266,6 +266,79 @@ test.describe("design contracts", () => {
     expect(labels.some((label) => label?.includes("session_report"))).toBe(false);
   });
 
+  test("core pages carry at most one accent-emphasis action", async ({ browser }) => {
+    for (const route of coreRoutes) {
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      await browser.goto(route, { waitUntil: "networkidle" });
+
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      const accents = await browser.evaluate(
+        () =>
+          [...document.querySelectorAll<HTMLElement>('[data-emphasis="accent"]')].filter((el) => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+
+            return (
+              rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden"
+            );
+          }).length,
+      );
+
+      expect(accents, `${route} shows competing accent actions`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("keyboard focus shows a visible ring on core pages", async ({ app, browser }) => {
+    await app.open("/board");
+
+    let ring = "";
+
+    for (let tab = 0; tab < 24 && !ring; tab++) {
+      // eslint-disable-next-line no-await-in-loop -- tabs must land in order
+      await browser.keyboard.press("Tab");
+      // eslint-disable-next-line no-await-in-loop -- tabs must land in order
+      ring = await browser.evaluate(() => {
+        const el = document.activeElement;
+
+        if (!el || el === document.body) return "";
+        const style = getComputedStyle(el);
+        const outlined = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+        const ringed = style.boxShadow !== "none";
+
+        return outlined || ringed
+          ? `${el.tagName.toLowerCase()} outline=${style.outlineWidth} shadow=${style.boxShadow.slice(0, 40)}`
+          : "";
+      });
+    }
+
+    expect(ring, "no tab stop showed a focus ring within 24 tabs").not.toBe("");
+  });
+
+  test("reduced motion collapses transition durations", async ({ app, browser }) => {
+    await app.open("/board");
+    await browser.emulateMedia({ reducedMotion: "reduce" });
+
+    const probe = await browser.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("button");
+
+      if (!el) return null;
+
+      return {
+        mediaMatches: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        transitionDuration: parseFloat(getComputedStyle(el).transitionDuration),
+      };
+    });
+
+    expect(probe?.mediaMatches).toBe(true);
+    expect(probe?.transitionDuration ?? 1).toBeLessThanOrEqual(0.001);
+  });
+
+  test("design preview is unavailable in the production build", async ({ app, browser, screen }) => {
+    await app.open("/design-preview");
+    await expect(screen.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await expect(browser.locator("#page-title")).not.toHaveText("Design system preview");
+  });
+
   test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {
     await app.open("/bots");
 

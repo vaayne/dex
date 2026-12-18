@@ -416,7 +416,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				if status == "" {
 					return nil
 				}
-				return core.View{TestID: "bot-status-" + botID, Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4}, StyleFunc: func() core.Style {
+				return core.View{TestID: "bot-status-" + botID, Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style {
 					p := cx.Palette()
 					color := p.Accent
 					if status == "needs" {
@@ -455,7 +455,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			},
 		}}
 		automationDot := core.Show{When: anyAutomationFailed, Then: func(*core.Scope) core.Node {
-			return dangerDot("sidebar-automations-error", core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, FlexShrink: core.NoShrink})
+			return dangerDot("sidebar-automations-error", core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink})
 		}}
 		automationsItem := ui.SidebarItem{ID: automationsPath, TestID: "sidebar-automations", Text: locales.Automations(cx), Content: core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
@@ -516,7 +516,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				MinWidth:     core.Pt(0),
 				MinHeight:    core.Pt(footerSize),
 				Padding:      core.Symmetric(0, 8),
-				CornerRadius: 8,
+				CornerRadius: 6,
 				Cursor:       core.CursorDefault,
 			},
 			StyleFunc: footerButtonStyle(false),
@@ -547,14 +547,14 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				Width:          core.Pt(footerSize),
 				Height:         core.Pt(footerSize),
 				FlexShrink:     core.NoShrink,
-				CornerRadius:   8,
+				CornerRadius:   6,
 				Cursor:         core.CursorDefault,
 			},
 			StyleFunc: footerButtonStyle(true),
 			Children: []core.Node{
 				ui.Icon(lucide.Settings, 16, colors.Muted),
 				core.Show{When: func() bool { return s.store.providerErrors.Get() > 0 }, Then: func(*core.Scope) core.Node {
-					return dangerDot(prefix+"-settings-error", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4})
+					return dangerDot(prefix+"-settings-error", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4})
 				}},
 			},
 		}
@@ -639,7 +639,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				Height:         core.Pt(railTarget),
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
-				CornerRadius:   8,
+				CornerRadius:   6,
 				FlexShrink:     core.NoShrink,
 				Cursor:         core.CursorDefault,
 			},
@@ -688,7 +688,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				ui.Icon(lucide.ListTodo, 16, colors.Muted),
 				core.Show{When: func() bool { return s.store.attentionCount() > 0 }, Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style:     core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4},
+						Style:     core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
 						StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Accent} },
 					}
 				}},
@@ -696,7 +696,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			railButton("rail-automations", locales.Automations(cx), func() bool { return active().isAutomations() }, func() { s.open(workspaceWebRoute(automationsPath)) },
 				ui.Icon(lucide.CalendarClock, 16, colors.Muted),
 				core.Show{When: anyAutomationFailed, Then: func(*core.Scope) core.Node {
-					return dangerDot("rail-automations-error", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4})
+					return dangerDot("rail-automations-error", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4})
 				}},
 			),
 			railButton("rail-artifacts", locales.Artifacts(cx), func() bool { return active().isArtifacts() }, func() { s.open(workspaceWebRoute(artifactsPath)) }, ui.Icon(lucide.FolderOpen, 16, colors.Muted)),
@@ -717,7 +717,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 							if status := s.store.botStatus(bot); status != "" {
 								children = append(children, core.View{
 									TestID: "rail-bot-status-" + botID,
-									Style:  core.Style{Position: core.Absolute, Top: core.Pt(3), Right: core.Pt(3), Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4},
+									Style:  core.Style{Position: core.Absolute, Top: core.Pt(3), Right: core.Pt(3), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
 									StyleFunc: func() core.Style {
 										p := cx.Palette()
 										if status == "needs" {
@@ -770,7 +770,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			railButton("rail-settings", locales.TabSettings(cx), func() bool { return routeTab(active()) == 3 }, func() { s.open(nativeRoute{kind: routeSettingsIndex}) },
 				ui.Icon(lucide.Settings, 16, colors.Muted),
 				core.Show{When: func() bool { return s.store.providerErrors.Get() > 0 }, Then: func(*core.Scope) core.Node {
-					return dangerDot("rail-settings-error", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4})
+					return dangerDot("rail-settings-error", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4})
 				}},
 			),
 		},
