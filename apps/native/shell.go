@@ -731,7 +731,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				MinWidth:       core.Pt(size),
 				Height:         core.Pt(size),
 				Padding:        core.Symmetric(0, 8),
-				Gap:            5,
+				Gap:            4,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
 				CornerRadius:   6,
@@ -833,7 +833,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 						}
 						return core.View{Children: []core.Node{
 							core.View{
-								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), Borders: core.Edges{Bottom: 1}},
+								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}},
 								StyleFunc: func() core.Style { return core.Style{BorderColor: inner.Palette().Border} },
 								Children: []core.Node{
 									core.Text{Content: locales.SessionArtifacts(inner), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Text)},

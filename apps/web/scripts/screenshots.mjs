@@ -70,6 +70,38 @@ async function seed() {
     main,
     "Summarize the `design/preview` branch in one table with columns: Variant, Style, Theme.",
   );
+  await say(
+    "default",
+    main,
+    [
+      "请用 Markdown 回复下面这段审查结论，包含标题、段落、列表、代码和表格：",
+      "",
+      "# 发布前检查",
+      "",
+      "第一段说明本次变更的范围。段落之间需要有稳定的呼吸感，长句在窄列里也要能顺畅扫读，不要挤在一起。",
+      "",
+      "第二段补充风险与回滚方式，并指出需要人工确认的两处细节，避免自动合并。",
+      "",
+      "- 渲染层检查亮暗对比度",
+      "- 键盘焦点与减少动效",
+      "- 移动端触控目标",
+      "",
+      "```ts",
+      "// 检查间距 token",
+      "const gap = 12;",
+      "```",
+      "",
+      "| 检查 | 结果 |",
+      "| --- | --- |",
+      "| 布局 | 通过 |",
+      "| 状态 | 通过 |",
+    ].join("\n"),
+  );
+  await poll(async () =>
+    (await j("GET", `/api/bots/default/sessions/${main}/history?before=9007199254740991`)).items.some(
+      (item) => item.kind === "assistant" && item.text.includes("发布前检查"),
+    ),
+  );
   const ops = bots[1].id;
   await say(
     ops,
@@ -206,9 +238,12 @@ const baseShots = [
   ["chat-light", "/b/default", "light", desktop],
   ["chat-dark", "/b/default", "dark", desktop],
   ["board", "/board", "light", desktop],
+  ["board-dark", "/board", "dark", desktop],
   ["settings", "/settings/general", "light", desktop],
+  ["settings-dark", "/settings/general", "dark", desktop],
   ["bot-settings", "/b/default/bot", "light", desktop],
   ["mobile-chat", "/b/default", "light", { width: 390, height: 844 }],
+  ["mobile-chat-dark", "/b/default", "dark", { width: 390, height: 844 }],
 ];
 
 if (design) await captureDesign({ origin, out, before, request: j, say });
@@ -238,7 +273,7 @@ async function stock() {
         await page.getByRole("heading", { name: "Bot settings", exact: true }).waitFor();
       else
         await page
-          .getByRole("heading", { name: name === "board" ? "Board" : "General", exact: true })
+          .getByRole("heading", { name: path === "/board" ? "Board" : "General", exact: true })
           .waitFor();
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.screenshot({ path: `${out}/${name}.png` });

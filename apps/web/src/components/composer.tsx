@@ -31,7 +31,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
   return (
     <li
       className={cn(
-        "flex h-10 max-w-full min-w-0 dex-anim-pop items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs shadow-card pointer-coarse:h-auto",
+        "flex h-10 max-w-full min-w-0 dex-anim-pop items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs pointer-coarse:h-auto",
         file.error ? "bg-red-tint" : "bg-card",
       )}
     >
@@ -285,7 +285,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-0 @lg/composer:gap-y-0.5 overflow-hidden rounded-3xl border border-border bg-card px-2 py-1 @lg/composer:px-3 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-0 @lg/composer:gap-y-0.5 overflow-hidden rounded-3xl border border-border bg-card px-2 py-1 @lg/composer:px-3 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls && "@max-lg/composer:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
           dropping && "border-primary focus-within:border-primary",
         )}

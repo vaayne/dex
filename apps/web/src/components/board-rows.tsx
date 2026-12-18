@@ -55,7 +55,6 @@ export function NeedsYouRows({
       ))}
       {setup.map(({ botId, id, name, targetSessionId }) => (
         <li key={id} className={rowClass}>
-          {!onNavigate && <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />}
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
             {name}
             {!onNavigate && (
@@ -92,7 +91,7 @@ const rowClass = "flex min-h-11 items-center gap-3 px-2 py-1.5";
 
 export const rowLinkClass = cn(
   rowClass,
-  "-mx-1.5 rounded-md px-3.5 transition-colors outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring active:bg-accent/70",
+  "-mx-2 rounded-md px-3 transition-colors outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring active:bg-accent/70",
 );
 
 export function ReasonTag({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
@@ -159,7 +158,7 @@ function NeedsYouTaskRow({
       >
         {!onNavigate && (
           <>
-            <span aria-hidden className="h-4 w-1 shrink-0 rounded-full bg-orange-solid" />
+            <span aria-hidden className="size-2 shrink-0" />
             <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
           </>
         )}

@@ -194,7 +194,7 @@ export function DesignPreviewPage() {
               </Specimen>
               <Specimen label="Shadows">
                 <div className="flex flex-wrap gap-3">
-                  <span className="h-10 w-16 rounded-dex-field bg-card shadow-card" />
+                  <span className="h-10 w-16 rounded-dex-field bg-card" />
                   <span className="h-10 w-16 rounded-dex-field bg-card shadow-raised" />
                   <span className="h-10 w-16 rounded-dex-field bg-card shadow-lg" />
                 </div>

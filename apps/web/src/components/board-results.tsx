@@ -143,7 +143,7 @@ export function QuestionRow({
   return (
     <li className="space-y-2.5 px-2 py-3">
       {summary}
-      <div className="flex flex-wrap items-center gap-2 pl-9">
+      <div className="flex flex-wrap items-center gap-2 pl-8">
         {uniqueOptions.map((choice) => (
           <Button
             key={choice}
@@ -161,7 +161,7 @@ export function QuestionRow({
         </Link>
       </div>
       {answer.error ? (
-        <div className="pl-9">
+        <div className="pl-8">
           <Failure title="Could not send answer" error={answer.error} />
         </div>
       ) : null}

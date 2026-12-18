@@ -790,7 +790,7 @@ function Files({ files }: { files: Attachment[] }) {
             <ImagePreview
               src={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
               alt={f.name}
-              className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover shadow-card"
+              className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover"
             />
           </li>
         ) : (
@@ -798,7 +798,7 @@ function Files({ files }: { files: Attachment[] }) {
             <a
               href={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
               download={f.name}
-              className="flex h-10 min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-2.5 pl-1 text-xs shadow-card transition-colors hover:bg-accent"
+              className="flex h-10 min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-2.5 pl-1 text-xs transition-colors hover:bg-accent"
             >
               <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                 <FileText size={15} />
@@ -861,7 +861,7 @@ function UserText({ text, queued }: { text: string; queued?: boolean }) {
     <div
       data-user-message
       className={cn(
-        "max-w-full rounded-2xl dex-touch:rounded-dex-group dex-touch:text-dex-body bg-foreground px-3.5 py-2.5 text-sm leading-relaxed text-background [overflow-wrap:anywhere] [&_a]:text-background [&_code]:bg-background/15 [&_code]:text-background",
+        "max-w-full rounded-2xl dex-touch:rounded-dex-group dex-touch:text-dex-body bg-foreground px-3 py-2 text-sm leading-normal text-background [overflow-wrap:anywhere] [&_a]:text-background [&_code]:bg-background/15 [&_code]:text-background",
         queued && "opacity-70",
       )}
     >
@@ -1056,7 +1056,7 @@ function TranscriptItem({
           ) : actionable || origin || item.at ? (
             <footer
               className={cn(
-                "flex min-h-7 items-center gap-0.5 text-xs text-muted-foreground",
+                "flex min-h-7 items-center gap-0.5 text-xs font-medium text-muted-foreground",
                 actionable && "max-sm:min-h-11 pointer-coarse:min-h-11",
               )}
             >
@@ -1078,7 +1078,11 @@ function TranscriptItem({
                 <span className="px-1.5">
                   {origin ? <span data-origin={item.origin}>{origin}</span> : null}
                   {origin && item.at ? " · " : null}
-                  {item.at ? <time dateTime={new Date(item.at).toISOString()}>{stamp(item.at)}</time> : null}
+                  {item.at ? (
+                    <time className="tabular-nums" dateTime={new Date(item.at).toISOString()}>
+                      {stamp(item.at)}
+                    </time>
+                  ) : null}
                 </span>
               ) : null}
             </footer>
@@ -1125,7 +1129,7 @@ function TranscriptItem({
           {ending ? (
             // With a mouse, the actions show on hover in the 32px gap below the turn, so they
             // take no space. A touch screen has no hover, so there they always show.
-            <footer className="mt-1 flex h-7 items-center gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-sm:h-11 max-sm:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100 sm:pointer-fine:absolute sm:pointer-fine:inset-x-0 sm:pointer-fine:top-full">
+            <footer className="mt-1 flex h-7 items-center gap-1.5 text-xs font-medium text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-sm:h-11 max-sm:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100 sm:pointer-fine:absolute sm:pointer-fine:inset-x-0 sm:pointer-fine:top-full">
               {item.model ? (
                 // The last segment names the model; the provider path is in the tooltip.
                 <span title={item.model} className="min-w-0 truncate">
@@ -1159,7 +1163,7 @@ function TranscriptItem({
           role={item.aborted ? "status" : "alert"}
           className={cn(
             "flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-2 rounded-md dex-touch:rounded-dex-group dex-touch:text-dex-body px-3.5 py-3 text-sm",
-            item.aborted ? "bg-muted shadow-card" : "bg-red-tint",
+            item.aborted ? "bg-muted" : "bg-red-tint",
           )}
         >
           <div className="flex items-center gap-2">
@@ -1698,7 +1702,7 @@ export function RetryNotice({ retry }: { retry: Retry }) {
   return (
     <div
       role="status"
-      className="flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-1 rounded-md bg-muted px-3.5 py-3 shadow-card"
+      className="flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-1 rounded-md bg-muted px-3.5 py-3"
     >
       <span className="truncate text-sm font-medium text-muted-foreground">
         Provider error · retry {retry.attempt} in {Math.max(0, Math.ceil((retry.at - now) / 1000))} s

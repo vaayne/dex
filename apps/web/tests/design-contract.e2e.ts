@@ -342,6 +342,105 @@ test.describe("design contracts", () => {
     expect(assets.filter((name) => name.startsWith("design-preview-"))).toEqual([]);
   });
 
+  test("chat prose uses the spacious body line height and the composer shows a focus ring", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open("/");
+    const baseUrl = new URL(await browser.url()).origin;
+    const botRes = await fetch(`${baseUrl}/api/bots/default`);
+    const bot = await botRes.json();
+
+    await fetch(`${baseUrl}/api/bots/default`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...bot, provider: "faux", modelId: "echo" }),
+    });
+    await app.open("/b/default");
+
+    const prompt = `Body rhythm probe ${Date.now()}`;
+    const composer = screen.getByRole("textbox", "Message Dex");
+
+    await composer.waitFor();
+    await composer.fill(prompt);
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByText(`echo: ${prompt}`, { exact: true })).toBeVisible();
+
+    const prose = await browser.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("article p");
+
+      if (!el) return null;
+      const style = getComputedStyle(el);
+
+      return { ratio: parseFloat(style.lineHeight) / parseFloat(style.fontSize) };
+    });
+
+    expect(prose, "seeded chat answer renders a paragraph").not.toBeNull();
+    expect(prose!.ratio, "Body prose line height is the Spectrum 150% spacious value").toBeGreaterThan(1.4);
+    expect(prose!.ratio).toBeLessThan(1.6);
+
+    const ring = await browser.evaluate(() => {
+      const box = document.querySelector<HTMLElement>("form textarea")?.closest("form");
+
+      if (!box) return "";
+      const target = box.querySelector<HTMLElement>("textarea");
+
+      target?.focus();
+
+      return getComputedStyle(box).boxShadow;
+    });
+
+    expect(ring, "composer shell shows a ring while its textarea is focused").not.toBe("none");
+  });
+
+  test("board groups align card edges and panel surfaces stay unshadowed", async ({ app, browser }) => {
+    await app.open("/board");
+
+    const board = await browser.evaluate(() => {
+      const section = (label: string) =>
+        document.querySelector<HTMLElement>(`section[aria-label="${label}"]`);
+
+      const needs = section("Needs you");
+      const next = section("Up Next");
+      const needsTitle = needs?.querySelector("h2");
+      const nextTitle = next?.querySelector("h2");
+      const needsCard = needs?.querySelector(".dex-group");
+      const nextCard = next?.querySelector(".dex-group");
+
+      if (!needs || !next || !needsTitle || !nextTitle || !needsCard || !nextCard) return null;
+
+      return {
+        edgeDelta: Math.abs(needsCard.getBoundingClientRect().left - nextCard.getBoundingClientRect().left),
+        titleColors: [getComputedStyle(needsTitle).color, getComputedStyle(nextTitle).color],
+        needsBorderLeft: parseFloat(getComputedStyle(needsCard).borderLeftWidth),
+      };
+    });
+
+    if (board) {
+      expect(board.edgeDelta, "Needs you and Up Next cards share one left edge").toBeLessThanOrEqual(1);
+      expect(board.titleColors[0], "group titles share one ink; the dot carries the emphasis").toBe(
+        board.titleColors[1],
+      );
+      expect(board.needsBorderLeft).toBeGreaterThanOrEqual(1);
+    }
+
+    await app.open("/settings/general");
+
+    const panel = await browser.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(".dex-group");
+
+      if (!el) return null;
+      const style = getComputedStyle(el);
+
+      return { shadow: style.boxShadow, border: parseFloat(style.borderTopWidth) };
+    });
+
+    expect(panel, "settings panel renders").not.toBeNull();
+    expect(panel!.shadow, "in-flow panels are not emphasized with a shadow").toBe("none");
+    expect(panel!.border, "panels separate with a hairline border").toBeGreaterThanOrEqual(1);
+  });
+
   test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {
     await app.open("/bots");
 

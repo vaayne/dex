@@ -330,7 +330,7 @@ func quickAskChat(cx, panelCX *core.Scope, workspace quickAskWorkspace, saved *q
 			quickAskHeader(view, bot, open),
 			quickAskConversation(view, transcript.Get, connection.Get),
 			quickAskLine(view),
-			core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 6}, StyleFunc: func() core.Style { return core.Style{Background: view.Palette().Surface} }, Children: []core.Node{
+			core.View{Style: core.Style{Padding: core.Symmetric(8, 16), Gap: 6}, StyleFunc: func() core.Style { return core.Style{Background: view.Palette().Surface} }, Children: []core.Node{
 				core.Show{When: func() bool { return connection.Get() == quickAskDisconnected }, Then: func(view *core.Scope) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
 						ui.Textf(func() string { return locales.QuickAskDisconnected(view) }, 12, ui.Medium, ui.ColorsOf(view).Muted),

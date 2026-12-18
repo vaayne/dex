@@ -39,10 +39,10 @@ import { WorkspaceSwitcher } from "./workspace-settings";
 
 // The open page and the open Bot share one mark: the neutral accent tint (gray.3 / gray.12 ink).
 const current =
-  "aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground";
+  "aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground";
 
 const row = cn(
-  "h-9 min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-sm font-normal text-muted-foreground hover:bg-accent hover:text-foreground",
+  "h-9 min-w-0 justify-start gap-2.5 rounded-lg border-0 px-2 text-sm font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground",
   current,
 );
 
@@ -550,6 +550,9 @@ function SidebarSessionGroups({
 
   const heading = (label: string, count: number, actions?: ReactNode) => (
     <h3 className="flex items-center gap-1.5 px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">
+      {label === "Needs you" ? (
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
+      ) : null}
       {label}
       <span className="font-normal tabular-nums">({count})</span>
       {actions ? <span className="ml-auto">{actions}</span> : null}
@@ -573,9 +576,9 @@ function SidebarSessionGroups({
         title={status + " · " + bot.name}
         onClick={onNavigate}
         className={cn(
-          "flex min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent " +
+          "flex min-w-0 items-center gap-2.5 rounded-lg px-2 outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring " +
             (mobileDrawer ? "min-h-11" : "h-9"),
-          group === "unread" && (mobileDrawer ? "pr-11" : "pr-8"),
+          group === "unread" && (mobileDrawer ? "pr-12" : "pr-8"),
           current,
         )}
       >
@@ -669,7 +672,7 @@ function SidebarSessionGroups({
                 title={bot.name}
                 onClick={onNavigate}
                 className={cn(
-                  "flex min-w-0 items-center gap-2.5 rounded-lg px-2 hover:bg-accent " +
+                  "flex min-w-0 items-center gap-2.5 rounded-lg px-2 outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring " +
                     (mobileDrawer ? "min-h-11" : "h-9"),
                   current,
                 )}
@@ -971,7 +974,7 @@ function BotGroup({
       title={label}
       onClick={onNavigate}
       className={cn(
-        "flex min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+        "flex min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
         mobileDrawer ? "min-h-11" : "h-9",
         current,
         open ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",

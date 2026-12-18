@@ -91,7 +91,7 @@ function CatalogSearch({
         value={search.text}
         maxLength={200}
         placeholder={placeholder}
-        className="h-10 rounded-lg border-transparent bg-muted/60 pl-9 focus-visible:ring-1 focus-visible:ring-ring"
+        className="h-10 rounded-lg border-transparent bg-muted/60 pl-8 focus-visible:ring-1 focus-visible:ring-ring"
         onChange={(event) => search.setText(event.target.value)}
       />
     </div>

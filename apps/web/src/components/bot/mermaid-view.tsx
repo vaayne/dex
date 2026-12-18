@@ -66,10 +66,7 @@ export function MermaidBlock({
   const state = streaming ? "streaming" : failed ? "error" : svg !== null ? view : "rendering";
 
   return (
-    <figure
-      data-mermaid-state={state}
-      className="my-2.5 max-w-full overflow-hidden rounded-md bg-muted shadow-card"
-    >
+    <figure data-mermaid-state={state} className="my-2.5 max-w-full overflow-hidden rounded-md bg-muted">
       <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
           <CodeXml className="size-3.5 shrink-0" aria-hidden />

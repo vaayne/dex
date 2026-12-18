@@ -218,7 +218,7 @@ function ForkOrigin({ origin }: { origin: NonNullable<SessionInfo["forkedFrom"]>
   const name = origin.main ? "Main" : origin.title || "a session";
 
   return (
-    <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground shadow-card">
+    <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
       <GitBranch className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <p>
         Forked from{" "}
@@ -1165,7 +1165,7 @@ function AutomationResultStrip({ sessionId }: { sessionId: number }) {
     <>
       {dismiss.error ? <Failure title="Could not mark handled" error={dismiss.error} /> : null}
       {unhandledFailed ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
           <span>This automation run failed.</span>
           <Button
             type="button"
