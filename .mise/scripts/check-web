@@ -33,7 +33,7 @@ if git grep -nE '(^|[^[:alnum:]_-])bg-(green|orange|red)([^-[:alnum:]_]|$)' -- s
   echo 'bare status color found; use bg-*-solid or bg-*-tint' >&2
   exit 1
 fi
-if git grep -nE 'navigator\.(userAgent|platform)' -- 'src/routes/**' 'src/components/**' 'src/lib/**' ':!src/components/ui/**' ':!src/lib/bridge/**'; then
+if git grep -nE 'navigator(\?)?\.(userAgent|platform)' -- 'src/routes/**' 'src/components/**' 'src/lib/**' ':!src/components/ui/**' ':!src/lib/native-host.ts' ':!src/lib/native-host.test.ts'; then
   echo 'business-layer platform detection found' >&2
   exit 1
 fi

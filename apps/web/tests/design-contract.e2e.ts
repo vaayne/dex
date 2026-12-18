@@ -10,6 +10,8 @@ test.describe("design contracts", () => {
       // eslint-disable-next-line no-await-in-loop
       await app.open(route);
 
+      await expect(browser.locator('[data-slot="button"]:visible').first()).toBeVisible();
+
       const accents = browser.locator(
         '[data-slot="button"][data-emphasis="accent"]:not([data-allow-multi-accent])',
       );
@@ -30,15 +32,23 @@ test.describe("design contracts", () => {
     });
     await app.open("/");
 
+    await expect(
+      browser.locator('button[aria-label="Attach files"], button[aria-label^="Send"]').first(),
+    ).toBeVisible();
+
     const sizes = await browser.evaluate(() =>
       [
-        ...document.querySelectorAll<HTMLElement>("[data-design-primary], [data-design-bottom-action]"),
+        ...document.querySelectorAll<HTMLElement>(
+          'button[aria-label="Attach files"], button[aria-label^="Send"]',
+        ),
       ].flatMap((node) =>
         node.getBoundingClientRect().width > 0
           ? [{ width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height }]
           : [],
       ),
     );
+
+    expect(sizes.length).toBeGreaterThan(0);
 
     for (const size of sizes) {
       expect(size.width).toBeGreaterThanOrEqual(44);
