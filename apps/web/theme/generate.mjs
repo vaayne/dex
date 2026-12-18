@@ -54,26 +54,42 @@ const roles = [
 ];
 
 // Resolve the only accepted source values: official Radix steps or white.
-function resolve(color, darkMode = false, background = "ffffff", composite = false) {
+function compositeAlpha(value, background) {
+  const hex = /^#([0-9a-f]{8})$/i.exec(value);
+
+  const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(value);
+
+  const channels = hex
+    ? [
+        parseInt(hex[1].slice(0, 2), 16),
+        parseInt(hex[1].slice(2, 4), 16),
+        parseInt(hex[1].slice(4, 6), 16),
+        parseInt(hex[1].slice(6, 8), 16) / 255,
+      ]
+    : rgba
+      ? [Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), Number(rgba[4])]
+      : null;
+
+  if (!channels) throw new Error(`Unsupported Radix alpha color: ${value}`);
+
+  const bg = /^#([\da-f]{6})$/i.exec(background);
+
+  if (!bg) throw new Error(`Alpha colors require a solid background: ${background}`);
+
+  const base = [0, 2, 4].map((i) => parseInt(bg[1].slice(i, i + 2), 16));
+
+  return `#${channels
+    .slice(0, 3)
+    .map((v, i) =>
+      Math.round(v * channels[3] + base[i] * (1 - channels[3]))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
+function resolve(color, darkMode = false, background = "#ffffff", composite = false) {
   if (color === "white") return "#ffffff";
-
-  if (/^#[0-9a-f]{8}$/i.test(color)) {
-    if (!composite) return color;
-    const r = parseInt(color.slice(1, 3), 16);
-    const g = parseInt(color.slice(3, 5), 16);
-    const b = parseInt(color.slice(5, 7), 16);
-    const a = parseInt(color.slice(7, 9), 16) / 255;
-    const bg = background.slice(1);
-    const base = [0, 2, 4].map((i) => parseInt(bg.slice(i, i + 2), 16));
-
-    return `#${[r, g, b]
-      .map((v, i) =>
-        Math.round(v * a + base[i] * (1 - a))
-          .toString(16)
-          .padStart(2, "0"),
-      )
-      .join("")}`;
-  }
 
   const match = /^(grayA|indigoA|greenA|amberA|redA|gray|indigo|green|amber|red)\.(\d+)$/.exec(color);
 
@@ -85,35 +101,22 @@ function resolve(color, darkMode = false, background = "ffffff", composite = fal
 
   const value = palette?.[match[1] + match[2]];
 
-  if (!value || !value.startsWith("rgba(")) return value;
+  if (!value) throw new Error(`Unsupported Radix color step: ${color}`);
 
-  if (!composite) return value;
+  if (!composite || !/^(?:#(?:[\da-f]{8})|rgba\()/i.test(value)) return value;
 
-  const parts = value.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/);
-
-  if (!parts) throw new Error(`Unsupported Radix alpha color: ${value}`);
-
-  const bg = background.match(/^#([\da-f]{6})$/i);
-
-  if (!bg) throw new Error(`Alpha colors require a solid background: ${background}`);
-
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(bg[1].slice(i - 1, i + 1), 16));
-
-  const a = Number(parts[4]);
-
-  return `#${[parts[1], parts[2], parts[3]]
-    .map((v, i) =>
-      Math.round(Number(v) * a + [r, g, b][i] * (1 - a))
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
+  return compositeAlpha(value, background);
 }
 
 function srgb(color, darkMode = false, background = "ffffff") {
   const value = resolve(color, darkMode, background, true);
 
-  return value.slice(1).toLowerCase();
+  const out = value.slice(1).toLowerCase();
+
+  if (!/^[\da-f]{6}$/.test(out))
+    throw new Error(`Native color must resolve to 6-digit sRGB: ${color} -> ${value}`);
+
+  return out;
 }
 
 const roleRules = {

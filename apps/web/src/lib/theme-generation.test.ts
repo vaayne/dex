@@ -169,3 +169,15 @@ test("theme schema rejects invalid Radix role assignments", () => {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("native generated colors are strict 24-bit sRGB", () => {
+  const go = readFileSync(
+    new URL("../../../../apps/native/internal/theme/tokens_gen.go", import.meta.url),
+
+    "utf8",
+  );
+
+  const values = [...go.matchAll(/0x[0-9a-f]+/gi)].map(([value]) => value);
+  expect(values.length).toBeGreaterThan(0);
+  expect(values.every((value) => /^0x[\da-f]{6}$/i.test(value))).toBe(true);
+});
