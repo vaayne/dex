@@ -1,3 +1,4 @@
+// oxlint-disable require-readable-spacing
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,20 +11,28 @@ test("theme drift reports each stale artifact without rewriting it", () => {
 
   try {
     const source = "apps/web/theme/dex-teapot.json";
+
     const outputs = ["apps/web/theme/tokens.gen.css", "apps/native/internal/theme/tokens_gen.go"];
+
     const theme = readFileSync(new URL("../../theme/dex-teapot.json", import.meta.url), "utf8");
+
     const generator = fileURLToPath(new URL("../../theme/generate.mjs", import.meta.url));
+
     const write = (path: string, contents: string) => writeFileSync(join(cwd, path), contents);
+
     const read = (path: string) => readFileSync(join(cwd, path), "utf8");
 
     const run = (...args: string[]) =>
       spawnSync(process.execPath, [generator, ...args], { cwd, encoding: "utf8" });
 
     for (const path of [source, ...outputs]) mkdirSync(join(cwd, dirname(path)), { recursive: true });
+
     write(source, theme);
+
     const generated = run();
 
     expect(generated.status, generated.stderr).toBe(0);
+
     const baseline = outputs.map(read);
 
     for (const [i, path] of outputs.entries()) {
@@ -36,22 +45,80 @@ test("theme drift reports each stale artifact without rewriting it", () => {
       write(path, baseline[i]!);
     }
 
-    write(source, theme.replace("oklch(0.985 0.006 85)", "oklch(0.98 0.006 85)"));
+    write(source, theme.replace("gray.1", "gray.2"));
+
     const checked = run("--check");
 
     expect(checked.status).toBe(1);
 
     for (const path of outputs) expect(checked.stderr).toContain(path);
+
     expect(outputs.map(read)).toEqual(baseline);
+
     expect(run().status).toBe(0);
+
     const updated = outputs.map(read);
 
     expect(updated[0]).not.toBe(baseline[0]);
+
     expect(updated[1]).not.toBe(baseline[1]);
+
     expect(run("--check").status).toBe(0);
+
     expect(run().status).toBe(0);
+
     expect(outputs.map(read)).toEqual(updated);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("generated light and dark semantic colors meet WCAG AA", () => {
+  const css = readFileSync(new URL("../../theme/tokens.gen.css", import.meta.url), "utf8");
+
+  const color = (block: string, token: string) => {
+    const section = css.slice(css.indexOf(block), css.indexOf("\n}", css.indexOf(block)));
+
+    const value = section.match(new RegExp(`--${token}: (#[0-9a-f]+)`))?.[1];
+
+    if (!value) throw new Error(`Missing ${token} in ${block}`);
+
+    return value;
+  };
+
+  const luminance = (hex: string) =>
+    hex
+      .slice(1)
+      .match(/../g)!
+      .map((x) => parseInt(x, 16) / 255)
+      .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i]!, 0);
+
+  const contrast = (a: string, b: string) => {
+    const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+
+    return (x + 0.05) / (y + 0.05);
+  };
+
+  for (const block of [":root", ".dark"]) {
+    for (const [fg, bg] of [
+      ["foreground", "background"],
+      ["foreground", "card"],
+      ["muted-foreground", "background"],
+      ["muted-foreground", "card"],
+      ["primary-foreground", "primary"],
+      ["green", "green-tint"],
+      ["orange", "orange-tint"],
+      ["red", "red-tint"],
+    ]) {
+      expect(contrast(color(block, fg), color(block, bg)), `${block} ${fg}/${bg}`).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    }
+
+    expect(
+      contrast(color(block, "ring"), color(block, "background")),
+      `${block} ring`,
+    ).toBeGreaterThanOrEqual(3);
   }
 });

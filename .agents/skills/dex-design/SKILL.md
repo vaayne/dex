@@ -14,7 +14,7 @@ in `vaayne/dex`. If this skill conflicts with a repository rule in
 Read these files before changing any UI:
 
 1. [Web UI rules](../../../apps/web/AGENTS.md) for shadcn/Base UI and lint guards.
-2. [DESIGN.md](../../../DESIGN.md) — `Teapot Precision` visual direction,
+2. [DESIGN.md](../../../DESIGN.md) — `Radix Colors semantic tokens` visual direction,
    WCAG AA token mapping, and cross-platform review rules.
 3. [docs/design/prototype.html](../../../docs/design/prototype.html) —
    in-memory reference-only proposal for visual exploration (never overrides
@@ -35,7 +35,7 @@ For changes to routes, state, host handshakes, or previews, read the
   and macOS. Use generated touch sizes on iOS and Android at every width.
   Under `.dex-mobile`, group `bg-card` rows on `bg-sidebar` and use semantic
   utilities such as `dex-touch:text-dex-body` and `dex-touch:rounded-dex-group`.
-- **Primary accent**: Use kiln terracotta (`#aa4124` light / `#ed8366` dark)
+- **Primary accent**: Use official Radix indigo step `indigo.9` for primary interaction color
   with AA-compliant `primary-foreground` (`#fffbf4` light / `#150a07` dark)
   strictly for primary actions and human-in-the-loop approvals.
 
