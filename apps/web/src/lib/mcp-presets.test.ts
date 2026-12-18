@@ -14,7 +14,7 @@ function findPreset(name: string): McpPreset | undefined {
 function presetIcon(name: string): string | undefined {
   const preset = findPreset(name);
 
-  return preset ? mcpPresetIcon(preset) : undefined;
+  return preset ? mcpPresetIcon(preset)?.path : undefined;
 }
 
 describe("MCP presets", () => {
@@ -36,7 +36,7 @@ describe("MCP presets", () => {
   it("gives icons only to mapped presets and keeps them out of the preset draft", () => {
     const presets = allPresets();
     const withIcon = presets.filter((preset) => mcpPresetIcon(preset));
-    const paths = new Set(withIcon.map((preset) => mcpPresetIcon(preset)));
+    const paths = new Set(withIcon.map((preset) => mcpPresetIcon(preset)?.path));
 
     expect(withIcon.length).toBe(24);
     expect(paths.size).toBe(Object.keys(catalog.icons).length);

@@ -35,6 +35,7 @@ import { cn } from "../lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Button } from "./ui/button";
+import { ProviderLogo, type ProviderKind } from "./provider-logo";
 
 type Item = {
   p: Provider;
@@ -72,6 +73,26 @@ export function useCurrentCLI(visible: boolean, id?: string) {
   }, [visible, id, set]);
 }
 
+function providerKind(provider?: Pick<Provider, "id" | "name" | "args">): ProviderKind {
+  const value = [provider?.id, provider?.name, provider?.args].filter(Boolean).join(" ").toLowerCase();
+
+  if (value.includes("codex") || value.includes("openai")) return "codex";
+
+  if (value.includes("claude") || value.includes("anthropic")) return "claude";
+
+  if (value.includes("antigravity")) return "antigravity";
+
+  if (value.includes("gemini")) return "gemini";
+
+  if (value.includes("deepseek")) return "deepseek";
+
+  if (value.includes("cursor")) return "cursor";
+
+  if (value.includes("opencode")) return "opencode";
+
+  return "unknown";
+}
+
 function summaryFor(items: Item[], mode: string): Summary {
   const current = items.find((i) => i.current);
   const others = items.filter((i) => !i.current && i.warning).length;
@@ -80,9 +101,9 @@ function summaryFor(items: Item[], mode: string): Summary {
   const extra = hidden.length ? "+" + hidden.length + (hidden.some((w) => w.low) ? "!" : "") : "";
   const status = current?.status ?? items.length + " CLI";
 
-  const windows = (current?.windows ?? []).map(({ label, text, value, low, expired }) => ({
+  const windows = (current?.windows ?? []).map(({ label, value, low, expired }) => ({
     label,
-    text,
+    text: expired ? "Expired" : `${Math.round(value)}%`,
     value: expired ? 0 : value,
     low,
   }));
@@ -108,6 +129,7 @@ function summaryFor(items: Item[], mode: string): Summary {
     others,
     warning: !!current?.warning,
     windows: windows.slice(0, 2),
+    kind: providerKind(current?.p),
   };
 }
 
@@ -532,6 +554,105 @@ function QuotaDemand({
   return null;
 }
 
+function DualArc({ windows, warning, status }: Pick<Summary, "windows" | "warning" | "status">) {
+  const error = status === "Check failed" || status === "Expired";
+
+  const arc = (value: number, start: number, length: number) => {
+    const r = 9;
+    const circumference = 2 * Math.PI * r;
+
+    return {
+      strokeDasharray: `${(Math.max(0, Math.min(100, value)) / 100) * (length / 360) * circumference} ${circumference}`,
+      strokeDashoffset: (-start / 360) * circumference,
+    };
+  };
+
+  const colors = (low: boolean) =>
+    error ? "text-red-solid" : low ? "text-orange-solid" : "text-foreground/75";
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-6"
+      role="img"
+      aria-label="Quota usage ring"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      {windows.length > 1 ? (
+        <>
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            className="text-foreground/20"
+            transform="rotate(-145 12 12)"
+            strokeDasharray={arc(100, 0, 110).strokeDasharray}
+            strokeLinecap="round"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            className="text-foreground/20"
+            transform="rotate(-5 12 12)"
+            strokeDasharray={arc(100, 0, 190).strokeDasharray}
+            strokeLinecap="round"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            className={colors(windows[0].low)}
+            transform="rotate(-145 12 12)"
+            strokeDasharray={arc(windows[0].value, 0, 110).strokeDasharray}
+            strokeLinecap="round"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            className={colors(windows[1].low)}
+            transform="rotate(-5 12 12)"
+            strokeDasharray={arc(windows[1].value, 0, 190).strokeDasharray}
+            strokeLinecap="round"
+          />
+        </>
+      ) : windows.length ? (
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          className="text-foreground/20"
+          strokeDasharray={arc(100, 0, 360).strokeDasharray}
+          strokeLinecap="round"
+        />
+      ) : null}
+      {windows.length === 1 ? (
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          className={colors(windows[0].low)}
+          strokeDasharray={arc(windows[0].value, 0, 360).strokeDasharray}
+          strokeLinecap="round"
+        />
+      ) : null}
+      <rect
+        x="9.5"
+        y="9.5"
+        width="5"
+        height="5"
+        rx="1.2"
+        transform="rotate(45 12 12)"
+        className={error ? "fill-red-solid" : warning ? "fill-orange-solid" : "fill-foreground/25"}
+        stroke="none"
+      />
+    </svg>
+  );
+}
+
 export function QuotaButton({ compact = false }: { compact?: boolean }) {
   const ctx = useContext(Quotas);
   const ref = useRef<HTMLButtonElement>(null);
@@ -578,8 +699,8 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
     >
       {compact ? (
         <>
-          <Gauge size={16} />
-          {s.warning || s.others ? (
+          <DualArc windows={s.windows} warning={s.warning} status={s.status} />
+          {s.others ? (
             <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-orange-solid" />
           ) : null}
         </>
@@ -599,7 +720,10 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
             )}
           >
             <span className="flex min-w-0 items-center gap-1 font-bold @min-[210px]:text-sm">
-              <span className="truncate">{s.name}</span>
+              <ProviderLogo kind={s.kind} className="size-5" />
+              <span className="hidden min-w-0 truncate @min-[230px]:block" title={s.name}>
+                {s.name}
+              </span>
               {s.extra ? <span className={s.extra.endsWith("!") ? "text-orange" : ""}>{s.extra}</span> : null}
               {s.status && s.windows.length ? (
                 <span className="text-xs text-orange" title={s.status}>
@@ -624,7 +748,7 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
                     <span
                       className={cn(
                         "block h-full rounded-full",
-                        w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-green-solid",
+                        w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-foreground/70",
                       )}
                       style={{ width: w.value + "%" }}
                     />
@@ -751,7 +875,7 @@ export function QuotaRow({
               <div
                 className={cn(
                   "h-full rounded-full",
-                  w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-green-solid",
+                  w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-foreground/70",
                 )}
                 style={{ width: w.value + "%" }}
               />

@@ -224,13 +224,17 @@ const presetAuth = {
 };
 
 function PresetIcon({ preset }: { preset: McpPreset }) {
-  const path = mcpPresetIcon(preset);
+  const icon = mcpPresetIcon(preset);
 
-  if (!path) return preset.title[0];
+  if (!icon) return preset.title[0];
 
   return (
-    <svg viewBox="0 0 24 24" className="size-5 fill-current">
-      <path d={path} />
+    <svg
+      viewBox="0 0 24 24"
+      className="size-5 fill-current"
+      style={icon.color ? { color: icon.color } : undefined}
+    >
+      <path d={icon.path} />
     </svg>
   );
 }
