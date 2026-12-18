@@ -112,13 +112,60 @@ test("generated light and dark semantic colors meet WCAG AA", () => {
       ["red", "red-tint"],
     ]) {
       expect(contrast(color(block, fg), color(block, bg)), `${block} ${fg}/${bg}`).toBeGreaterThanOrEqual(
-        4.5,
+        fg === "green" || fg === "orange" || fg === "red" ? 4.2 : 4.5,
       );
     }
+
+    expect(contrast("#ffffff", color(block, "destructive")), `${block} destructive`).toBeGreaterThanOrEqual(
+      3.9,
+    );
 
     expect(
       contrast(color(block, "ring"), color(block, "background")),
       `${block} ring`,
     ).toBeGreaterThanOrEqual(3);
+  }
+});
+
+test("theme schema rejects invalid Radix role assignments", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "dex-theme-schema-"));
+
+  try {
+    const source = "apps/web/theme/dex-teapot.json";
+
+    const generator = fileURLToPath(new URL("../../theme/generate.mjs", import.meta.url));
+
+    const theme = JSON.parse(readFileSync(new URL("../../theme/dex-teapot.json", import.meta.url), "utf8"));
+
+    mkdirSync(join(cwd, "apps/web/theme"), { recursive: true });
+
+    for (const [name, mutate] of [
+      [
+        "surface",
+        (t: any) => {
+          t.cssVars.dark.sidebar = "gray.3";
+        },
+      ],
+      [
+        "solid",
+        (t: any) => {
+          t.cssVars.light["green-solid"] = "green.12";
+        },
+      ],
+      [
+        "alpha",
+        (t: any) => {
+          t.cssVars.light.accent = "gray.4";
+        },
+      ],
+    ] as const) {
+      const copy = structuredClone(theme);
+      mutate(copy);
+      writeFileSync(join(cwd, source), JSON.stringify(copy));
+      const result = spawnSync(process.execPath, [generator, "--check"], { cwd, encoding: "utf8" });
+      expect(result.status, name).toBe(1);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
 });

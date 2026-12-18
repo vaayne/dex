@@ -32,7 +32,7 @@ func applyTeapot(p *core.Palette, c teapot.Colors) {
 	p.Border = core.RGB(c.Border)
 	p.Text, p.TextMuted = core.RGB(c.Foreground), core.RGB(c.MutedForeground)
 	p.Accent, p.AccentText = core.RGB(c.Primary), core.RGB(c.PrimaryForeground)
-	p.Danger, p.Warning, p.Success = core.RGB(c.Red), core.RGB(c.Orange), core.RGB(c.Green)
+	p.Danger, p.Warning, p.Success = core.RGB(c.RedSolid), core.RGB(c.OrangeSolid), core.RGB(c.GreenSolid)
 	p.Focus = core.RGB(c.Ring)
 
 	p.SurfaceHover = core.RGB(c.Accent)

@@ -648,9 +648,9 @@ function TierIndicator({ tier }: { tier: ActivityTier }) {
       className={cn(
         "size-1.5 shrink-0 rounded-full",
         tier === "error"
-          ? "bg-red"
+          ? "bg-red-solid"
           : tier === "attention"
-            ? "bg-orange"
+            ? "bg-orange-solid"
             : "bg-primary motion-safe:animate-pulse",
       )}
     />

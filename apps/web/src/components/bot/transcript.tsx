@@ -1092,7 +1092,7 @@ function TranscriptItem({
               aria-hidden
               className={cn(
                 "size-1.5 shrink-0 rounded-full",
-                item.aborted ? "bg-muted-foreground" : "bg-red",
+                item.aborted ? "bg-muted-foreground" : "bg-red-solid",
               )}
             />
             <span className={cn("font-medium", item.aborted ? "text-foreground" : "text-red")}>

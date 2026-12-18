@@ -79,6 +79,7 @@ type Colors struct {
 	Card              uint32
 	Popover           uint32
 	Accent            uint32
+	SidebarAccent     uint32
 	Border            uint32
 	Input             uint32
 	MutedForeground   uint32
@@ -88,6 +89,9 @@ type Colors struct {
 	Red               uint32
 	Orange            uint32
 	Green             uint32
+	GreenSolid        uint32
+	OrangeSolid       uint32
+	RedSolid          uint32
 	PrimaryHover      uint32
 	PrimaryPressed    uint32
 }
@@ -99,16 +103,20 @@ func Light() Colors {
 		Foreground:        0x202020,
 		Card:              0xffffff,
 		Popover:           0xffffff,
-		Accent:            0xe8e8e8,
+		Accent:            0x00000017,
+		SidebarAccent:     0x00000017,
 		Border:            0xd9d9d9,
-		Input:             0xd9d9d9,
+		Input:             0xcecece,
 		MutedForeground:   0x646464,
 		Primary:           0x3e63dd,
 		PrimaryForeground: 0xffffff,
 		Ring:              0x3e63dd,
-		Red:               0x641723,
-		Orange:            0x4f3422,
-		Green:             0x193b2d,
+		Red:               0xce2c31,
+		Orange:            0xab6400,
+		Green:             0x218358,
+		GreenSolid:        0x30a46c,
+		OrangeSolid:       0xffc53d,
+		RedSolid:          0xe5484d,
 		PrimaryHover:      0x3358d4,
 		PrimaryPressed:    0x3a5bc7,
 	}
@@ -121,9 +129,10 @@ func Dark() Colors {
 		Foreground:        0xeeeeee,
 		Card:              0x191919,
 		Popover:           0x222222,
-		Accent:            0x2a2a2a,
+		Accent:            0xffffff1b,
+		SidebarAccent:     0xffffff1b,
 		Border:            0x3a3a3a,
-		Input:             0x3a3a3a,
+		Input:             0x484848,
 		MutedForeground:   0xb4b4b4,
 		Primary:           0x3e63dd,
 		PrimaryForeground: 0xffffff,
@@ -131,6 +140,9 @@ func Dark() Colors {
 		Red:               0xff9592,
 		Orange:            0xffca16,
 		Green:             0x3dd68c,
+		GreenSolid:        0x30a46c,
+		OrangeSolid:       0xffc53d,
+		RedSolid:          0xe5484d,
 		PrimaryHover:      0x5472e4,
 		PrimaryPressed:    0x435db1,
 	}

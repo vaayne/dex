@@ -471,7 +471,7 @@ export function AboutPage() {
                     <Button
                       size="sm"
                       variant="destructive"
-                      className="bg-red text-white"
+                      className="bg-red-solid text-white"
                       disabled={restart.isPending || upgrade.isPending}
                       onClick={() =>
                         sys.pendingAction === "upgrade"

@@ -42,10 +42,13 @@
   --color-accent: var(--accent);
   --color-green: var(--green);
   --color-green-tint: var(--green-tint);
+  --color-green-solid: var(--green-solid);
   --color-orange: var(--orange);
   --color-orange-tint: var(--orange-tint);
+  --color-orange-solid: var(--orange-solid);
   --color-red: var(--red);
   --color-red-tint: var(--red-tint);
+  --color-red-solid: var(--red-solid);
 
   /* shadows: a hairline ring at rest, a ring plus height for what floats. The other sizes are
      Tailwind's defaults. */

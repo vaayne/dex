@@ -219,9 +219,9 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
 }
 
 function statusDotClass(status: TaskStatus) {
-  if (status === "in_review") return "size-2 shrink-0 rounded-full bg-orange";
+  if (status === "in_review") return "size-2 shrink-0 rounded-full bg-orange-solid";
 
-  if (status === "in_progress" || status === "done") return "size-2 shrink-0 rounded-full bg-green";
+  if (status === "in_progress" || status === "done") return "size-2 shrink-0 rounded-full bg-green-solid";
 
   if (status === "ready") return "size-2 shrink-0 rounded-full border-[1.5px] border-foreground/65";
 
@@ -600,7 +600,7 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
                         aria-hidden
                         className={
                           session.state === "running"
-                            ? "size-2 shrink-0 rounded-full bg-green"
+                            ? "size-2 shrink-0 rounded-full bg-green-solid"
                             : "size-2 shrink-0 rounded-full bg-muted-foreground/35"
                         }
                       />

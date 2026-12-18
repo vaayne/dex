@@ -580,7 +580,7 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
         <>
           <Gauge size={16} />
           {s.warning || s.others ? (
-            <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-orange" />
+            <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-orange-solid" />
           ) : null}
         </>
       ) : !s.current ? (
@@ -624,7 +624,7 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
                     <span
                       className={cn(
                         "block h-full rounded-full",
-                        w.low ? "bg-orange" : stale ? "bg-muted-foreground" : "bg-green",
+                        w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-green-solid",
                       )}
                       style={{ width: w.value + "%" }}
                     />
@@ -751,7 +751,7 @@ export function QuotaRow({
               <div
                 className={cn(
                   "h-full rounded-full",
-                  w.low ? "bg-orange" : stale ? "bg-muted-foreground" : "bg-green",
+                  w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-green-solid",
                 )}
                 style={{ width: w.value + "%" }}
               />

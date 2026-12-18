@@ -26,6 +26,8 @@ const roles = [
 
   "accent",
 
+  "sidebar-accent",
+
   "border",
 
   "input",
@@ -43,11 +45,35 @@ const roles = [
   "orange",
 
   "green",
+
+  "green-solid",
+
+  "orange-solid",
+
+  "red-solid",
 ];
 
 // Resolve the only accepted source values: official Radix steps or white.
-function resolve(color, darkMode = false, background = "ffffff") {
+function resolve(color, darkMode = false, background = "ffffff", composite = false) {
   if (color === "white") return "#ffffff";
+
+  if (/^#[0-9a-f]{8}$/i.test(color)) {
+    if (!composite) return color;
+    const r = parseInt(color.slice(1, 3), 16);
+    const g = parseInt(color.slice(3, 5), 16);
+    const b = parseInt(color.slice(5, 7), 16);
+    const a = parseInt(color.slice(7, 9), 16) / 255;
+    const bg = background.slice(1);
+    const base = [0, 2, 4].map((i) => parseInt(bg.slice(i, i + 2), 16));
+
+    return `#${[r, g, b]
+      .map((v, i) =>
+        Math.round(v * a + base[i] * (1 - a))
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")}`;
+  }
 
   const match = /^(grayA|indigoA|greenA|amberA|redA|gray|indigo|green|amber|red)\.(\d+)$/.exec(color);
 
@@ -60,6 +86,8 @@ function resolve(color, darkMode = false, background = "ffffff") {
   const value = palette?.[match[1] + match[2]];
 
   if (!value || !value.startsWith("rgba(")) return value;
+
+  if (!composite) return value;
 
   const parts = value.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/);
 
@@ -82,11 +110,81 @@ function resolve(color, darkMode = false, background = "ffffff") {
     .join("")}`;
 }
 
-function srgb(color, darkMode = false) {
-  const value = resolve(color, darkMode);
+function srgb(color, darkMode = false, background = "ffffff") {
+  const value = resolve(color, darkMode, background, true);
 
   return value.slice(1).toLowerCase();
 }
+
+const roleRules = {
+  surfaces: ["sidebar", "background", "card", "popover"],
+
+  alpha: ["accent", "sidebar-accent"],
+
+  borders: ["border", "sidebar-border"],
+
+  input: ["input"],
+
+  solid: ["primary", "sidebar-primary", "destructive", "green-solid", "orange-solid", "red-solid"],
+
+  text: ["foreground", "muted-foreground", "green", "orange", "red"],
+};
+
+function assertSchema(colors, darkMode) {
+  const step = (name) => {
+    const m = /^(?:gray|grayA|indigo|green|amber|red)\.(\d+)$/.exec(colors[name]);
+
+    return m ? Number(m[1]) : 0;
+  };
+
+  for (const role of roleRules.alpha)
+    if (!/^grayA\.[3-5]$/.test(colors[role])) throw new Error(`${role} must use grayA.3-5`);
+
+  for (const role of roleRules.borders)
+    if (!/^gray(?:A)?\.6$/.test(colors[role])) throw new Error(`${role} must use gray.6 or grayA.6`);
+
+  if (!/^gray(?:A)?\.7$/.test(colors.input)) throw new Error("input must use gray.7 or grayA.7");
+
+  for (const role of roleRules.solid)
+    if (step(role) < 9 || step(role) > 10) throw new Error(`${role} must use step 9-10`);
+
+  for (const role of ["destructive", "green-solid", "orange-solid", "red-solid"])
+    if (step(role) !== 9) throw new Error(`${role} must use step 9`);
+
+  for (const role of roleRules.text)
+    if (step(role) < 11 || step(role) > 12) throw new Error(`${role} must use step 11-12`);
+
+  for (const role of roleRules.surfaces)
+    if (!(colors[role] === "white" || /^gray\.[1-3]$/.test(colors[role])))
+      throw new Error(`${role} must use gray.1-3 or white`);
+
+  const lum = (role) => {
+    const c = resolve(colors[role], darkMode);
+
+    const v = c
+      .slice(1)
+      .match(/../g)
+      .map((x) => parseInt(x, 16) / 255)
+      .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  };
+
+  if (
+    darkMode
+      ? !(
+          lum("sidebar") <= lum("background") &&
+          lum("background") < lum("card") &&
+          lum("card") <= lum("popover")
+        )
+      : !(lum("sidebar") <= lum("background") && lum("background") <= lum("card"))
+  )
+    throw new Error(`${darkMode ? "dark" : "light"} surface luminance order is invalid`);
+}
+
+assertSchema(light, false);
+
+assertSchema(dark, true);
 
 const tokens = Object.keys(light);
 
@@ -106,9 +204,11 @@ const nativeRoles = [...roles, "primary-hover", "primary-pressed"];
 const padding = Math.max(...nativeRoles.map((role) => field(role).length));
 
 function goPalette(appearance, colors, darkMode) {
+  const background = resolve(colors.background, darkMode);
+
   return `func ${appearance}() Colors {
 \treturn Colors{
-${nativeRoles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${srgb(colors[role], darkMode)},`).join("\n")}
+${nativeRoles.map((role) => `\t\t${(field(role) + ":").padEnd(padding + 2)}0x${srgb(colors[role], darkMode, background)},`).join("\n")}
 \t}
 }`;
 }

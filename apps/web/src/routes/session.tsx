@@ -938,7 +938,7 @@ function Session({
         ) : connection === "error" ? (
           <div role="alert" className="flex flex-col gap-2 rounded-md bg-orange-tint px-3.5 py-3 text-xs">
             <div className="flex items-center gap-2 font-medium text-foreground">
-              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange" />
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
               Connection lost.
             </div>
             <p className="pl-3.5 text-muted-foreground [overflow-wrap:anywhere]">
