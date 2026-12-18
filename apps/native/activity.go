@@ -434,29 +434,62 @@ func (s *workspaceShell) markSessionsSeen(cx *core.Scope, keys []sessionKey) {
 	}()
 }
 
-func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionActivityView) []ui.SidebarSection {
+func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionActivityView, live func() sessionActivityView) []ui.SidebarSection {
 	// Bots and Sessions are parallel first-level groups. Sessions is one parent section;
 	// Needs you / Running / Unread / Recent are indented subgroups inside it, and All
 	// sessions is the parent group's bottom entry — never sibling sections.
+	//
+	// Row content is read through live() (not the snapshot above): NSGo keeps a row's
+	// Content node mounted by key while the model changes underneath it, so static
+	// titles, counts, and avatar rings would go stale when a Session changes group.
 	colors := ui.ColorsOf(cx)
 
-	// A title repeated anywhere in the visible groups gets its Bot name (and #id on the same Bot)
-	// as a subtitle, so duplicate rows stay distinguishable without hover.
-	globalTitles := map[string]int{}
-	countGlobal := func(title string) { globalTitles[title]++ }
-	for _, rows := range [][]activityRow{model.needs, model.running, model.unreadDone} {
-		for _, row := range rows {
-			countGlobal(row.title)
+	findLive := func(key sessionKey) (activityRow, string, bool) {
+		m := live()
+		for _, row := range m.needs {
+			if row.sessionKey == key {
+				return row, "needs", true
+			}
 		}
+		for _, row := range m.running {
+			if row.sessionKey == key {
+				return row, "running", true
+			}
+		}
+		for _, row := range m.unreadDone {
+			if row.sessionKey == key {
+				return row, "unread", true
+			}
+		}
+		for _, visit := range m.recent {
+			if visit.sessionKey == key {
+				return activityRow{sessionKey: key, title: visit.Title, disambiguator: visit.disambiguator}, "recent", true
+			}
+		}
+		return activityRow{}, "", false
 	}
-	for _, visit := range model.recent {
-		countGlobal(visit.Title)
-	}
-	for _, task := range model.tasks {
-		countGlobal(task.title)
-	}
+
 	subtitleFor := func(title, botID, disambiguator string) string {
-		if globalTitles[title] <= 1 {
+		m := live()
+		count := 0
+		for _, rows := range [][]activityRow{m.needs, m.running, m.unreadDone} {
+			for _, row := range rows {
+				if row.title == title {
+					count++
+				}
+			}
+		}
+		for _, visit := range m.recent {
+			if visit.Title == title {
+				count++
+			}
+		}
+		for _, task := range m.tasks {
+			if task.title == title {
+				count++
+			}
+		}
+		if count <= 1 {
 			return ""
 		}
 		parts := []string{s.botName(cx, botID)}
@@ -466,26 +499,59 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 		return strings.Join(parts, " · ")
 	}
 
-	headingItem := func(title string, count int, testID string) ui.SidebarItem {
-		text := fmt.Sprintf("%s (%d)", title, count)
+	headingItem := func(title, group, testID string) ui.SidebarItem {
+		label := func() string {
+			m := live()
+			count := 0
+			switch group {
+			case "needs":
+				count = len(m.needs) + len(m.tasks)
+			case "running":
+				count = len(m.running)
+			case "unread":
+				count = len(m.unreadDone)
+			case "recent":
+				count = len(m.recent)
+			}
+			return fmt.Sprintf("%s (%d)", title, count)
+		}
 		return ui.SidebarItem{
-			ID: "session-group:" + testID, Text: text, TestID: testID,
+			ID: "session-group:" + testID, Text: label(), TextFunc: label, TestID: testID,
 			Content: core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 8, Top: 4, Bottom: 1}},
 				Children: []core.Node{
-					core.Text{Content: text, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
+					core.Text{ContentFunc: label, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
 				},
 			},
 		}
 	}
 
-	rowContent := func(avatar core.Node, title, subtitle string) core.Node {
+	rowContent := func(key sessionKey, fallbackTitle string) core.Node {
+		titleFunc := func() string {
+			if row, _, ok := findLive(key); ok {
+				return row.title
+			}
+			return fallbackTitle
+		}
+		subtitleFunc := func() string {
+			if row, _, ok := findLive(key); ok {
+				return subtitleFor(row.title, row.BotID, row.disambiguator)
+			}
+			return ""
+		}
 		texts := []core.Node{
-			core.Text{Content: title, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail})},
+			core.Text{ContentFunc: titleFunc, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail})},
+			core.Show{When: func() bool { return subtitleFunc() != "" }, Then: func(*core.Scope) core.Node {
+				return core.Text{ContentFunc: subtitleFunc, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)}
+			}},
 		}
-		if subtitle != "" {
-			texts = append(texts, core.Text{Content: subtitle, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)})
-		}
+		avatar := core.Dynamic(func(*core.Scope) core.Node {
+			row, group, ok := findLive(key)
+			if !ok {
+				return botAvatarStatus(cx, key.BotID, s.botName(cx, key.BotID), 20, "", "", false)
+			}
+			return botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 20, avatarRing(group), avatarDot(row, group), group == "recent")
+		})
 		return core.View{
 			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 16}},
 			Children: []core.Node{avatar, core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1}, Children: texts}},
@@ -499,10 +565,8 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 		}
 		item := ui.SidebarItem{
 			ID: id, Text: row.title,
-			Content: rowContent(
-				botAvatarStatus(cx, row.BotID, s.botName(cx, row.BotID), 20, avatarRing(group), avatarDot(row, group), false),
-				row.title, subtitleFor(row.title, row.BotID, row.disambiguator)),
-			TestID: fmt.Sprintf("sidebar-session-%s-%d", row.BotID, row.ID),
+			Content: rowContent(row.sessionKey, row.title),
+			TestID:  fmt.Sprintf("sidebar-session-%s-%d", row.BotID, row.ID),
 		}
 		if group == "unread" {
 			key := row.sessionKey
@@ -517,28 +581,38 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 	section := ui.SidebarSection{Title: locales.Sessions(cx), TestID: "sidebar-sessions"}
 
 	if len(model.needs)+len(model.tasks) > 0 {
-		section.Items = append(section.Items, headingItem(locales.SessionNeedsYou(cx), len(model.needs)+len(model.tasks), "sidebar-sessions-needs"))
+		section.Items = append(section.Items, headingItem(locales.SessionNeedsYou(cx), "needs", "sidebar-sessions-needs"))
 		for _, row := range model.needs {
 			section.Items = append(section.Items, item(row, "needs"))
 		}
 		for _, task := range model.tasks {
+			taskTitle := task.title + " · " + locales.SessionTask(cx)
 			section.Items = append(section.Items, ui.SidebarItem{
-				ID: task.route.path(), Text: task.title + " · " + locales.SessionTask(cx),
-				Content: rowContent(
-					botAvatarStatus(cx, task.botID, s.botName(cx, task.botID), 20, "needs", "", false),
-					task.title+" · "+locales.SessionTask(cx), subtitleFor(task.title, task.botID, "")),
+				ID: task.route.path(), Text: taskTitle,
+				Content: core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 16}},
+					Children: []core.Node{
+						botAvatarStatus(cx, task.botID, s.botName(cx, task.botID), 20, "needs", "", false),
+						core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
+							core.Text{Content: taskTitle, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail})},
+							core.Show{When: func() bool { return subtitleFor(task.title, task.botID, "") != "" }, Then: func(*core.Scope) core.Node {
+								return core.Text{ContentFunc: func() string { return subtitleFor(task.title, task.botID, "") }, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)}
+							}},
+						}},
+					},
+				},
 				TestID: "sidebar-task-" + task.detail,
 			})
 		}
 	}
 	if len(model.running) > 0 {
-		section.Items = append(section.Items, headingItem(locales.SessionRunning(cx), len(model.running), "sidebar-sessions-running"))
+		section.Items = append(section.Items, headingItem(locales.SessionRunning(cx), "running", "sidebar-sessions-running"))
 		for _, row := range model.running {
 			section.Items = append(section.Items, item(row, "running"))
 		}
 	}
 	if len(model.unreadDone) > 0 {
-		section.Items = append(section.Items, headingItem(locales.SessionUnread(cx), len(model.unreadDone), "sidebar-sessions-unread"))
+		section.Items = append(section.Items, headingItem(locales.SessionUnread(cx), "unread", "sidebar-sessions-unread"))
 		section.Items = append(section.Items, ui.SidebarItem{
 			ID: "session-action:mark-all-read", Text: locales.MarkAllSessionsRead(cx), TestID: "sidebar-mark-all-read",
 			Content: core.View{
@@ -554,14 +628,12 @@ func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionAct
 		}
 	}
 	if len(model.recent) > 0 {
-		section.Items = append(section.Items, headingItem(locales.SessionRecent(cx), len(model.recent), "sidebar-sessions-recent"))
+		section.Items = append(section.Items, headingItem(locales.SessionRecent(cx), "recent", "sidebar-sessions-recent"))
 		for _, visit := range model.recent {
 			section.Items = append(section.Items, ui.SidebarItem{
 				ID: visit.sessionKey.route().path(), Text: visit.Title,
-				Content: rowContent(
-					botAvatarStatus(cx, visit.BotID, s.botName(cx, visit.BotID), 20, "", "", true),
-					visit.Title, subtitleFor(visit.Title, visit.BotID, visit.disambiguator)),
-				TestID: fmt.Sprintf("sidebar-session-%s-%d", visit.BotID, visit.ID),
+				Content: rowContent(visit.sessionKey, visit.Title),
+				TestID:  fmt.Sprintf("sidebar-session-%s-%d", visit.BotID, visit.ID),
 			})
 		}
 	}

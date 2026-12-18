@@ -466,7 +466,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			},
 		}}
 		sections := []ui.SidebarSection{{Items: []ui.SidebarItem{boardItem, automationsItem, artifactsItem, integrationsItem}}, bots}
-		return append(sections, s.sidebarSessionSections(cx, liveSessions.model())...)
+		return append(sections, s.sidebarSessionSections(cx, liveSessions.model(), liveSessions.model)...)
 	}
 
 	colors := ui.ColorsOf(cx)
