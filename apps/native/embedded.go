@@ -204,6 +204,10 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				return
 			}
 			r, ok := parseNativeRoute(msg.Route)
+			// The mobile Settings tab is a Web route in the pane, not the native index kind.
+			if ok && r.kind == routeSettingsIndex {
+				r = workspaceWebRoute("/settings")
+			}
 			if !ok || !r.isWeb() {
 				confirmedPath = ""
 				return

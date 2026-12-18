@@ -30,7 +30,7 @@ import { applySavedChatWidth } from "./lib/chat-width";
 import { applyNativeShellClass } from "./components/workspace-settings";
 import { SignIn } from "./components/sign-in";
 import { reportEmbeddedAuthRequired, useSignedOut } from "./lib/session";
-import { isEmbeddedNativeWeb, supportsNativeMobileTabs } from "./lib/native-host";
+import { isEmbeddedNativeMobile, isEmbeddedNativeWeb, supportsNativeMobileTabs } from "./lib/native-host";
 import "./styles.css";
 
 const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
@@ -301,7 +301,8 @@ const defaultSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
   beforeLoad: () => {
-    if (!supportsNativeMobileTabs()) throw redirect({ to: "/settings/general", replace: true });
+    if (!supportsNativeMobileTabs() && !isEmbeddedNativeMobile())
+      throw redirect({ to: "/settings/general", replace: true });
   },
   component: SettingsIndexPage,
 });

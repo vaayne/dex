@@ -73,7 +73,7 @@ func routeTab(r nativeRoute) int {
 		switch {
 		case path == "/integrations":
 			return 2
-		case strings.HasPrefix(path, "/settings/"):
+		case path == "/settings" || strings.HasPrefix(path, "/settings/"):
 			return 3
 		case strings.HasPrefix(path, "/board/"):
 			return 1
