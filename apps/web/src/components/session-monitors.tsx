@@ -489,8 +489,8 @@ function MonitorStrip({ scope, ready }: { scope: SessionScope; ready: boolean })
         className={cn(
           "activity-island relative mx-auto flex flex-col border bg-card text-xs dex-touch:text-dex-detail tabular-nums",
           inline
-            ? "min-h-24 w-full max-w-[760px] overflow-hidden rounded-xl dex-touch:rounded-dex-group shadow-raised"
-            : "w-fit max-w-[min(100%,490px)] rounded-full shadow-card",
+            ? "min-h-24 w-full max-w-[760px] overflow-hidden rounded-xl dex-touch:rounded-dex-group"
+            : "w-fit max-w-[min(100%,490px)] rounded-full",
           tier === "attention" && "border-orange/40",
           tier === "error" && "border-destructive/50",
         )}

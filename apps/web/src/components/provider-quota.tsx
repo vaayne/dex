@@ -437,7 +437,7 @@ function QuotaPanel({
             size="sm"
             aria-pressed={mode === m}
             onClick={() => setRemaining(m === "Remaining")}
-            className="h-7.5 flex-1 rounded-lg text-muted-foreground aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-sm max-sm:min-h-11 dex-touch:min-h-11"
+            className="h-7.5 flex-1 rounded-lg text-muted-foreground aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:ring-1 ring-border max-sm:min-h-11 dex-touch:min-h-11"
           >
             {m}
           </Button>
@@ -481,9 +481,9 @@ function QuotaPanel({
       <DialogContent
         showCloseButton={false}
         finalFocus={trigger}
-        overlayClassName="bg-foreground/3 supports-backdrop-filter:backdrop-blur-none"
+        overlayClassName="bg-overlay-soft"
         style={{ left: anchor.left, bottom: Math.min(88, anchor.bottom) }}
-        className="top-auto flex max-h-[calc(100dvh-96px)] w-[374px] origin-bottom-left translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-raised ring-0 motion-reduce:animate-none"
+        className="top-auto flex max-h-[calc(100dvh-96px)] w-[374px] origin-bottom-left translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 motion-reduce:animate-none"
       >
         {content}
       </DialogContent>

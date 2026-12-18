@@ -108,7 +108,10 @@ const markdown: Components = {
     const { clipped } = useContext(MarkdownState);
 
     return (
-      <div className="my-2.5 overflow-x-auto rounded-md shadow-card" tabIndex={clipped ? -1 : undefined}>
+      <div
+        className="my-2.5 overflow-x-auto rounded-md ring-1 ring-border"
+        tabIndex={clipped ? -1 : undefined}
+      >
         <table className="w-full text-left text-sm leading-normal break-normal [overflow-wrap:normal]">
           {children}
         </table>
@@ -168,7 +171,7 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
   }, [copied]);
 
   return (
-    <figure className="my-2.5 max-w-full overflow-hidden rounded-md bg-muted shadow-card">
+    <figure className="my-2.5 max-w-full overflow-hidden rounded-md bg-muted ring-1 ring-border">
       <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
           <CodeXml className="size-3.5 shrink-0" />
@@ -282,7 +285,7 @@ export function ImagePreview({
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}
-        className="max-h-[92dvh] gap-3 overflow-auto rounded-xl p-4 shadow-raised sm:max-w-5xl"
+        className="max-h-[92dvh] gap-3 overflow-auto rounded-xl p-4 sm:max-w-5xl"
       >
         <header className="flex items-center justify-between gap-3">
           <DialogTitle className="min-w-0 text-base leading-snug font-medium [overflow-wrap:anywhere]">

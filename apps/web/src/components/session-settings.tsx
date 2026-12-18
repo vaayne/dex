@@ -267,7 +267,7 @@ export function ContextRing({
         align="end"
         sideOffset={6}
         aria-label="Context usage"
-        className="w-60 gap-2 rounded-xl p-3 shadow-raised"
+        className="w-60 gap-2 rounded-xl p-3"
       >
         <div className="flex items-baseline justify-between gap-2 text-xs font-medium">
           <span className="text-foreground">Context</span>

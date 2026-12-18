@@ -250,8 +250,8 @@ export function ProviderModels({
         <ul
           className={
             editingRow
-              ? "max-h-44 overflow-y-auto rounded-md bg-card py-1 shadow-card"
-              : "max-h-60 overflow-y-auto rounded-md bg-card py-1 shadow-card"
+              ? "max-h-44 overflow-y-auto rounded-md bg-card py-1 ring-1 ring-border"
+              : "max-h-60 overflow-y-auto rounded-md bg-card py-1 ring-1 ring-border"
           }
         >
           <li className="border-b border-border">

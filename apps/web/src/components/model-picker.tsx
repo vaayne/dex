@@ -170,7 +170,7 @@ export function ModelPicker({
           side={side}
           sideOffset={6}
           aria-label={title}
-          className="z-[60] flex max-h-[min(320px,var(--available-height))] w-[560px] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 shadow-raised outline-none"
+          className="z-[60] flex max-h-[min(320px,var(--available-height))] w-[560px] max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 ring-1 ring-border outline-none"
         >
           {list}
         </PopoverContent>

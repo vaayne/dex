@@ -46,6 +46,8 @@ func applyTeapot(p *core.Palette, c teapot.Colors) {
 	p.Selection = p.Accent.Faded(0.22)
 	p.Scrollbar = p.Text.Faded(0.30)
 	p.SetColor("popover", core.RGB(c.Popover))
+	p.SetColor("overlay", core.RGBA(c.Overlay, c.OverlayAlpha))
+	p.SetColor("overlaySoft", core.RGBA(c.OverlaySoft, c.OverlaySoftAlpha))
 	p.SetColor("field", p.Surface)
 	p.SetColor("fieldBorder", core.RGB(c.Input))
 	p.SetColor("faint", p.TextMuted)

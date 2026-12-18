@@ -339,7 +339,7 @@ function ProviderCard({
               className={
                 used.has(m.id)
                   ? "inline-flex h-6 max-w-full items-center rounded-full bg-primary/10 px-2.5 text-xs font-medium text-primary"
-                  : "inline-flex h-6 max-w-full items-center rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground shadow-card"
+                  : "inline-flex h-6 max-w-full items-center rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground ring-1 ring-border"
               }
             >
               <span className="truncate">{m.name}</span>

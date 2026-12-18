@@ -140,7 +140,7 @@ function CapabilitiesSection() {
           params={{ botId }}
           className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-accent/50"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground shadow-card">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground ring-1 ring-border">
             <Blocks size={16} aria-hidden />
           </span>
           <span className="min-w-0 flex-1">
