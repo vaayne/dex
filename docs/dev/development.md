@@ -127,5 +127,5 @@ source and its PNG in the same change.
 
 - [CI and releases](releasing.md): CI shards, `mise run release:bump`, and the
   release workflow.
-- [Teapot Precision](teapot-precision.md): UI file map and tests for Web and
+- [Dex Design System](design-system.md): UI file map and tests for Web and
   native hosts.

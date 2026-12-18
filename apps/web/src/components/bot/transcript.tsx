@@ -1011,7 +1011,7 @@ function TranscriptItem({
       const actionable = !!item.entryId && (!!item.text || !!actions);
 
       return (
-        <div className="group mt-5 flex animate-[fade-up_300ms_var(--ease-out-strong)_both] flex-col items-end gap-1 pl-10 first:mt-0 sm:pl-24">
+        <div className="group mt-5 flex dex-anim-fade-up flex-col items-end gap-1 pl-10 first:mt-0 sm:pl-24">
           {item.attachments?.length ? (
             <div className={cn("max-w-full", item.queued && "opacity-70")}>
               <Files files={item.attachments} />
@@ -1409,10 +1409,26 @@ export function Transcript({
   // Place notices between turns so they cannot split a tool group or enter a system trace.
   const rows: ReactNode[] = [];
   let next = 0;
+  let seenTurnStart = false;
+  let prevKind: string | undefined;
 
   grouped.forEach((block, index) => {
     if (block.kind === "fold") {
-      rows.push(renderFold(block));
+      const folded = renderFold(block);
+
+      // A folded turn follows the previous turn at the same 24px distance.
+      if (folded != null && (prevKind === "fold" || prevKind === "steps")) {
+        rows.push(
+          <div key={`turn-fold:${block.key}`} className="mt-4">
+            {folded}
+          </div>,
+        );
+      } else if (folded != null) {
+        rows.push(folded);
+      }
+
+      if (folded != null) seenTurnStart = true;
+      prevKind = block.kind;
 
       return;
     }
@@ -1425,7 +1441,7 @@ export function Transcript({
         rows.push(notificationRow(notice));
     }
 
-    rows.push(
+    const node =
       block.kind === "system" ? (
         <SystemSection
           key={block.item.id}
@@ -1441,8 +1457,36 @@ export function Transcript({
         />
       ) : (
         content(block)
-      ),
-    );
+      );
+
+    // Quiet system wakes render nothing (see SystemSection); never wrap or count them.
+    const wakeId = item?.id.toLowerCase() ?? "";
+
+    const quietEmpty =
+      block.kind === "system" &&
+      !(running && index === grouped.length - 1) &&
+      !block.blocks.some((part) => part.kind === "item" && part.item.kind === "error") &&
+      item?.kind === "wake" &&
+      !item.reason &&
+      ((wakeId.startsWith("background:") && item.status === "exited") ||
+        (wakeId.startsWith("monitor:") && item.status === "terminal check")) &&
+      block.blocks.every(
+        (part) => part.kind !== "item" || part.item.kind !== "assistant" || !part.item.text.trim(),
+      );
+
+    // Turn starts sit 24px below the previous turn (mt-4 over the shared 8px row gap).
+    if (item && isTurnStart(item) && seenTurnStart && node != null && !quietEmpty) {
+      rows.push(
+        <div key={`turn:${item.id}`} className="mt-4">
+          {node}
+        </div>,
+      );
+    } else {
+      rows.push(node);
+    }
+
+    if (item && isTurnStart(item) && node != null && !quietEmpty) seenTurnStart = true;
+    prevKind = block.kind;
   });
 
   for (const notice of notifications?.slice(next) ?? []) rows.push(notificationRow(notice));

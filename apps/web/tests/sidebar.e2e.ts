@@ -16,8 +16,6 @@ import {
   sendMessage,
 } from "../src/api/generated/sdk.gen";
 
-const sidebarSelector = 'aside[aria-label="Sidebar"]';
-const sidebarLink = (path: string) => `${sidebarSelector} a[href="${path}"]`;
 const separatorSelector = '[aria-label="Resize sidebar"]';
 
 test("resizes the desktop sidebar and keeps its icon rail out of the mobile drawer", async ({
@@ -165,6 +163,248 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await browser.setViewport({ width: 1024, height: 800 });
   await expect(drawer).toBeHidden();
   await expectWidth(52);
+});
+
+test("groups sidebar sessions as Running, Unread, then Recent with status names", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/board");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: `Groups ${randomUUID().slice(0, 8)}`, provider: "faux", modelId: "tool" },
+    throwOnError: true,
+  });
+
+  const sendWork = async (sessionId: number, text: string) => {
+    await sendMessage({
+      client,
+      path: { botId: bot.id, sessionId },
+      body: { id: randomUUID(), text },
+      throwOnError: true,
+    });
+  };
+
+  const awaitDone = async (sessionId: number) => {
+    await expect
+      .poll(
+        async () => {
+          const { data } = await getBoardAttention({ client, throwOnError: true });
+
+          return data.sessions.find((session) => session.botId === bot.id && session.id === sessionId)?.state;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe("done");
+  };
+
+  // Recent: opened once (records a visit and seen), then left.
+  const { data: recent } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const recentPath = `/b/${bot.id}/s/${recent.id}`;
+
+  await sendWork(recent.id, 'bash {"command":"echo recent-work"}');
+  await awaitDone(recent.id);
+  await app.open(recentPath);
+  await expect(screen.getByRole("textbox", `Message ${bot.name}`)).toBeVisible();
+
+  // Unread: finished work this browser never opened.
+  const { data: unreadSession } = await createBotSession({
+    client,
+    path: { botId: bot.id },
+    throwOnError: true,
+  });
+
+  const unreadPath = `/b/${bot.id}/s/${unreadSession.id}`;
+
+  await sendWork(unreadSession.id, 'bash {"command":"echo unread-work"}');
+
+  await awaitDone(unreadSession.id);
+
+  // A second unread Session exercises the mobile drawer's touch targets below.
+  const { data: drawerUnread } = await createBotSession({
+    client,
+    path: { botId: bot.id },
+    throwOnError: true,
+  });
+
+  const drawerUnreadPath = `/b/${bot.id}/s/${drawerUnread.id}`;
+
+  await sendWork(drawerUnread.id, 'bash {"command":"echo drawer-work"}');
+
+  await awaitDone(drawerUnread.id);
+
+  // Running: a gated command that stays busy until cleanup.
+  const gate = await mkdtemp(join(tmpdir(), "dex-sidebar-groups-"));
+  const { data: running } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
+  const runningPath = `/b/${bot.id}/s/${running.id}`;
+
+  try {
+    await sendWork(
+      running.id,
+      `bash ${JSON.stringify({ command: `deadline=$((SECONDS+45)); while test -d '${gate}'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done` })}`,
+    );
+
+    await app.open("/b/default");
+    const sidebar = screen.getByRole("complementary", "Sidebar");
+
+    await expect(
+      browser.locator(`#desktop-sidebar a[href="${runningPath}"][aria-label*="Running"]`),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      browser.locator(`#desktop-sidebar a[href="${unreadPath}"][aria-label*="Unread"]`),
+    ).toBeVisible();
+    await expect(browser.locator(`#desktop-sidebar a[href="${recentPath}"]`)).toBeVisible();
+
+    const groupOrder = () =>
+      browser.evaluate(() =>
+        Array.from(document.querySelectorAll('#desktop-sidebar nav[aria-label="Sessions"] [aria-label]'))
+          .map((node) => node.getAttribute("aria-label"))
+          .filter(
+            (label): label is string =>
+              label !== null && ["Needs you", "Running", "Unread", "Recent"].includes(label),
+          ),
+      );
+
+    await expect
+      .poll(async () => {
+        const labels = await groupOrder();
+        const at = (label: string) => labels.indexOf(label);
+
+        return at("Running") >= 0 && at("Running") < at("Unread") && at("Unread") < at("Recent");
+      })
+      .toBe(true);
+    await expect(sidebar.getByRole("link", "All sessions", { exact: true })).toBeVisible();
+
+    // Hierarchy: Bots and Sessions are parallel first-level headings; Running/Unread/Recent are
+    // subgroups inside Sessions with no extra indent or left rule. Session rows carry only a
+    // status glyph (no repeated Bot avatar), in a column as wide as the Bot avatar, so
+    // session titles start exactly where Bot names start.
+    await expect(sidebar.getByRole("heading", { name: "Bots" })).toBeVisible();
+    await expect(sidebar.getByRole("heading", { name: "Sessions" })).toBeVisible();
+
+    const hierarchy = await browser.evaluate(() => {
+      const nav = document.querySelector('#desktop-sidebar nav[aria-label="Sessions"]');
+      const runningSection = nav?.querySelector('section[aria-label="Running"]');
+      const style = runningSection ? getComputedStyle(runningSection) : null;
+
+      const botNameLeft = document
+        .querySelector('#desktop-sidebar nav[aria-label="Bots"] a span.min-w-0')
+        ?.getBoundingClientRect().left;
+
+      const sessionTitleLeft = nav
+        ?.querySelector('section[aria-label="Running"] a span.min-w-0')
+        ?.getBoundingClientRect().left;
+
+      const sidebarLeft = document.getElementById("desktop-sidebar")?.getBoundingClientRect().left;
+
+      const sessionRowHeight = nav
+        ?.querySelector('section[aria-label="Running"] a')
+        ?.getBoundingClientRect().height;
+
+      const botRowHeight = document
+        .querySelector('#desktop-sidebar nav[aria-label="Bots"] a')
+        ?.getBoundingClientRect().height;
+
+      return {
+        parent: nav?.querySelector("h2")?.textContent,
+        subgroups: Array.from(nav?.querySelectorAll("section[aria-label]") ?? []).map((node) =>
+          node.getAttribute("aria-label"),
+        ),
+        runningMarginLeft: style?.marginLeft,
+        runningBorderLeftWidth: style?.borderLeftWidth,
+        botNameLeft,
+        sessionTitleLeft,
+        sidebarLeft,
+        sessionRowHeight,
+        botRowHeight,
+        sessionImages: nav?.querySelectorAll("img").length ?? -1,
+      };
+    });
+
+    expect(hierarchy.parent).toBe("Sessions");
+    expect(hierarchy.subgroups.indexOf("Running")).toBeGreaterThanOrEqual(0);
+    expect(hierarchy.subgroups.indexOf("Running")).toBeLessThan(hierarchy.subgroups.indexOf("Unread"));
+    expect(hierarchy.subgroups.indexOf("Unread")).toBeLessThan(hierarchy.subgroups.indexOf("Recent"));
+    expect(hierarchy.runningMarginLeft).toBe("0px");
+    expect(hierarchy.runningBorderLeftWidth).toBe("0px");
+    expect(hierarchy.sessionImages).toBe(0);
+    expect(Math.abs((hierarchy.sessionTitleLeft ?? -1) - (hierarchy.botNameLeft ?? -2))).toBeLessThan(1);
+    // Desktop contract (T-101 §2): container 8 + row padding 8 + first column 20 + gap 10 = 46.
+    expect(Math.abs((hierarchy.botNameLeft ?? -1) - (hierarchy.sidebarLeft ?? -2) - 46)).toBeLessThan(1);
+    expect(Math.abs((hierarchy.sessionTitleLeft ?? -1) - (hierarchy.sidebarLeft ?? -2) - 46)).toBeLessThan(1);
+    expect(hierarchy.sessionRowHeight).toBe(36);
+    expect(hierarchy.botRowHeight).toBe(36);
+
+    // Mobile drawer at 390px: session rows and both read actions keep 44px touch
+    // targets, and tapping Mark read marks without opening the Session.
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/b/default");
+    await screen.getByRole("button", /^Open navigation/).click();
+    const drawer = screen.getByRole("dialog", "Navigation");
+
+    await expect(drawer.getByText("Sessions", { exact: true })).toBeVisible({ timeout: 15_000 });
+
+    const drawerRow = browser.locator(`[role="dialog"] a[href="${drawerUnreadPath}"]`);
+
+    const singleButton = browser.locator(
+      `[role="dialog"] div.group:has(> a[href="${drawerUnreadPath}"]) > button`,
+    );
+
+    const markAllButton = browser.locator('[role="dialog"] button[aria-label="Mark all as read"]');
+
+    const allSessionsLink = browser.locator('[role="dialog"] a[href="/sessions"]');
+
+    // Poll until the drawer's slide-in settles, then every measured target must
+    // meet the 44px touch minimum in both dimensions.
+    await expect
+      .poll(async () => {
+        const measured = await Promise.all(
+          [drawerRow, singleButton, markAllButton, allSessionsLink].map((target) => target.boundingBox()),
+        );
+
+        return Math.min(...measured.map((box) => Math.min(box?.width ?? 0, box?.height ?? 0)));
+      })
+      .toBeGreaterThanOrEqual(44);
+
+    const urlBefore = await browser.url();
+
+    await singleButton.click();
+    await expect(browser.locator(`[role="dialog"] a[href="${drawerUnreadPath}"]`)).toHaveCount(0, {
+      timeout: 15_000,
+    });
+    expect(await browser.url()).toBe(urlBefore);
+
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open("/b/default");
+
+    // An unread row can be marked read without opening it; it leaves Unread immediately.
+    await browser
+      .locator(
+        `#desktop-sidebar nav[aria-label="Sessions"] div.group:has(> a[href="${unreadPath}"]) > button`,
+      )
+      .click();
+    await expect(browser.locator(`#desktop-sidebar a[href="${unreadPath}"]`)).toHaveCount(0, {
+      timeout: 15_000,
+    });
+
+    // The compact rail keeps one labelled avatar link per session.
+    const separator = sidebar.getByRole("separator", "Resize sidebar");
+    await separator.press("Home");
+    await expect
+      .poll(() =>
+        browser.evaluate(() => document.getElementById("desktop-sidebar")?.getBoundingClientRect().width),
+      )
+      .toBe(52);
+    await expect(
+      browser.locator(`#desktop-sidebar a[href="${runningPath}"][aria-label*="Running"]`),
+    ).toBeVisible();
+  } finally {
+    await rm(gate, { recursive: true, force: true });
+  }
 });
 
 test.skip("shows running work in Activity instead of the sidebar and drawer", async ({
@@ -544,7 +784,22 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
   await expect(link).toHaveCount(1);
   await link.click();
   await expect(browser).toHaveURL(path);
-  await expect(browser.locator(sidebarLink(path))).toHaveCount(0);
+  // Opening the child records a visit, so the sidebar Recent group now links to it once
+  // (the hidden mobile drawer mounts a second copy, so count visible links only).
+  // Recent excludes the currently open Session, so step away first, then come back.
+  await app.open("/board");
+  await expect
+    .poll(() =>
+      browser.evaluate(
+        (href) =>
+          [...document.querySelectorAll<HTMLAnchorElement>(`aside a[href="${href}"]`)].filter(
+            (anchor) => anchor.getBoundingClientRect().width > 0,
+          ).length,
+        path,
+      ),
+    )
+    .toBe(1);
+  await app.open(path);
   await browser.reload();
   await screen.getByRole("textbox", `Message ${owner.name}`).fill("Owner follow-up");
   await screen.getByRole("button", "Send message", { exact: true }).click();

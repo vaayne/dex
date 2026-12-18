@@ -248,14 +248,14 @@ function OriginPill({ session }: { session: SessionInfo }) {
   if (!["web", "automation"].includes(session.channel))
     return (
       <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
-        <Send className="size-[11px]" /> {session.channel}
+        <Send className="size-[12px]" /> {session.channel}
       </Badge>
     );
 
   if (session.channel === "automation") {
     const pill = (
       <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
-        <Clock className="size-[11px]" /> Automation
+        <Clock className="size-[12px]" /> Automation
       </Badge>
     );
 
@@ -1002,7 +1002,7 @@ function Session({
         items.at(-1)?.kind !== "assistant" &&
         items.at(-1)?.kind !== "thinking" ? (
           <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
-            <BotAvatar bot={settings.bot} className="animate-[bob_1.2s_ease-in-out_infinite]" />
+            <BotAvatar bot={settings.bot} className="dex-anim-bob" />
             {`${settings.bot.name} is working…`}
           </div>
         ) : null}
@@ -1027,7 +1027,7 @@ function Session({
               <div
                 ref={scroller}
                 data-transcript-scroll
-                className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-8"
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
                 onScroll={() => {
                   const el = scroller.current;
 
@@ -1037,7 +1037,7 @@ function Session({
                 {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
                 <div
                   className={cn(
-                    "mx-auto flex min-h-full w-full flex-col justify-end gap-3 py-8",
+                    "mx-auto flex min-h-full w-full flex-col justify-end gap-2 py-8",
                     chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
                   )}
                 >
@@ -1068,7 +1068,7 @@ function Session({
             {hasSession ? (
               <div
                 className={cn(
-                  "shrink-0 px-3 pb-3 sm:px-8 sm:pb-5",
+                  "shrink-0 px-4 pb-3 sm:px-6 sm:pb-5",
                   openQuestion && "flex max-h-full flex-col overflow-y-auto",
                   blank && "flex min-h-0 flex-1 items-center",
                 )}

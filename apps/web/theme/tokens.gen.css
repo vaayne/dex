@@ -1,4 +1,4 @@
-/* Code generated from apps/web/theme/dex-teapot.json by mise run generate theme; DO NOT EDIT. */
+/* Code generated from apps/web/theme/tokens.json by mise run generate theme; DO NOT EDIT. */
 
 :root {
   --background: #e8e8e8;
@@ -41,6 +41,23 @@
   --green-solid: #30a46c;
   --orange-solid: #ffc53d;
   --red-solid: #e5484d;
+  --blue-solid: #0090ff;
+  --overlay: rgba(0, 0, 0, 0.3);
+  --overlay-soft: rgba(0, 0, 0, 0.05);
+  --destructive-foreground: #fcfcfc;
+  --paper: #fcfcfc;
+  --overlay-strong: rgba(0, 0, 0, 0.4);
+  --vibrant-border: rgba(0, 0, 0, 0.1);
+  --vibrant-muted: rgba(0, 0, 0, 0.1);
+  --vibrant-accent: rgba(0, 0, 0, 0.05);
+  --vibrant-card: rgba(0, 0, 0, 0.05);
+  --vibrant-muted-foreground: rgba(0, 0, 0, 0.6);
+  --dex-shadow-card:
+    0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px -12px rgba(0, 0, 0, 0.15);
+  --dex-shadow-raised: 0 0 0 1px var(--ring), 0 12px 32px rgba(0, 0, 0, 0.1);
+  --dex-shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
+  --dex-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+  --dex-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
 }
 
 .dark {
@@ -84,6 +101,23 @@
   --green-solid: #30a46c;
   --orange-solid: #ffc53d;
   --red-solid: #e5484d;
+  --blue-solid: #0090ff;
+  --overlay: rgba(0, 0, 0, 0.3);
+  --overlay-soft: rgba(255, 255, 255, 0.05);
+  --destructive-foreground: rgba(255, 255, 255, 0.95);
+  --paper: rgba(255, 255, 255, 0.95);
+  --overlay-strong: rgba(0, 0, 0, 0.4);
+  --vibrant-border: rgba(255, 255, 255, 0.1);
+  --vibrant-muted: rgba(255, 255, 255, 0.1);
+  --vibrant-accent: rgba(255, 255, 255, 0.1);
+  --vibrant-card: rgba(255, 255, 255, 0.1);
+  --vibrant-muted-foreground: rgba(255, 255, 255, 0.7);
+  --dex-shadow-card:
+    0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px -12px rgba(0, 0, 0, 0.15);
+  --dex-shadow-raised: 0 0 0 1px var(--ring), 0 12px 32px rgba(0, 0, 0, 0.1);
+  --dex-shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
+  --dex-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+  --dex-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
 }
 
 :root {
@@ -118,7 +152,7 @@
   --dex-weight-name: 600;
   --dex-radius-row: 12px;
   --dex-radius-field: 12px;
-  --dex-radius-group: 14px;
+  --dex-radius-group: 20px;
   --dex-radius-pill: 999px;
   --dex-row-min: 52px;
   --dex-target: 44px;
@@ -126,4 +160,20 @@
   --dex-field-height: 40px;
   --dex-header-icon: 21px;
   --dex-separator-alpha: 0.12;
+}
+
+:root {
+  --dex-duration-100: 100ms;
+  --dex-duration-150: 150ms;
+  --dex-duration-160: 160ms;
+  --dex-duration-180: 180ms;
+  --dex-duration-200: 200ms;
+  --dex-duration-220: 220ms;
+  --dex-duration-240: 240ms;
+  --dex-duration-300: 300ms;
+  --dex-duration-700: 700ms;
+  --dex-duration-900: 900ms;
+  --dex-duration-1100: 1100ms;
+  --dex-duration-1200: 1200ms;
+  --dex-duration-2000: 2000ms;
 }

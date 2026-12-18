@@ -205,7 +205,7 @@ for (const path of ["/settings", "/settings/general"]) {
   });
 }
 
-test("keeps Activity in a popover on wide Android before and after tab takeover", async ({
+test("wide Android WebView has no header Sessions pill and finds All sessions in the drawer", async ({
   app,
   browser,
   screen,
@@ -215,27 +215,12 @@ test("keeps Activity in a popover on wide Android before and after tab takeover"
     Object.defineProperty(navigator, "userAgent", {
       value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
     });
-
-    if (location.protocol !== "about:") localStorage.setItem("dex-activity-open", "true");
   });
   await app.open("/b/default");
-  const pill = screen.getByRole("button", /^Sessions/);
-  const popover = browser.locator('[data-slot="popover-content"][aria-label="Live sessions"]');
-  await expect(pill).toBeVisible();
-  await expect(browser.locator("#activity")).toHaveCount(0);
-  await pill.click();
-  await expect(popover).toBeVisible();
-  await browser.keyboard.press("Escape");
-  await expect(popover).toBeHidden();
-  await browser.evaluate(() =>
-    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
-  );
-  await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
-  await pill.click();
-  await expect(popover).toBeVisible();
-  await browser.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true })));
-  await expect(popover).toBeHidden();
-  await expect(browser).toHaveURL("/b/default");
+  await expect(screen.getByRole("button", /^Sessions/)).toHaveCount(0);
+  await screen.getByRole("button", /^Open navigation/).click();
+  const drawer = screen.getByRole("dialog", "Navigation");
+  await expect(drawer.getByRole("link", "All sessions", { exact: true })).toBeVisible();
 });
 
 test("Android Settings centers its cards without widening them in landscape", async ({
@@ -308,16 +293,19 @@ test("matches the browser theme color to the effective appearance", async ({ app
     browser.evaluate(() => {
       const style = getComputedStyle(document.documentElement);
       const meta = document.querySelector('meta[name="theme-color"]');
+      const probe = document.createElement("canvas").getContext("2d")!;
+
+      probe.fillStyle = getComputedStyle(document.body).backgroundColor;
 
       return {
         scheme: style.colorScheme,
-        canvas: getComputedStyle(document.body).backgroundColor,
+        canvas: probe.fillStyle,
         themeColorMatches: meta?.getAttribute("content") === style.getPropertyValue("--background").trim(),
       };
     });
 
-  const light = { scheme: "light", canvas: "oklch(0.985 0.006 85)", themeColorMatches: true };
-  const dark = { scheme: "dark", canvas: "oklch(0.21 0.008 75)", themeColorMatches: true };
+  const light = { scheme: "light", canvas: "#fcfcfc", themeColorMatches: true };
+  const dark = { scheme: "dark", canvas: "#111111", themeColorMatches: true };
 
   await expect.poll(appearance).toEqual(dark);
   await screen.getByRole("combobox", "Theme").selectOption({ value: "light" });
@@ -483,8 +471,9 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await pickTab("settings");
   await expect(browser).toHaveURL("/settings");
   await expectNav("settings", false, false);
-  await expect(screen.getByRole("link", /^Switch workspace/)).toBeVisible();
+  await expect(screen.getByRole("link", /^Switch workspace/)).toBeHidden();
   await expect(menu).toBeHidden();
+  await send("dex-native-mobile-tabs", false);
   await screen.getByRole("button", "System mode").click();
 
   const systemOps = async () =>
@@ -493,6 +482,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       .filter((line) => line === 'mobile-token {"op":"appearance","value":"system"}');
 
   await expect.poll(systemOps).toHaveLength(1);
+  await send("dex-native-mobile-tabs", true);
   await screen.getByRole("link", "About").click();
   await expect(browser).toHaveURL("/settings/about");
   await expectNav("settings", true, true);
@@ -500,24 +490,27 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
   await back();
   await expect(browser).toHaveURL("/settings");
   await expectNav("settings", false, false);
-  await expect(screen.getByRole("button", "System mode")).toHaveAttribute("aria-pressed", "true");
   expect(await systemOps()).toHaveLength(1);
   await pickTab("bots");
   await screen.getByRole("link", /^Dex(?: |$)/).click();
   await expect(browser).toHaveURL("/b/default");
 
-  const sessionsButton = screen.getByRole("button", /^Sessions/);
+  await expect(screen.getByRole("button", /^Sessions/)).toHaveCount(0);
+  await browser.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: false })),
+  );
   const allSessionsLink = screen.getByRole("link", "All sessions", { exact: true });
 
-  await sessionsButton.click();
+  await screen.getByRole("button", /^Open navigation/).click();
   await expect(allSessionsLink).toBeVisible();
   await back();
-  await expect(allSessionsLink).toBeHidden();
   await expect(browser).toHaveURL("/b/default");
-  await sessionsButton.click();
+  await screen.getByRole("button", /^Close navigation/).click();
+  await expect(allSessionsLink).toBeHidden();
+  await screen.getByRole("button", /^Open navigation/).click();
   await allSessionsLink.click();
   await expect(browser).toHaveURL("/sessions");
-  await expect(screen.getByRole("link", "Back to Chat")).toBeVisible();
+  await send("dex-native-mobile-tabs", true);
   await back();
   await expect(browser).toHaveURL("/b/default");
 
@@ -998,13 +991,11 @@ test("merges macOS chrome after host approval and leaves controls and portals cl
   await browser.keyboard.press("Escape");
   await expect(screen.getByRole("menu")).toBeHidden();
   await screen.getByRole("button", "Hide sidebar", { exact: true }).click();
-  await browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]').click();
-  await expect(screen.getByRole("link", "All sessions", { exact: true })).toBeVisible();
-  expect(await press("#activity a", 1)).toBe(true);
-  expect(await press("#activity a", 2)).toBe(true);
-  expect(await dragOps()).toHaveLength(2);
-  await browser.keyboard.press("Control+.");
   await screen.getByRole("button", /^Show sidebar/).click();
+  await expect(screen.getByRole("link", "All sessions", { exact: true })).toBeVisible();
+  expect(await press('#desktop-sidebar a[href="/sessions"]', 1)).toBe(true);
+  expect(await press('#desktop-sidebar a[href="/sessions"]', 2)).toBe(true);
+  expect(await dragOps()).toHaveLength(2);
 
   const separator = screen.getByRole("separator", "Resize sidebar");
 

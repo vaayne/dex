@@ -94,7 +94,7 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 						case "failed":
 							tint = colors.Danger
 						}
-						nodes = append(nodes, core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5}, StyleFunc: ui.Filled(tint)})
+						nodes = append(nodes, core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 6}, StyleFunc: ui.Filled(tint)})
 					}
 					return nodes
 				}),
@@ -157,7 +157,7 @@ func (s *workspaceShell) createBotDialog(cx *core.Scope) core.Node {
 	}
 	return viewDialog(cx, locales.CreateBot(cx), s.createBot, action.busy.Get, []core.Node{
 		ui.Input{Label: locales.BotName(cx), Placeholder: locales.BotName(cx), TestID: "bot-name", Value: name.Get, OnChange: name.Set, AutoFocus: true},
-		ui.Input{Label: locales.Instructions(cx), Placeholder: locales.Instructions(cx), TestID: "bot-instructions", Value: instructions.Get, OnChange: instructions.Set, Multiline: true, Style: core.Style{MinHeight: core.Pt(90)}},
+		ui.Input{Label: locales.Instructions(cx), Placeholder: locales.Instructions(cx), TestID: "bot-instructions", Value: instructions.Get, OnChange: instructions.Set, Multiline: true, Style: core.Style{MinHeight: core.Pt(92)}},
 		action.feedback(),
 	}, []core.Node{ui.Button{Text: locales.CreateBot(cx), TestID: "submit-bot", OnPress: create, Disabled: func() bool { return action.busy.Get() || strings.TrimSpace(name.Get()) == "" }}})
 }
@@ -185,7 +185,7 @@ func mergeSessions(lists []botSessions) []ownedSession {
 		bots[list.bot.ID] = list.bot.Name
 		for _, row := range list.sessions {
 			key := sessionKey{sessionOwner(row, list.bot.ID), row.Id}
-			parentTitle := cmp.Or(row.Title, "New session")
+			parentTitle := cmp.Or(readableSessionTitle(row.Title), "New session")
 			if row.Main {
 				parentTitle = "Main"
 			}
@@ -444,7 +444,7 @@ func sessionName(cx *core.Scope, c api.Session) string {
 	if c.Main {
 		return locales.MainChat(cx)
 	}
-	return cmp.Or(c.Title, locales.Sessions(cx))
+	return cmp.Or(readableSessionTitle(c.Title), "Session #"+strconv.FormatInt(c.Id, 10))
 }
 
 func (s *workspaceShell) latestForkEntry(ctx context.Context, path string) (int64, error) {

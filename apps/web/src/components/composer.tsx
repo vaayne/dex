@@ -31,7 +31,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
   return (
     <li
       className={cn(
-        "flex h-10 max-w-full min-w-0 animate-[pop-in_200ms_var(--ease-out-strong)_both] items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs shadow-card pointer-coarse:h-auto",
+        "flex h-10 max-w-full min-w-0 dex-anim-pop items-center gap-2 rounded-lg py-1 pr-1 pl-1 text-xs shadow-card pointer-coarse:h-auto",
         file.error ? "bg-red-tint" : "bg-card",
       )}
     >
@@ -39,7 +39,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
         <img src={file.preview} alt="" className="size-8 shrink-0 rounded-md object-cover" />
       ) : (
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <FileText className="size-[15px]" />
+          <FileText className="size-4" />
         </span>
       )}
       <span className="flex min-w-0 flex-col leading-tight">
@@ -65,7 +65,7 @@ function FileChip({ file, onRemove }: { file: DraftFile; onRemove: () => void })
         onClick={onRemove}
         className="shrink-0 rounded-md text-muted-foreground hover:bg-border/70 hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
       >
-        <X className="size-[14px]" />
+        <X className="size-3.5" />
       </Button>
     </li>
   );
@@ -85,7 +85,7 @@ export function resolveEnterSendMode(
 }
 
 const menuPopup =
-  "w-[272px] origin-(--transform-origin) animate-[pop-in_160ms_var(--ease-out-strong)_both] rounded-lg bg-card p-1 shadow-raised outline-none";
+  "w-[272px] origin-(--transform-origin) dex-anim-pop-sm rounded-lg bg-card p-1 shadow-raised outline-none";
 
 const menuItem =
   "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left text-foreground data-highlighted:bg-accent data-disabled:opacity-40";
@@ -285,7 +285,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-0 @lg/composer:gap-y-0.5 overflow-hidden rounded-3xl dex-touch:rounded-dex-group border border-border bg-card px-2 py-1 @lg/composer:px-3 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-0 @lg/composer:gap-y-0.5 overflow-hidden rounded-3xl border border-border bg-card px-2 py-1 @lg/composer:px-3 transition-[border-color] duration-150 focus-within:border-ring @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls && "@max-lg/composer:grid-cols-[auto_minmax(0,1fr)_auto_auto]",
           dropping && "border-primary focus-within:border-primary",
         )}
@@ -523,7 +523,7 @@ export function Composer({
                       "text-red data-highlighted:bg-red-tint data-highlighted:text-red",
                     )}
                   >
-                    <span aria-hidden className="mt-1 ml-[3px] size-2.5 shrink-0 rounded-xs bg-current" />
+                    <span aria-hidden className="mt-1 ml-1 size-2.5 shrink-0 rounded-xs bg-current" />
                     <MenuText title="Stop" help="Stop this run. Your draft stays." />
                   </DropdownMenuItem>
                 </DropdownMenuContent>

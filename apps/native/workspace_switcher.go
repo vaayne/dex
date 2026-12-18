@@ -159,7 +159,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 				MinWidth:     core.Pt(0),
 				MinHeight:    core.Pt(44),
 				Padding:      core.Symmetric(6, 10),
-				CornerRadius: 8,
+				CornerRadius: 6,
 			},
 			StyleFunc: rowButtonStyle(active),
 			Children: []core.Node{
@@ -262,7 +262,7 @@ func workspaceSwitcherDialog(cx *core.Scope, p workspaceSwitcherProps) core.Node
 				Style: core.Style{
 					Gap:          10,
 					Padding:      core.All(12),
-					CornerRadius: 8,
+					CornerRadius: 6,
 					BorderWidth:  1,
 				},
 				StyleFunc: func() core.Style {

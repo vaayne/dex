@@ -67,7 +67,6 @@ func (m chatHeaderMeta) parentRoute(currentBotID string) nativeRoute {
 }
 
 type workspaceShell struct {
-	toggleActivity                                     func()
 	quota                                              *core.Signal[*quotaSummary]
 	quotaVisibility                                    func() any
 	quotaPending                                       bool
@@ -247,23 +246,10 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 	switch {
 	case onMain && touchPlatform(cx):
 		sizes := shellSizes(cx)
-		nameNode = core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
-			core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Text)},
-			core.Text{ContentFunc: func() string {
-				count := 0
-				if a := s.store.attention.Get(); a != nil {
-					for _, session := range a.Sessions {
-						if session.BotId == botID && !session.Main && session.State == api.BoardAttentionSessionStateRunning {
-							count++
-						}
-					}
-				}
-				if count == 0 {
-					return "Main"
-				}
-				return "Main · " + locales.RunningSessions(cx, strconv.Itoa(count))
-			}, MaxLines: 1, Style: core.Style{FontSize: sizes.Caption, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Muted)},
-		}}
+		// Single-line heading, like desktop and Web: no "Main" subtitle and no
+		// running-child count. Other sessions carry real names; the heading
+		// already names the Bot.
+		nameNode = core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}
 	case onMain:
 		nameNode = core.Text{
 			ContentFunc: title,
@@ -299,7 +285,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 		faceStyle.MinHeight = core.Pt(shellSizes(cx).Target)
 	}
 	if !onMain {
-		faceStyle.MaxWidth = core.Pt(110)
+		faceStyle.MaxWidth = core.Pt(112)
 	}
 	var mainCheck core.Node
 	if onMain {
@@ -735,7 +721,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 			}
 			return locales.SessionArtifacts(cx)
 		},
-		Style: core.Style{CornerRadius: 8, Cursor: core.CursorDefault},
+		Style: core.Style{CornerRadius: 6, Cursor: core.CursorDefault},
 		StyleFunc: func() core.Style {
 			return core.Style{FocusVisible: ui.FocusRing(cx, -2)}
 		},
@@ -748,7 +734,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				Gap:            5,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
-				CornerRadius:   8,
+				CornerRadius:   6,
 			},
 			StyleFunc: func() core.Style {
 				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}}
@@ -776,7 +762,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				},
 			},
 		},
-		PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(290), MaxWidth: core.Pt(320)},
+		PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(288), MaxWidth: core.Pt(320)},
 		PopupStyleFunc: func() core.Style {
 			return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: colors.Text()})
 		},

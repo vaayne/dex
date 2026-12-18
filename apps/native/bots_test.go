@@ -86,7 +86,7 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	if err := client.SendMessage(t.Context(), created.ID, newer.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Newer workshop work"}); err != nil {
 		t.Fatal(err)
 	}
-	// The Recent group shows completed work and All sessions opens the directory.
+	// The Unread group shows completed work and All sessions opens the directory.
 	app.WaitFor("id:desktop-sidebar >> text:Newer workshop work", 15*time.Second)
 	app.Press("id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 15*time.Second)
@@ -224,14 +224,14 @@ func TestUserReadsWorkFromTheSidebarAndFindsItInAllSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// When the work ends, its row moves from Running to Recent.
+	// When the work ends, its row moves from Running to Unread.
 	app := desktopTestWorkspace(t, client)
 	id := strconv.FormatInt(session.Id, 10)
 	app.WaitFor("id:sidebar-sessions-running", 15*time.Second)
 	if err := os.Remove(gate); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:sidebar-sessions-recent", 15*time.Second)
+	app.WaitFor("id:sidebar-sessions-unread", 15*time.Second)
 	app.Press("id:sidebar-session-default-" + id)
 	app.WaitFor("id:route-header", 15*time.Second)
 	embeddedReady(app)

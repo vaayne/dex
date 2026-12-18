@@ -2,9 +2,8 @@
  * tokens, the theme, the base rules and the keyframes that dex uses. The dex additions are at
  * the end. */
 @import "tailwindcss";
-/* shadow-plugin (flornkm) — smooth, layered shadow stacks. The unprefixed
- * entry maps them onto Tailwind's --shadow-xs…2xl scale; our semantic tokens
- * below build on those values so the whole app picks up the smooth shadows. */
+/* tw-animate-css: animation utilities plus the smooth shadow stacks the
+ * theme generator composes from Radix steps (see the dex shadow vars). */
 @import "tw-animate-css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
@@ -51,11 +50,24 @@
   --color-red: var(--red);
   --color-red-tint: var(--red-tint);
   --color-red-solid: var(--red-solid);
+  --color-blue-solid: var(--blue-solid);
+  --color-overlay: var(--overlay);
+  --color-overlay-soft: var(--overlay-soft);
+  --color-overlay-strong: var(--overlay-strong);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-paper: var(--paper);
 
-  /* shadows: a hairline ring at rest, a ring plus height for what floats. The other sizes are
-     Tailwind's defaults. */
-  --shadow-card: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.04), 0 10px 28px -12px rgb(0 0 0 / 0.14);
-  --shadow-raised: 0 0 0 1px var(--ring), 0 12px 32px rgb(0 0 0 / 0.12);
+  /* shadows: stacks are composed by the theme generator from Radix blackA
+     steps (the dex shadow vars in tokens.gen.css); geometry is unchanged. */
+  --shadow-card: var(--dex-shadow-card);
+  --shadow-raised: var(--dex-shadow-raised);
+  --shadow-sm: var(--dex-shadow-sm);
+  --shadow-lg: var(--dex-shadow-lg);
+  --shadow-xl: var(--dex-shadow-xl);
+  --shadow-2xs: var(--dex-shadow-sm);
+  --shadow-xs: var(--dex-shadow-sm);
+  --shadow-md: var(--dex-shadow-lg);
+  --shadow-2xl: var(--dex-shadow-xl);
 
   /* type — Geist carries Latin UI text; the system faces carry CJK. Code and IDs use the bundled
      mono faces, Geist Mono first. */
@@ -119,7 +131,7 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--dex-body);
   line-height: 1.5;
 }
 
@@ -194,19 +206,19 @@ html.dex-macos-vibrancy body,
 .dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] {
   /* The glass tint is the sidebar color, so the sidebar and the pane share one warm tone. */
   background-color: color-mix(in oklch, var(--sidebar) 60%, transparent);
-  --border: rgb(0 0 0 / 0.08);
-  --muted: rgb(0 0 0 / 0.08);
-  --accent: rgb(0 0 0 / 0.06);
-  --card: rgb(0 0 0 / 0.075);
-  --muted-foreground: rgb(0 0 0 / 0.62);
+  --border: var(--vibrant-border);
+  --muted: var(--vibrant-muted);
+  --accent: var(--vibrant-accent);
+  --card: var(--vibrant-card);
+  --muted-foreground: var(--vibrant-muted-foreground);
 }
 
 .dark.dex-macos-vibrancy .dex-shell > aside[aria-label="Sidebar"] {
-  --border: rgb(255 255 255 / 0.09);
-  --muted: rgb(255 255 255 / 0.12);
-  --accent: rgb(255 255 255 / 0.09);
-  --card: rgb(255 255 255 / 0.12);
-  --muted-foreground: rgb(255 255 255 / 0.68);
+  --border: var(--vibrant-border);
+  --muted: var(--vibrant-muted);
+  --accent: var(--vibrant-accent);
+  --card: var(--vibrant-card);
+  --muted-foreground: var(--vibrant-muted-foreground);
 }
 
 .dex-macos-chrome .dex-skip-link:focus {
@@ -329,7 +341,7 @@ input[type="radio"] {
   accent-color: var(--primary);
 }
 
-/* Running-window tail (#729): fixed single row, enter transition without layout shift. */
+/* Running-window tail: fixed single row, enter transition without layout shift. */
 @keyframes dex-step-in {
   from {
     opacity: 0;
@@ -348,7 +360,7 @@ input[type="radio"] {
 }
 
 .dex-running-step > * {
-  animation: dex-step-in 180ms ease-out;
+  animation: dex-step-in var(--dex-duration-180) ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -486,7 +498,7 @@ p:has(+ .stream-caret) {
 }
 
 .dex-rise-in {
-  animation: dex-rise-in 1100ms cubic-bezier(0.19, 1, 0.22, 1) both;
+  animation: dex-rise-in var(--dex-duration-1100) cubic-bezier(0.19, 1, 0.22, 1) both;
 }
 
 /* Working spinner: a 15px ring with one loaded quadrant. */
@@ -498,7 +510,34 @@ p:has(+ .stream-caret) {
   border-radius: 50%;
   border: 2px solid var(--border);
   border-top-color: var(--muted-foreground);
-  animation: spin 0.9s linear infinite;
+  animation: spin var(--dex-duration-900) linear infinite;
+}
+
+/* Named entrances used by components: durations come from the generated
+ * --dex-duration-* tokens (theme/tokens.json meta.motion). The design lint
+ * bans arbitrary animate values in TSX, so motion is composed here. */
+.dex-anim-pop-sm {
+  animation: pop-in var(--dex-duration-160) var(--ease-out-strong) both;
+}
+
+.dex-anim-pop {
+  animation: pop-in var(--dex-duration-200) var(--ease-out-strong) both;
+}
+
+.dex-anim-fade-up {
+  animation: fade-up var(--dex-duration-300) var(--ease-out-strong) both;
+}
+
+.dex-anim-drawer-in {
+  animation: drawer-in var(--dex-duration-240) var(--ease-out-strong) both;
+}
+
+.dex-anim-spin-fast {
+  animation: spin var(--dex-duration-700) linear infinite;
+}
+
+.dex-anim-bob {
+  animation: bob var(--dex-duration-1200) ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -547,7 +586,7 @@ p:has(+ .stream-caret) {
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: dex-shimmer 2s linear infinite;
+  animation: dex-shimmer var(--dex-duration-2000) linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -588,7 +627,7 @@ p:has(+ .stream-caret) {
 }
 
 .dex-code-highlight [data-token="property"] {
-  font-weight: 600;
+  font-weight: var(--dex-weight-name);
 }
 
 /* Chart colors have enough contrast for text only on the dark code surface. */
@@ -661,15 +700,15 @@ p:has(+ .stream-caret) {
 .activity-island {
   interpolate-size: allow-keywords;
   transition:
-    width 240ms ease-out,
-    max-width 240ms ease-out,
-    border-radius 200ms ease-out;
+    width var(--dex-duration-240) ease-out,
+    max-width var(--dex-duration-240) ease-out,
+    border-radius var(--dex-duration-200) ease-out;
 }
 
 .activity-details {
   transition:
-    max-height 220ms ease-out,
-    opacity 160ms ease-out;
+    max-height var(--dex-duration-220) ease-out,
+    opacity var(--dex-duration-160) ease-out;
 
   @starting-style {
     max-height: 0;

@@ -10,11 +10,11 @@ test("theme drift reports each stale artifact without rewriting it", () => {
   const cwd = mkdtempSync(join(tmpdir(), "dex-theme-"));
 
   try {
-    const source = "apps/web/theme/dex-teapot.json";
+    const source = "apps/web/theme/tokens.json";
 
     const outputs = ["apps/web/theme/tokens.gen.css", "apps/native/internal/theme/tokens_gen.go"];
 
-    const theme = readFileSync(new URL("../../theme/dex-teapot.json", import.meta.url), "utf8");
+    const theme = readFileSync(new URL("../../theme/tokens.json", import.meta.url), "utf8");
 
     const generator = fileURLToPath(new URL("../../theme/generate.mjs", import.meta.url));
 
@@ -131,11 +131,11 @@ test("theme schema rejects invalid Radix role assignments", () => {
   const cwd = mkdtempSync(join(tmpdir(), "dex-theme-schema-"));
 
   try {
-    const source = "apps/web/theme/dex-teapot.json";
+    const source = "apps/web/theme/tokens.json";
 
     const generator = fileURLToPath(new URL("../../theme/generate.mjs", import.meta.url));
 
-    const theme = JSON.parse(readFileSync(new URL("../../theme/dex-teapot.json", import.meta.url), "utf8"));
+    const theme = JSON.parse(readFileSync(new URL("../../theme/tokens.json", import.meta.url), "utf8"));
 
     mkdirSync(join(cwd, "apps/web/theme"), { recursive: true });
 
@@ -158,6 +158,54 @@ test("theme schema rejects invalid Radix role assignments", () => {
           t.cssVars.light.accent = "gray.4";
         },
       ],
+      [
+        "hex literal",
+        (t: any) => {
+          t.cssVars.light.overlay = "#000000";
+        },
+      ],
+      [
+        "blackA step out of range",
+        (t: any) => {
+          t.cssVars.light.overlay = "blackA.13";
+        },
+      ],
+      [
+        "overlay must stay alpha",
+        (t: any) => {
+          t.cssVars.dark["overlay-soft"] = "gray.3";
+        },
+      ],
+      [
+        "vibrant chrome must stay alpha per mode",
+        (t: any) => {
+          t.cssVars.light["vibrant-border"] = "whiteA.2";
+        },
+      ],
+      [
+        "overlay-strong must stay blackA",
+        (t: any) => {
+          t.cssVars.dark["overlay-strong"] = "whiteA.6";
+        },
+      ],
+      [
+        "shadow colors must stay alpha steps from the JSON source",
+        (t: any) => {
+          t.meta.shadows.raised = "gray.2";
+        },
+      ],
+      [
+        "shadow card needs two configured layers",
+        (t: any) => {
+          t.meta.shadows.card = ["blackA.1"];
+        },
+      ],
+      [
+        "paper must stay near-white",
+        (t: any) => {
+          t.cssVars.dark.paper = "gray.12";
+        },
+      ],
     ] as const) {
       const copy = structuredClone(theme);
       mutate(copy);
@@ -168,6 +216,40 @@ test("theme schema rejects invalid Radix role assignments", () => {
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test("generated overlay roles keep their Radix alpha steps", () => {
+  const css = readFileSync(new URL("../../theme/tokens.gen.css", import.meta.url), "utf8");
+
+  const value = (block: string, token: string) => {
+    const section = css.slice(css.indexOf(block), css.indexOf("\n}", css.indexOf(block)));
+
+    return section.match(new RegExp(`--${token}: ([^;]+)`))?.[1];
+  };
+
+  expect(value(":root", "overlay")).toBe("rgba(0, 0, 0, 0.3)");
+  expect(value(".dark", "overlay")).toBe("rgba(0, 0, 0, 0.3)");
+  expect(value(":root", "overlay-soft")).toBe("rgba(0, 0, 0, 0.05)");
+  expect(value(".dark", "overlay-soft")).toBe("rgba(255, 255, 255, 0.05)");
+  expect(value(":root", "destructive-foreground")).toBe("#fcfcfc");
+  expect(value(".dark", "destructive-foreground")).toBe("rgba(255, 255, 255, 0.95)");
+  expect(value(":root", "overlay-strong")).toBe("rgba(0, 0, 0, 0.4)");
+  expect(value(".dark", "vibrant-border")).toBe("rgba(255, 255, 255, 0.1)");
+  expect(value(":root", "vibrant-muted-foreground")).toBe("rgba(0, 0, 0, 0.6)");
+
+  const go = readFileSync(
+    new URL("../../../../apps/native/internal/theme/tokens_gen.go", import.meta.url),
+    "utf8",
+  );
+
+  expect(go).toContain("Overlay:            0x000000");
+  expect(go).toContain("OverlayAlpha:       0.3");
+  expect(go).toContain("OverlaySoft:        0xffffff");
+  expect(go).toContain("OverlaySoftAlpha:   0.05");
+  expect(css).toContain(
+    "--dex-shadow-card:\n    0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px -12px rgba(0, 0, 0, 0.15);",
+  );
+  expect(css).toContain("--dex-shadow-raised: 0 0 0 1px var(--ring), 0 12px 32px rgba(0, 0, 0, 0.1);");
 });
 
 test("native generated colors are strict 24-bit sRGB", () => {
