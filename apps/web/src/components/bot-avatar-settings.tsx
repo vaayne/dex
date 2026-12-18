@@ -58,36 +58,36 @@ export function BotAvatarSettings({ bot }: { bot: BotAvatarChoice }) {
 
   return (
     <div className="px-4 py-3.5">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex items-center gap-3">
+        <BotAvatar bot={bot} className="size-12 rounded-xl" />
         <div className="min-w-0 flex-1">
           <span className="text-sm font-medium text-foreground">Avatar</span>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Shown everywhere this bot appears. PNG, JPEG, or WebP, at most 5 MB.
           </p>
         </div>
-        <BotAvatar bot={bot} className="size-12 rounded-xl" />
-        <div className="flex flex-wrap items-center gap-2">
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          onClick={() => file.current?.click()}
+        >
+          Upload image
+        </Button>
+        {bot.avatar ? (
           <Button
             type="button"
             variant="secondary"
             size="sm"
             disabled={busy}
-            onClick={() => file.current?.click()}
+            onClick={() => choose.mutate("")}
           >
-            Upload image
+            Use default
           </Button>
-          {bot.avatar ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => choose.mutate("")}
-            >
-              Use default
-            </Button>
-          ) : null}
-        </div>
+        ) : null}
         <input
           ref={file}
           type="file"
