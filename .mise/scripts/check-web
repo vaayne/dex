@@ -29,19 +29,12 @@ if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divi
   exit 1
 fi
 # All-Radix guards (DESIGN.md section 3): product UI uses semantic tokens from
-# theme/dex-teapot.json only. No shadows, no frosted backdrop, no raw colors.
+# theme/dex-teapot.json only. Shadows and frosted backdrops stay as effects;
+# their colors must resolve to generated tokens, never raw literals.
 # Narrow exemptions: generated theme output (not under src/), test fixtures,
 # and third-party brand icon data in src/lib/mcp-presets.json (.json, not
 # matched below). Opacity modifiers on semantic tokens (bg-muted/60) inherit
 # the token color and stay allowed; color-mix()/var() references likewise.
-if git grep -nE '(^|[^[:alnum:]_-])(inset-)?shadow-(xs|sm|md|lg|xl|2xl|inner|card|raised|\[)|(^|[^[:alnum:]_-])drop-shadow(-|[^[:alnum:]_-]|$)|\[(box-shadow|text-shadow|backdrop-filter):' -- src ':!*.test.*'; then
-  echo 'shadow found; separate surfaces with border/ring tokens (DESIGN.md section 3)' >&2
-  exit 1
-fi
-if git grep -nE 'backdrop-(blur|filter|saturate|brightness|contrast|grayscale|hue-rotate|invert|opacity|sepia)' -- src ':!*.test.*'; then
-  echo 'backdrop filter found; frosted glass is not allowed (DESIGN.md section 3)' >&2
-  exit 1
-fi
 if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|via|to|placeholder|caret|accent|shadow)-(black|white)(/|[^-[:alnum:]_]|$)' -- src ':!*.test.*'; then
   echo 'raw black/white utility found; use a semantic token such as bg-overlay or text-destructive-foreground' >&2
   exit 1
@@ -54,14 +47,23 @@ if git grep -nE '#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(|oklch\(\s*[0-9]|okl
   echo 'raw color found in hand-written CSS; use generated semantic tokens' >&2
   exit 1
 fi
-shadow_decl=$(git grep -nE '(box-shadow|text-shadow)\s*:' -- src/styles.css | grep -vE ':\s*none\s*;' || true)
-if [[ -n "$shadow_decl" ]]; then
-  echo "$shadow_decl"
-  echo 'box-shadow declaration found; product UI carries no shadows' >&2
+# Shadow/backdrop effects are allowed; their colors must come from generated
+# tokens. Hand-written stacks may only reference the generator's dex shadow
+# vars, and arbitrary shadow/backdrop values may not carry literal colors.
+shadow_def=$(git grep -nE -- '--shadow-' -- src/styles.css | grep -vE -- ': var\(--dex-shadow-[a-z0-9-]+\);' || true)
+if [[ -n "$shadow_def" ]]; then
+  echo "$shadow_def"
+  echo 'hand-written shadow stack found; compose it in theme/generate.mjs from Radix steps' >&2
   exit 1
 fi
-if git grep -nE -- '--shadow-' -- src/styles.css; then
-  echo 'shadow token definition found in hand-written CSS' >&2
+box_decl=$(git grep -nE '(box-shadow|text-shadow)\s*:' -- src/styles.css | grep -vE ':\s*(none|var\(--dex-shadow-[a-z0-9-]+\))\s*;' || true)
+if [[ -n "$box_decl" ]]; then
+  echo "$box_decl"
+  echo 'box-shadow with a hand-written color found; use a generated dex shadow token' >&2
+  exit 1
+fi
+if git grep -nE 'shadow-\[[^]]*_(black|white|red|blue|green|yellow|orange|purple|pink|gray)(_|\])|backdrop-\[[^]]*(#|rgb\(|hsl\(|oklch\()' -- src ':!*.test.*'; then
+  echo 'raw color in shadow/backdrop value; use a semantic token' >&2
   exit 1
 fi
 # Keep status roles and platform boundaries explicit.
