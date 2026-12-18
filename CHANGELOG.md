@@ -7,9 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- List and read configured providers with `provider_list` and `provider_get`.
+- List provider summaries with `provider_list` and inspect model capabilities with `provider_get`.
+  Filter models by ID or name, reasoning, and image input. Model results are limited per provider.
   Main can create and update providers at the Owner's explicit request. Provider tool results never include the API key.
-- Use `session_update` with `cwd` to change the project directory. It replaces the dedicated directory-setting tool and also updates model and thinking overrides.
+- Use `session_update` with `cwd` to change the project directory. It replaces the dedicated directory-setting tool and also updates model and thinking overrides. The result reports the effective model and thinking settings.
 
 ## [v0.27.0] - 2026-12-17
 
@@ -124,7 +125,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Each active Task has one responsible Session, and Main stays available for Owner requests. Child, Task, Automation, and Fork Sessions share one execution model (#615, #616).
 - Telegram, Feishu, and WeChat get complete replies in as few messages as the platform limits allow, without a link to Web for the rest (#612).
 - Bots are deleted permanently after Owner approval. Bot and Session archive actions are removed. Previously archived Session history stays (#613).
-- `notify_user` sends a published Artifact version, and `task_my_workload` is removed. The Assignee Bot can cancel or reopen its Task. The external agent lease API (`/api/tasks/external/*` and the `dex task` commands) is removed (#623, #624).
+- `set_project` is now `session_set_cwd`, `notify_user` sends a published Artifact version, and `task_my_workload` is removed. The Assignee Bot can cancel or reopen its Task. The external agent lease API (`/api/tasks/external/*` and the `dex task` commands) is removed (#623, #624).
 - The ACP MCP bridge sends the MCP 2026 request headers and relays requests concurrently, so a long tool call does not block other Dex tools (#617, #620, #629).
 - Pull requests no longer need an issue link (#608).
 

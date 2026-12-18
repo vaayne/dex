@@ -1,9 +1,15 @@
 package settings
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
 
+	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 
 	"github.com/recally-io/dex/internal/engine"
@@ -13,25 +19,93 @@ import (
 // providerToolView excludes credentials and raw discovery errors. An upstream
 // error can include request data, so only Settings exposes the diagnostic.
 type providerToolView struct {
-	ID                string                        `json:"id"`
-	Name              string                        `json:"name"`
-	API               string                        `json:"api"`
-	BaseURL           string                        `json:"baseUrl"`
-	Command           string                        `json:"command"`
-	Args              string                        `json:"args"`
-	RunnerID          string                        `json:"runnerId"`
-	Models            []string                      `json:"models"`
-	ModelConfigs      map[string]engine.ModelConfig `json:"modelConfigs"`
-	AvailableModelIDs []string                      `json:"availableModelIds"`
-	HasAPIKey         bool                          `json:"hasApiKey"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	API        string `json:"api"`
+	BaseURL    string `json:"baseUrl"`
+	Command    string `json:"command"`
+	Args       string `json:"args"`
+	RunnerID   string `json:"runnerId"`
+	HasAPIKey  bool   `json:"hasApiKey"`
+	ModelCount int    `json:"modelCount"`
+	*providerModelMatches
+	ConfiguredModels []string                      `json:"configuredModels,omitempty"`
+	ModelConfigs     map[string]engine.ModelConfig `json:"modelConfigs,omitempty"`
 }
 
 func toolProvider(p Provider) providerToolView {
 	return providerToolView{
 		ID: p.ID, Name: p.Name, API: p.API, BaseURL: p.BaseURL,
 		Command: p.Command, Args: p.Args, RunnerID: p.RunnerID,
-		Models: p.Models, ModelConfigs: p.ModelConfigs,
-		AvailableModelIDs: p.availableModelIDs, HasAPIKey: p.KeySet,
+		HasAPIKey: p.KeySet, ModelCount: p.ModelCount,
+	}
+}
+
+type providerModelView struct {
+	ID        string                  `json:"id"`
+	Context   string                  `json:"context,omitempty"`
+	MaxOut    string                  `json:"maxOut,omitempty"`
+	Reasoning bool                    `json:"reasoning"`
+	Image     bool                    `json:"image"`
+	Thinking  []ai.ModelThinkingLevel `json:"thinking,omitempty"`
+}
+
+type providerModelMatches struct {
+	Models        []providerModelView `json:"models"`
+	MatchedModels int                 `json:"matchedModels"`
+	Truncated     bool                `json:"truncated"`
+}
+
+const (
+	defaultProviderModelLimit = 10
+	maxProviderModelLimit     = 50
+)
+
+type providerModelFilter struct {
+	Query     string `json:"query"`
+	Reasoning *bool  `json:"reasoning"`
+	Image     *bool  `json:"image"`
+	Limit     int    `json:"limit"`
+}
+
+func (f providerModelFilter) active() bool {
+	return f.Query != "" || f.Reasoning != nil || f.Image != nil
+}
+
+func (f providerModelFilter) match(models []engine.ModelInfo) *providerModelMatches {
+	limit := min(max(cmp.Or(f.Limit, defaultProviderModelLimit), 1), maxProviderModelLimit)
+	out := &providerModelMatches{Models: make([]providerModelView, 0, min(len(models), limit))}
+	query := strings.ToLower(f.Query)
+	for _, m := range models {
+		if query != "" && !strings.Contains(strings.ToLower(m.ID), query) && !strings.Contains(strings.ToLower(m.Name), query) {
+			continue
+		}
+		image := slices.Contains(m.Input, ai.ModelInputImage)
+		if f.Reasoning != nil && *f.Reasoning != m.Reasoning || f.Image != nil && *f.Image != image {
+			continue
+		}
+		out.MatchedModels++
+		if len(out.Models) < limit {
+			out.Models = append(out.Models, providerModelView{
+				ID: m.ID, Context: compactTokens(m.ContextWindow), MaxOut: compactTokens(m.MaxOutputTokens),
+				Reasoning: m.Reasoning, Image: image, Thinking: m.ThinkingLevels,
+			})
+		}
+	}
+	out.Truncated = out.MatchedModels > len(out.Models)
+	return out
+}
+
+func compactTokens(n int) string {
+	switch {
+	case n >= 1_000_000:
+		return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", float64(n)/1_000_000), "0"), ".") + "m"
+	case n >= 1_000:
+		return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.1f", float64(n)/1_000), "0"), ".") + "k"
+	case n != 0:
+		return strconv.Itoa(n)
+	default:
+		return ""
 	}
 }
 
@@ -83,6 +157,7 @@ type providerList struct {
 
 type providerRef struct {
 	ID string `json:"id"`
+	providerModelFilter
 }
 
 // ProviderTools exposes the shared provider settings to native and CLI sessions.
@@ -114,9 +189,17 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 		tool.Replay = durable.ReplayUnsafe
 		return tool
 	}
+	listProperties := map[string]any{
+		"query":     map[string]any{"type": "string", "description": "Case-insensitive substring of a model ID or name."},
+		"reasoning": map[string]any{"type": "boolean", "description": "Filter by reasoning support."},
+		"image":     map[string]any{"type": "boolean", "description": "Filter by image input support."},
+		"limit":     map[string]any{"type": "integer", "minimum": 1, "maximum": maxProviderModelLimit, "default": defaultProviderModelLimit, "description": "Maximum models per provider."},
+	}
+	getProperties := maps.Clone(listProperties)
+	getProperties["id"] = id
 	tools := []*durable.ToolRegistration{
-		engine.NewContextJSONTool("provider_list", "List configured providers. Use availableModelIds for exact model IDs. The result never contains apiKey.",
-			engine.ObjectSchema(nil, map[string]any{}), true, func(ctx context.Context, c engine.TaskContext, _ struct{}) (providerList, error) {
+		engine.NewContextJSONTool("provider_list", "List configured provider summaries. Set query, reasoning, or image to find exact model IDs and capabilities across providers. Shows up to limit matches per provider (default 10, max 50). Results never contain apiKey.",
+			engine.ObjectSchema(nil, listProperties), true, func(ctx context.Context, c engine.TaskContext, filter providerModelFilter) (providerList, error) {
 				if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
 					return providerList{}, err
 				}
@@ -124,14 +207,21 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 				if err != nil {
 					return providerList{}, err
 				}
-				out := providerList{Providers: make([]providerToolView, len(settings.Providers))}
-				for i, p := range settings.Providers {
-					out.Providers[i] = toolProvider(p)
+				out := providerList{Providers: make([]providerToolView, 0, len(settings.Providers))}
+				for _, p := range settings.Providers {
+					view := toolProvider(p)
+					if filter.active() {
+						view.providerModelMatches = filter.match(p.availableModels)
+						if view.MatchedModels == 0 {
+							continue
+						}
+					}
+					out.Providers = append(out.Providers, view)
 				}
 				return out, nil
 			}).CLINative(botID, cli, true),
-		engine.NewContextJSONTool("provider_get", "Get a configured provider by ID, including exact available model IDs and model configuration. The result never contains apiKey.",
-			engine.ObjectSchema([]string{"id"}, map[string]any{"id": id}), true, func(ctx context.Context, c engine.TaskContext, a providerRef) (providerToolView, error) {
+		engine.NewContextJSONTool("provider_get", "Get a configured provider by ID and see exact model IDs and capabilities. Filter by query, reasoning, or image. Shows up to limit matches (default 10, max 50) and any manual model settings. Results never contain apiKey.",
+			engine.ObjectSchema([]string{"id"}, getProperties), true, func(ctx context.Context, c engine.TaskContext, a providerRef) (providerToolView, error) {
 				if err := sessions.ToolBotCaller(ctx, c, false); err != nil {
 					return providerToolView{}, err
 				}
@@ -141,13 +231,16 @@ func (s *Service) ProviderTools(botID string, cli engine.CLITools, sessions *ses
 				}
 				for _, p := range settings.Providers {
 					if p.ID == a.ID {
-						return toolProvider(p), nil
+						view := toolProvider(p)
+						view.providerModelMatches = a.match(p.availableModels)
+						view.ConfiguredModels, view.ModelConfigs = p.Models, p.ModelConfigs
+						return view, nil
 					}
 				}
 				return providerToolView{}, fmt.Errorf("%w: provider %q not found", ErrInvalid, a.ID)
 			}).CLINative(botID, cli, true),
 		write("provider_create", "Add a provider with the same checks as Settings. An existing ID is an error. For a built-in provider, omit api.", providerCreate),
-		write("provider_update", "Change an existing provider with the same checks as Settings. Omitted fields keep their saved values. Use provider_list to look up exact model IDs.", providerUpdate),
+		write("provider_update", "Change an existing provider with the same checks as Settings. Omitted fields keep their saved values. Use provider_get to look up exact model IDs.", providerUpdate),
 	}
 	return &engine.Extension{Name: "providers", Tools: tools}
 }

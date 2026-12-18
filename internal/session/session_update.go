@@ -20,9 +20,12 @@ type UpdateArgs struct {
 }
 
 type UpdateResult struct {
-	Session string  `json:"session"`
-	Cwd     *string `json:"cwd,omitzero"`
-	Message string  `json:"message"`
+	Provider      string  `json:"provider"`
+	ModelID       string  `json:"modelId"`
+	ThinkingLevel string  `json:"thinkingLevel"`
+	Session       string  `json:"session"`
+	Cwd           *string `json:"cwd,omitzero"`
+	Message       string  `json:"message"`
 
 	nativeCwd *string
 }
@@ -56,6 +59,10 @@ func (s *Service) updateTarget(ctx context.Context, q *sqlc.Queries, caller sqlc
 
 // ToolSessionUpdate saves the supplied overrides together for a writable target.
 func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a UpdateArgs) (UpdateResult, error) {
+	updateModel := a.SettingsInput != (SettingsInput{})
+	if !updateModel && a.Cwd == nil {
+		return UpdateResult{}, fmt.Errorf("%w: supply at least one of provider, modelId, thinkingLevel, or cwd", engine.ErrInvalidInput)
+	}
 	caller, err := s.sessionParent(ctx, r)
 	if err != nil {
 		return UpdateResult{}, err
@@ -83,7 +90,6 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 		return UpdateResult{}, err
 	}
 	config := a.apply(sessionSettings(target))
-	updateModel := a.SettingsInput != (SettingsInput{})
 	if updateModel {
 		if err := s.validateSettings(ctx, config); err != nil {
 			return UpdateResult{}, err
@@ -124,18 +130,22 @@ func (s *Service) ToolSessionUpdate(ctx context.Context, r engine.TaskContext, a
 		if err := saveSessionSettings(ctx, q, current, config); err != nil {
 			return UpdateResult{}, err
 		}
+		current.ModelProvider, current.ModelID, current.ThinkingLevel = config.Provider, config.ModelID, config.ThinkingLevel
+	}
+	bot, err := q.GetBot(ctx, current.BotID)
+	if err != nil {
+		return UpdateResult{}, err
 	}
 	if out.Cwd != nil {
 		if err := saveProject(ctx, q, target.BotID, target.ID, target.RunnerID, *out.Cwd, location); err != nil {
 			return UpdateResult{}, err
 		}
-		if current.ID == caller.ID {
-			bot, err := q.GetBot(ctx, current.BotID)
-			if err != nil {
-				return UpdateResult{}, err
-			}
-			out.nativeCwd = new(effectiveCwd(bot, current.RunnerID, *out.Cwd))
-		}
+		current.Cwd = *out.Cwd
+	}
+	effective := sessionOptions(bot, current)
+	out.Provider, out.ModelID, out.ThinkingLevel = effective.Model.Provider, effective.Model.ModelID, effective.ThinkingLevel
+	if out.Cwd != nil && current.ID == caller.ID {
+		out.nativeCwd = new(effective.Cwd)
 	}
 	if err := tx.Commit(); err != nil {
 		return UpdateResult{}, err

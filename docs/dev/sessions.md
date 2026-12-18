@@ -300,9 +300,13 @@ The catalog includes these platform tools when the native selection permits them
   `session_search`, `runner_list`, `session_update`. An OAR child queues a
   message sent with `mode: steer`. A project change applies to inputs admitted
   after the change. The active CLI keeps its current directory.
+  `session_update` requires at least one setting and reports the effective
+  provider, model ID, and thinking level.
 - Providers: `provider_list`, `provider_get`, `provider_create`, and
-  `provider_update`. Results never include the API key. Writes require an
-  explicit Owner request in Main.
+  `provider_update`. An unfiltered list and write results show provider
+  summaries. A filtered list or provider detail shows a bounded set of model
+  capabilities per provider. Results keep the API key private. Writes require
+  an explicit Owner request in Main.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
   Memory tools use the Bot's memory permissions. Reads reject images and check

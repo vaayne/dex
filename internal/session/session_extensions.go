@@ -189,7 +189,7 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 				"message":       map[string]any{"type": "string", "minLength": 1, "description": "The goal, the constraints, and the completion criteria. The child cannot see this conversation."},
 				"cwd":           map[string]any{"type": "string", "description": "An absolute project directory."},
 				"provider":      map[string]any{"type": "string", "description": "Omit with modelId to use the model of this conversation. Supply both fields to change the model."},
-				"modelId":       map[string]any{"type": "string", "description": "Use provider_list to look up an exact model ID. Never guess an ID."},
+				"modelId":       map[string]any{"type": "string", "description": "Use provider_get to look up an exact model ID. Never guess an ID."},
 				"thinkingLevel": map[string]any{"type": "string", "enum": []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}},
 				"runnerId":      map[string]any{"type": "string", "description": "local, a registered Runner ID, or a unique Runner name from runner_list. Omit it to use the parent Runner for the same bot or the default Runner of another bot. The child does not inherit a cwd from another Runner."},
 			}), sessions.New != nil, func(ctx context.Context, source engine.TaskContext, args NewArgs) (Ref, error) {
@@ -243,7 +243,7 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 
 func updateTool(botID string, cli engine.CLITools, update func(context.Context, engine.TaskContext, UpdateArgs) (UpdateResult, error)) *durable.ToolRegistration {
 	const name = "session_update"
-	const description = "Change the current session, a direct child, or a Task delivery session managed by this Main. Omitted fields keep their saved values. Empty strings clear overrides. A provider or model change clears the old thinking level unless supplied. Use provider_list to look up exact model IDs. Use an absolute cwd or an empty string for the Bot default. Model changes apply to the next input. The cwd of a running CLI turn stays fixed."
+	const description = "Change the current session, a direct child, or a Task delivery session managed by this Main. Supply at least one of provider, modelId, thinkingLevel, or cwd. The result reports the effective model and thinking settings. Omitted fields keep their saved values. Empty strings clear overrides. A provider or model change clears the old thinking level unless supplied. Use provider_get to look up exact model IDs. Use an absolute cwd or an empty string for the Bot default. Model changes apply to the next input. The cwd of a running CLI turn stays fixed."
 	parameters := engine.ObjectSchema(nil, map[string]any{
 		"session":       map[string]any{"type": "string", "description": "Target session ID. Omit it for this session."},
 		"provider":      map[string]any{"type": "string"},

@@ -76,8 +76,8 @@ type Provider struct {
 	// ModelCount is the number of models that the runtime has for the provider.
 	ModelCount int `json:"modelCount"`
 	// Error is why the runtime could not list the provider's models, or empty.
-	Error             string `json:"error,omitempty"`
-	availableModelIDs []string
+	Error           string `json:"error,omitempty"`
+	availableModels []engine.ModelInfo
 }
 
 // Service reads and changes settings.
@@ -161,10 +161,10 @@ func (s *Service) SetQuietHours(ctx context.Context, cfg notify.QuietHours) erro
 // provider returns the view of a saved provider, with its model count and its last error.
 func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider {
 	msg := s.catalog.Failure(r.ID)
-	ids := []string{}
+	var available []engine.ModelInfo
 	for _, m := range models {
 		if m.Provider == r.ID {
-			ids = append(ids, m.ID)
+			available = append(available, m)
 		}
 	}
 	return Provider{
@@ -172,7 +172,7 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 		ID:         r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
 		ModelConfigs: parseModelConfigs(r.ModelConfigs),
 		Command:      r.Command, Args: r.Args, RunnerID: r.RunnerID,
-		ModelCount: len(ids), Error: msg, availableModelIDs: ids,
+		ModelCount: len(available), Error: msg, availableModels: available,
 	}
 }
 
