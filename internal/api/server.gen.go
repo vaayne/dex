@@ -211,6 +211,24 @@ func (e ChildEventType) Valid() bool {
 	}
 }
 
+// Defines values for DesktopAddressKind.
+const (
+	Direct    DesktopAddressKind = "direct"
+	Tailscale DesktopAddressKind = "tailscale"
+)
+
+// Valid indicates whether the value is a known member of the DesktopAddressKind enum.
+func (e DesktopAddressKind) Valid() bool {
+	switch e {
+	case Direct:
+		return true
+	case Tailscale:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorItemKind.
 const (
 	ErrorItemKindError ErrorItemKind = "error"
@@ -1757,6 +1775,18 @@ type CreateBotInput struct {
 	WorkInstructions *string `json:"workInstructions,omitempty"`
 }
 
+// DesktopAddress defines model for DesktopAddress.
+type DesktopAddress struct {
+	// Kind tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
+	Kind DesktopAddressKind `json:"kind"`
+
+	// Url Viewer address for direct connection from the viewing device. Dex never relays it.
+	Url string `json:"url"`
+}
+
+// DesktopAddressKind tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
+type DesktopAddressKind string
+
 // Error defines model for Error.
 type Error struct {
 	// Error A message for the user.
@@ -2479,19 +2509,22 @@ type RunnerConfig struct {
 
 // RunnerDesktop defines model for RunnerDesktop.
 type RunnerDesktop struct {
+	// Addresses Every validated Viewer address: the Tailnet HTTPS route and any Direct LAN/VPN routes. Direct URLs carry the host access token for the viewing device only; never log them or display them as text.
+	Addresses *[]DesktopAddress `json:"addresses,omitempty"`
+
 	// Hint How to enable a desktop server when none is running.
 	Hint *string `json:"hint,omitempty"`
 
 	// Hostname The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
 	Hostname *string `json:"hostname,omitempty"`
 
-	// Running Whether TailRemote reports an HTTPS Viewer address.
+	// Running Whether TailRemote reports any Viewer address (Tailnet HTTPS or Direct LAN).
 	Running bool `json:"running"`
 
 	// Supported Whether the Runner platform can serve a desktop at all.
 	Supported bool `json:"supported"`
 
-	// TailRemoteUrl HTTPS Viewer origin without credentials, query parameters, or fragments.
+	// TailRemoteUrl The Tailnet HTTPS Viewer origin without credentials, query parameters, or fragments. Empty when only Direct addresses exist; prefer addresses.
 	TailRemoteUrl *string `json:"tailRemoteUrl,omitempty"`
 }
 

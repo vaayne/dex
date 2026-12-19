@@ -71,14 +71,37 @@ type Ready struct {
 
 func (r Ready) HasCapability(name string) bool { return slices.Contains(r.Capabilities, name) }
 
+// DesktopAddressKinds name how the viewing device reaches the TailRemote Host.
+const (
+	// DesktopAddressTailnet is the Tailscale HTTPS address (`URL:` in
+	// `tailremote status`). The viewer device must be on the same tailnet.
+	DesktopAddressTailnet = "tailscale"
+	// DesktopAddressDirect is a LAN/VPN address from the Direct section of
+	// `tailremote status`. It carries the host's access token in the URL
+	// path or query; it is for the viewing device only and must never be
+	// logged or shown as text.
+	DesktopAddressDirect = "direct"
+)
+
+// DesktopAddress is one validated way to reach the official Viewer.
+type DesktopAddress struct {
+	Kind string `json:"kind"`
+	URL  string `json:"url"`
+}
+
 // Desktop reports the availability of the official TailRemote Viewer.
 type Desktop struct {
 	Supported bool   `json:"supported"`
 	Running   bool   `json:"running"`
 	Hint      string `json:"hint,omitempty"`
-	// TailRemoteURL is the address an externally installed tailremote reported,
-	// when one is running. Dex never bundles or runs tailremote code itself.
+	// TailRemoteURL is the Tailnet address an externally installed
+	// tailremote reported, when one is running. Dex never bundles or runs
+	// tailremote code itself. Newer agents also report Addresses; the
+	// server keeps this field as the Tailnet address for older callers.
 	TailRemoteURL string `json:"tailRemoteUrl,omitempty"`
+	// Addresses lists every validated route to the Viewer: the Tailnet
+	// HTTPS address and any Direct LAN/VPN addresses the host reported.
+	Addresses []DesktopAddress `json:"addresses,omitempty"`
 	// Hostname is this machine's name. A native macOS workspace opened on
 	// this same machine compares it with its own hostname so Dex can say
 	// the Viewer would be same-device before opening it. Older agents omit

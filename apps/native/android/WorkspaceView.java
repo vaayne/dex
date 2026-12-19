@@ -364,6 +364,34 @@ public final class WorkspaceView extends FrameLayout {
         viewer = null;
     }
 
+    // Accepts the bare Tailnet HTTPS origin and the official Direct token
+    // links (`/t/<token>` or a single `?token=`) on an IP-literal LAN/VPN
+    // host over HTTP; anything else never reaches a Viewer.
+    private static boolean validViewerURL(String url) {
+        Uri uri = Uri.parse(url);
+        if (uri.getHost() == null || uri.getUserInfo() != null || uri.getFragment() != null) return false;
+        String path = uri.getEncodedPath() == null ? "" : uri.getEncodedPath();
+        boolean root = path.isEmpty() || "/".equals(path);
+        if ("https".equals(uri.getScheme())) return uri.getQuery() == null && root;
+        if (!"http".equals(uri.getScheme())) return false;
+        String host = uri.getHost();
+        if ("127.0.0.1".equals(host)) return uri.getQuery() == null && root;
+        String[] octets = host.split("\\.", -1);
+        if (octets.length != 4) return false;
+        int[] ip = new int[4];
+        try {
+            for (int i = 0; i < 4; i++) {
+                ip[i] = Integer.parseInt(octets[i]);
+                if (ip[i] < 0 || ip[i] > 255) return false;
+            }
+        } catch (NumberFormatException invalid) {
+            return false;
+        }
+        if (ip[0] == 127 || ip[0] == 0 || ip[0] >= 224 || (ip[0] == 169 && ip[1] == 254)) return false;
+        if (path.matches("/[tT]/[A-Za-z0-9_-]{4,128}")) return uri.getQuery() == null;
+        return root && uri.getQuery() != null && uri.getQuery().matches("token=[A-Za-z0-9_-]{4,128}");
+    }
+
     private boolean viewerMessage(String json) {
         try {
             JSONObject m = new JSONObject(json);
@@ -376,10 +404,7 @@ public final class WorkspaceView extends FrameLayout {
             String url = m.optString("url");
             if (!url.isEmpty()) {
                 closeViewer();
-                Uri uri = Uri.parse(url);
-                if (!"https".equals(uri.getScheme()) || uri.getHost() == null ||
-                    uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null ||
-                    (!"".equals(uri.getEncodedPath()) && !"/".equals(uri.getEncodedPath()))) return true;
+                if (!validViewerURL(url)) return true;
                 viewer = createViewer(url);
                 addView(viewer);
             }

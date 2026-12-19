@@ -52,5 +52,12 @@ func runnerDesktopView(status outbound.Desktop) api.RunnerDesktop {
 		Hostname:      optional(status.Hostname),
 		TailRemoteUrl: optional(status.TailRemoteURL),
 	}
+	if len(status.Addresses) > 0 {
+		addresses := make([]api.DesktopAddress, 0, len(status.Addresses))
+		for _, address := range status.Addresses {
+			addresses = append(addresses, api.DesktopAddress{Kind: api.DesktopAddressKind(address.Kind), Url: address.URL})
+		}
+		out.Addresses = &addresses
+	}
 	return out
 }
