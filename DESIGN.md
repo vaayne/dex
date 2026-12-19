@@ -540,11 +540,15 @@ sets the order of the shell and workspace changes.
     trailing icons) with no sidebar drawer. Web keeps the top-left toggle;
     below `sm` it opens a full-screen navigation sheet instead of a drawer.
     Other platforms keep their existing drawer path.
-  - **Pad** (`640 <= width < 1024` and `height >= 500`): a docked 56pt/px icon
-    rail on the left. Only Web and macOS also have a drawer.
+  - **Pad** (`640 <= width < 1024` and `height >= 500`): touch hosts (iOS and
+    Android tablets, coarse-pointer Web) dock a fixed 320-360pt/px sidebar on
+    the left beside the page, with no icon rail and no covering drawer.
+    Pointer hosts keep a docked 56pt/px icon rail; only Web and macOS also
+    have a drawer there.
   - **Desktop** (`width >= 1024` and `height >= 500`): a docked sidebar.
-    On iOS and Android it stays open. On macOS, let NSGo own the title bar,
-    menus, and window material. Keep the main pane and narrow drawer opaque.
+    On iOS and Android it stays open, clamped to the same 320-360pt/px band
+    as Pad. On macOS, let NSGo own the title bar, menus, and window material.
+    Keep the main pane and narrow drawer opaque.
 - **Workspace:** On iOS and Android, restore the last route per workspace.
   On first launch, open Bots in the Mobile tier. Otherwise, open Main Chat. Keep one warm
   `DexEmbedded/1` canvas per workspace for Chat, Board, Task Detail,
@@ -600,7 +604,9 @@ sets the order of the shell and workspace changes.
   compact rail and Pad rail show the same grouped glyphs as icon buttons in
   the same order below a divider under the Bots, with All sessions below a
   second divider.
-  Anchor Settings and workspace switching in the footer.
+  Anchor Settings and workspace switching in the footer. On a docked touch sidebar, that
+  footer is an independent status area below a rule: CLI quota first, then the
+  connected server/workspace row (with its connection dot) and Settings.
 - **Session navigation.** Use the left sidebar and drawer for session
   navigation on every platform. There is no separate header Sessions button
   or sheet; on native phones the sidebar toggle carries an orange badge
