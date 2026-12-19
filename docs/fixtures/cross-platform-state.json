@@ -1,0 +1,6 @@
+{
+  "bot": {"id": "bot-demo", "name": "Demo Bot"},
+  "session": {"id": 42, "status": "running"},
+  "board": {"taskKey": "task-1", "status": "needs_you"},
+  "navigation": {"route": "/b/bot-demo/s/42", "overlay": "task-1", "canGoBack": true}
+}

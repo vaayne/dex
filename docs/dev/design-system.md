@@ -165,3 +165,9 @@ Adobe Spectrum 2 owns Web components, spacing, density, and component states. Ap
 Mobile Web keeps Bots, Board, Integrations, and Settings as the four product entry points. iPhone uses HIG tabs and sheets. iPad switches to a docked split layout at the Pad tier. Android uses Material navigation and Back. macOS keeps native title bar and menu ownership. The embedded Web canvas never duplicates shell chrome.
 
 See [Stitch project record](../design/stitch.md) for project ID, screen versions, color checks, and the required generation, screenshot, and real-device order.
+
+## Cross-platform kernel and Shell boundary
+
+The shared kernel carries product state, `ActionID`, and `NavigationContract` (`route`, optional `overlay`, and `canGoBack`). `HostCapabilities` carries host services such as URL opening, sharing, and haptics. A ShellAdapter executes actions. Components consume the capability object and never inspect platform names.
+
+Web owns browser routes. iPhone and iPad own touch chrome, safe-area layout, and Back. Android owns system Back. macOS owns window chrome, menu commands, and external URLs. Back dismisses an overlay before it changes the route. Missing capabilities and unknown Action IDs are explicit failures.

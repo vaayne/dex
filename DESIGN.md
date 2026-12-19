@@ -758,3 +758,11 @@ The Stitch project record lives in [docs/design/stitch.md](docs/design/stitch.md
 Run token generation and token/contrast/layout lint first. Download Stitch HTML and screenshots second, then run Playwright color, contrast, viewport, and overflow checks. Run the real-device matrix last. VoiceOver, TalkBack, Dynamic Type, safe areas, keyboard, rotation, and system Back remain device checks.
 
 The four Stitch color roles are `dark.background`, `dark.card`, `orange-solid`, and `orange-tint`. They must resolve through `apps/web/theme/tokens.json` and generated Web CSS and Native Go files. A mismatch blocks approval until the screen is regenerated or its HTML is corrected.
+
+## 6. Shared kernel and platform Shell contract
+
+The shared product kernel owns product state, stable Action IDs, and the `NavigationContract`. The platform Shell owns OS chrome, Back dispatch, overlays, and injected `HostCapabilities`. Business components consume capabilities and contracts. They do not branch on platform names.
+
+Web owns browser routing and renders the shared kernel. iPhone and iPad own touch chrome, safe-area geometry, and Back. Android owns system Back and task/overlay dismissal. macOS owns window chrome, menu commands, and external URL handling. A ShellAdapter executes host operations and reports failures when a capability is absent or an Action ID is unknown.
+
+Back closes an open overlay first. The Shell changes the route only after the overlay is closed. The WebView bridge and native host serialize the same fields in `docs/fixtures/cross-platform-state.json`. This POC proves the boundary without migrating production pages.
