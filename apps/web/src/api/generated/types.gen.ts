@@ -1365,6 +1365,44 @@ export type RunnerConfig = {
     autoPause?: boolean;
 };
 
+export type RunnerDesktop = {
+    /**
+     * Whether the Runner platform can serve a desktop at all.
+     */
+    supported: boolean;
+    /**
+     * Whether TailRemote reports any Viewer address (Tailnet HTTPS or Direct LAN).
+     */
+    running: boolean;
+    /**
+     * How to enable a desktop server when none is running.
+     */
+    hint?: string;
+    /**
+     * The Tailnet HTTPS Viewer origin without credentials, query parameters, or fragments. Empty when only Direct addresses exist; prefer addresses.
+     */
+    tailRemoteUrl?: string;
+    /**
+     * Every validated Viewer address: the Tailnet HTTPS route and any Direct LAN/VPN routes. Direct URLs carry the host access token for the viewing device only; never log them or display them as text.
+     */
+    addresses?: Array<DesktopAddress>;
+    /**
+     * The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
+     */
+    hostname?: string;
+};
+
+export type DesktopAddress = {
+    /**
+     * tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
+     */
+    kind: 'tailscale' | 'direct';
+    /**
+     * Viewer address for direct connection from the viewing device. Dex never relays it.
+     */
+    url: string;
+};
+
 export type RunnerStatus = {
     online: boolean;
     os?: string;
@@ -1499,6 +1537,10 @@ export type Bot = {
     fallbackModelId: string;
     instructions: string;
     /**
+     * Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     */
+    avatar?: string;
+    /**
      * Additional instructions for Main. Omit to keep the value.
      */
     mainInstructions?: string;
@@ -1533,6 +1575,10 @@ export type BotInput = {
      */
     fallbackModelId?: string;
     instructions?: string;
+    /**
+     * Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     */
+    avatar?: string;
     /**
      * Additional instructions for Main. Omit to keep the value.
      */
@@ -1576,6 +1622,10 @@ export type CreateBotInput = {
      * Additional instructions for work sessions. Omit to keep the value.
      */
     workInstructions?: string;
+    /**
+     * Bot avatar. Empty uses the default mascot. mascot:<name> selects a built-in mascot. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
+     */
+    avatar?: string;
 };
 
 /**
@@ -2216,6 +2266,10 @@ export type BotWritable = {
      */
     fallbackModelId: string;
     instructions: string;
+    /**
+     * Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+     */
+    avatar?: string;
     /**
      * Additional instructions for Main. Omit to keep the value.
      */
@@ -3792,6 +3846,37 @@ export type TestRunnerResponses = {
 
 export type TestRunnerResponse = TestRunnerResponses[keyof TestRunnerResponses];
 
+export type GetRunnerDesktopData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/runners/{runnerId}/desktop';
+};
+
+export type GetRunnerDesktopErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetRunnerDesktopError = GetRunnerDesktopErrors[keyof GetRunnerDesktopErrors];
+
+export type GetRunnerDesktopResponses = {
+    /**
+     * Desktop status.
+     */
+    200: RunnerDesktop;
+};
+
+export type GetRunnerDesktopResponse = GetRunnerDesktopResponses[keyof GetRunnerDesktopResponses];
+
 export type ForgetRunnerHostKeyData = {
     body?: never;
     path: {
@@ -4722,6 +4807,78 @@ export type UpdateBotResponses = {
 };
 
 export type UpdateBotResponse = UpdateBotResponses[keyof UpdateBotResponses];
+
+export type GetBotAvatarImageData = {
+    body?: never;
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/avatar-image';
+};
+
+export type GetBotAvatarImageErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetBotAvatarImageError = GetBotAvatarImageErrors[keyof GetBotAvatarImageErrors];
+
+export type GetBotAvatarImageResponses = {
+    /**
+     * The image.
+     */
+    200: Blob | File;
+};
+
+export type GetBotAvatarImageResponse = GetBotAvatarImageResponses[keyof GetBotAvatarImageResponses];
+
+export type PutBotAvatarImageData = {
+    body: {
+        file: Blob | File;
+    };
+    path: {
+        botId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/avatar-image';
+};
+
+export type PutBotAvatarImageErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    413: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type PutBotAvatarImageError = PutBotAvatarImageErrors[keyof PutBotAvatarImageErrors];
+
+export type PutBotAvatarImageResponses = {
+    /**
+     * The saved Bot with the uploaded avatar selected.
+     */
+    200: Bot;
+};
+
+export type PutBotAvatarImageResponse = PutBotAvatarImageResponses[keyof PutBotAvatarImageResponses];
 
 export type ListBotRunnersData = {
     body?: never;

@@ -218,7 +218,7 @@ function ForkOrigin({ origin }: { origin: NonNullable<SessionInfo["forkedFrom"]>
   const name = origin.main ? "Main" : origin.title || "a session";
 
   return (
-    <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground shadow-card">
+    <div className="flex items-start gap-2.5 rounded-md bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
       <GitBranch className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <p>
         Forked from{" "}
@@ -247,14 +247,14 @@ function OriginPill({ session }: { session: SessionInfo }) {
   if (!["web", "automation"].includes(session.channel))
     return (
       <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
-        <Send className="size-[11px]" /> {session.channel}
+        <Send className="size-[12px]" /> {session.channel}
       </Badge>
     );
 
   if (session.channel === "automation") {
     const pill = (
       <Badge variant="secondary" className="h-5 shrink-0 gap-1 px-2 text-xs">
-        <Clock className="size-[11px]" /> Automation
+        <Clock className="size-[12px]" /> Automation
       </Badge>
     );
 
@@ -938,7 +938,7 @@ function Session({
         ) : connection === "error" ? (
           <div role="alert" className="flex flex-col gap-2 rounded-md bg-orange-tint px-3.5 py-3 text-xs">
             <div className="flex items-center gap-2 font-medium text-foreground">
-              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange" />
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
               Connection lost.
             </div>
             <p className="pl-3.5 text-muted-foreground [overflow-wrap:anywhere]">
@@ -983,7 +983,7 @@ function Session({
         items.at(-1)?.kind !== "assistant" &&
         items.at(-1)?.kind !== "thinking" ? (
           <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
-            <BotAvatar bot={settings.bot} className="animate-[bob_1.2s_ease-in-out_infinite]" />
+            <BotAvatar bot={settings.bot} className="dex-anim-bob" />
             {`${settings.bot.name} is working…`}
           </div>
         ) : null}
@@ -1008,7 +1008,7 @@ function Session({
               <div
                 ref={scroller}
                 data-transcript-scroll
-                className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-8"
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
                 onScroll={() => {
                   const el = scroller.current;
 
@@ -1018,7 +1018,7 @@ function Session({
                 {/* The padding sits outside the width cap, as for the composer, so both share one column. */}
                 <div
                   className={cn(
-                    "mx-auto flex min-h-full w-full flex-col justify-end gap-3 py-8",
+                    "mx-auto flex min-h-full w-full flex-col justify-end gap-2 py-8",
                     chatWidth === "wide" ? "max-w-[1280px]" : "max-w-[760px]",
                   )}
                 >
@@ -1049,7 +1049,7 @@ function Session({
             {hasSession ? (
               <div
                 className={cn(
-                  "shrink-0 px-3 pb-3 sm:px-8 sm:pb-5",
+                  "shrink-0 px-4 pb-3 sm:px-6 sm:pb-5",
                   openQuestion && "flex max-h-full flex-col overflow-y-auto",
                   blank && "flex min-h-0 flex-1 items-center",
                 )}
@@ -1063,10 +1063,13 @@ function Session({
                   )}
                 >
                   {blank ? (
-                    <div className="mb-4 px-2">
-                      <BotAvatar bot={settings.bot} className="mb-3 size-12 rounded-2xl text-xl" />
-                      <p className="text-xl leading-tight font-semibold tracking-[-0.01em] text-foreground">
+                    <div className="dex-rise-in mb-4 px-2">
+                      <BotAvatar bot={settings.bot} className="mb-4 size-16 rounded-3xl text-2xl" />
+                      <p className="text-xl leading-tight font-dex-display tracking-[-0.02em] text-foreground">
                         {`What should ${settings.bot.name} do?`}
+                      </p>
+                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                        Ask anything — Dex can search, write, and track work on your Board.
                       </p>
                       {!session.data?.main && (
                         <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
@@ -1162,7 +1165,7 @@ function AutomationResultStrip({ sessionId }: { sessionId: number }) {
     <>
       {dismiss.error ? <Failure title="Could not mark handled" error={dismiss.error} /> : null}
       {unhandledFailed ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
           <span>This automation run failed.</span>
           <Button
             type="button"

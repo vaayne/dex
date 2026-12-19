@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.29.0] - 2026-12-19
+
+### Upgrade notes
+
+- **Remote desktop requires TailRemote over HTTPS.** The chat **Remote desktop** entry (#742) opens the official TailRemote Viewer for the local workspace host or an outbound Runner; it is not a built-in VNC stream, tunnel, or relay. Upgrade the Runner agent to a build that advertises `tailremote`, install TailRemote on the host, enable Tailscale mode, and verify the address with `tailremote status`. Dex accepts only an HTTPS root URL without user information, a query, or a fragment, and does not accept Direct links (their bearer tokens stay on the Runner). SSH Runners have no desktop discovery, and the viewing device needs its own network path to the host — do not assume the same machine. On macOS, the local native workspace shows a same-device warning; use a different device to view the host.
+- **Bot avatars are stored in the database.** The migration adds an `avatar` column on the Bot row and a `bot_avatars` table for uploaded images (#738), so listing Bots never loads image data. Bots without a chosen avatar keep the previous ID-hash mascot behavior byte-for-byte, including the teapot for the default Bot.
+
+### Added
+
+- **Remote desktop (#742)**: From a Bot chat, select **Remote desktop** for the session's effective Runner (session override or Bot default). The browser opens the official TailRemote Viewer in a new tab, and native apps attach it in a separate WebView without the Dex bridge, while the chat stays mounted. Closing the panel or changing the binding releases the native view, and reconnecting requests a fresh address. The agent runs `tailremote status` (three-second timeout) and reports only the resulting HTTPS address; it does not relay video, credentials, or input. TailRemote handles authentication. Apple clients use a separate in-memory website data store per workspace view, and Android assigns a separate WebKit profile per Dex workspace before the first Viewer navigation, so the Viewer never uses the default Dex profile.
+- **Custom Bot avatars (#738)**: Choose one of the 24 built-in mascots or upload a PNG, JPEG, or WebP image (at most 5 MiB, sniffed server-side) in Web Bot settings, or set `avatar` (`mascot:<name>` or empty to reset) through the Bot tools and API. Uploads are served through the authenticated `GET /api/bots/{botId}/avatar` endpoint and shown in chat and sidebars on Web and native clients; native clients are display-only, so choosing or uploading stays in Web settings, tools, or the API. There is no cropper or avatar history.
+- **Design preview and platform rules (#743)**: Add a development-only `/design-preview` page (Light/Dark and Pointer/Touch modes, omitted from production builds) and enforce platform design rules in local checks and CI: Spectrum for shared Web content, Apple HIG for Apple shells, and Material for Android shells, with generated motion-duration tokens and browser design-contract checks on UI changes.
+
+### Changed
+
+- **Design system and Spectrum 2 hierarchy (#735, #741, #744)**: Rebuild the palette around a cold-white canvas, near-black `gray.12` primary (one primary action per screen), neutral selected/hover wells, and three distinguishable surface steps per mode, with Geist (Latin) and Geist Mono type tiers and system CJK fallbacks (#735). Make `dex-teapot.json` the single Radix source, including `blackA`/`whiteA` overlay roles, enforce it with a CSS literal-color guard in CI, share sidebar/settings row geometry, and stop machine-payload first messages (such as `Dex Task:` briefs) from becoming Session titles (#741). Apply the Spectrum 2 hierarchy to Chat, Sidebar, Board, and Settings: prose at 14px/150% line height (170% for CJK-dominant messages), hairline-separated panels instead of stacked shadows, `shadow-card` reserved for floating surfaces, and one visible Board title with each Bot's chosen avatar on its rows (#744).
+- **Grouped sidebar Sessions (#739)**: Restore Sessions as a parallel first-level group under Bots on Web, macOS, iOS/iPad, and Android, in expanded, rail, and drawer layouts. Subgroups run **Needs you → Running → Unread → Recent (at most 5) → All sessions**, each Session appears only in its highest-priority subgroup, and Tasks never appear as Session rows. Session rows use a single status glyph in the Bot-avatar column (orange ring for Needs you, rotating arc for Running, blue dot for Unread, muted clock for Recent; green is never used for Session state) instead of repeating the Bot avatar, with duplicate titles disambiguated by Bot name. Unread rows can be marked read per row or all at once from the Unread heading. The Web Activity panel and the native activity sheet/pill are removed; mobile Sessions live in the left drawer.
+- **Running trace (#736)**: Show only the latest running step as a single fixed-height row so arriving steps no longer shift the transcript. Earlier steps collect behind the `+N earlier steps` disclosure, a live thought in a multi-step turn shows a collapsed first-line preview, and failed steps always stay visible in the flow and counted in the disclosure label.
+- **Sidebar quota (#737)**: Stack sidebar provider quota into a full-width identity row (provider logo, full name, mode, warning count) followed by one readable row per quota window (label, bar, tabular percent), instead of truncating the provider name. In the compact rail, the two windows render as concentric full-circle arcs (outer = first window, inner = second) instead of same-radius segments.
+- **Native Settings index (#740)**: On iOS and Android, the Settings tab now opens the Settings index in the embedded pane (Workspace, Appearance, and the General / Providers / Runners / About rows), and each subpage's native Back returns to that index. This fixes mobile Settings staying on the previous chat page. Desktop and browser Web behavior is unchanged (`/settings` still resolves to General there).
+
+## [v0.28.0] - 2026-12-18
+
+### Upgrade notes
+
+- `session_set_cwd` is removed. Replace calls with `session_update` and set `cwd` to change the project directory (#730).
+- Global and Bot Secrets moved into **Integrations → Secrets**. Legacy links at `/settings/secrets` and `/b/<botId>/secrets` redirect automatically (#733).
+- On startup, a database migration marks stale pending inputs from superseded Task generations as `stopped`, so restarted Tasks reuse their original Session without replaying old commands (#732).
+
+### Added
+
+- Add `provider_list`, `provider_get`, `provider_create`, and `provider_update` tools. `provider_list` returns lightweight summaries by default and filters models across providers by `query`, `reasoning`, or `image` with bounded results; `provider_get` shows compact model capabilities (`context`, `maxOut`, `reasoning`, `image`, `thinking`). Provider tool results never expose API keys (#730).
+- Add `session_update` to update `provider`, `modelId`, `thinkingLevel`, and `cwd` for the current Session, direct children, or Main-managed Task delivery Sessions, returning the effective settings (#730).
+- Add automated 80/20 design-contract checks and Playwright audits covering color tokens, single focal accent, touch targets, and overlay focus restoration (#723).
+
+### Changed
+
+- **Task delivery**: Each Task now reuses its earliest linked top-level Session for the current Assignee Bot across Stop, Done/Cancelled Reopen, and reassignment, preserving conversation history, model overrides, and project settings (#732).
+- **Navigation and IA**: Move active Sessions into the left sidebar under Bots as compact single-line rows (capped at 5 plus **All sessions**) and remove the desktop right-side Activity panel and top-right Activity pill (#726). Unify Global and Bot **Integrations** into four symmetric tabs (**MCP | Skills | Plugins | Secrets**), simplify Global **Settings** to four areas (**General / Providers / Runners / About**), and shorten `MCP servers` to `MCP` (#733).
+- **Bot status dot**: Left-sidebar Bot status dots now reflect only that Bot's Main Session (`needs` or `working`); child Sessions, Tasks, and Automations no longer light them (#731).
+- **Design system and iOS HIG**: Migrate Web and Native palettes to official `@radix-ui/colors` with split status text and solid dot tokens (#720), enforce Spectrum dual-track `Button` emphasis and `StatusBadge` primitives (#721), and polish iOS touch surfaces (mobile `/settings` grouped list with `< Settings` back navigation, borderless mobile groups, two-line Board cards, and aligned Integrations search and safe-area spacing) (#727).
+- **Chat and Sidebar polish**: Keep running tool steps in a 3-line rolling window (`+N earlier steps`) and stop auto-expanding failed tool outputs during active turns while keeping raw bash commands intact (#729). Upgrade sidebar Usage with official colored Provider logos, rounded integer percentages, Codex-style dual-arc compact rings, and colored MCP preset brand logos (#725).
+- **Built-in guidance and runtime**: Require native Task delivery flow (`task_new` and `task_update` with `status="in_progress"`) in the built-in system prompt (#728), note automatic child result reporting in `session_new` (#732), upgrade NSGo to `v0.7.0` with signed update manifests (#722), and publish Linux and Android release artifacts without waiting on macOS (#703–#719).
+
 ## [v0.27.0] - 2026-12-17
 
 ### Upgrade notes
@@ -348,7 +392,9 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.29.0...HEAD
+[v0.29.0]: https://github.com/vaayne/dex/compare/v0.28.0...v0.29.0
+[v0.28.0]: https://github.com/vaayne/dex/compare/v0.27.0...v0.28.0
 [v0.27.0]: https://github.com/vaayne/dex/compare/v0.26.0...v0.27.0
 [v0.26.0]: https://github.com/vaayne/dex/compare/v0.25.0...v0.26.0
 [v0.25.0]: https://github.com/vaayne/dex/compare/v0.24.0...v0.25.0

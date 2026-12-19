@@ -6,5 +6,7 @@ root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
 
 mise run build web
+# Compile cold Go dependencies before the browser runner starts its 60s server deadline.
+go build -tags dex_e2e -o /dev/null ./cmd/dex
 cd "$root/apps/web"
 exec bun run test:e2e "$@"

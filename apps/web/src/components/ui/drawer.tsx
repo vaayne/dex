@@ -1,18 +1,24 @@
 /* oxlint-disable */
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
+import { cn } from "@/lib/utils";
 
 const Drawer = DrawerPrimitive.Root;
 const DrawerTitle = DrawerPrimitive.Title;
 const DrawerDescription = DrawerPrimitive.Description;
 
-function DrawerContent({ children, ...props }: DrawerPrimitive.Popup.Props) {
+function DrawerContent({ children, className, ...props }: DrawerPrimitive.Popup.Props) {
+  // dex: merge a caller's className over the stock popup classes so width
+  // overrides stay in utilities instead of inline styles.
   return (
     <DrawerPrimitive.Portal>
-      <DrawerPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/30 transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" />
+      <DrawerPrimitive.Backdrop className="fixed inset-0 z-50 bg-overlay transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0" />
       <DrawerPrimitive.Viewport className="pointer-events-none fixed inset-0 z-50 flex items-end justify-center">
         <DrawerPrimitive.Popup
           data-slot="drawer-content"
-          className="pointer-events-auto flex max-h-[92dvh] w-full max-w-xl translate-y-(--drawer-swipe-movement-y) flex-col overflow-hidden rounded-t-2xl bg-popover text-popover-foreground shadow-raised outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full data-swiping:transition-none"
+          className={cn(
+            "pointer-events-auto flex max-h-[92dvh] w-full max-w-xl translate-y-(--drawer-swipe-movement-y) flex-col overflow-hidden rounded-t-2xl bg-popover text-popover-foreground shadow-raised outline-none transition-transform duration-200 data-ending-style:translate-y-full data-starting-style:translate-y-full data-swiping:transition-none",
+            className,
+          )}
           {...props}
         >
           <div

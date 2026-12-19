@@ -91,7 +91,7 @@ function CatalogSearch({
         value={search.text}
         maxLength={200}
         placeholder={placeholder}
-        className="rounded-md pl-9 focus-visible:ring-1 focus-visible:ring-ring"
+        className="h-10 rounded-lg border-transparent bg-muted/60 pl-8 focus-visible:ring-1 focus-visible:ring-ring"
         onChange={(event) => search.setText(event.target.value)}
       />
     </div>
@@ -224,13 +224,13 @@ const presetAuth = {
 };
 
 function PresetIcon({ preset }: { preset: McpPreset }) {
-  const path = mcpPresetIcon(preset);
+  const icon = mcpPresetIcon(preset);
 
-  if (!path) return preset.title[0];
+  if (!icon) return preset.title[0];
 
   return (
-    <svg viewBox="0 0 24 24" className="size-5 fill-current">
-      <path d={path} />
+    <svg viewBox="0 0 24 24" className="size-5" fill={icon.color || "currentColor"}>
+      <path d={icon.path} />
     </svg>
   );
 }
@@ -284,8 +284,10 @@ export function McpCatalog({
   });
 
   return (
-    <div className="space-y-6">
-      <DirectoryHeading title="MCP servers" heading={heading} count={servers?.length} />
+    <div className="space-y-6 pb-24 dex-touch:pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <h2 ref={heading} tabIndex={-1} className="sr-only">
+        MCP
+      </h2>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="sm:w-72 sm:shrink-0">
           <CatalogSearch
@@ -297,8 +299,8 @@ export function McpCatalog({
         </div>
         {/* One menu instead of a chip strip, so no category is cut off at the window edge. */}
         <Select
-          aria-label="MCP server category"
-          className="sm:w-52"
+          aria-label="MCP category"
+          className="h-10 rounded-lg border-transparent bg-muted/60 sm:w-52"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         >
@@ -318,7 +320,7 @@ export function McpCatalog({
             ))}
           </ul>
         ) : filter === "Configured" && servers ? (
-          <p className="text-sm text-muted-foreground">No shared MCP servers yet.</p>
+          <p className="text-sm text-muted-foreground">No shared MCP yet.</p>
         ) : null
       ) : null}
       {groups.length ? (
@@ -385,7 +387,7 @@ export function McpCatalog({
           title="MCP Registry"
           query={query}
           empty={entries.length ? undefined : "No matching servers in MCP Registry."}
-          more="Load more MCP servers"
+          more="Load more"
         >
           {entries.map((entry) => (
             <RegistryRow key={`${entry.name}:${entry.version}`} entry={entry} onAdd={onAdd} />

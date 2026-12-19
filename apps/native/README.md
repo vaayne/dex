@@ -140,11 +140,11 @@ The command does not need a connected phone. It does not use `-run`. A future de
 
 ## Configure app updates
 
-`updates.key` in `nsgo.yaml` is the public key from `mise exec -- go tool nsgo keygen`. The secret key is in the password manager and in the repository secret `NSGO_UPDATES_KEY`. The release builds the Mac and Android apps with `-channel direct`. NSGo signs the disk image and the APK with the secret key and writes `appcast-macos_arm64.xml` and `appcast-android_arm64.xml` with the release notes. The release uploads them with the apps.
+`updates.key` in `nsgo.yaml` is the public key from `mise exec -- go tool nsgo keygen`. The secret key is in the password manager and in the repository secret `NSGO_UPDATES_KEY`. The release builds the Mac and Android apps with `-channel direct`. NSGo writes a signed `nsgo-update.yaml` for current apps and signs the disk image and APK for legacy apps. The legacy feeds are `appcast-macos_arm64.xml` and `appcast-android_arm64.xml`.
 
-The apps read the appcasts from the latest GitHub release. On macOS, Sparkle checks once a day and installs the disk image. Sparkle accepts the ad hoc signature because the EdDSA key stays the same. On Android, the app checks when it opens, at most once a day, and hands the APK to the package installer after the user confirms. Android also requires the same distribution key. Across macOS, iOS, and Android, **Settings → About** shows the native app version and update channel, and offers **Check for app updates** (as well as **Check for App Updates…** in native Search) on self-updating and store/release-page builds; development and store-managed builds show their version and channel note instead.
+The apps check the latest stable GitHub release. Android also requires the same distribution key. See [Publication order](../../docs/dev/releasing.md#publication-order) for staged updates. Across macOS, iOS, and Android, **Settings → About** shows the native app version and update channel, and offers **Check for app updates** (as well as **Check for App Updates…** in native Search) on self-updating and store/release-page builds; development and store-managed builds show their version and channel note instead.
 
-Do not change the update key. Apps with the old key reject updates signed with a new one, so their users must install the next release by hand. Do not rename the app files on a release: the appcasts name them.
+Do not change the update key. Apps with the old key reject updates signed with a new one, so their users must install the next release by hand. Do not rename the app files on a release: the signed update files name them.
 
 ## Developer ID for Mac (reference only)
 

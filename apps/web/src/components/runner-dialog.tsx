@@ -255,9 +255,7 @@ export function RunnerDialog({
                   }}
                   className={cn(
                     "flex flex-col items-start rounded-md border p-3 text-left transition-colors",
-                    selected
-                      ? "border-foreground bg-accent/60 shadow-card"
-                      : "border-border bg-card hover:bg-accent/40",
+                    selected ? "border-foreground bg-accent/60" : "border-border bg-card hover:bg-accent/40",
                   )}
                 >
                   <span className="text-sm font-semibold text-foreground">{choice.title}</span>

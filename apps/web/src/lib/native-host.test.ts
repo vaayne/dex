@@ -13,13 +13,17 @@ import {
   documentInBackground,
   nativeStatus,
   handoffNativeRoute,
+  isEmbeddedNativeMobile,
   isEmbeddedNativeWeb,
   isLocalNativeWorkspace,
   isNativeOwnedRoute,
+  isSameDeviceDesktop,
+  nativeDeviceHostname,
   listenToEmbeddedShell,
   listenToNativeShell,
   runNativeMcpOAuth,
   supportsNativeOAuth,
+  artifactLinkTarget,
   type NativeCommand,
   type NativeShare,
   playHaptic,
@@ -75,6 +79,40 @@ test.each([
   ["/settings/providers", false],
 ])("matches native ownership for %s", (path, owned) => {
   expect(isNativeOwnedRoute(path)).toBe(owned);
+});
+
+test.each([
+  ["DexWorkspace/1 DexPlatform/iOS DexEmbedded/1", false],
+  ["DexWorkspace/1 DexPlatform/Android DexEmbedded/1", false],
+  ["DexWorkspace/1 DexPlatform/macOS DexEmbedded/1", true],
+  ["DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1", true],
+])("a mobile embedded pane renders the Settings index itself: %s", (userAgent, owned) => {
+  expect(isNativeOwnedRoute("/settings", userAgent)).toBe(owned);
+  expect(isNativeOwnedRoute("/settings/general", userAgent)).toBe(false);
+  expect(isNativeOwnedRoute("/bots", userAgent)).toBe(true);
+});
+
+test.each([
+  ["DexWorkspace/1 DexPlatform/iOS DexEmbedded/1", true],
+  ["DexWorkspace/1 DexPlatform/Android DexEmbedded/1", true],
+  ["DexWorkspace/1 DexPlatform/macOS DexEmbedded/1", false],
+  ["DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1", false],
+])("detects a mobile embedded pane in %s", (userAgent, embeddedMobile) => {
+  expect(isEmbeddedNativeMobile(userAgent)).toBe(embeddedMobile);
+});
+
+test("a mobile embedded pane does not hand the Settings index back to the native shell", () => {
+  const { messages, page } = androidHost("DexWorkspace/1 DexPlatform/iOS DexEmbedded/1");
+
+  Object.assign(page, { __dexHostToken: "embedded-page" });
+
+  try {
+    expect(handoffNativeRoute("/settings", "/settings")).toBe(false);
+    expect(handoffNativeRoute("/b/default/sessions", "/b/default/sessions")).toBe(true);
+    expect(messages).toEqual([["embedded-page", { op: "openNativeRoute", route: "/b/default/sessions" }]]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("an embedded pane keeps its query and hands native destinations to the host", () => {
@@ -219,6 +257,27 @@ test("only an authenticated native shell can open MCP OAuth and receive its resu
   } finally {
     stop?.();
   }
+});
+
+test("a macOS native workspace knows its own hostname for desktop same-device checks", () => {
+  const mac = "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1 DexDeviceMachine/MacBook-Pro.local";
+  expect(nativeDeviceHostname(mac)).toBe("MacBook-Pro.local");
+  expect(nativeDeviceHostname("DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1")).toBe("");
+  expect(nativeDeviceHostname("Mozilla/5.0 Browser")).toBe("");
+  // Given the Viewer runs in the macOS native workspace on the Runner machine itself.
+  expect(isSameDeviceDesktop(mac, "macbook-pro.local")).toBe(true);
+  expect(isSameDeviceDesktop(mac, "MacBook-Pro.local.")).toBe(true);
+  // A different Runner machine, an unknown Runner hostname, and non-macOS viewers are cross-device.
+  expect(isSameDeviceDesktop(mac, "Mac-Mini.local")).toBe(false);
+  expect(isSameDeviceDesktop(mac, "")).toBe(false);
+  expect(isSameDeviceDesktop(mac, undefined)).toBe(false);
+  expect(
+    isSameDeviceDesktop(
+      "DexWorkspace/1 DexPlatform/iOS DexDeviceMachine/MacBook-Pro.local",
+      "MacBook-Pro.local",
+    ),
+  ).toBe(false);
+  expect(isSameDeviceDesktop("Mozilla/5.0 Browser", "MacBook-Pro.local")).toBe(false);
 });
 
 test("only native pages on the local workspace origins use local OAuth", () => {
@@ -637,4 +696,23 @@ test("app info decodes updater state and clears on embedded cleanup", async () =
   }
 
   expect(renderToStaticMarkup(createElement(Probe))).toBe("<span>none</span>");
+});
+
+test("artifactLinkTarget recognizes version and legacy Dex artifact URLs only", () => {
+  const id = "01a25955-d110-74f3-b4b8-bd5bdfce5d6f";
+
+  expect(artifactLinkTarget(`/api/artifacts/${id}/versions/2`)).toEqual({
+    kind: "version",
+    artifactId: id,
+    version: 2,
+  });
+  expect(artifactLinkTarget("/api/bots/default/artifacts/notes%20%231.txt")).toEqual({
+    kind: "legacy",
+    botId: "default",
+    name: "notes #1.txt",
+  });
+  expect(artifactLinkTarget(`/api/artifacts/${id}/versions/0`)).toBeUndefined();
+  expect(artifactLinkTarget("/api/bots/default/artifacts/%2E%2E")).toBeUndefined();
+  expect(artifactLinkTarget("https://outside.test/api/bots/default/artifacts/notes.txt")).toBeUndefined();
+  expect(artifactLinkTarget("/api/other")).toBeUndefined();
 });

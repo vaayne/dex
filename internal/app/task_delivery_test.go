@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
+	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/session"
 )
 
 func TestUserStartsIndependentTaskSessions(t *testing.T) {
@@ -127,13 +130,224 @@ func TestUserStopsAndResumesOnlyTheCurrentTaskDelivery(t *testing.T) {
 		t.Fatalf("stop must return Task to ready without responsible Session: %+v", stopped)
 	}
 	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &resumed)
-	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId == oldID {
-		t.Fatalf("restart must allocate a new Session: %+v", resumed)
+	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId != oldID {
+		t.Fatalf("restart must reuse Session %d: %+v", oldID, resumed)
 	}
 	var otherDetail api.TaskDetail
 	d.must(t, http.MethodGet, "/api/tasks/"+b.Key, nil, &otherDetail)
 	if otherDetail.Task.ResponsibleSessionId == nil || *otherDetail.Task.ResponsibleSessionId != otherID {
 		t.Fatalf("stopping and restarting A must not disturb B: %+v", otherDetail.Task)
+	}
+}
+
+func TestUserRestartsTaskInTheSameNativeSession(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	conn := sessionDB(t, d)
+	q := sqlc.New(conn)
+	ctx := t.Context()
+	d.setModel(t, "echo")
+
+	// Given a Task with conversation history, a running user turn, and a queued user turn.
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Keep the delivery conversation", "status": "in_progress", "assigneeBotId": "default",
+	}, &task, http.StatusCreated)
+	id := *task.ResponsibleSessionId
+	waitQuiet(t, conn)
+	const history = "remember this delivery detail"
+	if answer := taskTurn(t, d, id, history); !strings.Contains(answer, history) {
+		t.Fatalf("initial chat: %q", answer)
+	}
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{
+		"provider": "faux", "modelId": "bash", "thinkingLevel": "off",
+	}, nil)
+	gate := t.TempDir()
+	project := t.TempDir()
+	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/project", id), map[string]string{"cwd": project}, nil)
+	active := d.send(t, id, taskGate(t, gate, "old-turn"))
+	waitTaskFile(t, filepath.Join(gate, "old-turn.pid"))
+	marker := filepath.Join(gate, "queued-ran")
+	queued := d.send(t, id, "printf escaped > '"+marker+"'")
+	if sub, err := q.GetSubmission(ctx, queued); err != nil || sub.Status != "pending" || sub.AdmittedAt.Valid {
+		t.Fatalf("expected a queued user receipt, got %+v, %v", sub, err)
+	}
+	before, err := q.GetSession(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Cwd != project {
+		t.Fatalf("project was not saved before Stop: %q, want %q", before.Cwd, project)
+	}
+	path := "/api/tasks/" + task.Key
+	var beforeDetail api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &beforeDetail)
+	if len(beforeDetail.Sessions) != 1 || beforeDetail.Sessions[0].SessionId != id {
+		t.Fatalf("initial Session links = %+v", beforeDetail.Sessions)
+	}
+	linkedAt := beforeDetail.Sessions[0].LinkedAt
+
+	// When the Owner stops delivery, changes the model, and chats before explicitly starting again.
+	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, nil)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{
+		"provider": "faux", "modelId": "think", "thinkingLevel": "high",
+	}, nil)
+	const readyChat = "ordinary ready chat"
+	if answer := taskTurn(t, d, id, readyChat); !strings.Contains(answer, "think high: "+readyChat) {
+		t.Fatalf("ready chat did not use the changed model: %q", answer)
+	}
+	var detail api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if detail.Task.Status != api.TaskStatusReady || detail.Task.ResponsibleSessionId != nil {
+		t.Fatalf("ordinary chat changed Task: %+v", detail.Task)
+	}
+	var resumed api.TaskSummary
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &resumed)
+
+	// Then the assigned turn settles in the original conversation under a new generation.
+	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId != id {
+		t.Fatalf("explicit Start must reuse Session %d, got %v", id, resumed.ResponsibleSessionId)
+	}
+	waitOneCurrentAssignedWake(t, conn, task.Id, id)
+	after, err := q.GetSession(ctx, id)
+	if err != nil || after.ExecutionID != before.ExecutionID || after.ModelProvider != "faux" || after.ModelID != "think" || after.ThinkingLevel != "high" || after.Cwd != before.Cwd || after.RunnerID != before.RunnerID {
+		t.Fatalf("native conversation or settings changed: before=%+v after=%+v, %v", before, after, err)
+	}
+	for i, receipt := range []string{active, queued} {
+		stopped, err := q.GetSubmission(ctx, receipt)
+		if err != nil || stopped.Status != "unanswered" || !stopped.Reason.Valid || stopped.Reason.String != "stopped" || stopped.AdmittedAt.Valid != (i == 0) {
+			t.Fatalf("old receipt %s: %+v, %v", receipt, stopped, err)
+		}
+		if err := session.CheckToolWrite(ctx, q, after, stopped); err == nil {
+			t.Fatalf("old receipt %s can still write through tools", receipt)
+		}
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old queued command ran or marker check failed: %v", err)
+	}
+	w := d.watch(t, id)
+	w.until(t, "history and newer messages in the same conversation", func(tr *transcript) bool {
+		var first, second bool
+		for _, entry := range tr.items {
+			if entry.Kind == "user" {
+				first = first || entry.Text == history
+				second = second || entry.Text == readyChat
+			}
+		}
+		return first && second
+	})
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if len(detail.Sessions) != 1 || detail.Sessions[0].SessionId != id || detail.Sessions[0].LinkedAt != linkedAt {
+		t.Fatalf("restarting multiplied Session links: %+v", detail.Sessions)
+	}
+
+	// A second Stop and explicit Start keeps the same Session and native conversation.
+	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, nil)
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &resumed)
+	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId != id {
+		t.Fatalf("second Start must reuse Session %d, got %v", id, resumed.ResponsibleSessionId)
+	}
+	waitOneCurrentAssignedWake(t, conn, task.Id, id)
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if len(detail.Sessions) != 1 || detail.Sessions[0].SessionId != id || detail.Sessions[0].LinkedAt != linkedAt {
+		t.Fatalf("second restart changed Session links: %+v", detail.Sessions)
+	}
+	if again, err := q.GetSession(ctx, id); err != nil || again.ExecutionID != before.ExecutionID {
+		t.Fatalf("second restart changed native conversation: %+v, %v", again, err)
+	}
+}
+
+func TestUserReopensDoneAndCancelledTasksIntoTheSameSession(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	conn := sessionDB(t, d)
+	q := sqlc.New(conn)
+	d.setModel(t, "echo")
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Reopen delivery", "status": "in_progress", "assigneeBotId": "default",
+	}, &task, http.StatusCreated)
+	id := *task.ResponsibleSessionId
+	waitQuiet(t, conn)
+	path := "/api/tasks/" + task.Key
+	var detail api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if len(detail.Sessions) != 1 || detail.Sessions[0].SessionId != id {
+		t.Fatalf("initial Session links = %+v", detail.Sessions)
+	}
+	linkedAt := detail.Sessions[0].LinkedAt
+
+	restart := func(stage string) {
+		t.Helper()
+		assertTaskRestartReusesSession(t, d, conn, q, path, task.Id, id, linkedAt, stage)
+	}
+
+	// Done -> Ready -> Start.
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "done"}, nil)
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "ready"}, nil)
+	restart("Done reopen")
+
+	// Cancelled -> Ready -> Start.
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "cancelled"}, nil)
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "ready"}, nil)
+	restart("Cancelled reopen")
+}
+
+func TestUserReassignsTaskAwayAndBackToTheOriginalSession(t *testing.T) {
+	t.Parallel()
+	d := startDex(t, t.TempDir(), "")
+	conn := sessionDB(t, d)
+	q := sqlc.New(conn)
+	ctx := t.Context()
+	d.setModel(t, "echo")
+	coder := d.createCoder(t)
+	var task api.TaskSummary
+	d.must(t, http.MethodPost, "/api/tasks", map[string]string{
+		"title": "Move between bots", "status": "in_progress", "assigneeBotId": "default",
+	}, &task, http.StatusCreated)
+	id := *task.ResponsibleSessionId
+	waitQuiet(t, conn)
+	project := t.TempDir()
+	d.must(t, http.MethodPut, fmt.Sprintf("/api/bots/default/sessions/%d/project", id), map[string]string{"cwd": project}, nil)
+	d.must(t, http.MethodPut, sessionPath(id, "settings"), map[string]string{
+		"provider": "faux", "modelId": "think", "thinkingLevel": "high",
+	}, nil)
+	path := "/api/tasks/" + task.Key
+	var detail api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &detail)
+	linkedAt := detail.Sessions[0].LinkedAt
+
+	reassign := func(botID string) int64 {
+		t.Helper()
+		var moved api.TaskSummary
+		d.must(t, http.MethodPatch, path, map[string]string{"assigneeBotId": botID}, &moved)
+		if moved.AssigneeBotId != botID || moved.ResponsibleSessionId == nil {
+			t.Fatalf("reassign to %s: %+v", botID, moved)
+		}
+		waitQuiet(t, conn)
+		return *moved.ResponsibleSessionId
+	}
+	otherID := reassign(coder.ID)
+	if otherID == id {
+		t.Fatalf("reassigning to Coder reused the old Bot Session %d", id)
+	}
+	if got, err := q.GetSession(ctx, otherID); err != nil || got.BotID != coder.ID {
+		t.Fatalf("Coder Session = %+v, %v", got, err)
+	}
+	if back := reassign("default"); back != id {
+		t.Fatalf("returning to default reused Session %d, want %d", back, id)
+	}
+	got, err := q.GetSession(ctx, id)
+	if err != nil || got.Cwd != project || got.ModelID != "think" || got.ThinkingLevel != "high" {
+		t.Fatalf("original Session settings changed: %+v, %v", got, err)
+	}
+	if again := reassign(coder.ID); again != otherID {
+		t.Fatalf("second move to Coder reused Session %d, want %d", again, otherID)
+	}
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if len(detail.Sessions) != 2 || detail.Sessions[0].SessionId != id || detail.Sessions[0].LinkedAt != linkedAt ||
+		detail.Sessions[1].SessionId != otherID || detail.Sessions[1].LinkedAt == 0 {
+		t.Fatalf("Session links after moves = %+v", detail.Sessions)
 	}
 }
 
@@ -205,7 +419,7 @@ func TestUserCannotUseAutomationToBypassTaskScopeAndCanContinueDelivery(t *testi
 	}
 }
 
-func TestUserStopsARunningTaskCheckAndResumesOnAFreshSession(t *testing.T) {
+func TestUserStopsARunningTaskCheckAndResumesOnTheSameSession(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	d := startDexWith(t, app.Config{DataDir: dir, AutomationCheck: 50 * time.Millisecond})
@@ -236,7 +450,7 @@ func TestUserStopsARunningTaskCheckAndResumesOnAFreshSession(t *testing.T) {
 			t.Fatalf("check did not register: %s", got)
 		}
 		var monitor string
-		if err := conn.QueryRowContext(t.Context(), `SELECT id FROM monitors WHERE session_id=?`, session).Scan(&monitor); err != nil {
+		if err := conn.QueryRowContext(t.Context(), `SELECT id FROM monitors WHERE session_id=? AND prompt=? AND state='scheduled' ORDER BY rowid DESC LIMIT 1`, session, prompt).Scan(&monitor); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := conn.ExecContext(t.Context(), `UPDATE monitors SET due_at=? WHERE id=?`, time.Now().UnixMilli(), monitor); err != nil {
@@ -254,8 +468,8 @@ func TestUserStopsARunningTaskCheckAndResumesOnAFreshSession(t *testing.T) {
 	d.must(t, http.MethodPatch, path, map[string]string{"deliveryAction": "stop"}, nil)
 	var resumed api.TaskSummary
 	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &resumed)
-	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId == id {
-		t.Fatalf("resume reused old Session: %+v", resumed)
+	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId != id {
+		t.Fatalf("resume must reuse Session %d: %+v", id, resumed)
 	}
 	// Require cancellation before the check's own 20-second timeout.
 	deadline := time.NewTimer(10 * time.Second)
@@ -272,6 +486,9 @@ func TestUserStopsARunningTaskCheckAndResumesOnAFreshSession(t *testing.T) {
 	const prompt = "Read the resumed check's unique proof"
 	freshFile := filepath.Join(t.TempDir(), "fresh")
 	fresh := start(*resumed.ResponsibleSessionId, `printf verified > '`+freshFile+`'; exit 10`, prompt)
+	if fresh == old {
+		t.Fatalf("fresh check returned old Monitor %q", old)
+	}
 	if got := waitTaskFile(t, freshFile); got != "verified" {
 		t.Fatalf("new check result: %q", got)
 	}
@@ -348,4 +565,36 @@ func TestUserTaskReminderDeliversItsPromptAsScopedData(t *testing.T) {
 		err := conn.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE source = 'task' AND instr(content, 'monitor_ended')>0 AND instr(content, ?)>0), count(*) FILTER (WHERE source = 'wake') FROM submissions WHERE session_id=?`, prompt, id).Scan(&notice, &raw)
 		return err == nil && notice == 1 && raw == 0, fmt.Sprintf("scoped=%d raw=%d err=%v", notice, raw, err)
 	})
+}
+
+func waitOneCurrentAssignedWake(t *testing.T, conn *sql.DB, taskID string, sessionID int64) {
+	t.Helper()
+	eventually(t, "one current assigned wake admitted and settled", func() (bool, any) {
+		var total, settled int
+		err := conn.QueryRowContext(t.Context(), `SELECT count(*),
+			count(*) FILTER (WHERE s.admitted_at IS NOT NULL AND s.status = 'done' AND s.settled_at IS NOT NULL)
+			FROM submissions s JOIN task_inputs i ON i.submission_id = s.id
+			JOIN tasks t ON t.id = i.task_id AND t.generation = i.generation
+			WHERE t.id = ? AND s.session_id = ? AND s.source = 'task' AND instr(s.content, '"reason":"assigned"') > 0`,
+			taskID, sessionID).Scan(&total, &settled)
+		return err == nil && total == 1 && settled == 1, fmt.Sprintf("total=%d settled=%d err=%v", total, settled, err)
+	})
+}
+
+func assertTaskRestartReusesSession(t *testing.T, d *dex, conn *sql.DB, q *sqlc.Queries, path string, taskID string, id, linkedAt int64, stage string) {
+	t.Helper()
+	var resumed api.TaskSummary
+	d.must(t, http.MethodPatch, path, map[string]string{"status": "in_progress"}, &resumed)
+	if resumed.ResponsibleSessionId == nil || *resumed.ResponsibleSessionId != id {
+		t.Fatalf("%s must reuse Session %d, got %v", stage, id, resumed.ResponsibleSessionId)
+	}
+	waitOneCurrentAssignedWake(t, conn, taskID, id)
+	var detail api.TaskDetail
+	d.must(t, http.MethodGet, path, nil, &detail)
+	if len(detail.Sessions) != 1 || detail.Sessions[0].SessionId != id || detail.Sessions[0].LinkedAt != linkedAt {
+		t.Fatalf("%s changed Session links: %+v", stage, detail.Sessions)
+	}
+	if got, err := q.GetSession(t.Context(), id); err != nil || got.AbortPending != 0 {
+		t.Fatalf("%s did not reconcile old cancellation: %+v, %v", stage, got, err)
+	}
 }

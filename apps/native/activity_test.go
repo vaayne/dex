@@ -65,8 +65,8 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 
 	view := sessionActivity(board, nil, now, visits, sessionKey{"ops", 20})
 
-	if len(view.needs) != 1 {
-		t.Fatalf("needs = %+v, want 1 item", view.needs)
+	if len(view.needs) != 2 {
+		t.Fatalf("needs = %+v, want the Main wait and the failed child", view.needs)
 	}
 	if view.needs[0].BotID != "default" || view.needs[0].ID != 100 || !view.needs[0].main || view.needs[0].title != "Main" {
 		t.Fatalf("main needs row = %+v, want real ID 100 and main=true", view.needs[0])
@@ -75,7 +75,7 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		t.Fatalf("main row route() = %+v, want /b/default", got)
 	}
 	var foundChild bool
-	for _, row := range view.unreadDone {
+	for _, row := range view.needs {
 		if row.BotID == "ops" && row.ID == 2 {
 			foundChild = true
 			if row.parentTitle != parentTitle || !row.unread {
@@ -87,7 +87,7 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		}
 	}
 	if !foundChild {
-		t.Fatal("penetrated child failed session missing from Recent")
+		t.Fatal("penetrated child failed session missing from Needs you")
 	}
 
 	if len(view.running) != 5 {
@@ -101,19 +101,19 @@ func TestSessionActivityGroupingAndPillPriority(t *testing.T) {
 		t.Fatalf("running texts = %+v, want 101:'1 monitor', 5:'2 monitors', 6:'Queued'", monitorTexts)
 	}
 
-	if len(view.unreadDone) != 2 || view.unreadDone[0].ID != 10 || !view.unreadDone[0].unread {
-		t.Fatalf("unreadDone = %+v, want failed and eligible done", view.unreadDone)
+	if len(view.unreadDone) != 1 || view.unreadDone[0].ID != 10 || !view.unreadDone[0].unread {
+		t.Fatalf("unreadDone = %+v, want only the eligible done session", view.unreadDone)
 	}
 
-	if len(view.recent) != 3 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[2].ID != 32 {
-		t.Fatalf("recent = %+v, want 3 items starting with id 30 ('Visited live title') and ending with 32", view.recent)
+	if len(view.recent) != 5 || view.recent[0].ID != 30 || view.recent[0].Title != "Visited live title" || view.recent[4].ID != 34 {
+		t.Fatalf("recent = %+v, want 5 visit items starting with id 30 ('Visited live title') and ending with 34", view.recent)
 	}
 
 	// Pill priority: needs > running > unread > idle.
 	if view.pill.tone != pillToneNeeds || view.pill.count != 1 || view.pill.text != "1 needs you" {
 		t.Fatalf("pill = %+v, want needs(1)", view.pill)
 	}
-	if view.label != "Sessions: 1 needs you, 5 running, 2 unread" {
+	if view.label != "Sessions: 1 needs you, 5 running, 1 unread" {
 		t.Fatalf("label = %q", view.label)
 	}
 
@@ -180,7 +180,37 @@ func TestSessionActivityCompactTextAndDisambiguator(t *testing.T) {
 	}
 }
 
-func TestLiveSessionsDesktopPillAndSheetControls(t *testing.T) {
+func TestSessionActivityDisambiguatesTitlesAcrossGroups(t *testing.T) {
+	t.Parallel()
+	now := int64(10 * time.Minute / time.Millisecond)
+	ago := now - 2*time.Minute.Milliseconds()
+
+	board := &api.BoardAttention{
+		Recent: []api.BoardRecentSession{{BotId: "ops", Id: 3, Title: "Deploy"}},
+		Sessions: []api.BoardAttentionSession{
+			{BotId: "ops", Id: 1, Title: "Deploy", State: api.BoardAttentionSessionStateAttention, Since: &ago},
+			{BotId: "ops", Id: 2, Title: "Deploy", State: api.BoardAttentionSessionStateRunning, Busy: true, Since: &ago},
+			{BotId: "ops", Id: 3, Title: "Deploy", State: api.BoardAttentionSessionStateDone, Since: &ago},
+		},
+	}
+	visits := []recentVisit{{sessionKey: sessionKey{"ops", 4}, Title: "Deploy", At: 100}}
+
+	view := sessionActivity(board, nil, now, visits, sessionKey{})
+	if len(view.needs) != 1 || view.needs[0].disambiguator != "#1" {
+		t.Fatalf("needs = %+v, want #1 for the cross-group duplicate", view.needs)
+	}
+	if len(view.running) != 1 || view.running[0].disambiguator != "#2" {
+		t.Fatalf("running = %+v, want #2 for the cross-group duplicate", view.running)
+	}
+	if len(view.unreadDone) != 1 || view.unreadDone[0].disambiguator != "#3" {
+		t.Fatalf("unreadDone = %+v, want #3 for the cross-group duplicate", view.unreadDone)
+	}
+	if len(view.recent) != 1 || view.recent[0].disambiguator != "#4" {
+		t.Fatalf("recent = %+v, want #4 for the cross-group duplicate", view.recent)
+	}
+}
+
+func TestUserFindsUnreadSessionsInDesktopSidebar(t *testing.T) {
 	t.Parallel()
 	client := startNativeTestHTTP(t)
 	setNativeTestModel(t, client, "echo")
@@ -193,33 +223,18 @@ func TestLiveSessionsDesktopPillAndSheetControls(t *testing.T) {
 	}
 
 	app := desktopTestWorkspace(t, client)
-	// Sidebar no longer embeds a Sessions section.
-	app.WaitFor("id:desktop-sidebar >> text:Dex", 15*time.Second)
-	if app.Exists("id:sidebar-sessions") {
-		t.Fatal("desktop sidebar should not render sidebar-sessions")
+	app.WaitFor("id:sidebar-sessions-unread", 15*time.Second)
+	app.WaitFor("id:sidebar-session-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
+	// Sessions is one parent group: the Unread subgroup heading and All sessions live inside it,
+	// parallel to the Bots group rather than as sibling sections.
+	app.WaitFor("id:sidebar-sessions >> id:sidebar-sessions-unread", 10*time.Second)
+	app.WaitFor("id:sidebar-sessions >> id:sidebar-all-sessions", 10*time.Second)
+	app.WaitFor("id:sidebar-bots", 10*time.Second)
+	if app.Exists("id:open-activity") || app.Exists("id:right-panel") {
+		t.Fatal("desktop has an Activity control outside the sidebar")
 	}
-
-	// Desktop expanded sidebar always shows the header status pill.
-	app.WaitFor(`label:"Sessions: 1 unread"`, 20*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	// Recent is expanded by default in the overlay, and desktop sheet mark-read keeps 32pt target size.
-	rowID := "id:overlay-sessions-row-default-" + strconv.FormatInt(session.Id, 10)
-	app.WaitFor(rowID, 10*time.Second)
-	markBtn := app.WaitFor("id:overlay-sessions-mark-read-default-"+strconv.FormatInt(session.Id, 10), 10*time.Second)
-	if markBtn.Frame.Size.Width != 32 || markBtn.Frame.Size.Height != 32 {
-		t.Fatalf("desktop sheet mark-read size = %v, want 32x32", markBtn.Frame.Size)
-	}
-
-	// Clicking All sessions navigates to the native Sessions view.
-	app.Press("id:all-sessions")
+	app.Press("id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 15*time.Second)
-
-	// Collapsing and re-expanding the desktop sidebar keeps open-activity present.
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor("id:open-activity", 10*time.Second)
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor("id:open-activity", 10*time.Second)
 }
 
 func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
@@ -237,13 +252,20 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 				Bots: []api.Bot{
 					{ID: "default", Name: "Dex", Activity: &api.BotActivity{AutomationFailed: true}},
 					{ID: "worker", Name: "Worker", Activity: &api.BotActivity{ActiveSessions: 1}},
+					{ID: "quiet", Name: "Quiet", Activity: &api.BotActivity{ActiveSessions: 1}},
 				},
 			})
 			return
 		case r.Method == http.MethodGet && r.URL.Path == "/api/board/attention":
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.MarshalWrite(w, api.BoardAttention{
-				TaskAttention: &[]api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "default"}},
+				Sessions: []api.BoardAttentionSession{
+					{BotId: "default", Id: 100, Title: "Main", Main: true, State: api.BoardAttentionSessionStateAttention, Question: &api.BoardAttentionQuestion{Id: "ask-1", Text: "Review?", Options: []string{"Yes"}}},
+					{BotId: "worker", Id: 200, Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning, Busy: true},
+					// A child session alone never lights its Bot status dot, and ActiveSessions is ignored.
+					{BotId: "quiet", Id: 300, Title: "Child", Main: false, State: api.BoardAttentionSessionStateRunning, Busy: true},
+				},
+				TaskAttention: &[]api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "quiet"}},
 				Results:       []api.AutomationResultSummary{{BotId: "worker"}},
 			})
 			return
@@ -276,6 +298,7 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 	}
 
 	// Bot status dot colors: needs -> Warning (orange), working -> Accent (terracotta).
+	app.WaitFor("id:sidebar-bots >> text:Quiet", 10*time.Second)
 	needsDot := app.WaitFor("id:bot-status-default", 10*time.Second)
 	if needsDot.Style.Background != theme.Light.Warning {
 		t.Fatalf("default bot needs dot = %v, want Warning %v", needsDot.Style.Background, theme.Light.Warning)
@@ -284,13 +307,12 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 	if workingDot.Style.Background != theme.Light.Accent {
 		t.Fatalf("worker bot working dot = %v, want Accent %v", workingDot.Style.Background, theme.Light.Accent)
 	}
+	if app.Exists("id:bot-status-quiet") {
+		t.Fatal("quiet bot status dot is lit by a child session or task")
+	}
 
-	// A review with no Sessions still appears. Updates do not add to the badge.
-	app.WaitFor(`label:"Sessions: 1 needs you"`, 10*time.Second)
-	app.WaitUntil(10*time.Second, func() bool { return app.Badge == 1 })
-	app.Press("id:open-activity")
-	app.WaitFor("id:overlay-sessions-task-T-1", 5*time.Second)
-	app.Press("id:close-activity")
+	// The Main question and Review each add one item to the badge. Automation updates add none.
+	app.WaitUntil(10*time.Second, func() bool { return app.Badge == 2 })
 
 	// Resize to Pad tier and check rail indicators and bot status colors.
 	app.Resize(800, 760)
@@ -306,6 +328,9 @@ func TestWorkspaceStatusIndicatorsAndBotStatusColors(t *testing.T) {
 	}
 	if app.WaitFor("id:rail-bot-status-worker", 10*time.Second).Style.Background != theme.Light.Accent {
 		t.Fatal("pad rail worker bot working dot is not Accent")
+	}
+	if app.Exists("id:rail-bot-status-quiet") {
+		t.Fatal("pad rail quiet bot status dot is lit by a child session or task")
 	}
 }
 
@@ -360,9 +385,8 @@ func TestUserKeepsTheDrawerInANarrowMacWindow(t *testing.T) {
 	if app.Exists("id:new-isolated-session-"+secondID) || app.Exists("id:bot-settings-"+secondID) {
 		t.Fatal("unselected bot should not show inline + or gear buttons")
 	}
-	if app.Exists("id:sidebar-sessions") {
-		t.Fatal("mobile drawer should not embed sidebar-sessions")
-	}
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-session-default-"+strconv.FormatInt(session.Id, 10), 15*time.Second)
 
 	// Drawer close button and footer controls have 44pt touch targets.
 	closeBtn := app.Find("id:close-drawer")
@@ -378,32 +402,20 @@ func TestUserKeepsTheDrawerInANarrowMacWindow(t *testing.T) {
 		t.Fatalf("drawer-settings size = %v, want >= 44x44", settingsBtn.Frame.Size)
 	}
 
-	app.Press("id:close-drawer")
+	app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
-	app.WaitFor(`label:"Sessions: 1 unread"`, 15*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("id:activity-sheet", 10*time.Second)
-	for _, width := range []core.Points{900, 1023, 1024, 1279} {
-		app.Resize(width, 852)
-		app.WaitFor("id:activity-overlay", 5*time.Second)
-	}
-	app.Back()
-	app.WaitForGone("id:activity-overlay", 5*time.Second)
+	app.WaitFor("id:sessions-view", 10*time.Second)
 }
 
-func TestUserKeepsActivityDockedAcrossNavigation(t *testing.T) {
+func TestUserOpensSessionsFromTheDesktopMenu(t *testing.T) {
 	t.Parallel()
 	app := desktopTestWorkspace(t, startNativeTestHTTP(t))
 	app.Resize(1280, 800)
-	app.ChooseMenu("View", "Activity")
-	app.WaitFor("id:right-panel >> id:all-sessions", 5*time.Second)
-	app.Press("id:all-sessions")
+	app.ChooseMenu("View", "All sessions")
 	app.WaitFor("id:sessions-view", 5*time.Second)
-	app.WaitFor("id:right-panel", 5*time.Second)
-	app.Resize(1279, 800)
-	app.WaitFor("id:activity-overlay", 5*time.Second)
-	app.Press("id:all-sessions")
-	app.WaitForGone("id:activity-overlay", 5*time.Second)
+	if app.Exists("id:right-panel") {
+		t.Fatal("desktop opened a right panel")
+	}
 }
 
 func TestActivityCountsOnlyOwnerActions(t *testing.T) {
@@ -424,5 +436,17 @@ func TestActivityCountsOnlyOwnerActions(t *testing.T) {
 	v = sessionActivity(board, held, 0, nil, sessionKey{})
 	if n, _ := attentionForBot(board, "ops"); n != 2 || workspaceStatusOf(board, held).Attention != 6 || v.need != 6 || v.pill.count != 6 || len(v.needs) != 1 || len(v.targets) != 3 || v.targets[1].route.path() != "/b/editor/s/11" || v.targets[2].route.path() != "/board" || v.heldNote != "Held events: latest 1 of 3" {
 		t.Fatalf("ops %d, activity %+v", n, v)
+	}
+}
+
+func TestReadableSessionTitleMatchesWebGuard(t *testing.T) {
+	if got := readableSessionTitle(`bash {"command":"echo hello"}`); got != "" {
+		t.Errorf("tool payload title = %q, want empty", got)
+	}
+	if got := readableSessionTitle(`session_report {"text":"done"}`); got != "" {
+		t.Errorf("tool payload title = %q, want empty", got)
+	}
+	if got := readableSessionTitle("[iOS] 修复设置页"); got != "[iOS] 修复设置页" {
+		t.Errorf("bracketed readable title = %q, want preserved", got)
 	}
 }

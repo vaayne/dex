@@ -36,7 +36,7 @@ For changes to how the Web UI looks, capture the base and PR branches with
 server and writes six PNGs, including a 390 px light viewport. It uses
 standard Web settings without native user agents or focus simulation.
 With `<before-dir>`, it also writes `compare-<name>.png` files. Attach the comparison images to the PR. Use the
-[design capture matrix](../../docs/dev/teapot-precision.md#browser-capture)
+[design capture matrix](../../docs/dev/design-system.md#browser-capture)
 for Dark mode and native shells. Check native-host and keyboard behavior
 when those areas change.
 

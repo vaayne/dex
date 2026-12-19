@@ -79,20 +79,21 @@ export const mcpPresets: { group: string; servers: McpPreset[] }[] = catalog.gro
 );
 
 const iconPaths = new Map(Object.entries(catalog.icons));
+const iconColors = new Map(Object.entries(catalog.colors ?? {}));
 
 // The icon stays outside McpPreset, so the add dialog and the saved server do not receive it.
 const presetIcons = new Map(
   catalog.groups.flatMap(({ servers }) =>
-    servers.flatMap((entry: PresetEntry): [string, string][] => {
+    servers.flatMap((entry: PresetEntry): [string, { path: string; color?: string }][] => {
       const path = entry.icon ? iconPaths.get(entry.icon) : undefined;
 
-      return path ? [[entry.name, path]] : [];
+      return path ? [[entry.name, { path, color: iconColors.get(entry.icon ?? "") }]] : [];
     }),
   ),
 );
 
 /** Returns the SVG path (24 by 24 view box) of the product icon of a preset, if it has one. */
-export function mcpPresetIcon(preset: McpPreset): string | undefined {
+export function mcpPresetIcon(preset: McpPreset): { path: string; color?: string } | undefined {
   return presetIcons.get(preset.name);
 }
 

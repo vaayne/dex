@@ -35,6 +35,7 @@ import { cn } from "../lib/utils";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Button } from "./ui/button";
+import { ProviderLogo, type ProviderKind } from "./provider-logo";
 
 type Item = {
   p: Provider;
@@ -72,6 +73,26 @@ export function useCurrentCLI(visible: boolean, id?: string) {
   }, [visible, id, set]);
 }
 
+function providerKind(provider?: Pick<Provider, "id" | "name" | "args">): ProviderKind {
+  const value = [provider?.id, provider?.name, provider?.args].filter(Boolean).join(" ").toLowerCase();
+
+  if (value.includes("codex") || value.includes("openai")) return "codex";
+
+  if (value.includes("claude") || value.includes("anthropic")) return "claude";
+
+  if (value.includes("antigravity")) return "antigravity";
+
+  if (value.includes("gemini")) return "gemini";
+
+  if (value.includes("deepseek")) return "deepseek";
+
+  if (value.includes("cursor")) return "cursor";
+
+  if (value.includes("opencode")) return "opencode";
+
+  return "unknown";
+}
+
 function summaryFor(items: Item[], mode: string): Summary {
   const current = items.find((i) => i.current);
   const others = items.filter((i) => !i.current && i.warning).length;
@@ -80,9 +101,9 @@ function summaryFor(items: Item[], mode: string): Summary {
   const extra = hidden.length ? "+" + hidden.length + (hidden.some((w) => w.low) ? "!" : "") : "";
   const status = current?.status ?? items.length + " CLI";
 
-  const windows = (current?.windows ?? []).map(({ label, text, value, low, expired }) => ({
+  const windows = (current?.windows ?? []).map(({ label, value, low, expired }) => ({
     label,
-    text,
+    text: expired ? "Expired" : `${Math.round(value)}%`,
     value: expired ? 0 : value,
     low,
   }));
@@ -108,6 +129,7 @@ function summaryFor(items: Item[], mode: string): Summary {
     others,
     warning: !!current?.warning,
     windows: windows.slice(0, 2),
+    kind: providerKind(current?.p),
   };
 }
 
@@ -382,7 +404,7 @@ function QuotaPanel({
 
   const content = (
     <>
-      <div className="flex h-[54px] shrink-0 items-center gap-1.5 pl-4 pr-2.5">
+      <div className="flex h-14 shrink-0 items-center gap-1.5 pl-4 pr-2.5">
         <Title className="flex-1 text-sm font-bold">CLI quota</Title>
         <Button
           variant="outline"
@@ -406,7 +428,7 @@ function QuotaPanel({
       <div
         role="group"
         aria-label="Quota display"
-        className="mx-3.5 mb-3 flex shrink-0 rounded-xl bg-foreground/5 p-0.75"
+        className="mx-3.5 mb-3 flex shrink-0 rounded-xl bg-foreground/5 p-1"
       >
         {["Used", "Remaining"].map((m) => (
           <Button
@@ -428,7 +450,7 @@ function QuotaPanel({
             <QuotaRow key={i.p.id} item={i} mode={mode.toLowerCase()} now={now} />
           ))}
       </div>
-      <div className="flex shrink-0 items-center gap-2 border-t border-border bg-foreground/5 px-4 pt-2.5 pb-2.75 text-xs text-muted-foreground">
+      <div className="flex shrink-0 items-center gap-2 border-t border-border bg-foreground/5 px-4 py-2.5 text-xs text-muted-foreground">
         <span aria-live="polite" className="flex-1">
           {busy
             ? "Checking " + busy + " of " + items.length
@@ -448,7 +470,11 @@ function QuotaPanel({
   if (sheet)
     return (
       <Drawer open onOpenChange={onOpenChange}>
-        <DrawerContent finalFocus={trigger} style={{ maxWidth: 390, maxHeight: "calc(100dvh - 80px)" }}>
+        <DrawerContent
+          finalFocus={trigger}
+          className="max-w-[388px]"
+          style={{ maxHeight: "calc(100dvh - 80px)" }}
+        >
           {content}
         </DrawerContent>
       </Drawer>
@@ -459,9 +485,9 @@ function QuotaPanel({
       <DialogContent
         showCloseButton={false}
         finalFocus={trigger}
-        overlayClassName="bg-foreground/3 supports-backdrop-filter:backdrop-blur-none"
+        overlayClassName="bg-overlay-soft supports-backdrop-filter:backdrop-blur-none"
         style={{ left: anchor.left, bottom: Math.min(88, anchor.bottom) }}
-        className="top-auto flex max-h-[calc(100dvh-96px)] w-[374px] origin-bottom-left translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-raised ring-0 motion-reduce:animate-none"
+        className="top-auto flex max-h-[calc(100dvh-96px)] w-[376px] origin-bottom-left translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-raised ring-0 motion-reduce:animate-none"
       >
         {content}
       </DialogContent>
@@ -532,6 +558,106 @@ function QuotaDemand({
   return null;
 }
 
+function DualArc({ windows, warning, status }: Pick<Summary, "windows" | "warning" | "status">) {
+  const error = status === "Check failed" || status === "Expired";
+
+  const arc = (value: number, start: number, length: number, r = 9) => {
+    const circumference = 2 * Math.PI * r;
+
+    return {
+      strokeDasharray: `${(Math.max(0, Math.min(100, value)) / 100) * (length / 360) * circumference} ${circumference}`,
+      strokeDashoffset: (-start / 360) * circumference,
+    };
+  };
+
+  const colors = (low: boolean) =>
+    error ? "text-red-solid" : low ? "text-orange-solid" : "text-foreground/75";
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-6"
+      role="img"
+      aria-label="Quota usage ring"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      {windows.length > 1 ? (
+        <>
+          <circle
+            cx="12"
+            cy="12"
+            r="9.5"
+            className="text-foreground/20"
+            transform="rotate(-90 12 12)"
+            strokeDasharray={arc(100, 0, 360, 9.5).strokeDasharray}
+            strokeLinecap="round"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="5"
+            className="text-foreground/20"
+            transform="rotate(-90 12 12)"
+            strokeDasharray={arc(100, 0, 360, 5).strokeDasharray}
+            strokeLinecap="round"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="9.5"
+            className={colors(windows[0].low)}
+            transform="rotate(-90 12 12)"
+            strokeDasharray={arc(windows[0].value, 0, 360, 9.5).strokeDasharray}
+            strokeLinecap="round"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="5"
+            className={colors(windows[1].low)}
+            transform="rotate(-90 12 12)"
+            strokeDasharray={arc(windows[1].value, 0, 360, 5).strokeDasharray}
+            strokeLinecap="round"
+          />
+        </>
+      ) : windows.length ? (
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          className="text-foreground/20"
+          strokeDasharray={arc(100, 0, 360).strokeDasharray}
+          strokeLinecap="round"
+        />
+      ) : null}
+      {windows.length === 1 ? (
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          className={colors(windows[0].low)}
+          strokeDasharray={arc(windows[0].value, 0, 360).strokeDasharray}
+          strokeLinecap="round"
+        />
+      ) : null}
+      {windows.length <= 1 ? (
+        <rect
+          x="9.5"
+          y="9.5"
+          width="5"
+          height="5"
+          rx="1.2"
+          transform="rotate(45 12 12)"
+          className={error ? "fill-red-solid" : warning ? "fill-orange-solid" : "fill-foreground/25"}
+          stroke="none"
+        />
+      ) : null}
+    </svg>
+  );
+}
+
 export function QuotaButton({ compact = false }: { compact?: boolean }) {
   const ctx = useContext(Quotas);
   const ref = useRef<HTMLButtonElement>(null);
@@ -572,15 +698,15 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
       aria-haspopup="dialog"
       className={cn(
         "relative flex shrink-0 items-center gap-2 rounded-lg bg-foreground/5 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring dex-touch:bg-card dex-touch:text-dex-body",
-        compact ? "size-9 justify-center" : "@container h-[54px] w-full",
+        compact ? "size-9 justify-center" : "@container min-h-16 w-full py-1",
       )}
       onClick={(e) => ctx.open(e.currentTarget)}
     >
       {compact ? (
         <>
-          <Gauge size={16} />
-          {s.warning || s.others ? (
-            <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-orange" />
+          <DualArc windows={s.windows} warning={s.warning} status={s.status} />
+          {s.others ? (
+            <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-orange-solid" />
           ) : null}
         </>
       ) : !s.current ? (
@@ -591,15 +717,13 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
           {flag}
         </span>
       ) : (
-        <span className="flex w-full items-center gap-1 px-1 tabular-nums @min-[210px]:gap-2 @min-[210px]:px-2.25">
-          <span
-            className={cn(
-              "grid min-w-0 flex-1 grid-cols-1 gap-0.75",
-              s.others > 0 && s.mode === "Remaining" && "@min-[210px]:min-w-[90px]",
-            )}
-          >
-            <span className="flex min-w-0 items-center gap-1 font-bold @min-[210px]:text-sm">
-              <span className="truncate">{s.name}</span>
+        <span className="flex w-full flex-col gap-1 px-2 py-0.5 tabular-nums">
+          <span className="flex min-w-0 w-full items-center gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <ProviderLogo kind={s.kind} className="size-6 shrink-0" />
+              <span className="min-w-0 truncate text-sm font-bold" title={s.name}>
+                {s.name}
+              </span>
               {s.extra ? <span className={s.extra.endsWith("!") ? "text-orange" : ""}>{s.extra}</span> : null}
               {s.status && s.windows.length ? (
                 <span className="text-xs text-orange" title={s.status}>
@@ -607,29 +731,26 @@ export function QuotaButton({ compact = false }: { compact?: boolean }) {
                 </span>
               ) : null}
             </span>
-            <span className="flex items-center gap-0.5 tracking-tight text-muted-foreground">
-              <span className="truncate">{s.mode}</span>
+            <span className="flex shrink-0 items-center gap-1 tracking-tight font-medium text-foreground/70">
+              <span>{s.mode}</span>
               {flag}
             </span>
           </span>
           {s.windows.length ? (
-            <span className="grid min-w-0 gap-0.75 @min-[210px]:flex-[1.75]">
+            <span className="grid w-full gap-1">
               {s.windows.map((w) => (
-                <span
-                  key={w.label}
-                  className="grid grid-cols-[44px_minmax(38px,auto)] items-center gap-px @min-[210px]:grid-cols-[46px_1fr_minmax(38px,auto)] @min-[210px]:gap-1.25"
-                >
-                  <span className="truncate text-muted-foreground">{w.label}</span>
-                  <span className="hidden h-1 overflow-hidden rounded-full bg-foreground/10 @min-[210px]:block">
+                <span key={w.label} className="grid grid-cols-[2.5rem_1fr_2.75rem] items-center gap-2">
+                  <span className="truncate font-medium text-foreground/70">{w.label}</span>
+                  <span className="block h-1.5 overflow-hidden rounded-full bg-foreground/10">
                     <span
                       className={cn(
                         "block h-full rounded-full",
-                        w.low ? "bg-orange" : stale ? "bg-muted-foreground" : "bg-green",
+                        w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-primary",
                       )}
                       style={{ width: w.value + "%" }}
                     />
                   </span>
-                  <b className={cn("text-right", w.low && "text-orange")}>
+                  <b className={cn("text-right text-sm font-bold tabular-nums", w.low && "text-orange")}>
                     {stale && w.text !== "Expired" ? "≈" : ""}
                     {w.text}
                   </b>
@@ -746,12 +867,12 @@ export function QuotaRow({
               aria-valuemax={100}
               aria-valuenow={w.value}
               aria-valuetext={w.text + " " + mode}
-              className="mt-1.5 h-1.25 overflow-hidden rounded-full bg-foreground/10"
+              className="mt-1.5 h-1 overflow-hidden rounded-full bg-foreground/10"
             >
               <div
                 className={cn(
                   "h-full rounded-full",
-                  w.low ? "bg-orange" : stale ? "bg-muted-foreground" : "bg-green",
+                  w.low ? "bg-orange-solid" : stale ? "bg-muted-foreground" : "bg-foreground/70",
                 )}
                 style={{ width: w.value + "%" }}
               />

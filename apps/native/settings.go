@@ -23,7 +23,6 @@ var configurationPages = []routeLabel{
 	{locales.General, workspaceWebRoute("/settings/general")},
 	{locales.Providers, workspaceWebRoute("/settings/providers")},
 	{locales.Runners, workspaceWebRoute("/settings/runners")},
-	{locales.Secrets, workspaceWebRoute("/settings/secrets")},
 	{locales.About, workspaceWebRoute("/settings/about")},
 }
 

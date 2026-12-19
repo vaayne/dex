@@ -28,6 +28,7 @@ import { errorText, refreshRunners } from "../lib/queries";
 import { Confirm } from "./confirm";
 import { RunnerDialog } from "./runner-dialog";
 import { RunnerInstall } from "./runner-install";
+import { RunnerDesktop } from "./runner-desktop";
 import { Failure, Loading, Spinner } from "./feedback";
 import { Field, Select } from "./form";
 import { Facts, Mono, Panel, Section } from "./page";
@@ -36,7 +37,7 @@ import { ImportSshConfigDialog } from "./ssh-import-dialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
-export function Runners() {
+export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
   const query = useQuery({
     ...listRunnersOptions(),
     refetchInterval: ({ state }) => (state.data?.runners.some((env) => env.kind === "runner") ? 5000 : false),
@@ -108,12 +109,30 @@ export function Runners() {
                 ["Disk", <Mono key="w">{"Persistent · <dataDir>/agents/<bot-id>/workspace"}</Mono>],
               ]}
             />
+            <div className="flex flex-col gap-2 border-t border-border p-3">
+              <RunnerDesktop
+                runnerId="local"
+                runnerName="Local"
+                online
+                autoOpen={desktopRunnerId === "local"}
+              />
+            </div>
           </Panel>
+
+          {desktopRunnerId &&
+          desktopRunnerId !== "local" &&
+          envs.length > 0 &&
+          !envs.some((env) => env.id === desktopRunnerId) ? (
+            <p className="text-sm text-muted-foreground">
+              No Runner with that ID. Open a Runner below to use its desktop.
+            </p>
+          ) : null}
 
           {envs.map((env) => (
             <RunnerCard
               key={env.id}
               env={env}
+              autoOpenDesktop={desktopRunnerId === env.id}
               serverVersion={serverVersion}
               users={usersByEnv.get(env.id) ?? []}
               sshHosts={sshHosts}
@@ -190,10 +209,12 @@ function RunnerCard({
   serverVersion,
   users,
   sshHosts,
+  autoOpenDesktop = false,
   onEdit,
   onRemove,
 }: {
   env: Runner;
+  autoOpenDesktop?: boolean;
   serverVersion?: string;
   users: Bot[];
   sshHosts: SshHostEntry[];
@@ -361,6 +382,12 @@ function RunnerCard({
       {isRunner ? (
         <div className="flex flex-col gap-2 border-t border-border p-3">
           <RunnerInstall runnerId={env.id} />
+          <RunnerDesktop
+            runnerId={env.id}
+            runnerName={env.name}
+            online={env.runner?.online ?? false}
+            autoOpen={autoOpenDesktop}
+          />
           <div className="flex flex-wrap gap-2">
             <Button
               size="xs"

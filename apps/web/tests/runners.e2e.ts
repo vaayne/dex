@@ -116,6 +116,7 @@ test("a new session can select a sandbox and shows a disconnected runner", async
   const { id: sessionId }: { id: number } = await session.json();
   const { id: sandboxId }: { id: string } = await sandbox.json();
   await app.open(`/b/${botId}/s/${sessionId}`);
+  await screen.getByRole("button", "Session settings", { exact: true }).click();
   await screen.getByRole("button", "Session location", { exact: true }).click();
   const settings = screen.getByRole("dialog", "Session location", { exact: true });
   const picker = settings.getByRole("combobox", "Runner", { exact: true });
@@ -222,6 +223,7 @@ test("a new Session inherits the Bot model level and SSH workdir", async ({ app,
     expect(copy.thinkingLevel).toBe("high");
     const session = await (await fetch(bots + "/" + copy.id + "/sessions", { method: "POST" })).json();
     await app.open(`/b/${copy.id}/s/${session.id}`);
+    await screen.getByRole("button", "Session settings", { exact: true }).click();
     await expect(screen.getByRole("button", "Session location", { exact: true })).toHaveAttribute(
       "title",
       name,

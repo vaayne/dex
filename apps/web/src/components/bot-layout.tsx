@@ -3,18 +3,22 @@ import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Monitor } from "lucide-react";
 
 import type { Bot, Session } from "../api/generated/types.gen";
 import {
   getSessionOptions,
   getMainSessionOptions,
   listBotsOptions,
+  listRunnersOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { SessionTitle, MainTimeline } from "../routes/session";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import { BotNavigation } from "./bot-navigation";
+import { ChatRunnerDesktop } from "./runner-desktop";
+import { Button } from "./ui/button";
+import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
 import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
@@ -50,8 +54,6 @@ function botPageCrumbs(segment: string | undefined, detail: string | undefined):
     case "integrations":
     case "skills":
       return [{ label: "Settings", to: "/b/$botId/bot" }, { label: "Integrations" }];
-    case "secrets":
-      return [{ label: "Settings", to: "/b/$botId/bot" }, { label: "Secrets" }];
     case "channels":
       return [
         { label: "Settings", to: "/b/$botId/bot" },
@@ -131,6 +133,34 @@ export function buildEmbeddedTitleMessage(
   return message;
 }
 
+type EmbeddedDesktopMessage = {
+  op: "embeddedDesktop";
+  route: string;
+  available: boolean;
+  open: boolean;
+  runnerName: string;
+};
+
+export type EmbeddedDesktopState = { available: boolean; open: boolean; runnerName: string };
+
+/**
+ * The native shell mirrors this toggle in its own top-right session actions
+ * (the Web header is hidden in embedded panes), so the pane reports the
+ * entry's availability, open state, and Runner name on every change.
+ */
+export function buildEmbeddedDesktopMessage(
+  route: string,
+  desktop: EmbeddedDesktopState,
+): EmbeddedDesktopMessage {
+  return {
+    op: "embeddedDesktop",
+    route,
+    available: desktop.available,
+    open: desktop.available && desktop.open,
+    runnerName: desktop.available ? desktop.runnerName : "",
+  };
+}
+
 /**
  * Keep Main mounted after a visit to preserve its stream and draft. Native panes mount it
  * even on direct entry to a subpage because the stream forwards live Main notices to the host.
@@ -202,6 +232,41 @@ function BotPane({ settings }: { settings: Settings }) {
 
   const main = useQuery({ ...getMainSessionOptions({ path: { botId } }), enabled: onMain });
   const shown = onMain ? main.data : openSession > 0 ? session.data : undefined;
+
+  // The chat desktop follows the session's effective Runner, but only once
+  // that binding is confirmed. While the session is loading there is no safe
+  // default: a child session may override the bot's Runner, and guessing
+  // would briefly point the panel (and its input) at the wrong machine.
+  // Switching bot, leaving the chat routes, or changing binding closes the
+  // panel and disconnects; it never follows to a new machine, and reopening
+  // is always an explicit click.
+  const chatRoute = onMain || openSession > 0;
+
+  const effectiveRunnerId = shown ? effectiveSessionRunner(shown, settings.bot) : "";
+
+  const runners = useQuery({ ...listRunnersOptions(), refetchInterval: 10000 });
+
+  // The local Runner is the workspace host itself; it is not a registered
+  // environment, so synthesize its entry instead of looking it up.
+  const desktopRunner =
+    effectiveRunnerId === "local"
+      ? { id: "local", name: "Local", kind: "local", runner: { online: true } }
+      : runners.data?.runners.find((env) => env.id === effectiveRunnerId);
+
+  const desktopAvailable =
+    Boolean(shown) && chatRoute && (effectiveRunnerId === "local" || desktopRunner?.kind === "runner");
+
+  const [desktopOpen, setDesktopOpen] = useState(false);
+
+  const [desktopBinding, setDesktopBinding] = useState(`${botId}:${effectiveRunnerId}`);
+
+  const binding = `${botId}:${chatRoute ? effectiveRunnerId : ""}`;
+
+  if (binding !== desktopBinding) {
+    setDesktopBinding(binding);
+    setDesktopOpen(false);
+  }
+
   const embedded = isEmbeddedNativeWeb();
   const mountMain = onMain || visitedMain || isNativeWorkspace();
 
@@ -255,6 +320,44 @@ function BotPane({ settings }: { settings: Settings }) {
 
   const isChat = onMain || openSession > 0;
   const isMain = onMain || Boolean(shown?.main);
+  const desktopRunnerName = desktopRunner?.name ?? "";
+  const desktopEntryAvailable = desktopAvailable && Boolean(desktopRunner);
+
+  // Embedded panes hide the Web header, so the native shell renders the same
+  // entry in its top-right session actions from this report and sends
+  // dex-native-desktop-toggle back when pressed. The composer hosts neither.
+  useEffect(() => {
+    if (!embedded || !isChat) return;
+
+    const message = buildEmbeddedDesktopMessage(path, {
+      available: desktopEntryAvailable,
+      open: desktopOpen,
+      runnerName: desktopRunnerName,
+    });
+
+    const report = () =>
+      queueMicrotask(() => {
+        if (location.pathname === path) postNativeHost(message);
+      });
+
+    report();
+
+    window.addEventListener("dex-host-ready", report);
+
+    return () => window.removeEventListener("dex-host-ready", report);
+  }, [embedded, isChat, path, desktopEntryAvailable, desktopOpen, desktopRunnerName]);
+
+  useEffect(() => {
+    if (!embedded) return;
+
+    const toggle = () => {
+      if (desktopEntryAvailable) setDesktopOpen((value) => !value);
+    };
+
+    window.addEventListener("dex-native-desktop-toggle", toggle);
+
+    return () => window.removeEventListener("dex-native-desktop-toggle", toggle);
+  }, [embedded, desktopEntryAvailable]);
 
   return (
     <InPaneContext.Provider value>
@@ -313,6 +416,23 @@ function BotPane({ settings }: { settings: Settings }) {
             <div className="flex shrink-0 items-center justify-end gap-1">
               {isChat ? (
                 <>
+                  {desktopAvailable && desktopRunner ? (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-pressed={desktopOpen}
+                      aria-label={`Remote desktop: ${desktopRunner.name}`}
+                      title={`Remote desktop: ${desktopRunner.name}`}
+                      className={cn(
+                        "size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8 pointer-coarse:size-11",
+                        desktopOpen && "bg-accent text-foreground",
+                      )}
+                      onClick={() => setDesktopOpen((value) => !value)}
+                    >
+                      <Monitor aria-hidden className="size-4 shrink-0" />
+                    </Button>
+                  ) : null}
                   <BotNavigation bot={settings.bot} sessionId={shown?.id} />
                   <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
                 </>
@@ -321,11 +441,30 @@ function BotPane({ settings }: { settings: Settings }) {
             </div>
           </header>
         ) : null}
-        <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div inert={!onMain} className={cn("min-h-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
+        <div
+          className={cn(
+            "dex-pane-body flex min-h-0 flex-1 overflow-hidden",
+            desktopOpen && desktopAvailable ? "desktop-host" : "flex-col",
+          )}
+        >
+          <div inert={!onMain} className={cn("min-h-0 min-w-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
             {mountMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
           </div>
           {!onMain ? <Outlet /> : null}
+          {desktopOpen && desktopAvailable && desktopRunner ? (
+            <aside
+              key={binding}
+              aria-label={`Remote desktop of ${desktopRunner.name}`}
+              className="desktop-aside"
+            >
+              <ChatRunnerDesktop
+                runnerId={effectiveRunnerId}
+                runnerName={desktopRunner.name}
+                online={desktopRunner.runner?.online ?? false}
+                onClose={() => setDesktopOpen(false)}
+              />
+            </aside>
+          ) : null}
         </div>
       </section>
     </InPaneContext.Provider>
@@ -362,7 +501,7 @@ function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path:
           />
         }
       >
-        <BotAvatar bot={bot} className="size-5 shrink-0 rounded-md text-xs" />
+        <BotAvatar bot={bot} className="size-6 shrink-0 rounded-md text-xs" />
         <span className={cn("truncate", !onMain && "max-w-20 sm:max-w-28")}>{bot.name}</span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </DropdownMenuTrigger>
@@ -388,7 +527,7 @@ function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path:
               role="img"
               aria-label="Unsaved draft"
               title="Unsaved draft"
-              className="ml-auto size-2 rounded-full bg-orange"
+              className="ml-auto size-2 rounded-full bg-orange-solid"
             />
           ) : null}
         </DropdownMenuItem>
@@ -404,7 +543,7 @@ function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path:
               role="img"
               aria-label="Latest run failed"
               title="Latest run failed"
-              className="ml-auto size-2 rounded-full bg-red"
+              className="ml-auto size-2 rounded-full bg-red-solid"
             />
           ) : null}
         </DropdownMenuItem>

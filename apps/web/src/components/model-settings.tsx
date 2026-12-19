@@ -13,7 +13,7 @@ import { WorkdirRow } from "./workdir";
 
 // Pickers open a popover, but they look like the Selects in the same form.
 const pickerClass =
-  "flex h-9 w-full items-center justify-between gap-2 rounded-md bg-card px-3 text-left text-sm text-foreground shadow-card outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring sm:w-[220px]";
+  "flex h-9 w-full items-center justify-between gap-2 rounded-dex-field border border-input bg-background px-3 text-left text-sm text-foreground outline-none transition-[border-color,background-color] hover:border-ring/50 hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 sm:w-[220px]";
 
 function Chevron() {
   return (

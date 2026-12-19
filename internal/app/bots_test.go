@@ -29,6 +29,7 @@ type apiBot struct {
 	ModelID          string     `json:"modelId"`
 	ThinkingLevel    string     `json:"thinkingLevel"`
 	Instructions     string     `json:"instructions"`
+	Avatar           string     `json:"avatar"`
 	Workdir          botWorkdir `json:"workdir"`
 }
 

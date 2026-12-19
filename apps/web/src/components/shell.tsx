@@ -30,7 +30,6 @@ import {
   useNativeOverlayCount,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
-import { Activity, ActivityPanel, useActivityPanel } from "./activity";
 import { InPaneContext, ShellContext } from "./page";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
@@ -50,7 +49,7 @@ const padTouchSidebarQuery =
 export const padSidebarWidth = 320;
 
 function usePadTouchSidebar() {
-  const [pad, setPad] = useState(() => matchMedia(padTouchSidebarQuery).matches);
+  const [pad, setPad] = useState(() => globalThis.matchMedia?.(padTouchSidebarQuery).matches ?? false);
 
   useEffect(() => {
     const query = matchMedia(padTouchSidebarQuery);
@@ -78,7 +77,9 @@ function useSidebarLayout() {
     if (saved >= sidebarWidth.min && saved <= sidebarWidth.max) return saved;
 
     // Coarse pointers (iPad landscape) start in the same 320px band as portrait.
-    return matchMedia("(pointer: coarse)").matches ? padSidebarWidth : sidebarWidth.default;
+    return (globalThis.matchMedia?.("(pointer: coarse)").matches ?? false)
+      ? padSidebarWidth
+      : sidebarWidth.default;
   });
 
   const commit = useCallback((next: SidebarMode, nextWidth: number) => {
@@ -188,9 +189,7 @@ function FullShell() {
 
   const attention = attentionCount > 0;
 
-  const statuses = new Map(
-    (bots.data?.bots ?? []).map((bot) => [bot.id!, botStatus(bot.id!, summary.data, bot.activity)]),
-  );
+  const statuses = new Map((bots.data?.bots ?? []).map((bot) => [bot.id!, botStatus(bot.id!, summary.data)]));
 
   const [menu, setMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -386,8 +385,6 @@ function FullShell() {
     }
   }, [bots.isSuccess, summary.data, path]);
 
-  const { open: activityOpen, toggle: toggleActivity } = useActivityPanel();
-
   const shell = useMemo(() => {
     return {
       openDrawer: () => setMenu(true),
@@ -395,7 +392,6 @@ function FullShell() {
       nativeMobileTabs,
       mobileParent: nativeMobileTabs ? parent : null,
       attention,
-      activity: <Activity open={activityOpen} toggle={toggleActivity} />,
       sidebar: {
         open: sidebarOpen,
         rail: sidebarMode === "rail",
@@ -403,17 +399,7 @@ function FullShell() {
         attention,
       },
     };
-  }, [
-    activityOpen,
-    toggleActivity,
-    attention,
-    changeSearch,
-    nativeMobileTabs,
-    parent,
-    sidebarMode,
-    sidebarOpen,
-    toggleSidebar,
-  ]);
+  }, [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar]);
 
   useSystemTheme(bots.isSuccess);
   useChatWidthSync(bots.isSuccess);
@@ -495,7 +481,6 @@ function FullShell() {
             attentionCount={attentionCount}
             className="w-[320px]"
             mobileDrawer
-            sessions={summary.data?.sessions}
             onSearch={shell.openSearch}
             lead={null}
           />
@@ -555,13 +540,12 @@ function FullShell() {
             </BotContext.Provider>
           </main>
         </div>
-        {activityOpen && toggleActivity && <ActivityPanel close={toggleActivity} />}
       </div>
       <Dialog open={menu && !padTouch} onOpenChange={setMenu}>
         <DialogContent
           showCloseButton={false}
           aria-label="Navigation"
-          className="fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 animate-[drawer-in_240ms_var(--ease-out-strong)_both] flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden"
+          className="fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden"
         >
           <Sidebar
             path={path}

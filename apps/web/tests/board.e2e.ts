@@ -811,7 +811,7 @@ test("collapses a long Task brief by default and expands it on demand", async ({
     "Line 2: Keep Needs You as the single primary focal anchor on the page.",
     "Line 3: Verify Task Detail places the composer directly above a newest-first timeline.",
     "Line 4: Confirm the right context rail only renders when context cards exist.",
-    "Line 5: Preserve mobile 44px touch targets and Teapot Precision tokens across viewports.",
+    "Line 5: Preserve mobile 44px touch targets and Dex Design System tokens across viewports.",
   ].join("\n");
 
   const { data: task } = await createTask({

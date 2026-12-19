@@ -50,6 +50,10 @@ fi
 if touched '^apps/web/'; then
   job web .mise/scripts/check-web static
 fi
+# Native design lint also reads radii from the shared Web theme.
+if touched '^(apps/native/|apps/web/theme/tokens\.json$)'; then
+  job native-colors .mise/scripts/check-native-colors
+fi
 
 assets=true
 if touched '(^go\.(mod|sum)$|^\.golangci\.yml$|\.go$|^(cmd|internal|plugins)/|^apps/(web|assets|native)/)'; then

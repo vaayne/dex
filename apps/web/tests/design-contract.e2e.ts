@@ -1,0 +1,583 @@
+import { readdir } from "node:fs/promises";
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+
+const coreRoutes = ["/", "/board", "/settings"] as const;
+
+// Framed and in-pane pages name themselves with a display-weight page title:
+// the 24px display tier standalone, the compact semibold pane header when
+// embedded. Chat uses a medium-weight session header by design (DESIGN
+// section 5), so it is held to the background-layer floor only.
+const titledRoutes: readonly string[] = ["/board", "/settings"];
+
+test.describe("design contracts", () => {
+  test("core pages keep a display-weight page title and two background layers", async ({ browser }) => {
+    for (const route of coreRoutes) {
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      await browser.goto(route, { waitUntil: "networkidle" });
+
+      // Hierarchy floor: framed/in-pane pages carry their title at display
+      // weight (>= 560) on #page-title.
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      const titleTier = await browser.evaluate(() => {
+        const el = document.querySelector("#page-title");
+
+        if (!el) return false;
+        const style = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+
+        return (
+          style.display !== "none" &&
+          style.visibility !== "hidden" &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          parseFloat(style.fontSize) >= 24 &&
+          parseInt(style.fontWeight, 10) >= 560
+        );
+      });
+
+      if (titledRoutes.includes(route))
+        expect(titleTier, `${route} has no display-tier page title`).toBe(true);
+
+      // Hierarchy floor: at least two distinguishable background layers
+      // (sidebar canvas, page field, first card panel).
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      const layers = await browser.evaluate(() => {
+        const bg = (el: Element | null) => (el ? getComputedStyle(el).backgroundColor : "");
+
+        // <main> itself is transparent; the page field is its first child section.
+        const candidates = [
+          document.querySelector("#desktop-sidebar"),
+          document.querySelector("main")?.firstElementChild,
+          document.querySelector(".dex-group"),
+        ].map(bg);
+
+        return new Set(candidates.filter((c) => c && c !== "rgba(0, 0, 0, 0)" && c !== "transparent")).size;
+      });
+
+      expect(layers, `${route} has fewer than two background layers`).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  test("mobile primary actions meet the touch target contract", async ({ app, browser }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+      });
+    });
+    await app.open("/");
+
+    await expect(
+      browser.locator('button[aria-label="Attach files"], button[aria-label^="Send"]').first(),
+    ).toBeVisible();
+
+    const sizes = await browser.evaluate(() =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          'button[aria-label="Attach files"], button[aria-label^="Send"]',
+        ),
+      ].flatMap((node) =>
+        node.getBoundingClientRect().width > 0
+          ? [{ width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height }]
+          : [],
+      ),
+    );
+
+    expect(sizes.length).toBeGreaterThan(0);
+
+    for (const size of sizes) {
+      expect(size.width).toBeGreaterThanOrEqual(44);
+      expect(size.height).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  test("embedded mode does not render desktop sidebar", async ({ app, browser }) => {
+    await browser.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+      });
+      Object.assign(window, {
+        __dexHostToken: "design-contract",
+        dexHost: { postMessage: () => undefined },
+      });
+    });
+    await app.open("/board");
+    await expect(browser.locator("#desktop-sidebar")).toHaveCount(0);
+  });
+
+  test("sidebar rows share first-column and text-start geometry at every width", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    const measure = () => {
+      const sidebar = document.querySelector<HTMLElement>("#desktop-sidebar");
+
+      if (!sidebar) return null;
+
+      const sidebarLeft = sidebar.getBoundingClientRect().left;
+
+      const row = (el: Element | null) => {
+        if (!el) return null;
+
+        const rect = el.getBoundingClientRect();
+        const lead = el.children[0]?.getBoundingClientRect();
+        const textSpan = el.children[1];
+
+        const textNode = [...el.childNodes].find(
+          (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim(),
+        );
+
+        const range = document.createRange();
+
+        if (textSpan) range.selectNodeContents(textSpan);
+        else if (textNode) range.selectNodeContents(textNode);
+
+        const text = textSpan || textNode ? range.getBoundingClientRect() : undefined;
+
+        return {
+          height: rect.height,
+          leadCenter: lead ? lead.left + lead.width / 2 : 0,
+          textStart: text ? text.left : 0,
+          edge: sidebarLeft,
+        };
+      };
+
+      return {
+        sidebarWidth: sidebar.getBoundingClientRect().width,
+        bot: row(sidebar.querySelector('nav[aria-label="Bots"] a[href^="/b/"]')),
+        session: row(sidebar.querySelector('nav[aria-label="Sessions"] a[href^="/b/"]')),
+        all: row(sidebar.querySelector('a[href="/sessions"]')),
+        separatorTabIndex: sidebar.querySelector('[aria-label="Resize sidebar"]')?.getAttribute("tabindex"),
+      };
+    };
+
+    for (const width of [180, 260, 380]) {
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      await browser.addInitScript((w: number) => {
+        if (location.protocol === "about:") return;
+        localStorage.setItem("dex-sidebar", "open");
+        localStorage.setItem("dex-sidebar-width", String(w));
+        localStorage.setItem(
+          "dex-recent-sessions",
+          JSON.stringify([{ botId: "default", id: 7, title: "Geometry probe", at: 1 }]),
+        );
+      }, width);
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      await app.open("/");
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      const measured = await browser.evaluate(measure);
+
+      expect(measured, `sidebar measures at width ${width}`).not.toBeNull();
+      expect(Math.abs(measured!.sidebarWidth - width)).toBeLessThanOrEqual(1);
+
+      const rows = [measured!.bot, measured!.session, measured!.all];
+      expect(rows.every(Boolean), `bot, session, and all-sessions rows render at width ${width}`).toBe(true);
+
+      const centers = rows.map((r) => r!.leadCenter);
+      const starts = rows.map((r) => r!.textStart - r!.edge);
+      expect(Math.max(...centers) - Math.min(...centers), "first-column centers align").toBeLessThanOrEqual(
+        1,
+      );
+      expect(Math.max(...starts) - Math.min(...starts), "text starts align").toBeLessThanOrEqual(1);
+
+      for (const start of starts) expect(Math.abs(start - 46)).toBeLessThanOrEqual(1.5);
+
+      for (const r of rows) expect(Math.abs(r!.height - 36)).toBeLessThanOrEqual(1);
+    }
+
+    // Collapsed rail: 52px wide, 36px targets, keyboard-resizable.
+    // eslint-disable-next-line no-await-in-loop -- rail follows the width sweep on the same page
+    await browser.addInitScript(() => {
+      if (location.protocol !== "about:") localStorage.setItem("dex-sidebar", "rail");
+    });
+    // eslint-disable-next-line no-await-in-loop -- rail follows the width sweep on the same page
+    await app.open("/");
+
+    // eslint-disable-next-line no-await-in-loop -- rail follows the width sweep on the same page
+    const rail = await browser.evaluate(() => {
+      const sidebar = document.querySelector<HTMLElement>("#desktop-sidebar");
+      const bot = sidebar?.querySelector('nav[aria-label="Bots"] a[href^="/b/"]')?.getBoundingClientRect();
+
+      return {
+        width: sidebar?.getBoundingClientRect().width ?? 0,
+        botWidth: bot?.width ?? 0,
+        botHeight: bot?.height ?? 0,
+        separatorTabIndex: sidebar?.querySelector('[aria-label="Resize sidebar"]')?.getAttribute("tabindex"),
+      };
+    });
+
+    expect(Math.abs(rail.width - 52)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rail.botWidth - 36)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rail.botHeight - 36)).toBeLessThanOrEqual(1);
+    expect(rail.separatorTabIndex).toBe("0");
+
+    // Mobile drawer rows keep a 44px minimum height.
+    await browser.setViewport({ width: 390, height: 800 });
+    await screen.getByRole("button", /^Open navigation/).click();
+
+    const drawerBot = await browser.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"][aria-label="Navigation"]');
+      const link = dialog?.querySelector('a[href^="/b/"]');
+
+      return {
+        height: link?.getBoundingClientRect().height ?? 0,
+        minHeight: link ? parseFloat(getComputedStyle(link).minHeight) : 0,
+      };
+    });
+
+    expect(drawerBot.minHeight).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(drawerBot.height - Math.max(drawerBot.minHeight, 36))).toBeLessThanOrEqual(1);
+  });
+
+  test("sidebar recent rows hide machine payload titles and keep bracketed readable titles", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.addInitScript(() => {
+      if (location.protocol === "about:") return;
+      localStorage.setItem("dex-sidebar", "open");
+      localStorage.setItem(
+        "dex-recent-sessions",
+        JSON.stringify([
+          { botId: "default", id: 421, title: 'bash {"command":"echo hello"}', at: 3 },
+          { botId: "default", id: 422, title: 'session_report {"text":"done"}', at: 2 },
+          { botId: "default", id: 423, title: "[iOS] 修复设置页", at: 1 },
+        ]),
+      );
+    });
+    await app.open("/");
+
+    const recent = screen.getByRole("region", { name: "Recent" });
+
+    await expect(recent.getByText("[iOS] 修复设置页")).toBeVisible();
+    await expect(recent.getByText(/bash \{"command"/)).toHaveCount(0);
+    await expect(recent.getByText(/session_report/)).toHaveCount(0);
+
+    const labels = await browser.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('section[aria-label="Recent"] a')].map((a) =>
+        a.getAttribute("aria-label"),
+      ),
+    );
+
+    expect(labels.some((label) => label?.startsWith("[iOS] 修复设置页"))).toBe(true);
+    expect(labels.some((label) => label?.includes("bash"))).toBe(false);
+    expect(labels.some((label) => label?.includes("session_report"))).toBe(false);
+  });
+
+  test("core pages carry at most one accent-emphasis action", async ({ browser }) => {
+    for (const route of coreRoutes) {
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      await browser.goto(route, { waitUntil: "networkidle" });
+
+      // eslint-disable-next-line no-await-in-loop -- routes share one page and must load in order
+      const accents = await browser.evaluate(
+        () =>
+          [...document.querySelectorAll<HTMLElement>('[data-emphasis="accent"]')].filter((el) => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+
+            return (
+              rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden"
+            );
+          }).length,
+      );
+
+      expect(accents, `${route} shows competing accent actions`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("keyboard focus shows a visible ring on core pages", async ({ app, browser }) => {
+    await app.open("/board");
+
+    let ring = "";
+
+    for (let tab = 0; tab < 24 && !ring; tab++) {
+      // eslint-disable-next-line no-await-in-loop -- tabs must land in order
+      await browser.keyboard.press("Tab");
+      // eslint-disable-next-line no-await-in-loop -- tabs must land in order
+      ring = await browser.evaluate(() => {
+        const el = document.activeElement;
+
+        if (!el || el === document.body) return "";
+        const style = getComputedStyle(el);
+        const outlined = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+        const ringed = style.boxShadow !== "none";
+
+        return outlined || ringed
+          ? `${el.tagName.toLowerCase()} outline=${style.outlineWidth} shadow=${style.boxShadow.slice(0, 40)}`
+          : "";
+      });
+    }
+
+    expect(ring, "no tab stop showed a focus ring within 24 tabs").not.toBe("");
+  });
+
+  test("reduced motion collapses transition durations", async ({ app, browser }) => {
+    await app.open("/board");
+    await browser.emulateMedia({ reducedMotion: "reduce" });
+
+    const probe = await browser.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("button");
+
+      if (!el) return null;
+
+      return {
+        mediaMatches: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        transitionDuration: parseFloat(getComputedStyle(el).transitionDuration),
+      };
+    });
+
+    expect(probe?.mediaMatches).toBe(true);
+    expect(probe?.transitionDuration ?? 1).toBeLessThanOrEqual(0.001);
+  });
+
+  test("design preview is unavailable in the production build", async ({ app, browser, screen }) => {
+    await app.open("/design-preview");
+    await expect(screen.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await expect(browser.locator("#page-title")).not.toHaveText("Design system preview");
+    const assets = await readdir("dist/assets");
+    expect(assets.filter((name) => name.startsWith("design-preview-"))).toEqual([]);
+  });
+
+  test("chat prose uses the spacious body line height and the composer shows a focus ring", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open("/");
+    const baseUrl = new URL(await browser.url()).origin;
+    const botRes = await fetch(`${baseUrl}/api/bots/default`);
+    const bot = await botRes.json();
+
+    await fetch(`${baseUrl}/api/bots/default`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...bot, provider: "faux", modelId: "echo" }),
+    });
+    await app.open("/b/default");
+
+    const prompt = `Body rhythm probe ${Date.now()}`;
+    const composer = screen.getByRole("textbox", "Message Dex");
+
+    await composer.waitFor();
+    await composer.fill(prompt);
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByText(`echo: ${prompt}`, { exact: true })).toBeVisible();
+
+    const prose = await browser.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("article p");
+
+      if (!el) return null;
+      const style = getComputedStyle(el);
+
+      return { ratio: parseFloat(style.lineHeight) / parseFloat(style.fontSize) };
+    });
+
+    expect(prose, "seeded chat answer renders a paragraph").not.toBeNull();
+    expect(prose!.ratio, "Body prose line height is the Spectrum 150% spacious value").toBeGreaterThan(1.4);
+    expect(prose!.ratio).toBeLessThan(1.6);
+
+    // A CJK-dominant reply takes the Spectrum CJK Body line height (170%).
+    const cjkPrompt = `请用三句话总结发布流程，并说明每一步的注意事项与回滚办法。`;
+
+    await composer.fill(cjkPrompt);
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByText(`echo: ${cjkPrompt}`, { exact: true }).first()).toBeVisible();
+
+    const cjkProse = await browser.evaluate((needle) => {
+      const el = [...document.querySelectorAll<HTMLElement>("article p")].find((node) =>
+        node.textContent?.includes(needle),
+      );
+
+      if (!el) return null;
+      const style = getComputedStyle(el);
+
+      return { ratio: parseFloat(style.lineHeight) / parseFloat(style.fontSize) };
+    }, "请用三句话总结发布流程");
+
+    expect(cjkProse, "seeded chat answer renders the CJK paragraph").not.toBeNull();
+    expect(cjkProse!.ratio, "CJK Body prose line height is the Spectrum 170% value").toBeGreaterThan(1.6);
+    expect(cjkProse!.ratio).toBeLessThan(1.8);
+
+    const ring = await browser.evaluate(() => {
+      const box = document.querySelector<HTMLElement>("form textarea")?.closest("form");
+
+      if (!box) return "";
+      const target = box.querySelector<HTMLElement>("textarea");
+
+      target?.focus();
+
+      return getComputedStyle(box).boxShadow;
+    });
+
+    expect(ring, "composer shell shows a ring while its textarea is focused").not.toBe("none");
+  });
+
+  test("board groups align card edges and panel surfaces stay unshadowed", async ({ app, browser }) => {
+    await app.open("/board");
+
+    const board = await browser.evaluate(() => {
+      const section = (label: string) =>
+        document.querySelector<HTMLElement>(`section[aria-label="${label}"]`);
+
+      const needs = section("Needs you");
+      const next = section("Up Next");
+      const needsTitle = needs?.querySelector("h2");
+      const nextTitle = next?.querySelector("h2");
+      const needsCard = needs?.querySelector(".dex-group");
+      const nextCard = next?.querySelector(".dex-group");
+
+      if (!needs || !next || !needsTitle || !nextTitle || !needsCard || !nextCard) return null;
+
+      return {
+        edgeDelta: Math.abs(needsCard.getBoundingClientRect().left - nextCard.getBoundingClientRect().left),
+        titleColors: [getComputedStyle(needsTitle).color, getComputedStyle(nextTitle).color],
+        needsBorderLeft: parseFloat(getComputedStyle(needsCard).borderLeftWidth),
+      };
+    });
+
+    if (board) {
+      expect(board.edgeDelta, "Needs you and Up Next cards share one left edge").toBeLessThanOrEqual(1);
+      expect(board.titleColors[0], "group titles share one ink; the dot carries the emphasis").toBe(
+        board.titleColors[1],
+      );
+      expect(board.needsBorderLeft).toBeGreaterThanOrEqual(1);
+    }
+
+    // Board keeps one visible Board title: the content heading. The pane
+    // title bar keeps its actions (keyboard hint) without repeating it.
+    const boardTitles = await browser.evaluate(() => {
+      const bar = document.querySelector(".dex-pane-titlebar");
+      const heading = document.querySelector("#page-title");
+
+      return {
+        barText: bar?.textContent?.trim() ?? "",
+        headingText: heading?.textContent?.trim() ?? "",
+        headingVisible: !!heading && heading.getBoundingClientRect().width > 0,
+      };
+    });
+
+    expect(boardTitles.headingText, "Board names itself in the content heading").toBe("Board");
+    expect(boardTitles.headingVisible).toBe(true);
+    expect(boardTitles.barText, "pane title bar does not repeat the Board heading").not.toContain("Board");
+    expect(boardTitles.barText, "pane title bar shows no fallback title either").not.toContain("dex");
+
+    // Board rows carry the bot's full identity: create a bot owning a
+    // ready task, pin it to a mascot different from its hash-derived
+    // default, then its Board rows must show that mascot (the same
+    // source the sidebar uses), not the hash fallback.
+    const boardBaseUrl = new URL(await browser.url()).origin;
+    const ownerName = `Avatar contract ${Date.now()}`;
+
+    const ownerBot = await (
+      await fetch(`${boardBaseUrl}/api/bots`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: ownerName, provider: "faux", modelId: "echo" }),
+      })
+    ).json();
+
+    // SAFETY: the create response above always carries the new bot's id.
+    const owner = ownerBot.id as string;
+
+    await fetch(`${boardBaseUrl}/api/tasks`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: `Avatar contract task ${Date.now()}`,
+        status: "ready",
+        assigneeBotId: owner,
+        note: "Verify Board rows keep the bot's chosen avatar.",
+      }),
+    });
+    await app.open("/board");
+
+    const currentPath = await browser.evaluate((botId) => {
+      const link = document.querySelector(`nav[aria-label="Bots"] a[href="/b/${botId}"]`);
+
+      return link?.querySelector("img")?.src ?? "";
+    }, owner);
+
+    const mascot =
+      ["cat", "dog", "fox", "bear", "owl", "robot"].find((name) => !currentPath.endsWith(`/${name}.webp`)) ??
+      "cat";
+
+    await fetch(`${boardBaseUrl}/api/bots/${owner}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...ownerBot, avatar: `mascot:${mascot}` }),
+    });
+
+    const pinnedBot = await (await fetch(`${boardBaseUrl}/api/bots/${owner}`)).json();
+
+    expect(pinnedBot.avatar, "bot accepts the pinned mascot avatar").toBe(`mascot:${mascot}`);
+    await app.open("/board");
+
+    // The ready task renders in Up Next; poll briefly for its row.
+    let rowAvatars: { name: string; path: string }[] = [];
+
+    for (let attempt = 0; attempt < 40 && rowAvatars.length === 0; attempt++) {
+      // eslint-disable-next-line no-await-in-loop -- polling row readiness in order
+      rowAvatars = await browser.evaluate((botName) => {
+        const pathOf = (src: string) => {
+          try {
+            return new URL(src).pathname;
+          } catch {
+            return src;
+          }
+        };
+
+        const rows: { name: string; path: string }[] = [];
+
+        for (const row of document.querySelectorAll('span[class*="w-28"]')) {
+          const name = row.querySelector("span")?.textContent?.trim().split(/\s+/).join(" ") ?? "";
+
+          if (name === botName) rows.push({ name, path: pathOf(row.querySelector("img")?.src ?? "") });
+        }
+
+        return rows;
+      }, ownerName);
+
+      // eslint-disable-next-line no-await-in-loop -- polling row readiness in order
+      if (rowAvatars.length === 0) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+
+    expect(rowAvatars.length, "owner bot appears on Board rows").toBeGreaterThan(0);
+    expect(
+      rowAvatars.every((row) => row.path === `/assets/bots/${mascot}.webp`),
+      "Board row avatars use the bot's chosen mascot, matching the sidebar source",
+    ).toBe(true);
+
+    await app.open("/settings/general");
+
+    const panel = await browser.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(".dex-group");
+
+      if (!el) return null;
+      const style = getComputedStyle(el);
+
+      return { shadow: style.boxShadow, border: parseFloat(style.borderTopWidth) };
+    });
+
+    expect(panel, "settings panel renders").not.toBeNull();
+    expect(panel!.shadow, "in-flow panels are not emphasized with a shadow").toBe("none");
+    expect(panel!.border, "panels separate with a hairline border").toBeGreaterThanOrEqual(1);
+  });
+
+  test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {
+    await app.open("/bots");
+
+    const trigger = screen.getByRole("button", { name: "New bot", exact: true }).first();
+    await trigger.focus();
+    await trigger.press("Enter");
+    const overlay = screen.getByRole("dialog").first();
+    await expect(overlay).toBeVisible();
+    expect(await browser.evaluate(() => document.activeElement !== document.body)).toBe(true);
+    await browser.keyboard.press("Escape");
+    await expect(overlay).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+});

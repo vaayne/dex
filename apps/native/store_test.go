@@ -272,6 +272,53 @@ func TestAttentionForBotCountsTaskAttention(t *testing.T) {
 	}
 }
 
+func TestUserSeesBotStatusOnlyFromMainSession(t *testing.T) {
+	t.Parallel()
+	now := int64(10 * time.Minute / time.Millisecond)
+	stalledAt := now - 1
+	question := &api.BoardAttentionQuestion{Id: "ask", Text: "Which one?", Options: []string{"Yes", "No"}}
+	taskAttention := []api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "idle"}}
+	board := &api.BoardAttention{
+		Sessions: []api.BoardAttentionSession{
+			// Main idle: the active child never lights the Bot dot.
+			{BotId: "idle", Id: 2, Title: "Child", State: api.BoardAttentionSessionStateRunning, Busy: true},
+			{BotId: "running", Id: 10, Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning, Busy: true},
+			{BotId: "queued", Id: 20, Title: "Main", Main: true, State: api.BoardAttentionSessionStateQueued},
+			{BotId: "waiting", Id: 30, Title: "Main", Main: true, State: api.BoardAttentionSessionStateAttention},
+			{BotId: "asked", Id: 40, Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning, Busy: true, Question: question},
+			{BotId: "stalled", Id: 50, Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning, Busy: true, StalledAt: &stalledAt},
+			{BotId: "offline", Id: 60, Title: "Main", Main: true, State: api.BoardAttentionSessionStateOffline, Busy: true},
+		},
+		TaskAttention: &taskAttention,
+		Automations:   []api.BoardAttentionAutomation{{Id: "auto", BotId: "idle", Name: "Daily", Setup: true}},
+		Results:       []api.AutomationResultSummary{{BotId: "idle"}},
+	}
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		store := &workspaceStore{
+			attention: core.NewSignal(cx, board),
+			now:       func() int64 { return now },
+		}
+		for _, check := range []struct {
+			bot  api.Bot
+			want string
+		}{
+			{api.Bot{ID: "idle", Activity: &api.BotActivity{ActiveSessions: 1}}, ""},
+			{api.Bot{ID: "running"}, "working"},
+			{api.Bot{ID: "queued"}, "working"},
+			{api.Bot{ID: "waiting"}, "needs"},
+			{api.Bot{ID: "asked"}, "needs"},
+			{api.Bot{ID: "stalled"}, "needs"},
+			{api.Bot{ID: "offline"}, ""},
+			{api.Bot{ID: "other"}, ""},
+		} {
+			if got := store.botStatus(check.bot); got != check.want {
+				t.Errorf("%s bot status = %q, want %q", check.bot.ID, got, check.want)
+			}
+		}
+		return core.View{}
+	})
+}
+
 func TestQuestionNotificationTitleIncludesTaskKeyAndBotName(t *testing.T) {
 	t.Parallel()
 	bots := []api.Bot{

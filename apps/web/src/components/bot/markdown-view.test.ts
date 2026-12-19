@@ -17,9 +17,7 @@ test("chat Markdown tables reset overflow-wrap and prevent header collapse", () 
   const html = renderToStaticMarkup(createElement(Markdown, { text: multiColumnTable }));
 
   expect(html).toContain("overflow-x-auto");
-  expect(html).toContain(
-    '<table class="w-full text-left text-sm leading-normal break-normal [overflow-wrap:normal]">',
-  );
+  expect(html).toContain('<table class="w-full text-left text-sm break-normal [overflow-wrap:normal]">');
   expect(html).toContain("whitespace-nowrap");
   expect(html).toContain("Desktop");
   expect(html).toContain("Pad");

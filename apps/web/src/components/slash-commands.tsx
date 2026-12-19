@@ -65,7 +65,7 @@ export function SlashMenu({
       id={id}
       role="listbox"
       aria-label="Commands"
-      className="absolute right-0 bottom-full left-0 z-10 mb-2 flex max-h-52 animate-[pop-in_160ms_var(--ease-out-strong)_both] flex-col overflow-y-auto overscroll-contain rounded-lg bg-card p-1 shadow-raised"
+      className="absolute right-0 bottom-full left-0 z-10 mb-2 flex max-h-52 dex-anim-pop-sm flex-col overflow-y-auto overscroll-contain rounded-lg bg-card p-1 shadow-raised"
     >
       {options.map((command, index) => (
         <div

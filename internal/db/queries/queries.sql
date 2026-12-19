@@ -12,6 +12,7 @@ UPDATE bots SET
     fallback_provider = @fallback_provider,
     fallback_model_id = @fallback_model_id,
     instructions = @instructions,
+    avatar = @avatar,
     main_instructions = @main_instructions,
     work_instructions = @work_instructions,
     context_window = @context_window,
@@ -22,6 +23,16 @@ WHERE id = @id;
 
 -- name: GetBot :one
 SELECT * FROM bots WHERE id = ?;
+
+-- name: GetBotAvatarImage :one
+SELECT content_type, data FROM bot_avatars WHERE bot_id = ?;
+
+-- name: SetBotAvatarImage :exec
+INSERT INTO bot_avatars (bot_id, content_type, data) VALUES (@bot_id, @content_type, @data)
+ON CONFLICT (bot_id) DO UPDATE SET content_type = excluded.content_type, data = excluded.data;
+
+-- name: DeleteBotAvatarImage :exec
+DELETE FROM bot_avatars WHERE bot_id = ?;
 
 -- name: ListBots :many
 -- Startup starts channels for these bots.
@@ -35,8 +46,8 @@ WHERE s.status = 'pending'
 GROUP BY c.bot_id;
 
 -- name: CreateBot :one
-INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, main_instructions, work_instructions, runner_id, cwd, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO bots (id, name, model_provider, model_id, thinking_level, fallback_provider, fallback_model_id, instructions, avatar, main_instructions, work_instructions, runner_id, cwd, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: EnsureSession :one

@@ -32,6 +32,7 @@ import { VersionCard } from "../components/bot/version-card";
 import { taskDeliverables, type VersionRef } from "../lib/tools";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -219,9 +220,9 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
 }
 
 function statusDotClass(status: TaskStatus) {
-  if (status === "in_review") return "size-2 shrink-0 rounded-full bg-orange";
+  if (status === "in_review") return "size-2 shrink-0 rounded-full bg-orange-solid";
 
-  if (status === "in_progress" || status === "done") return "size-2 shrink-0 rounded-full bg-green";
+  if (status === "in_progress" || status === "done") return "size-2 shrink-0 rounded-full bg-green-solid";
 
   if (status === "ready") return "size-2 shrink-0 rounded-full border-[1.5px] border-foreground/65";
 
@@ -260,8 +261,7 @@ function TaskPropertyStrip({
       <div className="flex flex-wrap items-center gap-2">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Status">
-            <span aria-hidden className={statusDotClass(task.status)} />
-            <span className="font-medium">{statusLabel[task.status]}</span>
+            <StatusBadge status={task.status} size="sm" />
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-44 p-1">
@@ -296,7 +296,7 @@ function TaskPropertyStrip({
 
         <Popover open={assigneeOpen} onOpenChange={setAssigneeOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Assignee Bot">
-            <BotAvatar bot={assignee} className="size-4 text-xs" />
+            <BotAvatar bot={assignee} className="size-5 text-xs" />
             <span className="font-medium">{assignee.name}</span>
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
@@ -312,7 +312,7 @@ function TaskPropertyStrip({
                 }}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
-                <BotAvatar bot={bot} className="size-4 text-xs" />
+                <BotAvatar bot={bot} className="size-5 text-xs" />
                 <span className="min-w-0 flex-1 truncate">{bot.name}</span>
                 {bot.id === task.assigneeBotId ? <Check className="size-3.5 text-foreground" /> : null}
               </button>
@@ -321,19 +321,20 @@ function TaskPropertyStrip({
         </Popover>
 
         {stateLabel ? (
-          <span
-            className={
-              stateLabel === "In progress"
-                ? "rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-                : "inline-flex h-8 items-center rounded-md bg-orange-tint px-2.5 text-xs font-medium text-orange"
+          <StatusBadge
+            status={
+              (stateLabel === "In progress"
+                ? "in_progress"
+                : stateLabel === "In review"
+                  ? "in_review"
+                  : stateLabel === "Blocked"
+                    ? "blocked"
+                    : "needs_attention") satisfies StatusBadgeStatus
             }
-          >
-            {stateLabel}
-          </span>
+            label={stateLabel}
+          />
         ) : task.blocked ? (
-          <span className="inline-flex h-8 items-center rounded-md bg-orange-tint px-2.5 text-xs font-medium text-orange">
-            Blocked
-          </span>
+          <StatusBadge status="blocked" />
         ) : null}
 
         {task.responsibleSessionId ? (
@@ -600,7 +601,7 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
                         aria-hidden
                         className={
                           session.state === "running"
-                            ? "size-2 shrink-0 rounded-full bg-green"
+                            ? "size-2 shrink-0 rounded-full bg-green-solid"
                             : "size-2 shrink-0 rounded-full bg-muted-foreground/35"
                         }
                       />
@@ -716,7 +717,7 @@ function TaskTimeline({
       {ordered.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">No activity yet.</p>
       ) : (
-        <ol className="relative space-y-3 pl-6 before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-px before:bg-border">
+        <ol className="relative space-y-3 pl-6 before:absolute before:top-2 before:bottom-2 before:left-2 before:w-px before:bg-border">
           {ordered.map((entry) => {
             const at = formatDistanceToNow(entry.createdAt, { addSuffix: true });
             const exactTime = new Date(entry.createdAt).toLocaleString();
@@ -730,7 +731,7 @@ function TaskTimeline({
                 >
                   <span
                     aria-hidden
-                    className="absolute top-2.5 -left-[21px] size-2 rounded-full border border-muted-foreground/50 bg-background"
+                    className="absolute top-2.5 -left-5 size-2 rounded-full border border-muted-foreground/50 bg-background"
                   />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {compactEntrySummary(entry, botOf)}
@@ -765,14 +766,14 @@ function TaskTimeline({
                   aria-hidden
                   className={
                     isExternal
-                      ? "absolute top-3.5 -left-[21px] size-2 rounded-full bg-muted-foreground/70"
-                      : "absolute top-3.5 -left-[21px] size-2 rounded-full bg-foreground/75"
+                      ? "absolute top-3.5 -left-5 size-2 rounded-full bg-muted-foreground/70"
+                      : "absolute top-3.5 -left-5 size-2 rounded-full bg-foreground/75"
                   }
                 />
                 <div className="overflow-hidden rounded-lg border border-border bg-card">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3.5 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {bot ? <BotAvatar bot={bot} className="size-4 text-xs" /> : null}
+                      {bot ? <BotAvatar bot={bot} className="size-5 text-xs" /> : null}
                       {isExternal ? (
                         <Badge variant="outline" className="text-xs">
                           External
@@ -909,6 +910,7 @@ export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assi
           <Button
             type="submit"
             size="sm"
+
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={!text.trim() || busy}
           >

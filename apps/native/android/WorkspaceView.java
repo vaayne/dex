@@ -16,6 +16,8 @@ import android.os.Bundle;
 import android.os.Message;
 import android.os.Process;
 import android.util.Base64;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -29,7 +31,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.TextView;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -298,6 +304,7 @@ public final class WorkspaceView extends FrameLayout {
     }
 
     private void resetHost() {
+        closeViewer();
         hostToken = null;
         if (events != null) events.hostReset();
     }
@@ -312,6 +319,138 @@ public final class WorkspaceView extends FrameLayout {
             // The request deadline releases the interception thread on a bad response.
         }
     }
+    private View viewer;
+
+    private View createViewer(String url) {
+        WebView view = null;
+        try {
+            if (origin != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                // Use the Dex workspace identity, including its port, never the Viewer hostname.
+                String workspace = local ? "local" : origin.toString();
+                String profile = "dex-viewer-" + UUID.nameUUIDFromBytes(workspace.getBytes(StandardCharsets.UTF_8));
+                view = new WebView(getContext());
+                WebViewCompat.setProfile(view, profile);
+                if (profile.equals(WebViewCompat.getProfile(view).getName())) return loadViewer(view, url);
+            }
+        } catch (RuntimeException | LinkageError unavailable) {
+            // A provider can reject profile creation even if it reports support.
+        }
+        if (view != null) view.destroy();
+        TextView message = new TextView(getContext());
+        message.setGravity(Gravity.CENTER);
+        message.setText("Remote desktop is disabled because this workspace cannot be isolated. Update Android System WebView and try again.");
+        return message;
+    }
+
+    private WebView loadViewer(WebView view, String url) {
+        WebSettings prefs = view.getSettings();
+        prefs.setJavaScriptEnabled(true);
+        prefs.setDomStorageEnabled(true);
+        prefs.setAllowFileAccess(false);
+        prefs.setAllowContentAccess(false);
+        prefs.setMediaPlaybackRequiresUserGesture(false);
+        prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        view.setWebViewClient(new WebViewClient());
+        view.setWebChromeClient(new WebChromeClient());
+        view.loadUrl(url);
+        return view;
+    }
+
+    private void closeViewer() {
+        if (viewer == null) return;
+        if (viewer instanceof WebView) ((WebView) viewer).stopLoading();
+        removeView(viewer);
+        if (viewer instanceof WebView) ((WebView) viewer).destroy();
+        viewer = null;
+    }
+
+    // Accepts the bare Tailnet HTTPS origin and the official Direct token
+    // links (`/t/<token>` or a single `?token=`) on an IP-literal LAN/VPN
+    // host over HTTP; anything else never reaches a Viewer.
+    private static boolean validViewerURL(String url) {
+        Uri uri = Uri.parse(url);
+        if (uri.getHost() == null || uri.getUserInfo() != null || uri.getFragment() != null) return false;
+        String path = uri.getEncodedPath() == null ? "" : uri.getEncodedPath();
+        boolean root = path.isEmpty() || "/".equals(path);
+        if ("https".equals(uri.getScheme())) return uri.getQuery() == null && root;
+        if (!"http".equals(uri.getScheme())) return false;
+        String host = uri.getHost();
+        if ("127.0.0.1".equals(host)) return uri.getQuery() == null && root;
+        String[] octets = host.split("\\.", -1);
+        if (octets.length != 4) return false;
+        int[] ip = new int[4];
+        try {
+            for (int i = 0; i < 4; i++) {
+                ip[i] = Integer.parseInt(octets[i]);
+                if (ip[i] < 0 || ip[i] > 255) return false;
+            }
+        } catch (NumberFormatException invalid) {
+            return false;
+        }
+        if (ip[0] == 127 || ip[0] == 0 || ip[0] >= 224 || (ip[0] == 169 && ip[1] == 254)) return false;
+        if (path.matches("/[tT]/[A-Za-z0-9_-]{4,128}")) return uri.getQuery() == null;
+        return root && uri.getQuery() != null && uri.getQuery().matches("token=[A-Za-z0-9_-]{4,128}");
+    }
+
+    // TailRemote Direct pages are plain HTTP on the host LAN. The app has
+    // no broad cleartext allowance, so a validated Direct address opens in
+    // the system browser; the embedded Viewer only ever loads HTTPS
+    // Tailnet origins (and loopback for local fixtures).
+    private static boolean isDirectHTTP(String url) {
+        Uri uri = Uri.parse(url);
+        return "http".equals(uri.getScheme()) && !"127.0.0.1".equals(uri.getHost());
+    }
+
+    private void openExternalViewer(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        } catch (RuntimeException ignored) {
+            // No browser can open the Direct address; the Dex panel stays up
+            // with its network guidance instead of a blank WebView.
+        }
+    }
+
+    private boolean viewerMessage(String json) {
+        try {
+            JSONObject m = new JSONObject(json);
+            String op = m.optString("op");
+            if ("tailRemoteExternal".equals(op)) {
+                String external = m.optString("url");
+                if (validViewerURL(external) && isDirectHTTP(external)) openExternalViewer(external);
+                return true;
+            }
+            if (!"tailRemote".equals(op)) return false;
+            double width = m.optDouble("width", 0), height = m.optDouble("height", 0);
+            if (width <= 0 || height <= 0) {
+                closeViewer();
+                return true;
+            }
+            String url = m.optString("url");
+            if (!url.isEmpty()) {
+                closeViewer();
+                if (!validViewerURL(url)) return true;
+                if (isDirectHTTP(url)) {
+                    openExternalViewer(url);
+                    return true;
+                }
+                viewer = createViewer(url);
+                addView(viewer);
+            }
+            if (viewer != null) {
+                FrameLayout.LayoutParams frame = new FrameLayout.LayoutParams(
+                    (int)Math.round(width * getWidth()), (int)Math.round(height * getHeight()));
+                frame.leftMargin = (int)Math.round(m.optDouble("x", 0) * getWidth());
+                frame.topMargin = (int)Math.round(m.optDouble("y", 0) * getHeight());
+                viewer.setLayoutParams(frame);
+            }
+            return true;
+        } catch (JSONException invalid) {
+            return false;
+        }
+    }
+
 
     public final class HostInterface {
         private final WebView owner;
@@ -320,7 +459,7 @@ public final class WorkspaceView extends FrameLayout {
         @JavascriptInterface public void postMessage(String token, String json) {
             post(() -> {
                 if (owner == page && hostToken != null && hostToken.equals(token) && events != null) {
-                    events.hostMessage(json);
+                    if (!viewerMessage(json)) events.hostMessage(json);
                 }
             });
         }

@@ -1,5 +1,5 @@
 import type { ChildEvent, Item, SessionResultItem, ToolItem } from "../api/generated/types.gen";
-import { arg, dexTool } from "./tools";
+import { arg, resultPayloads, toolCalls, wrappedToolNames } from "./tools";
 
 /** A child session. A missing botId means the bot of the open page. */
 export type ThreadRef = { sessionId: number; botId?: string };
@@ -23,23 +23,35 @@ const creates = ["session_new", "session_fork"];
 type SessionResult = { id?: string; title?: string; bot?: string; botId?: string };
 
 function parse(output: string): SessionResult {
-  try {
-    return JSON.parse(output) ?? {};
-  } catch {
-    return {};
-  }
+  const payload = resultPayloads<SessionResult>(output).find(
+    (candidate) =>
+      candidate.id !== undefined || candidate.title !== undefined || candidate.botId !== undefined,
+  );
+
+  return payload ?? {};
 }
 
 /** The thread entry of a tool call, or undefined for any other tool. */
 export function threadCall(tool: ToolItem): ThreadCall | undefined {
-  const name = dexTool(tool) ?? "";
-  const send = name === "session_send";
+  const wrapped = wrappedToolNames(tool);
+  const send = wrapped.length ? wrapped.includes("session_send") : toolCalls(tool, "session_send");
 
-  if (!send && !creates.includes(name)) return undefined;
+  const create = wrapped.length
+    ? creates.some((name) => wrapped.includes(name))
+    : creates.some((name) => toolCalls(tool, name));
+
+  if (!send && !create) return undefined;
 
   const done: SessionResult = tool.status === "done" ? parse(tool.output) : {};
-  // session_new returns the new ID. session_send already holds the ID of its child in args.
-  const id = send ? arg(tool, "id") : (done.id ?? "");
+
+  // session_new returns the new ID. session_send already holds the ID of its child in args;
+  // a wrapped send holds it in the codemode code it ran.
+  const wrappedId =
+    send && wrapped.length
+      ? (/tools\.session_send\s*\(\s*\{[^}]*\bid\s*:\s*["']?(\d+)/.exec(arg(tool, "code"))?.[1] ?? "")
+      : "";
+
+  const id = send ? arg(tool, "id") || wrappedId || (done.id ?? "") : (done.id ?? "");
   const sessionId = /^\d+$/.test(id) ? Number(id) : 0;
   const botId = done.botId ?? "";
 

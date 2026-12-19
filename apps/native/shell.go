@@ -27,6 +27,11 @@ type chatHeaderMeta struct {
 	parentLoaded  bool
 	taskKey       string
 	taskTitle     string
+	// desktop* mirror the pane's Runner desktop entry (see embeddedDesktop):
+	// the Web header owns the same toggle outside embedded panes.
+	desktopAvailable  bool
+	desktopOpen       bool
+	desktopRunnerName string
 }
 
 func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
@@ -54,6 +59,28 @@ func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
 	return meta
 }
 
+// applyDesktop folds one embeddedDesktop report into the header meta. An
+// unavailable report clears the runner so a stale name can never linger.
+func (m *chatHeaderMeta) applyDesktop(available, open bool, runnerName string) {
+	m.desktopAvailable = available
+	m.desktopOpen = available && open
+	m.desktopRunnerName = ""
+	if available {
+		name := strings.TrimSpace(runnerName)
+		if runes := []rune(name); len(runes) > 128 {
+			name = string(runes[:128])
+		}
+		m.desktopRunnerName = name
+	}
+}
+
+func (m chatHeaderMeta) desktopLabel() string {
+	if m.desktopRunnerName != "" {
+		return "Remote desktop: " + m.desktopRunnerName
+	}
+	return "Remote desktop"
+}
+
 func (m chatHeaderMeta) hasSwitchableParent() bool {
 	return !m.main && (m.channel == "" || m.channel == "web") && m.parentID > 0
 }
@@ -67,7 +94,6 @@ func (m chatHeaderMeta) parentRoute(currentBotID string) nativeRoute {
 }
 
 type workspaceShell struct {
-	toggleActivity                                     func()
 	quota                                              *core.Signal[*quotaSummary]
 	quotaVisibility                                    func() any
 	quotaPending                                       bool
@@ -100,6 +126,7 @@ type workspaceShell struct {
 	setAppearance                                      func(core.Appearance)
 	chatWidth                                          *core.Signal[string]
 	setChatWidth                                       func(string)
+	toggleDesktop                                      func()
 }
 
 func botSubpage(raw string) (botID, section, detail string, ok bool) {
@@ -148,7 +175,7 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		if path == "/integrations" {
 			return locales.TabIntegrations(cx)
 		}
-		if strings.HasPrefix(path, "/settings/") {
+		if path == "/settings" || strings.HasPrefix(path, "/settings/") {
 			return locales.TabSettings(cx)
 		}
 		for _, page := range configurationPages {
@@ -247,23 +274,10 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 	switch {
 	case onMain && touchPlatform(cx):
 		sizes := shellSizes(cx)
-		nameNode = core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
-			core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Text)},
-			core.Text{ContentFunc: func() string {
-				count := 0
-				if a := s.store.attention.Get(); a != nil {
-					for _, session := range a.Sessions {
-						if session.BotId == botID && !session.Main && session.State == api.BoardAttentionSessionStateRunning {
-							count++
-						}
-					}
-				}
-				if count == 0 {
-					return "Main"
-				}
-				return "Main · " + locales.RunningSessions(cx, strconv.Itoa(count))
-			}, MaxLines: 1, Style: core.Style{FontSize: sizes.Caption, TextOverflow: core.EllipsizeTail}, StyleFunc: ui.Colored(colors.Muted)},
-		}}
+		// Single-line heading, like desktop and Web: no "Main" subtitle and no
+		// running-child count. Other sessions carry real names; the heading
+		// already names the Bot.
+		nameNode = core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}
 	case onMain:
 		nameNode = core.Text{
 			ContentFunc: title,
@@ -299,7 +313,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 		faceStyle.MinHeight = core.Pt(shellSizes(cx).Target)
 	}
 	if !onMain {
-		faceStyle.MaxWidth = core.Pt(110)
+		faceStyle.MaxWidth = core.Pt(112)
 	}
 	var mainCheck core.Node
 	if onMain {
@@ -317,7 +331,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}}
 			},
 			Children: []core.Node{
-				botAvatar(botID, botName, 22),
+				s.botAvatarNode(botID, 22),
 				nameNode,
 				ui.Icon(lucide.ChevronDown, 14, colors.Muted),
 			},
@@ -654,6 +668,9 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 		},
 		s.artifactsPopover(cx, r, size),
 	}
+	if button := s.runnerDesktopButton(cx, size); button != nil {
+		controls = append([]core.Node{button}, controls...)
+	}
 	if tier == tierDesktop && s.chatWidth != nil && s.setChatWidth != nil {
 		controls = append(controls, core.Dynamic(func(btnCx *core.Scope) core.Node {
 			wide := s.chatWidth.Get() == chatWidthWide
@@ -680,6 +697,37 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 		}))
 	}
 	return controls
+}
+
+// runnerDesktopButton is the session-level Remote desktop entry. It mirrors
+// the Web header toggle: the pane owns the panel and reports availability
+// and open state; pressing sends the toggle back to the pane.
+func (s *workspaceShell) runnerDesktopButton(_ *core.Scope, size core.Points) core.Node {
+	if s.chatSessionMeta == nil {
+		return nil
+	}
+	return core.Dynamic(func(btnCx *core.Scope) core.Node {
+		meta := s.chatSessionMeta.Get()
+		if !meta.desktopAvailable {
+			return nil
+		}
+		sizes := shellSizes(btnCx)
+		label := meta.desktopLabel()
+		return ui.IconButton{
+			TestID:   "toggle-runner-desktop",
+			Label:    label,
+			Tooltip:  func() string { return label },
+			Icon:     lucide.Monitor,
+			Size:     size,
+			IconSize: sizes.HeaderIcon,
+			Selected: func() bool { return s.chatSessionMeta.GetUntracked().desktopOpen },
+			OnPress: func() {
+				if s.toggleDesktop != nil {
+					s.toggleDesktop()
+				}
+			},
+		}
+	})
 }
 
 type sessionArtifactsSnapshot struct {
@@ -735,7 +783,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 			}
 			return locales.SessionArtifacts(cx)
 		},
-		Style: core.Style{CornerRadius: 8, Cursor: core.CursorDefault},
+		Style: core.Style{CornerRadius: 6, Cursor: core.CursorDefault},
 		StyleFunc: func() core.Style {
 			return core.Style{FocusVisible: ui.FocusRing(cx, -2)}
 		},
@@ -745,10 +793,10 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				MinWidth:       core.Pt(size),
 				Height:         core.Pt(size),
 				Padding:        core.Symmetric(0, 8),
-				Gap:            5,
+				Gap:            4,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
-				CornerRadius:   8,
+				CornerRadius:   6,
 			},
 			StyleFunc: func() core.Style {
 				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}}
@@ -776,7 +824,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				},
 			},
 		},
-		PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(290), MaxWidth: core.Pt(320)},
+		PopupStyle: core.Style{Padding: core.All(0), Gap: 0, Width: core.Pt(288), MaxWidth: core.Pt(320)},
 		PopupStyleFunc: func() core.Style {
 			return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: colors.Text()})
 		},
@@ -847,7 +895,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 						}
 						return core.View{Children: []core.Node{
 							core.View{
-								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), Borders: core.Edges{Bottom: 1}},
+								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}},
 								StyleFunc: func() core.Style { return core.Style{BorderColor: inner.Palette().Border} },
 								Children: []core.Node{
 									core.Text{Content: locales.SessionArtifacts(inner), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Text)},

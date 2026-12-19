@@ -1,10 +1,11 @@
+import { Clock, LoaderCircle } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { cn } from "../lib/utils";
 
 // Mascots from https://visualskills.dev/ip-as-logo (free for commercial use); see
 // apps/assets/bots/README.md. The hash uses the list length, so any change to this list moves
-// existing Bots to other mascots.
-const mascots = [
+// existing Bots that use the default avatar to other mascots.
+export const botMascots = [
   "cat",
   "dog",
   "fox",
@@ -31,29 +32,82 @@ const mascots = [
   "cloud",
 ];
 
+export type BotAvatarChoice = Pick<Bot, "id" | "name" | "avatar">;
+
+/** A bot as Board rows carry it: full identity including the chosen avatar. */
+export type RowBotIdentity = { id: string; name: string; avatar?: Bot["avatar"] };
+
 /**
- * The mark of a bot: a mascot that stays the same for that bot. The ID picks it, so the list
- * reads at a glance without a stored choice. The default bot is Dex itself and wears the teapot.
+ * The image of a bot: an uploaded image or a chosen mascot when the bot has one,
+ * otherwise the mascot its ID hashes to. The default bot is Dex itself and wears
+ * the teapot until it chooses another avatar.
  */
-export function BotAvatar({ bot, className }: { bot: Pick<Bot, "id" | "name">; className?: string }) {
-  let src = "/assets/dex-avatar.png";
-
-  if (bot.id !== "default") {
-    let hash = 0;
-
-    for (const char of bot.id || bot.name) hash = (hash * 31 + char.codePointAt(0)!) % mascots.length;
-    src = `/assets/bots/${mascots[hash]}.webp`;
+export function botAvatarSrc(bot: BotAvatarChoice): string {
+  if (bot.avatar === "upload") {
+    return `/api/bots/${encodeURIComponent(bot.id ?? "")}/avatar-image`;
   }
 
+  const mascot = bot.avatar?.startsWith("mascot:") ? bot.avatar.slice("mascot:".length) : "";
+
+  if (botMascots.includes(mascot)) {
+    return `/assets/bots/${mascot}.webp`;
+  }
+
+  if (bot.id === "default") {
+    return "/assets/dex-avatar.png";
+  }
+
+  let hash = 0;
+
+  for (const char of bot.id || bot.name) hash = (hash * 31 + char.codePointAt(0)!) % botMascots.length;
+
+  return `/assets/bots/${botMascots[hash]}.webp`;
+}
+
+export function BotAvatar({ bot, className }: { bot: BotAvatarChoice; className?: string }) {
   return (
-    <img aria-hidden alt="" src={src} className={cn("size-6 shrink-0 rounded-md object-cover", className)} />
+    <img
+      aria-hidden
+      alt=""
+      src={botAvatarSrc(bot)}
+      className={cn("size-6 shrink-0 rounded-md object-cover", className)}
+    />
   );
 }
 
-export function BotMeta({ bot, suffix }: { bot: Pick<Bot, "id" | "name">; suffix?: string }) {
+/**
+ * The status glyph of a Session row: a rotating arc while Running, a static orange ring while
+ * it Needs you, a blue dot for Unread, a red corner dot for Failed, and a muted dot for Recent.
+ * Session rows do not repeat the Bot avatar; the glyph sits in a 20px column exactly as wide
+ * as the Bot avatar in Bots rows, so session titles align with Bot names. Bot identity stays
+ * in the accessible label (and a low-emphasis subtitle for duplicate titles).
+ */
+export function SessionStatusGlyph({
+  ring,
+  dot,
+  dim = false,
+}: {
+  ring?: "running" | "needs";
+  dot?: "unread" | "failed";
+  dim?: boolean;
+}) {
+  return (
+    <span aria-hidden className="relative flex size-5 shrink-0 items-center justify-center">
+      {dim ? <Clock className="size-4 text-muted-foreground" /> : null}
+      {ring === "needs" ? <span className="size-4 rounded-full border-2 border-orange-solid" /> : null}
+      {ring === "running" ? <LoaderCircle className="size-4 text-primary motion-safe:animate-spin" /> : null}
+      {!ring && !dim && dot === "unread" ? <span className="size-2 rounded-full bg-blue-solid" /> : null}
+      {dot === "failed" ? (
+        <span className="absolute right-0 bottom-0 size-2 rounded-full bg-red-solid" />
+      ) : null}
+    </span>
+  );
+}
+
+export function BotMeta({ bot, suffix }: { bot: BotAvatarChoice; suffix?: string }) {
   return (
     <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-      <BotAvatar bot={bot} className="size-3.5 shrink-0 rounded-sm text-xs" />
+      <BotAvatar bot={bot} className="size-5 shrink-0 rounded-md text-xs" />
       <span className={cn("truncate", suffix ? "max-w-1/2 shrink-0" : "min-w-0")}>{bot.name}</span>
       {suffix ? (
         <>

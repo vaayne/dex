@@ -230,6 +230,15 @@ func (d *answerDecision) setOutcome(outcome string) {
 // ToolBotCaller checks the source of a bot tool call. Reading needs Main, a Web Session,
 // or an automation session. Changing a bot also needs an Owner input in that conversation.
 func (s *Service) ToolBotCaller(ctx context.Context, r engine.TaskContext, change bool) error {
+	return s.toolSettingsCaller(ctx, r, change, false)
+}
+
+// ToolMainOwnerCaller applies the bot write checks and restricts the call to Main.
+func (s *Service) ToolMainOwnerCaller(ctx context.Context, r engine.TaskContext) error {
+	return s.toolSettingsCaller(ctx, r, true, true)
+}
+
+func (s *Service) toolSettingsCaller(ctx context.Context, r engine.TaskContext, change, mainOnly bool) error {
 	conv, source, err := ToolSource(ctx, s.q, r)
 	if err != nil {
 		return err
@@ -244,6 +253,9 @@ func (s *Service) ToolBotCaller(ctx context.Context, r engine.TaskContext, chang
 	}
 	if err := CheckToolWrite(ctx, s.q, conv, source); err != nil {
 		return errors.Join(errBotCaller, err)
+	}
+	if mainOnly && (conv.ChannelKey != MainKey || !s.ownerInput(source)) {
+		return fmt.Errorf("%w: changing a provider needs an Owner input in Main", errBotCaller)
 	}
 	if !s.ownerInput(source) {
 		return fmt.Errorf("%w: changing a bot needs a user input in this conversation", errBotCaller)

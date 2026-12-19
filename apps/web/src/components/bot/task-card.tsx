@@ -26,6 +26,7 @@ import { cn } from "../../lib/utils";
 import { BotAvatar } from "../bot-avatar";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { StatusBadge, type StatusBadgeStatus } from "../ui/status-badge";
 
 class TaskConflict extends Error {}
 
@@ -48,7 +49,7 @@ function StatusGlyph({ status }: { status: TaskStatus }) {
       ) : status === "cancelled" ? (
         <X className="size-3.5 text-muted-foreground" />
       ) : status === "in_review" ? (
-        <span className="size-2 rounded-full bg-orange" />
+        <span className="size-2 rounded-full bg-orange-solid" />
       ) : status === "in_progress" ? (
         <span className="size-2 rounded-full bg-primary motion-safe:animate-pulse" />
       ) : (
@@ -58,33 +59,21 @@ function StatusGlyph({ status }: { status: TaskStatus }) {
   );
 }
 
-function statusPillMeta(status: TaskStatus, workState?: TaskWorkState, blocked?: boolean) {
-  if (blocked) {
-    return { label: "Blocked", className: "bg-orange-tint text-orange" };
-  }
+type StatusPillMeta = { label: string; status: StatusBadgeStatus };
+
+function statusPillMeta(status: TaskStatus, workState?: TaskWorkState, blocked?: boolean): StatusPillMeta {
+  if (blocked) return { label: "Blocked", status: "blocked" };
 
   if (status === "in_progress") {
     const label = workState ? boardState(workState) : "In progress";
 
-    return {
-      label,
-      className: label === "In progress" ? "bg-primary/10 text-primary" : "bg-orange-tint text-orange",
-    };
+    const badgeStatus: StatusBadgeStatus =
+      label === "In progress" ? "in_progress" : label === "Blocked" ? "blocked" : "needs_attention";
+
+    return { label, status: badgeStatus };
   }
 
-  if (status === "in_review") {
-    return { label: "In review", className: "bg-orange-tint text-orange" };
-  }
-
-  if (status === "done") {
-    return { label: "Done", className: "bg-green-tint text-green" };
-  }
-
-  if (status === "cancelled") {
-    return { label: "Cancelled", className: "bg-secondary text-muted-foreground" };
-  }
-
-  return { label: statusLabel[status], className: "bg-secondary text-muted-foreground" };
+  return { label: statusLabel[status], status };
 }
 
 function PrChip({ pr }: { pr: PrLink }) {
@@ -141,11 +130,11 @@ function SessionAction({
 }
 
 function timelineDotClass(entry: TaskEntry, isNewest: boolean) {
-  if (entry.decision === "approve") return "bg-green";
+  if (entry.decision === "approve") return "bg-green-solid";
 
-  if (entry.decision || entry.status === "in_review") return "bg-orange";
+  if (entry.decision || entry.status === "in_review") return "bg-orange-solid";
 
-  if (entry.status === "done") return "bg-green";
+  if (entry.status === "done") return "bg-green-solid";
 
   if (entry.trust === "owner") return "bg-foreground";
 
@@ -334,7 +323,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
       data-task-status={status}
       data-expanded={expanded ? "true" : "false"}
       className={cn(
-        "my-2 min-w-0 overflow-hidden rounded-lg border bg-card text-sm shadow-card transition-colors",
+        "my-2 min-w-0 overflow-hidden rounded-lg border bg-card text-sm transition-colors",
         cardToneClass,
       )}
     >
@@ -364,17 +353,10 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
               {title}
             </span>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
-              <BotAvatar bot={assigneeBot} className="size-3.5 rounded-sm" />
+              <BotAvatar bot={assigneeBot} className="size-5 rounded-md" />
               <span className="max-w-24 truncate">{assigneeBot.name}</span>
             </span>
-            <span
-              className={cn(
-                "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
-                pill.className,
-              )}
-            >
-              {pill.label}
-            </span>
+            <StatusBadge status={pill.status} label={pill.label} size="sm" className="font-semibold" />
           </button>
 
           {/* Row 2: Progress summary + optional PR chip */}
@@ -505,7 +487,7 @@ export function TaskCard({ taskRef }: { taskRef: TaskCardRef }) {
                 return (
                   <li key={entry.id} className="relative flex items-start gap-2.5 py-1.5 text-xs">
                     {!isLast ? (
-                      <span aria-hidden className="absolute top-4 bottom-0 left-[3.5px] w-px bg-border" />
+                      <span aria-hidden className="absolute top-4 bottom-0 left-1 w-px bg-border" />
                     ) : null}
                     <span
                       aria-hidden
