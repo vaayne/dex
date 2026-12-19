@@ -9,6 +9,22 @@ func touchPlatform(cx *core.Scope) bool {
 	return cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
 }
 
+// iphoneNav reports the iPhone phone layout, where HIG navigation replaces
+// the desktop sidebar and breadcrumbs with a navigation stack: one title,
+// a leading Back, and trailing icon actions at 44pt targets.
+func iphoneNav(cx *core.Scope) bool {
+	return cx.Env().OS() == core.OSIOS && windowLayoutTier(cx.Env().Window()) == tierMobile
+}
+
+// showSidebarDrawer reports whether the desktop-style sidebar drawer is
+// mounted. Only iPhone excludes it; iPad, Android, and macOS keep their
+// existing drawer path. It keys on the device idiom, not the window tier,
+// so resizing a window never flips the mount and remounts the warm canvas.
+func showSidebarDrawer(cx *core.Scope) bool {
+	env := cx.Env()
+	return env.OS() != core.OSIOS || env.Idiom() != core.IdiomPhone
+}
+
 func shellSizes(cx *core.Scope) tokens.Sizes {
 	if touchPlatform(cx) {
 		return tokens.Touch()

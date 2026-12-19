@@ -102,7 +102,12 @@ not UI state. Quick Ask and the native store use the same workspace client.
   In Mobile, show tabs on Bots, Board, Integrations, and Settings → General.
   Hide them on child pages and while an overlay, dialog, or keyboard is open.
   Board shows the attention count, capped at `99+`. Tap Bots again to scroll
-  to the top. Pull to refresh or hold a Bot row to open its menu.
+  to the top. Pull to refresh or hold a Bot row to open its menu. On iPhone
+  (`OSIOS`, Mobile tier) the header shows one title (the session title on
+  child sessions, reached through the title menu for Bot context), the
+  desktop sidebar drawer is not mounted, and the Bots root header carries
+  an Artifacts icon beside Create Bot; parent and Task links stay reachable
+  through Back and the Board tab.
 - **Back:** Close native dialogs and Activity first. Then send
   `dex-native-back` for a Web overlay. Otherwise open the parent page.
   In the tab layout, Main Chat returns to Bots and task detail returns to

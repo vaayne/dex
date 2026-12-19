@@ -287,16 +287,31 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 			StyleFunc:   ui.Colored(colors.Text),
 		}
 	default:
-		nameNode = core.Text{
-			Content:   botName,
-			MaxLines:  1,
-			Style:     ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
-			StyleFunc: ui.Colored(colors.Muted),
+		if iphoneNav(cx) && title != nil {
+			// The iPhone child-session title is the one header title; the Bot
+			// name stays in the VoiceOver label below.
+			nameNode = core.Text{
+				ContentFunc: title,
+				Role:        core.RoleHeader,
+				MaxLines:    1,
+				Style:       ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
+				StyleFunc:   ui.Colored(colors.Text),
+			}
+		} else {
+			nameNode = core.Text{
+				Content:   botName,
+				MaxLines:  1,
+				Style:     ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
+				StyleFunc: ui.Colored(colors.Muted),
+			}
 		}
 	}
 	labelFunc := func() string {
 		if onMain && title != nil {
 			return title()
+		}
+		if iphoneNav(cx) && title != nil {
+			return botName + ", " + title()
 		}
 		return botName
 	}
@@ -312,7 +327,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 	if touchPlatform(cx) {
 		faceStyle.MinHeight = core.Pt(shellSizes(cx).Target)
 	}
-	if !onMain {
+	if !onMain && (!iphoneNav(cx) || title == nil) {
 		faceStyle.MaxWidth = core.Pt(112)
 	}
 	var mainCheck core.Node
@@ -605,15 +620,31 @@ func (s *workspaceShell) chatTaskBadge() core.Node {
 
 func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
+	iphone := iphoneNav(cx)
 	if r.kind == routeChat && r.botID != "" {
 		if r.sessionID > 0 {
 			leafTitle := func() string {
 				return cmp.Or(s.chatSessionName.Get(), locales.Sessions(cx))
 			}
+			if iphone {
+				// One title carries the Bot/Session switch; Back returns to the
+				// parent Session or Main, and Board reaches the Task.
+				return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{
+					s.botHeaderMenu(cx, r.botID, false, leafTitle),
+				}}
+			}
 			return s.botBreadcrumb(cx, r.botID, nil, leafTitle, s.chatMetaBadge(r), s.chatTaskBadge())
 		}
 		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{
 			s.botHeaderMenu(cx, r.botID, true, title),
+		}}
+	}
+	if iphone {
+		// The navigation stack keeps a single title; the shell Back button
+		// already returns to the parent page (Board, Bot, or Chat).
+		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+			core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1,
+				Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
 		}}
 	}
 	if r.kind == routeTask {

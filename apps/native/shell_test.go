@@ -924,6 +924,7 @@ func TestUserSwipesFromChatToBots(t *testing.T) {
 	app.SelectTab("id:tab-bar", 0)
 	app.WaitUntil(time.Second, func() bool { return app.Find("id:bots-view").Offset.Y == 0 })
 	app.Resize(393, 852)
+	app.WaitFor("id:bot-default", 10*time.Second)
 	// A long press must not also open the chat on release.
 	hold := app.Touch("id:bot-default", core.Point{X: 60, Y: 22})
 	hold.Hold(time.Second)
@@ -990,6 +991,7 @@ func TestUserRestoresMobileRouteUnlessOpeningALink(t *testing.T) {
 	app = start()
 	app.OpenLinks(statusLink(localWorkspaceTarget, "/board"))
 	app.WaitFor("id:route-header >> text:Board", 15*time.Second)
+	app.WaitFor(workspaceView, 15*time.Second)
 	id := app.FindMounted(workspaceView).ID
 	embeddedReady(app)
 	embeddedRoute(app, "/board")
@@ -1114,6 +1116,104 @@ func TestUserOpensQuotaOnActiveCanvas(t *testing.T) {
 	app.Back()
 	app.WaitUntil(10*time.Second, func() bool { return len(app.QueryMounted("id:tab-bar")) == 1 })
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-visible", `"phone"`) })
+}
+
+func TestUserSeesOneTitleAndNoDrawerOnIPhone(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless iPhone shell")
+	}
+	// Given an iPhone with a notch and home indicator.
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true, SafeArea: core.Edges{Top: 59, Bottom: 34}}
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:bot-default", 15*time.Second)
+	// Then the desktop sidebar drawer is not mounted on iPhone.
+	if app.Exists("id:sidebar-drawer") || len(app.QueryMounted("id:sidebar-drawer")) != 0 {
+		t.Fatal("iPhone mounts the desktop sidebar drawer")
+	}
+	// And Artifacts is reachable from the Bots root header at a 44pt target.
+	app.WaitFor("id:bots-artifacts", 10*time.Second)
+	if frame := app.Find("id:bots-artifacts").Frame.Size; frame.Width < 44 || frame.Height < 44 {
+		t.Fatalf("Bots Artifacts target = %+v, want at least 44x44", frame)
+	}
+	app.AccessibilityAction("id:bots-artifacts", core.ActionActivate)
+	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
+	app.Back()
+	app.WaitFor("id:bot-default", 10*time.Second)
+
+	// When a long-named child session opens on iPhone.
+	app.Press("id:bot-default")
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.WaitFor("id:bot-header-menu", 10*time.Second)
+	embeddedRoute(app, "/b/default/s/42")
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"A very long workshop name that must truncate inside the iPhone header","main":false,"channel":"web","parentId":1,"parentBotId":"default","parentTitle":"Parent run","parentMain":true,"taskKey":"T-57","taskTitle":"ACL cleanup"}`)
+	app.WaitFor("id:route-header >> text:A very long workshop name that must truncate inside the iPhone header", 10*time.Second)
+	// Then the header shows one title: no Bot crumb, parent link, or task pill compete with it.
+	if app.Exists("id:route-header >> text:Dex") {
+		t.Fatal("iPhone child header shows a second Bot title")
+	}
+	if app.Exists("id:chat-parent-link") || app.Exists("id:chat-task-badge") {
+		t.Fatal("iPhone child header shows parent/task badges beside the title")
+	}
+	// And the title switcher, Back, and trailing actions keep 44pt targets inside the window.
+	for _, id := range []string{"id:bot-header-menu", "id:mobile-back", "id:new-isolated-session", "id:open-artifacts"} {
+		frame := app.Find(id).WindowFrame()
+		if frame.Size.Width < 44 || frame.Size.Height < 44 {
+			t.Fatalf("%s target = %+v, want at least 44x44", id, frame.Size)
+		}
+		if frame.Origin.X < 0 || frame.Origin.X+frame.Size.Width > 393 {
+			t.Fatalf("%s frame %+v overflows the iPhone window", id, frame)
+		}
+	}
+	if frame := app.Find("id:route-header").WindowFrame(); frame.Origin.Y < 59 {
+		t.Fatalf("header top = %v, overlaps the top safe area 59", frame.Origin.Y)
+	}
+	// And the single title still switches Bot context and sessions.
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:bot-menu-all-sessions", 10*time.Second)
+	app.Press("id:bot-menu-main-chat")
+	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
+	app.Press("id:mobile-back")
+	app.WaitFor("id:bot-default", 10*time.Second)
+}
+
+func TestSidebarDrawerMountExcludesOnlyIPhone(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless shell environments")
+	}
+	// Given each platform/size combination that mounts the workspace shell,
+	// the sidebar drawer mount decision renders from its environment.
+	cases := []struct {
+		name          string
+		width, height core.Points
+		env           core.Environment
+		want          string
+	}{
+		{"iPhone", 393, 852, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}, "false"},
+		{"iPad", 834, 1210, core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, ReduceMotion: true}, "true"},
+		{"Android phone", 393, 852, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}, "true"},
+		{"Android tablet", 800, 1280, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}, "true"},
+		{"macOS narrow", 393, 852, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomPhone, ReduceMotion: true}, "true"},
+	}
+	for _, tc := range cases {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.Text{TestID: "drawer-mounted", ContentFunc: func() string {
+				if showSidebarDrawer(cx) {
+					return "true"
+				}
+				return "false"
+			}}
+		}, nsgotest.Size(tc.width, tc.height), nsgotest.Environment(tc.env))
+		app.WaitUntil(10*time.Second, func() bool {
+			return app.Find("id:drawer-mounted").Text == tc.want
+		})
+		if got := app.Find("id:drawer-mounted").Text; got != tc.want {
+			t.Fatalf("%s: drawer mount = %q, want %q", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestUserOpensDrawerQuota(t *testing.T) {

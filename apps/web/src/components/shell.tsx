@@ -545,14 +545,14 @@ function FullShell() {
         <DialogContent
           showCloseButton={false}
           aria-label="Navigation"
-          className="fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden"
+          className="fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden max-sm:w-full max-sm:max-w-none"
         >
           <Sidebar
             path={path}
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
-            className="max-w-[85vw]"
+            className="max-w-[85vw] max-sm:w-full max-sm:max-w-none max-sm:border-r-0"
             compact={false}
             mobileDrawer
             onNavigate={() => setMenu(false)}
@@ -560,7 +560,7 @@ function FullShell() {
             lead={
               <DialogClose
                 aria-label="Close navigation"
-                className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground sm:size-8"
               >
                 <X size={17} />
               </DialogClose>

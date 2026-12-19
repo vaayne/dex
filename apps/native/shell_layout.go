@@ -890,6 +890,25 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		path, _, _ := strings.Cut(r.path(), "?")
 		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings" || path == "/settings/general"
 	}
+	content := []core.Node{
+		core.Show{When: largeTitle, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "route-header", Style: core.Style{Padding: core.Symmetric(4, 20), FlexShrink: core.NoShrink}, Children: []core.Node{
+				core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle}, StyleFunc: ui.Colored(colors.Text)},
+			}}
+		}},
+		core.View{
+			Style:    ui.FillRest.Merge(core.Style{Direction: core.Row}),
+			Children: []core.Node{s.routePane(active)},
+		},
+		core.Show{When: s.showTabBar, Then: s.tabBar},
+	}
+	// The desktop-style sidebar drawer is not mounted on iPhone, which
+	// navigates with the tab bar and stack. iPad, Android, and macOS keep
+	// their existing drawer path.
+	if showSidebarDrawer(cx) {
+		content = append(content, drawer)
+	}
+	content = append(content, s.commandDialog(cx), s.createBotDialog(cx), s.artifactViewer.dialog(cx))
 	layout := ui.SidebarShell{
 		Variant:      ui.SidebarShellPlain,
 		TestID:       "workspace-shell",
@@ -961,7 +980,14 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						r := active()
 						if tabs() && r.kind == routeBots {
-							return ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Variant: ui.IconButtonFilled, Label: locales.CreateBot(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.createBot.Set(true) }}
+							create := ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Variant: ui.IconButtonFilled, Label: locales.CreateBot(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.createBot.Set(true) }}
+							if iphoneNav(cx) {
+								// Artifacts stays reachable from the Bots root without a drawer;
+								// Board, Integrations, and Settings are the tab bar.
+								artifacts := ui.IconButton{TestID: "bots-artifacts", Icon: lucide.FolderOpen, Label: locales.Artifacts(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.open(workspaceWebRoute(artifactsPath)) }}
+								return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{artifacts, create}}
+							}
+							return create
 						}
 						if r.kind != routeChat {
 							return nil
@@ -982,22 +1008,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				},
 			},
 		},
-		Content: []core.Node{
-			core.Show{When: largeTitle, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "route-header", Style: core.Style{Padding: core.Symmetric(4, 20), FlexShrink: core.NoShrink}, Children: []core.Node{
-					core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle}, StyleFunc: ui.Colored(colors.Text)},
-				}}
-			}},
-			core.View{
-				Style:    ui.FillRest.Merge(core.Style{Direction: core.Row}),
-				Children: []core.Node{s.routePane(active)},
-			},
-			core.Show{When: s.showTabBar, Then: s.tabBar},
-			drawer,
-			s.commandDialog(cx),
-			s.createBotDialog(cx),
-			s.artifactViewer.dialog(cx),
-		},
+		Content: content,
 	}
 
 	// Pad: the rail is a full-height column beside the shell, so it reaches the
