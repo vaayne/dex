@@ -293,7 +293,13 @@ export function Sidebar({
           ) : null}
         </nav>
         {sessions && openBot ? (
-          <SessionsNav path={path} botId={openBot} sessions={sessions} onNavigate={onNavigate} />
+          <SessionsNav
+            path={path}
+            botId={openBot}
+            sessions={sessions}
+            mobileDrawer={mobileDrawer}
+            onNavigate={onNavigate}
+          />
         ) : null}
       </div>
       <Footer area={area} compact={compact} touchRows={mobileDrawer} />
@@ -506,11 +512,13 @@ function SessionsNav({
   path,
   botId,
   sessions,
+  mobileDrawer = false,
   onNavigate,
 }: {
   path: string;
   botId: string;
   sessions: readonly BoardAttentionSession[];
+  mobileDrawer?: boolean;
   onNavigate?: () => void;
 }) {
   const children = sessions
@@ -531,51 +539,67 @@ function SessionsNav({
 
   const mainPath = `/b/${botId}`;
 
-  return (
-    <nav aria-label="Sessions" className="mt-2 flex flex-col gap-0.5">
-      <div className="px-2 py-1 text-xs font-semibold text-muted-foreground">Sessions</div>
-      <Link
-        to="/b/$botId"
-        params={{ botId }}
-        aria-current={path === mainPath ? "page" : undefined}
-        className={cn(item, path === mainPath ? "font-semibold text-foreground" : "text-muted-foreground")}
-        onClick={onNavigate}
-      >
-        <span className="min-w-0 flex-1 truncate">Main chat</span>
-      </Link>
-      {children.map((session) => {
-        const href = `${mainPath}/s/${session.id}`;
-        const label = session.title.trim() || `Session #${session.id}`;
+  const [expanded, setExpanded] = useState(!mobileDrawer);
 
-        return (
-          <Link
-            key={session.id}
-            to="/b/$botId/s/$sessionId"
-            params={{ botId, sessionId: String(session.id) }}
-            aria-current={path === href ? "page" : undefined}
-            title={label}
-            className={cn(item, path === href ? "font-semibold text-foreground" : "text-muted-foreground")}
-            onClick={onNavigate}
-          >
-            {session.state === "attention" ? (
-              <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
-            ) : session.state === "running" ? (
-              <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-green" />
-            ) : null}
-            <span className="min-w-0 flex-1 truncate">{label}</span>
-          </Link>
-        );
-      })}
-      <Link
-        to="/sessions"
-        search={{ bot: botId }}
-        aria-current={path.startsWith("/sessions") ? "page" : undefined}
-        className={cn(item, "font-medium text-muted-foreground")}
-        onClick={onNavigate}
+  return (
+    <section aria-label="Sessions" className="mt-2 min-h-0">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((open) => !open)}
+        className="flex min-h-11 w-full items-center rounded-lg px-2 text-left text-xs font-semibold text-muted-foreground hover:bg-accent"
       >
-        <span className="min-w-0 flex-1 truncate">All sessions</span>
-      </Link>
-    </nav>
+        <span className="flex-1">Sessions</span>
+        <span aria-hidden>{expanded ? "⌃" : "⌄"}</span>
+      </button>
+      <nav
+        aria-label="Session list"
+        hidden={!expanded}
+        className="flex max-h-64 min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain pb-1"
+      >
+        <Link
+          to="/b/$botId"
+          params={{ botId }}
+          aria-current={path === mainPath ? "page" : undefined}
+          className={cn(item, path === mainPath ? "font-semibold text-foreground" : "text-muted-foreground")}
+          onClick={onNavigate}
+        >
+          <span className="min-w-0 flex-1 truncate">Main chat</span>
+        </Link>
+        {children.map((session) => {
+          const href = `${mainPath}/s/${session.id}`;
+          const label = session.title.trim() || `Session #${session.id}`;
+
+          return (
+            <Link
+              key={session.id}
+              to="/b/$botId/s/$sessionId"
+              params={{ botId, sessionId: String(session.id) }}
+              aria-current={path === href ? "page" : undefined}
+              title={label}
+              className={cn(item, path === href ? "font-semibold text-foreground" : "text-muted-foreground")}
+              onClick={onNavigate}
+            >
+              {session.state === "attention" ? (
+                <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
+              ) : session.state === "running" ? (
+                <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-green" />
+              ) : null}
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+            </Link>
+          );
+        })}
+        <Link
+          to="/sessions"
+          search={{ bot: botId }}
+          aria-current={path.startsWith("/sessions") ? "page" : undefined}
+          className={cn(item, "font-medium text-muted-foreground")}
+          onClick={onNavigate}
+        >
+          <span className="min-w-0 flex-1 truncate">All sessions</span>
+        </Link>
+      </nav>
+    </section>
   );
 }
 

@@ -40,6 +40,8 @@ import { syncSavedNativeChatWidth, useChatWidthSync } from "../lib/chat-width";
 const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
 const desktopSidebarQuery = "(min-width: 1024px)";
+const padPortraitQuery = "(orientation: portrait)";
+const padCollapsedKey = "dex-pad-sidebar-collapsed";
 
 // Touch tablets (iPad portrait) dock a fixed 320px sidebar beside the page
 // instead of the icon rail plus covering drawer. Pointer windows at the
@@ -49,18 +51,48 @@ const padTouchSidebarQuery =
 
 export const padSidebarWidth = 320;
 
+// Mobile Web stays an overlay at every width. Only iPad hardware gets the docked Split View.
+export function isPadDevice() {
+  if (typeof navigator === "undefined") return false;
+  const userAgent = navigator.userAgent;
+
+  if (/Android|Mobile/.test(userAgent) && !/iPad/.test(userAgent)) return false;
+
+  return (
+    /iPad/.test(userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+    (navigator.maxTouchPoints > 1 && !/Android|Mobile/.test(userAgent))
+  );
+}
+
 function usePadTouchSidebar() {
-  const [pad, setPad] = useState(() => matchMedia(padTouchSidebarQuery).matches);
+  const [pad, setPad] = useState(() => isPadDevice() && matchMedia(padTouchSidebarQuery).matches);
 
   useEffect(() => {
     const query = matchMedia(padTouchSidebarQuery);
-    const onChange = (event: MediaQueryListEvent) => setPad(event.matches);
-    query.addEventListener("change", onChange);
+    const update = () => setPad(isPadDevice() && query.matches);
+    update();
+    query.addEventListener("change", update);
 
-    return () => query.removeEventListener("change", onChange);
+    return () => query.removeEventListener("change", update);
   }, []);
 
   return pad;
+}
+
+function usePadPortrait() {
+  const [portrait, setPortrait] = useState(() => matchMedia(padPortraitQuery).matches);
+
+  useEffect(() => {
+    const query = matchMedia(padPortraitQuery);
+    const update = () => setPortrait(query.matches);
+    update();
+    query.addEventListener("change", update);
+
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  return portrait;
 }
 
 type SidebarMode = "open" | "rail" | "collapsed";
@@ -210,6 +242,20 @@ function FullShell() {
   }, []);
 
   const padTouch = usePadTouchSidebar();
+  const padPortrait = usePadPortrait();
+
+  const [padCollapsed, setPadCollapsed] = useState(() => localStorage.getItem(padCollapsedKey) === "true");
+
+  const togglePad = useCallback(() => {
+    setPadCollapsed((collapsed) => {
+      const next = !collapsed;
+
+      localStorage.setItem(padCollapsedKey, String(next));
+
+      return next;
+    });
+  }, []);
+
   const { mode: sidebarMode, width, commit, toggle: toggleSidebar } = useSidebarLayout();
   const sidebarOpen = sidebarMode !== "collapsed";
   const location = useRouterState({ select: (s) => s.location });
@@ -473,7 +519,7 @@ function FullShell() {
   return (
     <ShellContext.Provider value={shell}>
       <div
-        className="dex-shell flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0"
+        className="dex-shell relative flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0"
         data-sidebar-open={sidebarOpen && !nativeMobileTabs ? "" : undefined}
         data-sidebar-rail={sidebarMode === "rail" && !nativeMobileTabs ? "" : undefined}
       >
@@ -487,17 +533,29 @@ function FullShell() {
         >
           Skip to content
         </a>
-        {!nativeMobileTabs && padTouch ? (
+        {!nativeMobileTabs && padTouch && !(padPortrait && padCollapsed) ? (
           <Sidebar
             path={path}
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
             className="w-[320px]"
-            mobileDrawer
+            mobileDrawer={false}
             sessions={summary.data?.sessions}
             onSearch={shell.openSearch}
-            lead={null}
+            lead={
+              padPortrait ? (
+                <button
+                  type="button"
+                  aria-label="Collapse sidebar"
+                  title="Collapse sidebar"
+                  onClick={togglePad}
+                  className="flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <PanelLeft size={16} />
+                </button>
+              ) : null
+            }
           />
         ) : !nativeMobileTabs ? (
           <Sidebar
@@ -549,6 +607,17 @@ function FullShell() {
           />
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
+          {padTouch && padPortrait && padCollapsed ? (
+            <button
+              type="button"
+              aria-label="Show sidebar"
+              title="Show sidebar"
+              onClick={togglePad}
+              className="absolute top-2 left-2 z-20 flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground shadow-card hover:bg-accent hover:text-foreground"
+            >
+              <PanelLeft size={16} />
+            </button>
+          ) : null}
           <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
             <BotContext.Provider value={routeBot ?? lastBot ?? "default"}>
               <Outlet />
@@ -571,6 +640,7 @@ function FullShell() {
             className="max-w-[85vw]"
             compact={false}
             mobileDrawer
+            sessions={summary.data?.sessions}
             onNavigate={() => setMenu(false)}
             onSearch={shell.openSearch}
             lead={
