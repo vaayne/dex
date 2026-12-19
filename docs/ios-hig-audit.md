@@ -29,7 +29,9 @@ Scope: native iPhone workspace shell, chat session, composer, attachment input, 
 - gofmt -w and git diff --check — run before review.
 - iOS simulator smoke script — run when an Xcode simulator runtime is available. The script exports named Light/Dark, main page, session, and attachment screenshots.
 - Physical iPhone validation — unavailable in this environment. Hardware behavior remains a release checklist item.
-- Simulator validation was attempted with `xcrun simctl list runtimes` and `xcrun simctl list devices available`. The environment has no `xcrun` binary, so no iOS Simulator runtime or device can be launched. The same prerequisite blocks `apps/native/uitests/run-ios.sh` before any screenshot export.
+- Simulator validation on the default Netcup Runner was attempted with `xcrun simctl list runtimes` and `xcrun simctl list devices available`. That Runner has no `xcrun` binary.
+- The available MacBook Runner has Xcode, iOS 26.5 runtimes, and booted disposable devices. It built the Apple app successfully. The QA fixture then failed before readiness because its Caddy child exited while waiting for `http://127.0.0.1:19187/api/health` and cleanup reported `kill: (35528) No such process`. Without a live fixture, `run-ios.sh` cannot authenticate the app or export screenshots.
+- This is a reproducible environment blocker. The required recovery is to fix or rerun the fixture on the MacBook Runner, then invoke `QA_IOS_ONLY=all bash apps/native/uitests/run-ios.sh ...` with the generated fixture values.
 
 ## Screenshot evidence
 
