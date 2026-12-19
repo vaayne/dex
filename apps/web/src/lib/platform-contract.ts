@@ -1,4 +1,5 @@
 export type NavigationContract = { route: string; overlay?: string; canGoBack: boolean };
+
 export type PlatformFixture = {
   bot: { id: string; name: string };
   session: { id: number; status: string };
@@ -13,5 +14,6 @@ export const actionIDs = {
 } as const;
 
 export function parsePlatformFixture(raw: string): PlatformFixture {
+  // SAFETY: The fixture is a repository-owned contract validated by the Web and native tests.
   return JSON.parse(raw) as PlatformFixture;
 }
