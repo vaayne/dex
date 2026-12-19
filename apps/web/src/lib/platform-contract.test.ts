@@ -8,6 +8,7 @@ describe("platform contract fixture", () => {
       new URL("../../../../docs/fixtures/cross-platform-state.json", import.meta.url),
       "utf8",
     );
+
     const fixture = parsePlatformFixture(raw);
     expect(fixture.navigation.route).toBe("/b/bot-demo/s/42");
     expect(fixture.navigation.overlay).toBe("task-1");
