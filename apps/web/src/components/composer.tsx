@@ -175,6 +175,7 @@ export function Composer({
   const shownHint = hint?.for === text ? hint.text : undefined;
 
   const canAttach = !!files && !disabledReason;
+  const expandedSettings = !!controls && expanded;
 
   const blocked = files?.uploading
     ? "Wait until the files upload"
@@ -298,7 +299,10 @@ export function Composer({
         }}
         className={cn(
           "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-xl dex-touch:rounded-dex-group border border-border bg-card px-2 py-1 @lg/composer:px-3 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
-          controls && "grid-cols-[auto_minmax(0,1fr)_auto_auto]",
+          controls &&
+            (expandedSettings
+              ? "grid-cols-[auto_auto_minmax(0,1fr)_auto]"
+              : "grid-cols-[auto_minmax(0,1fr)_auto_auto]"),
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -327,7 +331,10 @@ export function Composer({
         <Textarea
           ref={area}
           rows={1}
-          className="order-3 col-start-2 dex-touch:text-dex-body dex-touch:placeholder:truncate field-sizing-fixed max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-3 @lg/composer:py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base"
+          className={cn(
+            "dex-touch:text-dex-body dex-touch:placeholder:truncate field-sizing-fixed max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-3 @lg/composer:py-1.5 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base",
+            expandedSettings ? "order-2 col-span-full" : "order-3 col-start-2",
+          )}
           maxLength={32000}
           placeholder={inputLabel}
           aria-label={inputLabel}
@@ -414,7 +421,10 @@ export function Composer({
               title="Attach files"
               disabled={!canAttach}
               onClick={() => picker.current?.click()}
-              className="order-2 col-start-1 self-center shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
+              className={cn(
+                "col-start-1 self-center shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11",
+                expandedSettings ? "order-3" : "order-2",
+              )}
             >
               <Plus className="size-4" />
             </Button>
@@ -444,7 +454,10 @@ export function Composer({
                   size="icon-sm"
                   aria-label="Session settings"
                   title="Session settings"
-                  className="order-4 self-center shrink-0 rounded-md text-muted-foreground aria-expanded:bg-accent max-sm:size-11 pointer-coarse:size-11"
+                  className={cn(
+                    "order-4 self-center shrink-0 rounded-md text-muted-foreground aria-expanded:bg-accent max-sm:size-11 pointer-coarse:size-11",
+                    expandedSettings ? "col-start-2" : "col-start-3",
+                  )}
                 >
                   <SlidersHorizontal className="size-4" />
                 </Button>
@@ -454,8 +467,8 @@ export function Composer({
               keepMounted
               ref={settingsRegion}
               className={cn(
-                "order-6 col-span-full min-w-0 min-h-11 flex-wrap items-center gap-1",
-                expanded ? "flex" : "hidden",
+                "min-w-0 min-h-11 flex-wrap items-center gap-1",
+                expandedSettings ? "order-5 col-start-3 flex" : "hidden",
               )}
             >
               {controls}
@@ -464,7 +477,8 @@ export function Composer({
         ) : null}
         <div
           className={cn(
-            "order-5 flex items-center gap-1 self-center",
+            "flex items-center gap-1 self-center",
+            expandedSettings ? "order-6" : "order-5",
             controls ? "col-start-4" : "col-start-3",
           )}
         >
