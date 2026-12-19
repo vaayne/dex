@@ -55,7 +55,11 @@ printf '%s\n' 'subjectAltName=IP:127.0.0.1' 'extendedKeyUsage=serverAuth' \
 openssl x509 -req -in "$work/tls.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
   -CAcreateserial -days 1 -sha256 -extfile "$work/tls.ext" -out "$work/tls.pem" 2>> "$work/cert.log"
 
-proxy=$(command -v caddy)
+proxy=$(command -v caddy || true)
+if [[ "$proxy" == */shims/caddy || ! -x "$proxy" ]]; then
+  proxy=$(find "$HOME/.local/share/mise/installs/caddy" -type f -name caddy -perm -u+x -print -quit 2>/dev/null || true)
+fi
+[[ -n "$proxy" && -x "$proxy" ]] || { printf 'caddy is required.\n' >&2; exit 1; }
 printf '{\n  admin off\n  auto_https off\n}\n' > "$work/Caddyfile"
 mkdir "$work/nav"
 printf '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">\n<script>\nfunction ready() { window.webkit?.messageHandlers?.dexHost?.postMessage(JSON.stringify({op:"ready", embedded:true})); }\nwindow.addEventListener("dex-host-ready", ready);\nready();\n</script>\n<p><a href="https://127.0.0.1:%s/qa-external">Ordinary outside link</a></p>\n<button onclick="location.assign(\x27https://127.0.0.1:%s/qa-oauth?state=qa\x27)">Start scripted OAuth</button>\n' \

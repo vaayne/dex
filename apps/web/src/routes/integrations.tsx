@@ -119,7 +119,8 @@ export function IntegrationsPage({
           <Button
             size="sm"
 
-            className="dex-touch:h-10 dex-touch:rounded-lg"
+            aria-label="Add MCP server"
+            className="max-sm:px-2 max-sm:text-xs dex-touch:h-10 dex-touch:rounded-lg"
             onClick={(event) => openMcp(event.currentTarget)}
           >
             <Plus aria-hidden /> Add MCP server
