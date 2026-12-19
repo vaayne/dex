@@ -133,7 +133,7 @@ function ParentLink({
 
   const className = cn(
     buttonVariants({ variant: "ghost", size: "sm" }),
-    "max-w-40 gap-1 px-1.5 text-muted-foreground",
+    "max-w-40 gap-1 px-1.5 text-muted-foreground max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center",
   );
 
   const label = `Started by ${name}`;
@@ -204,7 +204,7 @@ export function SessionTitle({
           aria-label={
             session.taskTitle ? `Task ${session.taskKey}: ${session.taskTitle}` : `Task ${session.taskKey}`
           }
-          className="inline-flex h-5 shrink-0 items-center rounded-full bg-secondary px-2 font-mono text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80"
+          className="inline-flex h-5 shrink-0 items-center rounded-full bg-secondary px-2 font-mono text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 max-sm:h-11 max-sm:min-w-11 max-sm:justify-center max-sm:px-2.5"
         >
           {session.taskKey}
         </Link>

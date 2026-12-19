@@ -112,8 +112,11 @@ sets the order of the shell and workspace changes.
 - **Unified responsive shell:** Web and native (`apps/native`) use the same
   three size tiers across macOS, iOS, iPadOS, and Android:
   - **Mobile** (`width < 640` or `height < 500`): iOS and Android show bottom
-    tabs for Bots, Board, Integrations, and Settings on root pages. Web and
-    macOS keep the top-left toggle and sidebar drawer.
+    tabs for Bots, Board, Integrations, and Settings on root pages. On
+    iPhone the header is a navigation stack (Back, one Bot/Session title,
+    trailing icons) with no sidebar drawer. Web keeps the top-left toggle;
+    below `sm` it opens a full-screen navigation sheet instead of a drawer,
+    and macOS keeps its sidebar drawer.
   - **Pad** (`640 <= width < 1024` and `height >= 500`): a docked 56pt/px icon
     rail on the left. Only Web and macOS also have a drawer.
   - **Desktop** (`width >= 1024` and `height >= 500`): a docked sidebar.

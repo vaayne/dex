@@ -9,6 +9,13 @@ func touchPlatform(cx *core.Scope) bool {
 	return cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
 }
 
+// iphoneNav reports the iPhone phone layout, where HIG navigation replaces
+// the desktop sidebar and breadcrumbs with a navigation stack: one title,
+// a leading Back, and trailing icon actions at 44pt targets.
+func iphoneNav(cx *core.Scope) bool {
+	return cx.Env().OS() == core.OSIOS && windowLayoutTier(cx.Env().Window()) == tierMobile
+}
+
 func shellSizes(cx *core.Scope) teapot.Sizes {
 	if touchPlatform(cx) {
 		return teapot.Touch()

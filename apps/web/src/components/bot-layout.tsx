@@ -268,22 +268,35 @@ function BotPane({ settings }: { settings: Settings }) {
             <div data-no-drag className="flex min-w-0 flex-1 items-center gap-1.5">
               {isChat ? (
                 <>
-                  <BotHeaderMenu bot={settings.bot} onMain={isMain} path={path} />
                   {!isMain && shown ? (
                     <>
-                      <span className="text-muted-foreground" aria-hidden>
-                        /
+                      {/* On phones the session title is the one header title; Bot switching lives in the navigation sheet. */}
+                      <span className="flex min-w-0 items-center gap-1.5 max-sm:hidden">
+                        <BotHeaderMenu bot={settings.bot} onMain={false} path={path} />
+                        <span className="text-muted-foreground" aria-hidden>
+                          /
+                        </span>
                       </span>
                       <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
                     </>
-                  ) : null}
+                  ) : (
+                    <BotHeaderMenu bot={settings.bot} onMain={isMain} path={path} />
+                  )}
                 </>
               ) : (
                 <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
-                  <BotHeaderMenu bot={settings.bot} onMain={false} path={path} />
-                  {botPageCrumbs(segment, sessionSegment).map((crumb) => (
-                    <span key={crumb.label} className="flex min-w-0 items-center gap-1">
-                      <span aria-hidden className="shrink-0 text-muted-foreground">
+                  <span className="flex min-w-0 items-center max-sm:hidden">
+                    <BotHeaderMenu bot={settings.bot} onMain={false} path={path} />
+                  </span>
+                  {botPageCrumbs(segment, sessionSegment).map((crumb, index, crumbs) => (
+                    <span
+                      key={crumb.label}
+                      className={cn(
+                        "flex min-w-0 items-center gap-1",
+                        index < crumbs.length - 1 && "max-sm:hidden",
+                      )}
+                    >
+                      <span aria-hidden className="shrink-0 text-muted-foreground max-sm:hidden">
                         /
                       </span>
                       {crumb.to === "/automations" ? (
@@ -356,7 +369,7 @@ function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path:
             type="button"
             id={onMain ? "page-title" : undefined}
             className={cn(
-              "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+              "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:px-2.5",
               onMain ? "font-medium text-foreground" : "shrink-0 text-muted-foreground hover:text-foreground",
             )}
           />

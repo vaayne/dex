@@ -1073,6 +1073,67 @@ func TestUserOpensQuotaOnActiveCanvas(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-visible", `"phone"`) })
 }
 
+func TestUserSeesOneTitleAndNoDrawerOnIPhone(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless iPhone shell")
+	}
+	// Given an iPhone with a notch and home indicator.
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true, SafeArea: core.Edges{Top: 59, Bottom: 34}}
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:bot-default", 15*time.Second)
+	// Then the desktop sidebar drawer is not mounted on iPhone.
+	if app.Exists("id:sidebar-drawer") || len(app.QueryMounted("id:sidebar-drawer")) != 0 {
+		t.Fatal("iPhone mounts the desktop sidebar drawer")
+	}
+	// And Artifacts is reachable from the Bots root header at a 44pt target.
+	app.WaitFor("id:bots-artifacts", 10*time.Second)
+	if frame := app.Find("id:bots-artifacts").Frame.Size; frame.Width < 44 || frame.Height < 44 {
+		t.Fatalf("Bots Artifacts target = %+v, want at least 44x44", frame)
+	}
+	app.AccessibilityAction("id:bots-artifacts", core.ActionActivate)
+	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
+	app.Back()
+	app.WaitFor("id:bot-default", 10*time.Second)
+
+	// When a long-named child session opens on iPhone.
+	app.Press("id:bot-default")
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.WaitFor("id:bot-header-menu", 10*time.Second)
+	embeddedRoute(app, "/b/default/s/42")
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"A very long workshop name that must truncate inside the iPhone header","main":false,"channel":"web","parentId":1,"parentBotId":"default","parentTitle":"Parent run","parentMain":true,"taskKey":"T-57","taskTitle":"ACL cleanup"}`)
+	app.WaitFor("id:route-header >> text:A very long workshop name that must truncate inside the iPhone header", 10*time.Second)
+	// Then the header shows one title: no Bot crumb, parent link, or task pill compete with it.
+	if app.Exists("id:route-header >> text:Dex") {
+		t.Fatal("iPhone child header shows a second Bot title")
+	}
+	if app.Exists("id:chat-parent-link") || app.Exists("id:chat-task-badge") {
+		t.Fatal("iPhone child header shows parent/task badges beside the title")
+	}
+	// And the title switcher, Back, and trailing actions keep 44pt targets inside the window.
+	for _, id := range []string{"id:bot-header-menu", "id:mobile-back", "id:new-isolated-session", "id:open-artifacts"} {
+		frame := app.Find(id).WindowFrame()
+		if frame.Size.Width < 44 || frame.Size.Height < 44 {
+			t.Fatalf("%s target = %+v, want at least 44x44", id, frame.Size)
+		}
+		if frame.Origin.X < 0 || frame.Origin.X+frame.Size.Width > 393 {
+			t.Fatalf("%s frame %+v overflows the iPhone window", id, frame)
+		}
+	}
+	if frame := app.Find("id:route-header").WindowFrame(); frame.Origin.Y < 59 {
+		t.Fatalf("header top = %v, overlaps the top safe area 59", frame.Origin.Y)
+	}
+	// And the single title still switches Bot context and sessions.
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:bot-menu-all-sessions", 10*time.Second)
+	app.Press("id:bot-menu-main-chat")
+	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
+	app.Press("id:mobile-back")
+	app.WaitFor("id:bot-default", 10*time.Second)
+}
+
 func TestUserOpensDrawerQuota(t *testing.T) {
 	t.Parallel()
 	// Given a narrow macOS window with an active CLI.

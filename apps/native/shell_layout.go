@@ -859,7 +859,14 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						r := active()
 						if tabs() && r.kind == routeBots {
-							return ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Variant: ui.IconButtonFilled, Label: locales.CreateBot(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.createBot.Set(true) }}
+							create := ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Variant: ui.IconButtonFilled, Label: locales.CreateBot(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.createBot.Set(true) }}
+							if iphoneNav(cx) {
+								// Artifacts stays reachable from the Bots root without a drawer;
+								// Board, Integrations, and Settings are the tab bar.
+								artifacts := ui.IconButton{TestID: "bots-artifacts", Icon: lucide.FolderOpen, Label: locales.Artifacts(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.open(workspaceWebRoute(artifactsPath)) }}
+								return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{artifacts, create}}
+							}
+							return create
 						}
 						if r.kind != routeChat {
 							return nil
@@ -891,7 +898,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				Children: []core.Node{padRail, s.routePane(active)},
 			},
 			core.Show{When: s.showTabBar, Then: s.tabBar},
-			drawer,
 			s.commandDialog(cx),
 			s.createBotDialog(cx),
 			s.artifactViewer.dialog(cx),
@@ -908,6 +914,12 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	layout.RightOpen = func() bool { return mode() == activityDocked && openActivity.Get() }
 	layout.RightWidth = func() core.Points { return panelWidth }
 	layout.Right = []core.Node{s.activityContent(cx, activityDocked, active, liveSessions)}
+	// The desktop-style sidebar drawer belongs to pointer windows (macOS
+	// narrow). Touch phones navigate with the tab bar and stack, so the
+	// drawer is not mounted there at all.
+	if !touch {
+		layout.Content = append(layout.Content, drawer)
+	}
 	change := func(open bool, _ base.Reason) { setActivity(open) }
 	layout.Content = append(layout.Content, base.Sheet{
 		TestID: "activity-overlay", Label: "Activity", Side: core.PlaceRight,
