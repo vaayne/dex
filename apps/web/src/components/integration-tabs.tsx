@@ -17,7 +17,7 @@ export function IntegrationTabs({
   return (
     <div
       role="group"
-      aria-label="Integration type"
+      aria-label="Integration section"
       className="grid w-full grid-cols-4 gap-0.5 rounded-lg bg-accent dex-touch:bg-muted p-0.5 sm:inline-flex sm:w-auto"
     >
       {sections.map(({ section: next, label }) => (
