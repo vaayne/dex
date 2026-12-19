@@ -7,8 +7,9 @@ import {
   deleteArtifact,
   listArtifacts,
   patchSessionSettings,
+  sendMessage,
 } from "../src/api/generated/sdk.gen";
-import { publishArtifact } from "./fixtures/artifact";
+import { publishArtifact, waitForArtifactTurn } from "./fixtures/artifact";
 
 async function startArtifactSession(client: ReturnType<typeof createClient>) {
   const botId = "default";
@@ -86,7 +87,7 @@ test("shows session artifacts in a popover and previews versions on the Artifact
   } finally {
     await rm(join(workspaceDir, fileName), { force: true });
 
-    if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+    if (artifactId && client) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
   }
 });
 
@@ -231,7 +232,94 @@ test("offers Save without requesting SVG preview bytes in a Local Native workspa
   } finally {
     await browser.unroute(`${localOrigin}/**`);
 
-    if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+    if (artifactId && client) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
     await rm(join(workspace, fileName), { force: true });
+  }
+});
+
+test("an Artifact URL in a message opens the in-place preview instead of downloading", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspaceDir = join(dataDir, "agents", "default", "workspace");
+  const fileName = `link-preview-${Date.now()}.md`;
+
+  await mkdir(workspaceDir, { recursive: true });
+  await writeFile(join(workspaceDir, fileName), "# Linked preview\n\nBody text.\n");
+
+  let artifactId = "";
+  let client: ReturnType<typeof createClient> | undefined;
+
+  try {
+    await app.open("/b/default");
+    client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const path = await startArtifactSession(client);
+    artifactId = (await publishArtifact(client, path, fileName)).id;
+
+    // The assistant's reply carries the Artifact URL as a Markdown link.
+    await patchSessionSettings({ client, path, body: { provider: "faux", modelId: "echo" } });
+    await sendMessage({
+      client,
+      path,
+      body: {
+        id: crypto.randomUUID(),
+        text: `[Linked report](/api/artifacts/${artifactId}/versions/1)`,
+      },
+      throwOnError: true,
+    });
+    await waitForArtifactTurn(client, path);
+    await app.open(`/b/default/s/${path.sessionId}`);
+
+    const reply = screen.getByRole("article").filter({ hasText: "echo:" });
+
+    await reply.getByRole("link", "Linked report", { exact: true }).click();
+    await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}.*version=1`));
+    await expect(screen.getByText("Linked preview")).toBeVisible();
+
+    const detail = screen.getByRole("region", "Artifact detail");
+
+    await expect(detail.getByRole("link", "Download", { exact: true })).toHaveAttribute(
+      "href",
+      `/api/artifacts/${artifactId}/versions/1`,
+    );
+  } finally {
+    await rm(join(workspaceDir, fileName), { force: true });
+
+    if (artifactId && client) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+  }
+});
+
+test("a PDF artifact renders in the Artifacts viewer instead of only offering a download", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspaceDir = join(dataDir, "agents", "default", "workspace");
+  const fileName = `form-${Date.now()}.pdf`;
+
+  await mkdir(workspaceDir, { recursive: true });
+  await writeFile(join(workspaceDir, fileName), "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+
+  let artifactId = "";
+  let client: ReturnType<typeof createClient> | undefined;
+
+  try {
+    await app.open("/b/default");
+    client = createClient({ baseUrl: new URL(await browser.url()).origin });
+    const path = await startArtifactSession(client);
+    artifactId = (await publishArtifact(client, path, fileName)).id;
+
+    await app.open(`/artifacts?artifact=${artifactId}&version=1`);
+    await expect(browser.locator(`embed[aria-label="${fileName} preview"]`)).toBeVisible();
+    await expect(
+      screen.getByRole("region", "Artifact detail").getByRole("link", "Download", { exact: true }),
+    ).toHaveAttribute("href", `/api/artifacts/${artifactId}/versions/1`);
+  } finally {
+    await rm(join(workspaceDir, fileName), { force: true });
+
+    if (artifactId && client) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
   }
 });

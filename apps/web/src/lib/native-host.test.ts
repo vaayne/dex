@@ -21,6 +21,7 @@ import {
   listenToNativeShell,
   runNativeMcpOAuth,
   supportsNativeOAuth,
+  artifactLinkTarget,
   type NativeCommand,
   type NativeShare,
   playHaptic,
@@ -672,4 +673,23 @@ test("app info decodes updater state and clears on embedded cleanup", async () =
   }
 
   expect(renderToStaticMarkup(createElement(Probe))).toBe("<span>none</span>");
+});
+
+test("artifactLinkTarget recognizes version and legacy Dex artifact URLs only", () => {
+  const id = "01a25955-d110-74f3-b4b8-bd5bdfce5d6f";
+
+  expect(artifactLinkTarget(`/api/artifacts/${id}/versions/2`)).toEqual({
+    kind: "version",
+    artifactId: id,
+    version: 2,
+  });
+  expect(artifactLinkTarget("/api/bots/default/artifacts/notes%20%231.txt")).toEqual({
+    kind: "legacy",
+    botId: "default",
+    name: "notes #1.txt",
+  });
+  expect(artifactLinkTarget(`/api/artifacts/${id}/versions/0`)).toBeUndefined();
+  expect(artifactLinkTarget("/api/bots/default/artifacts/%2E%2E")).toBeUndefined();
+  expect(artifactLinkTarget("https://outside.test/api/bots/default/artifacts/notes.txt")).toBeUndefined();
+  expect(artifactLinkTarget("/api/other")).toBeUndefined();
 });

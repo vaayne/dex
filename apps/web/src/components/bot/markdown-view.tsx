@@ -3,9 +3,10 @@ import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState
 import { useRouter } from "@tanstack/react-router";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { ParsedLine } from "sugar-high/core";
+import { resolveArtifactPreview } from "../../lib/artifact-preview";
 import { highlightCode } from "../../lib/code-highlight";
 import { markdownOptions } from "../../lib/markdown";
-import { handoffNativeArtifactLink, useNativeBackOverlay } from "../../lib/native-host";
+import { artifactLinkTarget, handoffNativeArtifactLink, useNativeBackOverlay } from "../../lib/native-host";
 import { strongText } from "../../lib/strong";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "../ui/button";
@@ -67,6 +68,37 @@ const markdown: Components = {
         onClick={(event) => {
           if (!href) return;
 
+          const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+
+          // Modified clicks keep their browser meaning; in an embedded native shell the
+          // explicit Save handoff below remains the download path.
+          if (modified) {
+            if (handoffNativeArtifactLink(href)) event.preventDefault();
+
+            return;
+          }
+
+          // An Artifact link previews in place whenever its Version is previewable. The
+          // decision and the viewer are shared Web behavior, so Web and every embedded
+          // native shell (macOS, iOS, iPadOS, Android) act the same. Unpreviewable or
+          // unknown targets keep the download behavior below.
+          const target = artifactLinkTarget(href);
+
+          if (target && router && event.button === 0) {
+            event.preventDefault();
+            void resolveArtifactPreview(target).then((route) => {
+              if (route) {
+                void router.navigate({
+                  href: `/artifacts?artifact=${route.artifactId}&version=${route.version}`,
+                });
+              } else if (!handoffNativeArtifactLink(href)) {
+                window.location.href = href;
+              }
+            });
+
+            return;
+          }
+
           if (handoffNativeArtifactLink(href)) {
             event.preventDefault();
 
@@ -77,10 +109,6 @@ const markdown: Components = {
             !router ||
             event.defaultPrevented ||
             event.button !== 0 ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.altKey ||
             !/^\/(?![/\\]|api\/|mcp\/)/.test(href)
           )
             return;
