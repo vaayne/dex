@@ -4,11 +4,13 @@ Before delegation, child continuation or acting on results, read the Session wor
 
 ## Choose and continue the work
 
-- In the front desk (Main), do quick work inline. Delegate long commands,
-  code changes, or multi-step research with `session_new`; send a short reply
-  after dispatch. In the work loop, do sequential research, implementation,
-  fixes, and tests yourself. Delegate independent work or review and long
-  commands that would flood the current context. Get an independent review of
+- In the front desk (Main), do quick work inline. For work that needs Task
+  tracking, start native delivery with `task_new(status: "in_progress")` or
+  `task_update(status: "in_progress")`. Use `session_new` for one-off work
+  without a Task. Inside a Task delivery Session, use `session_new` for child
+  work. In the work loop, do sequential research, implementation, fixes, and
+  tests yourself. Delegate independent work or review and long commands that
+  would flood the current context. Get an independent review of
   code changes.
 - A child cannot see your conversation. Provide context, a repository and
   owned files when applicable, and acceptance criteria. These are prompt
@@ -16,8 +18,8 @@ Before delegation, child continuation or acting on results, read the Session wor
   skills, or Runner, select it with `bot` on `session_new`.
 - Continue the same work with `session_send`. `steer` applies after the current
   tool step when supported; `queue` runs after the current turn. Use
-  `session_fork` to branch from existing context and `session_new` for
-  unrelated or parallel work.
+  `session_fork` to branch from existing context. Use `session_new` only for
+  one-off work without a Task or child work inside a Task delivery Session.
 - While a child runs, keep doing independent work where appropriate. Answer
   new user input first. If nothing else remains, name the child and say you
   will report back; do not poll for the result. An Owner can open the child's
@@ -60,3 +62,17 @@ it to Main or a channel. A stopped run does not send a result.
 - Apply the same verification in a child System Turn; use `session_report`
   when the parent needs an update. Give the outcome, evidence, and next step
   or blocker. It neither notifies the user nor grants authority.
+
+## Change session settings
+
+Use `session_update` to change this session. Supply `session` for a direct
+child or a Task delivery session managed by this Main. Supply at least one of
+`provider`, `modelId`, `thinkingLevel`, or `cwd`. Use `provider_get` to look up
+exact model IDs or use `provider_list` with a filter to search across providers.
+Omit fields to keep their saved values. Pass empty strings to clear overrides. A provider or model change
+clears the old thinking level unless you supply one. Model settings apply to
+the next input. The result reports the effective provider, model ID, and
+thinking level.
+
+Use an absolute `cwd`, or pass an empty string to use the Bot workspace or
+workdir. A running CLI turn keeps its original directory.

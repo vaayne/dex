@@ -199,7 +199,7 @@ async function measure(locator) {
 
     const values = [luminance(background), luminance(ink)].sort((a, b) => a - b);
 
-    return { background, ink, ratio: Math.round(((values[1] + 0.05) / (values[0] + 0.05)) * 100) / 100 };
+    return { background, ink, ratio: (values[1] + 0.05) / (values[0] + 0.05) };
   });
 }
 
@@ -217,12 +217,12 @@ async function compare(browser, out, before, key, mobile) {
       );
 
       rows.push(
-        `<h2>${name}${name === "board" ? " — no selection control before; two runs selected after" : ""}</h2><section>${sources.map((src) => `<img src="data:image/png;base64,${src}">`).join("")}</section>`,
+        `<h2>${name}</h2><section>${sources.map((src) => `<img src="data:image/png;base64,${src}">`).join("")}</section>`,
       );
     }
 
     await page.setContent(
-      `<style>body{margin:16px;background:#ddd;font:16px system-ui}section,header{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}img{width:100%;height:auto;display:block}h2{font-size:17px}</style><h1>${key} · simulated Chromium</h1><header><b>Before (upstream)</b><b>After (phase 4)</b></header>${rows.join("")}`,
+      `<style>body{margin:16px;background:#ddd;font:16px system-ui}section,header{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}img{width:100%;height:auto;display:block}h2{font-size:17px}</style><h1>${key} · simulated Chromium</h1><header><b>Before</b><b>After</b></header>${rows.join("")}`,
     );
     await page.screenshot({ path: join(out, `compare-${key}.png`), fullPage: true });
   } finally {
@@ -401,20 +401,27 @@ export async function captureDesign({ origin, out, before, request, say }) {
             record.primaryHover = await measure(add);
           }
 
-          await open(page, origin, "/b/default/sessions");
-          const runningLabel = page.getByText("Running", { exact: true });
-          // On narrow screens the activity pill shows only the count.
-          const tint = device.mobile ? runningLabel.locator("..") : runningLabel;
-          await tint.waitFor();
-          record.primaryTint = await measure(tint);
+          await open(page, origin, "/sessions?bot=default");
+
+          const runningMetadata = page
+            .locator(`main li > a[href="${sessionPage(fixture.tools)}"] > span:not([inert] *)`)
+            .filter({ hasText: / · Running · / });
+
+          await runningMetadata.waitFor();
+          record.runningSessionMetadata = await measure(runningMetadata);
           console.log(
-            `${key} contrast — primary ${record.primary.ratio}:1, hover ${record.primaryHover?.ratio ?? "not a touch interaction"}, tint ${record.primaryTint.ratio}:1`,
+            `${key} contrast — primary ${record.primary.ratio.toFixed(2)}:1, hover ${record.primaryHover ? `${record.primaryHover.ratio.toFixed(2)}:1` : "not a touch interaction"}, running session metadata ${record.runningSessionMetadata.ratio.toFixed(2)}:1`,
           );
           await writeFile(join(out, "browser-evidence.json"), `${JSON.stringify(evidence, null, 2)}\n`);
 
-          if (before) {
-            for (const sample of [record.primary, record.primaryHover, record.primaryTint].filter(Boolean))
-              assert.ok(sample.ratio >= 4.5, `${key} contrast ${sample.ratio}:1`);
+          const samples = ["primary", "runningSessionMetadata"];
+
+          if (!device.mobile) samples.push("primaryHover");
+
+          for (const name of samples) {
+            const sample = record[name];
+
+            assert.ok(sample.ratio >= 4.5, `${key} ${name} contrast ${sample.ratio}:1`);
           }
         } finally {
           await context.close();

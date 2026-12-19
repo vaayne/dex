@@ -211,6 +211,24 @@ func (e ChildEventType) Valid() bool {
 	}
 }
 
+// Defines values for DesktopAddressKind.
+const (
+	Direct    DesktopAddressKind = "direct"
+	Tailscale DesktopAddressKind = "tailscale"
+)
+
+// Valid indicates whether the value is a known member of the DesktopAddressKind enum.
+func (e DesktopAddressKind) Valid() bool {
+	switch e {
+	case Direct:
+		return true
+	case Tailscale:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorItemKind.
 const (
 	ErrorItemKindError ErrorItemKind = "error"
@@ -1757,6 +1775,18 @@ type CreateBotInput struct {
 	WorkInstructions *string `json:"workInstructions,omitempty"`
 }
 
+// DesktopAddress defines model for DesktopAddress.
+type DesktopAddress struct {
+	// Kind tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
+	Kind DesktopAddressKind `json:"kind"`
+
+	// Url Viewer address for direct connection from the viewing device. Dex never relays it.
+	Url string `json:"url"`
+}
+
+// DesktopAddressKind tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
+type DesktopAddressKind string
+
 // Error defines model for Error.
 type Error struct {
 	// Error A message for the user.
@@ -2475,6 +2505,27 @@ type RunnerConfig struct {
 	TimeoutSeconds *int    `json:"timeoutSeconds,omitempty"`
 	User           *string `json:"user,omitempty"`
 	WorkspaceDir   *string `json:"workspaceDir,omitempty"`
+}
+
+// RunnerDesktop defines model for RunnerDesktop.
+type RunnerDesktop struct {
+	// Addresses Every validated Viewer address: the Tailnet HTTPS route and any Direct LAN/VPN routes. Direct URLs carry the host access token for the viewing device only; never log them or display them as text.
+	Addresses *[]DesktopAddress `json:"addresses,omitempty"`
+
+	// Hint How to enable a desktop server when none is running.
+	Hint *string `json:"hint,omitempty"`
+
+	// Hostname The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
+	Hostname *string `json:"hostname,omitempty"`
+
+	// Running Whether TailRemote reports any Viewer address (Tailnet HTTPS or Direct LAN).
+	Running bool `json:"running"`
+
+	// Supported Whether the Runner platform can serve a desktop at all.
+	Supported bool `json:"supported"`
+
+	// TailRemoteUrl The Tailnet HTTPS Viewer origin without credentials, query parameters, or fragments. Empty when only Direct addresses exist; prefer addresses.
+	TailRemoteUrl *string `json:"tailRemoteUrl,omitempty"`
 }
 
 // RunnerInput defines model for RunnerInput.
@@ -4696,6 +4747,9 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/runners/{runnerId})
 	UpdateRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+
+	// (GET /api/settings/runners/{runnerId}/desktop)
+	GetRunnerDesktop(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
 
 	// (POST /api/settings/runners/{runnerId}/forget-host-key)
 	ForgetRunnerHostKey(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
@@ -8297,6 +8351,32 @@ func (siw *ServerInterfaceWrapper) UpdateRunner(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetRunnerDesktop operation middleware
+func (siw *ServerInterfaceWrapper) GetRunnerDesktop(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "runnerId" -------------
+	var runnerId RunnerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunnerDesktop(w, r, runnerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ForgetRunnerHostKey operation middleware
 func (siw *ServerInterfaceWrapper) ForgetRunnerHostKey(w http.ResponseWriter, r *http.Request) {
 
@@ -8955,6 +9035,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/runners/{runnerId}", wrapper.DeleteRunner)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/runners/{runnerId}", wrapper.UpdateRunner)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/test", wrapper.TestRunner)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/{runnerId}/desktop", wrapper.GetRunnerDesktop)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/forget-host-key", wrapper.ForgetRunnerHostKey)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/runners/{runnerId}/pairing", wrapper.RevokeRunner)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/pairing", wrapper.IssueRunnerCode)
@@ -16044,6 +16125,59 @@ func (response UpdateRunnerdefaultJSONResponse) VisitUpdateRunnerResponse(w http
 	return err
 }
 
+type GetRunnerDesktopRequestObject struct {
+	RunnerId RunnerId `json:"runnerId"`
+}
+
+type GetRunnerDesktopResponseObject interface {
+	VisitGetRunnerDesktopResponse(w http.ResponseWriter) error
+}
+
+type GetRunnerDesktop200JSONResponse RunnerDesktop
+
+func (response GetRunnerDesktop200JSONResponse) VisitGetRunnerDesktopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerDesktop404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetRunnerDesktop404JSONResponse) VisitGetRunnerDesktopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerDesktopdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetRunnerDesktopdefaultJSONResponse) VisitGetRunnerDesktopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ForgetRunnerHostKeyRequestObject struct {
 	RunnerId RunnerId `json:"runnerId"`
 }
@@ -17261,6 +17395,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/runners/{runnerId})
 	UpdateRunner(ctx context.Context, request UpdateRunnerRequestObject) (UpdateRunnerResponseObject, error)
+
+	// (GET /api/settings/runners/{runnerId}/desktop)
+	GetRunnerDesktop(ctx context.Context, request GetRunnerDesktopRequestObject) (GetRunnerDesktopResponseObject, error)
 
 	// (POST /api/settings/runners/{runnerId}/forget-host-key)
 	ForgetRunnerHostKey(ctx context.Context, request ForgetRunnerHostKeyRequestObject) (ForgetRunnerHostKeyResponseObject, error)
@@ -20911,6 +21048,32 @@ func (sh *strictHandler) UpdateRunner(w http.ResponseWriter, r *http.Request, ru
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateRunnerResponseObject); ok {
 		if err := validResponse.VisitUpdateRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRunnerDesktop operation middleware
+func (sh *strictHandler) GetRunnerDesktop(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
+	var request GetRunnerDesktopRequestObject
+
+	request.RunnerId = runnerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRunnerDesktop(ctx, request.(GetRunnerDesktopRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRunnerDesktop")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRunnerDesktopResponseObject); ok {
+		if err := validResponse.VisitGetRunnerDesktopResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

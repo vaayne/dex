@@ -119,7 +119,7 @@ export function ChildCard({ child }: { child: ChildThread }) {
     <section
       aria-label={`Child session: ${child.title}`}
       className={cn(
-        "my-2 min-w-0 rounded-lg border bg-card px-3.5 py-2.5 text-sm shadow-card transition-colors",
+        "my-2 min-w-0 rounded-lg border bg-card px-3.5 py-2.5 text-sm transition-colors",
         state === "running" ? "border-primary/30" : "border-border",
       )}
     >

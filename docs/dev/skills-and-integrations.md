@@ -22,13 +22,13 @@ It checks each path and returns up to eight existing directories.
 The Session picker uses these routes because a remote browser cannot select host paths.
 
 `PUT /api/bots/{botId}/sessions/{sessionId}/project` changes the cwd for the
-next message. Main, separate Web sessions, and child sessions can set it. The API and `session_set_cwd`
+next message. Main, separate Web sessions, and child sessions can set it. The API and `session_update`
 tool share one path validator: trim, expand `~` or `~/`, require an existing
 absolute directory, and clean the path. Empty clears the override.
 The foreground tool writes control state before it commits native
 `harness.Configure`, so later tools in the same run use the new directory.
-Replay writes the same value. Main and top-level Web sessions can use the tool; automation calls
-return an error. Child sessions and dreams do not have it. Channel input
+Sessions can update themselves or direct children. Main can also update a
+Task delivery session that it manages. Dreams cannot use the tool. Channel input
 uses Main's saved project. The Session header refetches on tool
 completion and run completion. For a project cwd, native input uses absolute
 upload paths. The transcript keeps workspace-relative upload paths.
@@ -80,7 +80,7 @@ Dex workflow sections add automatic reference introductions.
 
 `GET /api/integrations` reads only `<data dir>/.agents/skills` on the control host.
 It reports duplicate names and import warnings in `errors`. It does not open a
-Bot or lease a Runner. Global Integrations shows these skills. Bot Settings →
+Bot or lease a Runner. Global Integrations shows these skills. Bot
 Integrations shows the effective skills for that Bot.
 
 **Add skill** opens the Skill catalog search on global Integrations.
@@ -174,7 +174,7 @@ Deferral and the Dex skill change discovery, not tool permissions.
 A native request offers only these built-in tools up front: `read`, `write`,
 `edit`, `bash`, `codemode`, `tool_search`, `notify_user`, `artifact_publish`,
 `ask_user`, `session_new`, `session_send`, `session_stop`, `session_compact`,
-`session_list`, `session_set_cwd`, `session_report`, `monitor_create`,
+`session_list`, `session_update`, `session_report`, `monitor_create`,
 `skill_read`, `memory_source_read`, and `automation_report`. A file for the
 user needs two calls: `artifact_publish`, then `notify_user`.
 A Session offers only the ones that its extensions install. All other built-in
@@ -184,9 +184,9 @@ derived from a name prefix. It does not change the OAR catalog.
 
 ### Secret vault
 
-Use Settings → Secrets to set shared values. Use a bot's Secrets page to
-set values for that bot. A bot entry overrides a shared entry with the same
-name. `GET /api/bots/{botId}/vault` returns names, scopes, and last change
+Use Integrations → Secrets to set shared values. Use a bot's Integrations →
+Secrets tab to set values for that bot. A bot entry overrides a shared entry
+with the same name. `GET /api/bots/{botId}/vault` returns names, scopes, and last change
 times. `PUT` sets a value and `DELETE` removes it. Neither returns a value.
 The bot has only `secret_list`, which shows effective names and metadata.
 
@@ -338,9 +338,9 @@ Plain values in declarations are stored as plain text.
 `GET /api/bots/{botId}/integrations` reads file metadata and MCP status.
 For an open Harness, the request uses the default Runner's lease to inspect
 workspace skills. If the lease has not opened, this request can open it without
-blocking admission on other Runners. Bot Settings → Integrations shows
-loaded MCP server state and the current OAuth grant state. Reload is available
-from Bot Integrations.
+blocking admission on other Runners. Bot Integrations shows loaded MCP server
+state and the current OAuth grant state. Reload is available from Bot
+Integrations.
 Before the bot opens, the API shows connection state `idle` for declarations
 that are not disabled.
 

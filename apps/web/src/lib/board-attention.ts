@@ -1,11 +1,6 @@
 import { getBoardAttentionOptions, listHeldEventsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { sessionState } from "./sessions";
-import type {
-  BotActivity,
-  BoardAttention,
-  BoardAttentionSession,
-  HeldEvent,
-} from "../api/generated/types.gen";
+import type { BoardAttention, BoardAttentionSession, HeldEvent } from "../api/generated/types.gen";
 
 export function boardAttentionOptions() {
   const options = getBoardAttentionOptions();
@@ -94,16 +89,23 @@ export function sidebarStatus(session: BoardAttentionSession, now: number) {
 
 export type BotStatus = "needs" | "working" | undefined;
 
-export function botStatus(
-  botId: string,
-  attention: BoardAttention | undefined,
-  activity: Pick<BotActivity, "activeSessions"> | undefined,
-): BotStatus {
-  const items = attentionItems(attention, undefined, botId);
+/**
+ * The Bot row status dot reflects only the Bot's Main session: needs when Main waits for the
+ * Owner, asks a question, or is stalled; working while Main runs or queues input. Child sessions,
+ * Tasks, and Automations never light it.
+ */
+export function botStatus(botId: string, attention: BoardAttention | undefined, now = Date.now()): BotStatus {
+  const mainSessions = (attention?.sessions ?? []).filter(
+    (session) => session.botId === botId && session.main,
+  );
 
-  if (items.count) return "needs";
+  const states = mainSessions.map((session) => ({ session, state: sessionState(session, now) }));
 
-  if (items.working || (activity?.activeSessions ?? 0) > 0) return "working";
+  if (states.some(({ session, state }) => session.question || state === "attention" || state === "stalled")) {
+    return "needs";
+  }
+
+  if (states.some(({ state }) => state === "running" || state === "queued")) return "working";
 
   return undefined;
 }

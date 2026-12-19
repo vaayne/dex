@@ -28,6 +28,22 @@ WITH RECURSIVE line(id, parent_id) AS (
 )
 SELECT t.* FROM line JOIN tasks t ON t.responsible_session_id = line.id LIMIT 1;
 
+-- name: TaskDeliverySession :one
+-- The earliest linked top-level Session of the current Assignee Bot.
+SELECT c.* FROM task_sessions s JOIN sessions c ON c.id = s.session_id
+WHERE s.task_id = @task_id AND c.bot_id = @bot_id AND c.parent_id IS NULL
+ORDER BY s.linked_at, c.id
+LIMIT 1;
+
+-- name: StopSupersededTaskInputs :execrows
+-- Fence pending receipts bound to older Task generations. Keep task_inputs and
+-- unbound chat. A stopped receipt is no longer pending, so late settlement cannot change it.
+UPDATE submissions SET status = 'unanswered', reason = 'stopped', settled_at = @now
+WHERE status = 'pending' AND EXISTS (
+    SELECT 1 FROM task_inputs i JOIN tasks t ON t.id = i.task_id
+    WHERE i.submission_id = submissions.id AND i.task_id = @task_id AND i.generation < t.generation
+);
+
 -- name: BindTaskInput :execrows
 INSERT INTO task_inputs (submission_id, task_id, generation)
 SELECT CAST(@id AS TEXT), t.id, t.generation FROM tasks t

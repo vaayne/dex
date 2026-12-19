@@ -2,7 +2,7 @@ package session
 
 import (
 	"context"
-	"encoding/json/v2"
+	json "encoding/json/v2"
 	"errors"
 
 	"github.com/recally-io/dex/internal/engine"
@@ -14,8 +14,6 @@ import (
 
 // Handlers supply the services for session tools.
 type Handlers struct {
-	SetProject func(context.Context, engine.TaskContext, string) (ProjectSelection, error)
-
 	Sessions Tools
 	// Runners lists the Runners that the sessions of the caller's bot can select.
 	Runners func(context.Context, engine.TaskContext) ([]engine.RunnerInfo, error)
@@ -25,6 +23,7 @@ type Handlers struct {
 // the caller, whatever bot a child belongs to. New creates a child in the caller's bot or in another
 // bot. Read reads any session of any bot. List and Search read the sessions of one bot or of all bots.
 type Tools struct {
+	Update  func(context.Context, engine.TaskContext, UpdateArgs) (UpdateResult, error)
 	New     func(context.Context, engine.TaskContext, NewArgs) (Ref, error)
 	Send    func(context.Context, engine.TaskContext, SendArgs) (Ref, error)
 	Fork    func(context.Context, engine.TaskContext, ForkArgs) (Ref, error)
@@ -178,19 +177,19 @@ type Match struct {
 	Snippet string `json:"snippet"`
 }
 
-// Extension has the tools that act on child sessions, and session_set_cwd.
+// Extension has the tools that manage this session and its children.
 func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Extension {
 	sessions := handlers.Sessions
 	idProperty := map[string]any{"type": "string", "minLength": 1, "description": "The ID of a child session of this conversation. The child can belong to another bot."}
 	tools := []*durable.ToolRegistration{
-		engine.NewContextJSONTool("session_new", "Create a child session and send its first message. Results arrive asynchronously. Give parallel writers separate files. The target Bot supplies instructions, memory, skills and credentials. Omitted settings follow this conversation unless bot selects Bot defaults.",
+		engine.NewContextJSONTool("session_new", "Create a child session and send its first message. The parent receives the result automatically when the child finishes, so there is no need to wait or poll. Give parallel writers separate files. The target Bot supplies instructions, memory, skills and credentials. Omitted settings follow this conversation unless bot selects Bot defaults.",
 			engine.ObjectSchema([]string{"title", "message"}, map[string]any{
 				"bot":           map[string]any{"type": "string", "description": "A bot ID or name. Choose the bot that has the right skills or credentials. Omit it for this bot."},
 				"title":         map[string]any{"type": "string", "minLength": 1, "description": "A short name for this work in the user's language."},
 				"message":       map[string]any{"type": "string", "minLength": 1, "description": "The goal, the constraints, and the completion criteria. The child cannot see this conversation."},
 				"cwd":           map[string]any{"type": "string", "description": "An absolute project directory."},
 				"provider":      map[string]any{"type": "string", "description": "Omit with modelId to use the model of this conversation. Supply both fields to change the model."},
-				"modelId":       map[string]any{"type": "string", "description": "Use an exact configured model ID. Never guess an ID."},
+				"modelId":       map[string]any{"type": "string", "description": "Use provider_get to look up an exact model ID. Never guess an ID."},
 				"thinkingLevel": map[string]any{"type": "string", "enum": []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}},
 				"runnerId":      map[string]any{"type": "string", "description": "local, a registered Runner ID, or a unique Runner name from runner_list. Omit it to use the parent Runner for the same bot or the default Runner of another bot. The child does not inherit a cwd from another Runner."},
 			}), sessions.New != nil, func(ctx context.Context, source engine.TaskContext, args NewArgs) (Ref, error) {
@@ -236,20 +235,30 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 				}{Runners: list}, err
 			}).CLINative(botID, cli, true),
 	}
-	const description = "Set the project directory for the next input of this conversation. Use an absolute path, or an empty path to restore the Bot workdir (the workspace on a pinned Runner). The working directory of a running CLI turn does not change."
-	parameters := engine.ObjectSchema([]string{"path"}, map[string]any{"path": map[string]any{"type": "string"}})
-	type projectArgs struct {
-		Path string `json:"path"`
-	}
+	tools = append(tools, updateTool(botID, cli, sessions.Update))
+	return &engine.Extension{Name: "sessions", Tools: tools, Sections: []*durable.PromptSection{
+		cli.ExposeSection(engine.DexSkillSection("session-rules", "session", engine.SystemTurnTrustBoundary)),
+	}}
+}
+
+func updateTool(botID string, cli engine.CLITools, update func(context.Context, engine.TaskContext, UpdateArgs) (UpdateResult, error)) *durable.ToolRegistration {
+	const name = "session_update"
+	const description = "Change the current session, a direct child, or a Task delivery session managed by this Main. Supply at least one of provider, modelId, thinkingLevel, or cwd. The result reports the effective model and thinking settings. Omitted fields keep their saved values. Empty strings clear overrides. A provider or model change clears the old thinking level unless supplied. Use provider_get to look up exact model IDs. Use an absolute cwd or an empty string for the Bot default. Model changes apply to the next input. The cwd of a running CLI turn stays fixed."
+	parameters := engine.ObjectSchema(nil, map[string]any{
+		"session":       map[string]any{"type": "string", "description": "Target session ID. Omit it for this session."},
+		"provider":      map[string]any{"type": "string"},
+		"modelId":       map[string]any{"type": "string"},
+		"thinkingLevel": map[string]any{"type": "string", "enum": []string{"", "off", "minimal", "low", "medium", "high", "xhigh", "max"}},
+		"cwd":           map[string]any{"type": "string"},
+	})
+	cliTool := engine.NewContextJSONTool(name, description, parameters, update != nil, update)
 	native := &durable.ToolRegistration{
-		Name: "session_set_cwd", Description: description,
-		Parameters: parameters,
-		Replay:     durable.ReplaySafe,
+		Name: name, Description: description, Parameters: parameters, Replay: durable.ReplaySafe,
 		Execute: engine.BindTool(botID, func(ctx context.Context, raw any, invocation engine.ToolCall) (durable.ToolExecutionResult, error) {
-			if handlers.SetProject == nil {
-				return durable.ToolExecutionResult{}, errors.New("project service is unavailable")
+			if update == nil {
+				return durable.ToolExecutionResult{}, errors.New("session service is unavailable")
 			}
-			args, err := durable.FromJsonValue[projectArgs](raw)
+			args, err := durable.FromJsonValue[UpdateArgs](raw)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
@@ -257,33 +266,23 @@ func Extension(botID string, cli engine.CLITools, handlers Handlers) *engine.Ext
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			selection, err := handlers.SetProject(ctx, source, args.Path)
+			result, err := update(ctx, source, args)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
-			if err := invocation.SetCwd(ctx, selection.Cwd); err != nil {
-				return durable.ToolExecutionResult{}, err
+			if result.nativeCwd != nil {
+				if err := invocation.SetCwd(ctx, *result.nativeCwd); err != nil {
+					return durable.ToolExecutionResult{}, err
+				}
 			}
-			data, err := json.Marshal(selection.Path)
+			data, err := json.Marshal(result)
 			if err != nil {
 				return durable.ToolExecutionResult{}, err
 			}
 			return durable.ToolExecutionResult{Output: []ai.ToolResultMessageContent{ai.TextContent{Text: string(data)}}}, nil
 		}),
 	}
-	type projectResult struct {
-		Path    string `json:"path"`
-		Message string `json:"message"`
-	}
-	project := engine.NewContextJSONTool("session_set_cwd", description, parameters, handlers.SetProject != nil,
-		func(ctx context.Context, source engine.TaskContext, args projectArgs) (projectResult, error) {
-			selection, err := handlers.SetProject(ctx, source, args.Path)
-			return projectResult{Path: selection.Path, Message: "The new project applies to inputs admitted after this change."}, err
-		})
-	tools = append(tools, cli.Expose(native, project, false))
-	return &engine.Extension{Name: "sessions", Tools: tools, Sections: []*durable.PromptSection{
-		cli.ExposeSection(engine.DexSkillSection("session-rules", "session", engine.SystemTurnTrustBoundary)),
-	}}
+	return cli.Expose(native, cliTool, false)
 }
 
 // ReadExtension has the tools that read sessions of the bot. Every conversation except a dream

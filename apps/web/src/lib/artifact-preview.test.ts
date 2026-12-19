@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { htmlArtifactDataUrl, readHtmlArtifact } from "./artifact-preview";
+import { artifactPreviewKind, htmlArtifactDataUrl, readHtmlArtifact } from "./artifact-preview";
 
 test("preview preserves exact UTF-8 and rejects partial or mislabeled HTML", async () => {
   const source = "\uFEFF<!doctype html><p>茶</p>";
@@ -38,4 +38,22 @@ test("an Apple frame data URL preserves exact UTF-8 across encoding chunks", asy
 
   expect(response.headers.get("content-type")).toBe("text/html;charset=utf-8");
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(new TextEncoder().encode(source));
+});
+
+test("Given artifact file names and types, preview kinds cover the shared previewable set only", () => {
+  expect(artifactPreviewKind("report.html", "text/html")).toBe("html");
+  expect(artifactPreviewKind("report.htm", "")).toBe("html");
+  expect(artifactPreviewKind("notes.md", "text/markdown")).toBe("markdown");
+  expect(artifactPreviewKind("shot.png", "image/png")).toBe("image");
+  expect(artifactPreviewKind("anim.gif", "")).toBe("image");
+  expect(artifactPreviewKind("vector.svg", "image/svg+xml")).toBe("image");
+  expect(artifactPreviewKind("form.pdf", "application/pdf")).toBe("pdf");
+  expect(artifactPreviewKind("form.PDF", "application/octet-stream")).toBe("pdf");
+  expect(artifactPreviewKind("form.bin", "application/pdf")).toBe("pdf");
+  expect(artifactPreviewKind("data.json", "application/json")).toBe("text");
+  expect(artifactPreviewKind("main.go", "")).toBe("text");
+  expect(artifactPreviewKind("screen.ui.json", "application/json")).toBe("spec");
+  expect(artifactPreviewKind("archive.zip", "application/zip")).toBeUndefined();
+  expect(artifactPreviewKind("bundle.tar.gz", "application/gzip")).toBeUndefined();
+  expect(artifactPreviewKind("", "")).toBeUndefined();
 });

@@ -45,7 +45,7 @@ func TestUserStoppedAndRevokedTurnsCannotChangeSettings(t *testing.T) {
 		if _, err := r.service.ToolMonitorSet(t.Context(), call, MonitorSetArgs{DelaySeconds: 120, Prompt: "late"}); err == nil {
 			t.Fatal("late monitor accepted")
 		}
-		if _, err := r.service.ToolSetProject(t.Context(), call, ""); err == nil {
+		if _, err := r.service.ToolSessionUpdate(t.Context(), call, UpdateArgs{Cwd: new("")}); err == nil {
 			t.Fatal("late project change accepted")
 		}
 	}

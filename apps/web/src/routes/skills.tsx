@@ -1,3 +1,4 @@
+import { IntegrationTabs, type IntegrationSection } from "../components/integration-tabs";
 import { useBotId } from "../lib/bot-scope";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -34,20 +35,34 @@ import {
 } from "../lib/native-host";
 import { cn } from "../lib/utils";
 
-export type IntegrationSection = "skills" | "mcp";
+export function BotIntegrationsPage({
+  section,
+  onSectionChange,
+}: {
+  section?: IntegrationSection;
+  onSectionChange: (section: IntegrationSection) => void;
+}) {
+  const botId = useBotId();
+  const mode = section ?? "mcp";
 
-export function BotIntegrationsPage({ section }: { section?: IntegrationSection }) {
   return (
     <FramedPage
       title="Integrations"
-      description="Browse this Bot's effective skills, MCP servers, and plugin tools. Bot entries can override shared entries."
+      wide
+      toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
     >
-      <BotCatalog section={section} />
+      {mode === "secrets" ? (
+        <BotSecrets />
+      ) : mode === "plugins" ? (
+        <PluginTools botId={botId} />
+      ) : (
+        <BotCatalog mode={mode} focus={section === mode} />
+      )}
     </FramedPage>
   );
 }
 
-export function BotSecretsPage() {
+function BotSecrets() {
   const botId = useBotId();
   const vault = useQuery(listVaultOptions({ path: { botId } }));
 
@@ -58,10 +73,7 @@ export function BotSecretsPage() {
   const shared = (vault.data ?? []).filter((entry) => entry.scope === "dex");
 
   return (
-    <FramedPage
-      title="Secrets"
-      description="This Bot receives shared secrets and its own overrides. Editing here changes only this Bot."
-    >
+    <>
       <div className="mb-6">
         <Note tone="warn">
           Put secrets in the vault. Do not paste secret values in sessions, instructions, or skill files. Use
@@ -111,11 +123,13 @@ export function BotSecretsPage() {
           )}
         </Panel>
       </Section>
-    </FramedPage>
+    </>
   );
 }
 
-function BotCatalog({ section }: { section?: IntegrationSection }) {
+type CatalogSection = "skills" | "mcp";
+
+function BotCatalog({ mode, focus }: { mode: CatalogSection; focus: boolean }) {
   const botId = useBotId();
 
   const query = useQuery({
@@ -136,42 +150,74 @@ function BotCatalog({ section }: { section?: IntegrationSection }) {
         <Note>Change waiting for this bot to be idle</Note>
       ) : null}
       <Configuration extensions={query.data} />
-      <IntegrationSections
-        {...query.data}
-        section={section}
-        botId={botId}
-        skillAction={<AddLink section="skills" botId={botId} />}
-        mcpAction={
-          <div className="flex flex-wrap items-center gap-2">
-            <AddLink section="mcp" botId={botId} />
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={reload.isPending}
-              onClick={() => reload.mutate({ path: { botId } })}
-            >
-              {reload.isPending ? "Reloading…" : "Reload"}
-            </Button>
-          </div>
-        }
-      />
-      {reload.isError ? (
-        <Failure title="Could not reload tools and MCP servers" error={reload.error} />
-      ) : null}
-      <PluginTools botId={botId} onChange={() => void query.refetch()} />
+      {mode === "skills" ? (
+        <Section
+          title="Skills"
+          headingRef={focus ? focusHeading : undefined}
+          action={<AddLink section="skills" botId={botId} />}
+        >
+          <List
+            items={query.data.skills.map((skill) => (
+              <SkillRow key={skill.name} skill={skill} />
+            ))}
+            empty="No skills available to this Bot."
+          />
+          {query.data.levels?.length ? (
+            <details className="mt-3 text-xs text-muted-foreground">
+              <summary className="cursor-pointer">Skill file levels</summary>
+              <ul className="mt-2 space-y-1 [overflow-wrap:anywhere]">
+                {query.data.levels.map((level) => (
+                  <li key={level.scope}>
+                    {level.scope}: <Mono>{level.dir}/skills/</Mono>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </Section>
+      ) : (
+        <>
+          <Section
+            title="MCP"
+            headingRef={focus ? focusHeading : undefined}
+            caption="Reload refreshes this Bot's tools and MCP connections when it is idle."
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <AddLink section="mcp" botId={botId} />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={reload.isPending}
+                  onClick={() => reload.mutate({ path: { botId } })}
+                >
+                  {reload.isPending ? "Reloading…" : "Reload"}
+                </Button>
+              </div>
+            }
+          >
+            <List
+              items={query.data.servers.map((server) => (
+                <ServerRow key={server.name} server={server} botId={botId} />
+              ))}
+              empty="No MCP available to this Bot."
+            />
+          </Section>
+          {reload.isError ? (
+            <Failure title="Could not reload tools and MCP connections" error={reload.error} />
+          ) : null}
+        </>
+      )}
     </>
   );
 }
 
-// PluginTools selects the JS plugins whose tools this Bot gets. Installation is in Settings → Plugins.
-function PluginTools({ botId, onChange }: { botId: string; onChange: () => void }) {
+function PluginTools({ botId }: { botId: string }) {
   const query = useQuery(listBotPluginsOptions({ path: { botId } }));
 
   const save = useMutation({
     ...setBotPluginsMutation(),
     onSuccess: () => {
       void query.refetch();
-      onChange();
     },
   });
 
@@ -229,7 +275,7 @@ function PluginTools({ botId, onChange }: { botId: string; onChange: () => void 
   );
 }
 
-function AddLink({ section, botId }: { section: IntegrationSection; botId: string }) {
+function AddLink({ section, botId }: { section: CatalogSection; botId: string }) {
   return (
     <Link
       to="/integrations"
@@ -250,64 +296,6 @@ function focusHeading(heading: HTMLHeadingElement | null) {
   });
 
   return () => cancelAnimationFrame(frame);
-}
-
-function IntegrationSections({
-  skills,
-  servers,
-  levels,
-  section,
-  botId,
-  skillAction,
-  mcpAction,
-}: Pick<BotIntegrations, "skills" | "servers"> & {
-  levels?: BotIntegrations["levels"];
-  section?: IntegrationSection;
-  botId: string;
-  skillAction: ReactNode;
-  mcpAction: ReactNode;
-}) {
-  return (
-    <>
-      <Section
-        title="Skills"
-        headingRef={section === "skills" ? focusHeading : undefined}
-        action={skillAction}
-      >
-        <List
-          items={skills.map((skill) => (
-            <SkillRow key={skill.name} skill={skill} />
-          ))}
-          empty="No skills available to this Bot."
-        />
-        {levels?.length ? (
-          <details className="mt-3 text-xs text-muted-foreground">
-            <summary className="cursor-pointer">Skill file levels</summary>
-            <ul className="mt-2 space-y-1 [overflow-wrap:anywhere]">
-              {levels.map((level) => (
-                <li key={level.scope}>
-                  {level.scope}: <Mono>{level.dir}/skills/</Mono>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-      </Section>
-      <Section
-        title="MCP servers"
-        headingRef={section === "mcp" ? focusHeading : undefined}
-        caption="Reload refreshes this Bot's tools and MCP connections when it is idle."
-        action={mcpAction}
-      >
-        <List
-          items={servers.map((server) => (
-            <ServerRow key={server.name} server={server} botId={botId} />
-          ))}
-          empty="No MCP servers available to this Bot."
-        />
-      </Section>
-    </>
-  );
 }
 
 export function Configuration({
@@ -440,7 +428,7 @@ export function useAuthorizeMcp(botId?: string) {
     mutationFn: async ({ name, scope }: { name: string; scope: IntegrationScope }) => {
       const nativeHost = isNativeWorkspace() && supportsNativeOAuth();
       const inLocal = isLocalNativeWorkspace();
-      const updateApp = "Update the Dex app to authorize MCP servers in a local workspace.";
+      const updateApp = "Update the Dex app to authorize MCP connections in a local workspace.";
 
       if (inLocal && !nativeHost) throw new Error(updateApp);
 

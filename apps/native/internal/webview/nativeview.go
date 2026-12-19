@@ -3,9 +3,14 @@ package webview
 
 import (
 	"encoding/json/v2"
+	"fmt"
+	"mime"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/recally-io/dex/apps/native/internal/bridge"
@@ -16,6 +21,30 @@ const dexWebComponent = "DexWorkspaceWebView"
 
 // LocalTarget identifies the local workspace in the saved workspace selection.
 const LocalTarget = "local"
+
+// deviceMachineUA carries this device's hostname in the workspace user
+// agent (macOS only) so the web UI can recognise a Runner desktop whose
+// Viewer would run on the same machine that hosts TailRemote.
+const deviceMachineUA = "DexDeviceMachine/"
+
+func deviceMachineToken(hostname string) string {
+	var token strings.Builder
+	for _, r := range hostname {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' {
+			token.WriteRune(r)
+		} else {
+			token.WriteByte('-')
+		}
+		if token.Len() >= 253 {
+			break
+		}
+	}
+	name := strings.Trim(token.String(), "-.")
+	if name == "" {
+		return ""
+	}
+	return deviceMachineUA + name
+}
 
 // SettingsURL opens the app's workspace settings.
 const SettingsURL = "dex-workspace://settings"
@@ -157,19 +186,7 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 				return
 			case "openPanel":
 				multiple, _ := data.(bool)
-				cx.PickFiles(core.PickFilesOptions{Multiple: multiple}, func(files []core.File, err error) {
-					if !active {
-						return
-					}
-					paths := []string{}
-					if err == nil {
-						for _, file := range files {
-							paths = append(paths, file.Path)
-						}
-					}
-					raw, _ := json.Marshal(paths)
-					send("openPanelResult", string(raw))
-				})
+				dexOpenPanel(cx, multiple, func() bool { return active }, send)
 				return
 			case "finished":
 				if host.OnFinished != nil {
@@ -225,4 +242,156 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 			})
 		},
 	}
+}
+
+// dexOpenPanel lets an attachment input choose photos or files on iPhone and
+// iPad, matching how iOS apps attach media. Desktops and Android already
+// offer both through their file pickers.
+func dexOpenPanel(cx *core.Scope, multiple bool, active func() bool, send func(string, any)) {
+	finish := func(paths []string) {
+		if !active() {
+			return
+		}
+		if paths == nil {
+			paths = []string{}
+		}
+		raw, _ := json.Marshal(paths)
+		send("openPanelResult", string(raw))
+	}
+	pickFiles := func() {
+		cx.PickFiles(core.PickFilesOptions{Multiple: multiple}, func(files []core.File, err error) {
+			if !active() {
+				return
+			}
+			paths := make([]string, 0, len(files))
+			if err == nil {
+				for _, file := range files {
+					paths = append(paths, file.Path)
+				}
+			}
+			finish(paths)
+		})
+	}
+	if cx.Env().OS() != core.OSIOS {
+		pickFiles()
+		return
+	}
+	cx.ShowAlert(core.AlertConfig{
+		Title:      locales.AttachTitle(cx),
+		Sheet:      true,
+		Cancelable: true,
+		Actions: []core.AlertAction{
+			{Label: locales.AttachPhotoLibrary(cx)},
+			{Label: locales.AttachChooseFiles(cx)},
+			{Label: locales.NavCancel(cx), Role: core.AlertCancel},
+		},
+	}, func(index int) {
+		if !active() {
+			return
+		}
+		if index != 0 && index != 1 {
+			// Cancelling the sheet still answers WebKit so the input can open again.
+			finish(nil)
+			return
+		}
+		// The sheet is still dismissing inside its action handler. Presenting the
+		// next UIKit picker onto it would lose the picker, so wait for the animation.
+		cx.AfterFunc(400*time.Millisecond, func() {
+			if !active() {
+				return
+			}
+			switch index {
+			case 0:
+				cx.PickImages(core.PickOptions{Multiple: multiple}, func(files []core.PickedFile) {
+					if !active() {
+						return
+					}
+					finish(dexWritePickedImages(files))
+				})
+			case 1:
+				pickFiles()
+			}
+		})
+	})
+}
+
+// dexWritePickedImages turns photo-picker bytes into the file paths WebKit's
+// input expects. The system photo picker has no file paths; WebKit reads these
+// files after the result returns, so they outlive the callback briefly.
+func dexWritePickedImages(files []core.PickedFile) []string {
+	paths := []string{}
+	if len(files) == 0 {
+		return paths
+	}
+	dir, err := os.MkdirTemp("", "dex-picked-images-")
+	if err != nil {
+		return paths
+	}
+	used := make(map[string]bool, len(files))
+	for index, file := range files {
+		if len(file.Data) == 0 {
+			continue
+		}
+		name := dexPickedImageName(file, index, used)
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, file.Data, 0o600); err != nil {
+			continue
+		}
+		used[name] = true
+		paths = append(paths, path)
+	}
+	if len(paths) == 0 {
+		_ = os.RemoveAll(dir)
+		return paths
+	}
+	time.AfterFunc(15*time.Minute, func() { _ = os.RemoveAll(dir) })
+	return paths
+}
+
+func dexPickedImageName(file core.PickedFile, index int, used map[string]bool) string {
+	name := ""
+	clean := strings.TrimSpace(file.Name)
+	if clean != "" {
+		base := filepath.Base(clean)
+		if base != "." && base != ".." && base != string(filepath.Separator) {
+			name = base
+		}
+	}
+	if name == "" {
+		name = fmt.Sprintf("image-%d", index+1)
+	}
+	if filepath.Ext(name) == "" {
+		if ext := dexImageExtension(file.MIME); ext != "" {
+			name += ext
+		}
+	}
+	if !used[name] {
+		return name
+	}
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	for n := 2; ; n++ {
+		candidate := fmt.Sprintf("%s-%d%s", stem, n, ext)
+		if !used[candidate] {
+			return candidate
+		}
+	}
+}
+
+func dexImageExtension(mimeType string) string {
+	switch strings.ToLower(strings.TrimSpace(mimeType)) {
+	case "image/jpeg":
+		return ".jpg"
+	case "image/png":
+		return ".png"
+	case "image/gif":
+		return ".gif"
+	case "image/webp":
+		return ".webp"
+	}
+	exts, _ := mime.ExtensionsByType(mimeType)
+	if len(exts) > 0 {
+		return exts[0]
+	}
+	return ""
 }

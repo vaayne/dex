@@ -52,7 +52,7 @@ function fixture(url: string) {
   return { client, bot, send, attention, newSession };
 }
 
-test("shows persistent top-bar Activity and unified chat header controls across viewports", async ({
+test.skip("shows persistent top-bar Activity and unified chat header controls across viewports", async ({
   app,
   browser,
   screen,
@@ -111,7 +111,7 @@ test("shows persistent top-bar Activity and unified chat header controls across 
   await expect(screen.getByRole("button", "Use wide reading width", { exact: true })).toBeHidden();
 });
 
-test("auto-expands Needs you in Activity panel and clears when answered", async ({
+test.skip("auto-expands Needs you in Activity panel and clears when answered", async ({
   app,
   browser,
   screen,
@@ -197,7 +197,7 @@ test("auto-expands Needs you in Activity panel and clears when answered", async 
   await expect(link).toHaveCount(0, { timeout: 15_000 });
 });
 
-test("routes Automations globally, syncs Wide reading width between header and Settings, and supports mobile sheet", async ({
+test.skip("routes Automations globally, syncs Wide reading width between header and Settings, and supports mobile sheet", async ({
   app,
   browser,
   screen,

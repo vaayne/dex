@@ -3,6 +3,8 @@
 set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+# Keep git grep in the repository when a hook supplies GIT_WORK_TREE=.
+if [[ -n ${GIT_WORK_TREE:-} ]]; then export GIT_WORK_TREE="$root"; fi
 cd "$root/apps/web"
 
 mode="${1:-all}"
@@ -11,8 +13,13 @@ case "$mode" in
   *) echo "Usage: .mise/scripts/check-web [all|static]" >&2; exit 2 ;;
 esac
 
-if git grep -nE '(^|/)atoms/|(^|/)primitives/|@central-icons-react|@base-ui/react' -- 'src/*.ts' 'src/*.tsx' 'src/*.css' ':!src/components/ui/'; then
+if git grep -nE '(^|/)atoms/|(^|/)primitives/|@central-icons-react' -- 'src/*.ts' 'src/*.tsx' 'src/*.css'; then
   echo 'retired web UI import found' >&2
+  exit 1
+fi
+# Only the shared primitives wrap Base UI directly.
+if git grep -nF '@base-ui/react' -- 'src/*.ts' 'src/*.tsx' 'src/*.css' ':!src/components/ui/'; then
+  echo 'use a shared component from src/components/ui instead of importing Base UI directly' >&2
   exit 1
 fi
 # OAR uses --line with a space before its argument. CSS declarations and var() references use punctuation.
@@ -24,10 +31,74 @@ if git grep -nE 'text-\[[0-9.]+px\]|rounded-(chip|control|card|window|bubble)($|
   echo 'arbitrary font size or retired radius token found; use the Tailwind scale or generated Dex sizes' >&2
   exit 1
 fi
-if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]{2,3}|(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-\[(#|rgb|hsl|oklch|oklab|lab|lch)' -- src ':!src/components/ui/'; then
+if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]+|(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-\[(#|rgb|hsl|oklch|oklab|lab|lch)' -- src; then
   echo 'raw color found; use a semantic token from src/styles.css' >&2
   exit 1
 fi
+# All-Radix guards (DESIGN.md section 4): product UI uses semantic tokens from
+# theme/tokens.json only. Shadows and frosted backdrops stay as effects;
+# their colors must resolve to generated tokens, never raw literals.
+# Narrow exemptions: generated theme output (not under src/), test fixtures,
+# and third-party brand icon data in src/lib/mcp-presets.json (.json, not
+# matched below). Opacity modifiers on semantic tokens (bg-muted/60) inherit
+# the token color and stay allowed; color-mix()/var() references likewise.
+if git grep -nE '(^|[^[:alnum:]_-])(bg|text|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|via|to|placeholder|caret|accent|shadow)-(black|white)(/|[^-[:alnum:]_]|$)' -- src ':!*.test.*'; then
+  echo 'raw black/white utility found; use a semantic token such as bg-overlay or text-destructive-foreground' >&2
+  exit 1
+fi
+if git grep -nE '#[0-9a-fA-F]{3,8}\b|\[(#|rgb\(|rgba\(|hsl\(|hsla\(|oklch\(|oklab\(|lab\(|lch\()[^]]*\]|\[color-mix\([^]]*(#|rgb\(|hsl\(|oklch\()[^]]*\]|\[[^]]*:(#|rgb\(|hsl\(|oklch\()|\b(rgba?|hsla?)\(\s*[0-9]|\b(oklch|oklab|lch)\(\s*[0-9]|var\([^)]*,\s*(#|rgba?\(|hsla?\(|oklch\(|white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta)|\b(color|fill|stroke|background|backgroundColor|borderColor)\s*[:=]\s*\W?(white|black|red|blue|green|yellow|orange|purple|pink|gray|grey|brown|cyan|magenta)\b' -- 'src/*.ts' 'src/*.tsx' 'src/**/*.ts' 'src/**/*.tsx' ':!*.test.*'; then
+  echo 'raw color literal found; use a semantic token from src/styles.css' >&2
+  exit 1
+fi
+node "$root/.mise/scripts/check-css-colors.mjs" --self-test
+node "$root/.mise/scripts/check-css-colors.mjs"
+# Shadow/backdrop effects are allowed; their colors must come from generated
+# tokens. Hand-written stacks may only reference the generator's dex shadow
+# vars, and arbitrary shadow/backdrop values may not carry literal colors.
+if git grep -nE 'shadow-inner\b' -- src ':!*.test.*'; then
+  echo 'shadow-inner has no dex stack alias yet; use a generated shadow token' >&2
+  exit 1
+fi
+shadow_def=$(git grep -nE -- '--shadow-' -- 'src/*.css' 'src/**/*.css' | grep -vE -- ': var\(--dex-shadow-[a-z0-9-]+\);' || true)
+if [[ -n "$shadow_def" ]]; then
+  echo "$shadow_def"
+  echo 'hand-written shadow stack found; compose it in theme/generate.mjs from Radix steps' >&2
+  exit 1
+fi
+box_decl=$(git grep -nE '(box-shadow|text-shadow)\s*:' -- 'src/*.css' 'src/**/*.css' | grep -vE ':\s*(none|var\(--dex-shadow-[a-z0-9-]+\))\s*;' || true)
+if [[ -n "$box_decl" ]]; then
+  echo "$box_decl"
+  echo 'box-shadow with a hand-written color found; use a generated dex shadow token' >&2
+  exit 1
+fi
+if git grep -nE 'shadow-\[[^]]*_(black|white|red|blue|green|yellow|orange|purple|pink|gray)(_|\])|backdrop-\[[^]]*(#|rgb\(|hsl\(|oklch\()' -- src ':!*.test.*'; then
+  echo 'raw color in shadow/backdrop value; use a semantic token' >&2
+  exit 1
+fi
+# Keep status roles and platform boundaries explicit.
+if git grep -nE '(^|[^[:alnum:]_-])bg-(green|orange|red)([^-[:alnum:]_]|$)' -- src; then
+  echo 'bare status color found; use bg-*-solid or bg-*-tint' >&2
+  exit 1
+fi
+if git grep -nE 'navigator(\?)?\.(userAgent|platform)' -- 'src/routes/**' 'src/components/**' 'src/lib/**' ':!src/lib/native-host.ts' ':!src/lib/native-host.test.ts'; then
+  echo 'business-layer platform detection found' >&2
+  exit 1
+fi
+# Only overlay owners import the primitives. Search owns input focus, shell
+# owns navigation, previews own fullscreen, and the quota and monitor sheets
+# restore focus to their trigger on native Back.
+if git grep -nE '/ui/(dialog|drawer)' -- 'src/routes/**' 'src/components/**' \
+  ':!src/components/dialog.tsx' ':!src/components/ui/command.tsx' ':!src/components/search-dialog.tsx' \
+  ':!src/components/shell.tsx' ':!src/components/artifact-preview.tsx' ':!src/components/bot/markdown-view.tsx' \
+  ':!src/components/provider-quota.tsx' ':!src/components/session-monitors.tsx'; then
+  echo 'direct dialog/drawer primitive import found; use AdaptiveOverlay from components/dialog' >&2
+  exit 1
+fi
+# Design lint: type/density/motion/component rules that are statically
+# decidable (DESIGN.md section 3). The checker reads its numeric scales from
+# theme/tokens.json, so tokens, generator output, and lint share one source.
+node "$root/.mise/scripts/check-design-lint.mjs" --self-test
+node "$root/.mise/scripts/check-design-lint.mjs"
 bunx --no-install tsc --noEmit
 bunx --no-install vp lint
 bunx --no-install vp fmt --check

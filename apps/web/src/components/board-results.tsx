@@ -3,13 +3,13 @@ import { formatDistanceToNow } from "date-fns";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import type { Bot, AutomationResultSummary, BoardAttentionSession } from "../api/generated/types.gen";
+import type { AutomationResultSummary, BoardAttentionSession } from "../api/generated/types.gen";
 import { sendMessage } from "../api/generated/sdk.gen";
 import { playHaptic } from "../lib/native-host";
 import { refreshBoardAttention, refreshSessions } from "../lib/queries";
 import { useContinueResult, useDismissResults, useReadResults } from "../lib/automation-results";
 import { newId } from "../lib/utils";
-import { BotAvatar, BotMeta } from "./bot-avatar";
+import { BotAvatar, BotMeta, type RowBotIdentity } from "./bot-avatar";
 import { MarkdownBody } from "./markdown-body";
 import { Failure } from "./feedback";
 import { Button, buttonVariants } from "./ui/button";
@@ -77,7 +77,7 @@ export function QuestionRow({
   text,
   options,
 }: {
-  bot: { id: string; name: string };
+  bot: RowBotIdentity;
   session: BoardAttentionSession;
   onNavigate?: () => void;
   questionId: string;
@@ -104,7 +104,7 @@ export function QuestionRow({
     <div className="flex items-start gap-2.5">
       {!onNavigate && (
         <>
-          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange" />
+          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-orange-solid" />
           <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
         </>
       )}
@@ -143,7 +143,7 @@ export function QuestionRow({
   return (
     <li className="space-y-2.5 px-2 py-3">
       {summary}
-      <div className="flex flex-wrap items-center gap-2 pl-9">
+      <div className="flex flex-wrap items-center gap-2 pl-8">
         {uniqueOptions.map((choice) => (
           <Button
             key={choice}
@@ -161,7 +161,7 @@ export function QuestionRow({
         </Link>
       </div>
       {answer.error ? (
-        <div className="pl-9">
+        <div className="pl-8">
           <Failure title="Could not send answer" error={answer.error} />
         </div>
       ) : null}
@@ -226,7 +226,7 @@ export function ResultGroupRow({
   pending,
 }: {
   group: ResultGroup;
-  bot: Pick<Bot, "id" | "name">;
+  bot: RowBotIdentity;
   selected: ReadonlySet<string>;
   onSelect: (runId: string, checked: boolean) => void;
   pending: boolean;

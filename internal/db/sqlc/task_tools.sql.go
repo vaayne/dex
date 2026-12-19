@@ -137,7 +137,12 @@ func (q *Queries) ListBotTasks(ctx context.Context, arg ListBotTasksParams) ([]T
 
 const listTaskSessions = `-- name: ListTaskSessions :many
 SELECT c.id AS session_id, c.bot_id, a.name AS bot_name, c.title, s.linked_at,
-  CAST(coalesce((SELECT CASE WHEN p.status = 'pending' AND c.abort_pending = 0 THEN 'running'
+  CAST(coalesce((SELECT CASE
+      WHEN p.status = 'pending' AND (c.abort_pending = 0 OR (p.source = 'task' AND EXISTS (
+        SELECT 1 FROM task_inputs i JOIN tasks t ON t.id = i.task_id
+        WHERE i.submission_id = p.id AND t.id = s.task_id AND i.generation = t.generation
+          AND t.status = 'in_progress' AND t.responsible_session_id = c.id)))
+        THEN 'running'
       WHEN p.status = 'pending' THEN 'cancelled' WHEN p.status = 'done' THEN 'completed'
       WHEN p.reason IN ('stopped', 'aborted', 'withdrawn', 'reset') THEN 'cancelled' ELSE 'failed' END
     FROM submissions p WHERE p.session_id = c.id AND (c.parent_id IS NULL OR p.source = 'parent') ORDER BY p.rowid DESC LIMIT 1), 'running') AS TEXT) AS state

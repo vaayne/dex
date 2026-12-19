@@ -161,6 +161,9 @@ type hostMessage struct {
 	Route         string        `json:"route"`
 	URL           string        `json:"url"`
 	Nonce         string        `json:"nonce"`
+	// embeddedDesktop reports the pane's Runner desktop entry for the header.
+	DesktopAvailable  *bool  `json:"available,omitempty"`
+	DesktopRunnerName string `json:"runnerName,omitempty"`
 }
 
 func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *nativeNotifications, raw string) {

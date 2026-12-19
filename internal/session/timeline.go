@@ -201,23 +201,42 @@ type SettingsInput struct {
 
 // PatchSession updates the supplied overrides for the next message of the session.
 func (s *Service) PatchSession(ctx context.Context, botID string, sessionID int64, input SettingsInput) error {
-	return s.setSession(ctx, botID, sessionID, func(c Settings) Settings {
-		if input.Provider != nil && *input.Provider != c.Provider || input.ModelID != nil && *input.ModelID != c.ModelID {
-			c.ThinkingLevel = ""
+	return s.setSession(ctx, botID, sessionID, input.apply)
+}
+
+func (input SettingsInput) apply(c Settings) Settings {
+	if input.Provider != nil && *input.Provider != c.Provider || input.ModelID != nil && *input.ModelID != c.ModelID {
+		c.ThinkingLevel = ""
+	}
+	if input.Provider != nil {
+		c.Provider = *input.Provider
+		if c.Provider == "" && input.ModelID == nil {
+			c.ModelID = ""
 		}
-		if input.Provider != nil {
-			c.Provider = *input.Provider
-			if c.Provider == "" && input.ModelID == nil {
-				c.ModelID = ""
-			}
-		}
-		if input.ModelID != nil {
-			c.ModelID = *input.ModelID
-		}
-		if input.ThinkingLevel != nil {
-			c.ThinkingLevel = *input.ThinkingLevel
-		}
-		return c
+	}
+	if input.ModelID != nil {
+		c.ModelID = *input.ModelID
+	}
+	if input.ThinkingLevel != nil {
+		c.ThinkingLevel = *input.ThinkingLevel
+	}
+	return c
+}
+
+func sessionSettings(c sqlc.Session) Settings {
+	return Settings{Provider: c.ModelProvider, ModelID: c.ModelID, ThinkingLevel: c.ThinkingLevel}
+}
+
+func (s *Service) validateSettings(ctx context.Context, settings Settings) error {
+	if s.checkSettings == nil {
+		return nil
+	}
+	return s.checkSettings(ctx, settings)
+}
+
+func saveSessionSettings(ctx context.Context, q *sqlc.Queries, c sqlc.Session, settings Settings) error {
+	return q.SetSessionSettings(ctx, sqlc.SetSessionSettingsParams{
+		ModelProvider: settings.Provider, ModelID: settings.ModelID, ThinkingLevel: settings.ThinkingLevel, ID: c.ID, BotID: c.BotID,
 	})
 }
 
@@ -232,20 +251,13 @@ func (s *Service) setSession(ctx context.Context, botID string, sessionID int64,
 		return fmt.Errorf("%w: %w", engine.ErrBusy, err)
 	}
 	defer release()
-	session, err := botSession(ctx, s.q, botID, sessionID)
+	session, err := s.nonDreamSession(ctx, botID, sessionID)
 	if err != nil {
 		return err
 	}
-	if dreaming, err := InDream(ctx, s.q, session); err != nil {
+	c := update(sessionSettings(session))
+	if err := s.validateSettings(ctx, c); err != nil {
 		return err
-	} else if dreaming {
-		return ErrNotFound
-	}
-	c := update(Settings{Provider: session.ModelProvider, ModelID: session.ModelID, ThinkingLevel: session.ThinkingLevel})
-	if s.checkSettings != nil {
-		if err := s.checkSettings(ctx, c); err != nil {
-			return err
-		}
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -254,9 +266,7 @@ func (s *Service) setSession(ctx context.Context, botID string, sessionID int64,
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := q.SetSessionSettings(ctx, sqlc.SetSessionSettingsParams{
-		ModelProvider: c.Provider, ModelID: c.ModelID, ThinkingLevel: c.ThinkingLevel, ID: sessionID, BotID: botID,
-	}); err != nil {
+	if err := saveSessionSettings(ctx, q, session, c); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

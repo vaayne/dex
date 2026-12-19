@@ -92,10 +92,10 @@ func TestUserSessionToolSetsProjectForLaterMessages(t *testing.T) {
 	}
 	d := startDex(t, t.TempDir(), "")
 	id := d.newSession(t).ID
-	// When session_set_cwd runs, it returns the stored path and updates the API.
-	got := taskTool(t, d, id, "session_set_cwd", map[string]string{"path": project})
+	// When session_update runs, it returns the stored path and updates the API.
+	got := taskTool(t, d, id, "session_update", map[string]string{"cwd": project})
 	if !strings.Contains(got, project) {
-		t.Fatalf("session_set_cwd result: %s", got)
+		t.Fatalf("session_update result: %s", got)
 	}
 	assertProject(t, d, id, project)
 	d.setModel(t, "bash")
@@ -103,7 +103,7 @@ func TestUserSessionToolSetsProjectForLaterMessages(t *testing.T) {
 	if got := taskTurn(t, d, id, "pwd"); got != "bash: "+project {
 		t.Fatal(got)
 	}
-	got = taskTool(t, d, id, "session_set_cwd", map[string]string{"path": ""})
+	got = taskTool(t, d, id, "session_update", map[string]string{"cwd": ""})
 	if !strings.Contains(got, `""`) {
 		t.Fatal(got)
 	}

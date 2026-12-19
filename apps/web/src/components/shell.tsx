@@ -30,7 +30,6 @@ import {
   useNativeOverlayCount,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
-import { Activity, ActivityPanel, useActivityPanel } from "./activity";
 import { InPaneContext, ShellContext } from "./page";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
@@ -51,37 +50,22 @@ const padTouchSidebarQuery =
 
 export const padSidebarWidth = 320;
 
-// Mobile Web stays an overlay at every width. Only iPad hardware gets the docked Split View.
-export function isPadDevice() {
-  if (typeof navigator === "undefined") return false;
-  const userAgent = navigator.userAgent;
-
-  if (/Android|Mobile/.test(userAgent) && !/iPad/.test(userAgent)) return false;
-
-  return (
-    /iPad/.test(userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
-    (navigator.maxTouchPoints > 1 && !/Android|Mobile/.test(userAgent))
-  );
-}
-
 function usePadTouchSidebar() {
-  const [pad, setPad] = useState(() => isPadDevice() && matchMedia(padTouchSidebarQuery).matches);
+  const [pad, setPad] = useState(() => globalThis.matchMedia?.(padTouchSidebarQuery).matches ?? false);
 
   useEffect(() => {
     const query = matchMedia(padTouchSidebarQuery);
-    const update = () => setPad(isPadDevice() && query.matches);
-    update();
-    query.addEventListener("change", update);
+    const onChange = (event: MediaQueryListEvent) => setPad(event.matches);
+    query.addEventListener("change", onChange);
 
-    return () => query.removeEventListener("change", update);
+    return () => query.removeEventListener("change", onChange);
   }, []);
 
   return pad;
 }
 
 function usePadPortrait() {
-  const [portrait, setPortrait] = useState(() => matchMedia(padPortraitQuery).matches);
+  const [portrait, setPortrait] = useState(() => globalThis.matchMedia?.(padPortraitQuery).matches ?? false);
 
   useEffect(() => {
     const query = matchMedia(padPortraitQuery);
@@ -110,7 +94,9 @@ function useSidebarLayout() {
     if (saved >= sidebarWidth.min && saved <= sidebarWidth.max) return saved;
 
     // Coarse pointers (iPad landscape) start in the same 320px band as portrait.
-    return matchMedia("(pointer: coarse)").matches ? padSidebarWidth : sidebarWidth.default;
+    return (globalThis.matchMedia?.("(pointer: coarse)").matches ?? false)
+      ? padSidebarWidth
+      : sidebarWidth.default;
   });
 
   const commit = useCallback((next: SidebarMode, nextWidth: number) => {
@@ -220,9 +206,7 @@ function FullShell() {
 
   const attention = attentionCount > 0;
 
-  const statuses = new Map(
-    (bots.data?.bots ?? []).map((bot) => [bot.id!, botStatus(bot.id!, summary.data, bot.activity)]),
-  );
+  const statuses = new Map((bots.data?.bots ?? []).map((bot) => [bot.id!, botStatus(bot.id!, summary.data)]));
 
   const [menu, setMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -432,8 +416,6 @@ function FullShell() {
     }
   }, [bots.isSuccess, summary.data, path]);
 
-  const { open: activityOpen, toggle: toggleActivity } = useActivityPanel();
-
   const shell = useMemo(() => {
     return {
       openDrawer: () => setMenu(true),
@@ -441,7 +423,6 @@ function FullShell() {
       nativeMobileTabs,
       mobileParent: nativeMobileTabs ? parent : null,
       attention,
-      activity: <Activity open={activityOpen} toggle={toggleActivity} />,
       sidebar: {
         open: sidebarOpen,
         rail: sidebarMode === "rail",
@@ -449,17 +430,7 @@ function FullShell() {
         attention,
       },
     };
-  }, [
-    activityOpen,
-    toggleActivity,
-    attention,
-    changeSearch,
-    nativeMobileTabs,
-    parent,
-    sidebarMode,
-    sidebarOpen,
-    toggleSidebar,
-  ]);
+  }, [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar]);
 
   useSystemTheme(bots.isSuccess);
   useChatWidthSync(bots.isSuccess);
@@ -541,7 +512,6 @@ function FullShell() {
             attentionCount={attentionCount}
             className="w-[320px]"
             mobileDrawer={false}
-            sessions={summary.data?.sessions}
             onSearch={shell.openSearch}
             lead={
               padPortrait ? (
@@ -613,7 +583,7 @@ function FullShell() {
               aria-label="Show sidebar"
               title="Show sidebar"
               onClick={togglePad}
-              className="absolute top-2 left-2 z-20 flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground shadow-card hover:bg-accent hover:text-foreground"
+              className="absolute top-2 left-2 z-20 flex size-11 items-center justify-center rounded-md border border-border bg-sidebar text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <PanelLeft size={16} />
             </button>
@@ -624,20 +594,19 @@ function FullShell() {
             </BotContext.Provider>
           </main>
         </div>
-        {activityOpen && toggleActivity && <ActivityPanel close={toggleActivity} />}
       </div>
       <Dialog open={menu && !padTouch} onOpenChange={setMenu}>
         <DialogContent
           showCloseButton={false}
           aria-label="Navigation"
-          className="fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 animate-[drawer-in_240ms_var(--ease-out-strong)_both] flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden"
+          className="fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden max-sm:w-full max-sm:max-w-none"
         >
           <Sidebar
             path={path}
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
-            className="max-w-[85vw]"
+            className="max-w-[85vw] max-sm:w-full max-sm:max-w-none max-sm:border-r-0"
             compact={false}
             mobileDrawer
             sessions={summary.data?.sessions}
@@ -646,7 +615,7 @@ function FullShell() {
             lead={
               <DialogClose
                 aria-label="Close navigation"
-                className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground sm:size-8"
               >
                 <X size={17} />
               </DialogClose>

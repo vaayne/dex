@@ -869,6 +869,21 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/runners/{runnerId}/desktop:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    get:
+      operationId: getRunnerDesktop
+      description: Check TailRemote on the local machine or an outbound Runner. SSH connections do not support this operation.
+      responses:
+        "200":
+          description: Desktop status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerDesktop" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners/{runnerId}/forget-host-key:
     parameters:
       - $ref: "#/components/parameters/RunnerId"
@@ -4779,6 +4794,43 @@ components:
         template: { type: string }
         timeoutSeconds: { type: integer }
         autoPause: { type: boolean }
+
+    RunnerDesktop:
+      type: object
+      required: [supported, running]
+      properties:
+        supported:
+          type: boolean
+          description: Whether the Runner platform can serve a desktop at all.
+        running:
+          type: boolean
+          description: Whether TailRemote reports any Viewer address (Tailnet HTTPS or Direct LAN).
+        hint:
+          type: string
+          description: How to enable a desktop server when none is running.
+        tailRemoteUrl:
+          type: string
+          description: The Tailnet HTTPS Viewer origin without credentials, query parameters, or fragments. Empty when only Direct addresses exist; prefer addresses.
+        addresses:
+          type: array
+          description: "Every validated Viewer address: the Tailnet HTTPS route and any Direct LAN/VPN routes. Direct URLs carry the host access token for the viewing device only; never log them or display them as text."
+          items:
+            $ref: "#/components/schemas/DesktopAddress"
+        hostname:
+          type: string
+          description: The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
+
+    DesktopAddress:
+      type: object
+      required: [kind, url]
+      properties:
+        kind:
+          type: string
+          enum: [tailscale, direct]
+          description: "tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token."
+        url:
+          type: string
+          description: Viewer address for direct connection from the viewing device. Dex never relays it.
 
     RunnerStatus:
       type: object

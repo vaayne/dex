@@ -588,8 +588,8 @@ func root(cx *core.Scope) core.Node {
 				shell.open(nativeRoute{kind: routeBoard})
 			case "search":
 				shell.search.Set(true)
-			case "toggleActivity":
-				shell.toggleActivity()
+			case "allSessions":
+				shell.open(nativeRoute{kind: routeSessions})
 			case "toggleSidebar":
 				if toggleSidebar != nil {
 					toggleSidebar()
@@ -609,15 +609,15 @@ func root(cx *core.Scope) core.Node {
 	buttonText := core.Style{FontWeight: ui.Medium}
 	ghostStyle := buttonStyle.Merge(core.Style{Height: core.Pt(ghostHeight)})
 	section := func(title, caption func(*core.Scope) string, current func() bool, content ...core.Node) core.Node {
-		return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 				core.View{
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 					Children: []core.Node{
-						core.Text{ContentFunc: label(title), Role: core.RoleHeader, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}},
+						core.Text{ContentFunc: label(title), Role: core.RoleHeader, Style: core.Style{FontSize: shellSizes(cx).Body, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}},
 						core.Show{When: current, Then: func(*core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Padding: core.Symmetric(2, 6), CornerRadius: 4, BorderWidth: 1},
+								Style: core.Style{Padding: core.Symmetric(2, 6), CornerRadius: 6, BorderWidth: 1},
 								StyleFunc: func() core.Style {
 									p := cx.Palette()
 									return core.Style{Background: p.SurfaceHover, BorderColor: p.Border}
@@ -630,7 +630,7 @@ func root(cx *core.Scope) core.Node {
 				core.Text{ContentFunc: label(caption), Style: ui.TypeBody, StyleFunc: muted},
 			}},
 			core.View{
-				Style: core.Style{Padding: core.All(16), Gap: 12, BorderWidth: 1, CornerRadius: 10},
+				Style: core.Style{Padding: core.All(16), Gap: 12, BorderWidth: 1, CornerRadius: 12},
 				StyleFunc: func() core.Style {
 					p := cx.Palette()
 					return core.Style{Background: p.Surface, BorderColor: p.Border}

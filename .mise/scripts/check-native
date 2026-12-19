@@ -5,6 +5,7 @@ set -euo pipefail
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
 
+"$root/.mise/scripts/check-native-colors"
 if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
   mise run build web
 fi

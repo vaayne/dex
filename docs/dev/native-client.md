@@ -102,7 +102,12 @@ not UI state. Quick Ask and the native store use the same workspace client.
   In Mobile, show tabs on Bots, Board, Integrations, and Settings → General.
   Hide them on child pages and while an overlay, dialog, or keyboard is open.
   Board shows the attention count, capped at `99+`. Tap Bots again to scroll
-  to the top. Pull to refresh or hold a Bot row to open its menu.
+  to the top. Pull to refresh or hold a Bot row to open its menu. On iPhone
+  (`OSIOS`, Mobile tier) the header shows one title (the session title on
+  child sessions, reached through the title menu for Bot context), the
+  desktop sidebar drawer is not mounted, and the Bots root header carries
+  an Artifacts icon beside Create Bot; parent and Task links stay reachable
+  through Back and the Board tab.
 - **Back:** Close native dialogs and Activity first. Then send
   `dex-native-back` for a Web overlay. Otherwise open the parent page.
   In the tab layout, Main Chat returns to Bots and task detail returns to
@@ -118,7 +123,7 @@ not UI state. Quick Ask and the native store use the same workspace client.
   Light, or Dark through the `appearance` host message. Dex restores it at
   launch and sends `dex-native-appearance` to the ready pane. The widget
   follows the OS surface appearance. The native surfaces use the
-  [Teapot theme](../../apps/web/theme/dex-teapot.json).
+  [Dex theme](../../apps/web/theme/tokens.json).
 - **Reading width:** Desktop layout tier (`width >= 1024` and `height >= 500`)
   stores the chat reading width (`centered` or `wide`, up to `1280px`) under
   `dex.chat.width`, exposes a quick toggle in the Desktop chat header and the
@@ -129,7 +134,10 @@ not UI state. Quick Ask and the native store use the same workspace client.
   its listeners. Android sends a readiness event after it adds the page token.
   The host sends `dex-native-navigate` when it selects a different Web route.
   Web confirms the route with `embeddedRoute`, sends a child session title
-  with `embeddedTitle`, and reports open overlays with `embeddedOverlay`.
+  with `embeddedTitle`, reports the Runner desktop entry for the shell
+  header with `embeddedDesktop` (the shell answers with
+  `dex-native-desktop-toggle`), and reports open overlays with
+  `embeddedOverlay`.
   The [quota bridge](web.md#cli-quota) supplies the sidebar, drawer and pointer Pad rail.
   Closing quota details returns keyboard focus to the entry or to the control
   that opened the drawer if the drawer has closed.
@@ -270,7 +278,9 @@ for the server contract.
   tool or reasoning block to load its full content if the server shortened it.
   Message and question retries use the same request ID if the request is unchanged.
   The Web canvas owns responsive composer settings and Jump placement. The host
-  owns the keyboard and safe-area geometry.
+  owns the keyboard and safe-area geometry. On iOS, a workspace file input opens
+  an action sheet offering Photo Library (the system photo picker) or Choose
+  Files (the document picker); picked photos reach WebKit as temporary files.
 
 ## Quick Ask, widgets, and Live Activities
 

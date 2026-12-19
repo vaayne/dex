@@ -47,7 +47,7 @@ export function BotsPage() {
         <Panel>
           <ul aria-label="Bots" className="divide-y divide-border">
             {bots.data.bots.map((bot) => {
-              const status = botStatus(bot.id!, attention.data, bot.activity);
+              const status = botStatus(bot.id!, attention.data);
 
               return (
                 <li key={bot.id}>
@@ -57,12 +57,12 @@ export function BotsPage() {
                     onClick={() => playHaptic("selection")}
                     className="flex min-h-14 items-center gap-3 rounded-md px-3 py-2 hover:bg-accent active:bg-accent"
                   >
-                    <BotAvatar bot={bot} className="size-9 shrink-0 text-sm" />
+                    <BotAvatar bot={bot} className="size-6 shrink-0 text-xs" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{bot.name}</span>
                       {status === "needs" ? (
                         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <span aria-hidden className="size-1.5 rounded-full bg-orange" />
+                          <span aria-hidden className="size-1.5 rounded-full bg-orange-solid" />
                           Needs attention
                         </span>
                       ) : null}

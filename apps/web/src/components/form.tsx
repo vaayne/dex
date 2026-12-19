@@ -10,14 +10,14 @@ import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 import { cn } from "../lib/utils";
 
 const fieldClass =
-  "w-full rounded-md bg-card px-3 text-sm text-foreground shadow-card outline-none transition-shadow placeholder:text-muted-foreground disabled:opacity-60 aria-invalid:shadow-[0_0_0_1px_var(--red)]";
+  "w-full rounded-dex-field border border-input bg-background px-3 text-sm text-foreground outline-none transition-[border-color,box-shadow,background-color] placeholder:text-muted-foreground hover:border-ring/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20";
 
 export function Input({ className, ...props }: ComponentPropsWithRef<"input">) {
   return <input {...props} className={cn(fieldClass, "h-9", className)} />;
 }
 
 export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={cn(fieldClass, "block resize-y py-2.5 leading-6", className)} />;
+  return <textarea {...props} className={cn(fieldClass, "block resize-y py-2 leading-6", className)} />;
 }
 
 export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -94,7 +94,7 @@ export function RadioSegments<T extends string>({
             value={option.value}
             aria-label={option.label}
             // The stock pressed color matches the track, so the chosen segment is raised instead.
-            className="h-7 flex-1 rounded-full px-3 text-sm text-muted-foreground hover:bg-transparent hover:text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-card"
+            className="h-7 flex-1 rounded-full px-3 text-sm text-muted-foreground hover:bg-transparent hover:text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border"
           >
             {option.label}
           </ToggleGroupItem>
@@ -121,7 +121,7 @@ export function SavedSecret({
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-foreground">{label}</span>
-      <div className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2 shadow-card">
+      <div className="flex items-center justify-between gap-3 rounded-dex-field bg-muted px-3 py-2">
         <span className="text-sm text-muted-foreground">{text}</span>
         <Button type="button" size="xs" variant="secondary" onClick={onReplace}>
           {action}

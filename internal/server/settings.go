@@ -5,7 +5,6 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"fmt"
-	"strings"
 
 	"github.com/MichaelKinsy/PiG/ai"
 
@@ -134,8 +133,8 @@ func (h *handler) SetProvider(ctx context.Context, req api.SetProviderRequestObj
 		}
 	}
 	p, err := h.Settings.SetProvider(ctx, settings.Provider{
-		ID: req.ProviderId, API: b.Api, Name: deref(b.Name), BaseURL: strings.TrimSpace(deref(b.BaseUrl)),
-		APIKey: strings.TrimSpace(deref(b.ApiKey)), Command: deref(b.Command), Args: deref(b.Args),
+		ID: req.ProviderId, API: b.Api, Name: deref(b.Name), BaseURL: deref(b.BaseUrl),
+		APIKey: deref(b.ApiKey), Command: deref(b.Command), Args: deref(b.Args),
 		RunnerID: deref(b.RunnerId),
 		Models:   derefSlice(b.Models), ModelConfigs: modelConfigs,
 	})

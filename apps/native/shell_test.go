@@ -63,8 +63,8 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.Back()
 	app.SelectTab("id:tab-bar", 3)
 	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings/general"`) })
-	embeddedRoute(app, "/settings/general")
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings"`) })
+	embeddedRoute(app, "/settings")
 
 	app.SelectTab("id:tab-bar", 0)
 	app.Press("id:bot-default")
@@ -74,9 +74,9 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 		t.Fatal("navigating via the tabs replaced the canvas")
 	}
 
-	app.AccessibilityAction("id:open-activity", core.ActionActivate)
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
+	app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.WaitForGone(workspaceView, 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, canvasVisible, "false") })
@@ -97,9 +97,9 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes","main":false}`)
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
-	app.AccessibilityAction("id:open-activity", core.ActionActivate)
-	app.WaitFor("id:all-sessions", 10*time.Second)
-	app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
+	app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.Back()
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
@@ -144,6 +144,31 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	}
 }
 
+func TestUserOpensSettingsIndexFromEmbeddedPaneAndReturnsToIt(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless mobile shell")
+	}
+	// Given the warm embedded canvas on a chat page.
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:bot-default", 15*time.Second)
+	app.Press("id:bot-default")
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
+
+	// When the pane reports the Settings index, the native shell follows it.
+	embeddedRoute(app, "/settings")
+	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
+
+	// When the user opens a Settings subpage and presses Back, they return to the index.
+	embeddedRoute(app, "/settings/providers")
+	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
+	app.Press("id:mobile-back")
+	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings"`) })
+}
+
 func TestUserKeepsMainOnTheBotRowWhenOpeningItByID(t *testing.T) {
 	t.Parallel()
 	client := startNativeTestHTTP(t)
@@ -174,20 +199,18 @@ func TestUserKeepsMainOnTheBotRowWhenOpeningItByID(t *testing.T) {
 		t.Fatal("Main opened by ID should select only the Bot row")
 	}
 
-	// A Session still selects its Bot after the pane identifies it as non-Main.
+	// A child Session selects its own recent row.
 	id := strconv.FormatInt(session.Id, 10)
 	path := "/b/default/s/" + id
 	embeddedRoute(app, path)
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":`+strconv.Quote(path)+`,"title":"Old session","main":false}`)
 	app.WaitFor("id:route-header >> text:Old session", 10*time.Second)
-	if app.Exists(sidebar+"id:sidebar-session-"+id) || !app.Find(botRow).Props.Selected {
-		t.Fatal("Session should select only its Bot")
+	app.WaitFor(sidebar+"id:sidebar-session-default-"+id, 10*time.Second)
+	if !app.Find(sidebar + "id:sidebar-session-default-" + id).Props.Selected {
+		t.Fatal("the current Session row is not selected")
 	}
 	embeddedRoute(app, "/board")
-	// With the desktop sidebar expanded, Recent lives in the header Activity popover.
-	app.WaitFor("id:open-activity", 10*time.Second)
-	app.Press("id:open-activity")
-	app.WaitFor("text:Old session", 10*time.Second)
+	app.WaitFor(sidebar+"text:Old session", 10*time.Second)
 }
 
 func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
@@ -222,8 +245,12 @@ func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
 		t.Fatal("Pad sidebar should group quota and server status in its footer")
 	}
 
-	if app.Exists("role:button Toggle Sidebar") || len(app.QueryMounted("id:tab-bar")) != 0 {
-		t.Fatal("unexpected Pad navigation controls")
+	if len(app.QueryMounted("id:tab-bar")) != 0 {
+		t.Fatal("unexpected Pad tab bar")
+	}
+	// The docked touch sidebar replaces the drawer, so no drawer toggle mounts.
+	if app.Exists("id:open-drawer") {
+		t.Fatal("touch Pad should not mount the drawer toggle beside the docked sidebar")
 	}
 	// Resize to the docked desktop sidebar.
 	app.Resize(1280, 800)
@@ -529,12 +556,31 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
 
-	// Desktop Chat header shows Bot dropdown, New session, 0-state Session artifacts, Wide width toggle, and Sessions pill.
+	// Desktop Chat header shows Bot dropdown, New session, 0-state Session artifacts, Wide width toggle.
 	app.WaitFor("id:bot-header-menu", 10*time.Second)
 	app.WaitFor("id:new-isolated-session", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
 	app.WaitFor("id:toggle-chat-width", 10*time.Second)
-	app.WaitFor("id:open-activity", 10*time.Second)
+	if app.Exists("id:toggle-runner-desktop") {
+		t.Fatal("Remote desktop action should stay hidden until the pane reports it available")
+	}
+
+	// The pane reports its Runner desktop in the session action area; pressing
+	// it sends the toggle command back to the pane instead of opening anything here.
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedDesktop","route":"/b/default","available":true,"open":false,"runnerName":"Netcup"}`)
+	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
+	// Icon-only like the Web header entry: no visible Runner name or
+	// "Remote desktop" text; both live in the accessibility label/tooltip.
+	if app.Exists("id:toggle-runner-desktop >> text:Netcup") || app.Exists("id:toggle-runner-desktop >> text:Remote desktop") {
+		t.Fatal("Remote desktop action should show the Monitor icon only, without visible text")
+	}
+	if !app.Exists("role:button Remote desktop: Netcup") {
+		t.Fatal("Remote desktop action should keep its accessible name")
+	}
+	app.AccessibilityAction("id:toggle-runner-desktop", core.ActionActivate)
+	app.WaitUntil(10*time.Second, func() bool {
+		return webCommand(app, "dex-native-desktop-toggle", "true")
+	})
 
 	// 0-state Session artifacts opens empty state cleanly.
 	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
@@ -562,6 +608,7 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	}
 	app.WaitFor("id:new-isolated-session", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
 
 	app.Resize(393, 852)
 	app.WaitForGone("id:pad-rail", 10*time.Second)
@@ -570,6 +617,10 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	}
 	app.WaitFor("id:new-isolated-session", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
+	if got := app.FindMounted("id:toggle-runner-desktop").Frame.Size; got.Width < 44 || got.Height < 44 {
+		t.Fatalf("mobile Remote desktop action size = %+v, want at least 44x44", got)
+	}
 
 	// Back to Desktop: Bot header dropdown navigates to Bot settings and hides chat actions there.
 	app.Resize(1120, 760)
@@ -579,10 +630,9 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	app.Press("id:bot-menu-settings")
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/b/default/bot"`) })
 	embeddedRoute(app, "/b/default/bot")
-	if app.Exists("id:new-isolated-session") || app.Exists("id:open-artifacts") || app.Exists("id:toggle-chat-width") {
+	if app.Exists("id:new-isolated-session") || app.Exists("id:open-artifacts") || app.Exists("id:toggle-chat-width") || app.Exists("id:toggle-runner-desktop") {
 		t.Fatal("Bot settings page should not render chat header actions")
 	}
-	app.WaitFor("id:open-activity", 10*time.Second)
 
 	// Bot header dropdown on Bot settings navigates to All sessions.
 	app.Press("id:bot-header-menu")
@@ -591,33 +641,7 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	app.WaitFor("id:sessions-view", 10*time.Second)
 }
 
-func TestActivityPanelPreferenceOnTouch(t *testing.T) {
-	t.Parallel()
-	if nsgotest.Target() != "" {
-		t.Skip("uses headless window sizes")
-	}
-	for _, width := range []core.Points{393, 834, 1280} {
-		app := nsgotest.Start(t, root, nsgotest.Size(width, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, "dex.activity.open": "true"}))
-		app.WaitFor("id:open-activity", 15*time.Second)
-		if width == 393 {
-			if app.Exists("id:activity-sheet") {
-				t.Fatal("Mobile restored the panel preference")
-			}
-			app.Press("id:open-activity")
-			app.WaitFor("id:activity-sheet", 5*time.Second)
-			app.Back()
-		} else {
-			app.WaitFor("id:close-activity", 5*time.Second)
-			app.Press("id:close-activity")
-		}
-		app.WaitForGone("id:all-sessions", 5*time.Second)
-		if saved, _ := app.Storage().GetItem("dex.activity.open"); saved != strconv.FormatBool(width == 393) {
-			t.Fatalf("width %v: saved open = %q", width, saved)
-		}
-	}
-}
-
-func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
+func TestUserOpensSessionsOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless shell at two window sizes")
@@ -632,47 +656,28 @@ func TestUserOpensActivityOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 		app.WaitFor(workspaceView, 30*time.Second)
 		embeddedReady(app)
 		embeddedRoute(app, "/b/default")
-		// Header status pill is always present at both phone and desktop widths (even with sidebar expanded).
-		app.WaitFor("id:open-activity", 10*time.Second)
-		// When Activity opens on Chat, and later Board.
-		app.AccessibilityAction("id:open-activity", core.ActionActivate)
-		app.WaitFor("id:all-sessions", 10*time.Second)
-		if got := app.Exists("id:activity-sheet"); got != (width == 393) {
-			t.Fatalf("width %v: Activity sheet = %v", width, got)
-		}
-		if width == 1120 {
-			for _, w := range []core.Points{1120, 834, 1210, 640} {
-				app.Resize(w, 852)
-				closeBtn := app.WaitFor("id:activity-overlay >> id:close-activity", 5*time.Second)
-				if closeBtn.Frame.Size.Width < 44 || closeBtn.Frame.Size.Height < 44 {
-					t.Fatalf("close target %v", closeBtn.Frame)
-				}
-				if f := app.Find("id:all-sessions").Frame; f.Size.Width != 300 || f.Size.Height < 52 {
-					t.Fatalf("overlay footer %v", f)
-				}
+		if width == 393 {
+			if app.Exists("id:open-activity") {
+				t.Fatal("phone has an Activity button outside the drawer")
 			}
-			app.Resize(639, 852)
-			app.WaitFor("id:activity-sheet", 5*time.Second)
-			app.Resize(1280, 499)
-			app.WaitFor("id:activity-sheet", 5*time.Second)
-			app.Resize(1280, 852)
-			app.WaitFor("id:right-panel >> id:all-sessions", 5*time.Second)
+			app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+			app.WaitFor("id:drawer-sidebar >> id:sidebar-all-sessions", 10*time.Second)
 			app.Back()
-			app.WaitForGone("id:all-sessions", 5*time.Second)
-			app.Resize(width, 852)
-			app.Press("id:open-activity")
-			app.WaitFor("id:activity-overlay", 5*time.Second)
-			if saved, _ := app.Storage().GetItem("dex.activity.open"); saved != "true" {
-				t.Fatalf("Android panel open = %q", saved)
+			app.WaitForGone("id:sidebar-drawer", 10*time.Second)
+		} else {
+			app.WaitFor("id:sidebar-all-sessions", 10*time.Second)
+			if app.Exists("id:open-activity") || app.Exists("id:right-panel") {
+				t.Fatal("desktop has an Activity control outside the sidebar")
 			}
 		}
-		app.Back()
-		app.WaitForGone("id:all-sessions", 10*time.Second)
 		embeddedRoute(app, "/board")
 		app.WaitFor("id:route-header >> text:Board", 10*time.Second)
-		app.AccessibilityAction("id:open-activity", core.ActionActivate)
-		app.WaitFor("id:all-sessions", 10*time.Second)
-		app.AccessibilityAction("id:all-sessions", core.ActionActivate)
+		if width == 393 {
+			app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+			app.Press("id:drawer-sidebar >> id:sidebar-all-sessions")
+		} else {
+			app.Press("id:sidebar-all-sessions")
+		}
 		app.WaitFor("id:sessions-view", 10*time.Second)
 		// Then All sessions keeps Board as its source, even when the Bot filter changes.
 		app.AccessibilityAction("id:sessions-bot-filter", core.ActionActivate)
@@ -844,6 +849,33 @@ func TestCommandItemsIncludeNavigationAttentionAndDeduplicatedSessions(t *testin
 		if !find("Navigation", "All sessions", "/sessions") {
 			t.Errorf("missing All sessions in Navigation: %+v", items)
 		}
+		for _, item := range []struct {
+			label, route string
+		}{
+			{"Integrations", "/integrations"},
+			{"Plugins", "/integrations?section=plugins"},
+			{"Secrets", "/integrations?section=secrets"},
+			{"General", "/settings/general"},
+			{"Providers", "/settings/providers"},
+			{"Runners", "/settings/runners"},
+			{"About", "/settings/about"},
+		} {
+			if !find("Navigation", item.label, item.route) {
+				t.Errorf("missing %s in Navigation: %+v", item.label, items)
+			}
+		}
+		if find("Navigation", "Secrets", "/settings/secrets") {
+			t.Errorf("legacy Secrets route is still in Navigation: %+v", items)
+		}
+		integrationsCount := 0
+		for _, item := range items {
+			if item.Group == "Navigation" && item.Label == "Integrations" {
+				integrationsCount++
+			}
+		}
+		if integrationsCount != 1 {
+			t.Errorf("Integrations appears %d times in Navigation, want 1: %+v", integrationsCount, items)
+		}
 		if !find("Needs Attention", "Main Chat", "/b/default") {
 			t.Errorf("missing Main CLI attention item: %+v", items)
 		}
@@ -892,6 +924,7 @@ func TestUserSwipesFromChatToBots(t *testing.T) {
 	app.SelectTab("id:tab-bar", 0)
 	app.WaitUntil(time.Second, func() bool { return app.Find("id:bots-view").Offset.Y == 0 })
 	app.Resize(393, 852)
+	app.WaitFor("id:bot-default", 10*time.Second)
 	// A long press must not also open the chat on release.
 	hold := app.Touch("id:bot-default", core.Point{X: 60, Y: 22})
 	hold.Hold(time.Second)
@@ -946,7 +979,7 @@ func TestUserRestoresMobileRouteUnlessOpeningALink(t *testing.T) {
 	// Given a saved Settings route from the local workspace.
 	key := "dex-last-route:" + localWorkspaceTarget
 	start := func() *nsgotest.App {
-		return nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, key: "/settings/general"}))
+		return nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget, key: "/settings"}))
 	}
 	app := start()
 	app.WaitFor("id:route-header >> text:Settings", 15*time.Second)
@@ -958,6 +991,7 @@ func TestUserRestoresMobileRouteUnlessOpeningALink(t *testing.T) {
 	app = start()
 	app.OpenLinks(statusLink(localWorkspaceTarget, "/board"))
 	app.WaitFor("id:route-header >> text:Board", 15*time.Second)
+	app.WaitFor(workspaceView, 15*time.Second)
 	id := app.FindMounted(workspaceView).ID
 	embeddedReady(app)
 	embeddedRoute(app, "/board")
@@ -1030,7 +1064,7 @@ func TestUserReturnsToListSourceAfterChangingBotFilter(t *testing.T) {
 	app.WaitFor("id:bot-default", time.Second)
 }
 
-func TestUserSeesOnlyThisBotsRunningSubsessionsInMainChat(t *testing.T) {
+func TestUserSeesNoSubtitleInMainChatOnTablet(t *testing.T) {
 	t.Parallel()
 	// Given two running Bots and a queued session for Dex.
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -1047,9 +1081,12 @@ func TestUserSeesOnlyThisBotsRunningSubsessionsInMainChat(t *testing.T) {
 		shell := workspaceShell{store: store}
 		return shell.chatHeading(cx, nativeRoute{kind: routeChat, botID: "default"}, false, func() string { return "Dex" })
 	}, nsgotest.Size(834, 1210), nsgotest.Environment(core.Environment{OS: core.OSIOS}))
-	// Then the subtitle excludes Main, the queue, and the other Bot.
-	if !app.Exists("text:Main · 1 running") {
-		t.Fatal("expected one running sub-session for Dex")
+	// Then the heading is single-line: no "Main" label and no running count.
+	if app.Exists("text:Main") || app.Exists("text:1 running") {
+		t.Fatal("main heading must not carry a Main or running-count subtitle")
+	}
+	if !app.Exists("text:Dex") {
+		t.Fatal("expected the Bot name as the only heading line")
 	}
 }
 
@@ -1081,6 +1118,104 @@ func TestUserOpensQuotaOnActiveCanvas(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-visible", `"phone"`) })
 }
 
+func TestUserSeesOneTitleAndNoDrawerOnIPhone(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless iPhone shell")
+	}
+	// Given an iPhone with a notch and home indicator.
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true, SafeArea: core.Edges{Top: 59, Bottom: 34}}
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	app.WaitFor("id:bot-default", 15*time.Second)
+	// Then the desktop sidebar drawer is not mounted on iPhone.
+	if app.Exists("id:sidebar-drawer") || len(app.QueryMounted("id:sidebar-drawer")) != 0 {
+		t.Fatal("iPhone mounts the desktop sidebar drawer")
+	}
+	// And Artifacts is reachable from the Bots root header at a 44pt target.
+	app.WaitFor("id:bots-artifacts", 10*time.Second)
+	if frame := app.Find("id:bots-artifacts").Frame.Size; frame.Width < 44 || frame.Height < 44 {
+		t.Fatalf("Bots Artifacts target = %+v, want at least 44x44", frame)
+	}
+	app.AccessibilityAction("id:bots-artifacts", core.ActionActivate)
+	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
+	app.Back()
+	app.WaitFor("id:bot-default", 10*time.Second)
+
+	// When a long-named child session opens on iPhone.
+	app.Press("id:bot-default")
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.WaitFor("id:bot-header-menu", 10*time.Second)
+	embeddedRoute(app, "/b/default/s/42")
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"A very long workshop name that must truncate inside the iPhone header","main":false,"channel":"web","parentId":1,"parentBotId":"default","parentTitle":"Parent run","parentMain":true,"taskKey":"T-57","taskTitle":"ACL cleanup"}`)
+	app.WaitFor("id:route-header >> text:A very long workshop name that must truncate inside the iPhone header", 10*time.Second)
+	// Then the header shows one title: no Bot crumb, parent link, or task pill compete with it.
+	if app.Exists("id:route-header >> text:Dex") {
+		t.Fatal("iPhone child header shows a second Bot title")
+	}
+	if app.Exists("id:chat-parent-link") || app.Exists("id:chat-task-badge") {
+		t.Fatal("iPhone child header shows parent/task badges beside the title")
+	}
+	// And the title switcher, Back, and trailing actions keep 44pt targets inside the window.
+	for _, id := range []string{"id:bot-header-menu", "id:mobile-back", "id:new-isolated-session", "id:open-artifacts"} {
+		frame := app.Find(id).WindowFrame()
+		if frame.Size.Width < 44 || frame.Size.Height < 44 {
+			t.Fatalf("%s target = %+v, want at least 44x44", id, frame.Size)
+		}
+		if frame.Origin.X < 0 || frame.Origin.X+frame.Size.Width > 393 {
+			t.Fatalf("%s frame %+v overflows the iPhone window", id, frame)
+		}
+	}
+	if frame := app.Find("id:route-header").WindowFrame(); frame.Origin.Y < 59 {
+		t.Fatalf("header top = %v, overlaps the top safe area 59", frame.Origin.Y)
+	}
+	// And the single title still switches Bot context and sessions.
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:bot-menu-all-sessions", 10*time.Second)
+	app.Press("id:bot-menu-main-chat")
+	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
+	app.Press("id:mobile-back")
+	app.WaitFor("id:bot-default", 10*time.Second)
+}
+
+func TestSidebarDrawerMountExcludesOnlyIPhone(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless shell environments")
+	}
+	// Given each platform/size combination that mounts the workspace shell,
+	// the sidebar drawer mount decision renders from its environment.
+	cases := []struct {
+		name          string
+		width, height core.Points
+		env           core.Environment
+		want          string
+	}{
+		{"iPhone", 393, 852, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}, "false"},
+		{"iPad", 834, 1210, core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, ReduceMotion: true}, "true"},
+		{"Android phone", 393, 852, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}, "true"},
+		{"Android tablet", 800, 1280, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}, "true"},
+		{"macOS narrow", 393, 852, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomPhone, ReduceMotion: true}, "true"},
+	}
+	for _, tc := range cases {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.Text{TestID: "drawer-mounted", ContentFunc: func() string {
+				if showSidebarDrawer(cx) {
+					return "true"
+				}
+				return "false"
+			}}
+		}, nsgotest.Size(tc.width, tc.height), nsgotest.Environment(tc.env))
+		app.WaitUntil(10*time.Second, func() bool {
+			return app.Find("id:drawer-mounted").Text == tc.want
+		})
+		if got := app.Find("id:drawer-mounted").Text; got != tc.want {
+			t.Fatalf("%s: drawer mount = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestUserOpensDrawerQuota(t *testing.T) {
 	t.Parallel()
 	// Given a narrow macOS window with an active CLI.
@@ -1097,7 +1232,7 @@ func TestUserOpensDrawerQuota(t *testing.T) {
 	// Then the sheet closes before the canvas displays the quota.
 	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-open", "true") })
-	app.Focus("id:open-activity")
+	app.Focus("id:new-isolated-session")
 	app.Emit(workspaceView, "hostMessage", `{"op":"quotaClosed"}`)
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("role:button Toggle Sidebar").Focused })
 }

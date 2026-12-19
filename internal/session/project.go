@@ -1,7 +1,6 @@
 package session
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 
@@ -16,11 +15,6 @@ var (
 	errLocationChanged = fmt.Errorf("%w: the Runner changed. Reopen the location and try again", engine.ErrBusy)
 )
 
-type ProjectSelection struct {
-	Path string // Saved override, empty to inherit.
-	Cwd  string // Directory for subsequent tools in this turn.
-}
-
 // SetProject saves control state first. API changes apply on the next submit.
 func (s *Service) SetProject(ctx context.Context, botID string, id int64, path string) (string, error) {
 	return s.SetProjectOnRunner(ctx, botID, id, path, nil, nil)
@@ -28,83 +22,41 @@ func (s *Service) SetProject(ctx context.Context, botID string, id int64, path s
 
 // SetProjectOnRunner checks the selection and resolved machine shown in the editor.
 func (s *Service) SetProjectOnRunner(ctx context.Context, botID string, id int64, path string, selectionID, machineID *string) (string, error) {
-	selection, err := s.setProject(ctx, botID, id, path, nil, selectionID, machineID)
-	return selection.Path, err
-}
-
-func (s *Service) setProject(ctx context.Context, botID string, id int64, path string, caller *engine.TaskContext, selectionID, machineID *string) (ProjectSelection, error) {
 	release, err := s.enterNative(botID)
 	if err != nil {
-		return ProjectSelection{}, fmt.Errorf("%w: %w", engine.ErrBusy, err)
+		return "", fmt.Errorf("%w: %w", engine.ErrBusy, err)
 	}
 	defer release()
-	var conv sqlc.Session
-	if caller == nil {
-		conv, err = botSession(ctx, s.q, botID, id)
-	} else {
-		conv, _, err = liveToolSource(ctx, s.q, *caller)
-		id = conv.ID
-	}
+	conv, err := s.nonDreamSession(ctx, botID, id)
 	if err != nil {
-		return ProjectSelection{}, err
-	}
-	if dreaming, err := InDream(ctx, s.q, conv); err != nil || dreaming {
-		return ProjectSelection{}, cmp.Or(err, ErrNotFound)
+		return "", err
 	}
 	target, err := projectTarget(ctx, s.q, botID, conv.RunnerID)
 	if err != nil {
-		return ProjectSelection{}, err
+		return "", err
 	}
 	if (selectionID != nil && *selectionID != conv.RunnerID) || (machineID != nil && *machineID != target.RunnerID) {
-		return ProjectSelection{}, errLocationChanged
+		return "", errLocationChanged
 	}
 	path, err = s.engine.ResolveProjectPath(ctx, botID, conv.RunnerID, path)
 	if err != nil {
-		return ProjectSelection{}, err
+		return "", err
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	tx, q, err := s.writeTransaction(ctx)
 	if err != nil {
-		return ProjectSelection{}, err
+		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	current, err := botSession(ctx, q, botID, id)
-	if err != nil {
-		return ProjectSelection{}, err
-	}
-	if current.RunnerID != conv.RunnerID {
-		return ProjectSelection{}, errLocationChanged
-	}
-	cwd := path
-	if caller != nil {
-		current, _, err := liveToolSource(ctx, q, *caller)
-		if err != nil {
-			return ProjectSelection{}, err
-		}
-		if current.ID != id {
-			return ProjectSelection{}, errSessionInvalid
-		}
-		if path == "" && current.RunnerID == "" {
-			bot, err := q.GetBot(ctx, botID)
-			if err != nil {
-				return ProjectSelection{}, err
-			}
-			cwd = effectiveCwd(bot, current.RunnerID, path)
-		}
-	}
 	if err := saveProject(ctx, q, botID, id, conv.RunnerID, path, target); err != nil {
-		return ProjectSelection{}, err
+		return "", err
 	}
 	if err := tx.Commit(); err != nil {
-		return ProjectSelection{}, err
+		return "", err
 	}
 	s.Changes.Publish(change.TopicSessions)
-	return ProjectSelection{Path: path, Cwd: cwd}, nil
-}
-
-func (s *Service) ToolSetProject(ctx context.Context, source engine.TaskContext, path string) (ProjectSelection, error) {
-	return s.setProject(ctx, source.BotID, 0, path, &source, nil, nil)
+	return path, nil
 }
 
 // RecentProjects reads activity once and filters paths that do not exist in the environment of the
@@ -126,6 +78,13 @@ func projectTarget(ctx context.Context, q *sqlc.Queries, botID, runnerID string)
 }
 
 func saveProject(ctx context.Context, q *sqlc.Queries, botID string, id int64, runnerID, path string, target ScheduledProject) error {
+	conv, err := botSession(ctx, q, botID, id)
+	if err != nil {
+		return err
+	}
+	if conv.RunnerID != runnerID {
+		return errLocationChanged
+	}
 	current, err := projectTarget(ctx, q, botID, runnerID)
 	if err != nil {
 		return err

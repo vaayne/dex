@@ -87,11 +87,14 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 						nodes = append(nodes, ui.Badge{Text: attentionBadge(unread), Variant: ui.BadgeAccent})
 					}
 					if status != "" {
-						tint := colors.Warn
-						if status == "needs" {
-							tint = colors.Accent
+						tint := colors.Up
+						switch status {
+						case "needs":
+							tint = colors.Warn
+						case "failed":
+							tint = colors.Danger
 						}
-						nodes = append(nodes, core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5}, StyleFunc: ui.Filled(tint)})
+						nodes = append(nodes, core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 6}, StyleFunc: ui.Filled(tint)})
 					}
 					return nodes
 				}),
@@ -115,7 +118,7 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 			ui.Icon(lucide.Search, sizes.HeaderIcon, colors.Muted), core.Text{Content: locales.Search(cx), Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Text)},
 		}},
 	}}
-	list := viewScroll("bots-view", search, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, Overflow: core.Hidden, Borders: core.All(1)}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface, BorderColor: separator()} }, Children: []core.Node{rows}})
+	list := viewScroll("bots-view", search, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, Overflow: core.Hidden}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface} }, Children: []core.Node{rows}})
 	refreshing := core.NewSignal(cx, false)
 	list.Ref = &s.botsScroll
 	list.Refreshing = refreshing.Get
@@ -154,7 +157,7 @@ func (s *workspaceShell) createBotDialog(cx *core.Scope) core.Node {
 	}
 	return viewDialog(cx, locales.CreateBot(cx), s.createBot, action.busy.Get, []core.Node{
 		ui.Input{Label: locales.BotName(cx), Placeholder: locales.BotName(cx), TestID: "bot-name", Value: name.Get, OnChange: name.Set, AutoFocus: true},
-		ui.Input{Label: locales.Instructions(cx), Placeholder: locales.Instructions(cx), TestID: "bot-instructions", Value: instructions.Get, OnChange: instructions.Set, Multiline: true, Style: core.Style{MinHeight: core.Pt(90)}},
+		ui.Input{Label: locales.Instructions(cx), Placeholder: locales.Instructions(cx), TestID: "bot-instructions", Value: instructions.Get, OnChange: instructions.Set, Multiline: true, Style: core.Style{MinHeight: core.Pt(92)}},
 		action.feedback(),
 	}, []core.Node{ui.Button{Text: locales.CreateBot(cx), TestID: "submit-bot", OnPress: create, Disabled: func() bool { return action.busy.Get() || strings.TrimSpace(name.Get()) == "" }}})
 }
@@ -182,7 +185,7 @@ func mergeSessions(lists []botSessions) []ownedSession {
 		bots[list.bot.ID] = list.bot.Name
 		for _, row := range list.sessions {
 			key := sessionKey{sessionOwner(row, list.bot.ID), row.Id}
-			parentTitle := cmp.Or(row.Title, "New session")
+			parentTitle := cmp.Or(readableSessionTitle(row.Title), "New session")
 			if row.Main {
 				parentTitle = "Main"
 			}
@@ -441,7 +444,7 @@ func sessionName(cx *core.Scope, c api.Session) string {
 	if c.Main {
 		return locales.MainChat(cx)
 	}
-	return cmp.Or(c.Title, locales.Sessions(cx))
+	return cmp.Or(readableSessionTitle(c.Title), "Session #"+strconv.FormatInt(c.Id, 10))
 }
 
 func (s *workspaceShell) latestForkEntry(ctx context.Context, path string) (int64, error) {

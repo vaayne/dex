@@ -19,7 +19,7 @@ export function Failure({
   return (
     <div role="alert" className="rounded-md bg-red-tint px-3.5 py-3 text-xs">
       <div className="flex items-center gap-2 font-medium text-red">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-red" />
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-red-solid" />
         {title}
       </div>
       {error ? (
@@ -55,7 +55,7 @@ export function Spinner({ className }: { className?: string }) {
     <span
       aria-hidden
       className={cn(
-        "inline-block size-3 shrink-0 animate-[spin_700ms_linear_infinite] rounded-full border-[1.5px] border-ring border-t-foreground",
+        "inline-block size-3 shrink-0 dex-anim-spin-fast rounded-full border-[1.5px] border-ring border-t-foreground",
         className,
       )}
     />

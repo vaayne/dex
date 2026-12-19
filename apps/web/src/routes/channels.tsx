@@ -229,7 +229,11 @@ function Telegram({ settings }: { settings: Settings }) {
         )}
         <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
           {!telegram.enabled && telegram.managedCreationAvailable ? (
-            <Button size="sm" onClick={() => setEdit(true)}>
+            <Button
+              size="sm"
+              variant={telegram.managedCreationAvailable ? "accent" : "default"}
+              onClick={() => setEdit(true)}
+            >
               Use an existing Bot Token
             </Button>
           ) : null}
@@ -272,6 +276,7 @@ function Telegram({ settings }: { settings: Settings }) {
                 </p>
                 <Button
                   size="sm"
+
                   disabled={pairing.isPending}
                   onClick={() => pairing.mutate({ path: { botId } })}
                 >

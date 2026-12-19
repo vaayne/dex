@@ -30,8 +30,8 @@ func tabParent(r, listParent nativeRoute) *nativeRoute {
 	case routeWeb:
 		path, _, _ := strings.Cut(r.path(), "?")
 		switch {
-		case strings.HasPrefix(path, "/settings/") && path != "/settings/general":
-			return new(workspaceWebRoute("/settings/general"))
+		case strings.HasPrefix(path, "/settings/"):
+			return new(workspaceWebRoute("/settings"))
 		case r.isArtifacts() || r.isAutomations():
 			return &listParent
 		}
@@ -48,7 +48,7 @@ func (s *workspaceShell) tabBar(cx *core.Scope) core.Node {
 	if !ready.GetUntracked() {
 		cx.RequestAnimationFrame(func(time.Time) { ready.Set(true) })
 	}
-	roots := [...]nativeRoute{{kind: routeBots}, {kind: routeBoard}, workspaceWebRoute("/integrations"), workspaceWebRoute("/settings/general")}
+	roots := [...]nativeRoute{{kind: routeBots}, {kind: routeBoard}, workspaceWebRoute("/integrations"), workspaceWebRoute("/settings")}
 	return mobile.TabBar{TestID: "tab-bar", Selected: func() int { return routeTab(s.activeRoute()) }, OnChange: func(i int) {
 		if i == 0 && s.activeRoute().kind == routeBots {
 			s.botsScroll.ScrollTo(core.Point{}, true)

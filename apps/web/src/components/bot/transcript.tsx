@@ -296,6 +296,7 @@ function Thought({ thought: brief }: { thought: Extract<Step, { kind: "thinking"
 /** A timeline or exploration row. Open it to see the output or thought. */
 function StepLine({
   step,
+  stepCount,
   memory,
   shown,
   activeThought = false,
@@ -304,6 +305,8 @@ function StepLine({
   onOpenChange,
 }: {
   step: Step;
+  /** Position of this live step in its turn, e.g. "3/12". Only the running tail shows it. */
+  stepCount?: string;
   memory?: string;
   shown: boolean;
   activeThought?: boolean;
@@ -342,10 +345,10 @@ function StepLine({
     }
   }
 
+  // The live ticker is one line: an active thought previews its first line as the target
+  // instead of opening its streaming text and growing the page under the reader.
   const target = thought
-    ? activeThought
-      ? ""
-      : step.text.split("\n", 1)[0] || "Not shared by the provider"
+    ? step.text.split("\n", 1)[0] || "Not shared by the provider"
     : (dispatch?.title ?? description?.target ?? "");
 
   const lineStatus: "running" | "error" | undefined =
@@ -420,6 +423,9 @@ function StepLine({
               {seconds(duration)}
             </span>
           ) : null}
+          {stepCount ? (
+            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{stepCount}</span>
+          ) : null}
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
@@ -457,6 +463,31 @@ function ExploreRunLine({
   );
 }
 
+const visibleRunningSteps = 1;
+
+function stepChild(call: ThreadCall | undefined, threads: Map<number, ChildThread>) {
+  return call?.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
+}
+
+function earlierTrace(steps: Step[], threads: Map<number, ChildThread>, key: string, tail?: Item) {
+  const candidates = steps
+    .filter((step) => {
+      if (step.kind === "thinking") return step === tail || !isRedactedThought(step);
+
+      return !stepChild(threadCall(step), threads);
+    })
+    .slice(0, -visibleRunningSteps);
+
+  // Failed steps are never hidden: they stay in the flow (collapsed) and the
+  // disclosure label counts them so the failure is announced, not buried.
+  const failed = candidates.filter((step) => step.kind === "tool" && step.status === "error").length;
+  const hiddenSteps = candidates.filter((step) => !(step.kind === "tool" && step.status === "error"));
+
+  return hiddenSteps.length
+    ? { key: `earlier:${key}`, steps: hiddenSteps, hidden: new Set(hiddenSteps), failed }
+    : undefined;
+}
+
 /** Keep thread cards in order without swapping the trace renderer when a turn finishes. */
 export function Steps({
   steps,
@@ -466,10 +497,12 @@ export function Steps({
   threads = childThreads(steps),
   taskCards,
   folded = false,
+  window,
 }: {
   steps: Step[];
   memory?: string;
   active?: boolean;
+  window?: ReturnType<typeof earlierTrace>;
   /** Show only the thread cards and deliverables. A folded turn hides the other steps. */
   folded?: boolean;
   /** The label of the folded trace in a silent System Turn. */
@@ -481,6 +514,10 @@ export function Steps({
   const sessionId = useContext(TranscriptSession);
   const parentDisclosure = useContext(TranscriptDisclosure);
   const tail = active ? steps.at(-1) : undefined;
+
+  const rolling =
+    window ?? (active && steps[0] ? earlierTrace(steps, threads, steps[0].id, tail) : undefined);
+
   const localActiveThoughtId = tail?.kind === "thinking" ? tail.id : undefined;
 
   const [localChoices, setLocalChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -501,16 +538,20 @@ export function Steps({
   function line(step: Step, dispatch?: ThreadCall) {
     const key = `step:${step.id}`;
     const isActiveThought = step.kind === "thinking" && step === tail;
-    const hasThoughtText = step.kind === "thinking" && step.text.trim().length > 0;
 
-    const defaultOpen =
-      (isActiveThought && hasThoughtText) || (step.kind === "tool" && step.status === "error");
+    // Quiet Live Ticker: nothing auto-opens. The running tail stays one line (current action
+    // plus its step position); thoughts, outputs, diffs, and errors open only on click.
+    const shown = choices.get(key) ?? false;
+    const visibleSteps = steps.filter((candidate) => candidate === tail || !isRedactedThought(candidate));
+    const tailIndex = tail ? visibleSteps.indexOf(tail) : -1;
 
-    const shown = choices.get(key) ?? defaultOpen;
+    const stepCount =
+      rolling && step === tail && tailIndex >= 0 ? `${tailIndex + 1}/${visibleSteps.length}` : undefined;
 
     return (
       <StepLine
         key={step.id}
+        stepCount={stepCount}
         step={step}
         memory={memory}
         shown={shown}
@@ -522,16 +563,10 @@ export function Steps({
     );
   }
 
-  function flushRun() {
-    const anchor = run[0]?.id;
-    const visible = run.filter((step) => step === tail || !isRedactedThought(step));
-
-    run = [];
-
-    if (!anchor || !visible.length || folded) return;
-
-    const entries = groupExploreRuns(visible).map((entry) => {
-      if (entry.kind === "step") return line(entry.step);
+  function traceEntries(visible: Step[]) {
+    return groupExploreRuns(visible).map((entry) => {
+      if (entry.kind === "step")
+        return line(entry.step, entry.step.kind === "tool" ? threadCall(entry.step) : undefined);
 
       const key = `explore:${entry.id}`;
       const open = choices.get(key) ?? false;
@@ -546,8 +581,53 @@ export function Steps({
         />
       );
     });
+  }
 
-    const trace = <Trace key={anchor}>{entries}</Trace>;
+  if (!folded && rolling && steps.includes(rolling.steps[0])) {
+    const disclosure = (
+      <Trace key={rolling.key}>
+        <TraceCollapsible
+          open={choices.get(rolling.key) ?? false}
+          onOpenChange={(open) => choose(rolling.key, open)}
+        >
+          <TraceCollapsibleTrigger>
+            <TraceLine>
+              <TraceTitle>{`+${rolling.steps.length} earlier ${rolling.steps.length === 1 ? "step" : "steps"}${rolling.failed ? ` · ${rolling.failed} failed` : ""}`}</TraceTitle>
+            </TraceLine>
+          </TraceCollapsibleTrigger>
+          <TraceCollapsibleContent>
+            <Trace>{traceEntries(rolling.steps)}</Trace>
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      </Trace>
+    );
+
+    rows.push(
+      silent ? (
+        <SilentTrace key={rolling.key} label={silent}>
+          {disclosure}
+        </SilentTrace>
+      ) : (
+        disclosure
+      ),
+    );
+  }
+
+  function flushRun() {
+    const anchor = run[0]?.id;
+    const visible = run.filter((step) => step === tail || !isRedactedThought(step));
+
+    run = [];
+
+    if (!anchor || !visible.length || folded) return;
+
+    const windowedTail = !!rolling && visible.length === 1 && visible[0] === tail;
+
+    const trace = (
+      <Trace key={anchor} className={windowedTail ? "dex-running-step" : undefined}>
+        {traceEntries(visible)}
+      </Trace>
+    );
 
     rows.push(
       silent ? (
@@ -561,6 +641,8 @@ export function Steps({
   }
 
   for (const step of steps) {
+    if (rolling?.hidden.has(step)) continue;
+
     const call = step.kind === "tool" ? threadCall(step) : undefined;
 
     if (!call) {
@@ -569,7 +651,7 @@ export function Steps({
     }
 
     flushRun();
-    const child = call.status === "done" && call.thread ? threads.get(call.thread.sessionId) : undefined;
+    const child = stepChild(call, threads);
 
     if (child) {
       if (child.anchor === step.id) rows.push(<ChildCard key={step.id} child={child} />);
@@ -715,7 +797,7 @@ function Files({ files }: { files: Attachment[] }) {
             <ImagePreview
               src={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
               alt={f.name}
-              className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover shadow-card"
+              className="h-28 max-w-[min(240px,100%)] rounded-xl bg-card object-cover"
             />
           </li>
         ) : (
@@ -723,7 +805,7 @@ function Files({ files }: { files: Attachment[] }) {
             <a
               href={`/api/bots/${encodeURIComponent(botId)}/uploads/${f.id}`}
               download={f.name}
-              className="flex h-10 min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-2.5 pl-1 text-xs shadow-card transition-colors hover:bg-accent"
+              className="flex h-10 min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-2.5 pl-1 text-xs transition-colors hover:bg-accent"
             >
               <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                 <FileText size={15} />
@@ -786,13 +868,13 @@ function UserText({ text, queued }: { text: string; queued?: boolean }) {
     <div
       data-user-message
       className={cn(
-        "max-w-full rounded-2xl dex-touch:rounded-dex-group dex-touch:text-dex-body border border-border bg-muted/70 px-3.5 py-2.5 text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]",
+        "max-w-full rounded-2xl dex-touch:rounded-dex-group dex-touch:text-dex-body bg-foreground px-3 py-2 text-sm leading-normal text-background [overflow-wrap:anywhere] [&_a]:text-background [&_code]:bg-background/15 [&_code]:text-background",
         queued && "opacity-70",
       )}
     >
       <div id={id} className={cn(!expanded && "max-h-[15lh] overflow-hidden", clipped && "dex-message-fade")}>
         <div ref={ref} className="flow-root">
-          {answer ? <span className="block text-xs text-muted-foreground">{answer.question}</span> : null}
+          {answer ? <span className="block text-xs text-background/70">{answer.question}</span> : null}
           <Markdown text={answer?.answer ?? text} clipped={clipped} user />
         </div>
       </div>
@@ -936,7 +1018,7 @@ function TranscriptItem({
       const actionable = !!item.entryId && (!!item.text || !!actions);
 
       return (
-        <div className="group mt-5 flex animate-[fade-up_300ms_var(--ease-out-strong)_both] flex-col items-end gap-1 pl-10 first:mt-0 sm:pl-24">
+        <div className="group mt-5 flex dex-anim-fade-up flex-col items-end gap-1 pl-10 first:mt-0 sm:pl-24">
           {item.attachments?.length ? (
             <div className={cn("max-w-full", item.queued && "opacity-70")}>
               <Files files={item.attachments} />
@@ -981,7 +1063,7 @@ function TranscriptItem({
           ) : actionable || origin || item.at ? (
             <footer
               className={cn(
-                "flex min-h-7 items-center gap-0.5 text-xs text-muted-foreground",
+                "flex min-h-7 items-center gap-0.5 text-xs font-medium text-muted-foreground",
                 actionable && "max-sm:min-h-11 pointer-coarse:min-h-11",
               )}
             >
@@ -1003,7 +1085,11 @@ function TranscriptItem({
                 <span className="px-1.5">
                   {origin ? <span data-origin={item.origin}>{origin}</span> : null}
                   {origin && item.at ? " · " : null}
-                  {item.at ? <time dateTime={new Date(item.at).toISOString()}>{stamp(item.at)}</time> : null}
+                  {item.at ? (
+                    <time className="tabular-nums" dateTime={new Date(item.at).toISOString()}>
+                      {stamp(item.at)}
+                    </time>
+                  ) : null}
                 </span>
               ) : null}
             </footer>
@@ -1050,7 +1136,7 @@ function TranscriptItem({
           {ending ? (
             // With a mouse, the actions show on hover in the 32px gap below the turn, so they
             // take no space. A touch screen has no hover, so there they always show.
-            <footer className="mt-1 flex h-7 items-center gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-sm:h-11 max-sm:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100 sm:pointer-fine:absolute sm:pointer-fine:inset-x-0 sm:pointer-fine:top-full">
+            <footer className="mt-1 flex h-7 items-center gap-1.5 text-xs font-medium text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-sm:h-11 max-sm:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100 sm:pointer-fine:absolute sm:pointer-fine:inset-x-0 sm:pointer-fine:top-full">
               {item.model ? (
                 // The last segment names the model; the provider path is in the tooltip.
                 <span title={item.model} className="min-w-0 truncate">
@@ -1084,7 +1170,7 @@ function TranscriptItem({
           role={item.aborted ? "status" : "alert"}
           className={cn(
             "flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-2 rounded-md dex-touch:rounded-dex-group dex-touch:text-dex-body px-3.5 py-3 text-sm",
-            item.aborted ? "bg-muted shadow-card" : "bg-red-tint",
+            item.aborted ? "bg-muted" : "bg-red-tint",
           )}
         >
           <div className="flex items-center gap-2">
@@ -1092,7 +1178,7 @@ function TranscriptItem({
               aria-hidden
               className={cn(
                 "size-1.5 shrink-0 rounded-full",
-                item.aborted ? "bg-muted-foreground" : "bg-red",
+                item.aborted ? "bg-muted-foreground" : "bg-red-solid",
               )}
             />
             <span className={cn("font-medium", item.aborted ? "text-foreground" : "text-red")}>
@@ -1213,6 +1299,24 @@ export function Transcript({
 
   const grouped = foldTurns(blocks(items), running);
 
+  const turnStart = activeItem
+    ? items.findLastIndex((item, index) => index <= lastActive && isTurnStart(item))
+    : -1;
+
+  const turnAnchor = items[Math.max(0, turnStart)];
+
+  const window =
+    activeItem && turnAnchor
+      ? earlierTrace(
+          items
+            .slice(turnStart + 1, lastActive + 1)
+            .filter((item): item is Step => item.kind === "tool" || item.kind === "thinking"),
+          threads,
+          turnAnchor.id,
+          activeItem,
+        )
+      : undefined;
+
   // Deduplicate TaskCards per turn (including multi-Steps unfolded turns and TurnFold blocks).
   const turnTaskCards = new Map<string, TaskCardRef[]>();
   let currentTurn: ContentBlock[] = [];
@@ -1239,7 +1343,7 @@ export function Transcript({
 
   flushTurn();
 
-  function content(block: ContentBlock, silent?: string) {
+  function content(block: ContentBlock, silent?: string, insideFold = false) {
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
 
     if (block.kind === "steps")
@@ -1252,6 +1356,7 @@ export function Transcript({
           memory={memory}
           silent={silent}
           active={running && block.last === lastActive}
+          window={!insideFold && block.last > turnStart ? window : undefined}
         />
       );
 
@@ -1305,7 +1410,9 @@ export function Transcript({
               )
         }
       >
-        <div className="flex min-w-0 flex-col gap-2">{block.blocks.map((inner) => content(inner))}</div>
+        <div className="flex min-w-0 flex-col gap-2">
+          {block.blocks.map((inner) => content(inner, undefined, true))}
+        </div>
       </TurnFold>
     );
   }
@@ -1313,10 +1420,26 @@ export function Transcript({
   // Place notices between turns so they cannot split a tool group or enter a system trace.
   const rows: ReactNode[] = [];
   let next = 0;
+  let seenTurnStart = false;
+  let prevKind: string | undefined;
 
   grouped.forEach((block, index) => {
     if (block.kind === "fold") {
-      rows.push(renderFold(block));
+      const folded = renderFold(block);
+
+      // A folded turn follows the previous turn at the same 24px distance.
+      if (folded != null && (prevKind === "fold" || prevKind === "steps")) {
+        rows.push(
+          <div key={`turn-fold:${block.key}`} className="mt-4">
+            {folded}
+          </div>,
+        );
+      } else if (folded != null) {
+        rows.push(folded);
+      }
+
+      if (folded != null) seenTurnStart = true;
+      prevKind = block.kind;
 
       return;
     }
@@ -1329,7 +1452,7 @@ export function Transcript({
         rows.push(notificationRow(notice));
     }
 
-    rows.push(
+    const node =
       block.kind === "system" ? (
         <SystemSection
           key={block.item.id}
@@ -1345,8 +1468,36 @@ export function Transcript({
         />
       ) : (
         content(block)
-      ),
-    );
+      );
+
+    // Quiet system wakes render nothing (see SystemSection); never wrap or count them.
+    const wakeId = item?.id.toLowerCase() ?? "";
+
+    const quietEmpty =
+      block.kind === "system" &&
+      !(running && index === grouped.length - 1) &&
+      !block.blocks.some((part) => part.kind === "item" && part.item.kind === "error") &&
+      item?.kind === "wake" &&
+      !item.reason &&
+      ((wakeId.startsWith("background:") && item.status === "exited") ||
+        (wakeId.startsWith("monitor:") && item.status === "terminal check")) &&
+      block.blocks.every(
+        (part) => part.kind !== "item" || part.item.kind !== "assistant" || !part.item.text.trim(),
+      );
+
+    // Turn starts sit 24px below the previous turn (mt-4 over the shared 8px row gap).
+    if (item && isTurnStart(item) && seenTurnStart && node != null && !quietEmpty) {
+      rows.push(
+        <div key={`turn:${item.id}`} className="mt-4">
+          {node}
+        </div>,
+      );
+    } else {
+      rows.push(node);
+    }
+
+    if (item && isTurnStart(item) && node != null && !quietEmpty) seenTurnStart = true;
+    prevKind = block.kind;
   });
 
   for (const notice of notifications?.slice(next) ?? []) rows.push(notificationRow(notice));
@@ -1558,7 +1709,7 @@ export function RetryNotice({ retry }: { retry: Retry }) {
   return (
     <div
       role="status"
-      className="flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-1 rounded-md bg-muted px-3.5 py-3 shadow-card"
+      className="flex max-w-[var(--dex-chat-card-max,640px)] flex-col gap-1 rounded-md bg-muted px-3.5 py-3"
     >
       <span className="truncate text-sm font-medium text-muted-foreground">
         Provider error · retry {retry.attempt} in {Math.max(0, Math.ceil((retry.at - now) / 1000))} s

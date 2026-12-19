@@ -130,7 +130,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 				}
 				return h.Create(ctx, c, a)
 			}),
-		botTool(botID, cli, false, "bot_update", "Change a bot with the same checks as its settings page. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
+		botTool(botID, cli, false, "bot_update", "Change a bot with the same checks as its settings page. Use provider_get to look up exact model IDs. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
 			map[string]any{"type": "object", "properties": update, "required": []string{"bot"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Update == nil {

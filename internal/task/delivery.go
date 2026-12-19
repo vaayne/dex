@@ -81,31 +81,43 @@ func (l *Ledger) startDeliveryFrom(ctx context.Context, t sqlc.Task, sourceID st
 	if t.Status != StatusInProgress || t.ResponsibleSessionID.Valid {
 		return t, nil
 	}
-	// The responsible Session is the only relation to the Task. Its key is a plain chat key.
-	conv, err := l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
-		BotID: t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(),
-		Title: t.Title, CreatedAt: now,
-	})
+	// Clear pending receipts left by older generations before reusing their Session.
+	if _, err := l.q.StopSupersededTaskInputs(ctx, sqlc.StopSupersededTaskInputsParams{TaskID: t.ID, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
+		return t, err
+	}
+	// Reuse the earliest linked top-level Session of the current Assignee Bot.
+	conv, err := l.q.TaskDeliverySession(ctx, sqlc.TaskDeliverySessionParams{TaskID: t.ID, BotID: t.AssigneeBotID})
+	created := false
+	if errors.Is(err, sql.ErrNoRows) {
+		created = true
+		// The responsible Session is the only relation to the Task. Its key is a plain chat key.
+		conv, err = l.q.EnsureSession(ctx, sqlc.EnsureSessionParams{
+			BotID: t.AssigneeBotID, ChannelKey: "chat:" + uuid.NewV7().String(),
+			Title: t.Title, CreatedAt: now,
+		})
+	}
 	if err != nil {
 		return t, err
 	}
-	if t.Generation == 1 && sourceID == "" {
-		sourceID, err = l.q.TaskCreationSource(ctx, t.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return t, err
-		}
-	}
-	if t.Generation == 1 && sourceID != "" {
-		prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: conv.BotID})
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return t, err
-		}
-		if err == nil {
-			if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: prior.RunnerID}); err != nil {
+	if created && t.Generation == 1 {
+		if sourceID == "" {
+			sourceID, err = l.q.TaskCreationSource(ctx, t.ID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return t, err
 			}
-			if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: prior.Cwd}); err != nil {
+		}
+		if sourceID != "" {
+			prior, err := l.q.TaskGrantSelection(ctx, sqlc.TaskGrantSelectionParams{SourceID: sourceID, BotID: conv.BotID})
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return t, err
+			}
+			if err == nil {
+				if _, err := l.q.SetSessionRunner(ctx, sqlc.SetSessionRunnerParams{ID: conv.ID, BotID: conv.BotID, RunnerID: prior.RunnerID}); err != nil {
+					return t, err
+				}
+				if err := l.q.SetSessionCwd(ctx, sqlc.SetSessionCwdParams{ID: conv.ID, BotID: conv.BotID, Cwd: prior.Cwd}); err != nil {
+					return t, err
+				}
 			}
 		}
 	}
@@ -166,6 +178,9 @@ func (l *Ledger) fenceDelivery(ctx context.Context, t sqlc.Task, now int64) (sql
 	}
 	updated, err := q.FenceTaskScope(ctx, t.ID)
 	if err != nil {
+		return updated, err
+	}
+	if _, err := q.StopSupersededTaskInputs(ctx, sqlc.StopSupersededTaskInputsParams{TaskID: updated.ID, Now: sql.NullInt64{Int64: now, Valid: true}}); err != nil {
 		return updated, err
 	}
 	return updated, l.retireSessions(ctx, ids, now)

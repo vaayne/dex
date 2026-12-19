@@ -52,7 +52,7 @@ skinparam BackgroundColor #ffffff
 title Dex plugin Triggers: how a delivery or a poll reaches Event storage
 top to bottom direction
 rectangle "Signed webhook sender" as sender
-rectangle "Owner\nSettings → Plugins" as owner
+rectangle "Owner\nIntegrations → Plugins" as owner
 rectangle "Public HTTPS API\nOrigins the Owner confirmed" as upstream
 package "Dex: one Go process" as runtime {
   rectangle "internal/pluginhost\nPackage, settings, and Source validation" as host

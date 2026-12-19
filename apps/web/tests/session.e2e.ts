@@ -1,7 +1,7 @@
 import { beforeEach, describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "../src/api/generated/client";
@@ -117,18 +117,25 @@ describe("Sessions", () => {
       );
       await send.tap();
       await childReply.waitFor();
-      await screen.getByRole("link", "Dex, Working").waitFor();
+      // Main is idle while the child works, so the Bot row has no status dot.
+      await screen.getByRole("link", "Dex", { exact: true }).waitFor();
       await app.open("/b/default");
       await childReply.waitFor();
-      await screen.getByRole("link", "Dex, Working").waitFor();
+      await screen.getByRole("link", "Dex", { exact: true }).waitFor();
 
       // When the user sends to Main, then Main answers before the child can finish.
       await expect(send).toBeVisible();
       await expect(screen.getByRole("button", "Stop run")).not.toBeVisible();
-      await composer.fill(`bash {"command":"printf main-replied-${stamp}"}`);
+      const replyGate = join(dir, "main-reply-release");
+      await composer.fill(
+        `bash ${JSON.stringify({ command: `printf main-replied-${stamp}; ${waitForGate} until test -f '${replyGate}'; do if (( SECONDS >= deadline )) || ! test -d '${dir}'; then exit 1; fi; sleep 0.05; done` })}`,
+      );
       await send.tap();
+      await screen.getByRole("link", "Dex, Working").waitFor();
+      await writeFile(replyGate, "");
       await screen.getByText(new RegExp(`^tool:.*main-replied-${stamp}`)).waitFor();
-      await expect(screen.getByRole("link", "Dex, Working")).toBeVisible();
+      // Main finished again while the child still works.
+      await screen.getByRole("link", "Dex", { exact: true }).waitFor();
 
       // Main still offers Queue while its own turn runs.
       await composer.fill(

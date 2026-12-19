@@ -21,9 +21,15 @@ as a visual reference. Follow the
 [cross-platform UI parity rule](../../.agents/rules/implementation.md#cross-platform-ui)
 to keep Web and native clients in sync.
 
+The Web primitive contract is machine-checkable. `Button` variants are exactly `accent`, `default`, `secondary`, `outline`, `ghost`, `destructive`, and `link`, mapped to `data-emphasis` values `accent`, `primary`, `secondary`, `outline`, `quiet`, `negative`, and `link`. Every Button emits `data-slot="button"`; a visible screen has at most one `data-emphasis="accent"`. Use `accent` only for the single primary CTA or human approval gate. Use `default` for regular high-contrast actions.
+
+`StatusBadge` accepts only `neutral`, `positive`, `notice`, `negative`, and `accent`. Keep its text tone and status-dot class as separate slots. Status dots must use solid status tokens, while badge text uses status text tokens. Web content has exactly Pointer and Touch density modes. Do not add iOS or Android branches in Web CSS or business components. HIG and Material differences belong in `apps/native`.
+
 Compose the stock shadcn components in `src/components/ui/` (including
-`collapsible.tsx` and `trace.tsx`) in domain
-components. Keep route logic outside `ui/`. Do not add new primitives,
+`collapsible.tsx`, `trace.tsx`, `button.tsx`, and `status-badge.tsx`) in
+domain components. Use `Button` for actions and `StatusBadge` for task and
+session state labels. Pass a state label when business wording differs from
+the shared default. Keep route logic outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in
 `src/components/dialog.tsx`, `confirm.tsx`, `shell.tsx`, and `icon-button.tsx`
@@ -33,16 +39,29 @@ presentation when the form opens. A pending save blocks all dismissal paths.
 Keep the stock Tailwind scale for browsers and macOS. In native iOS and Android
 views at every width, use the generated sizes under `.dex-mobile` with utilities
 such as `dex-touch:text-dex-body` and `dex-touch:rounded-dex-group`. Do not use arbitrary pixel sizes such as `text-[13px]`. Use semantic color
-tokens only. Do not use palette colors such as `bg-blue-500` or raw colors
-such as `text-[#fff]` outside `ui/`. The Web check enforces import, token,
-color, font size, and radius rules.
+tokens only. Status tones must come from `StatusBadge` or `Button` variants.
+Do not use palette colors such as `bg-blue-500` or raw colors such as
+`text-[#fff]` in product styles. The Web check enforces import, token, color,
+font size, and radius rules.
 
 `BotAvatar` shows a mascot from `apps/assets/bots/` that the Bot ID selects.
 The default Bot shows the teapot (`dex-avatar.png`). Read
 `apps/assets/bots/README.md` before you add a mascot.
 
+The design lint (`.mise/scripts/check-design-lint.mjs`, run by
+`mise run check web`) enforces the statically decidable rules from
+[DESIGN.md](../../DESIGN.md) §3: no arbitrary font-size/weight/leading, no
+off-grid spacing or sizes, and no arbitrary radius utilities. These checks
+include `components/ui`, CSS declarations and literal JSX styles. Use whole
+or half steps for Tailwind spacing and 4px multiples for px/rem literals.
+Use named animations in `styles.css`. Use durations from `theme/tokens.json`
+or zero for Tailwind durations and delays. Only Button sets `data-emphasis`.
+Pair `outline-none` with a `focus-visible` treatment on controls. The dev-only
+`/design-preview` route composes the shipped primitives for review and is
+absent from production builds.
+
 `src/styles.css` owns shared styles and imports generated semantic colors. Use
-its tokens and the local JetBrains Mono font. `src/components/theme.tsx` applies the system
+its tokens and the font stacks in [DESIGN.md](../../DESIGN.md). `src/components/theme.tsx` applies the system
 theme until the Owner chooses a theme. The ready native Shell also sends
 `appearance` with the saved `light`, `dark`, or `system` choice. Send it again
 when the choice changes or Android installs the page token.
@@ -63,7 +82,7 @@ the `data-[selected=true]` styles in `command.tsx` (marked `dex:`). Put the `/* 
 at the top of each `src/components/ui/` file, then run `bunx --no-install vp fmt`.
 Keep the stock radius in `src/styles.css`. Do not copy preset colors into it.
 
-Edit `theme/dex-teapot.json` to change shared colors or the two size tiers. Run `mise run generate theme`
+Edit `theme/tokens.json` to change shared colors or the two size tiers. Run `mise run generate theme`
 from the repository root and review the generated Web CSS and native sRGB tokens.
 Run `mise run generate --check theme` to check both outputs without rewriting them.
 Edit `src/lib/genui/catalog.ts` to change the Generative UI component catalog,

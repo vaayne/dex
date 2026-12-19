@@ -1,5 +1,9 @@
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { E2EConfig } from "e2e";
 import { web } from "@e2e-dev/web";
+
+const fixtureBin = join(dirname(fileURLToPath(import.meta.url)), "tests", "fixtures", "bin");
 
 export default {
   targets: [
@@ -26,6 +30,7 @@ export default {
           env: {
             DEX_FAKE_MODEL: "1",
             DEX_E2E_SSH_STATE_DIR: "apps/web/.e2e/ssh",
+            PATH: `${fixtureBin}:${process.env.PATH ?? ""}`,
           },
           startupTimeout: 60000,
           log: ".e2e/logs/app.log",

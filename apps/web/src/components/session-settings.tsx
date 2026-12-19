@@ -200,9 +200,9 @@ export function resolveContextUsage(
 }
 
 function contextTone(pct: number) {
-  if (pct >= 90) return { text: "text-red", bar: "bg-red" };
+  if (pct >= 90) return { text: "text-red", bar: "bg-red-solid" };
 
-  if (pct >= 75) return { text: "text-orange", bar: "bg-orange" };
+  if (pct >= 75) return { text: "text-orange", bar: "bg-orange-solid" };
 
   return { text: "text-muted-foreground", bar: "bg-foreground" };
 }

@@ -87,11 +87,14 @@ Child Sessions report to their parent.
 
 Activity groups work across Bots. It uses the Board attention snapshot and held events.
 
-- **Needs you** lists open questions and approvals, Tasks that need attention, automation setup, and held events. The unfiltered count includes the full held total. Open Board to decide on a held event. Automation results stay in Updates.
-- **Running** lists running, queued, stalled, and offline Sessions, plus Sessions with active Monitors. Main appears here only with an active Monitor. Sessions in Needs you do not repeat here.
-- **Recent** lists unread failures (red) and eligible completions (green) with a mark-read action. Local visits fill the remaining slots up to five rows. The footer opens **All sessions**.
+The sidebar Sessions group (below Bots, a parallel first-level group) shows these as subgroups at the same left edge as the rows, each with a count; empty subgroups are hidden. Session rows carry a status glyph in a column as wide as the Bot avatar (Bots rows keep the avatar itself), so titles align across both groups:
 
-The native header pill opens a bottom sheet on Mobile. Other native windows show a 300pt right panel. It overlays content below 1280pt and docks at 1280pt or wider. See [the native client](native-client.md) for sizing and navigation.
+- **Needs you** lists open questions and approvals, and failures. Tasks never appear as Session rows: Task state stays on the Board, whose counts also include Tasks needing attention, held totals, and automation setup; none of those are Session rows. Opening Board to decide on a held event or configure an Automation uses those Board counts. Automation results stay in Updates.
+- **Running** lists running, queued, stalled, and offline Sessions, plus Sessions with active Monitors. Main appears here only with an active Monitor. Sessions in Needs you do not repeat here.
+- **Unread** lists finished top-level results the Owner has not read. Each row can be marked read in place, and the subgroup heading offers Mark all read; opening the Session also marks it read (see below).
+- **Recent** lists local visits not already shown above, at most five rows. The Sessions footer opens **All sessions**.
+
+There is no separate header Sessions button, sheet, or right panel: the sidebar and drawer are the session navigation on every platform, and the compact/Pad rails show the same grouped status glyphs in the same order. See [the native client](native-client.md) for sizing and navigation.
 
 Recently opened keeps up to twenty visits on this device, newest visit first.
 Only opening a loaded non-Main Session records a visit. A title change
@@ -109,8 +112,8 @@ the Owner can take.
 `POST /api/bots/{botId}/sessions/{sessionId}/seen` sets `sessions.seen_at`.
 It changes the row only when a result is unread. The Web session page calls
 it while the page is visible and the Board reports an unread result for that
-session. Any unread row can be marked as read without opening it, and **Mark read**
-in **Recent** marks all unread `done` results. Neither changes `updatedAt`.
+session. Opening the Session marks its result as read. Neither changes
+`updatedAt`.
 Admission, seen changes, and Runner connections
 refresh both navigation and Board data.
 
@@ -297,9 +300,16 @@ The catalog includes these platform tools when the native selection permits them
   without direct access to Board tools.
 - Sessions and projects: `session_new`, `session_send`, `session_stop`,
   `session_compact`, `session_fork`, `session_list`, `session_read`,
-  `session_search`, `runner_list`, `session_set_cwd`. An OAR child queues a
+  `session_search`, `runner_list`, `session_update`. An OAR child queues a
   message sent with `mode: steer`. A project change applies to inputs admitted
   after the change. The active CLI keeps its current directory.
+  `session_update` requires at least one setting and reports the effective
+  provider, model ID, and thinking level.
+- Providers: `provider_list`, `provider_get`, `provider_create`, and
+  `provider_update`. An unfiltered list and write results show provider
+  summaries. A filtered list or provider detail shows a bounded set of model
+  capabilities per provider. Results keep the API key private. Writes require
+  an explicit Owner request in Main.
 - Bots and storage: `bot_list`, `bot_get`, `bot_create`, `bot_update`,
   `secret_list`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`.
   Memory tools use the Bot's memory permissions. Reads reject images and check

@@ -41,21 +41,16 @@ import { newId } from "../lib/utils";
 import { GoogleMcpClientFields, reusedClientSecret, type GoogleClientForm } from "./google-mcp-client";
 import { McpCatalog, SkillCatalog } from "./integration-catalogs";
 import { PluginsCatalog } from "./plugins";
-import { Configuration, McpServerStatus, useAuthorizeMcp, type IntegrationSection } from "./skills";
+import { Vault } from "../components/vault";
+import { OnePasswordSettings } from "../components/one-password";
+import { IntegrationTabs, type IntegrationSection } from "../components/integration-tabs";
+import { Configuration, McpServerStatus, useAuthorizeMcp } from "./skills";
 
 const vaultName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 type AddIntegration = "mcp" | "skill";
 
-export type DirectorySection = IntegrationSection | "plugins";
-
-export type IntegrationsSearch = { section?: DirectorySection; add?: AddIntegration; target?: string };
-
-const directoryModes = [
-  { section: "mcp", label: "MCP servers" },
-  { section: "skills", label: "Skills" },
-  { section: "plugins", label: "Plugins" },
-] as const;
+export type IntegrationsSearch = { section?: IntegrationSection; add?: AddIntegration; target?: string };
 
 export function IntegrationsPage({
   section,
@@ -65,15 +60,15 @@ export function IntegrationsPage({
   onAdd,
   onClose,
 }: IntegrationsSearch & {
-  onSectionChange: (section: DirectorySection) => void;
+  onSectionChange: (section: IntegrationSection) => void;
   onAdd: () => void;
   onClose: () => void;
 }) {
-  const mode: DirectorySection = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "mcp");
+  const mode: IntegrationSection = add === "skill" ? "skills" : add === "mcp" ? "mcp" : (section ?? "mcp");
 
   const query = useQuery({
     ...getSharedIntegrationsOptions(),
-    enabled: mode !== "plugins",
+    enabled: mode !== "plugins" && mode !== "secrets",
     refetchOnMount: "always",
   });
 
@@ -118,28 +113,16 @@ export function IntegrationsPage({
       headerTitle="Integrations"
       title="Integrations"
       wide
-      toolbar={
-        <div
-          role="group"
-          aria-label="Integration type"
-          className="grid w-full grid-cols-3 gap-0.5 rounded-lg bg-accent dex-touch:bg-muted p-0.5 sm:inline-flex sm:w-auto"
-        >
-          {directoryModes.map(({ section: next, label }) => (
-            <button
-              key={next}
-              type="button"
-              aria-pressed={mode === next}
-              className="flex h-8 dex-touch:min-h-dex-target dex-touch:text-dex-detail items-center justify-center rounded-md px-3 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-card sm:h-7 sm:text-xs"
-              onClick={() => onSectionChange(next)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      }
+      toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
       actions={
         mode === "mcp" ? (
-          <Button size="sm" onClick={(event) => openMcp(event.currentTarget)}>
+          <Button
+            size="sm"
+
+            aria-label="Add MCP server"
+            className="max-sm:px-2 max-sm:text-xs dex-touch:h-10 dex-touch:rounded-lg"
+            onClick={(event) => openMcp(event.currentTarget)}
+          >
             <Plus aria-hidden /> Add MCP server
           </Button>
         ) : undefined
@@ -147,6 +130,11 @@ export function IntegrationsPage({
     >
       {mode === "plugins" ? (
         <PluginsCatalog heading={pluginsHeading} />
+      ) : mode === "secrets" ? (
+        <>
+          <Vault target={{ scope: "dex" }} />
+          <OnePasswordSettings />
+        </>
       ) : (
         <>
           {query.isError ? (
@@ -958,7 +946,7 @@ function AddedMcpServer({
             {canAuthorize
               ? "Next, authorize it. Dex opens the server's sign-in page and returns to Integrations."
               : bot
-                ? "Dex connects when this Bot starts or reloads. The MCP servers list shows the connection."
+                ? "Dex connects when this Bot starts or reloads. The MCP list shows the connection."
                 : "Bots that use this server connect when they start or reload."}
           </p>
         </>
@@ -969,7 +957,7 @@ function AddedMcpServer({
         </p>
       ) : bot ? (
         <Note>
-          {`The server appears under MCP servers when ${bot.name} is idle.${added.auth === "oauth" ? " Authorize it there." : ""}`}
+          {`The server appears under MCP when ${bot.name} is idle.${added.auth === "oauth" ? " Authorize it there." : ""}`}
         </Note>
       ) : (
         <Failure title="The saved server is not in the list" retry={() => void integrations.refetch()} />

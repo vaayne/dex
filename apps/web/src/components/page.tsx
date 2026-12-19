@@ -137,7 +137,7 @@ export function MenuButton() {
           {sidebar.attention ? (
             <span
               aria-hidden
-              className="absolute top-1 right-1 size-2 rounded-full bg-orange ring-2 ring-background"
+              className="absolute top-1 right-1 size-2 rounded-full bg-orange-solid ring-2 ring-background"
             />
           ) : null}
         </button>
@@ -152,7 +152,7 @@ export function MenuButton() {
         {attention ? (
           <span
             aria-hidden
-            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-orange ring-2 ring-background"
+            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-orange-solid ring-2 ring-background"
           />
         ) : null}
       </button>
@@ -202,6 +202,8 @@ export function MainPane({
 type PageProps = {
   tabRoot?: boolean;
   headerTitle?: string;
+  /** Suppresses the title-bar echo of the page heading (Board keeps one visible title). */
+  hideHeaderTitle?: boolean;
   /** Replaces the title bar text with a path to the parent page. The content keeps the heading. */
   breadcrumb?: ReactNode;
   title: string;
@@ -238,6 +240,7 @@ export function FramedPage(props: PageProps) {
     contentClassName,
     children,
     headerTitle = title,
+    hideHeaderTitle = false,
     breadcrumb,
   } = props;
 
@@ -246,15 +249,14 @@ export function FramedPage(props: PageProps) {
   // keep the heading in the content.
   const inTitleBar = !breadcrumb && !nativeMobileTabs && !mobileParent;
 
-  const barTitle = inTitleBar ? (
-    <h1
-      id="page-title"
-      tabIndex={-1}
-      className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold outline-none"
-    >
+  const barTitle = hideHeaderTitle ? (
+    ""
+  ) : inTitleBar ? (
+    <div className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
       {/* The area is visual context. The heading name stays the page title. */}
       {headerTitle === title ? (
-        <span className="truncate">{title}</span>
+        // The bar echoes the content heading as chrome; keep it quieter than the heading.
+        <span className="truncate font-medium text-muted-foreground">{title}</span>
       ) : (
         <>
           <span aria-hidden className="truncate">
@@ -267,7 +269,9 @@ export function FramedPage(props: PageProps) {
         </>
       )}
       {badge}
-    </h1>
+    </div>
+  ) : hideHeaderTitle ? (
+    (breadcrumb ?? "")
   ) : (
     (breadcrumb ?? headerTitle)
   );
@@ -288,17 +292,28 @@ export function FramedPage(props: PageProps) {
         )}
       >
         {inTitleBar ? (
-          description ? (
-            <p className="mb-6 max-w-[640px] text-sm leading-relaxed text-muted-foreground">{description}</p>
-          ) : null
+          <div className="mb-6">
+            <h1
+              id="page-title"
+              tabIndex={-1}
+              className="text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere]"
+            >
+              {title}
+            </h1>
+            {description ? (
+              <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground">
+                {description}
+              </p>
+            ) : null}
+          </div>
         ) : (
-          <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+          <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1
                   id="page-title"
                   tabIndex={-1}
-                  className="text-2xl leading-tight font-semibold tracking-[-0.015em] text-foreground outline-none [overflow-wrap:anywhere]"
+                  className="text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere]"
                 >
                   {title}
                 </h1>
@@ -352,7 +367,7 @@ function PanePage({
                 id="page-title"
                 tabIndex={-1}
                 className={cn(
-                  "text-lg leading-tight font-semibold tracking-[-0.01em] text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
+                  "text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
                   tabRoot && isEmbeddedNativeWeb() && "dex-touch:hidden",
                 )}
               >
@@ -394,20 +409,22 @@ export function Section({
   return (
     <section
       aria-labelledby={id}
-      className="dex-section dex-touch:border-0 dex-touch:py-4 border-t border-border py-7 first-of-type:border-t-0 first-of-type:pt-0 last:border-t-0"
+      className="dex-section dex-touch:border-0 dex-touch:py-4 border-t border-border py-6 first-of-type:border-t-0 first-of-type:pt-0 last:border-t-0"
     >
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
           <h2
             id={id}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}
-            className="dex-section-label text-sm font-semibold text-foreground dex-touch:text-muted-foreground"
+            className="dex-section-label text-lg font-dex-display tracking-[-0.02em] text-foreground dex-touch:text-muted-foreground"
           >
             {title}
           </h2>
           {caption ? (
-            <p className="text-sm text-muted-foreground dex-touch:text-dex-detail">{caption}</p>
+            <p className="mt-1 max-w-[640px] text-sm text-muted-foreground dex-touch:text-dex-detail">
+              {caption}
+            </p>
           ) : null}
         </div>
         {action ? <div className="-my-1 shrink-0">{action}</div> : null}
@@ -420,7 +437,7 @@ export function Section({
 /** The white hairline card that holds the content of a section. */
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn("dex-group overflow-hidden rounded-lg bg-card shadow-card", className)}>
+    <div className={cn("dex-group overflow-hidden rounded-2xl border border-border bg-card", className)}>
       {children}
     </div>
   );
@@ -463,7 +480,7 @@ export function Note({ children, tone = "neutral" }: { children: ReactNode; tone
     <div
       className={cn(
         "rounded-lg px-3.5 py-2.5 text-xs leading-relaxed",
-        tone === "warn" ? "bg-orange-tint text-foreground" : "bg-muted text-muted-foreground shadow-card",
+        tone === "warn" ? "bg-orange-tint text-foreground" : "bg-muted text-muted-foreground",
       )}
     >
       {children}
@@ -507,7 +524,7 @@ export function SettingRow({
           <p className="text-sm font-medium text-foreground">{label}</p>
         )}
         {hint ? (
-          <p id={hintId} className="mt-0.5 text-xs text-muted-foreground">
+          <p id={hintId} className="mt-1 text-xs font-medium text-muted-foreground">
             {hint}
           </p>
         ) : null}

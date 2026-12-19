@@ -563,7 +563,7 @@ func TestUserStalledTaskWakesMainOnce(t *testing.T) {
 	})
 }
 
-// S8: Restarted Task Session continues from Timeline history on a fresh Session and generation.
+// S8: Restarted Task Session continues from Timeline history in the reused Session and generation.
 func TestUserRestartedTaskSessionContinuesFromTimeline(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -586,12 +586,12 @@ func TestUserRestartedTaskSessionContinuesFromTimeline(t *testing.T) {
 		t.Fatalf("stopped = %+v", stopped)
 	}
 
-	// Restart into a fresh Task Session.
+	// Restart reuses the original Task Session under a new generation.
 	var restarted api.TaskSummary
 	d.must(t, http.MethodPatch, "/api/tasks/"+task.Key, map[string]string{"status": "in_progress"}, &restarted)
 	newSID := *restarted.ResponsibleSessionId
-	if newSID == oldSID {
-		t.Fatalf("restart must allocate new Session, got %d", newSID)
+	if newSID != oldSID {
+		t.Fatalf("restart must reuse Session %d, got %d", oldSID, newSID)
 	}
 	waitQuiet(t, conn)
 

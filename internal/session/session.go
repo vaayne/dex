@@ -697,8 +697,63 @@ func receiptError(sub sqlc.Submission) error {
 	return nil
 }
 
+// isPayloadTitle reports whether content is a machine envelope (tool JSON,
+// task brief, code fence) rather than a readable first message. Such
+// inputs never become session titles; the position stays open so a later
+// readable message can still name the session. Keep the web mirror in
+// apps/web/src/lib/session-title.ts in sync.
+func isPayloadTitle(t string) bool {
+	switch {
+	case t == "":
+		return true
+	case strings.HasPrefix(t, "Dex Task: {"):
+		return true
+	case strings.HasPrefix(t, "<tool") || strings.HasPrefix(t, "<function") || strings.HasPrefix(t, "<invoke"):
+		return true
+	case strings.HasPrefix(t, "```"):
+		return true
+	}
+	return isJSONEnvelope(t)
+}
+
+// isJSONEnvelope reports whether text is one whole JSON object or array, or a
+// tool-input payload such as `bash {"command":"…"}`. Bracketed prose such as
+// "[iOS] fix the settings page" is not an envelope, so readable titles that
+// merely start with a bracket stay titles.
+func isJSONEnvelope(t string) bool {
+	if isJSONValue(t) {
+		return true
+	}
+	head, rest, ok := strings.Cut(t, " ")
+	return ok && isToolName(head) && isJSONValue(rest)
+}
+
+func isJSONValue(t string) bool {
+	t = strings.TrimSpace(t)
+	if t == "" || (t[0] != '{' && t[0] != '[') {
+		return false
+	}
+	var value any
+	return json.Unmarshal([]byte(t), &value) == nil
+}
+
+func isToolName(s string) bool {
+	for i, r := range s {
+		switch {
+		case r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z'):
+		case i > 0 && (('0' <= r && r <= '9') || r == '.' || r == '-'):
+		default:
+			return false
+		}
+	}
+	return s != ""
+}
+
 func title(content string) string {
 	t := strings.Join(strings.Fields(content), " ")
+	if isPayloadTitle(t) {
+		return ""
+	}
 	if utf8.RuneCountInString(t) <= titleLength {
 		return t
 	}

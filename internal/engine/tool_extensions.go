@@ -116,7 +116,7 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 // tokens in every request.
 var eagerTools = []string{
 	"read", "write", "edit", "bash", "codemode", "tool_search", "notify_user", "artifact_publish", "ask_user",
-	"session_new", "session_send", "session_stop", "session_compact", "session_list", "session_set_cwd",
+	"session_new", "session_send", "session_stop", "session_compact", "session_list", "session_update",
 	"session_report", "monitor_create", "skill_read", "memory_source_read", "automation_report",
 }
 

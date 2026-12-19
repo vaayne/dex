@@ -199,7 +199,7 @@ function AutomationsSection({
                     : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
               >
-                <BotAvatar bot={bot} className="size-4 text-xs" />
+                <BotAvatar bot={bot} className="size-5 text-xs" />
                 <span className="max-w-32 truncate">{bot.name}</span>
               </button>
             );
@@ -242,7 +242,7 @@ function AutomationsSection({
                         </span>
                         {!botFilter && ownerBot ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                            <BotAvatar bot={ownerBot} className="size-3.5 text-xs" />
+                            <BotAvatar bot={ownerBot} className="size-5 text-xs" />
                             <span>{ownerBot.name}</span>
                           </span>
                         ) : null}
@@ -573,7 +573,7 @@ export function AutomationPage({ automationId }: { automationId: string }) {
           {latestRun ? (
             <div
               role="status"
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted px-3.5 py-2.5 text-xs shadow-card"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted px-3.5 py-2.5 text-xs"
             >
               <span className="text-muted-foreground">Run now</span>
               <RunPill run={latestRun} />
