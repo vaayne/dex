@@ -106,7 +106,8 @@ function lengthProblem(value, kind, property) {
   if (unit === "px" || unit === "rem") {
     const px = unit === "rem" ? number * 16 : number;
     if (kind === "spacing") {
-      if (S2_SPACING.has(px)) return;
+      // Negative offsets (inset, margin, translate) are sized by magnitude.
+      if (S2_SPACING.has(Math.abs(px))) return;
       return "off the Spectrum 2 layout spacing tokens (1, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64, 80, 96px)";
     }
     if (px % 4 === 0 || (kind === "radius" && tokenRadii.has(px))) return;
@@ -508,6 +509,8 @@ const selfTestCases = [
   ["web", `<div className="w-fit max-w-[min(100%,490px)] rounded-full shadow-card" />`, false, "apps/web/src/components/session-monitors.tsx"],
   ["web", `<div className="max-w-[min(100%,490px)] rounded-full shadow-card" />`, true, "apps/web/src/components/provider-models.tsx"],
   ["css", `.a { padding: 6px; margin: 2px; }`, false],
+  ["css", `.a { inset: 0 auto 0 -8px; }`, false],
+  ["css", `.a { inset: auto 0 -13px; }`, true],
   ["css", `.a { padding: 10px; }`, true],
   ["css", `.a { padding: 14px; }`, true],
   ["native", `core.Style{Gap: 6}`, false],
