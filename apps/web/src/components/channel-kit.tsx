@@ -28,7 +28,7 @@ export function ChannelIcon({ channel }: { channel: ChannelId }) {
   return (
     <span
       data-channel-icon={channel}
-      className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground shadow-card"
+      className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
     >
       <Icon size={16} aria-hidden />
     </span>

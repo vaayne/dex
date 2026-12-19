@@ -18,21 +18,41 @@ const MarkdownState = createContext({
   clipped: false,
   deferExternalImages: false,
   allowGenUI: false,
+  cjk: false,
 });
+
+const cjkChar = /[\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/g;
+
+// Spectrum gives CJK Body/Code a 170% line height (vs 150% generally).
+// Dex detects it per message: a CJK-dominant message (at least 30% of its
+// non-whitespace characters, minimum 8) gets the CJK rhythm. Mixed or very
+// short messages can miss the threshold and keep 150% — a known limit of
+// the heuristic, recorded in DESIGN.md.
+export function isCjkDominant(text: string): boolean {
+  let total = 0;
+
+  for (const char of text) if (!/\s/.test(char)) total++;
+
+  if (total === 0) return false;
+
+  const cjk = text.match(cjkChar)?.length ?? 0;
+
+  return cjk >= 8 && cjk / total >= 0.3;
+}
 
 const LinkedImage = createContext(false);
 const touchAction = "max-sm:min-h-11 pointer-coarse:min-h-11";
 
 const markdown: Components = {
-  p: ({ children }) => <p className="my-2.5 first:mt-0 last:mb-0">{children}</p>,
-  h1: ({ children }) => <h1 className="mt-4 mb-1.5 text-lg leading-snug font-semibold">{children}</h1>,
-  h2: ({ children }) => <h2 className="mt-4 mb-1.5 text-base leading-snug font-semibold">{children}</h2>,
-  h3: ({ children }) => <h3 className="mt-3 mb-1 text-sm leading-snug font-semibold">{children}</h3>,
+  p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
+  h1: ({ children }) => <h1 className="mt-6 mb-2 text-lg leading-snug font-bold">{children}</h1>,
+  h2: ({ children }) => <h2 className="mt-6 mb-2 text-base leading-snug font-bold">{children}</h2>,
+  h3: ({ children }) => <h3 className="mt-4 mb-1.5 text-sm leading-snug font-semibold">{children}</h3>,
   ul: ({ children }) => (
-    <ul className="my-2.5 flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ul>
+    <ul className="my-3 flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ul>
   ),
   ol: ({ children }) => (
-    <ol className="my-2.5 flex list-decimal flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ol>
+    <ol className="my-3 flex list-decimal flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ol>
   ),
   strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
   a: function MarkdownLink({ href, children }) {
@@ -102,16 +122,14 @@ const markdown: Components = {
     );
   },
   blockquote: ({ children }) => (
-    <blockquote className="my-2.5 border-l-2 border-ring pl-3 text-muted-foreground">{children}</blockquote>
+    <blockquote className="my-3 border-l-2 border-border pl-3 text-muted-foreground">{children}</blockquote>
   ),
   table: function MarkdownTable({ children }) {
     const { clipped } = useContext(MarkdownState);
 
     return (
-      <div className="my-2.5 overflow-x-auto rounded-md shadow-card" tabIndex={clipped ? -1 : undefined}>
-        <table className="w-full text-left text-sm leading-normal break-normal [overflow-wrap:normal]">
-          {children}
-        </table>
+      <div className="my-3 overflow-x-auto rounded-md" tabIndex={clipped ? -1 : undefined}>
+        <table className="w-full text-left text-sm break-normal [overflow-wrap:normal]">{children}</table>
       </div>
     );
   },
@@ -148,7 +166,7 @@ const markdown: Components = {
 };
 
 function CodeBlock({ text, language }: { text: string; language?: string }) {
-  const { clipped, streaming } = useContext(MarkdownState);
+  const { clipped, streaming, cjk } = useContext(MarkdownState);
   const [copied, setCopied] = useState(false);
   const [wrap, setWrap] = useState(false);
 
@@ -168,8 +186,8 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
   }, [copied]);
 
   return (
-    <figure className="my-2.5 max-w-full overflow-hidden rounded-md bg-muted shadow-card">
-      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs text-muted-foreground">
+    <figure className="my-3 max-w-full overflow-hidden rounded-md bg-muted">
+      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs font-medium text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
           <CodeXml className="size-3.5 shrink-0" />
           <span className="truncate">{language || "Code"}</span>
@@ -206,7 +224,8 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
       </figcaption>
       <pre
         className={cn(
-          "overflow-x-auto bg-background px-3 py-2 font-mono text-xs leading-relaxed text-foreground",
+          "overflow-x-auto bg-background px-3 py-2 font-mono text-xs leading-normal text-foreground",
+          cjk && "dex-prose-cjk",
           wrap && "whitespace-pre-wrap [overflow-wrap:anywhere]",
         )}
         tabIndex={tabIndex}
@@ -333,15 +352,18 @@ export const Markdown = memo(function Markdown({
   const deferExternalImages = user || compact;
   const allowGenUI = !user && !compact;
 
+  const cjk = !compact && isCjkDominant(text);
+
   const state = useMemo(
-    () => ({ streaming, clipped, deferExternalImages, allowGenUI }),
-    [streaming, clipped, deferExternalImages, allowGenUI],
+    () => ({ streaming, clipped, deferExternalImages, allowGenUI, cjk }),
+    [streaming, clipped, deferExternalImages, allowGenUI, cjk],
   );
 
   return (
     <div
       className={cn(
-        "max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-relaxed [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        "max-w-[var(--dex-chat-prose-max,680px)] text-sm dex-touch:text-dex-body leading-normal [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+        cjk && "dex-prose-cjk",
         user
           ? "text-current [&_strong]:text-current [&_a]:text-current [&_code]:bg-background/15 [&_code]:text-current [&_pre]:bg-background/15 [&_pre]:text-current [&_blockquote]:text-current [&_blockquote]:border-current/40 [&_li]:marker:text-current [&_p]:whitespace-pre-line"
           : compact

@@ -135,6 +135,13 @@ body {
   line-height: 1.5;
 }
 
+/* Spectrum Body/Code line height is 150%, rising to 170% for CJK text.
+   Applied per message by the Markdown component when the message text is
+   CJK-dominant (see isCjkDominant in markdown-view.tsx). */
+.dex-prose-cjk {
+  line-height: 1.7;
+}
+
 html.dex-native,
 html.dex-native body {
   overscroll-behavior: none;

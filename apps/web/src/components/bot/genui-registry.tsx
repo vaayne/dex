@@ -71,7 +71,7 @@ const noopAction = async () => {};
 export const { registry: genUIRegistry } = defineRegistry(genUICatalog, {
   components: {
     Card: ({ props, children }) => (
-      <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 shadow-card">
+      <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
         {props.title || props.description ? (
           <header className="flex flex-col gap-0.5">
             {props.title ? (
@@ -143,9 +143,7 @@ export const { registry: genUIRegistry } = defineRegistry(genUICatalog, {
                   onClick={() => select(tab.value)}
                   className={cn(
                     "min-h-8 rounded-md px-3 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    selected
-                      ? "bg-card text-foreground shadow-card"
-                      : "text-muted-foreground hover:text-foreground",
+                    selected ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {tab.label}

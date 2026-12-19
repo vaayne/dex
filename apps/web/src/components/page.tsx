@@ -202,6 +202,8 @@ export function MainPane({
 type PageProps = {
   tabRoot?: boolean;
   headerTitle?: string;
+  /** Suppresses the title-bar echo of the page heading (Board keeps one visible title). */
+  hideHeaderTitle?: boolean;
   /** Replaces the title bar text with a path to the parent page. The content keeps the heading. */
   breadcrumb?: ReactNode;
   title: string;
@@ -238,6 +240,7 @@ export function FramedPage(props: PageProps) {
     contentClassName,
     children,
     headerTitle = title,
+    hideHeaderTitle = false,
     breadcrumb,
   } = props;
 
@@ -246,11 +249,14 @@ export function FramedPage(props: PageProps) {
   // keep the heading in the content.
   const inTitleBar = !breadcrumb && !nativeMobileTabs && !mobileParent;
 
-  const barTitle = inTitleBar ? (
+  const barTitle = hideHeaderTitle ? (
+    ""
+  ) : inTitleBar ? (
     <div className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
       {/* The area is visual context. The heading name stays the page title. */}
       {headerTitle === title ? (
-        <span className="truncate">{title}</span>
+        // The bar echoes the content heading as chrome; keep it quieter than the heading.
+        <span className="truncate font-medium text-muted-foreground">{title}</span>
       ) : (
         <>
           <span aria-hidden className="truncate">
@@ -264,6 +270,8 @@ export function FramedPage(props: PageProps) {
       )}
       {badge}
     </div>
+  ) : hideHeaderTitle ? (
+    (breadcrumb ?? "")
   ) : (
     (breadcrumb ?? headerTitle)
   );
@@ -404,7 +412,7 @@ export function Section({
       className="dex-section dex-touch:border-0 dex-touch:py-4 border-t border-border py-6 first-of-type:border-t-0 first-of-type:pt-0 last:border-t-0"
     >
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+        <div className="min-w-0">
           <h2
             id={id}
             ref={headingRef}
@@ -414,7 +422,9 @@ export function Section({
             {title}
           </h2>
           {caption ? (
-            <p className="text-sm text-muted-foreground dex-touch:text-dex-detail">{caption}</p>
+            <p className="mt-1 max-w-[640px] text-sm text-muted-foreground dex-touch:text-dex-detail">
+              {caption}
+            </p>
           ) : null}
         </div>
         {action ? <div className="-my-1 shrink-0">{action}</div> : null}
@@ -427,7 +437,7 @@ export function Section({
 /** The white hairline card that holds the content of a section. */
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn("dex-group overflow-hidden rounded-2xl bg-card shadow-card", className)}>
+    <div className={cn("dex-group overflow-hidden rounded-2xl border border-border bg-card", className)}>
       {children}
     </div>
   );
@@ -470,7 +480,7 @@ export function Note({ children, tone = "neutral" }: { children: ReactNode; tone
     <div
       className={cn(
         "rounded-lg px-3.5 py-2.5 text-xs leading-relaxed",
-        tone === "warn" ? "bg-orange-tint text-foreground" : "bg-muted text-muted-foreground shadow-card",
+        tone === "warn" ? "bg-orange-tint text-foreground" : "bg-muted text-muted-foreground",
       )}
     >
       {children}
@@ -514,7 +524,7 @@ export function SettingRow({
           <p className="text-sm font-medium text-foreground">{label}</p>
         )}
         {hint ? (
-          <p id={hintId} className="mt-1 text-xs text-muted-foreground">
+          <p id={hintId} className="mt-1 text-xs font-medium text-muted-foreground">
             {hint}
           </p>
         ) : null}

@@ -6,6 +6,7 @@ import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/re
 import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
+import type { RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Spinner } from "../components/feedback";
 import { FramedPage } from "../components/page";
@@ -67,7 +68,11 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
   const bots = botList.data?.bots ?? [];
   const botById = new Map<string | undefined, Bot>(bots.map((item) => [item.id, item]));
 
-  const botOf = (id: string) => ({ id, name: botById.get(id)?.name ?? id });
+  const botOf = (id: string): RowBotIdentity => {
+    const found = botById.get(id);
+
+    return { id, name: found?.name ?? id, avatar: found?.avatar };
+  };
 
   const items = attentionItems(summary.data, held.data, bot);
   const { questions, results, setup, held: heldEvents } = items;
@@ -100,7 +105,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     <FramedPage
       tabRoot
       wide
-      headerTitle="Board"
+      hideHeaderTitle
       title="Board"
       actions={
         <div className="flex items-center gap-2">
@@ -132,7 +137,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
         <Failure title="Could not load held events" error={held.error} retry={() => void held.refetch()} />
       ) : null}
 
-      <div className="mt-6 space-y-7">
+      <div className="mt-6 space-y-6">
         {loadingAttention ? (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner /> Loading attention items…
@@ -233,7 +238,7 @@ function BoardUpdates({
   botOf,
 }: {
   results: AutomationResultSummary[];
-  botOf: (id: string) => Pick<Bot, "id" | "name">;
+  botOf: (id: string) => RowBotIdentity;
   onSelectionActiveChange?: (active: boolean) => void;
 }) {
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
@@ -381,30 +386,18 @@ function BoardSection({
 
   return (
     <section aria-label={title} className="dex-section min-w-0">
-      <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2">
+      <div className="mb-2 flex min-h-7 items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {isNeeds ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" /> : null}
           {dotClass ? <span aria-hidden className={dotClass} /> : null}
-          <h2
-            className={cn(
-              "dex-section-label text-sm font-dex-display tracking-[-0.01em]",
-              isNeeds ? "text-orange" : "text-muted-foreground",
-            )}
-          >
+          <h2 className="dex-section-label text-base font-dex-display tracking-[-0.01em] text-foreground">
             {title}
           </h2>
-          <span
-            className={cn(
-              "font-mono text-sm tabular-nums",
-              isNeeds ? "font-semibold text-orange" : "text-muted-foreground",
-            )}
-          >
-            {count}
-          </span>
+          <span className="font-mono text-sm text-muted-foreground tabular-nums">{count}</span>
         </div>
         {action}
       </div>
-      <div className={cn(isNeeds && "border-l-4 border-orange-solid pl-2")}>{children}</div>
+      {children}
     </section>
   );
 }
@@ -440,7 +433,7 @@ function QuickAddTask({
   return (
     <div className="space-y-2">
       <form
-        className="dex-group flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
+        className="dex-group flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 transition-[border-color,box-shadow] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
         onSubmit={(event) => {
           event.preventDefault();
 
@@ -464,7 +457,7 @@ function QuickAddTask({
             value={assigneeBotId}
             disabled={create.isPending}
             onChange={(event) => setSelected(event.target.value)}
-            className="h-7 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md bg-muted/60 px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="h-8 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {bots.map((choice) => (
               <option key={choice.id} value={choice.id}>
@@ -490,17 +483,10 @@ function QuickAddTask({
 }
 
 /** Every Board row shares this shape: status, key, title, tag, Bot, time, then hover actions. */
-const groupClass = "dex-group divide-y divide-border rounded-2xl bg-card px-1.5 shadow-card dex-touch:px-3";
+const groupClass =
+  "dex-group divide-y divide-border rounded-2xl border border-border bg-card px-2 dex-touch:px-3";
 
-function TaskRow({
-  task,
-  bot,
-  muted = false,
-}: {
-  task: TaskSummary;
-  bot: Pick<Bot, "id" | "name">;
-  muted?: boolean;
-}) {
+function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotIdentity; muted?: boolean }) {
   const hint = taskStatusHint(task);
 
   return (

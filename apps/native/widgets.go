@@ -90,7 +90,7 @@ func publishStatusWidget(s workspaceStatus, link string) {
 	titleText := widget.Text{Content: title, Style: widget.Style{TextStyle: widget.Headline, MaxLines: 2}}
 	countText := widget.Text{Content: counts, Style: widget.Style{TextStyle: widget.Caption, MaxLines: 1, MinScale: 0.7}}
 	column := func(children ...widget.View) widget.Column {
-		return widget.Column{Style: widget.Style{AlignItems: widget.AlignStart, FillWidth: true, Gap: 5}, Children: children}
+		return widget.Column{Style: widget.Style{AlignItems: widget.AlignStart, FillWidth: true, Gap: 6}, Children: children}
 	}
 	small := column(header, widget.Spacer{}, titleText, countText)
 	entry := widget.Entry{View: small, URL: link, Families: map[widget.Family]widget.View{

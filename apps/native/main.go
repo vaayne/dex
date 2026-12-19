@@ -609,7 +609,7 @@ func root(cx *core.Scope) core.Node {
 	buttonText := core.Style{FontWeight: ui.Medium}
 	ghostStyle := buttonStyle.Merge(core.Style{Height: core.Pt(ghostHeight)})
 	section := func(title, caption func(*core.Scope) string, current func() bool, content ...core.Node) core.Node {
-		return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 				core.View{
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},

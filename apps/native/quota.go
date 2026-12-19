@@ -69,7 +69,7 @@ func (s *workspaceShell) quotaButton(prefix string, wide func() bool, target cor
 		full := wide()
 		button.Style.Padding = core.Symmetric(0, 4)
 		if full {
-			button.Style.Padding = core.Symmetric(0, 9)
+			button.Style.Padding = core.Symmetric(0, 8)
 			button.Style.Gap = 8
 		}
 		text := func(value string, color func() core.Color) core.Text {
@@ -90,7 +90,7 @@ func (s *workspaceShell) quotaButton(prefix string, wide func() bool, target cor
 			}
 			return button
 		}
-		line := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3}
+		line := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}
 		title := core.View{Style: line, Children: []core.Node{name}}
 		extra := q.Extra
 		if q.Status != "" && len(q.Windows) > 0 && extra == "" {
@@ -105,8 +105,8 @@ func (s *workspaceShell) quotaButton(prefix string, wide func() bool, target cor
 		if q.Others > 0 {
 			subtitle.Children = append(subtitle.Children, flag)
 		}
-		left := core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 3}, Children: []core.Node{title, subtitle}}
-		right := core.View{Style: core.Style{Gap: 3}}
+		left := core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{title, subtitle}}
+		right := core.View{Style: core.Style{Gap: 2}}
 		if len(q.Windows) == 0 {
 			right.Children = []core.Node{text(q.Status, tone)}
 		}

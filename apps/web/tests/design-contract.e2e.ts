@@ -342,6 +342,231 @@ test.describe("design contracts", () => {
     expect(assets.filter((name) => name.startsWith("design-preview-"))).toEqual([]);
   });
 
+  test("chat prose uses the spacious body line height and the composer shows a focus ring", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await app.open("/");
+    const baseUrl = new URL(await browser.url()).origin;
+    const botRes = await fetch(`${baseUrl}/api/bots/default`);
+    const bot = await botRes.json();
+
+    await fetch(`${baseUrl}/api/bots/default`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...bot, provider: "faux", modelId: "echo" }),
+    });
+    await app.open("/b/default");
+
+    const prompt = `Body rhythm probe ${Date.now()}`;
+    const composer = screen.getByRole("textbox", "Message Dex");
+
+    await composer.waitFor();
+    await composer.fill(prompt);
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByText(`echo: ${prompt}`, { exact: true })).toBeVisible();
+
+    const prose = await browser.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("article p");
+
+      if (!el) return null;
+      const style = getComputedStyle(el);
+
+      return { ratio: parseFloat(style.lineHeight) / parseFloat(style.fontSize) };
+    });
+
+    expect(prose, "seeded chat answer renders a paragraph").not.toBeNull();
+    expect(prose!.ratio, "Body prose line height is the Spectrum 150% spacious value").toBeGreaterThan(1.4);
+    expect(prose!.ratio).toBeLessThan(1.6);
+
+    // A CJK-dominant reply takes the Spectrum CJK Body line height (170%).
+    const cjkPrompt = `请用三句话总结发布流程，并说明每一步的注意事项与回滚办法。`;
+
+    await composer.fill(cjkPrompt);
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByText(`echo: ${cjkPrompt}`, { exact: true }).first()).toBeVisible();
+
+    const cjkProse = await browser.evaluate((needle) => {
+      const el = [...document.querySelectorAll<HTMLElement>("article p")].find((node) =>
+        node.textContent?.includes(needle),
+      );
+
+      if (!el) return null;
+      const style = getComputedStyle(el);
+
+      return { ratio: parseFloat(style.lineHeight) / parseFloat(style.fontSize) };
+    }, "请用三句话总结发布流程");
+
+    expect(cjkProse, "seeded chat answer renders the CJK paragraph").not.toBeNull();
+    expect(cjkProse!.ratio, "CJK Body prose line height is the Spectrum 170% value").toBeGreaterThan(1.6);
+    expect(cjkProse!.ratio).toBeLessThan(1.8);
+
+    const ring = await browser.evaluate(() => {
+      const box = document.querySelector<HTMLElement>("form textarea")?.closest("form");
+
+      if (!box) return "";
+      const target = box.querySelector<HTMLElement>("textarea");
+
+      target?.focus();
+
+      return getComputedStyle(box).boxShadow;
+    });
+
+    expect(ring, "composer shell shows a ring while its textarea is focused").not.toBe("none");
+  });
+
+  test("board groups align card edges and panel surfaces stay unshadowed", async ({ app, browser }) => {
+    await app.open("/board");
+
+    const board = await browser.evaluate(() => {
+      const section = (label: string) =>
+        document.querySelector<HTMLElement>(`section[aria-label="${label}"]`);
+
+      const needs = section("Needs you");
+      const next = section("Up Next");
+      const needsTitle = needs?.querySelector("h2");
+      const nextTitle = next?.querySelector("h2");
+      const needsCard = needs?.querySelector(".dex-group");
+      const nextCard = next?.querySelector(".dex-group");
+
+      if (!needs || !next || !needsTitle || !nextTitle || !needsCard || !nextCard) return null;
+
+      return {
+        edgeDelta: Math.abs(needsCard.getBoundingClientRect().left - nextCard.getBoundingClientRect().left),
+        titleColors: [getComputedStyle(needsTitle).color, getComputedStyle(nextTitle).color],
+        needsBorderLeft: parseFloat(getComputedStyle(needsCard).borderLeftWidth),
+      };
+    });
+
+    if (board) {
+      expect(board.edgeDelta, "Needs you and Up Next cards share one left edge").toBeLessThanOrEqual(1);
+      expect(board.titleColors[0], "group titles share one ink; the dot carries the emphasis").toBe(
+        board.titleColors[1],
+      );
+      expect(board.needsBorderLeft).toBeGreaterThanOrEqual(1);
+    }
+
+    // Board keeps one visible Board title: the content heading. The pane
+    // title bar keeps its actions (keyboard hint) without repeating it.
+    const boardTitles = await browser.evaluate(() => {
+      const bar = document.querySelector(".dex-pane-titlebar");
+      const heading = document.querySelector("#page-title");
+
+      return {
+        barText: bar?.textContent?.trim() ?? "",
+        headingText: heading?.textContent?.trim() ?? "",
+        headingVisible: !!heading && heading.getBoundingClientRect().width > 0,
+      };
+    });
+
+    expect(boardTitles.headingText, "Board names itself in the content heading").toBe("Board");
+    expect(boardTitles.headingVisible).toBe(true);
+    expect(boardTitles.barText, "pane title bar does not repeat the Board heading").not.toContain("Board");
+    expect(boardTitles.barText, "pane title bar shows no fallback title either").not.toContain("dex");
+
+    // Board rows carry the bot's full identity: create a bot owning a
+    // ready task, pin it to a mascot different from its hash-derived
+    // default, then its Board rows must show that mascot (the same
+    // source the sidebar uses), not the hash fallback.
+    const boardBaseUrl = new URL(await browser.url()).origin;
+    const ownerName = `Avatar contract ${Date.now()}`;
+
+    const ownerBot = await (
+      await fetch(`${boardBaseUrl}/api/bots`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: ownerName, provider: "faux", modelId: "echo" }),
+      })
+    ).json();
+
+    // SAFETY: the create response above always carries the new bot's id.
+    const owner = ownerBot.id as string;
+
+    await fetch(`${boardBaseUrl}/api/tasks`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: `Avatar contract task ${Date.now()}`,
+        status: "ready",
+        assigneeBotId: owner,
+        note: "Verify Board rows keep the bot's chosen avatar.",
+      }),
+    });
+    await app.open("/board");
+
+    const currentPath = await browser.evaluate((botId) => {
+      const link = document.querySelector(`nav[aria-label="Bots"] a[href="/b/${botId}"]`);
+
+      return link?.querySelector("img")?.src ?? "";
+    }, owner);
+
+    const mascot =
+      ["cat", "dog", "fox", "bear", "owl", "robot"].find((name) => !currentPath.endsWith(`/${name}.webp`)) ??
+      "cat";
+
+    await fetch(`${boardBaseUrl}/api/bots/${owner}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...ownerBot, avatar: `mascot:${mascot}` }),
+    });
+
+    const pinnedBot = await (await fetch(`${boardBaseUrl}/api/bots/${owner}`)).json();
+
+    expect(pinnedBot.avatar, "bot accepts the pinned mascot avatar").toBe(`mascot:${mascot}`);
+    await app.open("/board");
+
+    // The ready task renders in Up Next; poll briefly for its row.
+    let rowAvatars: { name: string; path: string }[] = [];
+
+    for (let attempt = 0; attempt < 40 && rowAvatars.length === 0; attempt++) {
+      // eslint-disable-next-line no-await-in-loop -- polling row readiness in order
+      rowAvatars = await browser.evaluate((botName) => {
+        const pathOf = (src: string) => {
+          try {
+            return new URL(src).pathname;
+          } catch {
+            return src;
+          }
+        };
+
+        const rows: { name: string; path: string }[] = [];
+
+        for (const row of document.querySelectorAll('span[class*="w-28"]')) {
+          const name = row.querySelector("span")?.textContent?.trim().split(/\s+/).join(" ") ?? "";
+
+          if (name === botName) rows.push({ name, path: pathOf(row.querySelector("img")?.src ?? "") });
+        }
+
+        return rows;
+      }, ownerName);
+
+      // eslint-disable-next-line no-await-in-loop -- polling row readiness in order
+      if (rowAvatars.length === 0) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+
+    expect(rowAvatars.length, "owner bot appears on Board rows").toBeGreaterThan(0);
+    expect(
+      rowAvatars.every((row) => row.path === `/assets/bots/${mascot}.webp`),
+      "Board row avatars use the bot's chosen mascot, matching the sidebar source",
+    ).toBe(true);
+
+    await app.open("/settings/general");
+
+    const panel = await browser.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(".dex-group");
+
+      if (!el) return null;
+      const style = getComputedStyle(el);
+
+      return { shadow: style.boxShadow, border: parseFloat(style.borderTopWidth) };
+    });
+
+    expect(panel, "settings panel renders").not.toBeNull();
+    expect(panel!.shadow, "in-flow panels are not emphasized with a shadow").toBe("none");
+    expect(panel!.border, "panels separate with a hairline border").toBeGreaterThanOrEqual(1);
+  });
+
   test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {
     await app.open("/bots");
 

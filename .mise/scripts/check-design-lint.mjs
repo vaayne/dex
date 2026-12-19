@@ -2,11 +2,26 @@
 // native Go. Docs explain the rules; this checker enforces them. Numeric
 // sources are shared, never re-typed here: radii and motion
 // durations come from apps/web/theme/tokens.json (the same file the theme
-// generator reads), spacing follows the 4px grid in DESIGN.md.
+// generator reads).
+//
+// Spacing follows the Adobe Spectrum 2 layout spacing tokens (geometric
+// scale 1, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64, 80, 96), not a
+// 4px linear grid: Spectrum explicitly rejects fixed-grid multiples.
+// Literal px/rem spacing must land on that token set. Tailwind numeric
+// spacing utilities additionally allow Dex's two component steps
+// (10px = *-2.5, 14px = *-3.5): Spectrum component spacing is calculated
+// per component, so those two half-steps are a recorded Dex component
+// rule (DESIGN.md E9), never layout spacing. Component *sizes* (width,
+// height, icon boxes, touch targets, content measures) keep Dex's
+// documented 4px measures (E7); they are not Spectrum spacing tokens.
 //
 // Web rules (TSX and CSS under apps/web/src, tests exempt as fixtures):
 //   font-size / font-weight / line-height arbitrary values and CSS literals
 //   spacing, sizing, and radii in Tailwind utilities and style declarations
+//   shadow-card emphasis outside the three floating surfaces matched in
+//     floatingShadowCard (provider-models listbox, jump-to-latest button,
+//     activity island); in-flow containers separate by background
+//     step, hairline border, or spacing instead
 //   arbitrary motion (animate/duration/ease values in classes, raw durations
 //     or easings in CSS; durations must be generated --dex-duration-* vars)
 //   banned inline-style properties and numeric inline sizes
@@ -15,6 +30,7 @@
 // Native rules (apps/native Go, tests and generated tokens exempt):
 //   FontSize literals outside widgets.go (use shellSizes(cx) token sizes)
 //   numeric FontWeight literals
+//   Gap and numeric Padding literals off the Spectrum layout token set
 //   Width/Height/Min*/Max* core.Pt literals off the 4px grid
 //   CornerRadius literals outside the token radii (dot halves excepted)
 //   LineHeight literals off the 4px grid
@@ -72,6 +88,11 @@ function loadWebParsers() {
   postcss = requireWeb("postcss");
 }
 
+// Spectrum 2 layout spacing tokens (https://spectrum.adobe.com/foundations/layout-and-structure/spacing/layout-spacing).
+const S2_SPACING = new Set([1, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64, 80, 96]);
+// Tailwind numeric spacing may also use Dex's component half-steps (DESIGN.md E9).
+const TW_SPACING_PX = new Set([0, ...S2_SPACING, 10, 14]);
+
 function lengthProblem(value, kind, property) {
   if (STATIC_FUNCTION.test(value) || /^--[\w-]+$/.test(value)) return;
   const length = /^([+-]?(?:\d*\.)?\d+)([a-z%]*)$/i.exec(value);
@@ -84,6 +105,10 @@ function lengthProblem(value, kind, property) {
   if (number === 0 && !unit) return;
   if (unit === "px" || unit === "rem") {
     const px = unit === "rem" ? number * 16 : number;
+    if (kind === "spacing") {
+      if (S2_SPACING.has(px)) return;
+      return "off the Spectrum 2 layout spacing tokens (1, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64, 80, 96px)";
+    }
     if (px % 4 === 0 || (kind === "radius" && tokenRadii.has(px))) return;
     return "off the 4px grid";
   }
@@ -99,7 +124,9 @@ function checkLengths(add, kind, property, value) {
   for (const part of values) {
     const problem = lengthProblem(part, kind, property);
     if (problem)
-      add(`${kind}-literal`, `${property}: ${part} is ${problem}`, "use the spacing scale, a generated token, or a px/rem multiple of 4");
+      add(`${kind}-literal`, `${property}: ${part} is ${problem}`, kind === "spacing"
+        ? "use a Spectrum 2 layout spacing token (2/4/6/8/12/16/20/24/32px) or a generated token"
+        : "use the spacing scale, a generated token, or a px/rem multiple of 4");
   }
 }
 
@@ -122,7 +149,7 @@ function utilityName(candidate) {
   return candidate.slice(start).replace(/^!|!$/g, "");
 }
 
-function checkClasses(add, value) {
+function checkClasses(add, value, file = "") {
   for (const candidate of value.split(/\s+/)) {
     // Colons inside arbitrary variants, properties, and values are literal.
     const cls = utilityName(candidate);
@@ -139,6 +166,8 @@ function checkClasses(add, value) {
     if (duration && Number(duration[1]) !== 0 && !tokenDurations.has(Number(duration[1])))
       add("motion-token", `${candidate} is absent from tokens.json meta.motion.durations`, "use a duration from tokens.json meta.motion");
 
+    if (cls === "shadow-card" && !floatingShadowCard(file, value))
+      add("emphasis-shadow", "shadow-card emphasizes an in-flow container", "separate with a background step, hairline border, or spacing; shadow-card is reserved for the floating surfaces matched in floatingShadowCard");
     const arbitraryProperty = /^\[([a-z-]+):(.+)\]$/.exec(cls);
     const arbitraryValue = /^-?([a-z-]+)-\[(.+)\]$/.exec(cls);
     const numeric = /^-?([a-z-]+)-(\d+(?:\.\d+)?)$/.exec(cls);
@@ -150,8 +179,11 @@ function checkClasses(add, value) {
     if (kind === "radius") {
       if (raw !== "inherit" && !/^(?:var\(|--[\w-]+$)/.test(raw))
         add("radius-arbitrary", `${candidate} uses an arbitrary radius`, "use rounded-dex-group/field or the Tailwind rounded scale");
+    } else if (numeric && kind === "spacing") {
+      if (!TW_SPACING_PX.has(Number(raw) * 4))
+        add("spacing-literal", `${candidate} is off the Spectrum 2 layout spacing tokens and Dex component steps (10/14px)`, "use a spacing step from the Spectrum token set (2/4/6/8/12/16/20/24/32px) or a Dex component step (2.5/3.5)");
     } else if (numeric) {
-      // Tailwind's named scale includes half steps (2px).
+      // Tailwind's named scale includes half steps (2px) for component sizes.
       if (Number(raw) * 2 % 1 !== 0)
         add(`${kind}-literal`, `${candidate} is off the Tailwind half-step scale`, "use a whole or half-step Tailwind spacing utility");
     } else {
@@ -174,7 +206,7 @@ const STYLES_CSS = "apps/web/src/styles.css";
 
 function checkCss(file, text, atLine) {
   const css = postcss.parse(text, { from: file });
-  css.walkAtRules("apply", (rule) => checkClasses(atLine(rule.source.start.line), rule.params));
+  css.walkAtRules("apply", (rule) => checkClasses(atLine(rule.source.start.line), rule.params, file));
   css.walkDecls((decl) => {
     const { value, parent } = decl;
     const property = decl.prop.toLowerCase();
@@ -268,6 +300,21 @@ function checkFocus(file, tag, node, source, add) {
     add("focus-outline", "outline-none without focus-visible in the same element", "add focus-visible:ring-2 focus-visible:ring-ring (or use Button/Input primitives)");
 }
 
+// The only shadow-card surfaces that float above content, matched by file
+// plus the class context that makes them floating. Anything else in these
+// files (and every other file, ui/ included) is in-flow emphasis and fails.
+const FLOATING_SHADOW_CARD = [
+  // Provider model listbox popover.
+  ["apps/web/src/components/provider-models.tsx", /max-h-(?:44|60) overflow-y-auto/],
+  // Floating "Jump to latest" button over the transcript.
+  ["apps/web/src/routes/session.tsx", /size-11 rounded-full/],
+  // Floating session activity island pill above the composer.
+  ["apps/web/src/components/session-monitors.tsx", /max-w-\[min\(100%,490px\)\] rounded-full/],
+];
+function floatingShadowCard(file, classValue) {
+  return FLOATING_SHADOW_CARD.some(([allowedFile, context]) => allowedFile === file && context.test(classValue));
+}
+
 function checkWebFile(file, text) {
   const atLine = (line) => (rule, detail, fix) => report(file, line, rule, detail, fix);
   if (file.endsWith(".css")) {
@@ -278,7 +325,7 @@ function checkWebFile(file, text) {
   const addAt = (node) => atLine(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1);
   function visit(node) {
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
-      checkClasses(addAt(node), node.text);
+      checkClasses(addAt(node), node.text, file);
     if (ts.isJsxAttribute(node)) {
       const name = node.name.getText(source);
       const add = addAt(node);
@@ -318,6 +365,21 @@ function checkNativeLine(file, line, lineNo) {
     const points = Number(value);
     if (points !== 0.5 && points !== 1 && points % 4 !== 0)
       add("native-size-grid", `${field} core.Pt(${value}) is off the 4pt grid`, "round to a multiple of 4 or use a shellSizes token");
+  }
+  for (const [, field, value] of line.matchAll(/(Gap|Padding)\s*:\s*(\d+(?:\.\d+)?)/g)) {
+    if (!S2_SPACING.has(Number(value)) && Number(value) !== 0)
+      add("native-spacing", `${field}: ${value} is off the Spectrum 2 layout spacing tokens`, "use a layout spacing token (1/2/4/6/8/12/16/20/24/32) or a named variable");
+  }
+  for (const [, fn, args] of line.matchAll(/core\.(All|Symmetric)\(([^)]*)\)/g)) {
+    for (const value of args.matchAll(/\d+(?:\.\d+)?/g)) {
+      if (!S2_SPACING.has(Number(value[0])) && Number(value[0]) !== 0)
+        add("native-spacing", `core.${fn}(${value[0]}) is off the Spectrum 2 layout spacing tokens`, "use a layout spacing token (1/2/4/6/8/12/16/20/24/32) or a named variable");
+    }
+  }
+  for (const [, field, value] of line.matchAll(/(Top|Bottom|Left|Right)\s*:\s*(\d+(?:\.\d+)?)/g)) {
+    if (!/Padding|Edges/.test(line)) break;
+    if (!S2_SPACING.has(Number(value)) && Number(value) !== 0)
+      add("native-spacing", `Edges ${field}: ${value} is off the Spectrum 2 layout spacing tokens`, "use a layout spacing token (1/2/4/6/8/12/16/20/24/32) or a named variable");
   }
   const radius = /CornerRadius\s*:\s*(\d+)/.exec(line);
   if (radius) {
@@ -428,7 +490,31 @@ const selfTestCases = [
   ["css", `.stream-caret { width: 3px; }`, true],
   ["css", `.dex-spinner { width: 15px; }`, true, "apps/web/src/components/ui/probe.css"],
   ["css", `.dex-spinner, .x { width: 15px; }`, true],
-  ["css", `.stream-caret { padding: 2px; }`, true],
+  ["css", `.stream-caret { padding: 3px; }`, true],
+  ["web", `<div className="mt-[6px] gap-[2px] p-[1px]" />`, false],
+  ["web", `<div className="mt-[10px]" />`, true],
+  ["web", `<div className="mt-[14px]" />`, true],
+  ["web", `<div className="p-2.5 px-3.5" />`, false],
+  ["web", `<div className="p-4.5" />`, true],
+  ["web", `<div className="gap-7" />`, true],
+  ["web", `<div className="gap-8 space-y-6" />`, false],
+  ["web", `<div className="shadow-card" />`, true],
+  ["web", `<section className="shadow-card">Content</section>`, true, "apps/web/src/routes/session.tsx"],
+  ["web", `<section className="shadow-card">Content</section>`, true, `${UI}card.tsx`],
+  ["web", `<div className="shadow-card" />`, true, "apps/web/src/components/provider-models.tsx"],
+  ["web", `<div className="max-h-44 overflow-y-auto rounded-md bg-card py-1 shadow-card" />`, false, "apps/web/src/components/provider-models.tsx"],
+  ["web", `<div className="max-h-60 overflow-y-auto rounded-md bg-card py-1 shadow-card" />`, false, "apps/web/src/components/provider-models.tsx"],
+  ["web", `<button className="pointer-events-auto size-11 rounded-full shadow-card" />`, false, "apps/web/src/routes/session.tsx"],
+  ["web", `<div className="w-fit max-w-[min(100%,490px)] rounded-full shadow-card" />`, false, "apps/web/src/components/session-monitors.tsx"],
+  ["web", `<div className="max-w-[min(100%,490px)] rounded-full shadow-card" />`, true, "apps/web/src/components/provider-models.tsx"],
+  ["css", `.a { padding: 6px; margin: 2px; }`, false],
+  ["css", `.a { padding: 10px; }`, true],
+  ["css", `.a { padding: 14px; }`, true],
+  ["native", `core.Style{Gap: 6}`, false],
+  ["native", `core.Style{Gap: 3}`, true],
+  ["native", `core.Style{Padding: core.All(10)}`, true],
+  ["native", `core.Style{Padding: core.Symmetric(12, 16)}`, false],
+  ["native", `core.Style{Padding: core.Edges{Top: 4, Bottom: 10}}`, true],
   ["native", `core.Text{Content: "x", Style: core.Style{FontSize: 13}}`, true],
   ["native", `core.Text{Content: "x", Style: core.Style{FontSize: sizes.Body}}`, false],
   ["native", `core.Style{FontWeight: 600}`, true],
