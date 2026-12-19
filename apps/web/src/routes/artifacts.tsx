@@ -23,6 +23,7 @@ import {
   listArtifactVersionsOptions,
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
+import { artifactPreviewKind } from "../lib/artifact-preview";
 import { isNativeMac, isNativeWorkspace, postNativeHost, useNativeBackOverlay } from "../lib/native-host";
 import { putSessionDraft } from "../lib/session-draft";
 import { sessionTime } from "../lib/sessions";
@@ -650,6 +651,20 @@ function FilePreview({ entry }: { entry: ArtifactVersion }) {
   if (type === "Images")
     return (
       <img className="mx-auto max-h-[72vh] max-w-full object-contain" src={entry.url} alt={entry.fileName} />
+    );
+
+  // A PDF renders in a same-origin embed: the byte route serves it inline with the artifact
+  // CSP sandbox and nosniff headers, and the toolbar above keeps Download as the fallback.
+  // An iframe sandbox attribute breaks the browser PDF viewer (verified in Chromium), while
+  // the viewer's own isolated context cannot reach the Dex origin.
+  if (artifactPreviewKind(entry.fileName, entry.mimeType) === "pdf")
+    return (
+      <embed
+        aria-label={`${entry.fileName} preview`}
+        src={entry.url}
+        type="application/pdf"
+        className="h-[72vh] w-full rounded-lg border border-border bg-card"
+      />
     );
 
   if (type === "Files") return <Empty title={entry.fileName}>Download this file to open it.</Empty>;

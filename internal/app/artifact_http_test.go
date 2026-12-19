@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,6 +62,22 @@ func TestUserKeepsAnOldArtifactLinkAfterTheBotIsDeleted(t *testing.T) {
 	headers, _ = readArtifactURL(t, d, svg.URL)
 	if headers.Get("Content-Type") != "image/svg+xml" || headers.Get("Content-Disposition") != `inline; filename=pic.svg` || headers.Get("Content-Security-Policy") != "sandbox allow-scripts; connect-src 'none'; form-action 'none'" || headers.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("svg headers: %v", headers)
+	}
+	// And a PDF is inline by its detected type, so the viewer can render it in place while
+	// Download stays available; other unknown types stay attachments.
+	telegramSource(t, s.dir, "form.pdf", []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"))
+	var pdf deliveredArtifact
+	taskToolJSON(t, d, sessionID, "artifact_publish", map[string]any{"path": "form.pdf"}, &pdf)
+	headers, body = readArtifactURL(t, d, pdf.URL)
+	if headers.Get("Content-Type") != "application/pdf" || headers.Get("Content-Disposition") != `inline; filename=form.pdf` || !strings.HasPrefix(string(body), "%PDF-") {
+		t.Fatalf("pdf headers: %v; body: %q", headers, body)
+	}
+	telegramSource(t, s.dir, "bundle.zip", []byte("PK\x03\x04zip-bytes"))
+	var zip deliveredArtifact
+	taskToolJSON(t, d, sessionID, "artifact_publish", map[string]any{"path": "bundle.zip"}, &zip)
+	headers, _ = readArtifactURL(t, d, zip.URL)
+	if headers.Get("Content-Disposition") != `attachment; filename=bundle.zip` {
+		t.Fatalf("zip headers: %v", headers)
 	}
 	// And the Artifacts of the deleted Bot stay in the list.
 	if rows := listArtifacts(t, d, s.b.ID); len(rows) != 1 {

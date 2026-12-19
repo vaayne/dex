@@ -52,9 +52,7 @@ export type TimelineEntry = { kind: "step"; step: Step } | { kind: "explore"; id
 function isChildCardStep(step: Step) {
   if (step.kind !== "tool" || step.status !== "done") return false;
 
-  const name = dexTool(step);
-
-  return name === "session_new" || name === "session_fork" || name === "session_send";
+  return toolCalls(step, "session_new", "session_fork", "session_send");
 }
 
 /** Group consecutive non-error read-only exploration runs (>= 2 steps) into a single summary entry. */
@@ -194,6 +192,65 @@ export function isParentReport(tool: ToolItem) {
   return dexTool(tool) === "session_report";
 }
 
+const wrappedCallPattern = /\btools(?:\.([A-Za-z_$][\w$]*)|\[\s*["']([^"']+)["']\s*\])\s*\(/g;
+
+/**
+ * The Dex tool names a codemode call invokes, in code order. A codemode step is one transcript
+ * row for many inner calls, so card extraction reads the inner names from its code and the
+ * results from its returned payload instead of treating the raw JSON as the whole story.
+ */
+export function wrappedToolNames(tool: ToolItem): string[] {
+  if (dexTool(tool) !== "codemode") return [];
+
+  return [...arg(tool, "code").matchAll(wrappedCallPattern)].map((match) => match[1] ?? match[2] ?? "");
+}
+
+/** Whether a step is a direct Dex call to one of `names`, or a codemode call wrapping one. */
+export function toolCalls(tool: ToolItem, ...names: string[]): boolean {
+  const direct = dexTool(tool);
+
+  if (direct && names.includes(direct)) return true;
+
+  return wrappedToolNames(tool).some((name) => names.includes(name));
+}
+
+/**
+ * Candidate result objects of a tool output, outermost first: the parsed JSON itself, then the
+ * objects nested under the wrapper keys codemode returns (`result`, `task`, `data`, `value`).
+ * The output is untrusted, so every candidate is rechecked by its consumer against `T`.
+ */
+export function resultPayloads<T extends object>(output: string): T[] {
+  const start = output.indexOf("{");
+  const end = output.lastIndexOf("}");
+
+  if (start < 0 || end <= start) return [];
+
+  let data: unknown;
+
+  try {
+    data = JSON.parse(output.slice(start, end + 1));
+  } catch {
+    return [];
+  }
+
+  if (!data || typeof data !== "object" || Array.isArray(data)) return [];
+
+  const payloads: unknown[] = [data];
+
+  for (const [key, nested] of Object.entries(data)) {
+    if (
+      (key === "result" || key === "task" || key === "data" || key === "value") &&
+      nested &&
+      typeof nested === "object" &&
+      !Array.isArray(nested)
+    )
+      payloads.push(nested);
+  }
+
+  // SAFETY: every entry was verified to be a non-array object above.
+  return payloads as T[];
+}
+
 const runnerTools = new Set(["runner_read", "runner_write", "runner_edit", "runner_bash"]);
 
 export function toolRunnerId(tool: ToolItem) {
@@ -318,38 +375,45 @@ export type VersionRef = { id: string; version: number; url: string; name: strin
 
 /**
  * The Version that a finished artifact_publish or notify_user call published, or undefined. The
- * output is JSON, maybe after a prefix or inside a fence, so parse from the first "{" to the last "}".
+ * output is JSON, maybe after a prefix, inside a fence, or wrapped by a codemode result, so
+ * parse from the first "{" to the last "}" and read the payload each shape names.
  */
 export function versionRef(tool: ToolItem): VersionRef | undefined {
   if (tool.status !== "done") return undefined;
 
-  const dex = dexTool(tool);
-  const publish = dex === "artifact_publish";
+  const publish = toolCalls(tool, "artifact_publish");
 
-  if (!publish && dex !== "notify_user") return undefined;
+  if (!publish && !toolCalls(tool, "notify_user")) return undefined;
 
-  // The JSON is untrusted, so every use checks the type at run time.
-  let data: { url?: unknown; name?: unknown; artifact?: { url?: unknown; name?: unknown } | null } | null;
+  // The JSON is untrusted, so every use checks the type at run time. A publish payload names
+  // its Version at the top level; a notify payload nests it under `artifact`. Try each
+  // candidate payload under both shapes so codemode wrappers resolve the same way.
+  for (const data of resultPayloads<{ url?: unknown; name?: unknown; artifact?: unknown }>(tool.output)) {
+    const nested = data.artifact;
 
-  try {
-    data = JSON.parse(tool.output.slice(tool.output.indexOf("{"), tool.output.lastIndexOf("}") + 1));
-  } catch {
-    return undefined;
+    // SAFETY: nested was just checked to be a non-array object; its fields stay unknown and
+    // are type-checked below before any use.
+    const artifact =
+      nested && typeof nested === "object" && !Array.isArray(nested)
+        ? (nested as { url?: unknown; name?: unknown })
+        : undefined;
+
+    const url = publish ? (data.url ?? artifact?.url) : artifact?.url;
+    const match = typeof url === "string" ? artifactVersionUrl.exec(url) : null;
+
+    if (!match) continue;
+
+    const name = publish ? (data.name ?? artifact?.name) : artifact?.name;
+
+    return {
+      id: match[1]!,
+      version: Number(match[2]),
+      url: match[0],
+      name: typeof name === "string" && name ? name : "Artifact",
+    };
   }
 
-  const url = publish ? data?.url : data?.artifact?.url;
-  const match = typeof url === "string" ? artifactVersionUrl.exec(url) : null;
-
-  if (!match) return undefined;
-
-  const name = publish ? data?.name : data?.artifact?.name;
-
-  return {
-    id: match[1]!,
-    version: Number(match[2]),
-    url: match[0],
-    name: typeof name === "string" && name ? name : "Artifact",
-  };
+  return undefined;
 }
 
 /**
@@ -406,6 +470,21 @@ type ToolDescription = {
 
 /** A short target for the timeline. The full arguments stay in the details. */
 export function describeTool(tool: ToolItem, memory?: string): ToolDescription {
+  // A codemode row names the tools it ran, so the one-line summary carries their context
+  // without opening the code or its raw result. (Codemode also has a native action entry;
+  // this branch must win because its registered arguments name no target.)
+  if (dexTool(tool) === "codemode") {
+    const target = wrappedToolNames(tool).join(", ");
+
+    return {
+      verb: actionVerb(tool, ["Running code", "Ran code", "run code"]),
+      target,
+      title: target || undefined,
+      icon: "codemode",
+      statusInVerb: true,
+    };
+  }
+
   const native = nativeAction(tool);
 
   if (native) {

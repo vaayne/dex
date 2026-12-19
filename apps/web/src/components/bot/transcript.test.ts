@@ -72,12 +72,14 @@ test("thoughts and actions stand on the timeline in turn order", async () => {
   expect(closed.match(/aria-expanded="false"/g)).toHaveLength(3);
   expect(closed).not.toContain("<pre");
 
+  // Quiet Live Ticker: an active thought stays one collapsed line. Its first line previews
+  // as the target; the rest opens only on click and never grows the page while streaming.
   const activeThought = await render(createElement(Steps, { steps: [first[0]], active: true }));
   expect(activeThought).toContain(">Thinking</span>");
   expect(activeThought).toContain('data-status="running"');
-  expect(activeThought).toContain('aria-expanded="true"');
+  expect(activeThought).toContain('aria-expanded="false"');
   expect(activeThought).toContain("Look at the files");
-  expect(activeThought).toContain("then decide");
+  expect(activeThought).not.toContain("then decide");
 
   const running = await render(
     createElement(Steps, { steps: [first[0], tool("t4", "running", "now")], active: true }),
@@ -89,6 +91,7 @@ test("thoughts and actions stand on the timeline in turn order", async () => {
   expect(running).toContain(">Running</span>");
   expect(running).toContain("printf now");
   expect(running).toContain('data-status="running"');
+  expect(running).toContain(">2/2</span>");
   expect(running).not.toContain("<pre");
 
   const redacted = { kind: "thinking", id: "redacted", text: " " } as const;

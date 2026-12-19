@@ -246,37 +246,31 @@ export const artifactVersionUrl = new RegExp(`^${artifactVersionPath}$`);
 /** Finds a Dex-relative Version URL inside text, such as a Markdown link. A host before the path does not match. The captures match artifactVersionUrl. */
 export const artifactVersionUrlsIn = () => new RegExp(`(?<![\\w.])${artifactVersionPath}(?![\\w/])`, "g");
 
-/**
- * Hands an Artifact link to native Save. A Version URL names a fixed Version. A legacy URL names
- * the file that Dex upgraded; native downloads the same version 1 bytes through the legacy route.
- */
-export function handoffNativeArtifactLink(href: string): boolean {
-  if (!isEmbeddedNativeWeb()) return false;
+export type ArtifactLinkTarget =
+  | { kind: "version"; artifactId: string; version: number }
+  | { kind: "legacy"; botId: string; name: string };
 
+/**
+ * Recognizes a Dex Artifact URL: a fixed Version URL, or a legacy Bot artifact URL naming the
+ * file Dex upgraded. External hosts and malformed names are not Artifact links.
+ */
+export function artifactLinkTarget(href: string): ArtifactLinkTarget | undefined {
   const version = artifactVersionUrl.exec(href);
 
-  if (version) {
-    postNativeHost({
-      op: "saveArtifact",
-      artifactId: version[1]!,
-      version: Number(version[2]),
-    });
-
-    return true;
-  }
+  if (version) return { kind: "version", artifactId: version[1]!, version: Number(version[2]) };
 
   const match = /^\/api\/bots\/([\w-]+)\/artifacts\/([^/?#]+)$/.exec(href);
   const botId = match?.[1];
   const segment = match?.[2];
 
-  if (!botId || !segment) return false;
+  if (!botId || !segment) return undefined;
 
   let name: string;
 
   try {
     name = decodeURIComponent(segment);
   } catch {
-    return false;
+    return undefined;
   }
 
   if (
@@ -286,8 +280,26 @@ export function handoffNativeArtifactLink(href: string): boolean {
     /[/\\\p{Cc}]/u.test(name) ||
     new TextEncoder().encode(name).length > 255
   )
-    return false;
-  postNativeHost({ op: "saveArtifact", botId, name });
+    return undefined;
+
+  return { kind: "legacy", botId, name };
+}
+
+/**
+ * Hands an Artifact link to native Save (the explicit Download action). A Version URL names a
+ * fixed Version. A legacy URL names the file that Dex upgraded; native downloads the same
+ * version 1 bytes through the legacy route.
+ */
+export function handoffNativeArtifactLink(href: string): boolean {
+  if (!isEmbeddedNativeWeb()) return false;
+
+  const target = artifactLinkTarget(href);
+
+  if (!target) return false;
+
+  if (target.kind === "version")
+    postNativeHost({ op: "saveArtifact", artifactId: target.artifactId, version: target.version });
+  else postNativeHost({ op: "saveArtifact", botId: target.botId, name: target.name });
 
   return true;
 }

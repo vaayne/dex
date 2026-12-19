@@ -20,7 +20,8 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import type { Bot, Session } from "../api/generated/types.gen";
 import { AppProvider } from "../lib/app-state";
-import { handoffNativeArtifactLink } from "../lib/native-host";
+import { artifactPreviewKind } from "../lib/artifact-preview";
+import { artifactLinkTarget, handoffNativeArtifactLink } from "../lib/native-host";
 import { GeneralSettingsPage } from "../routes/general-settings";
 import { BotLayout, buildEmbeddedTitleMessage } from "./bot-layout";
 import { Shell } from "./shell";
@@ -121,6 +122,31 @@ test("an embedded Markdown artifact link sends the Version or the decoded legacy
   expect(handoffNativeArtifactLink("/api/bots/default/artifacts/other%2Fnotes.txt")).toBe(false);
   expect(handoffNativeArtifactLink("https://outside.test/api/bots/default/artifacts/notes.txt")).toBe(false);
   expect(postMessage).toHaveBeenCalledTimes(2);
+});
+
+test("every embedded platform resolves the same Artifact link and preview kind", () => {
+  const id = "01a25955-d110-74f3-b4b8-bd5bdfce5d6f";
+  const href = `/api/artifacts/${id}/versions/2`;
+
+  const results = ["macOS", "iOS", "Android"].map((platform) => {
+    vi.stubGlobal("navigator", {
+      userAgent: `DexWorkspace/1 DexPlatform/${platform} DexEmbedded/1`,
+    });
+
+    return {
+      target: artifactLinkTarget(href),
+      kinds: ["report.html", "notes.md", "shot.png", "form.pdf", "bundle.zip"].map((name) =>
+        artifactPreviewKind(name, ""),
+      ),
+    };
+  });
+
+  expect(results[0]).toEqual({
+    target: { kind: "version", artifactId: id, version: 2 },
+    kinds: ["html", "markdown", "image", "pdf", undefined],
+  });
+  expect(results[1]).toEqual(results[0]);
+  expect(results[2]).toEqual(results[0]);
 });
 
 test.each(["Android", "iOS"])(
