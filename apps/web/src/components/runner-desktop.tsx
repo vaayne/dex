@@ -221,12 +221,37 @@ export function RunnerDesktop({
     if (autoOpened.current === attempt) return;
     autoOpened.current = attempt;
 
-    if (window.open(selected.url, "_blank", "noopener,noreferrer")) onClose?.();
+    // No noopener/noreferrer feature: either makes window.open return null
+    // even when the tab did open. Sever the opener reference explicitly.
+    const opened = window.open(selected.url, "_blank");
+
+    if (opened) {
+      try {
+        opened.opener = null;
+      } catch {
+        // Severing is best-effort on a cross-origin popup; closing is not.
+      }
+
+      onClose?.();
+    }
   });
 
   useEffect(() => {
     if (selected) openBrowserViewer();
   }, [selected]);
+
+  // Android grants no app-wide cleartext allowance for LAN Direct pages,
+  // so a validated Direct address opens in the system browser exactly once
+  // per address instead of embedding a WebView the platform would refuse.
+  const external = native && hostPlatform() === "android" && selected?.kind === "direct";
+  const externalUrl = external && active ? selected?.url : undefined;
+  const postedExternal = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!externalUrl || postedExternal.current === externalUrl) return;
+    postedExternal.current = externalUrl;
+    postNativeHost({ op: "tailRemoteExternal", url: externalUrl });
+  }, [externalUrl]);
 
   const close = () => {
     setManualOpen(false);
@@ -312,10 +337,18 @@ export function RunnerDesktop({
 
   const content =
     active && online && !sameDevice && !query.isError && selected ? (
-      <>
-        {selector}
-        <Viewer key={`${generation}:${selected.url}`} url={selected.url} />
-      </>
+      external ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
+          {selector}
+          <p>Opening the Direct address in your browser…</p>
+          <p>{desktopAddressRequirement(selected)}</p>
+        </div>
+      ) : (
+        <>
+          {selector}
+          <Viewer key={`${generation}:${selected.url}`} url={selected.url} />
+        </>
+      )
     ) : (
       <div className="flex flex-col items-start gap-3 overflow-auto p-4 text-sm">
         {selector}

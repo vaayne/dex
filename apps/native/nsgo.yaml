@@ -32,9 +32,10 @@ licenses:
 android:
   classes: [.nsgo/android/WorkspaceView.jar]
   permissions: [android.permission.POST_NOTIFICATIONS]
-  # TailRemote Direct viewer pages are plain HTTP on the host LAN; the
-  # workspace itself still refuses cleartext Dex server origins.
-  uses_cleartext_traffic: true
+  # Loopback-only cleartext (local workspace). TailRemote Direct pages are
+  # HTTP on the host LAN and open in the system browser instead; the app
+  # itself never gets a broad cleartext allowance.
+  loopback_cleartext: true
   share_types: [text/plain, "image/*", application/pdf]
 
 widgets:

@@ -78,10 +78,12 @@ directly. The chat stays mounted as the desktop resizes. Closing the
 panel or changing the binding releases the native view. Reconnect requests
 a fresh address.
 
-Native embedded Direct pages are plain HTTP on the LAN: Apple clients
-allow local-network cleartext (`NSAllowsLocalNetworking`) and Android
-builds permit cleartext traffic for this reason. Dex server origins are
-still never cleartext (except the loopback local workspace).
+Embedded Direct pages are plain HTTP on the LAN. Apple clients allow
+local-network cleartext (`NSAllowsLocalNetworking`). Android gets no
+cleartext allowance at all (loopback only in its Network Security Config):
+a validated Direct address opens in the system browser instead of an
+embedded WebView, so no other WebView request can use HTTP. Dex server
+origins are still never cleartext (except the loopback local workspace).
 
 Apple clients use a separate in-memory website data store per workspace
 view. It survives closing the Viewer and ends when the workspace view closes.

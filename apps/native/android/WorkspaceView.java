@@ -392,10 +392,36 @@ public final class WorkspaceView extends FrameLayout {
         return root && uri.getQuery() != null && uri.getQuery().matches("token=[A-Za-z0-9_-]{4,128}");
     }
 
+    // TailRemote Direct pages are plain HTTP on the host LAN. The app has
+    // no broad cleartext allowance, so a validated Direct address opens in
+    // the system browser; the embedded Viewer only ever loads HTTPS
+    // Tailnet origins (and loopback for local fixtures).
+    private static boolean isDirectHTTP(String url) {
+        Uri uri = Uri.parse(url);
+        return "http".equals(uri.getScheme()) && !"127.0.0.1".equals(uri.getHost());
+    }
+
+    private void openExternalViewer(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        } catch (RuntimeException ignored) {
+            // No browser can open the Direct address; the Dex panel stays up
+            // with its network guidance instead of a blank WebView.
+        }
+    }
+
     private boolean viewerMessage(String json) {
         try {
             JSONObject m = new JSONObject(json);
-            if (!"tailRemote".equals(m.optString("op"))) return false;
+            String op = m.optString("op");
+            if ("tailRemoteExternal".equals(op)) {
+                String external = m.optString("url");
+                if (validViewerURL(external) && isDirectHTTP(external)) openExternalViewer(external);
+                return true;
+            }
+            if (!"tailRemote".equals(op)) return false;
             double width = m.optDouble("width", 0), height = m.optDouble("height", 0);
             if (width <= 0 || height <= 0) {
                 closeViewer();
@@ -405,6 +431,10 @@ public final class WorkspaceView extends FrameLayout {
             if (!url.isEmpty()) {
                 closeViewer();
                 if (!validViewerURL(url)) return true;
+                if (isDirectHTTP(url)) {
+                    openExternalViewer(url);
+                    return true;
+                }
                 viewer = createViewer(url);
                 addView(viewer);
             }
