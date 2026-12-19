@@ -1,12 +1,30 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Maximize2, Minimize2, MessageSquare, RefreshCw, X, GripVertical, ExternalLink } from "lucide-react";
 import { getRunnerDesktopOptions } from "../api/generated/@tanstack/react-query.gen";
 import { Button } from "./ui/button";
 import { Spinner } from "./feedback";
 import {
+  desktopAddressKey,
+  desktopAddressLabel,
+  desktopAddressRequirement,
+  desktopStorageKey,
+  isValidDesktopAddress,
+  selectDesktopAddress,
+  type DesktopAddressChoice,
+} from "../lib/runner-desktop";
+import {
   isNativeWorkspace,
   isLocalNativeWorkspace,
+  isSameDeviceDesktop,
   hostPlatform,
   postNativeHost,
   useNativeBackOverlay,
@@ -99,7 +117,8 @@ export function RunnerDesktop({
   autoOpen,
   onClose,
 }: Props & { onClose?: () => void }) {
-  const [active, setActive] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const [full, setFull] = useState(false);
   const startY = useRef(0);
   const [sheet, setSheet] = useState(false);
@@ -112,32 +131,131 @@ export function RunnerDesktop({
 
   const query = useQuery({
     ...getRunnerDesktopOptions({ path: { runnerId } }),
-    enabled: online && !same && !active,
+    enabled: online && !same && !manualOpen,
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnMount: "always",
   });
 
-  const raw = query.data?.tailRemoteUrl;
-  let url: URL | undefined;
+  // A native macOS workspace on the Runner machine itself (for example a
+  // remote workspace on the Mac running dex-agent) is also same-device:
+  // the agent reports its hostname, so Dex can say so before opening a
+  // Viewer the official Host would refuse.
+  const sameDevice = same || isSameDeviceDesktop(undefined, query.data?.hostname);
 
-  try {
-    if (raw) url = new URL(raw);
-  } catch {
-    url = undefined;
-  }
+  const reported: DesktopAddressChoice[] = query.data?.addresses?.length
+    ? query.data.addresses
+    : query.data?.tailRemoteUrl
+      ? [{ kind: "tailscale", url: query.data.tailRemoteUrl }]
+      : [];
 
-  const valid =
-    url &&
-    !url.username &&
-    !url.password &&
-    url.protocol === "https:" &&
-    url.pathname === "/" &&
-    !url.search &&
-    !url.hash;
+  const validAddresses = reported
+    .filter(isValidDesktopAddress)
+    .filter(
+      (address, index, valid) =>
+        valid.findIndex((candidate) => desktopAddressKey(candidate) === desktopAddressKey(address)) === index,
+    );
+
+  // The remembered route is a kind+host key only; a Direct token is never
+  // persisted or shown.
+  const [choiceKey, setChoiceKey] = useState<string | undefined>(() => {
+    try {
+      return localStorage.getItem(desktopStorageKey(runnerId)) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  });
+
+  const selected = selectDesktopAddress(validAddresses, choiceKey);
+
+  const chooseAddress = (address: DesktopAddressChoice) => {
+    const key = desktopAddressKey(address);
+    setChoiceKey(key);
+
+    try {
+      localStorage.setItem(desktopStorageKey(runnerId), key);
+    } catch {
+      // Private browsing may refuse storage; the choice still applies now.
+    }
+  };
+
+  // Opening the desktop entry goes straight to the official Viewer: native
+  // workspaces embed it, browsers open it in a new tab (the Viewer sends
+  // X-Frame-Options: DENY, so it cannot be iframed). The button below stays
+  // as the fallback when a browser blocks the automatic tab. Native
+  // activation is derived state; closing remembers the attempted address so
+  // the same entry does not reopen itself.
+  const entryOpened = Boolean(onClose) || Boolean(autoOpen);
+  const fetching = query.isFetching;
+  const failed = query.isError;
+  const attempt = selected ? `${runnerId}|${selected.kind}|${selected.url}` : undefined;
+
+  const autoActive = Boolean(
+    entryOpened &&
+    native &&
+    online &&
+    !sameDevice &&
+    !fetching &&
+    !failed &&
+    selected &&
+    dismissed !== attempt,
+  );
+
+  const active = manualOpen || autoActive;
+  const autoOpened = useRef<string | undefined>(undefined);
+
+  const openBrowserViewer = useEffectEvent(() => {
+    if (
+      native ||
+      !entryOpened ||
+      !online ||
+      sameDevice ||
+      fetching ||
+      failed ||
+      !selected ||
+      !attempt ||
+      dismissed === attempt
+    )
+      return;
+
+    if (autoOpened.current === attempt) return;
+    autoOpened.current = attempt;
+
+    // No noopener/noreferrer feature: either makes window.open return null
+    // even when the tab did open. Sever the opener reference explicitly.
+    const opened = window.open(selected.url, "_blank");
+
+    if (opened) {
+      try {
+        opened.opener = null;
+      } catch {
+        // Severing is best-effort on a cross-origin popup; closing is not.
+      }
+
+      onClose?.();
+    }
+  });
+
+  useEffect(() => {
+    if (selected) openBrowserViewer();
+  }, [selected]);
+
+  // Android grants no app-wide cleartext allowance for LAN Direct pages,
+  // so a validated Direct address opens in the system browser exactly once
+  // per address instead of embedding a WebView the platform would refuse.
+  const external = native && hostPlatform() === "android" && selected?.kind === "direct";
+  const externalUrl = external && active ? selected?.url : undefined;
+  const postedExternal = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!externalUrl || postedExternal.current === externalUrl) return;
+    postedExternal.current = externalUrl;
+    postNativeHost({ op: "tailRemoteExternal", url: externalUrl });
+  }, [externalUrl]);
 
   const close = () => {
-    setActive(false);
+    setManualOpen(false);
+    setDismissed(attempt);
     setFull(false);
     setSheet(false);
     onClose?.();
@@ -152,8 +270,11 @@ export function RunnerDesktop({
 
   const body = !online ? (
     <p>{runnerName} is offline. Reconnect the Runner and try again.</p>
-  ) : same ? (
-    <p>TailRemote cannot show this device’s own desktop. Select a different Runner.</p>
+  ) : sameDevice ? (
+    <p>
+      TailRemote cannot show this device’s own desktop, so Dex did not open the Viewer. Open Dex on another
+      device — a phone, tablet, or computer on the same tailnet or LAN — to view {runnerName}.
+    </p>
   ) : query.isFetching ? (
     <span className="flex gap-2">
       <Spinner />
@@ -161,19 +282,24 @@ export function RunnerDesktop({
     </span>
   ) : query.isError ? (
     <p>Unable to reach {runnerName}.</p>
-  ) : valid && url ? (
-    <Button
-      onClick={() => {
-        if (native) setActive(true);
-        else window.open(url.href, "_blank", "noopener,noreferrer");
-      }}
-    >
-      {!native && <ExternalLink />}Open TailRemote Viewer
-    </Button>
+  ) : selected ? (
+    <>
+      <Button
+        onClick={() => {
+          if (native) setManualOpen(true);
+          else window.open(selected.url, "_blank", "noopener,noreferrer");
+        }}
+      >
+        {!native && <ExternalLink />}Open TailRemote Viewer
+      </Button>
+      <p className="text-muted-foreground">{desktopAddressRequirement(selected)}</p>
+    </>
   ) : (
     <>
       <p>
-        Start TailRemote on {runnerName} and check its HTTPS address with <code>tailremote status</code>.
+        Start TailRemote on {runnerName} and check <code>tailremote status</code>. The Tailnet address needs
+        Tailscale HTTPS on the Runner and this device on the same tailnet; a Direct address needs Direct
+        Network on the Runner and this device on the same Wi-Fi or VPN.
       </p>
       <a
         className="underline"
@@ -188,13 +314,46 @@ export function RunnerDesktop({
 
   if (!onClose && !active && !autoOpen && !online) return null;
 
+  const selector = validAddresses.length > 1 && (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Desktop address">
+      {validAddresses.map((address) => {
+        const key = desktopAddressKey(address);
+
+        return (
+          <Button
+            key={key}
+            type="button"
+            size="xs"
+            variant={selected && desktopAddressKey(selected) === key ? "default" : "outline"}
+            aria-pressed={Boolean(selected && desktopAddressKey(selected) === key)}
+            onClick={() => chooseAddress(address)}
+          >
+            {desktopAddressLabel(address)}
+          </Button>
+        );
+      })}
+    </div>
+  );
+
   const content =
-    active && online && !query.isError && valid && url ? (
-      <Viewer key={generation} url={url.href} />
+    active && online && !sameDevice && !query.isError && selected ? (
+      external ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
+          {selector}
+          <p>Opening the Direct address in your browser…</p>
+          <p>{desktopAddressRequirement(selected)}</p>
+        </div>
+      ) : (
+        <>
+          {selector}
+          <Viewer key={`${generation}:${selected.url}`} url={selected.url} />
+        </>
+      )
     ) : (
       <div className="flex flex-col items-start gap-3 overflow-auto p-4 text-sm">
+        {selector}
         {body}
-        {!same && online && !query.isFetching && (
+        {!sameDevice && online && !query.isFetching && (
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
             Check again
           </Button>
@@ -242,6 +401,17 @@ export function RunnerDesktop({
       )}
       <div className="desktop-tools">
         <strong className="min-w-0 flex-1 truncate text-sm">{runnerName}</strong>
+        {!native && selected && (
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Open in new window"
+            aria-label="Open in new window"
+            onClick={() => window.open(selected.url, "_blank", "noopener,noreferrer")}
+          >
+            <ExternalLink />
+          </Button>
+        )}
         {active && (
           <Button
             variant="ghost"

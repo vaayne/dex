@@ -5,6 +5,7 @@ type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error"
 
 type HostMessage =
   | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
+  | { op: "tailRemoteExternal"; url: string }
   | { op: "embeddedQuota"; route: string; quota: QuotaSummary | null }
   | { op: "quotaClosed" }
   | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
@@ -315,6 +316,30 @@ export function runNativeMcpOAuth(url: string, nonce: string): Promise<NativeMcp
     nativeOAuthWaiters.set(nonce, resolve);
     postNativeHost({ op: "mcpOAuth", url, nonce });
   });
+}
+
+/** The viewing Mac's own hostname, carried by the native macOS shell so the desktop panel can recognise a same-device Viewer. Empty when the shell did not provide one. */
+export function nativeDeviceHostname(userAgent?: string): string {
+  const token = agentTokens(userAgent).find((item) => item.startsWith("DexDeviceMachine/"));
+
+  return token ? token.slice("DexDeviceMachine/".length) : "";
+}
+
+/**
+ * True only when this page runs in a native macOS workspace on the Runner
+ * machine itself. The agent reports that machine's hostname with the desktop
+ * status; an unknown hostname (old agent, browser, phone) is never same-device,
+ * and the official TailRemote Host stays the authority for every other viewer.
+ */
+export function isSameDeviceDesktop(
+  userAgent: string | undefined,
+  runnerHostname: string | undefined,
+): boolean {
+  if (hostPlatform(userAgent) !== "macos") return false;
+  const own = nativeDeviceHostname(userAgent).replace(/\.+$/u, "").toLowerCase();
+  const runner = (runnerHostname ?? "").trim().replace(/\.+$/u, "").toLowerCase();
+
+  return own !== "" && runner !== "" && own === runner;
 }
 
 export function hostPlatform(userAgent?: string): "macos" | "ios" | "android" | "web" {

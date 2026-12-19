@@ -32,6 +32,10 @@ licenses:
 android:
   classes: [.nsgo/android/WorkspaceView.jar]
   permissions: [android.permission.POST_NOTIFICATIONS]
+  # Loopback-only cleartext (local workspace). TailRemote Direct pages are
+  # HTTP on the host LAN and open in the system browser instead; the app
+  # itself never gets a broad cleartext allowance.
+  loopback_cleartext: true
   share_types: [text/plain, "image/*", application/pdf]
 
 widgets:
@@ -53,8 +57,10 @@ apple:
     LSMinimumSystemVersion: "14.0"
     MinimumOSVersion: "17.0"
     NSLocalNetworkUsageDescription: Connects to the Dex server you select.
-    NSAppTransportSecurity: {}
+    NSAppTransportSecurity:
+      NSAllowsLocalNetworking: true
     NSAppTransportSecurity-macos:
+      NSAllowsLocalNetworking: true
       NSExceptionDomains:
         "127.0.0.1":
           NSExceptionAllowsInsecureHTTPLoads: true

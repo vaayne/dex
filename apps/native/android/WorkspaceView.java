@@ -364,10 +364,64 @@ public final class WorkspaceView extends FrameLayout {
         viewer = null;
     }
 
+    // Accepts the bare Tailnet HTTPS origin and the official Direct token
+    // links (`/t/<token>` or a single `?token=`) on an IP-literal LAN/VPN
+    // host over HTTP; anything else never reaches a Viewer.
+    private static boolean validViewerURL(String url) {
+        Uri uri = Uri.parse(url);
+        if (uri.getHost() == null || uri.getUserInfo() != null || uri.getFragment() != null) return false;
+        String path = uri.getEncodedPath() == null ? "" : uri.getEncodedPath();
+        boolean root = path.isEmpty() || "/".equals(path);
+        if ("https".equals(uri.getScheme())) return uri.getQuery() == null && root;
+        if (!"http".equals(uri.getScheme())) return false;
+        String host = uri.getHost();
+        if ("127.0.0.1".equals(host)) return uri.getQuery() == null && root;
+        String[] octets = host.split("\\.", -1);
+        if (octets.length != 4) return false;
+        int[] ip = new int[4];
+        try {
+            for (int i = 0; i < 4; i++) {
+                ip[i] = Integer.parseInt(octets[i]);
+                if (ip[i] < 0 || ip[i] > 255) return false;
+            }
+        } catch (NumberFormatException invalid) {
+            return false;
+        }
+        if (ip[0] == 127 || ip[0] == 0 || ip[0] >= 224 || (ip[0] == 169 && ip[1] == 254)) return false;
+        if (path.matches("/[tT]/[A-Za-z0-9_-]{4,128}")) return uri.getQuery() == null;
+        return root && uri.getQuery() != null && uri.getQuery().matches("token=[A-Za-z0-9_-]{4,128}");
+    }
+
+    // TailRemote Direct pages are plain HTTP on the host LAN. The app has
+    // no broad cleartext allowance, so a validated Direct address opens in
+    // the system browser; the embedded Viewer only ever loads HTTPS
+    // Tailnet origins (and loopback for local fixtures).
+    private static boolean isDirectHTTP(String url) {
+        Uri uri = Uri.parse(url);
+        return "http".equals(uri.getScheme()) && !"127.0.0.1".equals(uri.getHost());
+    }
+
+    private void openExternalViewer(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        } catch (RuntimeException ignored) {
+            // No browser can open the Direct address; the Dex panel stays up
+            // with its network guidance instead of a blank WebView.
+        }
+    }
+
     private boolean viewerMessage(String json) {
         try {
             JSONObject m = new JSONObject(json);
-            if (!"tailRemote".equals(m.optString("op"))) return false;
+            String op = m.optString("op");
+            if ("tailRemoteExternal".equals(op)) {
+                String external = m.optString("url");
+                if (validViewerURL(external) && isDirectHTTP(external)) openExternalViewer(external);
+                return true;
+            }
+            if (!"tailRemote".equals(op)) return false;
             double width = m.optDouble("width", 0), height = m.optDouble("height", 0);
             if (width <= 0 || height <= 0) {
                 closeViewer();
@@ -376,10 +430,11 @@ public final class WorkspaceView extends FrameLayout {
             String url = m.optString("url");
             if (!url.isEmpty()) {
                 closeViewer();
-                Uri uri = Uri.parse(url);
-                if (!"https".equals(uri.getScheme()) || uri.getHost() == null ||
-                    uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null ||
-                    (!"".equals(uri.getEncodedPath()) && !"/".equals(uri.getEncodedPath()))) return true;
+                if (!validViewerURL(url)) return true;
+                if (isDirectHTTP(url)) {
+                    openExternalViewer(url);
+                    return true;
+                }
                 viewer = createViewer(url);
                 addView(viewer);
             }
