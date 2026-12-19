@@ -19,13 +19,31 @@ function render(props: Partial<ComponentProps<typeof Composer>>) {
   );
 }
 
-test("the card includes session controls and their compact toggle only when available", () => {
+test("the card includes session controls and their toggle only when available", () => {
   const controls = createElement("button", { type: "button" }, "Session location");
   const markup = render({ controls });
 
   expect(markup).toMatch(/<form\b.*Session location.*<\/form>/);
   expect(markup).toContain('aria-label="Session settings"');
   expect(render({})).not.toContain('aria-label="Session settings"');
+});
+
+test("session settings follow the draft, start collapsed, and name their region", () => {
+  // Given a draft and session controls.
+  const controls = createElement("button", { type: "button" }, "Session location");
+  const markup = render({ controls });
+
+  // Then the toggle reports its collapsed state and the settings panel starts hidden.
+  expect(markup).toContain('aria-expanded="false"');
+  const region = /<div[^>]*data-slot="collapsible-content"[^>]*>/.exec(markup)?.[0] ?? "";
+  expect(region).toContain(" hidden");
+
+  // And the settings follow the text box in reading order at every width: no
+  // narrow-screen jump above the draft and no wide-screen forced display.
+  expect(markup.indexOf("<textarea")).toBeLessThan(markup.indexOf("Session location"));
+  expect(markup).not.toContain("order-first");
+  expect(markup).not.toContain("@lg/composer:hidden");
+  expect(markup).not.toContain("@lg/composer:flex");
 });
 
 test.each([
