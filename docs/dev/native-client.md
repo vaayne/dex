@@ -314,3 +314,9 @@ for the server contract.
   when the link's workspace tag matches the selected workspace. A tap does
   not change workspaces. On Android, the NSGo 0.4.0 Live Updates tap opens
   the app without direct Session routing.
+
+## Shared kernel and ShellAdapter POC
+
+The native Shell injects `HostCapabilities` into the WebView bridge. Shared code sends stable Action IDs with a `NavigationContract`; `ShellAdapter` performs host work and returns the next navigation state. The minimal contract lives in `apps/native/platform_contract.go` and is covered by `platform_contract_test.go`.
+
+Web, iPhone, iPad, Android, and macOS share product state and serialized navigation fields. Web owns browser route rendering. Native owns OS chrome, safe-area and system Back behavior. Back closes `overlay` first, then permits route navigation. The fixture at `docs/fixtures/cross-platform-state.json` is the canonical POC input. This is an integration seam only. It does not migrate existing pages or alter shipped behavior.
