@@ -11,6 +11,8 @@ export const actionIDs = {
   openBoard: "navigation.open_board",
   openTask: "navigation.open_task",
   closeOverlay: "navigation.close_overlay",
+  back: "navigation.back",
+  openURL: "host.open_url",
 } as const;
 
 export function parsePlatformFixture(raw: string): PlatformFixture {

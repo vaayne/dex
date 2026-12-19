@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestPlatformContractPOC(t *testing.T) {
 	adapter := NewPOCShellAdapter(HostCapabilities{Platform: "web", CanOpenURL: true})
@@ -15,6 +20,36 @@ func TestPlatformContractPOC(t *testing.T) {
 	}
 	if _, err := adapter.Execute(ActionID("unknown"), state); err == nil {
 		t.Fatal("unknown action was accepted")
+	}
+}
+
+func TestBackClosesOverlayBeforeChangingRoute(t *testing.T) {
+	adapter := NewPOCShellAdapter(HostCapabilities{})
+	state := NavigationContract{Route: "/b/bot-demo/s/42", Overlay: "task-1", CanGoBack: true}
+	var err error
+	state, err = adapter.Execute(ActionBack, state)
+	if err != nil || state.Route != "/b/bot-demo/s/42" || state.Overlay != "" {
+		t.Fatalf("first back = %#v, %v", state, err)
+	}
+	state, err = adapter.Execute(ActionBack, state)
+	if err != nil || state.Route != "/bots" || state.CanGoBack {
+		t.Fatalf("second back = %#v, %v", state, err)
+	}
+}
+
+func TestNativeReadsCanonicalFixture(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "fixtures", "cross-platform-state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Navigation NavigationContract `json:"navigation"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.Navigation.Route != "/b/bot-demo/s/42" || fixture.Navigation.Overlay != "task-1" {
+		t.Fatalf("fixture navigation = %#v", fixture.Navigation)
 	}
 }
 
