@@ -278,7 +278,9 @@ for the server contract.
   tool or reasoning block to load its full content if the server shortened it.
   Message and question retries use the same request ID if the request is unchanged.
   The Web canvas owns responsive composer settings and Jump placement. The host
-  owns the keyboard and safe-area geometry.
+  owns the keyboard and safe-area geometry. On iOS, a workspace file input opens
+  an action sheet offering Photo Library (the system photo picker) or Choose
+  Files (the document picker); picked photos reach WebKit as temporary files.
 
 ## Quick Ask, widgets, and Live Activities
 

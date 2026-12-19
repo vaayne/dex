@@ -236,6 +236,9 @@ const (
 	textArtifactSaveFailed
 	textChatWidthWide
 	textChatWidthCentered
+	textAttachTitle
+	textAttachPhotoLibrary
+	textAttachChooseFiles
 	numTexts
 )
 
@@ -397,10 +400,13 @@ var keyOfText = [numTexts]string{
 	"artifactSaveFailed",
 	"chatWidthWide",
 	"chatWidthCentered",
+	"attachTitle",
+	"attachPhotoLibrary",
+	"attachChooseFiles",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("DexBotsBoardIntegrationsSettingsConnect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Check for App Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarUse a workspace on this device or connect to a remote Dex server.Local WorkspaceRuns privately on this device. No server or token required.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Enter the HTTPS address of an existing Dex server that this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceOpen the main window to connect before you use Quick Ask.Sign in with DexSign in in the main window to use Quick Ask.Start with a questionSend a message to Main. You can continue the conversation in Dex.Message this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectReconnect to load the latest messages.Could not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestWorkspaceSearchSearch Bots, pages, and actionsSessionsAll sessionsNo background sessions yet.Main ChatNew isolated sessionBot SettingsChannelsAutomationsVaultGeneralAppearance and Bot defaultsProvidersModel APIs and local CLIsRunnersLocal, SSH, and sandbox RunnersSecretsPluginsAboutVersion, updates, and logsConfigurationAppearanceSystemLightDarkSelectedForget WorkspaceThis removes the saved selection and sign-in. It keeps local workspace files.Needs AttentionNavigationActionsNo items to show.BackUpgrade this Dex server to use the embedded workspace pane.Loading…Create BotBot nameInstructions (optional)Session actionsFork sessionCompact sessionClear MainStart a new context for Main? Old messages stay in the Timeline.IdleStalledNeeds youRunningUnreadRecentTaskMark as readMark all as readQueuedOfflineDoneFailedThis session has no committed history to fork.ArtifactsSession artifactsAll artifactsNo artifacts in this session yet.Could not save artifactUse wide reading widthUse centered reading width",
+var textsEn = i18n.NewTexts("DexBotsBoardIntegrationsSettingsConnect to DexSwitch WorkspaceShow DexSwitch WorkspaceCheck for Updates…Check for App Updates…Quit DexFileEditViewAbout DexHide DexClose WindowSettings…Switch Workspace…Open BoardSearch…Toggle SidebarUse a workspace on this device or connect to a remote Dex server.Local WorkspaceRuns privately on this device. No server or token required.Remote ServerCurrentOpen Local WorkspaceOpening local workspace…Closing local workspace…Forget local selectionCould not open the local workspace. Try again.Server addresshttps://dex.example.comConnectSign inAccess tokenEnter the Dex access tokenEnter the access token from `dex token` on the server.The access token is not valid or has expired. Try again.The secure store is not available. Unlock it before you sign in.Could not read the saved access token. Enter it again.Could not save the access token in the secure store. Try again.Could not delete the saved access token. Try again.Dex: Question for youBack to workspaceRetryForget serverConnecting…Could not load the workspace view. Try again.Offline. Could not open the Dex server.Enable authentication on the Dex server, then retry.Start the existing Dex service on this Mac with `dex service start`, then retry. You can also enter an HTTPS address.Enter the HTTPS address of an existing Dex server that this device can reach.Use an HTTPS address or Dex on this Mac at 127.0.0.1.Enter a server address with no sign-in details, path, query, or fragment.Could not clear the WebView sign-in. Try again.Could not save the workspace selection. Try again.Clearing sign-in…Open Link in Browser?Open BrowserCancelNavigation BlockedTo complete OAuth, open Dex in your browser and restart OAuth there.Quick Ask…Quick AskOpen in DexOpen Main WindowConnect to a workspaceOpen the main window to connect before you use Quick Ask.Sign in with DexSign in in the main window to use Quick Ask.Start with a questionSend a message to Main. You can continue the conversation in Dex.Message this Bot…SendStopWorking…Connecting to Main…Connection lostReconnectReconnect to load the latest messages.Could not send. Try again.Could not stop the run. Try again.That run has already changed.Show workToolJump to latestWorkspaceSearchSearch Bots, pages, and actionsSessionsAll sessionsNo background sessions yet.Main ChatNew isolated sessionBot SettingsChannelsAutomationsVaultGeneralAppearance and Bot defaultsProvidersModel APIs and local CLIsRunnersLocal, SSH, and sandbox RunnersSecretsPluginsAboutVersion, updates, and logsConfigurationAppearanceSystemLightDarkSelectedForget WorkspaceThis removes the saved selection and sign-in. It keeps local workspace files.Needs AttentionNavigationActionsNo items to show.BackUpgrade this Dex server to use the embedded workspace pane.Loading…Create BotBot nameInstructions (optional)Session actionsFork sessionCompact sessionClear MainStart a new context for Main? Old messages stay in the Timeline.IdleStalledNeeds youRunningUnreadRecentTaskMark as readMark all as readQueuedOfflineDoneFailedThis session has no committed history to fork.ArtifactsSession artifactsAll artifactsNo artifacts in this session yet.Could not save artifactUse wide reading widthUse centered reading widthAdd AttachmentPhoto LibraryChoose Files",
 	[]uint16{
 		3, 4, 5, 12, 8, 14, 16, 8, 16, 20, 24, 8, 4, 4, 4, 9,
 		8, 12, 11, 19, 10, 9, 14, 65, 15, 59, 13, 7, 20, 26, 26, 22,
@@ -411,7 +417,7 @@ var textsEn = i18n.NewTexts("DexBotsBoardIntegrationsSettingsConnect to DexSwitc
 		20, 12, 8, 11, 5, 7, 27, 9, 25, 7, 31, 7, 7, 5, 26, 13,
 		10, 6, 5, 4, 8, 16, 77, 15, 10, 7, 17, 4, 59, 10, 10, 8,
 		23, 15, 12, 15, 10, 64, 4, 7, 9, 7, 6, 6, 4, 12, 16, 6,
-		7, 4, 6, 46, 9, 17, 13, 33, 23, 22, 26,
+		7, 4, 6, 46, 9, 17, 13, 33, 23, 22, 26, 14, 13, 12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1748,3 +1754,24 @@ func ChatWidthCentered(cx *core.Scope) string { return textFor(cx, textChatWidth
 
 // ChatWidthCentered is the package's ChatWidthCentered in the language of msgs.
 func (msgs Messages) ChatWidthCentered() string { return msgs.text(textChatWidthCentered) }
+
+// AttachTitle says "Add Attachment"
+// in the language the app shows under cx.
+func AttachTitle(cx *core.Scope) string { return textFor(cx, textAttachTitle) }
+
+// AttachTitle is the package's AttachTitle in the language of msgs.
+func (msgs Messages) AttachTitle() string { return msgs.text(textAttachTitle) }
+
+// AttachPhotoLibrary says "Photo Library"
+// in the language the app shows under cx.
+func AttachPhotoLibrary(cx *core.Scope) string { return textFor(cx, textAttachPhotoLibrary) }
+
+// AttachPhotoLibrary is the package's AttachPhotoLibrary in the language of msgs.
+func (msgs Messages) AttachPhotoLibrary() string { return msgs.text(textAttachPhotoLibrary) }
+
+// AttachChooseFiles says "Choose Files"
+// in the language the app shows under cx.
+func AttachChooseFiles(cx *core.Scope) string { return textFor(cx, textAttachChooseFiles) }
+
+// AttachChooseFiles is the package's AttachChooseFiles in the language of msgs.
+func (msgs Messages) AttachChooseFiles() string { return msgs.text(textAttachChooseFiles) }
