@@ -29,6 +29,7 @@ Scope: native iPhone workspace shell, chat session, composer, attachment input, 
 - gofmt -w and git diff --check — run before review.
 - iOS simulator smoke script — run when an Xcode simulator runtime is available. The script exports named Light/Dark, main page, session, and attachment screenshots.
 - Physical iPhone validation — unavailable in this environment. Hardware behavior remains a release checklist item.
+- Simulator validation was attempted with `xcrun simctl list runtimes` and `xcrun simctl list devices available`. The environment has no `xcrun` binary, so no iOS Simulator runtime or device can be launched. The same prerequisite blocks `apps/native/uitests/run-ios.sh` before any screenshot export.
 
 ## Screenshot evidence
 
