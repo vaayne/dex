@@ -320,7 +320,7 @@ function TaskPropertyStrip({
           </PopoverContent>
         </Popover>
 
-        {stateLabel ? (
+        {stateLabel && stateLabel !== statusLabel[task.status] ? (
           <StatusBadge
             status={
               (stateLabel === "In progress"
@@ -333,7 +333,7 @@ function TaskPropertyStrip({
             }
             label={stateLabel}
           />
-        ) : task.blocked ? (
+        ) : task.blocked && task.status !== "blocked" ? (
           <StatusBadge status="blocked" />
         ) : null}
 
