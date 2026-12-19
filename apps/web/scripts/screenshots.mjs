@@ -281,6 +281,10 @@ const baseShots = [
   ["settings-dark", "/settings/general", "dark", desktop],
   ["bot-settings", "/b/default/bot", "light", desktop],
   ["mobile-chat", "/b/default", "light", { width: 390, height: 844 }],
+  // iPad: a coarse pointer at Pad width docks the 320px sidebar (no drawer).
+  ["ipad-chat-light", "/b/default", "light", { width: 768, height: 1024 }, { hasTouch: true }],
+  ["ipad-chat-dark", "/b/default", "dark", { width: 768, height: 1024 }, { hasTouch: true }],
+  ["ipad-board", "/board", "light", { width: 1024, height: 768 }, { hasTouch: true }],
   ["mobile-chat-dark", "/b/default", "dark", { width: 390, height: 844 }],
 ];
 
@@ -297,8 +301,14 @@ async function stock() {
   const browser = await chromium.launch();
 
   try {
-    for (const [name, path, theme, viewport] of shots) {
-      const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme });
+    for (const [name, path, theme, viewport, opts] of shots) {
+      const ctx = await browser.newContext({
+        viewport,
+        deviceScaleFactor: 2,
+        colorScheme: theme,
+        hasTouch: opts?.hasTouch ?? false,
+      });
+
       await ctx.addInitScript((t) => localStorage.setItem("dex-theme", t), theme);
       const page = await ctx.newPage();
       await page.goto(origin + path);
