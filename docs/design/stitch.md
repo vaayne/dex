@@ -9,22 +9,22 @@
 
 ## 屏幕矩阵
 
-| 平台 | 导航规则 | 屏幕 ID / version |
-| --- | --- | --- |
+| 平台       | 导航规则                                                                                                                               | 屏幕 ID / version           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
 | Mobile Web | Web 使用 Bots、Board、Integrations、Settings 四个入口。窄屏用 Drawer 和返回手势。Web CSS 只区分 Pointer/Touch，不按 iOS/Android 分支。 | 待 Stitch list_screens 返回 |
-| Android | Material 3 shell 负责 Back、系统栏、底部导航和 TalkBack。Web canvas 通过 host bridge 接收安全区、键盘和 Back。 | 待 Stitch list_screens 返回 |
-| iPhone | Apple HIG shell 负责 tab bar、safe area、sheet、Dynamic Type、VoiceOver。返回路径由 HIG shell 处理。 | 待 Stitch list_screens 返回 |
-| iPad | Apple HIG shell 负责分栏和窗口尺寸。宽度进入 Pad tier 时保持可停靠侧栏，不强制手机布局。 | 待 Stitch list_screens 返回 |
-| macOS | Apple HIG shell 负责标题栏、菜单、窗口和 vibrancy。Web canvas 不重复 shell 标题。 | 待 Stitch list_screens 返回 |
+| Android    | Material 3 shell 负责 Back、系统栏、底部导航和 TalkBack。Web canvas 通过 host bridge 接收安全区、键盘和 Back。                         | 待 Stitch list_screens 返回 |
+| iPhone     | Apple HIG shell 负责 tab bar、safe area、sheet、Dynamic Type、VoiceOver。返回路径由 HIG shell 处理。                                   | 待 Stitch list_screens 返回 |
+| iPad       | Apple HIG shell 负责分栏和窗口尺寸。宽度进入 Pad tier 时保持可停靠侧栏，不强制手机布局。                                               | 待 Stitch list_screens 返回 |
+| macOS      | Apple HIG shell 负责标题栏、菜单、窗口和 vibrancy。Web canvas 不重复 shell 标题。                                                      | 待 Stitch list_screens 返回 |
 
 ## 颜色复核
 
-| 语义角色 | tokens.json | 生成 CSS / Native | Stitch 复核要求 |
-| --- | --- | --- | --- |
-| dark background | dark.background = gray.3 | #222222 / 0x222222 | 页面画布使用背景值 |
-| dark card | dark.card = gray.4 | #2a2a2a / 0x2a2a2a | 卡片使用 card 值 |
-| orange-solid | dark.orange-solid = amber.9 | #ffc53d / 0xffc53d | 状态实心点使用 solid 值 |
-| orange-tint | dark.orange-tint = amber.3 | #302008 / 0x302008 | 状态容器使用 tint 值 |
+| 语义角色        | tokens.json                 | 生成 CSS / Native  | Stitch 复核要求         |
+| --------------- | --------------------------- | ------------------ | ----------------------- |
+| dark background | dark.background = gray.3    | #222222 / 0x222222 | 页面画布使用背景值      |
+| dark card       | dark.card = gray.4          | #2a2a2a / 0x2a2a2a | 卡片使用 card 值        |
+| orange-solid    | dark.orange-solid = amber.9 | #ffc53d / 0xffc53d | 状态实心点使用 solid 值 |
+| orange-tint     | dark.orange-tint = amber.3  | #302008 / 0x302008 | 状态容器使用 tint 值    |
 
 本次检查已确认 CSS 和 Native Go 的四个值来自同一生成结果。Stitch HTML 下载和截图复核因项目详情接口不可用，未完成，不能宣称已修正远端稿件。
 
