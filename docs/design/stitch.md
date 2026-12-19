@@ -11,13 +11,13 @@
 
 已修正的暗色 screen 版本：`node_7441259221943713288`、`node_6797773111609694019`、`node_9477524697079097788`、`node_2943721030586104649`、`node_13139201721555802205`、`node_16943506830695326110`、`node_15479536202200038302`、`node_3969907570540730855`、`node_4039682435709817298`。对应 HTML 资源名为 `projects/18294366411382169392/files/{screen-id}`。
 
-| 平台       | 导航规则                                                                                                                               | 屏幕 ID / version           |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| Mobile Web | Web 使用 Bots、Board、Integrations、Settings 四个入口。窄屏用 Drawer 和返回手势。Web CSS 只区分 Pointer/Touch，不按 iOS/Android 分支。 | 已核对，见下方 screen ID/version |
-| Android    | Material 3 shell 负责 Back、系统栏、底部导航和 TalkBack。Web canvas 通过 host bridge 接收安全区、键盘和 Back。                         | 已核对，见下方 screen ID/version |
-| iPhone     | Apple HIG shell 负责 tab bar、safe area、sheet、Dynamic Type、VoiceOver。返回路径由 HIG shell 处理。                                   | 已核对，见下方 screen ID/version |
-| iPad       | Apple HIG shell 负责分栏和窗口尺寸。宽度进入 Pad tier 时保持可停靠侧栏，不强制手机布局。                                               | 已核对，见下方 screen ID/version |
-| macOS      | Apple HIG shell 负责标题栏、菜单、窗口和 vibrancy。Web canvas 不重复 shell 标题。                                                      | 已核对，见下方 screen ID/version |
+| 平台       | 导航规则                                                                                                                               | 屏幕 ID / version                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Mobile Web | Web 使用 Bots、Board、Integrations、Settings 四个入口。窄屏用 Drawer 和返回手势。Web CSS 只区分 Pointer/Touch，不按 iOS/Android 分支。 | `node_4039682435709817298`，CLI resource ID 作为版本标识  |
+| Android    | Material 3 shell 负责 Back、系统栏、底部导航和 TalkBack。Web canvas 通过 host bridge 接收安全区、键盘和 Back。                         | `node_3969907570540730855`，CLI resource ID 作为版本标识  |
+| iPhone     | Apple HIG shell 负责 tab bar、safe area、sheet、Dynamic Type、VoiceOver。返回路径由 HIG shell 处理。                                   | `node_7441259221943713288`，CLI resource ID 作为版本标识  |
+| iPad       | Apple HIG shell 负责分栏和窗口尺寸。宽度进入 Pad tier 时保持可停靠侧栏，不强制手机布局。                                               | `node_16943506830695326110`，CLI resource ID 作为版本标识 |
+| macOS      | Apple HIG shell 负责标题栏、菜单、窗口和 vibrancy。Web canvas 不重复 shell 标题。                                                      | `node_15479536202200038302`，CLI resource ID 作为版本标识 |
 
 ## 颜色复核
 
