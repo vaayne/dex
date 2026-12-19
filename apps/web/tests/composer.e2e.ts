@@ -81,7 +81,14 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const toggle = button("Session settings");
       const compact = width <= 520;
       const settings = [model, location];
-      await page.getByTitle("Remote desktop: Local", { exact: true }).waitFor();
+      const desktopButton = page.getByTitle("Remote desktop: Local", { exact: true });
+      await desktopButton.waitFor();
+      // The Remote desktop entry lives in the top-right header actions, never
+      // in the composer card, and renders above the draft at every width.
+      expect(await card.getByTitle("Remote desktop: Local", { exact: true }).count()).toBe(0);
+      const headerBox = (await desktopButton.boundingBox())!;
+      const draftBox = (await textbox.boundingBox())!;
+      expect(headerBox.y + headerBox.height).toBeLessThanOrEqual(draftBox.y);
       expect(await activity.count()).toBe(0);
 
       if (compact) {
@@ -134,10 +141,12 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         );
 
         const targets = await Promise.all(
-          [model, attach, send, remove, location, ...(compact ? [toggle] : [])].map(async (control) => ({
-            box: (await control.boundingBox())!,
-            name: await control.getAttribute("aria-label"),
-          })),
+          [model, attach, send, remove, location, desktopButton, ...(compact ? [toggle] : [])].map(
+            async (control) => ({
+              box: (await control.boundingBox())!,
+              name: await control.getAttribute("aria-label"),
+            }),
+          ),
         );
 
         for (const { box, name } of targets) {
@@ -193,6 +202,25 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       await dialog.waitFor({ state: "hidden" });
       await expect.poll(() => location.evaluate((el) => el === document.activeElement)).toBe(true);
       expect(await textbox.inputValue()).toBe("A draft");
+
+      // The header entry opens the desktop as the second column: beside the
+      // chat on wide landscape screens, folded above it on narrow ones. The
+      // same entry closes it again.
+      await desktopButton.click();
+      const aside = page.locator('aside[aria-label="Remote desktop of Local"]');
+      await aside.waitFor();
+      const asideBox = (await aside.boundingBox())!;
+      const chatBox = (await textbox.boundingBox())!;
+
+      if (compact) {
+        expect(asideBox.y + asideBox.height).toBeLessThanOrEqual(chatBox.y);
+        expect(asideBox.width).toBeGreaterThanOrEqual(width - 1);
+      } else {
+        expect(asideBox.x).toBeGreaterThanOrEqual(chatBox.x + chatBox.width - 1);
+      }
+
+      await desktopButton.click();
+      await aside.waitFor({ state: "hidden" });
     }
 
     const chromiumBrowser = await chromium.launch();

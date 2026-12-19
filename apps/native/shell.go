@@ -27,6 +27,11 @@ type chatHeaderMeta struct {
 	parentLoaded  bool
 	taskKey       string
 	taskTitle     string
+	// desktop* mirror the pane's Runner desktop entry (see embeddedDesktop):
+	// the Web header owns the same toggle outside embedded panes.
+	desktopAvailable  bool
+	desktopOpen       bool
+	desktopRunnerName string
 }
 
 func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
@@ -52,6 +57,28 @@ func chatHeaderMetaFromMessage(msg hostMessage) chatHeaderMeta {
 		meta.taskTitle = strings.TrimSpace(msg.TaskTitle)
 	}
 	return meta
+}
+
+// applyDesktop folds one embeddedDesktop report into the header meta. An
+// unavailable report clears the runner so a stale name can never linger.
+func (m *chatHeaderMeta) applyDesktop(available, open bool, runnerName string) {
+	m.desktopAvailable = available
+	m.desktopOpen = available && open
+	m.desktopRunnerName = ""
+	if available {
+		name := strings.TrimSpace(runnerName)
+		if runes := []rune(name); len(runes) > 128 {
+			name = string(runes[:128])
+		}
+		m.desktopRunnerName = name
+	}
+}
+
+func (m chatHeaderMeta) desktopLabel() string {
+	if m.desktopRunnerName != "" {
+		return "Remote desktop: " + m.desktopRunnerName
+	}
+	return "Remote desktop"
 }
 
 func (m chatHeaderMeta) hasSwitchableParent() bool {
@@ -99,6 +126,7 @@ type workspaceShell struct {
 	setAppearance                                      func(core.Appearance)
 	chatWidth                                          *core.Signal[string]
 	setChatWidth                                       func(string)
+	toggleDesktop                                      func()
 }
 
 func botSubpage(raw string) (botID, section, detail string, ok bool) {
@@ -640,6 +668,9 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 		},
 		s.artifactsPopover(cx, r, size),
 	}
+	if button := s.runnerDesktopButton(cx, size); button != nil {
+		controls = append([]core.Node{button}, controls...)
+	}
 	if tier == tierDesktop && s.chatWidth != nil && s.setChatWidth != nil {
 		controls = append(controls, core.Dynamic(func(btnCx *core.Scope) core.Node {
 			wide := s.chatWidth.Get() == chatWidthWide
@@ -666,6 +697,37 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 		}))
 	}
 	return controls
+}
+
+// runnerDesktopButton is the session-level Remote desktop entry. It mirrors
+// the Web header toggle: the pane owns the panel and reports availability
+// and open state; pressing sends the toggle back to the pane.
+func (s *workspaceShell) runnerDesktopButton(_ *core.Scope, size core.Points) core.Node {
+	if s.chatSessionMeta == nil {
+		return nil
+	}
+	return core.Dynamic(func(btnCx *core.Scope) core.Node {
+		meta := s.chatSessionMeta.Get()
+		if !meta.desktopAvailable {
+			return nil
+		}
+		sizes := shellSizes(btnCx)
+		label := meta.desktopLabel()
+		return ui.IconButton{
+			TestID:   "toggle-runner-desktop",
+			Label:    label,
+			Tooltip:  func() string { return label },
+			Icon:     lucide.Monitor,
+			Size:     size,
+			IconSize: sizes.HeaderIcon,
+			Selected: func() bool { return s.chatSessionMeta.GetUntracked().desktopOpen },
+			OnPress: func() {
+				if s.toggleDesktop != nil {
+					s.toggleDesktop()
+				}
+			},
+		}
+	})
 }
 
 type sessionArtifactsSnapshot struct {

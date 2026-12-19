@@ -67,6 +67,12 @@ not relay video, credentials, or input.
 
 ## Viewer
 
+The Remote desktop entry sits in the top-right session actions on every
+platform: the Web header, or the native shell header in embedded panes. The
+pane reports its availability and open state with `embeddedDesktop`; the
+shell sends `dex-native-desktop-toggle` when its entry is pressed. The
+composer never hosts this entry.
+
 Opening the desktop entry goes straight to the official Viewer — there is
 no intermediate button. Native apps attach a separate WebView without the
 Dex bridge. Browsers open a new tab: the official Viewer sends
@@ -74,9 +80,14 @@ Dex bridge. Browsers open a new tab: the official Viewer sends
 the automatic tab the entry button remains as the fallback. When both
 routes exist the UI offers a Tailnet/Direct choice (Tailnet by default),
 remembers it per Runner, and switching routes opens the new address
-directly. The chat stays mounted as the desktop resizes. Closing the
-panel or changing the binding releases the native view. Reconnect requests
-a fresh address.
+directly.
+
+The panel is the second column beside the chat. Narrow or portrait screens
+fold it above the chat. Narrow native screens open the Viewer full-screen
+with a chat peek instead; the choice follows viewport size, not platform.
+The chat stays mounted as the desktop resizes. Closing the panel or
+changing the binding releases the native view. Reconnect requests a fresh
+address.
 
 Embedded Direct pages are plain HTTP on the LAN. Apple clients allow
 local-network cleartext (`NSAllowsLocalNetworking`). Android gets no

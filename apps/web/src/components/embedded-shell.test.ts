@@ -23,7 +23,7 @@ import { AppProvider } from "../lib/app-state";
 import { artifactPreviewKind } from "../lib/artifact-preview";
 import { artifactLinkTarget, handoffNativeArtifactLink } from "../lib/native-host";
 import { GeneralSettingsPage } from "../routes/general-settings";
-import { BotLayout, buildEmbeddedTitleMessage } from "./bot-layout";
+import { BotLayout, buildEmbeddedDesktopMessage, buildEmbeddedTitleMessage } from "./bot-layout";
 import { Shell } from "./shell";
 
 const agent = "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1";
@@ -267,5 +267,27 @@ test("buildEmbeddedTitleMessage sends channel, automation, and parent metadata i
     automationId: "daily",
     taskKey: "T-57",
     taskTitle: "ACL simplification",
+  });
+});
+
+test("buildEmbeddedDesktopMessage mirrors the header toggle and clears stale runners", () => {
+  expect(
+    buildEmbeddedDesktopMessage("/b/default/s/12", { available: true, open: true, runnerName: "Netcup" }),
+  ).toEqual({
+    op: "embeddedDesktop",
+    route: "/b/default/s/12",
+    available: true,
+    open: true,
+    runnerName: "Netcup",
+  });
+
+  expect(
+    buildEmbeddedDesktopMessage("/b/default", { available: false, open: true, runnerName: "Netcup" }),
+  ).toEqual({
+    op: "embeddedDesktop",
+    route: "/b/default",
+    available: false,
+    open: false,
+    runnerName: "",
   });
 });

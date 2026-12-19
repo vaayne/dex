@@ -32,20 +32,11 @@ import {
 import "./runner-desktop.css";
 
 /**
- * Chat integration: BotLayout owns the desktop panel state and provides this
- * toggle; the session composer consumes it (the BotLayout header is hidden in
- * embedded native panes, the composer is not).
+ * Chat integration: BotLayout owns the desktop panel state and the
+ * top-right toggle (Web header, or the native shell header in embedded
+ * panes via the dex-native-desktop-toggle command). The composer never
+ * hosts this entry.
  */
-export const RunnerDesktopContext = createContext<{
-  open: boolean;
-  toggle: () => void;
-  available: boolean;
-} | null>(null);
-
-export function useRunnerDesktopToggle() {
-  return useContext(RunnerDesktopContext);
-}
-
 type Props = { runnerId: string; runnerName: string; online: boolean; autoOpen?: boolean };
 
 function Viewer({ url }: { url: string }) {
@@ -126,8 +117,10 @@ export function RunnerDesktop({
   const native = isNativeWorkspace();
   const same = hostPlatform() === "macos" && isLocalNativeWorkspace() && runnerId === "local";
 
-  const phone =
-    hostPlatform() === "android" || (hostPlatform() === "ios" && Math.min(screen.width, screen.height) < 700);
+  // Narrow native screens open the Viewer full-screen with a chat peek;
+  // wider ones (including Android tablets) join the split second column.
+  // The distinction is viewport size, never the host platform.
+  const narrow = native && Math.min(screen.width, screen.height) < 700;
 
   const query = useQuery({
     ...getRunnerDesktopOptions({ path: { runnerId } }),
@@ -266,7 +259,7 @@ export function RunnerDesktop({
     else if (full) setFull(false);
     else close();
   });
-  const layout = !onClose ? "full" : phone ? (sheet ? "sheet" : "full") : full ? "full" : "split";
+  const layout = !onClose ? "full" : narrow ? (sheet ? "sheet" : "full") : full ? "full" : "split";
 
   const body = !online ? (
     <p>{runnerName} is offline. Reconnect the Runner and try again.</p>
@@ -364,7 +357,7 @@ export function RunnerDesktop({
   if (!active && !onClose) return content;
 
   return (
-    <section className="desktop-view" data-layout={layout} data-phone={phone}>
+    <section className="desktop-view" data-layout={layout} data-narrow={narrow}>
       {layout === "split" && (
         <div
           className="desktop-grip"
@@ -427,7 +420,7 @@ export function RunnerDesktop({
           </Button>
         )}
         {onClose &&
-          (phone ? (
+          (narrow ? (
             <Button
               variant="ghost"
               size="icon"
