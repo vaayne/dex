@@ -2,7 +2,7 @@
 /* eslint-disable anti-slop/no-runtime-typeof */
 import type { TaskEntry, TaskStatus, TaskSummary, TaskWorkState, ToolItem } from "../api/generated/types.gen";
 import { boardState, statusLabel } from "./tasks";
-import { arg, dexTool, type Step } from "./tools";
+import { arg, resultPayloads, toolCalls, wrappedToolNames, type Step } from "./tools";
 
 export type TaskCardRef = {
   key: string;
@@ -64,31 +64,28 @@ function nonEmptyString(value: string) {
 
 /**
  * Extracts a minimal TaskCard snapshot from a completed Dex task tool call.
- * Only triggers for task_new and status-changing task_update.
+ * Only triggers for task_new and status-changing task_update, directly or wrapped in a
+ * codemode result. A status-changing wrapped task_update cannot be told from a rename in the
+ * code it ran, so the result payload's own status decides there.
  */
 export function taskCardRef(tool: ToolItem): TaskCardRef | undefined {
   if (tool.status !== "done") return undefined;
 
-  const name = dexTool(tool);
+  const wrapped = wrappedToolNames(tool);
+  const isUpdate = wrapped.length ? wrapped.includes("task_update") : toolCalls(tool, "task_update");
+  const isNew = wrapped.length ? wrapped.includes("task_new") : toolCalls(tool, "task_new");
 
-  if (name !== "task_new" && name !== "task_update") return undefined;
+  if (!isNew && !isUpdate) return undefined;
 
-  if (name === "task_update" && !arg(tool, "status").trim()) return undefined;
+  if (!wrapped.length && isUpdate && !arg(tool, "status").trim()) return undefined;
 
-  const start = tool.output.indexOf("{");
-  const end = tool.output.lastIndexOf("}");
+  const data = resultPayloads<RawTaskPayload>(tool.output).find(
+    (payload) => typeof payload.key === "string" && payload.key.trim(),
+  );
 
-  if (start < 0 || end <= start) return undefined;
+  if (!data) return undefined;
 
-  let data: RawTaskPayload | null;
-
-  try {
-    data = JSON.parse(tool.output.slice(start, end + 1));
-  } catch {
-    return undefined;
-  }
-
-  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  if (wrapped.length && isUpdate && !isNew && typeof data.status !== "string") return undefined;
 
   const key = typeof data.key === "string" ? nonEmptyString(data.key) : undefined;
 
