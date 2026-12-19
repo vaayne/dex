@@ -68,10 +68,12 @@ not relay video, credentials, or input.
 ## Viewer
 
 The Remote desktop entry sits in the top-right session actions on every
-platform: the Web header, or the native shell header in embedded panes. The
-pane reports its availability and open state with `embeddedDesktop`; the
-shell sends `dex-native-desktop-toggle` when its entry is pressed. The
-composer never hosts this entry.
+platform: the Web header, or the native shell header in embedded panes. It
+is icon-only everywhere — the Monitor glyph with no visible text; the Runner
+name lives in the tooltip and accessible name. The pane reports its
+availability and open state with `embeddedDesktop`; the shell sends
+`dex-native-desktop-toggle` when its entry is pressed. The composer never
+hosts this entry.
 
 Opening the desktop entry goes straight to the official Viewer — there is
 no intermediate button. Native apps attach a separate WebView without the

@@ -561,6 +561,14 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	// it sends the toggle command back to the pane instead of opening anything here.
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedDesktop","route":"/b/default","available":true,"open":false,"runnerName":"Netcup"}`)
 	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
+	// Icon-only like the Web header entry: no visible Runner name or
+	// "Remote desktop" text; both live in the accessibility label/tooltip.
+	if app.Exists("id:toggle-runner-desktop >> text:Netcup") || app.Exists("id:toggle-runner-desktop >> text:Remote desktop") {
+		t.Fatal("Remote desktop action should show the Monitor icon only, without visible text")
+	}
+	if !app.Exists("role:button Remote desktop: Netcup") {
+		t.Fatal("Remote desktop action should keep its accessible name")
+	}
 	app.AccessibilityAction("id:toggle-runner-desktop", core.ActionActivate)
 	app.WaitUntil(10*time.Second, func() bool {
 		return webCommand(app, "dex-native-desktop-toggle", "true")

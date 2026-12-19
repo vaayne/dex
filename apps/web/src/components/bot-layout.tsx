@@ -419,15 +419,18 @@ function BotPane({ settings }: { settings: Settings }) {
                   {desktopAvailable && desktopRunner ? (
                     <Button
                       type="button"
-                      size="xs"
+                      size="icon-sm"
                       variant="ghost"
                       aria-pressed={desktopOpen}
+                      aria-label={`Remote desktop: ${desktopRunner.name}`}
                       title={`Remote desktop: ${desktopRunner.name}`}
-                      className="max-w-[42vw] gap-1.5 text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                      className={cn(
+                        "size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8 pointer-coarse:size-11",
+                        desktopOpen && "bg-accent text-foreground",
+                      )}
                       onClick={() => setDesktopOpen((value) => !value)}
                     >
                       <Monitor aria-hidden className="size-4 shrink-0" />
-                      <span className="hidden min-w-0 truncate sm:inline">{desktopRunner.name}</span>
                     </Button>
                   ) : null}
                   <BotNavigation bot={settings.bot} sessionId={shown?.id} />

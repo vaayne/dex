@@ -270,6 +270,83 @@ test("buildEmbeddedTitleMessage sends channel, automation, and parent metadata i
   });
 });
 
+test("the Web header Remote desktop entry is icon-only with an accessible name and a 44px touch target", async () => {
+  // Given a signed-in Web (non-embedded) chat whose Runner is the local host.
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWebTest" });
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  const root = createRootRoute({ component: Shell });
+  const bot = createRoute({ getParentRoute: () => root, path: "/b/$botId", component: BotLayout });
+  const main = createRoute({ getParentRoute: () => bot, path: "/", component: () => null });
+
+  const router = createRouter({
+    routeTree: root.addChildren([bot.addChildren([main])]),
+    history: createMemoryHistory({ initialEntries: ["/b/default"] }),
+  });
+
+  const client = new QueryClient();
+
+  const fixture: Bot = {
+    id: "default",
+    name: "Dex QA",
+    provider: "faux",
+    modelId: "echo",
+    thinkingLevel: "off",
+    fallbackProvider: "",
+    fallbackModelId: "",
+    instructions: "",
+    workdir: { runnerId: "", path: "" },
+  };
+
+  const session: Session = {
+    id: 1,
+    channel: "web",
+    main: true,
+    runnerEditable: false,
+    cwd: "",
+    title: "",
+    createdAt: 0,
+    updatedAt: 0,
+    busy: false,
+    settings: {},
+  };
+
+  client.setQueryData(listBotsOptions().queryKey, { bots: [fixture] });
+  client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, fixture);
+  client.setQueryData(getSettingsOptions().queryKey, {
+    providers: [],
+    builtins: [],
+    apis: {},
+    quietHours: { start: "", end: "", timezone: "UTC" },
+  });
+  client.setQueryData(getMainSessionOptions({ path: { botId: "default" } }).queryKey, session);
+  client.setQueryData(getSessionOptions({ path: { botId: "default", sessionId: 1 } }).queryKey, session);
+  await router.load();
+
+  // When the header renders the session actions.
+  const html = renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(AppProvider, null, createElement(RouterProvider, { router })),
+    ),
+  );
+
+  // Then the entry shows the Monitor icon alone: the Runner name and the
+  // "Remote desktop" wording live only in aria-label/title, the open state
+  // is reported, and the touch target is 44px (size-11) dropping to the
+  // 32px pointer size at sm, like the neighbouring session actions.
+  const labelAt = html.indexOf('aria-label="Remote desktop: Local"');
+  expect(labelAt).toBeGreaterThanOrEqual(0);
+  const buttonHtml = html.slice(html.lastIndexOf("<button", labelAt), html.indexOf("</button>", labelAt));
+  expect(buttonHtml).toContain('title="Remote desktop: Local"');
+  expect(buttonHtml).toContain('aria-pressed="false"');
+  expect(buttonHtml).toContain("<svg");
+  expect(buttonHtml).not.toMatch(/>\s*Local\s*<\//);
+  expect(buttonHtml).not.toMatch(/>\s*Remote desktop[^<]*<\//);
+  expect(buttonHtml).toMatch(/\bsize-11\b/);
+  expect(buttonHtml).toContain("sm:size-8");
+});
+
 test("buildEmbeddedDesktopMessage mirrors the header toggle and clears stale runners", () => {
   expect(
     buildEmbeddedDesktopMessage("/b/default/s/12", { available: true, open: true, runnerName: "Netcup" }),

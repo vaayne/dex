@@ -83,6 +83,18 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       const settings = [model, location];
       const desktopButton = page.getByTitle("Remote desktop: Local", { exact: true });
       await desktopButton.waitFor();
+      // In a browser the entry opens the Viewer tab directly and closes the
+      // panel again (covered by runner-desktop.e2e.ts). Block the popup so
+      // the fallback panel stays mounted for the layout checks below.
+      await page.evaluate(() => {
+        window.open = () => null;
+      });
+      // Icon-only entry: the Monitor glyph is the only visible content; the
+      // Runner name lives in the aria-label/tooltip, never as visible text.
+      expect(await desktopButton.getAttribute("aria-label")).toBe("Remote desktop: Local");
+      expect(await desktopButton.getAttribute("aria-pressed")).toBe("false");
+      expect((await desktopButton.textContent())?.trim()).toBe("");
+      expect(await desktopButton.locator("svg").count()).toBe(1);
       // The Remote desktop entry lives in the top-right header actions, never
       // in the composer card, and renders above the draft at every width.
       expect(await card.getByTitle("Remote desktop: Local", { exact: true }).count()).toBe(0);
@@ -207,6 +219,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       // chat on wide landscape screens, folded above it on narrow ones. The
       // same entry closes it again.
       await desktopButton.click();
+      await expect.poll(() => desktopButton.getAttribute("aria-pressed")).toBe("true");
       const aside = page.locator('aside[aria-label="Remote desktop of Local"]');
       await aside.waitFor();
       const asideBox = (await aside.boundingBox())!;
@@ -220,6 +233,7 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       }
 
       await desktopButton.click();
+      await expect.poll(() => desktopButton.getAttribute("aria-pressed")).toBe("false");
       await aside.waitFor({ state: "hidden" });
     }
 
