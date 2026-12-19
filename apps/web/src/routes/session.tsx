@@ -5,7 +5,7 @@ import { useBotSettings, useBotId } from "../lib/bot-scope";
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDown, Clock, GitBranch, Monitor, Send } from "lucide-react";
+import { ArrowDown, Clock, GitBranch, Send } from "lucide-react";
 import type { Attachment, UserItem, MessageInput, Session as SessionInfo } from "../api/generated/types.gen";
 import {
   getSessionOptions,
@@ -43,7 +43,6 @@ import {
   sessionSettingsSaveKey,
 } from "../components/session-settings";
 import { sessionRunnerSaveKey, useUnconfirmedLocation } from "../components/session-runner";
-import { useRunnerDesktopToggle } from "../components/runner-desktop";
 import {
   sessionDraftEvent,
   putSessionDraft,
@@ -391,8 +390,6 @@ function Session({
   const effectiveRunner = session.data
     ? effectiveSessionRunner(session.data, settings.bot)
     : settings.bot.workdir.runnerId || "local";
-
-  const desktopToggle = useRunnerDesktopToggle();
 
   const effectiveCwd = session.data ? effectiveSessionCwd(session.data, settings.bot) : "";
   const modelReady = model.ok || (!isCli && fallback.ok);
@@ -822,22 +819,6 @@ function Session({
             session.data ? (
               <>
                 <SessionModel session={session.data} settings={settings} />
-                {desktopToggle?.available ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    aria-pressed={desktopToggle.open}
-                    title={`Remote desktop: ${runnerName(effectiveRunner)}`}
-                    className="h-8 max-w-full gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
-                    onClick={desktopToggle.toggle}
-                  >
-                    <Monitor aria-hidden className="size-3.5 shrink-0" />
-                    <span className="hidden min-w-0 truncate @2xl/composer:block">
-                      {runnerName(effectiveRunner)}
-                    </span>
-                  </Button>
-                ) : null}
                 <SessionLocationTrigger
                   triggerRef={locationTriggerRef}
                   cwd={effectiveCwd}

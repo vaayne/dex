@@ -55,7 +55,7 @@
   width: 100%;
   height: 42%;
 }
-.desktop-view[data-phone="true"] button {
+.desktop-view[data-narrow="true"] button {
   min-width: 44px;
   min-height: 44px;
 }

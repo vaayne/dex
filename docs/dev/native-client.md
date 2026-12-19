@@ -126,7 +126,10 @@ not UI state. Quick Ask and the native store use the same workspace client.
   its listeners. Android sends a readiness event after it adds the page token.
   The host sends `dex-native-navigate` when it selects a different Web route.
   Web confirms the route with `embeddedRoute`, sends a child session title
-  with `embeddedTitle`, and reports open overlays with `embeddedOverlay`.
+  with `embeddedTitle`, reports the Runner desktop entry for the shell
+  header with `embeddedDesktop` (the shell answers with
+  `dex-native-desktop-toggle`), and reports open overlays with
+  `embeddedOverlay`.
   The [quota bridge](web.md#cli-quota) supplies the sidebar, drawer and Pad rail.
   Closing quota details returns keyboard focus to the entry or to the control
   that opened the drawer if the drawer has closed.

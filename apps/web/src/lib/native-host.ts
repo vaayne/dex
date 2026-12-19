@@ -26,6 +26,7 @@ type HostMessage =
       taskKey?: string;
       taskTitle?: string;
     }
+  | { op: "embeddedDesktop"; route: string; available: boolean; open: boolean; runnerName: string }
   | { op: "embeddedOverlay"; open: boolean }
   | { op: "authRequired" }
   | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }
