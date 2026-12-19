@@ -490,7 +490,7 @@ function FullShell() {
   return (
     <ShellContext.Provider value={shell}>
       <div
-        className="dex-shell flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0"
+        className="dex-shell relative flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0"
         data-sidebar-open={sidebarOpen && !nativeMobileTabs ? "" : undefined}
         data-sidebar-rail={sidebarMode === "rail" && !nativeMobileTabs ? "" : undefined}
       >
@@ -609,6 +609,7 @@ function FullShell() {
             className="max-w-[85vw] max-sm:w-full max-sm:max-w-none max-sm:border-r-0"
             compact={false}
             mobileDrawer
+            sessions={summary.data?.sessions}
             onNavigate={() => setMenu(false)}
             onSearch={shell.openSearch}
             lead={

@@ -126,6 +126,9 @@ func parentRoute(r nativeRoute, sessionParent *nativeRoute, listParent nativeRou
 	return nil
 }
 
+// sidebarSessionsSection lists the active Bot's Main and live child Sessions
+// under the Bots section, so a touch tablet switches Sessions without an
+// overlay. The full list stays one tap away under All sessions.
 func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bindBack func(func() bool)) core.Node {
 	s.artifactViewer = newArtifactViewer(cx)
 	cx.Effect(func() {
