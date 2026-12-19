@@ -34,6 +34,9 @@ const (
 	MethodSpawned = "spawned"
 	MethodStdout  = "stdout"
 
+	CapDesktopStatus    = "tailremote"
+	MethodDesktopStatus = "desktop-status"
+
 	MethodExec      = "exec"
 	MethodRead      = "read"
 	MethodWrite     = "write"
@@ -67,6 +70,16 @@ type Ready struct {
 }
 
 func (r Ready) HasCapability(name string) bool { return slices.Contains(r.Capabilities, name) }
+
+// Desktop reports the availability of the official TailRemote Viewer.
+type Desktop struct {
+	Supported bool   `json:"supported"`
+	Running   bool   `json:"running"`
+	Hint      string `json:"hint,omitempty"`
+	// TailRemoteURL is the address an externally installed tailremote reported,
+	// when one is running. Dex never bundles or runs tailremote code itself.
+	TailRemoteURL string `json:"tailRemoteUrl,omitempty"`
+}
 
 // Identity names one call, so a cancel notification can stop it and so output can follow
 // its call. Every params message embeds it.

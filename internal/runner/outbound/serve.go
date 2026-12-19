@@ -50,7 +50,7 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     append([]string{MethodSpawn}, meta.Capabilities...),
+		Capabilities:     append([]string{MethodSpawn, CapDesktopStatus}, meta.Capabilities...),
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -148,6 +148,12 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 			return nil, errors.New("expected a positive CLI process group")
 		}
 		return CLIGroupResult{Exists: cliproc.GroupExists(params.Group)}, nil
+	case MethodDesktopStatus:
+		var params PathParams
+		if err := decode(req.Params, &params); err != nil {
+			return nil, err
+		}
+		return DesktopStatus(ctx), nil
 	case MethodSpawn:
 		var params SpawnParams
 		if err := decode(req.Params, &params); err != nil {

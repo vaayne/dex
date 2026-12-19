@@ -1365,6 +1365,25 @@ export type RunnerConfig = {
     autoPause?: boolean;
 };
 
+export type RunnerDesktop = {
+    /**
+     * Whether the Runner platform can serve a desktop at all.
+     */
+    supported: boolean;
+    /**
+     * Whether TailRemote reports an HTTPS Viewer address.
+     */
+    running: boolean;
+    /**
+     * How to enable a desktop server when none is running.
+     */
+    hint?: string;
+    /**
+     * HTTPS Viewer origin without credentials, query parameters, or fragments.
+     */
+    tailRemoteUrl?: string;
+};
+
 export type RunnerStatus = {
     online: boolean;
     os?: string;
@@ -3807,6 +3826,37 @@ export type TestRunnerResponses = {
 };
 
 export type TestRunnerResponse = TestRunnerResponses[keyof TestRunnerResponses];
+
+export type GetRunnerDesktopData = {
+    body?: never;
+    path: {
+        runnerId: string;
+    };
+    query?: never;
+    url: '/api/settings/runners/{runnerId}/desktop';
+};
+
+export type GetRunnerDesktopErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetRunnerDesktopError = GetRunnerDesktopErrors[keyof GetRunnerDesktopErrors];
+
+export type GetRunnerDesktopResponses = {
+    /**
+     * Desktop status.
+     */
+    200: RunnerDesktop;
+};
+
+export type GetRunnerDesktopResponse = GetRunnerDesktopResponses[keyof GetRunnerDesktopResponses];
 
 export type ForgetRunnerHostKeyData = {
     body?: never;

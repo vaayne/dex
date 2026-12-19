@@ -1,0 +1,111 @@
+.desktop-host {
+  position: relative;
+  flex-direction: row;
+}
+.desktop-aside {
+  width: var(--desktop-share, 66%);
+  flex: none;
+  min-height: 0;
+}
+.desktop-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--background);
+  border-left: 1px solid var(--border);
+}
+.desktop-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.desktop-grip {
+  position: absolute;
+  inset: 0 auto 0 -8px;
+  width: 20px;
+  cursor: col-resize;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  color: var(--muted-foreground);
+  z-index: 2;
+}
+.desktop-grip svg {
+  background: var(--background);
+  border-radius: 4px;
+}
+.desktop-aside:has([data-layout="full"]) {
+  width: 0;
+}
+.desktop-view[data-layout="full"] {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.desktop-host:has([data-layout="sheet"]) {
+  flex-direction: column-reverse;
+}
+.desktop-aside:has([data-layout="sheet"]) {
+  width: 100%;
+  height: 42%;
+}
+.desktop-view[data-phone="true"] button {
+  min-width: 44px;
+  min-height: 44px;
+}
+@media (orientation: portrait), (max-width: 760px) {
+  .desktop-host {
+    flex-direction: column-reverse;
+  }
+  .desktop-aside {
+    width: 100%;
+    height: var(--desktop-share, 46%);
+  }
+  .desktop-grip {
+    inset: auto 0 -8px;
+    width: auto;
+    height: 20px;
+    cursor: row-resize;
+  }
+  .desktop-grip svg {
+    transform: rotate(90deg);
+  }
+}
+.desktop-view[data-layout="sheet"] {
+  padding-bottom: 20px;
+}
+.desktop-view .chat-handle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 20px;
+  min-height: 20px !important;
+  touch-action: none;
+}
+.chat-handle span {
+  background: var(--muted-foreground);
+  height: 4px;
+  width: 40px;
+  border-radius: 4px;
+}
+.desktop-view:has(.desktop-grip) {
+  padding-left: 12px;
+}
+@media (orientation: portrait), (max-width: 760px) {
+  .desktop-view:has(.desktop-grip) {
+    padding-left: 0;
+    padding-bottom: 12px;
+  }
+  .desktop-aside:has([data-layout="full"]) {
+    height: 0;
+  }
+}

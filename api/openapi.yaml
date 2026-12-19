@@ -869,6 +869,21 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/runners/{runnerId}/desktop:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    get:
+      operationId: getRunnerDesktop
+      description: Check TailRemote on the local machine or an outbound Runner. SSH connections do not support this operation.
+      responses:
+        "200":
+          description: Desktop status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerDesktop" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners/{runnerId}/forget-host-key:
     parameters:
       - $ref: "#/components/parameters/RunnerId"
@@ -4779,6 +4794,23 @@ components:
         template: { type: string }
         timeoutSeconds: { type: integer }
         autoPause: { type: boolean }
+
+    RunnerDesktop:
+      type: object
+      required: [supported, running]
+      properties:
+        supported:
+          type: boolean
+          description: Whether the Runner platform can serve a desktop at all.
+        running:
+          type: boolean
+          description: Whether TailRemote reports an HTTPS Viewer address.
+        hint:
+          type: string
+          description: How to enable a desktop server when none is running.
+        tailRemoteUrl:
+          type: string
+          description: HTTPS Viewer origin without credentials, query parameters, or fragments.
 
     RunnerStatus:
       type: object

@@ -216,6 +216,19 @@ For foreground use, run `dex-agent run` as the install account, or run
 `$XDG_STATE_HOME/dex-agent`, `~/.local/state/dex-agent` on Linux, or
 `~/Library/Application Support/dex-agent` on macOS.
 
+## Remote desktop
+
+In a chat, select **Remote desktop** for the current Bot and session. Dex
+supports the local workspace host and outbound Runners. SSH connections
+do not provide desktop discovery. Use a different device to view the host.
+
+Install [TailRemote](https://github.com/LewisOrton/tailremote) on the host.
+Enable Tailscale mode and check the HTTPS address with `tailremote status`.
+The viewing device must have access to the host on the tailnet. Open the
+Viewer and follow its authentication prompts. Dex does not accept Direct links.
+
+See [Remote desktop](dev/remote-desktop.md) for the protocol and limits.
+
 ## Limits
 
 If a connection drops after Dex sent a request, Dex cannot tell whether the command ran. Inspect
