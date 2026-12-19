@@ -167,6 +167,50 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expectWidth(52);
 });
 
+test("docks the 320px sidebar on a touch tablet instead of the drawer", async ({ app, browser }) => {
+  await app.open("/b/default");
+  const origin = new URL(await browser.url()).origin;
+  const tabletBrowser = await chromium.launch();
+
+  try {
+    const tablet = await tabletBrowser.newPage({
+      viewport: { width: 768, height: 1024 },
+      hasTouch: true,
+    });
+
+    await tablet.goto(origin + "/b/default");
+
+    const index = await tablet.evaluate(() =>
+      Array.from(document.querySelectorAll('aside[aria-label="Sidebar"]')).findIndex(
+        (el) => el.getBoundingClientRect().width === 320,
+      ),
+    );
+
+    if (index < 0) throw new Error("No 320px docked sidebar on the touch tablet");
+    const sidebar = tablet.locator('aside[aria-label="Sidebar"]').nth(index);
+    await sidebar.waitFor({ state: "visible" });
+    const box = await sidebar.boundingBox();
+
+    if (!box) throw new Error("Docked tablet sidebar not visible");
+    expect(box.width).toBe(320);
+    expect(await tablet.getByRole("button", { name: /^Open navigation/ }).count()).toBe(0);
+
+    const board = sidebar.locator('a[href="/board"]');
+    await board.waitFor({ state: "visible" });
+    expect((await board.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+    const sessions = sidebar.getByRole("navigation", { name: "Sessions" });
+    await sessions.waitFor({ state: "visible" });
+    await sessions.getByRole("link", { name: "Main chat" }).waitFor({ state: "visible" });
+    const all = sessions.getByRole("link", { name: "All sessions" });
+    await all.waitFor({ state: "visible" });
+    await all.tap();
+    await expect.poll(() => tablet.url()).toContain("/sessions?bot=default");
+  } finally {
+    await tabletBrowser.close();
+  }
+});
+
 test("shows running work in Activity instead of the sidebar and drawer", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1280, height: 800 });
   await app.open("/board");

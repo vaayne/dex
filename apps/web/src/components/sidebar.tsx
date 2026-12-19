@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Cable, CalendarClock, FolderOpen, ListTodo, Plus, Search, Settings } from "lucide-react";
-import type { Bot } from "../api/generated/types.gen";
+import type { BoardAttentionSession, Bot } from "../api/generated/types.gen";
 import { getSettingsOptions, listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotContext } from "../lib/bot-scope";
 import { useApp } from "../lib/app-state";
@@ -48,6 +48,7 @@ export function Sidebar({
   compact: savedCompact = false,
   mobileDrawer = false,
   resize,
+  sessions,
 }: {
   path: string;
   openBot?: string;
@@ -60,6 +61,8 @@ export function Sidebar({
   compact?: boolean;
   mobileDrawer?: boolean;
   resize?: SidebarResize;
+  /** Live Sessions for the open Bot. Only the docked touch-Pad sidebar passes these. */
+  sessions?: readonly BoardAttentionSession[];
 }) {
   const bots = useQuery(listBotsOptions());
   const [creating, setCreating] = useState(false);
@@ -233,6 +236,7 @@ export function Sidebar({
         attentionCount={attentionCount}
         automationFailed={anyAutomationFailed}
         compact={compact}
+        touchRows={mobileDrawer}
       />
       <div
         className={cn(
@@ -288,8 +292,11 @@ export function Sidebar({
             </p>
           ) : null}
         </nav>
+        {sessions && openBot ? (
+          <SessionsNav path={path} botId={openBot} sessions={sessions} onNavigate={onNavigate} />
+        ) : null}
       </div>
-      <Footer area={area} compact={compact} />
+      <Footer area={area} compact={compact} touchRows={mobileDrawer} />
       <WorkspaceSwitcher
         compact={compact}
         className={cn(
@@ -332,11 +339,13 @@ function WorkspaceNav({
   attentionCount,
   automationFailed,
   compact,
+  touchRows = false,
 }: {
   area: string | undefined;
   attentionCount: number;
   automationFailed: boolean;
   compact: boolean;
+  touchRows?: boolean;
 }) {
   const boardLabel = attentionCount
     ? `Board, ${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention`
@@ -348,6 +357,7 @@ function WorkspaceNav({
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
     compact ? "relative size-9 justify-center rounded-lg p-0" : "w-full",
+    !compact && touchRows && "h-auto min-h-11",
   );
 
   return (
@@ -430,7 +440,15 @@ function WorkspaceNav({
 }
 
 /** Settings stays anchored in a single compact row at the bottom of the sidebar. */
-function Footer({ area, compact }: { area: string | undefined; compact: boolean }) {
+function Footer({
+  area,
+  compact,
+  touchRows = false,
+}: {
+  area: string | undefined;
+  compact: boolean;
+  touchRows?: boolean;
+}) {
   const settings = useQuery(getSettingsOptions());
   const errors = settings.data?.providers.filter((p) => p.error).length ?? 0;
   const label = `${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`;
@@ -440,6 +458,7 @@ function Footer({ area, compact }: { area: string | undefined; compact: boolean 
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
     compact ? "relative size-9 justify-center rounded-lg p-0" : "w-full",
+    !compact && touchRows && "h-auto min-h-11",
   );
 
   const dot = "absolute top-1.5 right-1.5 size-2 rounded-full";
@@ -471,6 +490,90 @@ function Footer({ area, compact }: { area: string | undefined; compact: boolean 
             <span role="img" aria-label={label} title={label} className="size-2 rounded-full bg-red" />
           )
         ) : null}
+      </Link>
+    </nav>
+  );
+}
+
+const sessionStateRank = { attention: 0, running: 1, queued: 2, offline: 3, done: 4, failed: 4 } as const;
+
+/**
+ * The open Bot's Main and live child Sessions, under Bots. Rendered only by
+ * the docked touch-Pad sidebar, where switching Sessions must not need an
+ * overlay; desktop and phone sidebars keep using the Activity panel.
+ */
+function SessionsNav({
+  path,
+  botId,
+  sessions,
+  onNavigate,
+}: {
+  path: string;
+  botId: string;
+  sessions: readonly BoardAttentionSession[];
+  onNavigate?: () => void;
+}) {
+  const children = sessions
+    .filter((session) => session.botId === botId && !session.main)
+    .sort((a, b) => {
+      const rank = sessionStateRank[a.state] - sessionStateRank[b.state];
+
+      if (rank) return rank;
+
+      return (b.lastActivityAt ?? b.since ?? 0) - (a.lastActivityAt ?? a.since ?? 0);
+    })
+    .slice(0, 8);
+
+  const item = cn(
+    "flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+    current,
+  );
+
+  const mainPath = `/b/${botId}`;
+
+  return (
+    <nav aria-label="Sessions" className="mt-2 flex flex-col gap-0.5">
+      <div className="px-2 py-1 text-xs font-semibold text-muted-foreground">Sessions</div>
+      <Link
+        to="/b/$botId"
+        params={{ botId }}
+        aria-current={path === mainPath ? "page" : undefined}
+        className={cn(item, path === mainPath ? "font-semibold text-foreground" : "text-muted-foreground")}
+        onClick={onNavigate}
+      >
+        <span className="min-w-0 flex-1 truncate">Main chat</span>
+      </Link>
+      {children.map((session) => {
+        const href = `${mainPath}/s/${session.id}`;
+        const label = session.title.trim() || `Session #${session.id}`;
+
+        return (
+          <Link
+            key={session.id}
+            to="/b/$botId/s/$sessionId"
+            params={{ botId, sessionId: String(session.id) }}
+            aria-current={path === href ? "page" : undefined}
+            title={label}
+            className={cn(item, path === href ? "font-semibold text-foreground" : "text-muted-foreground")}
+            onClick={onNavigate}
+          >
+            {session.state === "attention" ? (
+              <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" />
+            ) : session.state === "running" ? (
+              <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-green" />
+            ) : null}
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+          </Link>
+        );
+      })}
+      <Link
+        to="/sessions"
+        search={{ bot: botId }}
+        aria-current={path.startsWith("/sessions") ? "page" : undefined}
+        className={cn(item, "font-medium text-muted-foreground")}
+        onClick={onNavigate}
+      >
+        <span className="min-w-0 flex-1 truncate">All sessions</span>
       </Link>
     </nav>
   );

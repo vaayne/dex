@@ -204,14 +204,22 @@ func TestUserAdaptsShellAcrossMobilePadAndDesktopSizes(t *testing.T) {
 		nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}),
 	)
 
-	// When opened in portrait tablet (Pad tier), the 56pt icon rail shows and the warm canvas mounts.
+	// When opened in portrait tablet (Pad tier), the docked sidebar shows at a
+	// fixed touch width beside the warm canvas, with its own Sessions section.
 	canvasID := app.WaitFor(workspaceView, 15*time.Second).ID
-	app.WaitFor("id:pad-rail", 10*time.Second)
-	if app.Find("id:route-header").WindowFrame().Origin.X < padRailWidth {
-		t.Fatal("Pad heading overlaps the rail column")
+	sidebarFrame := app.WaitFor("id:desktop-sidebar", 10*time.Second).WindowFrame()
+	if sidebarFrame.Size.Width < 320 || sidebarFrame.Size.Width > 360 {
+		t.Fatalf("Pad sidebar width = %v, want 320-360", sidebarFrame.Size.Width)
 	}
-	if app.Exists("id:desktop-sidebar") {
-		t.Fatal("Pad tier should not show the docked wide sidebar")
+	if app.Find("id:route-header").WindowFrame().Origin.X < sidebarFrame.Size.Width {
+		t.Fatal("Pad heading overlaps the docked sidebar")
+	}
+	if app.Exists("id:pad-rail") {
+		t.Fatal("Pad tier should not show the icon rail on touch")
+	}
+	app.WaitFor("id:sidebar-sessions", 10*time.Second)
+	if !app.Exists("id:sidebar-status") || !app.Exists("id:sidebar-server-status") {
+		t.Fatal("Pad sidebar should group quota and server status in its footer")
 	}
 
 	if app.Exists("role:button Toggle Sidebar") || len(app.QueryMounted("id:tab-bar")) != 0 {
@@ -961,7 +969,7 @@ func TestUserRestoresMobileRouteUnlessOpeningALink(t *testing.T) {
 	app.DragAt("id:mobile-content", core.Point{X: 12, Y: 230}, core.Point{X: 20}, core.Point{X: 130})
 	app.SelectTab("id:tab-bar", 0)
 	app.Resize(640, 852)
-	app.WaitFor("id:pad-rail", time.Second)
+	app.WaitFor("id:desktop-sidebar", time.Second)
 	// Then navigation and tier changes keep the same document.
 	if app.FindMounted(workspaceView).ID != id {
 		t.Fatal("replaced canvas after widget launch")
@@ -1052,17 +1060,17 @@ func TestUserOpensQuotaOnActiveCanvas(t *testing.T) {
 	app.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
-	// When an old canvas sends a quota, the rail ignores it.
+	// When an old canvas sends a quota, the sidebar footer ignores it.
 	send := func(route string) {
 		app.Emit(workspaceView, "hostMessage", `{"op":"embeddedQuota","route":"`+route+`","quota":{"current":true,"label":"Codex 62%","name":"Codex","mode":"Used","windows":[{"label":"5h","value":62,"text":"62%"}]}}`)
 	}
 	send("/b/default/s/9")
-	if app.Exists("id:rail-quota") {
+	if app.Exists("id:sidebar-quota") {
 		t.Fatal("stale quota")
 	}
 	send("/b/default")
-	app.WaitFor("id:rail-quota", 10*time.Second)
-	app.Press("id:rail-quota")
+	app.WaitFor("id:sidebar-quota", 10*time.Second)
+	app.Press("id:sidebar-quota")
 	// Then the same canvas opens the details, and the entry follows the layout.
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-open", "true") })
 	app.Resize(1280, 800)

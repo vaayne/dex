@@ -41,6 +41,28 @@ const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
 const desktopSidebarQuery = "(min-width: 1024px)";
 
+// Touch tablets (iPad portrait) dock a fixed 320px sidebar beside the page
+// instead of the icon rail plus covering drawer. Pointer windows at the
+// same width keep the rail, so a resized desktop window is unchanged.
+const padTouchSidebarQuery =
+  "(min-width: 640px) and (max-width: 1023.98px) and (min-height: 500px) and (pointer: coarse)";
+
+export const padSidebarWidth = 320;
+
+function usePadTouchSidebar() {
+  const [pad, setPad] = useState(() => matchMedia(padTouchSidebarQuery).matches);
+
+  useEffect(() => {
+    const query = matchMedia(padTouchSidebarQuery);
+    const onChange = (event: MediaQueryListEvent) => setPad(event.matches);
+    query.addEventListener("change", onChange);
+
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+
+  return pad;
+}
+
 type SidebarMode = "open" | "rail" | "collapsed";
 
 function useSidebarLayout() {
@@ -53,7 +75,10 @@ function useSidebarLayout() {
   const [width, setWidth] = useState(() => {
     const saved = Number(localStorage.getItem(sidebarWidthKey));
 
-    return saved >= sidebarWidth.min && saved <= sidebarWidth.max ? saved : sidebarWidth.default;
+    if (saved >= sidebarWidth.min && saved <= sidebarWidth.max) return saved;
+
+    // Coarse pointers (iPad landscape) start in the same 320px band as portrait.
+    return matchMedia("(pointer: coarse)").matches ? padSidebarWidth : sidebarWidth.default;
   });
 
   const commit = useCallback((next: SidebarMode, nextWidth: number) => {
@@ -184,6 +209,7 @@ function FullShell() {
     setSearchOpen(open);
   }, []);
 
+  const padTouch = usePadTouchSidebar();
   const { mode: sidebarMode, width, commit, toggle: toggleSidebar } = useSidebarLayout();
   const sidebarOpen = sidebarMode !== "collapsed";
   const location = useRouterState({ select: (s) => s.location });
@@ -399,6 +425,9 @@ function FullShell() {
     setMenu(false);
   }
 
+  // The docked Pad sidebar replaces the drawer; never leave it open behind it.
+  if (padTouch && menu) setMenu(false);
+
   // After navigation, focus moves to the page title, so keyboard and screen reader users land on
   // the new page.
   useEffect(() => {
@@ -458,7 +487,19 @@ function FullShell() {
         >
           Skip to content
         </a>
-        {!nativeMobileTabs ? (
+        {!nativeMobileTabs && padTouch ? (
+          <Sidebar
+            path={path}
+            openBot={routeBot}
+            statuses={statuses}
+            attentionCount={attentionCount}
+            className="w-[320px]"
+            mobileDrawer
+            sessions={summary.data?.sessions}
+            onSearch={shell.openSearch}
+            lead={null}
+          />
+        ) : !nativeMobileTabs ? (
           <Sidebar
             path={path}
             openBot={routeBot}
@@ -516,7 +557,7 @@ function FullShell() {
         </div>
         {activityOpen && toggleActivity && <ActivityPanel close={toggleActivity} />}
       </div>
-      <Dialog open={menu} onOpenChange={setMenu}>
+      <Dialog open={menu && !padTouch} onOpenChange={setMenu}>
         <DialogContent
           showCloseButton={false}
           aria-label="Navigation"

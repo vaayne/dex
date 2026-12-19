@@ -17,9 +17,12 @@ Dex uses a native shell with one warm WebView for each open workspace. See
 
 - **Native shell:** All platforms share one responsive `SidebarShell` driven by
   window size. Mobile (`width < 640` or `height < 500`) uses bottom tabs on
-  iOS and Android. Pad (`640 <= width < 1024` and `height >= 500`) uses a
-  56pt rail. macOS also has a drawer at both sizes. Desktop (`width >= 1024`
-  and `height >= 500`) docks the sidebar. Only macOS can collapse it.
+  iOS and Android. On touch tablets, Pad (`640 <= width < 1024` and
+  `height >= 500`) and Desktop (`width >= 1024` and `height >= 500`) both dock
+  the full sidebar clamped to 320-360pt, with no icon rail or covering drawer
+  and at least 44pt touch targets. Pointer Pad keeps the 56pt rail. macOS
+  also has a drawer at both sizes. Desktop docks the sidebar for every
+  platform. Only macOS can collapse it.
   NSGo owns the macOS
   title bar, material, and menus. Native owns the sidebar/rail/drawer,
   Live Sessions, All sessions, Search, and the header (the `[Bot ▾]` menu,
@@ -127,7 +130,7 @@ not UI state. Quick Ask and the native store use the same workspace client.
   The host sends `dex-native-navigate` when it selects a different Web route.
   Web confirms the route with `embeddedRoute`, sends a child session title
   with `embeddedTitle`, and reports open overlays with `embeddedOverlay`.
-  The [quota bridge](web.md#cli-quota) supplies the sidebar, drawer and Pad rail.
+  The [quota bridge](web.md#cli-quota) supplies the sidebar, drawer and pointer Pad rail.
   Closing quota details returns keyboard focus to the entry or to the control
   that opened the drawer if the drawer has closed.
   On phones, the embedded General page shows quota above its settings.
@@ -225,8 +228,13 @@ for the server contract.
   global section lists Board, Automations (`/automations`, with `?bot=$botId`
   filter; `/b/$botId/automations` canonicalizes here), Artifacts, and
   Integrations. Bot rows show `[BotAvatar] [name] [status dot]` with a desktop
-  context menu and no inline action buttons. The sidebar and drawer do not
-  embed a Sessions section. The header always shows the compact live status
+  context menu and no inline action buttons. On touch tablets, the docked
+  sidebar adds a Sessions section below Bots for the active Bot (Main chat and
+  live child Sessions from Board attention, capped at eight, plus All
+  sessions); the pointer sidebar and drawer embed no Sessions section. The
+  docked footer is a separate status area: CLI quota above the connected
+  server/workspace row and Settings, set off by a rule from navigation. The
+  header always shows the compact live status
   pill at the far right across Desktop, Pad, and Mobile. Below 640pt wide or 500pt high,
   Activity opens a bottom sheet. Otherwise, a 300pt panel overlays the right
   edge below 1280pt and docks at 1280pt or wider. Navigation closes a sheet
