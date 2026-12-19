@@ -16,6 +16,8 @@ import android.os.Bundle;
 import android.os.Message;
 import android.os.Process;
 import android.util.Base64;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -29,7 +31,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.TextView;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -313,13 +319,48 @@ public final class WorkspaceView extends FrameLayout {
             // The request deadline releases the interception thread on a bad response.
         }
     }
-    private WebView viewer;
+    private View viewer;
+
+    private View createViewer(String url) {
+        WebView view = null;
+        try {
+            if (origin != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                // Use the Dex workspace identity, including its port, never the Viewer hostname.
+                String workspace = local ? "local" : origin.toString();
+                String profile = "dex-viewer-" + UUID.nameUUIDFromBytes(workspace.getBytes(StandardCharsets.UTF_8));
+                view = new WebView(getContext());
+                WebViewCompat.setProfile(view, profile);
+                if (profile.equals(WebViewCompat.getProfile(view).getName())) return loadViewer(view, url);
+            }
+        } catch (RuntimeException | LinkageError unavailable) {
+            // A provider can reject profile creation even if it reports support.
+        }
+        if (view != null) view.destroy();
+        TextView message = new TextView(getContext());
+        message.setGravity(Gravity.CENTER);
+        message.setText("Remote desktop is disabled because this workspace cannot be isolated. Update Android System WebView and try again.");
+        return message;
+    }
+
+    private WebView loadViewer(WebView view, String url) {
+        WebSettings prefs = view.getSettings();
+        prefs.setJavaScriptEnabled(true);
+        prefs.setDomStorageEnabled(true);
+        prefs.setAllowFileAccess(false);
+        prefs.setAllowContentAccess(false);
+        prefs.setMediaPlaybackRequiresUserGesture(false);
+        prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        view.setWebViewClient(new WebViewClient());
+        view.setWebChromeClient(new WebChromeClient());
+        view.loadUrl(url);
+        return view;
+    }
 
     private void closeViewer() {
         if (viewer == null) return;
-        viewer.stopLoading();
+        if (viewer instanceof WebView) ((WebView) viewer).stopLoading();
         removeView(viewer);
-        viewer.destroy();
+        if (viewer instanceof WebView) ((WebView) viewer).destroy();
         viewer = null;
     }
 
@@ -339,18 +380,8 @@ public final class WorkspaceView extends FrameLayout {
                 if (!"https".equals(uri.getScheme()) || uri.getHost() == null ||
                     uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null ||
                     (!"".equals(uri.getEncodedPath()) && !"/".equals(uri.getEncodedPath()))) return true;
-                viewer = new WebView(getContext());
-                WebSettings prefs = viewer.getSettings();
-                prefs.setJavaScriptEnabled(true);
-                prefs.setDomStorageEnabled(true);
-                prefs.setAllowFileAccess(false);
-                prefs.setAllowContentAccess(false);
-                prefs.setMediaPlaybackRequiresUserGesture(false);
-                prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-                viewer.setWebViewClient(new WebViewClient());
-                viewer.setWebChromeClient(new WebChromeClient());
+                viewer = createViewer(url);
                 addView(viewer);
-                viewer.loadUrl(url);
             }
             if (viewer != null) {
                 FrameLayout.LayoutParams frame = new FrameLayout.LayoutParams(

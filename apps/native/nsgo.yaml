@@ -19,6 +19,10 @@ build:
   targets: [macos, ios, android_arm64]
 
 licenses:
+  notices:
+    - name: AndroidX WebKit 1.12.1 (Android only)
+      license: Apache-2.0
+      source: https://developer.android.com/jetpack/androidx/releases/webkit
   allow:
     - github.com/recally-io/dex # First-party code.
     - github.com/segmentio/asm # NSGo does not classify MIT-0.

@@ -28,6 +28,13 @@ native view. Reconnect requests a fresh address.
 
 Apple clients use a separate in-memory website data store per workspace
 view. It survives closing the Viewer and ends when the workspace view closes.
-Android uses the system WebView profile. Its origin storage can persist
-across workspaces. Browser tabs use the current browser profile. TailRemote
-handles authentication and decides when a new login is necessary.
+
+Android assigns a separate AndroidX WebKit profile to each Dex workspace
+before the first Viewer navigation. The profile key uses the workspace origin
+including the port, or the local workspace identifier. The same workspace
+can reuse Viewer cookies and local storage after closing the panel. If the
+provider lacks `MULTI_PROFILE` or cannot select the requested profile, Dex
+shows an update message. The Viewer never uses the default Dex profile.
+
+Browser tabs use the current browser profile. TailRemote handles
+authentication and decides when a new login is necessary.
