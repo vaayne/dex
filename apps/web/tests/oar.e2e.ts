@@ -64,6 +64,7 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
     await app.open(`/b/${bot.id}`);
     await screen.getByRole("button", "New isolated session", { exact: true }).tap();
     await expect(browser).toHaveURL(new RegExp(`/b/${bot.id}/s/\\d+$`));
+    await screen.getByRole("button", "Session settings", { exact: true }).tap();
     const location = screen.getByRole("button", "Session location", { exact: true });
     const locationDialog = screen.getByRole("dialog", "Session location", { exact: true });
     await location.tap();
@@ -115,6 +116,7 @@ test("an open session can use a CLI model selected on another client", async ({ 
   });
 
   await app.open("/b/" + bot.id);
+  await screen.getByRole("button", "Session settings", { exact: true }).click();
   const picker = screen.getByRole("button", "Set model");
   await expect(picker).toContainText("echo");
 
