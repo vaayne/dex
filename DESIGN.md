@@ -631,16 +631,17 @@ sets the order of the shell and workspace changes.
   or errors), and exclusive focus cards for bot
   questions with a toggle to reveal the composer and a Stop
   action when stoppable. Inside the card, let the input grow with the draft.
-  At container widths of 32rem or more, put one row below the input. Start
-  with attachments (`+`), the model and thinking picker and Location.
-  Put the 16px Context ring and the primary action on the right.
+  Keep Session settings collapsed by default at every container width behind
+  the sliders button. When collapsed, place attachments (`+`), the input, the
+  sliders button, and the primary action on one row, aligned with the bottom of
+  the input. When expanded, give the input its own full-width row above every
+  button, and place attachments (`+`), the sliders button, the model and
+  thinking picker, Location, the 16px Context ring, and the primary action in
+  the row below it; settings wrap within that row on narrow widths.
   Location opens an `AdaptiveOverlay` for Runner selection and project browsing.
-  Below 32rem, place attachments, input, Session settings, and the primary
-  action on one row. Align the buttons with the bottom of the input.
-  The sliders button toggles the settings row above the input.
-  Show the Context ring only in this row when usage is available.
-  The ring opens usage details. A single line without attachments takes
-  about 54px with settings closed and 98px with settings open. Use disabled muted or primary send when idle,
+  Show the Context ring only when usage is available. The ring opens usage
+  details. A single line without attachments takes about 54px with settings
+  closed. Use disabled muted or primary send when idle,
   and the same primary fill for the stop action and the split button for
   `Steer` / `Queue` and `Stop` when running.
   Center the island in the reading column. Limit it to 490px when collapsed

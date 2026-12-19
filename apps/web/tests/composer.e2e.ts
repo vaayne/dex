@@ -118,15 +118,18 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       await toggle.press("Enter");
       expect(await toggle.getAttribute("aria-expanded")).toBe("true");
 
-      // Expanded settings sit below the draft, never above it.
-      async function expectSettingsBelowDraft() {
+      // Expanded, the input owns the row above and every button sits below it.
+      async function expectControlsBelowDraft() {
         const draft = (await textbox.boundingBox())!;
-        const boxes = await Promise.all(settings.map((control) => control.boundingBox()));
+
+        const boxes = await Promise.all(
+          [attach, toggle, send, ...settings].map((control) => control.boundingBox()),
+        );
 
         for (const box of boxes) expect(box!.y).toBeGreaterThanOrEqual(draft.y + draft.height - 1);
       }
 
-      await expectSettingsBelowDraft();
+      await expectControlsBelowDraft();
 
       // Tab reaches the expanded settings in order without changing the draft.
       async function tabTo(control: typeof model) {
@@ -152,15 +155,15 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
       // And the same toggle re-expands them below the draft.
       await toggle.press("Enter");
       expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-      await expectSettingsBelowDraft();
+      await expectControlsBelowDraft();
 
       // Resizing across the old breakpoint neither forces them open nor shut.
       await page.setViewportSize({ width: width <= 520 ? 1000 : 390, height });
       expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-      await expectSettingsBelowDraft();
+      await expectControlsBelowDraft();
       await page.setViewportSize({ width, height });
       expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-      await expectSettingsBelowDraft();
+      await expectControlsBelowDraft();
 
       await textbox.fill("A draft");
       await Promise.all(settings.map((control) => card.locator(control).waitFor({ timeout: 5000 })));
@@ -212,8 +215,8 @@ test("the composer keeps every control reachable on a phone and on desktop", asy
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       }
 
-      // Then the primary controls share the draft row and the settings share the row below it.
-      const primary = [attach, textbox, toggle, send];
+      // Then every primary control shares the row below the input.
+      const primary = [attach, toggle, send];
 
       const centers = await Promise.all(
         primary.map(async (control) => {
