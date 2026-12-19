@@ -43,3 +43,7 @@ The product names and icons are trademarks of their owners. Dex uses them only
 to identify the service that a preset connects to. This use does not mean that
 an owner endorses, sponsors, or is affiliated with Dex. CC0 does not waive
 trademark rights (section 4.1 of the license).
+
+## Brand colors
+
+The Web UI also uses the official `hex` brand colors from the locked `simple-icons@16.39.0` metadata. Colors are applied as inline SVG styles. Values below 3:1 contrast against the dark surface `#191919` remain `currentColor`, so black and deep-brand icons stay visible in dark mode.

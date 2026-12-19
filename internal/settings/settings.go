@@ -66,7 +66,7 @@ type Provider struct {
 	Name         string                        `json:"name"`
 	API          string                        `json:"api"`
 	BaseURL      string                        `json:"baseUrl"`
-	APIKey       string                        `json:"apiKey,omitempty"`
+	APIKey       string                        `json:"-"`
 	Command      string                        `json:"command,omitempty"`
 	Args         string                        `json:"args,omitempty"`
 	RunnerID     string                        `json:"runnerId,omitempty"`
@@ -76,7 +76,8 @@ type Provider struct {
 	// ModelCount is the number of models that the runtime has for the provider.
 	ModelCount int `json:"modelCount"`
 	// Error is why the runtime could not list the provider's models, or empty.
-	Error string `json:"error,omitempty"`
+	Error           string `json:"error,omitempty"`
+	availableModels []engine.ModelInfo
 }
 
 // Service reads and changes settings.
@@ -160,10 +161,10 @@ func (s *Service) SetQuietHours(ctx context.Context, cfg notify.QuietHours) erro
 // provider returns the view of a saved provider, with its model count and its last error.
 func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider {
 	msg := s.catalog.Failure(r.ID)
-	count := 0
+	var available []engine.ModelInfo
 	for _, m := range models {
 		if m.Provider == r.ID {
-			count++
+			available = append(available, m)
 		}
 	}
 	return Provider{
@@ -171,7 +172,7 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 		ID:         r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
 		ModelConfigs: parseModelConfigs(r.ModelConfigs),
 		Command:      r.Command, Args: r.Args, RunnerID: r.RunnerID,
-		ModelCount: count, Error: msg,
+		ModelCount: len(available), Error: msg, availableModels: available,
 	}
 }
 
@@ -224,6 +225,18 @@ func (s *Service) CheckSession(ctx context.Context, c session.Settings) error {
 // saved provider. An empty APIKey keeps the saved key for HTTP providers. When the runtime cannot list the models of
 // p, p stays saved and the returned provider has the reason in Error.
 func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error) {
+	return s.saveProvider(ctx, p.ID, providerUpsert, func(Provider) Provider { return p })
+}
+
+type providerSaveMode int
+
+const (
+	providerUpsert providerSaveMode = iota
+	providerCreate
+	providerUpdate
+)
+
+func (s *Service) saveProvider(ctx context.Context, id string, mode providerSaveMode, apply func(Provider) Provider) (Provider, error) {
 	s.mu.Lock()
 	locked := true
 	defer func() {
@@ -231,6 +244,26 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 			s.mu.Unlock()
 		}
 	}()
+	saved, err := s.q.GetProvider(ctx, id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if mode == providerUpdate {
+			return Provider{}, fmt.Errorf("%w: provider %q not found", ErrInvalid, id)
+		}
+		saved.CreatedAt = time.Now().UnixMilli()
+	case err != nil:
+		return Provider{}, err
+	case mode == providerCreate:
+		return Provider{}, fmt.Errorf("%w: provider %q already exists", ErrInvalid, id)
+	}
+	var prior Provider
+	if mode == providerUpdate {
+		prior = s.provider(saved, nil)
+	}
+	p := apply(prior)
+	p.ID = id
+	p.APIKey = strings.TrimSpace(p.APIKey)
+	p.BaseURL = strings.TrimSpace(p.BaseURL)
 	builtins, err := s.catalog.Builtins(ctx)
 	if err != nil {
 		return Provider{}, err
@@ -265,13 +298,6 @@ func (s *Service) SetProvider(ctx context.Context, p Provider) (Provider, error)
 		p.Name = cmp.Or(p.Name, p.ID)
 	}
 
-	saved, err := s.q.GetProvider(ctx, p.ID)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		saved.CreatedAt = time.Now().UnixMilli()
-	case err != nil:
-		return Provider{}, err
-	}
 	if engine.IsCLIAPI(saved.Api) && (saved.Api != p.API || cmp.Or(saved.RunnerID, runner.LocalID) != cmp.Or(p.RunnerID, runner.LocalID)) {
 		return Provider{}, fmt.Errorf("%w: add a new CLI provider to use a different API or Runner", ErrConflict)
 	}

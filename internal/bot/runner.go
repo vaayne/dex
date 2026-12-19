@@ -21,6 +21,11 @@ func (s *Service) saveSettings(ctx context.Context, old sqlc.Bot, p sqlc.UpdateB
 		if err := s.q.UpdateBotSettings(ctx, p); err != nil {
 			return err
 		}
+		if p.Avatar != AvatarUpload {
+			if err := s.q.DeleteBotAvatarImage(ctx, old.ID); err != nil {
+				return err
+			}
+		}
 		s.Changes.Publish(change.TopicBots, change.TopicSessions, change.TopicBoard, change.TopicAutomations)
 		return nil
 	}
@@ -88,6 +93,11 @@ func (s *Service) saveRunner(ctx context.Context, old sqlc.Bot, p sqlc.UpdateBot
 	}
 	if err := q.UpdateBotSettings(ctx, p); err != nil {
 		return err
+	}
+	if p.Avatar != AvatarUpload {
+		if err := q.DeleteBotAvatarImage(ctx, old.ID); err != nil {
+			return err
+		}
 	}
 	if err := q.ClearDefaultSessionCwd(ctx, old.ID); err != nil {
 		return err

@@ -162,7 +162,6 @@ export function AutomationDialog({
             Cancel
           </Button>
           <Button
-            variant="default"
             type="submit"
             form={formId}
             disabled={pending || !validSchedule || !validTarget || !name.trim() || !prompt.trim()}
@@ -360,7 +359,7 @@ export function AutomationDialog({
                 {weekdays.map((day, i) => (
                   <label
                     key={day}
-                    className="flex h-7 cursor-pointer items-center rounded-full bg-card px-3 text-xs font-medium text-muted-foreground shadow-card transition-colors has-[:checked]:bg-foreground has-[:checked]:text-background has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary"
+                    className="flex h-7 cursor-pointer items-center rounded-full bg-card px-3 text-xs font-medium text-muted-foreground transition-colors has-[:checked]:bg-foreground has-[:checked]:text-background has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary"
                   >
                     <input
                       type="checkbox"
@@ -454,7 +453,7 @@ export function AutomationDialog({
           </div>
           <section
             aria-live="polite"
-            className="rounded-md bg-muted px-3.5 py-3 text-xs text-muted-foreground shadow-card"
+            className="rounded-md bg-muted px-3.5 py-3 text-xs text-muted-foreground"
           >
             <h3 className="mb-1 font-medium text-foreground">Next runs · {timeZone}</h3>
             {!validSchedule ? (

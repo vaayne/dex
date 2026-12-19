@@ -24,6 +24,7 @@ type Info struct {
 	FallbackModelID  string `json:"fallbackModelId,omitempty"`
 	// Instructions is the first line in bot_list and the full text in bot_get.
 	Instructions     string   `json:"instructions"`
+	Avatar           string   `json:"avatar"`
 	MainInstructions string   `json:"mainInstructions,omitempty"`
 	WorkInstructions string   `json:"workInstructions,omitempty"`
 	Workdir          Workdir  `json:"workdir"`
@@ -37,6 +38,7 @@ type ToolPatch struct {
 	Bot              string   `json:"bot,omitempty"`
 	Name             *string  `json:"name,omitempty"`
 	Instructions     *string  `json:"instructions,omitempty"`
+	Avatar           *string  `json:"avatar,omitempty"`
 	MainInstructions *string  `json:"mainInstructions,omitempty"`
 	WorkInstructions *string  `json:"workInstructions,omitempty"`
 	Provider         *string  `json:"provider,omitempty"`
@@ -104,6 +106,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 			"thinkingLevel":    map[string]any{"type": "string", "description": "Choose with the model. Empty uses the model default.", "enum": []string{"", "off", "minimal", "low", "medium", "high", "xhigh", "max"}},
 			"fallbackProvider": map[string]any{"type": "string", "description": "Provider of the fallback model. Empty with an empty fallbackModelId means no fallback."},
 			"fallbackModelId":  str,
+			"avatar":           map[string]any{"type": "string", "description": "Avatar: empty for the default mascot, mascot:<name> for a built-in mascot (cat, dog, fox, bear, panda, red-panda, rabbit, owl, penguin, frog, koala, capybara, axolotl, raccoon, hamster, hedgehog, octopus, duck, robot, corgi, polar-bear, dolphin, parrot, cloud), or upload for an uploaded image."},
 		}
 	}
 	update := fields()
@@ -127,7 +130,7 @@ func ManageExtension(botID string, cli engine.CLITools, h Handlers) *engine.Exte
 				}
 				return h.Create(ctx, c, a)
 			}),
-		botTool(botID, cli, false, "bot_update", "Change a bot with the same checks as its settings page. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
+		botTool(botID, cli, false, "bot_update", "Change a bot with the same checks as its settings page. Use provider_get to look up exact model IDs. A model change clears the old thinking level. The workdir selects the Runner and directory for tools.",
 			map[string]any{"type": "object", "properties": update, "required": []string{"bot"}, "additionalProperties": false},
 			func(ctx context.Context, c engine.TaskContext, a ToolPatch) (any, error) {
 				if h.Update == nil {

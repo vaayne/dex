@@ -3,7 +3,6 @@ import {
   CircleCheck,
   CircleDashed,
   CircleX,
-  LoaderCircle,
   MessageCircleQuestionMark,
   TriangleExclamationPoint,
   Unplug,
@@ -15,7 +14,7 @@ import { cn } from "../lib/utils";
 // Each state has its own shape, so a row reads without color. Only Running moves.
 const icons: Record<SessionState, { icon: LucideIcon; className: string }> = {
   attention: { icon: MessageCircleQuestionMark, className: "text-orange" },
-  running: { icon: LoaderCircle, className: "text-primary motion-safe:animate-spin" },
+  running: { icon: CircleDashed, className: "text-muted-foreground" },
   stalled: { icon: TriangleExclamationPoint, className: "text-orange" },
   queued: { icon: CircleDashed, className: "text-muted-foreground" },
   offline: { icon: Unplug, className: "text-muted-foreground" },
@@ -25,6 +24,9 @@ const icons: Record<SessionState, { icon: LucideIcon; className: string }> = {
 };
 
 export function SessionStatusIcon({ state, className }: { state: SessionState; className?: string }) {
+  // Running uses the ring spinner; every other state keeps its shape icon.
+  if (state === "running") return <span aria-hidden className={cn("dex-spinner", className)} />;
+
   const { icon: Icon, className: tone } = icons[state];
 
   return <Icon aria-hidden size={14} className={cn("shrink-0", tone, className)} />;

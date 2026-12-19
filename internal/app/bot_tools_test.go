@@ -174,8 +174,8 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	d := startDex(t, t.TempDir(), "")
 	session := d.newSession(t).ID
 	// When the owner asks the bot to create and change a bot, then the changes follow the web checks.
-	got := taskTool(t, d, session, "bot_create", map[string]string{"name": "Writer", "provider": "faux", "modelId": "echo", "instructions": "Write.\nBe short.", "mainInstructions": "FRONT", "workInstructions": "WORKER"})
-	if !strings.Contains(got, `"name":"Writer"`) {
+	got := taskTool(t, d, session, "bot_create", map[string]string{"name": "Writer", "provider": "faux", "modelId": "echo", "instructions": "Write.\nBe short.", "mainInstructions": "FRONT", "workInstructions": "WORKER", "avatar": "mascot:fox"})
+	if !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"avatar":"mascot:fox"`) {
 		t.Fatalf("create: %s", got)
 	}
 	var created struct {
@@ -187,7 +187,7 @@ func TestOwnerManagesBotsThroughSession(t *testing.T) {
 	if got := taskTool(t, d, session, "bot_create", map[string]string{"name": "Bad", "provider": "missing", "modelId": "echo"}); strings.Contains(got, `"name":"Bad"`) {
 		t.Fatalf("an invalid provider was accepted: %s", got)
 	}
-	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "thinkingLevel": "high"}); !strings.Contains(got, `"thinkingLevel":"high"`) || !strings.Contains(got, `"name":"Writer"`) {
+	if got := taskTool(t, d, session, "bot_update", map[string]string{"bot": "writer", "thinkingLevel": "high", "avatar": ""}); !strings.Contains(got, `"thinkingLevel":"high"`) || !strings.Contains(got, `"name":"Writer"`) || !strings.Contains(got, `"avatar":""`) {
 		t.Fatalf("update: %s", got)
 	}
 	if got := taskTool(t, d, session, "bot_get", map[string]string{"bot": "Writer"}); !strings.Contains(got, "Be short.") || !strings.Contains(got, "FRONT") || !strings.Contains(got, "WORKER") {

@@ -38,3 +38,39 @@ func TestUserSeesTheSameBotMascotInNativeAndWeb(t *testing.T) {
 		}
 	}
 }
+
+func TestUserSeesCustomBotAvatarInNativeAndWeb(t *testing.T) {
+	t.Parallel()
+	uploaded := []byte("\x89PNG\r\n\x1a\nuploaded")
+	for _, tc := range []struct {
+		name     string
+		id       string
+		avatar   string
+		uploaded []byte
+		want     []byte
+		asset    string
+	}{
+		{name: "chosen mascot", id: "ops", avatar: "mascot:cat", asset: "bots/cat.webp"},
+		{name: "upload wins", id: "ops", avatar: "upload", uploaded: uploaded, want: uploaded},
+		{name: "upload placeholder until fetched", id: "ops", avatar: "upload", asset: "bots/fox.webp"},
+		{name: "default bot mascot", id: "default", avatar: "mascot:panda", asset: "bots/panda.webp"},
+		{name: "unknown mascot falls back", id: "ops", avatar: "mascot:nope", asset: "bots/fox.webp"},
+	} {
+		image, ok := botAvatarFor(tc.id, "Operations", tc.avatar, tc.uploaded, 20).(core.Image)
+		if !ok {
+			t.Fatalf("%s: no image", tc.name)
+		}
+		want := tc.want
+		if want == nil {
+			response := httptest.NewRecorder()
+			web.Handler().ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/assets/"+tc.asset, nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("%s: asset %s: %d", tc.name, tc.asset, response.Code)
+			}
+			want = response.Body.Bytes()
+		}
+		if !bytes.Equal(image.Source.Data, want) {
+			t.Fatalf("%s: avatar bytes differ", tc.name)
+		}
+	}
+}

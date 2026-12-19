@@ -109,7 +109,6 @@ providersSummary: Model APIs and local CLIs
 runners: Runners
 runnersSummary: Local, SSH, and sandbox Runners
 secrets: Secrets
-secretsSummary: Shared vault and 1Password
 plugins: Plugins
 about: About
 aboutSummary: Version, updates, and logs
@@ -140,6 +139,11 @@ idle: Idle
 stalled: Stalled
 sessionNeedsYou: Needs you
 sessionRunning: Running
+sessionUnread: Unread
+sessionRecent: Recent
+sessionTask: Task
+markSessionRead: Mark as read
+markAllSessionsRead: Mark all as read
 sessionQueued: Queued
 sessionOffline: Offline
 sessionDone: Done

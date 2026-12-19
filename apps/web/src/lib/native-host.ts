@@ -4,6 +4,8 @@ import type { BoardAttention } from "../api/generated/types.gen";
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
 type HostMessage =
+  | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
+  | { op: "tailRemoteExternal"; url: string }
   | { op: "embeddedQuota"; route: string; quota: QuotaSummary | null }
   | { op: "quotaClosed" }
   | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
@@ -24,6 +26,7 @@ type HostMessage =
       taskKey?: string;
       taskTitle?: string;
     }
+  | { op: "embeddedDesktop"; route: string; available: boolean; open: boolean; runnerName: string }
   | { op: "embeddedOverlay"; open: boolean }
   | { op: "authRequired" }
   | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }
@@ -220,7 +223,11 @@ export function supportsNativeArtifactViewer(userAgent?: string): boolean {
 
 export const ArtifactPreviewVisibility = createContext(true);
 
-export function isNativeOwnedRoute(path: string): boolean {
+export function isNativeOwnedRoute(path: string, userAgent?: string): boolean {
+  // A phone embedded pane renders the Settings index itself: the native shell
+  // sends the pane to /settings and expects it to stay there.
+  if (/^\/settings\/?$/.test(path) && isEmbeddedNativeMobile(userAgent)) return false;
+
   return /^\/(?:bots|sessions|settings|b\/[\w-]+\/sessions)\/?$/.test(path);
 }
 
@@ -240,37 +247,31 @@ export const artifactVersionUrl = new RegExp(`^${artifactVersionPath}$`);
 /** Finds a Dex-relative Version URL inside text, such as a Markdown link. A host before the path does not match. The captures match artifactVersionUrl. */
 export const artifactVersionUrlsIn = () => new RegExp(`(?<![\\w.])${artifactVersionPath}(?![\\w/])`, "g");
 
-/**
- * Hands an Artifact link to native Save. A Version URL names a fixed Version. A legacy URL names
- * the file that Dex upgraded; native downloads the same version 1 bytes through the legacy route.
- */
-export function handoffNativeArtifactLink(href: string): boolean {
-  if (!isEmbeddedNativeWeb()) return false;
+export type ArtifactLinkTarget =
+  | { kind: "version"; artifactId: string; version: number }
+  | { kind: "legacy"; botId: string; name: string };
 
+/**
+ * Recognizes a Dex Artifact URL: a fixed Version URL, or a legacy Bot artifact URL naming the
+ * file Dex upgraded. External hosts and malformed names are not Artifact links.
+ */
+export function artifactLinkTarget(href: string): ArtifactLinkTarget | undefined {
   const version = artifactVersionUrl.exec(href);
 
-  if (version) {
-    postNativeHost({
-      op: "saveArtifact",
-      artifactId: version[1]!,
-      version: Number(version[2]),
-    });
-
-    return true;
-  }
+  if (version) return { kind: "version", artifactId: version[1]!, version: Number(version[2]) };
 
   const match = /^\/api\/bots\/([\w-]+)\/artifacts\/([^/?#]+)$/.exec(href);
   const botId = match?.[1];
   const segment = match?.[2];
 
-  if (!botId || !segment) return false;
+  if (!botId || !segment) return undefined;
 
   let name: string;
 
   try {
     name = decodeURIComponent(segment);
   } catch {
-    return false;
+    return undefined;
   }
 
   if (
@@ -280,8 +281,26 @@ export function handoffNativeArtifactLink(href: string): boolean {
     /[/\\\p{Cc}]/u.test(name) ||
     new TextEncoder().encode(name).length > 255
   )
-    return false;
-  postNativeHost({ op: "saveArtifact", botId, name });
+    return undefined;
+
+  return { kind: "legacy", botId, name };
+}
+
+/**
+ * Hands an Artifact link to native Save (the explicit Download action). A Version URL names a
+ * fixed Version. A legacy URL names the file that Dex upgraded; native downloads the same
+ * version 1 bytes through the legacy route.
+ */
+export function handoffNativeArtifactLink(href: string): boolean {
+  if (!isEmbeddedNativeWeb()) return false;
+
+  const target = artifactLinkTarget(href);
+
+  if (!target) return false;
+
+  if (target.kind === "version")
+    postNativeHost({ op: "saveArtifact", artifactId: target.artifactId, version: target.version });
+  else postNativeHost({ op: "saveArtifact", botId: target.botId, name: target.name });
 
   return true;
 }
@@ -312,6 +331,30 @@ export function runNativeMcpOAuth(url: string, nonce: string): Promise<NativeMcp
   });
 }
 
+/** The viewing Mac's own hostname, carried by the native macOS shell so the desktop panel can recognise a same-device Viewer. Empty when the shell did not provide one. */
+export function nativeDeviceHostname(userAgent?: string): string {
+  const token = agentTokens(userAgent).find((item) => item.startsWith("DexDeviceMachine/"));
+
+  return token ? token.slice("DexDeviceMachine/".length) : "";
+}
+
+/**
+ * True only when this page runs in a native macOS workspace on the Runner
+ * machine itself. The agent reports that machine's hostname with the desktop
+ * status; an unknown hostname (old agent, browser, phone) is never same-device,
+ * and the official TailRemote Host stays the authority for every other viewer.
+ */
+export function isSameDeviceDesktop(
+  userAgent: string | undefined,
+  runnerHostname: string | undefined,
+): boolean {
+  if (hostPlatform(userAgent) !== "macos") return false;
+  const own = nativeDeviceHostname(userAgent).replace(/\.+$/u, "").toLowerCase();
+  const runner = (runnerHostname ?? "").trim().replace(/\.+$/u, "").toLowerCase();
+
+  return own !== "" && runner !== "" && own === runner;
+}
+
 export function hostPlatform(userAgent?: string): "macos" | "ios" | "android" | "web" {
   const tokens = agentTokens(userAgent);
 
@@ -330,10 +373,19 @@ export function isNativeMac(userAgent?: string): boolean {
   return hostPlatform(userAgent) === "macos";
 }
 
+export function isMacPlatform(): boolean {
+  return globalThis.navigator?.platform.includes("Mac") ?? false;
+}
+
 export function isNativeMobile(userAgent?: string): boolean {
   const host = hostPlatform(userAgent);
 
   return host === "ios" || host === "android";
+}
+
+/** A phone or tablet embedded pane, whose native shell sends it to /settings for the index. */
+export function isEmbeddedNativeMobile(userAgent?: string): boolean {
+  return isEmbeddedNativeWeb(userAgent) && isNativeMobile(userAgent);
 }
 
 export function supportsNativeMobileTabs(userAgent?: string): boolean {
@@ -857,4 +909,5 @@ export type QuotaSummary = {
   others: number;
   status: string;
   windows: { label: string; text: string; value: number; low: boolean }[];
+  kind: "codex" | "claude" | "antigravity" | "gemini" | "deepseek" | "cursor" | "opencode" | "unknown";
 };

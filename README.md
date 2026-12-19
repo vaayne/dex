@@ -169,15 +169,18 @@ When the Task Session submits its result, Main checks the evidence. You or
 Main can accept the work or send feedback to the same Session. See
 [Task delivery and review](docs/dev/tasks.md#delivery-and-review).
 
-## Skills, MCP servers, and secrets
+## Skills, MCP, plugins, and secrets
 
-Open **Integrations** to find skills and add shared MCP servers. Open a Bot's
-**Integrations** to see the resources that Bot uses. For file locations, reload,
-and OAuth, see [Skills and Integrations](docs/dev/skills-and-integrations.md).
+Open **Integrations** to manage shared **MCP**, **Skills**, **Plugins**, and
+**Secrets** in one place. Open a Bot's **Integrations** to see the resources
+that Bot uses on the **MCP**, **Skills**, **Plugins**, and **Secrets** tabs. For
+file locations, reload, and OAuth, see
+[Skills and Integrations](docs/dev/skills-and-integrations.md).
 
-Add shared secrets in **Settings → Secrets**. Add Bot secrets on its **Secrets**
-page. Pass [vault references](docs/dev/skills-and-integrations.md#secret-vault)
-such as `vault:GITHUB_TOKEN` instead of raw values in tool arguments.
+Add shared secrets on **Integrations → Secrets**. Add Bot secrets on the Bot's
+**Integrations → Secrets** tab. Pass
+[vault references](docs/dev/skills-and-integrations.md#secret-vault) such as
+`vault:GITHUB_TOKEN` instead of raw values in tool arguments.
 
 ## Updates
 

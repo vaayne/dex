@@ -232,6 +232,20 @@ func (rt *Runners) Status(id string) OutboundStatus {
 	}
 }
 
+// DesktopStatus asks the live session of id for its desktop status. An offline
+// machine reports an unsupported empty status rather than an error, so callers
+// can render guidance.
+func (rt *Runners) DesktopStatus(ctx context.Context, id string) (outbound.Desktop, error) {
+	client, err := rt.Connection(ctx, id)
+	if err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			return outbound.Desktop{Hint: "The Runner is offline."}, nil
+		}
+		return outbound.Desktop{}, err
+	}
+	return client.DesktopStatus(ctx)
+}
+
 func (rt *Runners) online(id string) *outbound.Client {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()

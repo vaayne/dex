@@ -211,6 +211,24 @@ func (e ChildEventType) Valid() bool {
 	}
 }
 
+// Defines values for DesktopAddressKind.
+const (
+	Direct    DesktopAddressKind = "direct"
+	Tailscale DesktopAddressKind = "tailscale"
+)
+
+// Valid indicates whether the value is a known member of the DesktopAddressKind enum.
+func (e DesktopAddressKind) Valid() bool {
+	switch e {
+	case Direct:
+		return true
+	case Tailscale:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorItemKind.
 const (
 	ErrorItemKindError ErrorItemKind = "error"
@@ -1592,6 +1610,9 @@ type BotActivity = bot.Activity
 
 // BotInput defines model for BotInput.
 type BotInput struct {
+	// Avatar Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.
+	Avatar *string `json:"avatar,omitempty"`
+
 	// ContextWindow Cap in tokens. Null restores inheritance and omission keeps the saved override.
 	ContextWindow jsontext.Value `json:"contextWindow"`
 
@@ -1729,6 +1750,9 @@ type ContextWindowInput struct {
 
 // CreateBotInput defines model for CreateBotInput.
 type CreateBotInput struct {
+	// Avatar Bot avatar. Empty uses the default mascot. mascot:<name> selects a built-in mascot. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.
+	Avatar *string `json:"avatar,omitempty"`
+
 	// FallbackModelId Omitted copies the default bot's fallback model. Empty chooses none.
 	FallbackModelId  *string `json:"fallbackModelId,omitempty"`
 	FallbackProvider *string `json:"fallbackProvider,omitempty"`
@@ -1750,6 +1774,18 @@ type CreateBotInput struct {
 	// WorkInstructions Additional instructions for work sessions. Omit to keep the value.
 	WorkInstructions *string `json:"workInstructions,omitempty"`
 }
+
+// DesktopAddress defines model for DesktopAddress.
+type DesktopAddress struct {
+	// Kind tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
+	Kind DesktopAddressKind `json:"kind"`
+
+	// Url Viewer address for direct connection from the viewing device. Dex never relays it.
+	Url string `json:"url"`
+}
+
+// DesktopAddressKind tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
+type DesktopAddressKind string
 
 // Error defines model for Error.
 type Error struct {
@@ -2469,6 +2505,27 @@ type RunnerConfig struct {
 	TimeoutSeconds *int    `json:"timeoutSeconds,omitempty"`
 	User           *string `json:"user,omitempty"`
 	WorkspaceDir   *string `json:"workspaceDir,omitempty"`
+}
+
+// RunnerDesktop defines model for RunnerDesktop.
+type RunnerDesktop struct {
+	// Addresses Every validated Viewer address: the Tailnet HTTPS route and any Direct LAN/VPN routes. Direct URLs carry the host access token for the viewing device only; never log them or display them as text.
+	Addresses *[]DesktopAddress `json:"addresses,omitempty"`
+
+	// Hint How to enable a desktop server when none is running.
+	Hint *string `json:"hint,omitempty"`
+
+	// Hostname The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
+	Hostname *string `json:"hostname,omitempty"`
+
+	// Running Whether TailRemote reports any Viewer address (Tailnet HTTPS or Direct LAN).
+	Running bool `json:"running"`
+
+	// Supported Whether the Runner platform can serve a desktop at all.
+	Supported bool `json:"supported"`
+
+	// TailRemoteUrl The Tailnet HTTPS Viewer origin without credentials, query parameters, or fragments. Empty when only Direct addresses exist; prefer addresses.
+	TailRemoteUrl *string `json:"tailRemoteUrl,omitempty"`
 }
 
 // RunnerInput defines model for RunnerInput.
@@ -3287,6 +3344,11 @@ type ListAutomationResultsParams struct {
 	IncludeDismissed *bool `form:"includeDismissed,omitempty" json:"includeDismissed,omitempty"`
 }
 
+// PutBotAvatarImageMultipartBody defines body for PutBotAvatarImage for multipart/form-data ContentType.
+type PutBotAvatarImageMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
 // PollWechatLoginJSONBody defines body for PollWechatLogin for application/json ContentType.
 type PollWechatLoginJSONBody struct {
 	VerifyCode *string `json:"verifyCode,omitempty"`
@@ -3565,6 +3627,9 @@ type CreateAutomationJSONRequestBody = AutomationInput
 
 // UpdateAutomationJSONRequestBody defines body for UpdateAutomation for application/json ContentType.
 type UpdateAutomationJSONRequestBody = AutomationInput
+
+// PutBotAvatarImageMultipartRequestBody defines body for PutBotAvatarImage for multipart/form-data ContentType.
+type PutBotAvatarImageMultipartRequestBody PutBotAvatarImageMultipartBody
 
 // SetFeishuJSONRequestBody defines body for SetFeishu for application/json ContentType.
 type SetFeishuJSONRequestBody = FeishuInput
@@ -4383,6 +4448,12 @@ type ServerInterface interface {
 	// (GET /api/bots/{botId}/automations/{automationId}/runs)
 	ListAutomationRuns(w http.ResponseWriter, r *http.Request, botId string, automationId AutomationId)
 
+	// (GET /api/bots/{botId}/avatar-image)
+	GetBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string)
+
+	// (PUT /api/bots/{botId}/avatar-image)
+	PutBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string)
+
 	// (GET /api/bots/{botId}/channels)
 	GetChannels(w http.ResponseWriter, r *http.Request, botId BotId)
 
@@ -4676,6 +4747,9 @@ type ServerInterface interface {
 
 	// (PUT /api/settings/runners/{runnerId})
 	UpdateRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+
+	// (GET /api/settings/runners/{runnerId}/desktop)
+	GetRunnerDesktop(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
 
 	// (POST /api/settings/runners/{runnerId}/forget-host-key)
 	ForgetRunnerHostKey(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
@@ -5418,6 +5492,58 @@ func (siw *ServerInterfaceWrapper) ListAutomationRuns(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAutomationRuns(w, r, botId, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBotAvatarImage operation middleware
+func (siw *ServerInterfaceWrapper) GetBotAvatarImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBotAvatarImage(w, r, botId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutBotAvatarImage operation middleware
+func (siw *ServerInterfaceWrapper) PutBotAvatarImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutBotAvatarImage(w, r, botId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8225,6 +8351,32 @@ func (siw *ServerInterfaceWrapper) UpdateRunner(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetRunnerDesktop operation middleware
+func (siw *ServerInterfaceWrapper) GetRunnerDesktop(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "runnerId" -------------
+	var runnerId RunnerId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runnerId", r.PathValue("runnerId"), &runnerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runnerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunnerDesktop(w, r, runnerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ForgetRunnerHostKey operation middleware
 func (siw *ServerInterfaceWrapper) ForgetRunnerHostKey(w http.ResponseWriter, r *http.Request) {
 
@@ -8883,6 +9035,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/runners/{runnerId}", wrapper.DeleteRunner)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/runners/{runnerId}", wrapper.UpdateRunner)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/test", wrapper.TestRunner)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings/runners/{runnerId}/desktop", wrapper.GetRunnerDesktop)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/forget-host-key", wrapper.ForgetRunnerHostKey)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/settings/runners/{runnerId}/pairing", wrapper.RevokeRunner)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/settings/runners/{runnerId}/pairing", wrapper.IssueRunnerCode)
@@ -8915,6 +9068,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots", wrapper.CreateBot)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}", wrapper.GetBot)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}", wrapper.UpdateBot)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/avatar-image", wrapper.GetBotAvatarImage)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/bots/{botId}/avatar-image", wrapper.PutBotAvatarImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/runners", wrapper.ListBotRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/runner/reset", wrapper.ResetBotRunner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/main", wrapper.GetMainSession)
@@ -10286,6 +10441,190 @@ type ListAutomationRunsdefaultJSONResponse struct {
 }
 
 func (response ListAutomationRunsdefaultJSONResponse) VisitListAutomationRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotAvatarImageRequestObject struct {
+	BotId string `json:"botId"`
+}
+
+type GetBotAvatarImageResponseObject interface {
+	VisitGetBotAvatarImageResponse(w http.ResponseWriter) error
+}
+
+type GetBotAvatarImage200ResponseHeaders struct {
+	CacheControl        *string
+	ETag                *string
+	XContentTypeOptions *string
+}
+
+type GetBotAvatarImage200AsteriskResponse struct {
+	Body          io.Reader
+	Headers       GetBotAvatarImage200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetBotAvatarImage200AsteriskResponse) VisitGetBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetBotAvatarImage304Response struct {
+}
+
+func (response GetBotAvatarImage304Response) VisitGetBotAvatarImageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(304)
+	return nil
+}
+
+type GetBotAvatarImage404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetBotAvatarImage404JSONResponse) VisitGetBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBotAvatarImagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetBotAvatarImagedefaultJSONResponse) VisitGetBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImageRequestObject struct {
+	BotId string `json:"botId"`
+	Body  *multipart.Reader
+}
+
+type PutBotAvatarImageResponseObject interface {
+	VisitPutBotAvatarImageResponse(w http.ResponseWriter) error
+}
+
+type PutBotAvatarImage200JSONResponse Bot
+
+func (response PutBotAvatarImage200JSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImage400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PutBotAvatarImage400JSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImage404JSONResponse Error
+
+func (response PutBotAvatarImage404JSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImage413JSONResponse Error
+
+func (response PutBotAvatarImage413JSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutBotAvatarImagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutBotAvatarImagedefaultJSONResponse) VisitPutBotAvatarImageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -15786,6 +16125,59 @@ func (response UpdateRunnerdefaultJSONResponse) VisitUpdateRunnerResponse(w http
 	return err
 }
 
+type GetRunnerDesktopRequestObject struct {
+	RunnerId RunnerId `json:"runnerId"`
+}
+
+type GetRunnerDesktopResponseObject interface {
+	VisitGetRunnerDesktopResponse(w http.ResponseWriter) error
+}
+
+type GetRunnerDesktop200JSONResponse RunnerDesktop
+
+func (response GetRunnerDesktop200JSONResponse) VisitGetRunnerDesktopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerDesktop404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetRunnerDesktop404JSONResponse) VisitGetRunnerDesktopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerDesktopdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetRunnerDesktopdefaultJSONResponse) VisitGetRunnerDesktopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ForgetRunnerHostKeyRequestObject struct {
 	RunnerId RunnerId `json:"runnerId"`
 }
@@ -16704,6 +17096,12 @@ type StrictServerInterface interface {
 	// (GET /api/bots/{botId}/automations/{automationId}/runs)
 	ListAutomationRuns(ctx context.Context, request ListAutomationRunsRequestObject) (ListAutomationRunsResponseObject, error)
 
+	// (GET /api/bots/{botId}/avatar-image)
+	GetBotAvatarImage(ctx context.Context, request GetBotAvatarImageRequestObject) (GetBotAvatarImageResponseObject, error)
+
+	// (PUT /api/bots/{botId}/avatar-image)
+	PutBotAvatarImage(ctx context.Context, request PutBotAvatarImageRequestObject) (PutBotAvatarImageResponseObject, error)
+
 	// (GET /api/bots/{botId}/channels)
 	GetChannels(ctx context.Context, request GetChannelsRequestObject) (GetChannelsResponseObject, error)
 
@@ -16997,6 +17395,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/settings/runners/{runnerId})
 	UpdateRunner(ctx context.Context, request UpdateRunnerRequestObject) (UpdateRunnerResponseObject, error)
+
+	// (GET /api/settings/runners/{runnerId}/desktop)
+	GetRunnerDesktop(ctx context.Context, request GetRunnerDesktopRequestObject) (GetRunnerDesktopResponseObject, error)
 
 	// (POST /api/settings/runners/{runnerId}/forget-host-key)
 	ForgetRunnerHostKey(ctx context.Context, request ForgetRunnerHostKeyRequestObject) (ForgetRunnerHostKeyResponseObject, error)
@@ -17753,6 +18154,65 @@ func (sh *strictHandler) ListAutomationRuns(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListAutomationRunsResponseObject); ok {
 		if err := validResponse.VisitListAutomationRunsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBotAvatarImage operation middleware
+func (sh *strictHandler) GetBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string) {
+	var request GetBotAvatarImageRequestObject
+
+	request.BotId = botId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBotAvatarImage(ctx, request.(GetBotAvatarImageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBotAvatarImage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBotAvatarImageResponseObject); ok {
+		if err := validResponse.VisitGetBotAvatarImageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutBotAvatarImage operation middleware
+func (sh *strictHandler) PutBotAvatarImage(w http.ResponseWriter, r *http.Request, botId string) {
+	var request PutBotAvatarImageRequestObject
+
+	request.BotId = botId
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutBotAvatarImage(ctx, request.(PutBotAvatarImageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutBotAvatarImage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutBotAvatarImageResponseObject); ok {
+		if err := validResponse.VisitPutBotAvatarImageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -20588,6 +21048,32 @@ func (sh *strictHandler) UpdateRunner(w http.ResponseWriter, r *http.Request, ru
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateRunnerResponseObject); ok {
 		if err := validResponse.VisitUpdateRunnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRunnerDesktop operation middleware
+func (sh *strictHandler) GetRunnerDesktop(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
+	var request GetRunnerDesktopRequestObject
+
+	request.RunnerId = runnerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRunnerDesktop(ctx, request.(GetRunnerDesktopRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRunnerDesktop")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRunnerDesktopResponseObject); ok {
+		if err := validResponse.VisitGetRunnerDesktopResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

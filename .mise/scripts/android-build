@@ -4,6 +4,7 @@ set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
+source .mise/scripts/release-updates
 
 if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
   mise run build web
@@ -18,8 +19,13 @@ case "$target" in android_arm64|android_x64) ;; *) echo 'Unsupported Android tar
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" .nsgo/android
-javac --release 8 -classpath "$platform" -d "$work/classes" android/WorkspaceView.java android/ArtifactPreviewView.java
-"$tools/d8" --min-api 28 --lib "$platform" --output "$work/WorkspaceView.jar" "$work/classes/io/recally/dex/"*.class
+# The NSGo build uses javac and d8 directly. Pin the AndroidX WebKit AAR.
+webkit="$work/webkit"
+curl -fsSL "https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.12.1/webkit-1.12.1.aar" -o "$webkit.aar"
+echo "18a0a51ad129e0c8563f031d46c8a7e61169f56ae84e562a0d75686941262111  $webkit.aar" | shasum -a 256 -c -
+unzip -p "$webkit.aar" classes.jar > "$webkit.jar"
+javac --release 8 -classpath "$platform:$webkit.jar" -d "$work/classes" android/WorkspaceView.java android/ArtifactPreviewView.java
+"$tools/d8" --min-api 28 --lib "$platform" --output "$work/WorkspaceView.jar" "$webkit.jar" "$work/classes/io/recally/dex/"*.class
 mv "$work/WorkspaceView.jar" .nsgo/android/
 args=(-channel none -target "$target" -output "$work/build")
 if [[ $# == 0 ]]; then
@@ -50,6 +56,18 @@ if [[ $# == 1 ]]; then
   "$tools/aapt" dump badging "${apks[0]}" > "$work/badging"
   grep -F "package: name='io.recally.dex' versionCode='$GITHUB_RUN_NUMBER' versionName='${tag#v}'" "$work/badging"
   grep -Fx "native-code: 'arm64-v8a'" "$work/badging"
+  stage="$work/build/releases"
+  apk=$(basename "$out")
+  (cd "$stage" && sha256sum "$apk" > "$apk.sha256")
+  update_preflight "$work/build" "$target" "${tag#v}" "$GITHUB_RUN_NUMBER" "$stage/$update_manifest"
+  mkdir -p "$(dirname "$out")"
+  cp "$stage/$apk.sha256" "$(dirname "$out")/"
+  if [[ $tag != *-* ]]; then
+    cp "$stage/$update_manifest" "$(dirname "$out")/$android_manifest"
+    cp "$stage/$update_manifest" "$(dirname "$out")/"
+    notes="$stage/nsgo-update-notes-${tag#v}.md"
+    if [[ -f $notes ]]; then cp "$notes" "$(dirname "$out")/"; fi
+  fi
 fi
 mkdir -p "$(dirname "$out")"
 mv "${apks[0]}" "$out"

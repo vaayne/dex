@@ -29,7 +29,7 @@ func buildNativeAppInfo(app core.AppInfo, state updater.State) nativeAppInfo {
 		Build:     app.Build,
 		Managed:   updaterManagedName(state.Capability.Managed),
 		Store:     state.Capability.Store,
-		Available: state.Available,
+		Available: state.Available.Version,
 		Phase:     updaterPhaseName(state.Phase),
 	}
 	if !state.LastCheck.IsZero() {
@@ -63,7 +63,8 @@ func updaterManagedName(m updater.Managed) string {
 
 func updaterPhaseName(p updater.Phase) string {
 	switch p {
-	case updater.PhaseIdle:
+	// The native updater handles the ready-to-install prompt.
+	case updater.PhaseIdle, updater.PhaseReady:
 		return "idle"
 	case updater.PhaseDownloading:
 		return "downloading"
@@ -151,6 +152,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		lastAppInfo = nativeAppInfo{}
 		confirmedPath, pendingPath = "", ""
 		clearSessionTitle()
+		s.toggleDesktop = nil
 		s.webOverlayOpen.Set(false)
 		s.artifactViewer.close()
 		if h.pane == controller {
@@ -203,6 +205,10 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				return
 			}
 			r, ok := parseNativeRoute(msg.Route)
+			// The mobile Settings tab is a Web route in the pane, not the native index kind.
+			if ok && r.kind == routeSettingsIndex {
+				r = workspaceWebRoute("/settings")
+			}
 			if !ok || !r.isWeb() {
 				confirmedPath = ""
 				return
@@ -236,8 +242,20 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				s.chatSessionName.Set(msg.Title)
 				s.chatSessionMain.Set(msg.Main)
 				if s.chatSessionMeta != nil {
-					s.chatSessionMeta.Set(chatHeaderMetaFromMessage(msg))
+					next := chatHeaderMetaFromMessage(msg)
+					current := s.chatSessionMeta.GetUntracked()
+					next.desktopAvailable = current.desktopAvailable
+					next.desktopOpen = current.desktopOpen
+					next.desktopRunnerName = current.desktopRunnerName
+					s.chatSessionMeta.Set(next)
 				}
+			}
+		case "embeddedDesktop":
+			if r := active(); ready.GetUntracked() && r.kind == routeChat && pendingPath == "" && msg.Route == r.path() && s.chatSessionMeta != nil {
+				meta := s.chatSessionMeta.GetUntracked()
+				available := msg.DesktopAvailable != nil && *msg.DesktopAvailable
+				meta.applyDesktop(available, msg.Open, msg.DesktopRunnerName)
+				s.chatSessionMeta.Set(meta)
 			}
 		case "embeddedOverlay":
 			if ready.GetUntracked() {
@@ -280,6 +298,11 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			if ready.GetUntracked() {
 				h.receive(cx, s.local, s.notices, raw)
 			}
+		}
+	}
+	s.toggleDesktop = func() {
+		if h.pane == controller && ready.GetUntracked() {
+			controller.Send("dex-native-desktop-toggle", true)
 		}
 	}
 	client := s.client

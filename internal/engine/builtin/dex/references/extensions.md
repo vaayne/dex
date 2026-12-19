@@ -55,3 +55,20 @@ and 1Password writes, and tool environment settings changes request a reload
 when the Bot is idle. Manual file or shell rc edits do not request a reload.
 Managed skill edits are checked on prompt render; reload from Bot Integrations
 or restart to apply shell environment changes.
+
+## Providers
+
+Use `provider_list` to see configured providers and their model counts. To
+search across providers, pass `query` (part of a model ID or name, without case
+matching), `reasoning`, or `image` (image input support). Boolean filters accept
+both `true` and `false`. Use `provider_get(id)` for one provider's exact model
+IDs and capabilities, with the same optional filters. Both tools show up to
+10 matches per provider by default. Set `limit` to a maximum of 50. Use
+`matchedModels` and `truncated` to see whether more models match.
+`provider_get` also shows manual model settings when present.
+All provider tools report whether the API key is set and keep the key private.
+
+Use `provider_create` or `provider_update` only in Main at the Owner's explicit
+request. The tools apply the same checks as Settings. Use Settings to enter a key
+outside the conversation. An update keeps a saved key when
+`apiKey` is omitted.

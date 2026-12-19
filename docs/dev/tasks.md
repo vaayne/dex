@@ -1,10 +1,11 @@
 # Tasks
 
 A Task is a work item with a stable key such as `T-42`. The Assignee Bot
-owns delivery. A dedicated Task Session under that Bot owns execution. Main
-manages the Bot's Tasks: it accepts Owner requests, handles Task wakes
-(`review`, `question`, `stopped`, `stalled`), sends instructions through the
-Timeline, and accepts verified `in_review` work as `done`.
+owns delivery. A Task Session under that Bot owns execution and is reused
+across delivery generations. Main manages the Bot's Tasks: it accepts Owner
+requests, handles Task wakes (`review`, `question`, `stopped`, `stalled`),
+sends instructions through the Timeline, and accepts verified `in_review`
+work as `done`.
 
 ![A Task has one responsible Session; children report to their parent](../assets/task-board.png)
 
@@ -30,9 +31,10 @@ values: **In progress** (`working`, `deciding`, `queued`), **Blocked**
 
 ## Delivery and review
 
-1. Start a Ready Task. Dex opens a dedicated Task Session and sets the Task
-   to `in_progress`. The Session can delegate work to children. Each child
-   reports to its parent.
+1. Start a Ready Task. Dex reuses the Assignee Bot's earliest linked top-level
+   Session, or opens one when none exists, and sets the Task to `in_progress`.
+   The Session can delegate work to children. Each child reports to its
+   parent.
 2. Only the current Task Session can submit the work for review. It calls
    `task_update` with `status: "in_review"` and evidence in `result`. Dex
    rejects the submission if blockers or other live work remain. The Board
@@ -46,8 +48,12 @@ The same Session continues with its context and generation. Acceptance
 preserves the submitted result unless Main supplies a replacement. Main or
 the Owner can also close an open Task directly without a review.
 
-**Stop delivery** returns the Task to **Ready**. Starting it again creates
-a new Session. Reassigning an active Task also replaces the Session. Dex
+**Stop delivery** returns the Task to **Ready**. Starting it again reuses
+the Assignee Bot's earliest linked top-level Session, by link time then
+Session ID, with its conversation, model, project, and Runner settings.
+Reassigning an active Task reuses the new Assignee Bot's linked Session or
+creates one on its first assignment. Historical links remain. Source runner
+and working directory defaults apply only when creating a Session. Dex
 rejects late writes from the previous generation. Check the outcome of any
 external action before you repeat it.
 
@@ -93,11 +99,16 @@ admission. Access follows one rule:
   Tasks, or accept independent channel/Automation/fork inputs until accepted or
   fenced. Children report to their direct parent and have no Board tools.
 
-A reopen, cancel, close, or stop fences the old generation: it clears the
-responsible Session, cancels its Monitors, and stops the old Session. Stopping
-returns the Task to Ready. A historical Session link, report, external token,
-or raw Monitor wake grants no decision right. Scope must still be current in
-each mutation transaction.
+A reopen, cancel, close, stop, or reassignment fences the old generation: it
+clears the responsible Session, cancels its Monitors, and stops the old
+Session. In the same writer transaction, pending receipts bound to older Task
+generations become `unanswered` with reason `stopped`; their Task input
+bindings and unbound chat stay. Explicit Start runs the same idempotent
+cleanup before reusing a Session, queues one current assigned wake, and waits
+for native cancellation reconciliation before admitting it. Stopping returns
+the Task to Ready. A historical Session link, report, external token, or raw
+Monitor wake grants no decision right. Scope must still be current in each
+mutation transaction.
 
 Timeline entries sent to an `in_progress` Task Session queue a coalesced task
 wake with `when_busy = 'steer'`. Native execution steers the running turn
@@ -193,5 +204,6 @@ admission and results. See [Architecture](architecture.md).
 
 `/api/tasks` accepts Task keys or UUIDs. `If-Match` protects edits. See the
 [HTTP contract](../../api/openapi.yaml). The control event stream publishes
-Board invalidations after durable changes. A change of Assignee replaces the
-delivery Session.
+Board invalidations after durable changes. A change of Assignee fences the
+old generation and reuses or creates the Assignee Bot's linked top-level
+Session.

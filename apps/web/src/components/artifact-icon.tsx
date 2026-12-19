@@ -1,10 +1,19 @@
 import { File, FileCode, FileText, Image as ImageIcon, LayoutGrid } from "lucide-react";
+import {
+  artifactHtmlPattern,
+  artifactImagePattern,
+  artifactMarkdownPattern,
+  artifactTextPattern,
+  artifactUiSpecPattern,
+} from "../lib/artifact-preview";
 
-export const artifactMarkdownPattern = /\.(md|mdown|markdown)$/i;
-export const artifactImagePattern = /\.(png|jpe?g|gif|webp|svg)$/i;
-export const artifactUiSpecPattern = /\.ui\.json$/i;
-export const artifactTextPattern = /\.(txt|json|csv|log|ya?ml|toml|xml|css|js|ts|tsx|jsx|go|py|sh|sql|rs)$/i;
-export const artifactHtmlPattern = /\.html?$/i;
+export {
+  artifactHtmlPattern,
+  artifactImagePattern,
+  artifactMarkdownPattern,
+  artifactTextPattern,
+  artifactUiSpecPattern,
+};
 
 export function ArtifactIcon({ name, className }: { name: string; className?: string }) {
   if (artifactUiSpecPattern.test(name)) return <LayoutGrid aria-hidden className={className} />;

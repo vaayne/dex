@@ -5,11 +5,13 @@ import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
-import { NeedsYouRows, ReasonTag, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
+import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
+import type { RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Spinner } from "../components/feedback";
 import { FramedPage } from "../components/page";
 import { Button } from "../components/ui/button";
+import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
 import { isEditableTarget, nextBoardFocusIndex } from "../lib/board-keyboard";
@@ -19,6 +21,7 @@ import { boardState, isClosed, partitionBoardTasks, statusLabel } from "../lib/t
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
 export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
+  const [selectionActive, setSelectionActive] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
 
   useEffect(() => {
@@ -65,7 +68,11 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
   const bots = botList.data?.bots ?? [];
   const botById = new Map<string | undefined, Bot>(bots.map((item) => [item.id, item]));
 
-  const botOf = (id: string) => ({ id, name: botById.get(id)?.name ?? id });
+  const botOf = (id: string): RowBotIdentity => {
+    const found = botById.get(id);
+
+    return { id, name: found?.name ?? id, avatar: found?.avatar };
+  };
 
   const items = attentionItems(summary.data, held.data, bot);
   const { questions, results, setup, held: heldEvents } = items;
@@ -98,7 +105,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
     <FramedPage
       tabRoot
       wide
-      headerTitle="Board"
+      hideHeaderTitle
       title="Board"
       actions={
         <div className="flex items-center gap-2">
@@ -114,7 +121,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
         </div>
       }
     >
-      <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} />
+      <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} selectionActive={selectionActive} />
 
       {tasks.isError ? (
         <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
@@ -130,7 +137,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
         <Failure title="Could not load held events" error={held.error} retry={() => void held.refetch()} />
       ) : null}
 
-      <div className="mt-6 space-y-7">
+      <div className="mt-6 space-y-6">
         {loadingAttention ? (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner /> Loading attention items…
@@ -156,7 +163,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
               <BoardSection
                 title="In Progress"
                 count={groups.inProgress.length}
-                dotClass="size-2 shrink-0 rounded-full bg-green"
+                dotClass="size-2 shrink-0 rounded-full bg-green-solid"
               >
                 <ul className={groupClass}>
                   {groups.inProgress.map((task) => (
@@ -184,7 +191,12 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
           </div>
         ) : null}
 
-        <BoardUpdates key={bot ?? "all"} results={results} botOf={botOf} />
+        <BoardUpdates
+          key={bot ?? "all"}
+          results={results}
+          botOf={botOf}
+          onSelectionActiveChange={setSelectionActive}
+        />
 
         {tasks.isSuccess && summary.isSuccess && held.isSuccess && !hasAnyContent ? (
           <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
@@ -221,14 +233,19 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
 }
 
 function BoardUpdates({
+  onSelectionActiveChange,
   results,
   botOf,
 }: {
   results: AutomationResultSummary[];
-  botOf: (id: string) => Pick<Bot, "id" | "name">;
+  botOf: (id: string) => RowBotIdentity;
+  onSelectionActiveChange?: (active: boolean) => void;
 }) {
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const selected = new Set(results.filter((run) => selection.has(run.runId)).map((run) => run.runId));
+  useEffect(() => {
+    onSelectionActiveChange?.(selected.size > 0);
+  }, [selected.size, onSelectionActiveChange]);
   const batch = useBatchResults();
   const dismissAll = useDismissResults();
   const pending = batch.isPending || dismissAll.isPending;
@@ -300,6 +317,7 @@ function BoardUpdates({
           </Button>
           <Button
             size="sm"
+
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
             onClick={(event) => void apply("done", event)}
@@ -368,26 +386,14 @@ function BoardSection({
 
   return (
     <section aria-label={title} className="dex-section min-w-0">
-      <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2">
+      <div className="mb-2 flex min-h-7 items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          {isNeeds ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange" /> : null}
+          {isNeeds ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" /> : null}
           {dotClass ? <span aria-hidden className={dotClass} /> : null}
-          <h2
-            className={cn(
-              "dex-section-label text-xs font-semibold",
-              isNeeds ? "text-orange" : "text-muted-foreground",
-            )}
-          >
+          <h2 className="dex-section-label text-base font-dex-display tracking-[-0.01em] text-foreground">
             {title}
           </h2>
-          <span
-            className={cn(
-              "font-mono text-xs tabular-nums",
-              isNeeds ? "font-semibold text-orange" : "text-muted-foreground",
-            )}
-          >
-            {count}
-          </span>
+          <span className="font-mono text-sm text-muted-foreground tabular-nums">{count}</span>
         </div>
         {action}
       </div>
@@ -396,7 +402,15 @@ function BoardSection({
   );
 }
 
-function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
+function QuickAddTask({
+  bot,
+  bots,
+  selectionActive = false,
+}: {
+  bot?: string;
+  bots: Bot[];
+  selectionActive?: boolean;
+}) {
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState("");
   const client = useQueryClient();
@@ -419,7 +433,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
   return (
     <div className="space-y-2">
       <form
-        className="dex-group flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
+        className="dex-group flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 transition-[border-color,box-shadow] hover:border-ring/50 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
         onSubmit={(event) => {
           event.preventDefault();
 
@@ -430,12 +444,12 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
         <input
           type="text"
           aria-label="Task title"
-          placeholder="New task, press Enter to create…"
+          placeholder="New task…"
           value={title}
           maxLength={160}
           disabled={create.isPending}
           onChange={(event) => setTitle(event.target.value)}
-          className="h-8 dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+          className="h-8 dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
         />
         {bots.length > 0 ? (
           <select
@@ -443,7 +457,7 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
             value={assigneeBotId}
             disabled={create.isPending}
             onChange={(event) => setSelected(event.target.value)}
-            className="h-7 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md bg-muted/60 px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none"
+            className="h-8 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {bots.map((choice) => (
               <option key={choice.id} value={choice.id}>
@@ -453,7 +467,12 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
           </select>
         ) : null}
         {title.trim() ? (
-          <Button type="submit" size="xs" disabled={!canSubmit}>
+          <Button
+            type="submit"
+            size="xs"
+            variant={selectionActive ? "default" : "accent"}
+            disabled={!canSubmit}
+          >
             Add
           </Button>
         ) : null}
@@ -464,36 +483,36 @@ function QuickAddTask({ bot, bots }: { bot?: string; bots: Bot[] }) {
 }
 
 /** Every Board row shares this shape: status, key, title, tag, Bot, time, then hover actions. */
-const groupClass = "dex-group divide-y divide-border rounded-lg bg-card px-1.5 shadow-card dex-touch:px-3";
+const groupClass =
+  "dex-group divide-y divide-border rounded-2xl border border-border bg-card px-2 dex-touch:px-3";
 
-function TaskRow({
-  task,
-  bot,
-  muted = false,
-}: {
-  task: TaskSummary;
-  bot: Pick<Bot, "id" | "name">;
-  muted?: boolean;
-}) {
+function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotIdentity; muted?: boolean }) {
   const hint = taskStatusHint(task);
 
   return (
     <li>
-      <Link to="/board/$taskKey" params={{ taskKey: task.key }} data-board-row className={rowLinkClass}>
-        <span aria-hidden className={taskStatusDotClass(task)} />
-        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
+      <Link
+        to="/board/$taskKey"
+        params={{ taskKey: task.key }}
+        data-board-row
+        className={`${rowLinkClass} dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1`}
+      >
+        <span aria-hidden className={`${taskStatusDotClass(task)} dex-touch:order-2`} />
+        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground dex-touch:order-2">
+          {task.key}
+        </span>
         <span
           className={
             muted
-              ? "min-w-0 flex-1 truncate text-sm text-muted-foreground"
-              : "min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+              ? "min-w-0 flex-1 truncate text-sm text-muted-foreground dex-touch:order-1 dex-touch:basis-full dex-touch:whitespace-normal dex-touch:line-clamp-2"
+              : "min-w-0 flex-1 truncate text-sm font-medium text-foreground dex-touch:order-1 dex-touch:basis-full dex-touch:whitespace-normal dex-touch:line-clamp-2"
           }
         >
           {task.title}
         </span>
         {/* The section already names the normal state. Show only what differs from it. */}
         {hint.urgent || isClosed(task.status) ? (
-          <ReasonTag muted={!hint.urgent}>{hint.label}</ReasonTag>
+          <StatusBadge status={hint.status} label={hint.label} size="sm" />
         ) : null}
         <RowBot bot={bot} />
         <RowTime at={task.updatedAt} />
@@ -502,35 +521,44 @@ function TaskRow({
   );
 }
 
-type TaskHint = { label: string; urgent?: boolean };
+type TaskHint = { label: string; status: StatusBadgeStatus; urgent?: boolean };
 
 function taskStatusHint(task: TaskSummary): TaskHint {
   if (isClosed(task.status)) {
-    return { label: statusLabel[task.status] };
+    return { label: statusLabel[task.status], status: task.status };
   }
 
   if (task.blocked) {
-    return { label: "Blocked", urgent: true };
+    return { label: "Blocked", status: "blocked", urgent: true };
   }
 
   if (task.workState) {
     const label = boardState(task.workState);
     const urgent = label !== "In progress";
 
-    return { label, urgent };
+    const status: StatusBadgeStatus =
+      label === "In progress"
+        ? "in_progress"
+        : label === "In review"
+          ? "in_review"
+          : label === "Blocked"
+            ? "blocked"
+            : "needs_attention";
+
+    return { label, status, urgent };
   }
 
   if (task.status === "in_review") {
-    return { label: "In review", urgent: true };
+    return { label: "In review", status: "in_review", urgent: true };
   }
 
-  return { label: statusLabel[task.status] };
+  return { label: statusLabel[task.status], status: task.status };
 }
 
 function taskStatusDotClass(task: TaskSummary) {
   if (isClosed(task.status)) {
     return task.status === "done"
-      ? "size-2 shrink-0 rounded-full bg-green"
+      ? "size-2 shrink-0 rounded-full bg-green-solid"
       : "size-2 shrink-0 rounded-full bg-muted-foreground/35";
   }
 
@@ -540,11 +568,11 @@ function taskStatusDotClass(task: TaskSummary) {
     task.workState === "needs_input" ||
     task.status === "in_review"
   ) {
-    return "size-2 shrink-0 rounded-full bg-orange";
+    return "size-2 shrink-0 rounded-full bg-orange-solid";
   }
 
   if (task.workState === "deciding" || task.workState === "working") {
-    return "size-2 shrink-0 rounded-full bg-green";
+    return "size-2 shrink-0 rounded-full bg-green-solid";
   }
 
   if (task.status === "ready") {

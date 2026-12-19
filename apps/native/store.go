@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -27,6 +29,9 @@ type workspaceStore struct {
 	connected        *core.Signal[bool]
 	now              func() int64
 	listeners        map[string]map[*topicListener]struct{}
+	avatarImages     *core.Signal[map[string][]byte]
+	avatarInflight   map[string]bool
+	avatarMu         sync.Mutex
 }
 
 type topicListener struct{ refresh func() }
@@ -56,6 +61,8 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	}
 	now := core.NewSignal(cx, time.Now().UnixMilli())
 	s.now = now.Get
+	s.avatarImages = core.NewSignalFunc(cx, map[string][]byte{}, func(_, _ map[string][]byte) bool { return false })
+	s.avatarInflight = map[string]bool{}
 	post := func(apply func()) {
 		cx.Post(func() {
 			if ctx.Err() == nil {
@@ -72,7 +79,10 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 			done()
 		}
 	}
-	refreshBots := workspaceFeedWithRefresh(ctx, post, client.ListBots, s.bots.Set, expire, manual)
+	refreshBots := workspaceFeedWithRefresh(ctx, post, client.ListBots, func(bots []api.Bot) {
+		s.bots.Set(bots)
+		s.loadAvatarImages(ctx, client, bots, post)
+	}, expire, manual)
 	refreshAttention := workspaceFeed(ctx, post, func(ctx context.Context) (*api.BoardAttention, error) {
 		data, err := client.GetBoardAttention(ctx)
 		post(func() {
@@ -182,6 +192,57 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		host.status.reset()
 	})
 	return s
+}
+
+// loadAvatarImages fetches the uploaded avatar of every Bot that has one and is
+// not already in flight. A Bots refresh re-fetches them all, so a replaced
+// upload (same Bot, new image) reaches the shell without a cache key.
+func (s *workspaceStore) loadAvatarImages(ctx context.Context, client *workspaceClient, bots []api.Bot, post func(func())) {
+	want := map[string]bool{}
+	for _, bot := range bots {
+		if bot.Avatar == "upload" {
+			want[bot.ID] = true
+		}
+	}
+	s.avatarMu.Lock()
+	for id := range s.avatarImages.GetUntracked() {
+		if !want[id] {
+			next := map[string][]byte{}
+			maps.Copy(next, s.avatarImages.GetUntracked())
+			for kept := range next {
+				if !want[kept] {
+					delete(next, kept)
+				}
+			}
+			s.avatarImages.Set(next)
+			break
+		}
+	}
+	var fetch []string
+	for id := range want {
+		if !s.avatarInflight[id] {
+			s.avatarInflight[id] = true
+			fetch = append(fetch, id)
+		}
+	}
+	s.avatarMu.Unlock()
+	for _, id := range fetch {
+		go func(botID string) {
+			data, err := client.BotAvatarImage(ctx, botID)
+			s.avatarMu.Lock()
+			delete(s.avatarInflight, botID)
+			s.avatarMu.Unlock()
+			if err != nil || len(data) == 0 {
+				return
+			}
+			post(func() {
+				next := map[string][]byte{}
+				maps.Copy(next, s.avatarImages.GetUntracked())
+				next[botID] = data
+				s.avatarImages.Set(next)
+			})
+		}(id)
+	}
 }
 
 func (s *workspaceStore) invalidate(topic string) {
@@ -298,6 +359,33 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 	return count, working
 }
 
+// Match Web's botStatus: only the Bot's Main session lights its status dot.
+func botStatusFor(attention *api.BoardAttention, botID string, now int64) string {
+	if attention == nil {
+		return ""
+	}
+	needs, working := false, false
+	for _, session := range attention.Sessions {
+		if !session.Main || session.BotId != botID {
+			continue
+		}
+		state := boardSessionState(session, now)
+		if session.Question != nil || state == api.SessionActivityStateAttention || state == sessionStalledState {
+			needs = true
+		}
+		if state == api.SessionActivityStateRunning || state == api.SessionActivityStateQueued {
+			working = true
+		}
+	}
+	if needs {
+		return "needs"
+	}
+	if working {
+		return "working"
+	}
+	return ""
+}
+
 func questionNotificationTitle(base string, session api.BoardAttentionSession, bots []api.Bot) string {
 	var parts []string
 	if session.TaskKey != nil {
@@ -335,14 +423,11 @@ func sessionWaits(c api.BoardAttentionSession) bool {
 }
 
 func (s *workspaceStore) botStatus(bot api.Bot) string {
-	count, working := attentionForBot(s.attention.Get(), bot.ID)
-	if count > 0 {
-		return "needs"
+	now := time.Now().UnixMilli()
+	if s.now != nil {
+		now = s.now()
 	}
-	if working > 0 || bot.Activity != nil && bot.Activity.ActiveSessions > 0 {
-		return "working"
-	}
-	return ""
+	return botStatusFor(s.attention.Get(), bot.ID, now)
 }
 
 func workspaceCounts(attention *api.BoardAttention, held *api.ListHeldEvents200JSONResponse) (int, int) {

@@ -46,6 +46,7 @@ type SaveOptions struct {
 	SetContextWindow                         bool
 	KeepModelLevel                           bool
 	SetWorkdir                               bool
+	SetAvatar                                bool
 }
 
 // Service owns bot settings and activity.
@@ -88,10 +89,13 @@ type Bot struct {
 	FallbackProvider string    `json:"fallbackProvider"`
 	FallbackModelID  string    `json:"fallbackModelId"`
 	Instructions     string    `json:"instructions"`
-	MainInstructions string    `json:"mainInstructions"`
-	WorkInstructions string    `json:"workInstructions"`
-	Workdir          Workdir   `json:"workdir"`
-	ContextWindow    *int      `json:"contextWindow,omitzero"`
+	// Avatar is empty for the default (hash-picked mascot, teapot for the default Bot),
+	// "mascot:<name>" for a built-in mascot, or "upload" for an uploaded image.
+	Avatar           string  `json:"avatar"`
+	MainInstructions string  `json:"mainInstructions"`
+	WorkInstructions string  `json:"workInstructions"`
+	Workdir          Workdir `json:"workdir"`
+	ContextWindow    *int    `json:"contextWindow,omitzero"`
 }
 
 // Bot reads one bot.
@@ -112,7 +116,7 @@ func botView(row sqlc.Bot) Bot {
 		ContextWindow: window,
 		ID:            row.ID, Name: row.Name, Provider: row.ModelProvider, ModelID: row.ModelID,
 		ThinkingLevel: row.ThinkingLevel, FallbackProvider: row.FallbackProvider, FallbackModelID: row.FallbackModelID,
-		Instructions: row.Instructions, MainInstructions: row.MainInstructions, WorkInstructions: row.WorkInstructions, Workdir: Workdir{RunnerID: row.RunnerID, Path: row.Cwd},
+		Instructions: row.Instructions, Avatar: row.Avatar, MainInstructions: row.MainInstructions, WorkInstructions: row.WorkInstructions, Workdir: Workdir{RunnerID: row.RunnerID, Path: row.Cwd},
 	}
 }
 
@@ -160,6 +164,9 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 		if !o.SetWorkdir {
 			a.Workdir = Workdir{RunnerID: oldRow.RunnerID, Path: oldRow.Cwd}
 		}
+		if !o.SetAvatar {
+			a.Avatar = oldRow.Avatar
+		}
 		var cleanErr error
 		a, cleanErr = s.cleanBot(ctx, id, &oldRow, a)
 		if cleanErr != nil {
@@ -176,7 +183,7 @@ func (s *Service) SaveBot(ctx context.Context, id string, a Bot, o SaveOptions) 
 			ContextWindow: window,
 			ModelProvider: a.Provider, ModelID: a.ModelID, ThinkingLevel: a.ThinkingLevel,
 			FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-			Instructions: a.Instructions, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
+			Instructions: a.Instructions, Avatar: a.Avatar, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, ID: id, Name: a.Name,
 		}); err != nil {
 			return err
 		}
@@ -208,7 +215,7 @@ func (s *Service) CreateBot(ctx context.Context, p Patch) (Bot, error) {
 	row, err := s.q.CreateBot(ctx, sqlc.CreateBotParams{
 		ID: id, Name: a.Name, ModelProvider: a.Provider, ModelID: a.ModelID,
 		ThinkingLevel: a.ThinkingLevel, FallbackProvider: a.FallbackProvider, FallbackModelID: a.FallbackModelID,
-		Instructions: a.Instructions, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, CreatedAt: time.Now().UnixMilli(),
+		Instructions: a.Instructions, Avatar: a.Avatar, MainInstructions: a.MainInstructions, WorkInstructions: a.WorkInstructions, RunnerID: a.Workdir.RunnerID, Cwd: a.Workdir.Path, CreatedAt: time.Now().UnixMilli(),
 	})
 	if err == nil {
 		s.Changes.Publish(change.TopicBots, change.TopicBoard)
@@ -305,6 +312,19 @@ func (s *Service) cleanBot(ctx context.Context, botID string, old *sqlc.Bot, a B
 	if a.FallbackModelID != "" && a.ModelID == "" {
 		return a, fmt.Errorf("%w: choose a model before a fallback model", ErrInvalid)
 	}
+	hasUpload := false
+	if old != nil && a.Avatar == AvatarUpload {
+		var err error
+		hasUpload, err = s.hasAvatarImage(ctx, botID)
+		if err != nil {
+			return a, err
+		}
+	}
+	avatar, err := cleanAvatar(a.Avatar, hasUpload)
+	if err != nil {
+		return a, err
+	}
+	a.Avatar = avatar
 	return a, nil
 }
 

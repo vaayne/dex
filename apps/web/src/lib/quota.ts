@@ -80,7 +80,7 @@ export function readings(q: Snapshot | undefined, remaining: boolean, now: numbe
       reset,
       expired,
       value,
-      text: expired ? "Expired" : format.format(value) + "%",
+      text: expired ? "Expired" : Math.round(value) + "%",
       low: !expired && used >= 80,
       rank: rank(w),
     };
@@ -92,8 +92,6 @@ export function readings(q: Snapshot | undefined, remaining: boolean, now: numbe
 
   return [...first, ...result.filter((w) => !first.includes(w))];
 }
-
-const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 export function untilText(ms: number) {
   const minutes = Math.max(1, Math.round(ms / minute));

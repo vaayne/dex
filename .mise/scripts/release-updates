@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Shared inputs for direct-release preflight and Mac-only resume.
+
+update_manifest=nsgo-update.yaml
+android_manifest=nsgo-update-android_arm64.yaml
+
+uses_update_manifest() {
+  # A resume uses the tagged dependency version. Older tags ship XML only.
+  ! grep -Eq '^[[:space:]]+github\.com/nsgo-dev/nsgo v0\.[0-6]\.' "$root/go.mod"
+}
+
+update_preflight() {
+  local output=$1 targets=$2 version=$3 build=$4 manifest=$5
+  # Preflight requires XML checksum sidecars. GitHub only holds the XML files.
+  local target feed
+  local -a target_list
+  IFS=, read -r -a target_list <<< "$targets"
+  for target in "${target_list[@]}"; do
+    feed="appcast-$target.xml"
+    (cd "$output/releases" && shasum -a 256 "$feed" > "$feed.sha256")
+  done
+  (cd "$root/apps/native" && go tool nsgo publish preflight updates \
+    -channel direct -target "$targets" -output "$output" -version "$version" \
+    -build-number "$build" -manifest "$manifest") >&2
+}
+
+has_asset() {
+  jq -e --arg name "$1" 'any(.[]; .name == $name and .state == "uploaded")' <<< "$assets" >/dev/null
+}
+
+download_asset() {
+  gh release download "$tag" --repo "$repo" --pattern "$1" --dir "$2"
+}
+
+stage_android_updates() {
+  local output=$1 version=${tag#v} stage="$1/releases" file
+  local apk="dex-${tag#v}-android-arm64.apk"
+  mkdir -p "$stage"
+  for file in "$android_manifest" "$apk" "$apk.sha256" appcast-android_arm64.xml; do
+    download_asset "$file" "$stage"
+  done
+  # The build writes at most one external notes file because Dex uses default notes.
+  file="nsgo-update-notes-$version.md"
+  if has_asset "$file"; then
+    download_asset "$file" "$stage"
+  fi
+  android_build=$(bun -e '
+    const [file, version, apk] = process.argv.slice(1);
+    const m = Bun.YAML.parse(await Bun.file(file).text());
+    if (m.version !== version || !/^[1-9][0-9]*$/.test(m.build) ||
+        Object.keys(m.targets).length !== 1 || m.targets.android_arm64?.[0]?.url !== apk) {
+      throw new Error("Expected the original Android manifest for " + version);
+    }
+    console.log(m.build);
+  ' "$stage/$android_manifest" "$version" "$apk")
+  update_preflight "$output" android_arm64 "$version" "$android_build" "$stage/$android_manifest"
+}

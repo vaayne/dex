@@ -869,6 +869,21 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/settings/runners/{runnerId}/desktop:
+    parameters:
+      - $ref: "#/components/parameters/RunnerId"
+    get:
+      operationId: getRunnerDesktop
+      description: Check TailRemote on the local machine or an outbound Runner. SSH connections do not support this operation.
+      responses:
+        "200":
+          description: Desktop status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerDesktop" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/settings/runners/{runnerId}/forget-host-key:
     parameters:
       - $ref: "#/components/parameters/RunnerId"
@@ -1401,6 +1416,60 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Bot" }
         "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/avatar-image:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+    put:
+      operationId: putBotAvatarImage
+      description: >
+        Stores one uploaded avatar image (PNG, JPEG, or WebP, at most 5 MB;
+        the type is sniffed from the bytes, not trusted from the client) and
+        selects it for the Bot.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: The saved Bot with the uploaded avatar selected.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Bot" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    get:
+      operationId: getBotAvatarImage
+      description: >
+        The uploaded avatar image of the Bot, inline with its stored type.
+        404 when the Bot has no uploaded image.
+      responses:
+        "200":
+          description: The image.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+            ETag:
+              schema: { type: string }
+            X-Content-Type-Options:
+              schema: { type: string, enum: [nosniff] }
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "304":
+          description: Not modified.
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -4726,6 +4795,43 @@ components:
         timeoutSeconds: { type: integer }
         autoPause: { type: boolean }
 
+    RunnerDesktop:
+      type: object
+      required: [supported, running]
+      properties:
+        supported:
+          type: boolean
+          description: Whether the Runner platform can serve a desktop at all.
+        running:
+          type: boolean
+          description: Whether TailRemote reports any Viewer address (Tailnet HTTPS or Direct LAN).
+        hint:
+          type: string
+          description: How to enable a desktop server when none is running.
+        tailRemoteUrl:
+          type: string
+          description: The Tailnet HTTPS Viewer origin without credentials, query parameters, or fragments. Empty when only Direct addresses exist; prefer addresses.
+        addresses:
+          type: array
+          description: "Every validated Viewer address: the Tailnet HTTPS route and any Direct LAN/VPN routes. Direct URLs carry the host access token for the viewing device only; never log them or display them as text."
+          items:
+            $ref: "#/components/schemas/DesktopAddress"
+        hostname:
+          type: string
+          description: The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
+
+    DesktopAddress:
+      type: object
+      required: [kind, url]
+      properties:
+        kind:
+          type: string
+          enum: [tailscale, direct]
+          description: "tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token."
+        url:
+          type: string
+          description: Viewer address for direct connection from the viewing device. Dex never relays it.
+
     RunnerStatus:
       type: object
       required: [online]
@@ -4916,6 +5022,10 @@ components:
           description: Empty when no fallback model is chosen. Needs a model.,
         }
         instructions: { type: string }
+        avatar: {
+          type: string,
+          description: "Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.",
+        }
         mainInstructions: {
           type: string,
           description: Additional instructions for Main. Omit to keep the value.,
@@ -4953,6 +5063,10 @@ components:
           description: Empty when no fallback model is chosen. Needs a model.,
         }
         instructions: { type: string }
+        avatar: {
+          type: string,
+          description: "Bot avatar. Empty uses the default (teapot for the default Bot, else the mascot picked by hashing the Bot ID). mascot:<name> selects a built-in mascot. upload selects an uploaded image; PUT /api/bots/{botId}/avatar-image stores it.",
+        }
         mainInstructions: {
           type: string,
           description: Additional instructions for Main. Omit to keep the value.,
@@ -5009,6 +5123,10 @@ components:
         workInstructions: {
           type: string,
           description: Additional instructions for work sessions. Omit to keep the value.,
+        }
+        avatar: {
+          type: string,
+          description: "Bot avatar. Empty uses the default mascot. mascot:<name> selects a built-in mascot. upload is refused here; store an image with PUT /api/bots/{botId}/avatar-image after creating the Bot.",
         }
 
     ThinkingLevel:

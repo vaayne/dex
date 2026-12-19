@@ -36,6 +36,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - if: inputs.self_hosted_mac == true
+        uses: jdx/mise-action@v5.6.0
+        with:
+          install: true
+          cache: false
       - id: resolve
         env:
           SELF_HOSTED_MAC: ${{ inputs.self_hosted_mac }}
@@ -81,19 +86,8 @@ jobs:
                 echo "Refusing to resume $tag: this branch changes release inputs other than the workflow." >&2
                 exit 1
               fi
-              # A previous resume may have uploaded the Mac app but not the darwin
-              # archives. Resume while either is missing; re-uploading what is
-              # already there is idempotent. Refuse only when both are published.
-              manifest="$(mktemp)"
-              rm "$manifest"
-              gh release download "$tag" --pattern appcast-macos_arm64.xml --output "$manifest"
-              app_missing=true
-              if grep -Fq "/download/$tag/" "$manifest"; then app_missing=false; fi
-              server_missing=true
-              rm "$manifest"
-              gh release download "$tag" --pattern checksums.txt --output "$manifest"
-              if grep -q 'dex-agent_.*_darwin_arm64[.]tar[.]gz' "$manifest"; then server_missing=false; fi
-              if [[ $app_missing == false && $server_missing == false ]]; then
+              pending=$(RELEASE_TAG="$tag" bash .mise/scripts/release-mac-assets pending)
+              if [[ $pending == false ]]; then
                 echo "Refusing to resume $tag: its Mac files are already published." >&2
                 exit 1
               fi
@@ -141,11 +135,24 @@ jobs:
           cache: false
       - run: mise run install
       - run: mise run check apple
+      - id: mac-build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_ONLY: ${{ needs.prepare.outputs.mac_only }}
+        run: |
+          build="$GITHUB_RUN_NUMBER"
+          if [[ $MAC_ONLY == true ]]; then
+            build=$(bash .mise/scripts/release-mac-assets build-number)
+          fi
+          echo "number=$build" >> "$GITHUB_OUTPUT"
       - run: DEX_SKIP_WEB_BUILD=1 .mise/scripts/release-mac-app "$RELEASE_TAG"
         env:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+          DEX_MAC_BUILD_NUMBER: ${{ steps.mac-build.outputs.number }}
       # Verify here, not in a later job that can wait for another macOS runner.
-      - name: Verify the Mac app and write its checksum
+      - name: Verify the Mac app
+        env:
+          DEX_MAC_BUILD_NUMBER: ${{ steps.mac-build.outputs.number }}
         working-directory: .local/release/${{ needs.prepare.outputs.tag }}
         run: |
           version=${RELEASE_TAG#v}
@@ -159,10 +166,8 @@ jobs:
           codesign --verify --deep --strict "$app"
           lipo "$app/Contents/MacOS/Dex" -verify_arch arm64
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
-          # Sparkle reads the feed and the key from Info.plist.
-          plutil -extract SUFeedURL raw "$app/Contents/Info.plist" | grep -q '/releases/latest/download/appcast-macos_arm64.xml$'
-          plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist"
-          shasum -a 256 "$archive" > "$archive.sha256"
+          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$DEX_MAC_BUILD_NUMBER"
+          shasum -a 256 -c "$archive.sha256"
       - id: upload
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -240,15 +245,6 @@ jobs:
           printf '%s' "${KEYSTORE_B64:?Missing release key}" | base64 --decode > "$DEX_ANDROID_KEYSTORE"
           unset KEYSTORE_B64
           mise run build android "$RELEASE_TAG"
-      # build android verified the signature, the certificate, the ABI and the version.
-      - name: Verify the appcast and write the checksum
-        working-directory: .local/release/${{ needs.prepare.outputs.tag }}
-        env:
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          archive="dex-${RELEASE_TAG#v}-android-arm64.apk"
-          grep -F "/$archive\"" appcast-android_arm64.xml | grep -q 'sparkle:edSignature='
-          sha256sum "$archive" > "$archive.sha256"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: android-app
@@ -256,6 +252,7 @@ jobs:
             .local/release/${{ needs.prepare.outputs.tag }}/*.apk
             .local/release/${{ needs.prepare.outputs.tag }}/*.sha256
             .local/release/${{ needs.prepare.outputs.tag }}/appcast-android_arm64.xml
+            .local/release/${{ needs.prepare.outputs.tag }}/nsgo-update*
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
@@ -376,6 +373,7 @@ jobs:
 
   add-mac:
     name: Add verified Mac files
+    concurrency: release-mac-${{ needs.prepare.outputs.tag }}
     needs: [prepare, publish-stable, publish-candidate, mac-app]
     if: >-
       !cancelled() &&
@@ -391,7 +389,14 @@ jobs:
         id: checkout
         with:
           persist-credentials: false
+      - if: needs.mac-app.outputs.app_ready == 'true' && !contains(needs.prepare.outputs.tag, '-')
+        uses: jdx/mise-action@v5.6.0
+        with:
+          install: true
+          cache: false
       - name: Add Mac app
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         if: needs.mac-app.outputs.app_ready == 'true'
         run: bash .mise/scripts/release-mac-assets app
       - name: Add macOS server and agent

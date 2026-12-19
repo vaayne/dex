@@ -186,12 +186,14 @@ test("keeps Board, Artifacts, and Integrations above Bots and Settings in the fi
   await workspace.getByRole("link", "Integrations", { exact: true }).tap();
   await expect(browser).toHaveURL("/integrations");
   await expect(screen.getByRole("heading", "Integrations", { exact: true })).toBeVisible();
+  const tabs = screen.getByRole("group", "Integration type");
+  await expect(tabs.getByRole("button")).toHaveCount(4);
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toHaveCount(0);
-  await expect(screen.getByRole("heading", "MCP servers", { exact: true })).toBeVisible();
-  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP servers");
+  await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");
   await screen.getByRole("button", "Skills", { exact: true }).tap();
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
-  await expect(screen.getByRole("heading", "MCP servers", { exact: true })).toHaveCount(0);
+  await expect(screen.getByRole("heading", "MCP", { exact: true })).toHaveCount(0);
   await expect(screen.getByRole("combobox")).toHaveCount(0);
   await expect(screen.getByRole("heading", "Sources", { exact: true })).toHaveCount(0);
 
@@ -370,10 +372,10 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
   try {
     // An old Bot parameter does not select a Bot. A target on the dialog does.
     await app.open(`/integrations?bot=${id}`);
-    await expect(screen.getByRole("heading", "MCP servers", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("heading", "MCP", { exact: true })).toBeVisible();
     // The only picker on the page filters the catalog. No Bot picker appears.
     await expect(screen.getByRole("combobox")).toHaveCount(1);
-    await expect(screen.getByRole("combobox", "MCP server category", { exact: true })).toHaveCount(1);
+    await expect(screen.getByRole("combobox", "MCP category", { exact: true })).toHaveCount(1);
     await screen.getByRole("button", "Add MCP server", { exact: true }).tap();
 
     let dialog = screen.getByRole("dialog", "Add MCP server");
@@ -522,7 +524,7 @@ test("adds Bot-only and shared MCP servers and authorizes the shared server", as
     await expect(inherited.getByRole("button", /authorize/i)).toHaveCount(0);
     await inherited.getByRole("link", "Manage in Integrations").tap();
     await expect(browser).toHaveURL("/integrations?section=mcp");
-    await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP servers");
+    await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");
   } finally {
     held.resolve();
     statusGate.resolve();
@@ -542,14 +544,14 @@ test("switches directories without losing the target and searches all presets", 
 
   await expect.poll(focus).toBe("skill-catalog-search");
   await expect(screen.getByRole("heading", "Skills", { exact: true })).toBeVisible();
-  await screen.getByRole("button", "MCP servers", { exact: true }).tap();
+  await screen.getByRole("button", "MCP", { exact: true }).tap();
   await expect(browser).toHaveURL("/integrations?section=mcp&target=default");
-  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP servers");
-  await screen.getByRole("heading", "MCP servers", { exact: true }).press("Tab");
+  await expect.poll(() => browser.evaluate(() => document.activeElement?.textContent)).toBe("MCP");
+  await screen.getByRole("heading", "MCP", { exact: true }).press("Tab");
   await expect.poll(focus).toBe("mcp-catalog-search");
 
   // Given official presets, when the Owner views the directory, then a known product shows its own
-  // inline icon in the text color, and another preset keeps its initial. Both tiles are decorative.
+  // inline icon in its brand color, and another preset keeps its initial. Both tiles are decorative.
   const presetTile = (title: string) =>
     browser.evaluate((name: string) => {
       const tile = document
@@ -561,14 +563,16 @@ test("switches directories without losing the target and searches all presets", 
       const svg = tile.querySelector("svg");
       const paths = [...(svg?.querySelectorAll("path") ?? [])];
       const box = svg?.getBoundingClientRect();
-      const color = getComputedStyle(tile).color;
+      const fills = paths.map((path) => getComputedStyle(path).fill);
+      const color = svg ? getComputedStyle(svg).color : "";
 
       return {
         hidden: tile.getAttribute("aria-hidden"),
         text: tile.textContent,
         viewBox: svg?.getAttribute("viewBox") ?? "",
         size: box ? `${box.width}x${box.height}` : "",
-        painted: paths.length > 0 && paths.every((path) => getComputedStyle(path).fill === color),
+        painted: fills.length > 0 && fills.every((fill) => fill === color),
+        fill: fills,
         outline: paths.map((path) => path.getAttribute("d") ?? ""),
       };
     }, title);
@@ -579,8 +583,8 @@ test("switches directories without losing the target and searches all presets", 
   const drive = await presetTile("Google Drive");
   const icon = { hidden: "true", text: "", viewBox: "0 0 24 24", size: "20x20", painted: true };
 
-  expect(gmail).toMatchObject(icon);
-  expect(drive).toMatchObject(icon);
+  expect(gmail).toMatchObject({ ...icon, fill: ["rgb(234, 67, 53)"] });
+  expect(drive).toMatchObject({ ...icon, fill: ["rgb(66, 133, 244)"] });
   expect(gmail?.outline).toHaveLength(1);
   expect(drive?.outline).toHaveLength(1);
   expect(gmail?.outline[0]).toMatch(/^M24 5\.457v13\.909/);
@@ -592,6 +596,7 @@ test("switches directories without losing the target and searches all presets", 
     viewBox: "",
     size: "",
     painted: false,
+    fill: [],
     outline: [],
   });
   await expect(screen.getByRole("button", "Add Gmail", { exact: true })).toBeVisible();
@@ -599,18 +604,18 @@ test("switches directories without losing the target and searches all presets", 
   const calendar = screen.getByRole("button", "Add Google Calendar", { exact: true });
   const search = screen.getByLabel("Search MCP Registry", { exact: true });
 
-  await screen.getByRole("combobox", "MCP server category").selectOption({ value: "Work" });
+  await screen.getByRole("combobox", "MCP category").selectOption({ value: "Work" });
   await expect(calendar).toHaveCount(0);
   await search.fill("Google Calendar");
   await expect(calendar).toBeVisible();
   await search.fill("");
-  await screen.getByRole("combobox", "MCP server category").selectOption({ value: "All" });
+  await screen.getByRole("combobox", "MCP category").selectOption({ value: "All" });
   await screen.getByRole("button", "View all Google Workspace presets", { exact: true }).tap();
   await expect(calendar).toBeVisible();
   await expect
     .poll(() => browser.evaluate(() => document.activeElement?.textContent))
     .toBe("Google Workspace");
-  await screen.getByRole("combobox", "MCP server category").selectOption({ value: "Configured" });
+  await screen.getByRole("combobox", "MCP category").selectOption({ value: "Configured" });
   await expect(calendar).toHaveCount(0);
 
   await app.open("/integrations?section=mcp&target=");
@@ -637,7 +642,7 @@ test("returns focus to the MCP dialog trigger or the directory heading", async (
   await app.open("/integrations?add=mcp&target=default");
   await dialog.getByRole("button", "Cancel", { exact: true }).click();
   await expect(browser).toHaveURL("/integrations");
-  await expect.poll(focusedLabel).toBe("MCP servers");
+  await expect.poll(focusedLabel).toBe("MCP");
 });
 
 test("refreshes shared skills when returning to Integrations", async ({ app, browser, screen }) => {
@@ -839,7 +844,7 @@ test("prefills an official MCP preset and adds a registry server with a vault he
 
     // The Owner does not start OAuth. The only MCP endpoint contacted is local.
     await screen.getByLabel("Search MCP Registry", { exact: true }).fill("fixture");
-    await screen.getByRole("button", "Load more MCP servers", { exact: true }).tap();
+    await screen.getByRole("button", "Load more", { exact: true }).tap();
     await expect(screen.getByText("Local package fixture", { exact: true })).toBeVisible();
     await expect(screen.getByRole("button", "Add Local package fixture", { exact: true })).toHaveCount(0);
     await screen.getByRole("button", "Add Registry fixture", { exact: true }).tap();

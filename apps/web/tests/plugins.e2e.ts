@@ -44,6 +44,7 @@ test("shows the GitHub rights before the install and lets a Bot select its tools
 
   // A disabled plugin cannot give tools to a Bot.
   await app.open("/b/default/integrations");
+  await screen.getByRole("button", "Plugins", { exact: true }).tap();
   const use = screen.getByRole("switch", "Use github tools", { exact: true });
   await expect(screen.getByText("github_comment")).toBeVisible();
   await expect(use).toBeDisabled();
@@ -53,8 +54,10 @@ test("shows the GitHub rights before the install and lets a Bot select its tools
   await screen.getByRole("switch", "Enable github", { exact: true }).tap();
   await expect(screen.getByRole("switch", "Enable github", { exact: true })).toBeChecked();
   await app.open("/b/default/integrations");
+  await screen.getByRole("button", "Plugins", { exact: true }).tap();
   await use.tap();
   await expect(use).toBeChecked();
   await app.open("/b/default/integrations");
+  await screen.getByRole("button", "Plugins", { exact: true }).tap();
   await expect(use).toBeChecked();
 });

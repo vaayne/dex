@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -355,15 +356,17 @@ func (h *dexWorkspaceHost) Close() {
 }
 
 type dexAppleWebView struct {
-	view       objc.ID
-	delegate   objc.ID
-	controller objc.ID
-	origin     dexOrigin
-	storeID    uuid.UUID
-	emit       func(string, any)
-	local      *dexAppleLocal
-	embedded   bool
-	previews   artifactPreviewPermits
+	viewer      objc.ID
+	viewerStore objc.ID
+	view        objc.ID
+	delegate    objc.ID
+	controller  objc.ID
+	origin      dexOrigin
+	storeID     uuid.UUID
+	emit        func(string, any)
+	local       *dexAppleLocal
+	embedded    bool
+	previews    artifactPreviewPermits
 
 	openPanel    objc.ID
 	pickingFiles bool
@@ -396,6 +399,7 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 			if w := dexWebViews[self]; w != nil {
 				clear(w.previews)
 				w.finishOpenPanel(nil)
+				w.closeViewer()
 				w.emit("hostReset", nil)
 			}
 		}},
@@ -409,6 +413,7 @@ var dexWebDelegate = sync.OnceValues(func() (objc.Class, error) {
 		{Cmd: dexSel("webViewWebContentProcessDidTerminate:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if w := dexWebViews[self]; w != nil {
 				clear(w.previews)
+				w.closeViewer()
 				w.emit("failure", nil)
 			}
 		}},
@@ -489,6 +494,13 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	defer config.Send(dexSel("release"))
 	config.Send(dexSel("setWebsiteDataStore:"), store)
 	agent := "DexWorkspace/1 DexPlatform/macOS"
+	if runtime.GOOS == "darwin" {
+		if hostname, err := os.Hostname(); err == nil {
+			if token := deviceMachineToken(hostname); token != "" {
+				agent += " " + token
+			}
+		}
+	}
 	if runtime.GOOS == "ios" {
 		agent = "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1"
 	}
@@ -599,6 +611,11 @@ func (w *dexAppleWebView) load(raw, method string) {
 }
 
 func (w *dexAppleWebView) close() {
+	w.closeViewer()
+	if w.viewerStore != 0 {
+		w.viewerStore.Send(dexSel("release"))
+		w.viewerStore = 0
+	}
 	clear(w.previews)
 	w.stopObservingWindow()
 	w.finishOpenPanel(nil)
@@ -700,6 +717,9 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 		}
 	case "dexHost":
 		raw := dexGoString(body)
+		if w.viewerMessage(raw) {
+			return
+		}
 		if w.embedded || runtime.GOOS != "darwin" || !w.handleWindowMessage(raw) {
 			w.emit("hostMessage", raw)
 		}

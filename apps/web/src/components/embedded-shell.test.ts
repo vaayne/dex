@@ -20,9 +20,10 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import type { Bot, Session } from "../api/generated/types.gen";
 import { AppProvider } from "../lib/app-state";
-import { handoffNativeArtifactLink } from "../lib/native-host";
+import { artifactPreviewKind } from "../lib/artifact-preview";
+import { artifactLinkTarget, handoffNativeArtifactLink } from "../lib/native-host";
 import { GeneralSettingsPage } from "../routes/general-settings";
-import { BotLayout, buildEmbeddedTitleMessage } from "./bot-layout";
+import { BotLayout, buildEmbeddedDesktopMessage, buildEmbeddedTitleMessage } from "./bot-layout";
 import { Shell } from "./shell";
 
 const agent = "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1";
@@ -121,6 +122,31 @@ test("an embedded Markdown artifact link sends the Version or the decoded legacy
   expect(handoffNativeArtifactLink("/api/bots/default/artifacts/other%2Fnotes.txt")).toBe(false);
   expect(handoffNativeArtifactLink("https://outside.test/api/bots/default/artifacts/notes.txt")).toBe(false);
   expect(postMessage).toHaveBeenCalledTimes(2);
+});
+
+test("every embedded platform resolves the same Artifact link and preview kind", () => {
+  const id = "01a25955-d110-74f3-b4b8-bd5bdfce5d6f";
+  const href = `/api/artifacts/${id}/versions/2`;
+
+  const results = ["macOS", "iOS", "Android"].map((platform) => {
+    vi.stubGlobal("navigator", {
+      userAgent: `DexWorkspace/1 DexPlatform/${platform} DexEmbedded/1`,
+    });
+
+    return {
+      target: artifactLinkTarget(href),
+      kinds: ["report.html", "notes.md", "shot.png", "form.pdf", "bundle.zip"].map((name) =>
+        artifactPreviewKind(name, ""),
+      ),
+    };
+  });
+
+  expect(results[0]).toEqual({
+    target: { kind: "version", artifactId: id, version: 2 },
+    kinds: ["html", "markdown", "image", "pdf", undefined],
+  });
+  expect(results[1]).toEqual(results[0]);
+  expect(results[2]).toEqual(results[0]);
 });
 
 test.each(["Android", "iOS"])(
@@ -241,5 +267,104 @@ test("buildEmbeddedTitleMessage sends channel, automation, and parent metadata i
     automationId: "daily",
     taskKey: "T-57",
     taskTitle: "ACL simplification",
+  });
+});
+
+test("the Web header Remote desktop entry is icon-only with an accessible name and a 44px touch target", async () => {
+  // Given a signed-in Web (non-embedded) chat whose Runner is the local host.
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWebTest" });
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  const root = createRootRoute({ component: Shell });
+  const bot = createRoute({ getParentRoute: () => root, path: "/b/$botId", component: BotLayout });
+  const main = createRoute({ getParentRoute: () => bot, path: "/", component: () => null });
+
+  const router = createRouter({
+    routeTree: root.addChildren([bot.addChildren([main])]),
+    history: createMemoryHistory({ initialEntries: ["/b/default"] }),
+  });
+
+  const client = new QueryClient();
+
+  const fixture: Bot = {
+    id: "default",
+    name: "Dex QA",
+    provider: "faux",
+    modelId: "echo",
+    thinkingLevel: "off",
+    fallbackProvider: "",
+    fallbackModelId: "",
+    instructions: "",
+    workdir: { runnerId: "", path: "" },
+  };
+
+  const session: Session = {
+    id: 1,
+    channel: "web",
+    main: true,
+    runnerEditable: false,
+    cwd: "",
+    title: "",
+    createdAt: 0,
+    updatedAt: 0,
+    busy: false,
+    settings: {},
+  };
+
+  client.setQueryData(listBotsOptions().queryKey, { bots: [fixture] });
+  client.setQueryData(getBotOptions({ path: { botId: "default" } }).queryKey, fixture);
+  client.setQueryData(getSettingsOptions().queryKey, {
+    providers: [],
+    builtins: [],
+    apis: {},
+    quietHours: { start: "", end: "", timezone: "UTC" },
+  });
+  client.setQueryData(getMainSessionOptions({ path: { botId: "default" } }).queryKey, session);
+  client.setQueryData(getSessionOptions({ path: { botId: "default", sessionId: 1 } }).queryKey, session);
+  await router.load();
+
+  // When the header renders the session actions.
+  const html = renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(AppProvider, null, createElement(RouterProvider, { router })),
+    ),
+  );
+
+  // Then the entry shows the Monitor icon alone: the Runner name and the
+  // "Remote desktop" wording live only in aria-label/title, the open state
+  // is reported, and the touch target is 44px (size-11) dropping to the
+  // 32px pointer size at sm, like the neighbouring session actions.
+  const labelAt = html.indexOf('aria-label="Remote desktop: Local"');
+  expect(labelAt).toBeGreaterThanOrEqual(0);
+  const buttonHtml = html.slice(html.lastIndexOf("<button", labelAt), html.indexOf("</button>", labelAt));
+  expect(buttonHtml).toContain('title="Remote desktop: Local"');
+  expect(buttonHtml).toContain('aria-pressed="false"');
+  expect(buttonHtml).toContain("<svg");
+  expect(buttonHtml).not.toMatch(/>\s*Local\s*<\//);
+  expect(buttonHtml).not.toMatch(/>\s*Remote desktop[^<]*<\//);
+  expect(buttonHtml).toMatch(/\bsize-11\b/);
+  expect(buttonHtml).toContain("sm:size-8");
+});
+
+test("buildEmbeddedDesktopMessage mirrors the header toggle and clears stale runners", () => {
+  expect(
+    buildEmbeddedDesktopMessage("/b/default/s/12", { available: true, open: true, runnerName: "Netcup" }),
+  ).toEqual({
+    op: "embeddedDesktop",
+    route: "/b/default/s/12",
+    available: true,
+    open: true,
+    runnerName: "Netcup",
+  });
+
+  expect(
+    buildEmbeddedDesktopMessage("/b/default", { available: false, open: true, runnerName: "Netcup" }),
+  ).toEqual({
+    op: "embeddedDesktop",
+    route: "/b/default",
+    available: false,
+    open: false,
+    runnerName: "",
   });
 });

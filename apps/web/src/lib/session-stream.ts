@@ -92,7 +92,7 @@ export function useSessionStream(sessionId: number, knownMain = false) {
             (event.type === "run" && !event.running) ||
             (event.type === "item" &&
               event.item.kind === "tool" &&
-              dexTool(event.item) === "session_set_cwd" &&
+              dexTool(event.item) === "session_update" &&
               event.item.status !== "running")
           )
             void refreshSessions(botId);

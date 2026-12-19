@@ -94,12 +94,12 @@ func fakeProvider(inputSuffixes ...string) *ai.ModelsProvider {
 			return fakeText("think " + level + ": " + text), nil
 		case "clear-project":
 			if result, ok := last.(ai.ToolResultMessage); ok {
-				if result.ToolName == "session_set_cwd" {
+				if result.ToolName == "session_update" {
 					return fakeCall("bash", map[string]any{"command": "pwd"}), nil
 				}
 				return fakeText(strings.TrimSpace(ai.ContentText(result.Content, ""))), nil
 			}
-			return fakeCall("session_set_cwd", map[string]any{"path": ""}), nil
+			return fakeCall("session_update", map[string]any{"cwd": ""}), nil
 		case "bash":
 			if result, ok := last.(ai.ToolResultMessage); ok {
 				return fakeText("bash: " + strings.TrimSpace(ai.ContentText(result.Content, ""))), nil
