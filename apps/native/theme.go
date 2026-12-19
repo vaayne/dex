@@ -16,6 +16,15 @@ func iphoneNav(cx *core.Scope) bool {
 	return cx.Env().OS() == core.OSIOS && windowLayoutTier(cx.Env().Window()) == tierMobile
 }
 
+// showSidebarDrawer reports whether the desktop-style sidebar drawer is
+// mounted. Only iPhone excludes it; iPad, Android, and macOS keep their
+// existing drawer path. It keys on the device idiom, not the window tier,
+// so resizing a window never flips the mount and remounts the warm canvas.
+func showSidebarDrawer(cx *core.Scope) bool {
+	env := cx.Env()
+	return env.OS() != core.OSIOS || env.Idiom() != core.IdiomPhone
+}
+
 func shellSizes(cx *core.Scope) teapot.Sizes {
 	if touchPlatform(cx) {
 		return teapot.Touch()

@@ -811,6 +811,25 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		path, _, _ := strings.Cut(r.path(), "?")
 		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings/general"
 	}
+	content := []core.Node{
+		core.Show{When: largeTitle, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "route-header", Style: core.Style{Padding: core.Symmetric(4, 20), FlexShrink: core.NoShrink}, Children: []core.Node{
+				core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle}, StyleFunc: ui.Colored(colors.Text)},
+			}}
+		}},
+		core.View{
+			Style:    ui.FillRest.Merge(core.Style{Direction: core.Row}),
+			Children: []core.Node{padRail, s.routePane(active)},
+		},
+		core.Show{When: s.showTabBar, Then: s.tabBar},
+	}
+	// The desktop-style sidebar drawer is not mounted on iPhone, which
+	// navigates with the tab bar and stack. iPad, Android, and macOS keep
+	// their existing drawer path.
+	if showSidebarDrawer(cx) {
+		content = append(content, drawer)
+	}
+	content = append(content, s.commandDialog(cx), s.createBotDialog(cx), s.artifactViewer.dialog(cx))
 	layout := ui.SidebarShell{
 		Variant:      ui.SidebarShellPlain,
 		TestID:       "workspace-shell",
@@ -887,21 +906,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				},
 			},
 		},
-		Content: []core.Node{
-			core.Show{When: largeTitle, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "route-header", Style: core.Style{Padding: core.Symmetric(4, 20), FlexShrink: core.NoShrink}, Children: []core.Node{
-					core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle}, StyleFunc: ui.Colored(colors.Text)},
-				}}
-			}},
-			core.View{
-				Style:    ui.FillRest.Merge(core.Style{Direction: core.Row}),
-				Children: []core.Node{padRail, s.routePane(active)},
-			},
-			core.Show{When: s.showTabBar, Then: s.tabBar},
-			s.commandDialog(cx),
-			s.createBotDialog(cx),
-			s.artifactViewer.dialog(cx),
-		},
+		Content: content,
 	}
 
 	const panelWidth = 300
@@ -914,12 +919,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	layout.RightOpen = func() bool { return mode() == activityDocked && openActivity.Get() }
 	layout.RightWidth = func() core.Points { return panelWidth }
 	layout.Right = []core.Node{s.activityContent(cx, activityDocked, active, liveSessions)}
-	// The desktop-style sidebar drawer belongs to pointer windows (macOS
-	// narrow). Touch phones navigate with the tab bar and stack, so the
-	// drawer is not mounted there at all.
-	if !touch {
-		layout.Content = append(layout.Content, drawer)
-	}
 	change := func(open bool, _ base.Reason) { setActivity(open) }
 	layout.Content = append(layout.Content, base.Sheet{
 		TestID: "activity-overlay", Label: "Activity", Side: core.PlaceRight,

@@ -884,6 +884,7 @@ func TestUserSwipesFromChatToBots(t *testing.T) {
 	app.SelectTab("id:tab-bar", 0)
 	app.WaitUntil(time.Second, func() bool { return app.Find("id:bots-view").Offset.Y == 0 })
 	app.Resize(393, 852)
+	app.WaitFor("id:bot-default", 10*time.Second)
 	// A long press must not also open the chat on release.
 	hold := app.Touch("id:bot-default", core.Point{X: 60, Y: 22})
 	hold.Hold(time.Second)
@@ -950,6 +951,7 @@ func TestUserRestoresMobileRouteUnlessOpeningALink(t *testing.T) {
 	app = start()
 	app.OpenLinks(statusLink(localWorkspaceTarget, "/board"))
 	app.WaitFor("id:route-header >> text:Board", 15*time.Second)
+	app.WaitFor(workspaceView, 15*time.Second)
 	id := app.FindMounted(workspaceView).ID
 	embeddedReady(app)
 	embeddedRoute(app, "/board")
@@ -1132,6 +1134,43 @@ func TestUserSeesOneTitleAndNoDrawerOnIPhone(t *testing.T) {
 	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
 	app.Press("id:mobile-back")
 	app.WaitFor("id:bot-default", 10*time.Second)
+}
+
+func TestSidebarDrawerMountExcludesOnlyIPhone(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses the headless shell environments")
+	}
+	// Given each platform/size combination that mounts the workspace shell,
+	// the sidebar drawer mount decision renders from its environment.
+	cases := []struct {
+		name          string
+		width, height core.Points
+		env           core.Environment
+		want          string
+	}{
+		{"iPhone", 393, 852, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}, "false"},
+		{"iPad", 834, 1210, core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, ReduceMotion: true}, "true"},
+		{"Android phone", 393, 852, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}, "true"},
+		{"Android tablet", 800, 1280, core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}, "true"},
+		{"macOS narrow", 393, 852, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomPhone, ReduceMotion: true}, "true"},
+	}
+	for _, tc := range cases {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.Text{TestID: "drawer-mounted", ContentFunc: func() string {
+				if showSidebarDrawer(cx) {
+					return "true"
+				}
+				return "false"
+			}}
+		}, nsgotest.Size(tc.width, tc.height), nsgotest.Environment(tc.env))
+		app.WaitUntil(10*time.Second, func() bool {
+			return app.Find("id:drawer-mounted").Text == tc.want
+		})
+		if got := app.Find("id:drawer-mounted").Text; got != tc.want {
+			t.Fatalf("%s: drawer mount = %q, want %q", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestUserOpensDrawerQuota(t *testing.T) {

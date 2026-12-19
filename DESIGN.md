@@ -115,8 +115,8 @@ sets the order of the shell and workspace changes.
     tabs for Bots, Board, Integrations, and Settings on root pages. On
     iPhone the header is a navigation stack (Back, one Bot/Session title,
     trailing icons) with no sidebar drawer. Web keeps the top-left toggle;
-    below `sm` it opens a full-screen navigation sheet instead of a drawer,
-    and macOS keeps its sidebar drawer.
+    below `sm` it opens a full-screen navigation sheet instead of a drawer.
+    Other platforms keep their existing drawer path.
   - **Pad** (`640 <= width < 1024` and `height >= 500`): a docked 56pt/px icon
     rail on the left. Only Web and macOS also have a drawer.
   - **Desktop** (`width >= 1024` and `height >= 500`): a docked sidebar.
