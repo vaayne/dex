@@ -20,6 +20,7 @@ Scope: native iPhone workspace shell, chat session, composer, attachment input, 
 
 | Settings | Narrow screens can expose both horizontal section tabs and a bottom tab. | Use one clear hierarchy for top-level navigation and pushed detail pages. | P1 | Keep the bottom tab for the Settings root and use the grouped index with pushed General, Providers, Runners, and About pages. Remove competing horizontal navigation as the phone path is consolidated. | Root and each pushed page in simulator, Dynamic Type, rotation, and dark mode. |
 | Board task detail | Header can contain sidebar, Back, long title, task badge, and More at once. | Keep one navigation level, one clear title, and place secondary actions in More. | P1 | Treat the task key as part of the title, keep standard Back, retain one trailing primary action, and group status, owner, delivery session, and destructive actions below the header. | Board task screenshots and VoiceOver traversal. |
+| Session entry | iPhone has no persistent sidebar. Existing sessions must remain discoverable from the Bot context. | Navigation must expose a clear destination with a standard back path and accessible touch target. | P0 | Keep All Sessions in the Bot title menu on Main, Bot settings, and child-session headers. The menu item opens the filtered Sessions page. The existing native regression test verifies the route at 393pt and 1120pt widths. | TestUserOpensSessionsOnBoardAndChatAtPhoneAndDesktopWidths, VoiceOver label review, and iPhone screenshot. |
 
 ## Verification record
 
