@@ -21,14 +21,14 @@
 
 ## 颜色复核
 
-| 语义角色        | tokens.json                 | 生成 CSS / Native  | Stitch 复核要求         |
-| --------------- | --------------------------- | ------------------ | ----------------------- |
-| dark background | dark.background = gray.3    | #222222 / 0x222222 | 页面画布使用背景值      |
-| dark card       | dark.card = gray.4          | #2a2a2a / 0x2a2a2a | 卡片使用 card 值        |
-| orange-solid    | dark.orange-solid = amber.9 | #ffc53d / 0xffc53d | 状态实心点使用 solid 值 |
-| orange-tint     | dark.orange-tint = amber.3  | #302008 / 0x302008 | 状态容器使用 tint 值    |
+| 语义角色        | tokens.json                 | 生成 CSS / Native                  | Stitch 复核要求                    |
+| --------------- | --------------------------- | ---------------------------------- | ---------------------------------- |
+| dark background | dark.background = gray.3    | CSS #222222 / Native 0x222222      | 页面画布使用背景值                 |
+| dark card       | dark.card = gray.4          | CSS #2a2a2a / Native 0x2a2a2a      | 卡片使用 card 值                   |
+| orange-solid    | dark.orange-solid = amber.9 | CSS #ffc53d / Native 0xffc53d      | 状态实心点使用 solid 值            |
+| orange-tint     | dark.orange-tint = amber.3  | CSS #302008 / Native 不生成/不消费 | Web 和 Stitch 状态容器使用 tint 值 |
 
-本次检查已确认 CSS、Native Go 和 Stitch HTML 的四个值来自同一语义源。已下载 `node_7441259221943713288` HTML，并用本地 Playwright 生成 PNG 与 `verification.json`。
+本次检查已确认 dark background、dark card、orange-solid 的 CSS 与 Native Go 值一致。orange-tint 已在 tokens.json、Web CSS 和 Stitch HTML 中核对为 #302008。Native 当前不生成和不消费 orange-tint，本次不扩展 Native 角色。已下载 `node_7441259221943713288` HTML，并用本地 Playwright 生成 PNG 与 `verification.json`。
 
 ## 生成与审查流程
 
