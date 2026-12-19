@@ -333,7 +333,7 @@ function TaskPropertyStrip({
             }
             label={stateLabel}
           />
-        ) : task.blocked && task.status !== "blocked" ? (
+        ) : task.blocked ? (
           <StatusBadge status="blocked" />
         ) : null}
 
