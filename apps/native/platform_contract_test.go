@@ -29,6 +29,13 @@ func TestPlatformContractJSONShape(t *testing.T) {
 	}
 }
 
+func TestMissingHostCapabilityFails(t *testing.T) {
+	adapter := NewPOCShellAdapter(HostCapabilities{})
+	if _, err := adapter.Execute(ActionOpenURL, NavigationContract{Route: "/board"}); err == nil {
+		t.Fatal("missing URL capability was accepted")
+	}
+}
+
 func TestCloseOverlayRequiresOverlay(t *testing.T) {
 	adapter := NewPOCShellAdapter(HostCapabilities{})
 	if _, err := adapter.Execute(ActionCloseOverlay, NavigationContract{Route: "/board"}); err == nil {

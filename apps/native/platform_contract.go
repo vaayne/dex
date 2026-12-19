@@ -24,6 +24,7 @@ const (
 	ActionOpenBoard    ActionID = "navigation.open_board"
 	ActionOpenTask     ActionID = "navigation.open_task"
 	ActionCloseOverlay ActionID = "navigation.close_overlay"
+	ActionOpenURL      ActionID = "host.open_url"
 )
 
 type ShellAdapter interface {
@@ -49,6 +50,10 @@ func (a *POCShellAdapter) Execute(action ActionID, state NavigationContract) (Na
 			return NavigationContract{}, errors.New("overlay is not open")
 		}
 		state.Overlay, state.CanGoBack = "", true
+	case ActionOpenURL:
+		if !a.capabilities.CanOpenURL {
+			return NavigationContract{}, errors.New("host capability canOpenURL is unavailable")
+		}
 	default:
 		return NavigationContract{}, errors.New("unknown action id")
 	}
