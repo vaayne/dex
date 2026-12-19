@@ -79,6 +79,11 @@ type Desktop struct {
 	// TailRemoteURL is the address an externally installed tailremote reported,
 	// when one is running. Dex never bundles or runs tailremote code itself.
 	TailRemoteURL string `json:"tailRemoteUrl,omitempty"`
+	// Hostname is this machine's name. A native macOS workspace opened on
+	// this same machine compares it with its own hostname so Dex can say
+	// the Viewer would be same-device before opening it. Older agents omit
+	// it; unknown is never treated as same-device.
+	Hostname string `json:"hostname,omitempty"`
 }
 
 // Identity names one call, so a cancel notification can stop it and so output can follow

@@ -1382,6 +1382,10 @@ export type RunnerDesktop = {
      * HTTPS Viewer origin without credentials, query parameters, or fragments.
      */
     tailRemoteUrl?: string;
+    /**
+     * The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
+     */
+    hostname?: string;
 };
 
 export type RunnerStatus = {

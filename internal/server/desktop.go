@@ -49,6 +49,7 @@ func runnerDesktopView(status outbound.Desktop) api.RunnerDesktop {
 		Supported:     status.Supported,
 		Running:       status.Running,
 		Hint:          optional(status.Hint),
+		Hostname:      optional(status.Hostname),
 		TailRemoteUrl: optional(status.TailRemoteURL),
 	}
 	return out

@@ -4811,6 +4811,9 @@ components:
         tailRemoteUrl:
           type: string
           description: HTTPS Viewer origin without credentials, query parameters, or fragments.
+        hostname:
+          type: string
+          description: The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
 
     RunnerStatus:
       type: object

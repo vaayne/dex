@@ -1,9 +1,36 @@
 # Remote desktop
 
 The chat uses the session Runner override or the Bot default. Local means
-the workspace host. SSH targets have no desktop status operation. On macOS,
-the local native workspace shows a same-device warning. The official Host
-enforces its own access rules for all other connections.
+the workspace host. SSH targets have no desktop status operation. The
+official Host enforces its own access rules for all other connections.
+
+## Who is where
+
+Same-device is a relation between the _Viewer_ device and the _Host_
+device; the Dex server's location does not matter. The agent only discovers
+the Viewer address, and the viewing device connects to the Host directly.
+
+| Viewer                                 | Dex server | Runner agent / Host                                 | Result                                                                                   |
+| -------------------------------------- | ---------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| macOS local workspace                  | this Mac   | Local Runner (this Mac)                             | Dex warns before querying; no Viewer                                                     |
+| macOS native workspace (remote server) | elsewhere  | dex-agent on this Mac                               | Dex compares hostnames (below) and warns; no Viewer                                      |
+| macOS browser on the Host Mac          | anywhere   | dex-agent on this Mac                               | Dex cannot tell; the official Viewer page explains its refusal                           |
+| Phone, tablet, or another computer     | anywhere   | Mac host via dex-agent                              | Cross-device: the Viewer opens when the viewing device can reach the Host (same tailnet) |
+| Any device                             | anywhere   | Runner with no TailRemote Host (for example Debian) | No address reported; Dex shows the setup guide — this is not a same-device refusal       |
+
+The official Host decides from the Viewer connection itself: in Tailscale
+mode it reads the viewer address Tailscale Serve forwards and refuses when
+that address belongs to the Host machine; in Direct mode it refuses local
+peer addresses. Dex never overrides that decision.
+
+Dex pre-warns in the two cases it can prove locally. In a macOS local
+workspace the local Runner is this device. In a native macOS workspace the
+shell adds this Mac's hostname to its user agent (`DexDeviceMachine/<name>`)
+and the agent reports its own hostname with the desktop status; when the
+two match (case-insensitively), the desktop panel shows the same-device
+reason and the cross-device path instead of opening a Viewer the Host
+would refuse. An old agent that reports no hostname stays unknown on this
+signal, so Dex never calls a cross-device Viewer same-device by mistake.
 
 ## Discovery
 

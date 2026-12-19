@@ -7,6 +7,7 @@ import { Spinner } from "./feedback";
 import {
   isNativeWorkspace,
   isLocalNativeWorkspace,
+  isSameDeviceDesktop,
   hostPlatform,
   postNativeHost,
   useNativeBackOverlay,
@@ -118,6 +119,11 @@ export function RunnerDesktop({
     refetchOnMount: "always",
   });
 
+  // A native macOS workspace on the Runner machine itself (for example a
+  // remote workspace on the Mac running dex-agent) is also same-device:
+  // the agent reports its hostname, so Dex can say so before opening a
+  // Viewer the official Host would refuse.
+  const sameDevice = same || isSameDeviceDesktop(undefined, query.data?.hostname);
   const raw = query.data?.tailRemoteUrl;
   let url: URL | undefined;
 
@@ -152,8 +158,11 @@ export function RunnerDesktop({
 
   const body = !online ? (
     <p>{runnerName} is offline. Reconnect the Runner and try again.</p>
-  ) : same ? (
-    <p>TailRemote cannot show this device’s own desktop. Select a different Runner.</p>
+  ) : sameDevice ? (
+    <p>
+      TailRemote cannot show this device’s own desktop, so Dex did not open the Viewer. Open Dex on another
+      device — a phone, tablet, or computer on the same tailnet — to view {runnerName}.
+    </p>
   ) : query.isFetching ? (
     <span className="flex gap-2">
       <Spinner />
@@ -189,12 +198,12 @@ export function RunnerDesktop({
   if (!onClose && !active && !autoOpen && !online) return null;
 
   const content =
-    active && online && !query.isError && valid && url ? (
+    active && online && !sameDevice && !query.isError && valid && url ? (
       <Viewer key={generation} url={url.href} />
     ) : (
       <div className="flex flex-col items-start gap-3 overflow-auto p-4 text-sm">
         {body}
-        {!same && online && !query.isFetching && (
+        {!sameDevice && online && !query.isFetching && (
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
             Check again
           </Button>

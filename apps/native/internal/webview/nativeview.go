@@ -17,6 +17,30 @@ const dexWebComponent = "DexWorkspaceWebView"
 // LocalTarget identifies the local workspace in the saved workspace selection.
 const LocalTarget = "local"
 
+// deviceMachineUA carries this device's hostname in the workspace user
+// agent (macOS only) so the web UI can recognise a Runner desktop whose
+// Viewer would run on the same machine that hosts TailRemote.
+const deviceMachineUA = "DexDeviceMachine/"
+
+func deviceMachineToken(hostname string) string {
+	var token strings.Builder
+	for _, r := range hostname {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' {
+			token.WriteRune(r)
+		} else {
+			token.WriteByte('-')
+		}
+		if token.Len() >= 253 {
+			break
+		}
+	}
+	name := strings.Trim(token.String(), "-.")
+	if name == "" {
+		return ""
+	}
+	return deviceMachineUA + name
+}
+
 // SettingsURL opens the app's workspace settings.
 const SettingsURL = "dex-workspace://settings"
 

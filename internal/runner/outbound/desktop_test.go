@@ -61,6 +61,41 @@ func TestUserSeesRunningDesktopAndTailRemoteLink(t *testing.T) {
 	if !strings.Contains(status.TailRemoteURL, "https://runner.example.ts.net:7443") {
 		t.Fatal("unexpected Viewer URL")
 	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Hostname != hostname {
+		t.Fatalf("desktop hostname = %q, want this machine %q", status.Hostname, hostname)
+	}
+}
+
+func TestUserDesktopStatusDropsUnusableRunnerHostname(t *testing.T) {
+	client, _ := connectWith(t, func(ctx context.Context, socket *websocket.Conn, _ string) {
+		conn := jsonrpc2.NewConn(ctx, outbound.NewStream(ctx, socket), wireHandler(func(callCtx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
+			if req.Method != outbound.MethodDesktopStatus {
+				return
+			}
+			status := outbound.Desktop{Supported: true, Running: true, Hostname: "bad\nhost name", TailRemoteURL: "https://runner.example.ts.net:7443/"}
+			_ = conn.Reply(callCtx, req.ID, &status)
+		}))
+		defer func() { _ = conn.Close() }()
+		_ = conn.Notify(ctx, outbound.MethodReady, outbound.Ready{OS: "linux", Arch: "amd64", Capabilities: []string{outbound.CapDesktopStatus}})
+		<-conn.DisconnectNotify()
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	status, err := client.DesktopStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Hostname != "" {
+		t.Fatalf("unusable hostname reached the server: %q", status.Hostname)
+	}
+	if !status.Running || status.TailRemoteURL == "" {
+		t.Fatalf("valid desktop fields lost with the bad hostname: %+v", status)
+	}
 }
 
 type discardStreamHandler struct{}

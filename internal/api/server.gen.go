@@ -2482,6 +2482,9 @@ type RunnerDesktop struct {
 	// Hint How to enable a desktop server when none is running.
 	Hint *string `json:"hint,omitempty"`
 
+	// Hostname The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
+	Hostname *string `json:"hostname,omitempty"`
+
 	// Running Whether TailRemote reports an HTTPS Viewer address.
 	Running bool `json:"running"`
 

@@ -28,12 +28,20 @@ func TestUserSeesLocalDesktopStatus(t *testing.T) {
 		Supported bool   `json:"supported"`
 		Running   bool   `json:"running"`
 		URL       string `json:"tailRemoteUrl"`
+		Hostname  string `json:"hostname"`
 	}
 	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
 	if !body.Supported || !body.Running || body.URL != "https://runner.example.ts.net/" {
 		t.Fatal("missing local TailRemote URL")
+	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.Hostname != hostname {
+		t.Fatalf("local desktop hostname = %q, want %q", body.Hostname, hostname)
 	}
 }
 

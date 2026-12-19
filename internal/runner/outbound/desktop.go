@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 )
 
 func DesktopStatus(ctx context.Context) Desktop {
-	status := Desktop{Supported: desktopSupported()}
+	status := Desktop{Supported: desktopSupported(), Hostname: localHostname()}
 	if !status.Supported {
 		status.Hint = "Remote desktop is not supported on this platform. Use a macOS, Windows, or Linux Runner."
 		return status
@@ -72,5 +74,27 @@ func (c *Client) DesktopStatus(ctx context.Context) (Desktop, error) {
 		status.TailRemoteURL = ""
 		status.Running = false
 	}
+	status.Hostname = usableHostname(status.Hostname)
 	return status, nil
+}
+
+func localHostname() string {
+	hostname, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return usableHostname(hostname)
+}
+
+// usableHostname drops names that cannot travel safely in a status reply or
+// a user-agent token: blanks, whitespace or control characters, and anything
+// longer than a DNS name.
+func usableHostname(hostname string) string {
+	hostname = strings.TrimSpace(hostname)
+	if hostname == "" || len(hostname) > 253 || strings.ContainsFunc(hostname, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	}) {
+		return ""
+	}
+	return hostname
 }
