@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -493,6 +494,13 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	defer config.Send(dexSel("release"))
 	config.Send(dexSel("setWebsiteDataStore:"), store)
 	agent := "DexWorkspace/1 DexPlatform/macOS"
+	if runtime.GOOS == "darwin" {
+		if hostname, err := os.Hostname(); err == nil {
+			if token := deviceMachineToken(hostname); token != "" {
+				agent += " " + token
+			}
+		}
+	}
 	if runtime.GOOS == "ios" {
 		agent = "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1"
 	}

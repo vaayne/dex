@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
@@ -16,7 +16,7 @@ import { SessionTitle, MainTimeline } from "../routes/session";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
 import { BotNavigation } from "./bot-navigation";
-import { ChatRunnerDesktop, RunnerDesktopContext } from "./runner-desktop";
+import { ChatRunnerDesktop } from "./runner-desktop";
 import { Button } from "./ui/button";
 import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
@@ -131,6 +131,34 @@ export function buildEmbeddedTitleMessage(
   }
 
   return message;
+}
+
+type EmbeddedDesktopMessage = {
+  op: "embeddedDesktop";
+  route: string;
+  available: boolean;
+  open: boolean;
+  runnerName: string;
+};
+
+export type EmbeddedDesktopState = { available: boolean; open: boolean; runnerName: string };
+
+/**
+ * The native shell mirrors this toggle in its own top-right session actions
+ * (the Web header is hidden in embedded panes), so the pane reports the
+ * entry's availability, open state, and Runner name on every change.
+ */
+export function buildEmbeddedDesktopMessage(
+  route: string,
+  desktop: EmbeddedDesktopState,
+): EmbeddedDesktopMessage {
+  return {
+    op: "embeddedDesktop",
+    route,
+    available: desktop.available,
+    open: desktop.available && desktop.open,
+    runnerName: desktop.available ? desktop.runnerName : "",
+  };
 }
 
 /**
@@ -292,126 +320,153 @@ function BotPane({ settings }: { settings: Settings }) {
 
   const isChat = onMain || openSession > 0;
   const isMain = onMain || Boolean(shown?.main);
+  const desktopRunnerName = desktopRunner?.name ?? "";
+  const desktopEntryAvailable = desktopAvailable && Boolean(desktopRunner);
 
-  const desktopContext = useMemo(
-    () => ({
+  // Embedded panes hide the Web header, so the native shell renders the same
+  // entry in its top-right session actions from this report and sends
+  // dex-native-desktop-toggle back when pressed. The composer hosts neither.
+  useEffect(() => {
+    if (!embedded || !isChat) return;
+
+    const message = buildEmbeddedDesktopMessage(path, {
+      available: desktopEntryAvailable,
       open: desktopOpen,
-      toggle: () => setDesktopOpen((value) => !value),
-      available: desktopAvailable,
-    }),
-    [desktopOpen, desktopAvailable, setDesktopOpen],
-  );
+      runnerName: desktopRunnerName,
+    });
+
+    const report = () =>
+      queueMicrotask(() => {
+        if (location.pathname === path) postNativeHost(message);
+      });
+
+    report();
+
+    window.addEventListener("dex-host-ready", report);
+
+    return () => window.removeEventListener("dex-host-ready", report);
+  }, [embedded, isChat, path, desktopEntryAvailable, desktopOpen, desktopRunnerName]);
+
+  useEffect(() => {
+    if (!embedded) return;
+
+    const toggle = () => {
+      if (desktopEntryAvailable) setDesktopOpen((value) => !value);
+    };
+
+    window.addEventListener("dex-native-desktop-toggle", toggle);
+
+    return () => window.removeEventListener("dex-native-desktop-toggle", toggle);
+  }, [embedded, desktopEntryAvailable]);
 
   return (
     <InPaneContext.Provider value>
-      <RunnerDesktopContext.Provider value={embedded ? desktopContext : null}>
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background dex-touch:bg-sidebar">
-          {!embedded ? (
-            <header
-              className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4"
-              {...titleBarDragProps()}
-            >
-              {mobileParent ? !openSession ? <MobileBackLink parent={mobileParent} /> : null : <MenuButton />}
-              <div data-no-drag className="flex min-w-0 flex-1 items-center gap-1.5">
-                {isChat ? (
-                  <>
-                    <BotHeaderMenu bot={settings.bot} onMain={isMain} path={path} />
-                    {!isMain && shown ? (
-                      <>
-                        <span className="text-muted-foreground" aria-hidden>
-                          /
-                        </span>
-                        <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
-                      </>
-                    ) : null}
-                  </>
-                ) : (
-                  <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
-                    <BotHeaderMenu bot={settings.bot} onMain={false} path={path} />
-                    {botPageCrumbs(segment, sessionSegment).map((crumb) => (
-                      <span key={crumb.label} className="flex min-w-0 items-center gap-1">
-                        <span aria-hidden className="shrink-0 text-muted-foreground">
-                          /
-                        </span>
-                        {crumb.to === "/automations" ? (
-                          <Link
-                            to="/automations"
-                            search={{ bot: botId }}
-                            className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                          >
-                            {crumb.label}
-                          </Link>
-                        ) : crumb.to ? (
-                          <Link
-                            to={crumb.to}
-                            params={{ botId }}
-                            className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                          >
-                            {crumb.label}
-                          </Link>
-                        ) : (
-                          <span className="min-w-0 truncate font-medium text-foreground">{crumb.label}</span>
-                        )}
-                      </span>
-                    ))}
-                  </nav>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center justify-end gap-1">
-                {isChat ? (
-                  <>
-                    {desktopAvailable && desktopRunner ? (
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="ghost"
-                        aria-pressed={desktopOpen}
-                        title={`Remote desktop: ${desktopRunner.name}`}
-                        className="max-w-[42vw] gap-1.5 text-muted-foreground"
-                        onClick={() => setDesktopOpen((value) => !value)}
-                      >
-                        <Monitor aria-hidden className="size-4 shrink-0" />
-                        <span className="hidden min-w-0 truncate sm:inline">{desktopRunner.name}</span>
-                      </Button>
-                    ) : null}
-                    <BotNavigation bot={settings.bot} sessionId={shown?.id} />
-                    <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
-                  </>
-                ) : null}
-                {activity}
-              </div>
-            </header>
-          ) : null}
-          <div
-            className={cn(
-              "dex-pane-body flex min-h-0 flex-1 overflow-hidden",
-              desktopOpen && desktopAvailable ? "desktop-host" : "flex-col",
-            )}
+      <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background dex-touch:bg-sidebar">
+        {!embedded ? (
+          <header
+            className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4"
+            {...titleBarDragProps()}
           >
-            <div
-              inert={!onMain}
-              className={cn("min-h-0 min-w-0 flex-1 flex-col", onMain ? "flex" : "hidden")}
-            >
-              {mountMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
+            {mobileParent ? !openSession ? <MobileBackLink parent={mobileParent} /> : null : <MenuButton />}
+            <div data-no-drag className="flex min-w-0 flex-1 items-center gap-1.5">
+              {isChat ? (
+                <>
+                  <BotHeaderMenu bot={settings.bot} onMain={isMain} path={path} />
+                  {!isMain && shown ? (
+                    <>
+                      <span className="text-muted-foreground" aria-hidden>
+                        /
+                      </span>
+                      <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
+                  <BotHeaderMenu bot={settings.bot} onMain={false} path={path} />
+                  {botPageCrumbs(segment, sessionSegment).map((crumb) => (
+                    <span key={crumb.label} className="flex min-w-0 items-center gap-1">
+                      <span aria-hidden className="shrink-0 text-muted-foreground">
+                        /
+                      </span>
+                      {crumb.to === "/automations" ? (
+                        <Link
+                          to="/automations"
+                          search={{ bot: botId }}
+                          className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          {crumb.label}
+                        </Link>
+                      ) : crumb.to ? (
+                        <Link
+                          to={crumb.to}
+                          params={{ botId }}
+                          className="shrink-0 rounded-md px-1 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          {crumb.label}
+                        </Link>
+                      ) : (
+                        <span className="min-w-0 truncate font-medium text-foreground">{crumb.label}</span>
+                      )}
+                    </span>
+                  ))}
+                </nav>
+              )}
             </div>
-            {!onMain ? <Outlet /> : null}
-            {desktopOpen && desktopAvailable && desktopRunner ? (
-              <aside
-                key={binding}
-                aria-label={`Remote desktop of ${desktopRunner.name}`}
-                className="desktop-aside"
-              >
-                <ChatRunnerDesktop
-                  runnerId={effectiveRunnerId}
-                  runnerName={desktopRunner.name}
-                  online={desktopRunner.runner?.online ?? false}
-                  onClose={() => setDesktopOpen(false)}
-                />
-              </aside>
-            ) : null}
+            <div className="flex shrink-0 items-center justify-end gap-1">
+              {isChat ? (
+                <>
+                  {desktopAvailable && desktopRunner ? (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-pressed={desktopOpen}
+                      aria-label={`Remote desktop: ${desktopRunner.name}`}
+                      title={`Remote desktop: ${desktopRunner.name}`}
+                      className={cn(
+                        "size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8 pointer-coarse:size-11",
+                        desktopOpen && "bg-accent text-foreground",
+                      )}
+                      onClick={() => setDesktopOpen((value) => !value)}
+                    >
+                      <Monitor aria-hidden className="size-4 shrink-0" />
+                    </Button>
+                  ) : null}
+                  <BotNavigation bot={settings.bot} sessionId={shown?.id} />
+                  <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+                </>
+              ) : null}
+              {activity}
+            </div>
+          </header>
+        ) : null}
+        <div
+          className={cn(
+            "dex-pane-body flex min-h-0 flex-1 overflow-hidden",
+            desktopOpen && desktopAvailable ? "desktop-host" : "flex-col",
+          )}
+        >
+          <div inert={!onMain} className={cn("min-h-0 min-w-0 flex-1 flex-col", onMain ? "flex" : "hidden")}>
+            {mountMain ? <MainTimeline settings={settings} visible={onMain} /> : null}
           </div>
-        </section>
-      </RunnerDesktopContext.Provider>
+          {!onMain ? <Outlet /> : null}
+          {desktopOpen && desktopAvailable && desktopRunner ? (
+            <aside
+              key={binding}
+              aria-label={`Remote desktop of ${desktopRunner.name}`}
+              className="desktop-aside"
+            >
+              <ChatRunnerDesktop
+                runnerId={effectiveRunnerId}
+                runnerName={desktopRunner.name}
+                online={desktopRunner.runner?.online ?? false}
+                onClose={() => setDesktopOpen(false)}
+              />
+            </aside>
+          ) : null}
+        </div>
+      </section>
     </InPaneContext.Provider>
   );
 }

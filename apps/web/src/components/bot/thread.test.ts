@@ -134,6 +134,28 @@ test("user sees one card with native execution status and no copied child text",
   expect(html).not.toContain("<pre");
 });
 
+test("a session created through codemode renders one child card, not raw result JSON", async () => {
+  const wrapped: ToolItem = {
+    kind: "tool",
+    id: "wrap-1",
+    name: "codemode",
+    args: { code: 'return await tools.session_new({ title: "Wrapped child", message: "Do it" });' },
+    output: JSON.stringify({
+      result: { id: "7", title: "Wrapped child", botId: "default", bot: "Default", state: "running" },
+    }),
+    status: "done",
+  };
+
+  expect(threadCall(wrapped)).toMatchObject({ kind: "card", title: "Wrapped child" });
+  expect(threadCall(wrapped)?.thread?.sessionId).toBe(7);
+
+  const html = await render(createElement(Steps, { steps: [wrapped] }));
+
+  expect(html).toContain("Child session: Wrapped child");
+  expect(html).not.toContain("Ran code");
+  expect(html).not.toContain('"botId"');
+});
+
 test("a CLI title cannot turn a tool action into a child session card", async () => {
   const native = created("native", 7, "Real child");
   const cli = { ...created("cli", 9, "Not a child"), name: "session_new", cliKind: "other" };

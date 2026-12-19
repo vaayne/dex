@@ -95,6 +95,23 @@ test("taskCardRef ignores non-status task_update, non-done calls, CLI impersonat
   expect(taskCardRef({ ...baseTool, output: JSON.stringify({ title: "Missing key" }) })).toBeUndefined();
 });
 
+test("taskCardRef reads a task created through a codemode result", () => {
+  const wrapped: ToolItem = {
+    ...baseTool,
+    name: "codemode",
+    args: { code: 'return await tools.task_new({ title: "Wrapped task" });' },
+    output: JSON.stringify({
+      result: { id: "task-9", key: "T-99", title: "Wrapped task", status: "ready" },
+    }),
+  };
+
+  expect(taskCardRef(wrapped)).toMatchObject({ key: "T-99", id: "task-9", title: "Wrapped task" });
+  expect(
+    taskCardRef({ ...wrapped, output: JSON.stringify({ result: { title: "No key" } }) }),
+  ).toBeUndefined();
+  expect(taskCardRef({ ...wrapped, status: "error" })).toBeUndefined();
+});
+
 test("extractTaskCards deduplicates same key in first-appearance order with latest snapshot", () => {
   const cards = extractTaskCards([
     {

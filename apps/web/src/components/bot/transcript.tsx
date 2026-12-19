@@ -296,7 +296,7 @@ function Thought({ thought: brief }: { thought: Extract<Step, { kind: "thinking"
 /** A timeline or exploration row. Open it to see the output or thought. */
 function StepLine({
   step,
-  windowed = false,
+  stepCount,
   memory,
   shown,
   activeThought = false,
@@ -305,8 +305,8 @@ function StepLine({
   onOpenChange,
 }: {
   step: Step;
-  /** The running-window tail: preview one line, keep the row height fixed. */
-  windowed?: boolean;
+  /** Position of this live step in its turn, e.g. "3/12". Only the running tail shows it. */
+  stepCount?: string;
   memory?: string;
   shown: boolean;
   activeThought?: boolean;
@@ -345,10 +345,10 @@ function StepLine({
     }
   }
 
+  // The live ticker is one line: an active thought previews its first line as the target
+  // instead of opening its streaming text and growing the page under the reader.
   const target = thought
-    ? activeThought && !windowed
-      ? ""
-      : step.text.split("\n", 1)[0] || "Not shared by the provider"
+    ? step.text.split("\n", 1)[0] || "Not shared by the provider"
     : (dispatch?.title ?? description?.target ?? "");
 
   const lineStatus: "running" | "error" | undefined =
@@ -422,6 +422,9 @@ function StepLine({
             <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
               {seconds(duration)}
             </span>
+          ) : null}
+          {stepCount ? (
+            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{stepCount}</span>
           ) : null}
         </TraceLine>
       </TraceCollapsibleTrigger>
@@ -535,16 +538,20 @@ export function Steps({
   function line(step: Step, dispatch?: ThreadCall) {
     const key = `step:${step.id}`;
     const isActiveThought = step.kind === "thinking" && step === tail;
-    const hasThoughtText = step.kind === "thinking" && step.text.trim().length > 0;
 
-    const defaultOpen = isActiveThought && hasThoughtText && !rolling;
+    // Quiet Live Ticker: nothing auto-opens. The running tail stays one line (current action
+    // plus its step position); thoughts, outputs, diffs, and errors open only on click.
+    const shown = choices.get(key) ?? false;
+    const visibleSteps = steps.filter((candidate) => candidate === tail || !isRedactedThought(candidate));
+    const tailIndex = tail ? visibleSteps.indexOf(tail) : -1;
 
-    const shown = choices.get(key) ?? defaultOpen;
+    const stepCount =
+      rolling && step === tail && tailIndex >= 0 ? `${tailIndex + 1}/${visibleSteps.length}` : undefined;
 
     return (
       <StepLine
         key={step.id}
-        windowed={!!rolling && step === tail}
+        stepCount={stepCount}
         step={step}
         memory={memory}
         shown={shown}

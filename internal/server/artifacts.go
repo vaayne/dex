@@ -120,9 +120,10 @@ func (h *handler) GetArtifactVersion(_ context.Context, req api.GetArtifactVersi
 	return api.GetArtifactVersion200AsteriskResponse{ArtifactBytesAsteriskResponse: body}, err
 }
 
-// artifactBytes describes one Version for a response. Safe raster images are inline, with the type
-// that a browser detects from the bytes. HTML and SVG are inline by the stored file extension. The
-// CSP sandbox and nosniff headers on every response keep their scripts from the Dex API.
+// artifactBytes describes one Version for a response. Safe raster images and PDFs are inline,
+// with the type that a browser detects from the bytes. HTML and SVG are inline by the stored
+// file extension. The CSP sandbox and nosniff headers on every response keep their scripts
+// from the Dex API.
 func artifactBytes(v artifact.Version, f *os.File) (api.ArtifactBytesAsteriskResponse, error) {
 	head := make([]byte, 512)
 	n, err := f.ReadAt(head, 0)
@@ -131,7 +132,7 @@ func artifactBytes(v artifact.Version, f *os.File) (api.ArtifactBytesAsteriskRes
 		return api.ArtifactBytesAsteriskResponse{}, err
 	}
 	contentType, disposition := "application/octet-stream", "attachment"
-	if detected := http.DetectContentType(head[:n]); slices.Contains(inlineTypes, detected) {
+	if detected := http.DetectContentType(head[:n]); slices.Contains(inlineTypes, detected) || detected == "application/pdf" {
 		contentType, disposition = detected, "inline"
 	} else if t, ok := inlineByExtension[strings.ToLower(filepath.Ext(v.FileName))]; ok {
 		contentType, disposition = t, "inline"

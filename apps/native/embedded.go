@@ -152,6 +152,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		lastAppInfo = nativeAppInfo{}
 		confirmedPath, pendingPath = "", ""
 		clearSessionTitle()
+		s.toggleDesktop = nil
 		s.webOverlayOpen.Set(false)
 		s.artifactViewer.close()
 		if h.pane == controller {
@@ -241,8 +242,20 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				s.chatSessionName.Set(msg.Title)
 				s.chatSessionMain.Set(msg.Main)
 				if s.chatSessionMeta != nil {
-					s.chatSessionMeta.Set(chatHeaderMetaFromMessage(msg))
+					next := chatHeaderMetaFromMessage(msg)
+					current := s.chatSessionMeta.GetUntracked()
+					next.desktopAvailable = current.desktopAvailable
+					next.desktopOpen = current.desktopOpen
+					next.desktopRunnerName = current.desktopRunnerName
+					s.chatSessionMeta.Set(next)
 				}
+			}
+		case "embeddedDesktop":
+			if r := active(); ready.GetUntracked() && r.kind == routeChat && pendingPath == "" && msg.Route == r.path() && s.chatSessionMeta != nil {
+				meta := s.chatSessionMeta.GetUntracked()
+				available := msg.DesktopAvailable != nil && *msg.DesktopAvailable
+				meta.applyDesktop(available, msg.Open, msg.DesktopRunnerName)
+				s.chatSessionMeta.Set(meta)
 			}
 		case "embeddedOverlay":
 			if ready.GetUntracked() {
@@ -285,6 +298,11 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			if ready.GetUntracked() {
 				h.receive(cx, s.local, s.notices, raw)
 			}
+		}
+	}
+	s.toggleDesktop = func() {
+		if h.pane == controller && ready.GetUntracked() {
+			controller.Send("dex-native-desktop-toggle", true)
 		}
 	}
 	client := s.client

@@ -553,6 +553,26 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	app.WaitFor("id:new-isolated-session", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
 	app.WaitFor("id:toggle-chat-width", 10*time.Second)
+	if app.Exists("id:toggle-runner-desktop") {
+		t.Fatal("Remote desktop action should stay hidden until the pane reports it available")
+	}
+
+	// The pane reports its Runner desktop in the session action area; pressing
+	// it sends the toggle command back to the pane instead of opening anything here.
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedDesktop","route":"/b/default","available":true,"open":false,"runnerName":"Netcup"}`)
+	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
+	// Icon-only like the Web header entry: no visible Runner name or
+	// "Remote desktop" text; both live in the accessibility label/tooltip.
+	if app.Exists("id:toggle-runner-desktop >> text:Netcup") || app.Exists("id:toggle-runner-desktop >> text:Remote desktop") {
+		t.Fatal("Remote desktop action should show the Monitor icon only, without visible text")
+	}
+	if !app.Exists("role:button Remote desktop: Netcup") {
+		t.Fatal("Remote desktop action should keep its accessible name")
+	}
+	app.AccessibilityAction("id:toggle-runner-desktop", core.ActionActivate)
+	app.WaitUntil(10*time.Second, func() bool {
+		return webCommand(app, "dex-native-desktop-toggle", "true")
+	})
 
 	// 0-state Session artifacts opens empty state cleanly.
 	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
@@ -580,6 +600,7 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	}
 	app.WaitFor("id:new-isolated-session", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
 
 	app.Resize(393, 852)
 	app.WaitForGone("id:pad-rail", 10*time.Second)
@@ -588,6 +609,10 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	}
 	app.WaitFor("id:new-isolated-session", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
+	if got := app.FindMounted("id:toggle-runner-desktop").Frame.Size; got.Width < 44 || got.Height < 44 {
+		t.Fatalf("mobile Remote desktop action size = %+v, want at least 44x44", got)
+	}
 
 	// Back to Desktop: Bot header dropdown navigates to Bot settings and hides chat actions there.
 	app.Resize(1120, 760)
@@ -597,7 +622,7 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	app.Press("id:bot-menu-settings")
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/b/default/bot"`) })
 	embeddedRoute(app, "/b/default/bot")
-	if app.Exists("id:new-isolated-session") || app.Exists("id:open-artifacts") || app.Exists("id:toggle-chat-width") {
+	if app.Exists("id:new-isolated-session") || app.Exists("id:open-artifacts") || app.Exists("id:toggle-chat-width") || app.Exists("id:toggle-runner-desktop") {
 		t.Fatal("Bot settings page should not render chat header actions")
 	}
 

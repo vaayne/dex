@@ -14,6 +14,7 @@ import {
   toolRunnerId,
   taskDeliverables,
   versionRef,
+  wrappedToolNames,
 } from "./tools";
 
 const base: ToolItem = { kind: "tool", id: "t", name: "read", args: {}, output: "Output", status: "done" };
@@ -165,7 +166,7 @@ test.each([
   ],
   ["ask_user", { question: "Which one?" }, "Asked user", "Which one?"],
   ["tool_search", { query: "gmail" }, "Searched tools", "gmail"],
-  ["codemode", { code: "return await tools.runner_list({});" }, "Ran code", ""],
+  ["codemode", { code: "return await tools.runner_list({});" }, "Ran code", "runner_list"],
 ])("uses the registered arguments of %s", (name, args, verb, target) => {
   expect(describeTool({ ...base, name, args })).toMatchObject({ verb, target });
 });
@@ -276,6 +277,34 @@ test("a closed summary counts fixed categories in first-use order and counts fai
 
 const artifactId = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const versionUrl = `/api/artifacts/${artifactId}/versions/3`;
+
+test("wrappedToolNames reads direct and bracket codemode calls in order", () => {
+  const tool: ToolItem = {
+    ...base,
+    name: "codemode",
+    args: {
+      code: 'const a = await tools.task_new({ title: "X" }); return await tools["session_new"]({ title: "Y" });',
+    },
+  };
+
+  expect(wrappedToolNames(tool)).toEqual(["task_new", "session_new"]);
+  expect(wrappedToolNames({ ...base, name: "task_new" })).toEqual([]);
+  expect(wrappedToolNames({ ...tool, cliKind: "other" })).toEqual([]);
+});
+
+test("versionRef reads a Version published through a codemode result", () => {
+  const inner = JSON.stringify({ id: artifactId, version: 3, name: "Report", url: versionUrl });
+
+  const tool: ToolItem = {
+    ...base,
+    name: "codemode",
+    args: { code: "return await tools.artifact_publish({ path: 'report.md' });" },
+    output: `{"result":${inner}}`,
+  };
+
+  expect(versionRef(tool)).toEqual({ id: artifactId, version: 3, url: versionUrl, name: "Report" });
+  expect(versionRef({ ...tool, args: { code: "return await tools.runner_list({});" } })).toBeUndefined();
+});
 
 test("versionRef reads a published Version from artifact_publish", () => {
   const output = JSON.stringify({ id: artifactId, version: 3, name: "Report", size: 9, url: versionUrl });

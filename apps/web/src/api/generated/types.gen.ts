@@ -1371,7 +1371,7 @@ export type RunnerDesktop = {
      */
     supported: boolean;
     /**
-     * Whether TailRemote reports an HTTPS Viewer address.
+     * Whether TailRemote reports any Viewer address (Tailnet HTTPS or Direct LAN).
      */
     running: boolean;
     /**
@@ -1379,9 +1379,28 @@ export type RunnerDesktop = {
      */
     hint?: string;
     /**
-     * HTTPS Viewer origin without credentials, query parameters, or fragments.
+     * The Tailnet HTTPS Viewer origin without credentials, query parameters, or fragments. Empty when only Direct addresses exist; prefer addresses.
      */
     tailRemoteUrl?: string;
+    /**
+     * Every validated Viewer address: the Tailnet HTTPS route and any Direct LAN/VPN routes. Direct URLs carry the host access token for the viewing device only; never log them or display them as text.
+     */
+    addresses?: Array<DesktopAddress>;
+    /**
+     * The Runner machine's hostname, when the agent reports it. A native macOS workspace on that same machine uses it to recognise a same-device Viewer before opening it.
+     */
+    hostname?: string;
+};
+
+export type DesktopAddress = {
+    /**
+     * tailscale: HTTPS over the tailnet (viewer must share the tailnet). direct: plain HTTP on the host LAN/VPN (viewer must share that network); the URL carries the host access token.
+     */
+    kind: 'tailscale' | 'direct';
+    /**
+     * Viewer address for direct connection from the viewing device. Dex never relays it.
+     */
+    url: string;
 };
 
 export type RunnerStatus = {

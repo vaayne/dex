@@ -220,12 +220,20 @@ For foreground use, run `dex-agent run` as the install account, or run
 
 In a chat, select **Remote desktop** for the current Bot and session. Dex
 supports the local workspace host and outbound Runners. SSH connections
-do not provide desktop discovery. Use a different device to view the host.
+do not provide desktop discovery. Use a different device to view the host:
+TailRemote refuses to show a machine its own desktop, so open Dex on a
+phone, tablet, or another computer on the same tailnet. In the macOS app,
+Dex names this case before opening the Viewer; in a browser on the host
+Mac itself, the TailRemote page explains the refusal.
 
-Install [TailRemote](https://github.com/LewisOrton/tailremote) on the host.
-Enable Tailscale mode and check the HTTPS address with `tailremote status`.
-The viewing device must have access to the host on the tailnet. Open the
-Viewer and follow its authentication prompts. Dex does not accept Direct links.
+Install [TailRemote](https://github.com/LewisOrton/tailremote) on the host
+and check `tailremote status`. The desktop entry offers every address the
+host reports: the Tailnet HTTPS address (the viewing device joins the same
+tailnet) and any Direct LAN addresses (the viewing device joins the same
+Wi-Fi or VPN). Dex remembers your choice per Runner and opens the Viewer
+directly. A Direct address carries the host's access token — Dex passes it
+only to your viewing device and never displays or logs it; rotate it with
+`tailremote direct rotate-token` if it leaks.
 
 See [Remote desktop](dev/remote-desktop.md) for the protocol and limits.
 
