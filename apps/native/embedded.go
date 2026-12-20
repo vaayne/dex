@@ -16,11 +16,12 @@ import (
 var navigationItems = []string{"bots", "board", "integrations", "settings", "sessions"}
 
 type navigationModel struct {
-	Items         []navigationItem     `json:"items"`
-	Bots          []navigationBot      `json:"bots"`
-	CurrentBotID  string               `json:"currentBotId,omitempty"`
-	Artifacts     []navigationArtifact `json:"artifacts"`
-	SessionGroups []navigationGroup    `json:"sessionGroups"`
+	CurrentSessionID int64                `json:"currentSessionId,omitzero"`
+	Items            []navigationItem     `json:"items"`
+	Bots             []navigationBot      `json:"bots"`
+	CurrentBotID     string               `json:"currentBotId,omitempty"`
+	Artifacts        []navigationArtifact `json:"artifacts"`
+	SessionGroups    []navigationGroup    `json:"sessionGroups"`
 }
 type navigationItem struct {
 	ID    string `json:"id"`
@@ -47,11 +48,14 @@ type navigationGroup struct {
 	Sessions           []navigationSession `json:"sessions"`
 }
 type navigationSession struct {
-	BotID  string `json:"botId"`
-	ID     int64  `json:"id"`
-	Title  string `json:"title"`
-	State  string `json:"state"`
-	Unread bool   `json:"unread"`
+	SourceBotIDs []string `json:"sourceBotIds"`
+	Kind         string   `json:"kind"`
+	Actions      []string `json:"actions"`
+	BotID        string   `json:"botId"`
+	ID           int64    `json:"id"`
+	Title        string   `json:"title"`
+	State        string   `json:"state"`
+	Unread       bool     `json:"unread"`
 }
 type nativeAction struct {
 	Action    string `json:"action"`
@@ -235,13 +239,13 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			h.onContext = nil
 		}
 	})
-	controller.OnReset = reset
 	warnIfMissing := func() {
 		if stopNotice != nil {
 			stopNotice()
 		}
 		stopNotice = cx.AfterFunc(2*time.Second, func() { warning.Set(s.store.navigation.GetUntracked() == nil) })
 	}
+	controller.OnReset = func() { reset(); warnIfMissing() }
 	controller.OnFinished = warnIfMissing
 	warnIfMissing()
 	controller.OnAuthRequired = s.authExpired

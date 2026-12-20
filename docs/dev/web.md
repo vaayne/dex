@@ -41,7 +41,8 @@ query parameters when the host and Web exchange routes.
   and Board badge. Send them again on changes and after a new handshake.
 - Resolve `dex-native-action` in the embedded shell. Use the router in an
   active Web pane. For Chat from a native list, send `openNativeRoute`
-  and wait for the host to show the pane.
+  and wait for the host to show the pane. For `refreshNavigation`, refetch
+  the Bot list and Board attention without navigating.
 - Report the current route, child Session title, and open overlays to the
   host. Back closes the top Web overlay before it changes the route.
 - Use the [native bridge](../../apps/web/src/lib/native-host.ts) for host

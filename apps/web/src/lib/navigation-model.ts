@@ -15,10 +15,16 @@ import { useNow } from "./clock";
 import { sessionActions, type NavigationModel } from "./native-host";
 import { sessionKey, useRecentSessions, type RecentSession } from "./recent-sessions";
 import { sessionDisplayTitle } from "./session-title";
-import { sessionBotId, sessionState, refreshRunningSessions } from "./sessions";
+import {
+  type SessionState,
+  indexSessions,
+  sessionKind,
+  sessionState,
+  refreshRunningSessions,
+} from "./sessions";
 
 export function buildNavigationModel(input: {
-  bots: Bot[];
+  bots: Pick<Bot, "id" | "name" | "avatar">[];
   board?: BoardAttention;
   visits: RecentSession[];
   now: number;
@@ -33,7 +39,45 @@ export function buildNavigationModel(input: {
   const currentKey = sessionId ? currentBotId + ":" + sessionId : undefined;
   const groups = activity(board, now, visits, currentKey);
   const sessionGroups: NavigationModel["sessionGroups"] = [];
-  const seen = new Set<string>();
+  const history = indexSessions(bots, lists ?? []);
+
+  type Row = NavigationModel["sessionGroups"][number]["sessions"][number];
+
+  const rowOf = (
+    row: { botId: string; id: number; title: string; main?: boolean },
+    state?: SessionState,
+    unread = false,
+    markRead = false,
+  ): Row => {
+    const key = sessionKey(row);
+    const entry = history.get(key);
+    history.delete(key);
+    const session = entry?.session;
+    const actions: Row["actions"] = [];
+
+    if (session) {
+      actions.push("fork");
+
+      if (!session.busy) {
+        actions.push("compact");
+
+        if (session.main) actions.push("clear");
+      }
+    }
+
+    if (markRead) actions.push("markRead");
+
+    return {
+      botId: row.botId,
+      id: row.id,
+      title: sessionDisplayTitle(session ?? row),
+      state: state ?? (session ? sessionState(session, now) : "idle"),
+      unread,
+      sourceBotIds: entry ? [...entry.sources] : [row.botId],
+      kind: session ? sessionKind(session) : row.main ? "Main" : "Session",
+      actions,
+    };
+  };
 
   for (const [id, label] of [
     ["needs", "Needs you"],
@@ -41,43 +85,23 @@ export function buildNavigationModel(input: {
     ["unreadDone", "Unread results"],
     ["recent", "Recent"],
   ] as const) {
-    const sessions = groups[id].map((row) => {
-      seen.add(sessionKey(row));
-
-      return {
-        botId: row.botId,
-        id: row.id,
-        title: sessionDisplayTitle(row),
-        state: "state" in row ? row.state : ("idle" as const),
-        unread: "unread" in row && row.unread,
-      };
-    });
+    const sessions = groups[id].map((row) =>
+      rowOf(row, "state" in row ? row.state : undefined, "unread" in row && row.unread, id === "unreadDone"),
+    );
 
     if (sessions.length) sessionGroups.push({ id, label, collapsedByDefault: false, sessions });
   }
-  // Native All sessions also needs rows outside the activity and recent groups.
 
-  const remaining = lists
-    ?.flatMap((list, index) => list.map((row) => ({ ...row, botId: sessionBotId(row, bots[index].id!) })))
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .flatMap((row) => {
-      const key = sessionKey(row);
+  const currentVisit = visits.find(
+    (visit) =>
+      sessionKey(visit) === currentKey && !groups.status.some((row) => sessionKey(row) === currentKey),
+  );
 
-      if (row.main || seen.has(key)) return [];
-      seen.add(key);
+  const remaining = Array.from(history.values())
+    .sort((a, b) => b.session.updatedAt - a.session.updatedAt)
+    .map(({ session }) => rowOf(session));
 
-      return [
-        {
-          botId: row.botId,
-          id: row.id,
-          title: sessionDisplayTitle(row),
-          state: sessionState(row, now),
-          unread: false,
-        },
-      ];
-    });
-
-  if (remaining?.length)
+  if (remaining.length)
     sessionGroups.push({
       id: "other",
       label: "Other sessions",
@@ -102,6 +126,7 @@ export function buildNavigationModel(input: {
       actions: sessionActions,
     })),
     currentBotId,
+    currentSessionId: sessionId,
     sessionGroups,
     artifacts: sessionId
       ? (input.artifacts ?? []).map(({ id, name, version, botId, sessionId: source }) => ({
@@ -113,10 +138,6 @@ export function buildNavigationModel(input: {
         }))
       : [],
   };
-
-  const currentVisit = visits.find(
-    (visit) => sessionKey(visit) === currentKey && !seen.has(sessionKey(visit)),
-  );
 
   return { model, groups, currentVisit };
 }
@@ -131,15 +152,19 @@ export function useNavigationModel(embedded: boolean) {
   const held = useQuery(heldEventsOptions());
   const settings = useQuery(getSettingsOptions());
 
-  const main = useQuery({
-    ...getMainSessionOptions({ path: { botId } }),
-    enabled: Boolean(botId && !section),
+  const allBots = embedded ? (bots.data?.bots ?? []) : [];
+
+  const mains = useQueries({
+    queries: (embedded ? allBots.map((bot) => bot.id!) : botId && !section ? [botId] : []).map((mainBotId) =>
+      getMainSessionOptions({ path: { botId: mainBotId } }),
+    ),
+    combine: (rows) => rows.map((row) => row.data),
   });
 
   const sessionId = !botId
     ? undefined
     : !section
-      ? main.data?.id
+      ? mains[embedded ? allBots.findIndex((bot) => bot.id === botId) : 0]?.id
       : section === "s"
         ? Number(segment)
         : undefined;
@@ -150,7 +175,7 @@ export function useNavigationModel(embedded: boolean) {
   });
 
   const lists = useQueries({
-    queries: (embedded ? (bots.data?.bots ?? []) : []).map((bot) => ({
+    queries: allBots.map((bot) => ({
       ...listSessionsOptions({ path: { botId: bot.id! } }),
       refetchInterval: refreshRunningSessions,
     })),
@@ -174,9 +199,21 @@ export function useNavigationModel(embedded: boolean) {
         currentBotId,
         sessionId,
         artifacts: artifacts.data?.artifacts,
-        lists,
+        lists: lists.map((list, i) => (mains[i] ? [mains[i], ...list] : list)),
       }),
-    [bots.data, board.data, visits, now, attention, errors, currentBotId, sessionId, artifacts.data, lists],
+    [
+      bots.data,
+      board.data,
+      visits,
+      now,
+      attention,
+      errors,
+      currentBotId,
+      sessionId,
+      artifacts.data,
+      lists,
+      mains,
+    ],
   );
 
   return { ...navigation, bots, board, attention, errors, sessionId, sources: artifacts.data?.artifacts };

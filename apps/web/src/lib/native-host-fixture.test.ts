@@ -41,6 +41,9 @@ test("the Web bridge accepts every sample and lists every operation and enum val
       readonly navigationItem: NavigationItem;
       readonly sessionAction: SessionAction;
       readonly sessionState: SessionState;
+      readonly sessionKind: SessionKind;
+      readonly sessionCommand: SessionCommand;
+      readonly dataAction: Exclude<NativeAction["action"], NavigationItem | SessionAction>;
       readonly appearance: Extract<HostMessage,{op:"appearance"}>["value"];
       readonly chatWidth: Extract<HostMessage,{op:"chatWidth"}>["value"];
       readonly haptic: Haptic;

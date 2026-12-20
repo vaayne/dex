@@ -12,7 +12,7 @@ import { useNow } from "../lib/clock";
 import {
   parentName,
   refreshRunningSessions,
-  sessionBotId,
+  indexSessions,
   sessionKind,
   sessionState,
   sessionStateName,
@@ -57,23 +57,11 @@ export function SessionsPage({
   const now = useNow();
   const visited = new Set(useRecentSessions().map(sessionKey));
   const botNames = new Map(allBots.map((bot) => [bot.id, bot.name]));
-  const byKey = new Map<string, { session: Session & { botId: string }; sources: Set<string> }>();
 
-  for (const [index, bot] of allBots.entries()) {
-    const source = bot.id!;
-
-    for (const item of lists[index]?.data?.sessions ?? []) {
-      const botId = sessionBotId(item, source);
-      const key = sessionKey({ botId, id: item.id });
-      const existing = byKey.get(key);
-
-      if (existing) {
-        existing.sources.add(source);
-
-        if (source === botId) existing.session = { ...item, botId };
-      } else byKey.set(key, { session: { ...item, botId }, sources: new Set([source]) });
-    }
-  }
+  const byKey = indexSessions(
+    allBots,
+    lists.map((list) => list.data?.sessions),
+  );
 
   const all = Array.from(byKey.values()).toSorted((a, b) => b.session.updatedAt - a.session.updatedAt);
 

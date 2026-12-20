@@ -133,6 +133,41 @@ test("embedded Markdown links open Web routes in place and hand native routes to
     window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: href }));
   }, path);
   await expect(browser).toHaveURL(path);
+  const composer = screen.getByRole("textbox", "Message Markdown Bot");
+  await composer.fill("Keep my draft");
+  await browser.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>("form:has(textarea) input[type=file]")!;
+    const files = new DataTransfer();
+    files.items.add(new File(["Note"], "draft.txt", { type: "text/plain" }));
+    input.files = files.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const remove = screen.getByRole("button", "Remove draft.txt");
+  await expect(remove).toBeVisible();
+  // Back hides the warm canvas under Bots. A pull must refetch without navigation.
+  await browser.evaluate(() => {
+    window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: false }));
+    performance.clearResourceTimings();
+    window.dispatchEvent(new CustomEvent("dex-native-action", { detail: { action: "refreshNavigation" } }));
+  });
+  await expect
+    .poll(() =>
+      browser.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .some((entry) => new URL(entry.name).pathname === "/api/bots"),
+      ),
+    )
+    .toBe(true);
+  await browser.evaluate((botId) => {
+    window.dispatchEvent(new CustomEvent("dex-native-action", { detail: { action: "openSession", botId } }));
+    window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: true }));
+  }, bot.id);
+  await expect(browser).toHaveURL(path);
+  expect(
+    await browser.evaluate(() => document.querySelector<HTMLTextAreaElement>("form textarea")?.value),
+  ).toBe("Keep my draft");
+  await remove.click();
   await screen
     .getByRole("textbox", "Message Markdown Bot")
     .fill(

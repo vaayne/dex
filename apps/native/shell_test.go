@@ -62,6 +62,10 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
 
 	app.Back()
+	app.PullToRefresh("id:bots-view")
+	if app.FindMounted(workspaceView).ID != id || !webCommand(app, "dex-native-action", `{"action":"refreshNavigation"}`) {
+		t.Fatal("pull to refresh must update data in the existing canvas")
+	}
 	app.SelectTab("id:tab-bar", 3)
 	embeddedRoute(app, "/settings")
 	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)

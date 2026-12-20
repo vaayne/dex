@@ -48,7 +48,7 @@ func TestHostBridgeFixture(t *testing.T) {
 			if err := json.Unmarshal(raw, &msg, json.RejectUnknownMembers(true)); err != nil {
 				t.Fatal(err)
 			}
-			if msg.Model == nil || !slices.Equal(msg.Model.Artifacts, []navigationArtifact{{"doc", "Notes", 2, "default", 1}, {"html", "Report", 3, "default", 2}}) {
+			if msg.Model == nil || msg.Model.CurrentSessionID != 1 || !slices.Equal(msg.Model.Artifacts, []navigationArtifact{{"doc", "Notes", 2, "default", 1}, {"html", "Report", 3, "default", 2}}) {
 				t.Fatalf("artifact sources: %+v", msg.Model)
 			}
 		}
@@ -124,6 +124,9 @@ func TestHostBridgeFixture(t *testing.T) {
 	}
 	for name, want := range map[string][]string{
 		"navigationItem": navigationItems,
+		"dataAction":     {refreshNavigation},
+		"sessionKind":    sessionKinds,
+		"sessionCommand": {"fork", "compact", "clear", "markRead"},
 		"sessionState":   {string(api.SessionActivityStateAttention), string(api.SessionActivityStateRunning), string(sessionStalledState), string(api.SessionActivityStateQueued), string(api.SessionActivityStateOffline), string(api.SessionActivityStateDone), string(api.SessionActivityStateFailed), string(api.SessionActivityStateIdle)},
 		"appearance":     keys,
 		"chatWidth":      {chatWidthCentered, chatWidthWide},

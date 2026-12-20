@@ -428,10 +428,13 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					roots = append(roots, ui.SidebarItem{TestID: "sidebar-automations", ID: "openAutomations", Text: locales.Automations(cx), Icon: lucide.CalendarClock}, ui.SidebarItem{TestID: "sidebar-artifacts", ID: "openArtifacts", Text: locales.Artifacts(cx), Icon: lucide.FolderOpen})
 				}
 			case "sessions":
-				sessions = s.sessionSections(cx, "", "", false)
+				sessions = s.sessionSections(cx, false)
 				if split {
 					section := ui.SidebarSection{Title: locales.Sessions(cx), Collapsible: true, TestID: "sidebar-sessions"}
 					for _, group := range sessions {
+						if group.Actions != nil {
+							section.Actions = group.Actions
+						}
 						section.Items = append(section.Items, group.Items...)
 					}
 					sessions = []ui.SidebarSection{section}

@@ -30,9 +30,10 @@ metric M2 "$((platform + native))"
 ranges() { git show "$rev:apps/native/$1.go" | sed -n "$2"; }
 metric M3 "$({
   if ! git cat-file -e "$rev:apps/native/session_activity.go" 2>/dev/null; then
-    # S3 keeps the create mutation and the existing embeddedTitle badge formatting.
+    # S3 retains Bot creation, session commands, local filters and badge formatting.
     # Do not count the notification stream or native controls that display the model.
     ranges bots '81,101p'
+    ranges activity '114,143p;206,269p;316,365p'
     ranges shell '412p;429p;444,447p;472,489p;534,537p;574,578p'
   else
     # Bot previews, menu, create, mergeSessions, sessions data, actions and fork history.

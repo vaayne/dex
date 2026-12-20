@@ -145,4 +145,15 @@ func TestNativeListRequiresConfirmedPaneBeforeOpeningChat(t *testing.T) {
 	}
 	app.Back()
 	app.Find("id:bots-view")
+	app.Emit(workspaceView, "hostReset", nil)
+	app.Find("id:navigation-loading")
+	app.Advance(3 * time.Second)
+	app.Find("id:reload-navigation")
+	before = app.FindMounted(workspaceView).ID
+	app.Press("id:reload-navigation")
+	if app.FindMounted(workspaceView).ID == before {
+		t.Fatal("Reload after reset kept the old pane")
+	}
+	readyNavigation(t, app)
+	app.Find("id:bot-default")
 }

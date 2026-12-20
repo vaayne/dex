@@ -20,6 +20,9 @@ func (s *workspaceShell) commandItems(cx *core.Scope) []base.CommandItem {
 	}
 	for _, group := range m.SessionGroups {
 		for _, row := range group.Sessions {
+			if row.Kind == "Main" {
+				continue
+			}
 			add(group.Label, row.Title+" · "+s.botName(cx, row.BotID), row.action().key())
 		}
 	}
@@ -89,6 +92,7 @@ func rootLabel(cx *core.Scope, id string) string {
 }
 
 func (s *workspaceShell) selectAction(key string) {
+	key = strings.TrimPrefix(key, "unread:")
 	action, rest, _ := strings.Cut(key, ":")
 	bot, id, _ := strings.Cut(rest, ":")
 	session, _ := strconv.ParseInt(id, 10, 64)

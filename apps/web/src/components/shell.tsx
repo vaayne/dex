@@ -181,6 +181,13 @@ function EmbeddedShell() {
   const create = useNewSession(openChat);
 
   const receiveAction = useEffectEvent(({ action, botId, sessionId }: NativeAction) => {
+    if (action === "refreshNavigation") {
+      void bots.refetch();
+      void board.refetch();
+
+      return;
+    }
+
     if (action === "openSession" || action === "newSession") {
       if (!botId) return;
 

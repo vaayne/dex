@@ -70,8 +70,7 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 	}}
 	list := viewScroll("bots-view", search, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, Overflow: core.Hidden}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface} }, Children: []core.Node{rows}})
 	list.Ref = &s.botsScroll
-	list.Refreshing = func() bool { return s.store.navigation.Get() == nil }
-	list.OnRefresh = s.reloadPane
+	list.OnRefresh = s.refreshNavigation
 	return list
 }
 

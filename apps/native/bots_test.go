@@ -6,10 +6,12 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 )
 
 func startNativeTestHTTP(t *testing.T) *workspaceClient {
@@ -107,4 +109,130 @@ func TestUserOpensAllSessionsFromTheOldBotLink(t *testing.T) {
 			t.Fatalf("route round trip for %q: %+v", input, roundTrip)
 		}
 	}
+}
+
+func TestUserForksFromACompletedAssistantEntry(t *testing.T) {
+	t.Parallel()
+	items := []engine.Item{
+		{Kind: "assistant", EntryID: 10},
+		{Kind: "assistant", EntryID: 11}, {Kind: "tool", EntryID: 11},
+		{Kind: "user", EntryID: 12},
+	}
+	if got := finishedAssistantEntry(items); got != 10 {
+		t.Fatalf("fork entry = %d, want completed assistant entry 10", got)
+	}
+	if got := finishedAssistantEntry(items[1:]); got != 0 {
+		t.Fatalf("forked without a valid answer at entry %d", got)
+	}
+}
+
+func TestAllSessionsFiltersDelegatedWorkAndForksOnTheOwner(t *testing.T) {
+	t.Parallel()
+	client := startNativeTestHTTP(t)
+	setNativeTestModel(t, client, "echo")
+	app := desktopTestWorkspace(t, client)
+	var child api.Session
+	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots/default/sessions", nil, &child); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendMessage(t.Context(), "default", child.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Delegated work"}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(10*time.Second, func() bool {
+		c, err := client.GetSession(t.Context(), "default", child.Id)
+		return err == nil && !c.Busy && c.Title != ""
+	})
+	main, err := client.GetMainSession(t.Context(), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := sampleNavigation(t)
+	model.Bots = append(model.Bots, navigationBot{ID: "parent", Name: "Parent"})
+	model.SessionGroups = []navigationGroup{{ID: "unreadDone", Label: "Unread results", Sessions: []navigationSession{
+		{ID: child.Id, BotID: "default", SourceBotIDs: []string{"parent", "default"}, Kind: "Session", Title: "Delegated work", State: "done", Unread: true, Actions: []string{"fork", "compact", "markRead"}},
+	}}, {ID: "other", Label: "Other sessions", Sessions: []navigationSession{
+		{ID: main.Id, BotID: "default", Kind: "Main", Title: "Main", State: "idle", Actions: []string{"fork", "compact", "clear"}},
+	}}}
+	sendNavigation(t, app, model)
+	app.Press("id:sidebar-all-sessions")
+	expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
+	app.Find("id:sessions-view >> text:Main Chat")
+	app.Press(fmt.Sprintf("id:session-actions-%d", main.Id))
+	app.Press("text:Clear Main")
+	app.Answer(0)
+	if webCommand(app, "dex-native-action", `{"action":"refreshNavigation"}`) {
+		t.Fatal("cancel cleared Main")
+	}
+	app.AccessibilityAction("id:sessions-bot-filter", core.ActionActivate)
+	app.Press("role:menuitem Parent")
+	expectNativeRoute(t, app, `{"action":"openAllSessions","botId":"parent"}`, "/sessions?bot=parent")
+	app.Find("id:sessions-view >> text:Delegated work")
+	if app.Exists("id:sessions-view >> text:Main Chat") {
+		t.Fatal("unrelated Main matched delegator")
+	}
+	for _, kind := range []string{"Automation", "Session"} {
+		app.AccessibilityAction("id:sessions-kind-filter", core.ActionActivate)
+		app.Press("role:menuitem " + kind)
+		if app.Exists("id:sessions-view >> text:Delegated work") != (kind == "Session") {
+			t.Fatal("wrong kind filter", kind)
+		}
+	}
+	actions := fmt.Sprintf("id:session-actions-%d", child.Id)
+	app.Press(actions)
+	app.Find("text:Compact session")
+	app.Press("text:Mark as read")
+	app.WaitUntil(5*time.Second, func() bool { return webCommand(app, "dex-native-action", `{"action":"refreshNavigation"}`) })
+	app.Press(actions)
+	app.Press("text:Fork session")
+	app.WaitUntil(10*time.Second, func() bool {
+		var list api.SessionList
+		if client.doJSON(t.Context(), http.MethodGet, "/api/bots/default/sessions", nil, &list) != nil {
+			return false
+		}
+		for _, c := range list.Sessions {
+			if c.Title == "Delegated work (fork)" {
+				return webCommand(app, "dex-native-action", fmt.Sprintf(`{"action":"openSession","botId":"default","sessionId":%d}`, c.Id))
+			}
+		}
+		return false
+	})
+}
+
+func TestSidebarMarksAllUnreadResultsSeen(t *testing.T) {
+	t.Parallel()
+	client := startNativeTestHTTP(t)
+	setNativeTestModel(t, client, "echo")
+	app := desktopTestWorkspace(t, client)
+	group := navigationGroup{ID: "unreadDone", Label: "Unread results"}
+	for _, title := range []string{"First result", "Second result"} {
+		var c api.Session
+		if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots/default/sessions", nil, &c); err != nil {
+			t.Fatal(err)
+		}
+		if err := client.SendMessage(t.Context(), "default", c.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: title}); err != nil {
+			t.Fatal(err)
+		}
+		group.Sessions = append(group.Sessions, navigationSession{ID: c.Id, BotID: "default", Kind: "Session", Title: title, State: "done", Unread: true, Actions: []string{"markRead"}})
+	}
+	count := func() int {
+		board, err := client.GetBoardAttention(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, row := range board.Sessions {
+			if row.State == "done" {
+				n++
+			}
+		}
+		return n
+	}
+	app.WaitUntil(10*time.Second, func() bool { return count() == 2 })
+	model := sampleNavigation(t)
+	model.SessionGroups = []navigationGroup{group}
+	sendNavigation(t, app, model)
+	app.Press("id:sidebar-mark-all-read")
+	app.WaitUntil(10*time.Second, func() bool {
+		return count() == 0 && webCommand(app, "dex-native-action", `{"action":"refreshNavigation"}`)
+	})
 }

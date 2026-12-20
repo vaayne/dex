@@ -240,14 +240,19 @@ for the server contract.
   Bots, the current Bot, Session groups and Session Artifacts. Each update
   replaces the previous snapshot. Until the first snapshot arrives, the
   shell shows a loading message. If the pane or model stays unavailable,
-  **Reload** starts a new pane. Native still owns Bot creation.
+  **Reload** starts a new pane. A host reset restarts the same two-second warning.
+  Pull to refresh sends `refreshNavigation` to Web and keeps the pane mounted.
 - **Sessions:** Tap the Chat title on a phone or the Sessions entry in the
   Android rail to open a sheet. The iPad sidebar has a collapsible group.
   The desktop sidebar and drawer show groups from the same model.
-  **All sessions** filters these rows by Bot or title.
+  **All sessions** filters by title, kind and Bot. Delegated rows match both
+  the source Bot and the executing Bot. The executing Bot owns the action.
+  Web supplies the available actions. Native keeps the controls for Fork,
+  Compact, Clear Main and marking one or all unread results as read.
 - **Bot menu:** Row and header menus use the same action order from Web.
   The Chat header shows the Artifact count. The popover preserves query
-  order and the source Session of each result, including child Sessions.
+  order and compares the source Bot and Session with the resolved current
+  IDs. Main has a real Session ID even when its route omits it.
 - **Board and Task Detail:** Board loads task lists on demand and keeps attention
   data in the native store. A question opens its Chat. An owner review opens Task
   Detail. An approval uses the review sequence shown on that screen. If the

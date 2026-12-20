@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -11,11 +16,22 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 )
 
 func (s *workspaceShell) reloadPane() {
 	s.store.navigation.Set(nil)
 	s.reload.Set(s.reload.GetUntracked() + 1)
+}
+
+const refreshNavigation = "refreshNavigation"
+
+var sessionKinds = []string{"Main", "Session", "Automation", "Channel"}
+
+func (s *workspaceShell) refreshNavigation() {
+	if s.host.ready && s.host.send != nil {
+		s.host.send("dex-native-action", nativeAction{Action: refreshNavigation})
+	}
 }
 
 func (s *workspaceShell) action(a nativeAction) {
@@ -43,6 +59,9 @@ func (a nativeAction) key() string {
 }
 
 func (row navigationSession) action() nativeAction {
+	if row.Kind == "Main" {
+		return nativeAction{Action: "openSession", BotID: row.BotID}
+	}
 	return nativeAction{Action: "openSession", BotID: row.BotID, SessionID: row.ID}
 }
 
@@ -88,14 +107,69 @@ func (s *workspaceShell) sessionRow(cx *core.Scope, row navigationSession) ui.Si
 	}
 }
 
-func (s *workspaceShell) sessionSections(cx *core.Scope, botID, query string, all bool) []ui.SidebarSection {
+func (row navigationSession) canMarkRead() bool {
+	return row.ID > 0 && notificationSegment(row.BotID) && slices.Contains(row.Actions, "markRead")
+}
+
+func (s *workspaceShell) markSessionsSeen(cx *core.Scope, keys []navigationSession) {
+	if len(keys) == 0 {
+		return
+	}
+	ctx := s.ctx
+	go func() {
+		var failure error
+		marked := false
+		for _, key := range keys {
+			if err := s.client.MarkSessionSeen(ctx, key.BotID, key.ID); err != nil {
+				failure = err
+				break
+			}
+			marked = true
+		}
+		postCurrent(ctx, cx, func() {
+			if errors.Is(failure, errDexAuthRequired) {
+				s.authExpired()
+				return
+			}
+			if marked {
+				s.refreshNavigation()
+			}
+			if failure != nil {
+				cx.ShowAlert(core.AlertConfig{Title: locales.MarkSessionRead(cx), Message: viewError(failure),
+					Actions: []core.AlertAction{{Label: locales.NavCancel(cx)}}}, nil)
+			}
+		})
+	}()
+}
+
+func (s *workspaceShell) markAllRead(cx *core.Scope, rows []navigationSession) core.Node {
+	var unread []navigationSession
+	for _, row := range rows {
+		if row.canMarkRead() {
+			unread = append(unread, row)
+		}
+	}
+	if len(unread) == 0 {
+		return nil
+	}
+	return ui.IconButton{TestID: "sidebar-mark-all-read", Icon: lucide.CheckCheck, Label: locales.MarkAllSessionsRead(cx), Size: shellSizes(cx).Target, IconSize: 14, OnPress: func() { s.markSessionsSeen(cx, unread) }}
+}
+
+func (s *workspaceShell) sessionSections(cx *core.Scope, sheet bool) []ui.SidebarSection {
 	var sections []ui.SidebarSection
 	for _, group := range s.store.model().SessionGroups {
-		section := ui.SidebarSection{TestID: "sessions-" + group.ID, Title: group.Label, Collapsible: true, DefaultClosed: group.CollapsedByDefault && !all}
+		section := ui.SidebarSection{TestID: "sessions-" + group.ID, Title: group.Label, Collapsible: true, DefaultClosed: group.CollapsedByDefault && !sheet, Actions: s.markAllRead(cx, group.Sessions)}
 		for _, row := range group.Sessions {
-			if (botID == "" || row.BotID == botID) && (query == "" || strings.Contains(strings.ToLower(row.Title+" "+s.botName(cx, row.BotID)), query)) {
-				section.Items = append(section.Items, s.sessionRow(cx, row))
+			if row.Kind == "Main" && (group.ID == "other" || sheet && row.BotID == s.activeRoute().botID) {
+				continue
 			}
+			item := s.sessionRow(cx, row)
+			if row.canMarkRead() {
+				// Split sidebars keep a keyed row across groups, including its initial menu.
+				item.ID = "unread:" + item.ID
+				item.Menu = []core.Node{ui.MenuItem{Text: locales.MarkSessionRead(cx), TestID: item.TestID + "-mark-read", OnSelect: func() { s.markSessionsSeen(cx, []navigationSession{row}) }}}
+			}
+			section.Items = append(section.Items, item)
 		}
 		if len(section.Items) > 0 {
 			sections = append(sections, section)
@@ -124,13 +198,170 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 			return items
 		}),
 	}}
-	return core.View{TestID: "sessions-view", Style: ui.FillRest, Children: []core.Node{
-		ui.Input{TestID: "sessions-search", Label: "Search sessions", Placeholder: "Search title or Bot name", Value: query.Get, OnChange: query.Set},
-		filter,
-		ui.Sidebar{OnSelect: s.selectAction, SectionsFunc: func() []ui.SidebarSection {
-			return s.sessionSections(cx, active().botID, strings.ToLower(strings.TrimSpace(query.Get())), true)
-		}},
-	}}
+	kind := core.NewSignal(cx, "All kinds")
+	kindFilter := ui.Menu{TestID: "sessions-kind-filter", LabelFunc: kind.Get, Trigger: ui.Button{TextFunc: kind.Get, Icon: lucide.ChevronDown, Variant: ui.ButtonGhost}}
+	for _, name := range append([]string{"All kinds"}, sessionKinds...) {
+		kindFilter.Children = append(kindFilter.Children, ui.MenuItem{Text: name, Checked: func() bool { return kind.Get() == name }, OnSelect: func() { kind.Set(name) }})
+	}
+	filtered := func() []navigationSession {
+		var rows []navigationSession
+		bot, needle := active().botID, strings.ToLower(strings.TrimSpace(query.Get()))
+		for _, group := range s.store.model().SessionGroups {
+			for _, row := range group.Sessions {
+				if bot != "" && row.BotID != bot && !slices.Contains(row.SourceBotIDs, bot) || kind.Get() != "All kinds" && row.Kind != kind.Get() {
+					continue
+				}
+				if strings.Contains(strings.ToLower(row.Title), needle) || strings.Contains(strings.ToLower(s.botName(cx, row.BotID)), needle) {
+					rows = append(rows, row)
+				}
+			}
+		}
+		return rows
+	}
+	action := newViewAction(cx, s)
+	pending := make(map[string]string)
+	forkEntries := make(map[string]int64)
+	run := func(op string, session navigationSession) {
+		targetBot := session.BotID
+		path := sessionPath(targetBot, session.ID)
+		key := path + "/" + op
+		requestID := pending[key]
+		if requestID == "" {
+			requestID = uuid.NewV7().String()
+			pending[key] = requestID
+		}
+		var fork api.ForkSession201JSONResponse
+		entry := forkEntries[key]
+		noHistory := locales.NoForkHistory(cx)
+		action.run(func(ctx context.Context) error {
+			switch op {
+			case "clear":
+				return s.client.doJSON(ctx, http.MethodPost, path+"/clear", api.ClearContextJSONRequestBody{Id: requestID}, nil)
+			case "compact":
+				return s.client.doJSON(ctx, http.MethodPost, path+"/compact", api.CompactSessionJSONRequestBody{Id: &requestID}, nil)
+			case "fork":
+				if entry == 0 {
+					var err error
+					entry, err = s.latestForkEntry(ctx, path)
+					if err != nil {
+						return err
+					}
+					if entry == 0 {
+						return errors.New(noHistory)
+					}
+				}
+				return s.client.doJSON(ctx, http.MethodPost, path+"/fork", api.ForkSessionJSONRequestBody{EntryId: entry, Id: &requestID}, &fork)
+			}
+			return nil
+		}, func(err error) {
+			if err != nil && entry > 0 {
+				forkEntries[key] = entry
+			}
+			if err == nil {
+				delete(pending, key)
+				delete(forkEntries, key)
+				s.refreshNavigation()
+				if fork.SessionId > 0 {
+					s.action(nativeAction{Action: "openSession", BotID: targetBot, SessionID: fork.SessionId})
+				}
+			}
+		})
+	}
+
+	labels := map[string]string{"fork": locales.ForkSession(cx), "compact": locales.CompactSession(cx), "clear": locales.ClearMain(cx), "markRead": locales.MarkSessionRead(cx)}
+	rows := core.Each(filtered, func(row navigationSession) string { return row.action().key() }, func(row *core.Scope, read func() navigationSession, _ func() int) core.Node {
+		menu := core.Dynamic(func(*core.Scope) core.Node {
+			c := read()
+			if len(c.Actions) == 0 || !notificationSegment(c.BotID) || c.ID <= 0 {
+				return nil
+			}
+			m := ui.Menu{TestID: "session-actions-" + strconv.FormatInt(c.ID, 10), Trigger: ui.Button{Icon: lucide.Ellipsis, Label: locales.SessionActions(row), Variant: ui.ButtonGhost}}
+			for _, op := range c.Actions {
+				if labels[op] == "" || op == "clear" && c.Kind != "Main" {
+					continue
+				}
+				m.Children = append(m.Children, ui.MenuItem{Text: labels[op], Disabled: action.busy.Get, OnSelect: func() {
+					switch op {
+					case "clear":
+						row.ShowAlert(core.AlertConfig{Title: locales.ClearMain(row), Message: locales.ClearMainConfirm(row), Cancelable: true, Actions: []core.AlertAction{{Label: locales.NavCancel(row)}, {Label: locales.ClearMain(row)}}}, func(i int) {
+							if i == 1 {
+								run(op, c)
+							}
+						})
+					case "markRead":
+						s.markSessionsSeen(cx, []navigationSession{c})
+					default:
+						run(op, c)
+					}
+				}})
+			}
+			return m
+		})
+		return ui.FormRow{LeadingWidth: shellSizes(row).Avatar, Leading: core.Dynamic(func(inner *core.Scope) core.Node { return read().glyph(inner) }), TitleFunc: func() string {
+			if read().Kind == "Main" {
+				return locales.MainChat(row)
+			}
+			return read().Title
+		}, DetailFunc: func() string {
+			c := read()
+			_, _, status := sessionStatus(row, api.SessionActivityState(c.State))
+			return s.botName(row, c.BotID) + " · " + c.Kind + " · " + status
+		}, OnPress: func() { s.action(read().action()) }, Control: menu}
+	})
+	return viewScroll("sessions-view", ui.Input{TestID: "sessions-search", Label: "Search sessions", Placeholder: "Search title or Bot name", Value: query.Get, OnChange: query.Set},
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{filter, kindFilter, core.Dynamic(func(*core.Scope) core.Node { return s.markAllRead(cx, filtered()) })}},
+		action.feedback(), ui.FormSection{Children: []core.Node{rows}})
+}
+
+func (s *workspaceShell) latestForkEntry(ctx context.Context, path string) (int64, error) {
+	readCtx, cancel := context.WithTimeout(ctx, workspaceRequestTimeout)
+	defer cancel()
+	var snapshot *transcriptEvent
+	err := s.client.readTranscript(readCtx, path, func(e transcriptEvent) {
+		if e.Type == "snapshot" {
+			snapshot = &e
+			cancel()
+		}
+	})
+	if snapshot == nil {
+		return 0, err
+	}
+	if id := finishedAssistantEntry(snapshot.Items); id > 0 {
+		return id, nil
+	}
+	for before := snapshot.HistoryBefore; before > 0; {
+		var page engine.History
+		err := s.client.doJSON(ctx, http.MethodGet, path+"/history?before="+strconv.FormatInt(before, 10), nil, &page)
+		if err != nil {
+			return 0, err
+		}
+		if id := finishedAssistantEntry(page.Items); id > 0 {
+			return id, nil
+		}
+		if page.NextBefore >= before {
+			break
+		}
+		before = page.NextBefore
+	}
+	return 0, nil
+}
+
+func finishedAssistantEntry(items []engine.Item) int64 {
+	// A single committed assistant entry can contain both text and tool
+	// calls. Forking there would copy a call without its result.
+	tools := make(map[int64]bool)
+	for _, item := range items {
+		if item.Kind == "tool" {
+			tools[item.EntryID] = true
+		}
+	}
+	var entry int64
+	for _, item := range items {
+		if item.Kind == "assistant" && !tools[item.EntryID] {
+			entry = max(entry, item.EntryID)
+		}
+	}
+	return entry
 }
 
 func (s *workspaceShell) sessionsSheet(cx *core.Scope) core.Node {
@@ -138,7 +369,7 @@ func (s *workspaceShell) sessionsSheet(cx *core.Scope) core.Node {
 		Style: core.Style{Height: core.Pct(80)}, Children: []core.Node{
 			ui.Sidebar{TestID: "sheet-sessions", OnSelect: s.selectAction, SectionsFunc: func() []ui.SidebarSection {
 				id := s.activeRoute().botID
-				sections := s.sessionSections(cx, "", "", true)
+				sections := s.sessionSections(cx, true)
 				if id != "" {
 					sections = append([]ui.SidebarSection{{Title: s.botName(cx, id), Items: []ui.SidebarItem{{ID: nativeAction{Action: "openSession", BotID: id}.key(), Text: locales.MainChat(cx), Menu: s.botMenu(cx, id, false)}}}}, sections...)
 				}

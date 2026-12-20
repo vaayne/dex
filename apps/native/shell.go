@@ -830,7 +830,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 							titleNodes := []core.Node{
 								core.Text{Content: item.Name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
 							}
-							if item.SessionID != r.sessionID {
+							if item.BotID != botID || item.SessionID != s.store.model().CurrentSessionID {
 								source := "Session #" + strconv.FormatInt(item.SessionID, 10)
 								titleNodes = append(titleNodes, core.Text{Content: "from " + source, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)})
 							}

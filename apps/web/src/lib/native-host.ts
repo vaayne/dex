@@ -21,7 +21,12 @@ type NavigationItem = (typeof navigationItems)[number];
 
 type SessionAction = (typeof sessionActions)[number];
 
+type SessionCommand = "fork" | "compact" | "clear" | "markRead";
+
+type SessionKind = ReturnType<typeof import("./sessions").sessionKind>;
+
 export type NavigationModel = {
+  currentSessionId?: number;
   items: { id: NavigationItem; badge?: number }[];
   bots: { id: string; name: string; avatar?: string; unread?: number; actions: readonly SessionAction[] }[];
   currentBotId?: string;
@@ -30,12 +35,21 @@ export type NavigationModel = {
     id: string;
     label: string;
     collapsedByDefault: boolean;
-    sessions: { botId: string; id: number; title: string; state: SessionState; unread: boolean }[];
+    sessions: {
+      sourceBotIds: string[];
+      kind: SessionKind;
+      actions: SessionCommand[];
+      botId: string;
+      id: number;
+      title: string;
+      state: SessionState;
+      unread: boolean;
+    }[];
   }[];
 };
 
 const actionSchema = z.object({
-  action: z.enum([...navigationItems, ...sessionActions]),
+  action: z.enum([...navigationItems, ...sessionActions, "refreshNavigation"]),
   botId: z
     .string()
     .regex(/^[\w-]+$/)

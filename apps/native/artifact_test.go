@@ -60,6 +60,10 @@ func TestUserOpensSessionArtifactsPopoverAndNavigatesToAllArtifacts(t *testing.T
 	embeddedRoute(app, "/b/default")
 	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
 	app.WaitFor("id:artifacts-popover >> text:Notes", time.Second)
+	if app.Exists("id:artifacts-popover >> text:from Session #1") {
+		t.Fatal("Main artifact showed a child source")
+	}
+	app.Find("id:artifacts-popover >> text:from Session #2")
 	app.Find("id:artifacts-popover >> text:v3")
 	app.AccessibilityAction("id:artifacts-popover >> role:button Report", core.ActionActivate)
 	if !webCommand(app, "dex-native-navigate", `"/artifacts?artifact=html&session=2"`) {

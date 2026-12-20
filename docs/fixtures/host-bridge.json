@@ -98,6 +98,7 @@
           }
         ],
         "currentBotId": "default",
+        "currentSessionId": 1,
         "artifacts": [
           {
             "id": "doc",
@@ -124,6 +125,9 @@
                 "botId": "default",
                 "id": 2,
                 "title": "Review",
+                "sourceBotIds": ["default", "parent"],
+                "actions": ["fork", "compact"],
+                "kind": "Session",
                 "state": "attention",
                 "unread": true
               }
@@ -192,6 +196,9 @@
       "openRunner",
       "openAutomations"
     ],
+    "sessionKind": ["Main", "Session", "Automation", "Channel"],
+    "sessionCommand": ["fork", "compact", "clear", "markRead"],
+    "dataAction": ["refreshNavigation"],
     "sessionState": ["attention", "running", "stalled", "queued", "offline", "done", "failed", "idle"],
     "appearance": ["system", "light", "dark"],
     "chatWidth": ["centered", "wide"],
