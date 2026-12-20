@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vite-plus/test";
+import { NavigationContext, useNavigationModel } from "../lib/navigation-model";
 import { Sidebar } from "./sidebar";
 import { isNativeMac, isNativeMobile, isNativeWorkspace } from "../lib/native-host";
 import { applyNativeShellClass, getWorkspaceInfo, WorkspaceSettings } from "./workspace-settings";
@@ -104,14 +105,19 @@ async function renderSidebar() {
 
   const router = createRouter({
     routeTree: createRootRoute({
-      component: () =>
-        createElement(Sidebar, {
-          path: "/",
-          statuses: new Map(),
-          attentionCount: 0,
-          lead: null,
-          onSearch: () => {},
-        }),
+      component: function TestSidebar() {
+        return createElement(
+          NavigationContext.Provider,
+          { value: useNavigationModel(false) },
+          createElement(Sidebar, {
+            path: "/",
+            statuses: new Map(),
+            attentionCount: 0,
+            lead: null,
+            onSearch: () => {},
+          }),
+        );
+      },
     }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });

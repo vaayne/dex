@@ -152,14 +152,16 @@ func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
 	}) {
 		t.Fatal("sidebar window material not requested")
 	}
-	app.Press("text:Integrations")
+	app.FindMounted(workspaceView)
 	app.Emit("id:dex-workspace", "hostMessage", `{"op":"ready","chrome":true}`)
 	app.Find("id:embedded-upgrade")
 	if len(app.Query("id:dex-workspace")) != 0 {
 		t.Fatal("old server canvas remains visible behind the upgrade notice")
 	}
 	assertMacTitleBar(t, app)
+	readyNavigation(t, app)
 	app.ChooseMenu("Dex", "Settings…")
+	expectNativeRoute(t, app, `{"action":"settings"}`, "/settings")
 	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
 	app.ChooseMenu("Dex", "Switch Workspace…")
 	app.WaitFor("id:workspace-switcher-dialog", 10*time.Second)

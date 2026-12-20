@@ -94,14 +94,14 @@ The sidebar Sessions group (below Bots, a parallel first-level group) shows thes
 - **Unread** lists finished top-level results the Owner has not read. Each row can be marked read in place, and the subgroup heading offers Mark all read; opening the Session also marks it read (see below).
 - **Recent** lists local visits not already shown above, at most five rows. The Sessions footer opens **All sessions**.
 
-There is no separate header Sessions button, sheet, or right panel: the sidebar and drawer are the session navigation on every platform, and the compact/Pad rails show the same grouped status glyphs in the same order. See [the native client](native-client.md) for sizing and navigation.
+Web shows Sessions in the sidebar or drawer. The [native client](native-client.md)
+uses the same groups in its sidebar, drawer or Sessions sheet.
 
 Recently opened keeps up to twenty visits on this device, newest visit first.
 Only opening a loaded non-Main Session records a visit. A title change
 updates the stored title without moving the visit. Remove and Clear change only
-local visits. They do not change history or unread state. Browser storage is
-per origin. The native app stores visits by workspace target. Neither syncs
-across devices.
+local visits. They do not change history or unread state. The browser and
+embedded pane store visits per origin. Visits do not sync across devices.
 
 Only a busy running Session can look stalled. The server gives the deadline: an
 active tool reaches 30 minutes, or no tool is active and the last activity

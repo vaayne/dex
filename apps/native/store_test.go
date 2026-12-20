@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/recally-io/dex/internal/api"
 	"github.com/recally-io/dex/internal/app"
@@ -53,36 +51,6 @@ func setNativeTestModel(t *testing.T, client *workspaceClient, model string) {
 	if err := client.doJSON(t.Context(), http.MethodPut, "/api/bots/default", bot, nil); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestUserKeepsVisitOrderAndSeparatesWorkspaces(t *testing.T) {
-	t.Parallel()
-	nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		// Given visits in a workspace, one with a live Board title and the current Session.
-		visits := newRecentVisits(cx, "local")
-		for id := int64(1); id <= 22; id++ {
-			visits.record(recentVisit{sessionKey{"dex", id}, "Old title", id}, false)
-		}
-		board := &api.BoardAttention{Recent: []api.BoardRecentSession{{BotId: "dex", Id: 20, Title: "Live title"}}}
-		// When the Owner reopens a visit, renames a second, and removes a third.
-		visits.record(recentVisit{sessionKey{"dex", 6}, "Reopened", 23}, false)
-		visits.record(recentVisit{sessionKey{"dex", 21}, "Renamed", 24}, true)
-		visits.remove(sessionKey{"dex", 19})
-		// Then reload preserves visit order and current and removed entries are not shown.
-		reloaded := newRecentVisits(cx, "local").rows.Get()
-		view := sessionActivity(board, nil, 25, reloaded, sessionKey{"dex", 6})
-		if len(reloaded) != 19 || len(view.recent) != 5 || view.recent[0].ID != 22 || view.recent[1].Title != "Renamed" || view.recent[2].Title != "Live title" || view.recent[3].ID != 18 {
-			t.Errorf("visible visits = %+v; persisted count = %d", view.recent, len(reloaded))
-		}
-		if rows := newRecentVisits(cx, "https://other.example").rows.Get(); len(rows) != 0 {
-			t.Errorf("other workspace sees %+v", rows)
-		}
-		visits.put(nil)
-		if rows := newRecentVisits(cx, "local").rows.Get(); len(rows) != 0 {
-			t.Errorf("clear left %+v", rows)
-		}
-		return core.View{}
-	})
 }
 
 func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
@@ -138,7 +106,9 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 		nsgotest.Secrets(map[string]string{tokenAccount(remote.URL): token}), nsgotest.Widgets(true), nsgotest.Size(1120, 760))
 	native.WaitFor("id:workspace-shell", 15*time.Second)
 	native.WaitUntil(15*time.Second, func() bool { return native.Badge == 1 })
+	readyNavigation(t, native)
 	native.ChooseMenu("Dex", "Settings…")
+	expectNativeRoute(t, native, `{"action":"settings"}`, "/settings")
 	native.WaitFor("id:route-header >> text:Settings", 10*time.Second)
 	native.WaitFor("id:dex-workspace", 10*time.Second)
 	if len(native.Notifications) != 0 {
@@ -163,8 +133,8 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	}
 	native.Emit("id:dex-workspace", "hostMessage", `{"op":"badge","count":9}`)
 	native.Emit("id:dex-workspace", "hostMessage", `{"op":"notify","kind":"ask","botId":"default","sessionSeg":"main","itemId":"duplicate","title":"Duplicate"}`)
-	if native.Badge != 2 || len(native.Notifications) != 1 {
-		t.Fatal("the full WebView also wrote the native badge or question notification")
+	if native.Badge != 9 || len(native.Notifications) != 1 {
+		t.Fatal("the ready pane must update the badge without duplicating a native notification")
 	}
 
 	// When the saved token stops working, the app returns to native sign-in.
@@ -180,74 +150,6 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 }
 
 func sessionPathForNotice(id int64) string { return "/b/default/s/" + strconv.FormatInt(id, 10) }
-
-func TestUserSeesBotAttentionInTheLocalWorkspace(t *testing.T) {
-	t.Parallel()
-	dex := startNativeDex(t, "")
-	client := &workspaceClient{origin: localWorkspaceTarget, local: dex.Handler()}
-	setNativeTestModel(t, client, "tool")
-	session, err := client.GetMainSession(t.Context(), "default")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var sessionChanges int
-	native := startMacDesktop(t, func(cx *core.Scope) core.Node {
-		host := workspaceHost{target: localWorkspaceTarget}
-		var notices nativeNotifications
-		store := startWorkspaceStore(cx, client, &host, &notices, func() { t.Error("local workspace requested sign-in") })
-		store.listen(cx, "sessions", func() { sessionChanges++ })
-		return core.Text{ContentFunc: func() string {
-			if !store.connected.Get() {
-				return "Connecting"
-			}
-			for _, bot := range store.bots.Get() {
-				if bot.ID == "default" {
-					return "Default Bot: " + cmp.Or(store.botStatus(bot), "idle")
-				}
-			}
-			return "Loading"
-		}}
-	})
-	native.WaitFor("text:Default Bot: idle", 15*time.Second)
-	initialChanges := sessionChanges
-	const questionText = "Use the notes?"
-	if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{
-		Id: uuid.NewV7().String(), Text: fmt.Sprintf(`ask_user {"question":%q,"options":["Yes","No"]}`, questionText),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	native.WaitFor("text:Default Bot: needs", 15*time.Second)
-	native.WaitUntil(15*time.Second, func() bool { return sessionChanges > initialChanges })
-	updated, err := client.GetSession(t.Context(), "default", session.Id)
-	if err != nil || updated.Question == nil || updated.Question.Text != questionText {
-		t.Fatalf("session details did not contain the open question: %+v, %v", updated.Question, err)
-	}
-}
-
-func TestUserRecoversWhenInitialBotListFails(t *testing.T) {
-	t.Parallel()
-	// Given a workspace server whose first Bot list request fails transiently.
-	dex := startNativeDex(t, "")
-	var botCalls atomic.Int32
-	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/api/bots" && botCalls.Add(1) == 1 {
-			http.Error(w, "temporary overload", http.StatusServiceUnavailable)
-			return
-		}
-		dex.Handler().ServeHTTP(w, r)
-	}))
-	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
-	client := &workspaceClient{origin: remote.URL}
-
-	// When the desktop workspace opens, then the store retries and mounts the canvas.
-	app := desktopTestWorkspace(t, client)
-	app.WaitFor(workspaceView, 10*time.Second)
-	app.WaitFor("id:desktop-sidebar >> text:Dex", 10*time.Second)
-	if botCalls.Load() < 2 {
-		t.Fatalf("bot list calls = %d, want at least 2 after the initial failure", botCalls.Load())
-	}
-}
 
 func TestAttentionForBotCountsTaskAttention(t *testing.T) {
 	t.Parallel()
@@ -272,56 +174,9 @@ func TestAttentionForBotCountsTaskAttention(t *testing.T) {
 	}
 }
 
-func TestUserSeesBotStatusOnlyFromMainSession(t *testing.T) {
-	t.Parallel()
-	now := int64(10 * time.Minute / time.Millisecond)
-	stalledAt := now - 1
-	question := &api.BoardAttentionQuestion{Id: "ask", Text: "Which one?", Options: []string{"Yes", "No"}}
-	taskAttention := []api.BoardAttentionTaskReview{{Key: "T-1", Title: "Review", AssigneeBotId: "idle"}}
-	board := &api.BoardAttention{
-		Sessions: []api.BoardAttentionSession{
-			// Main idle: the active child never lights the Bot dot.
-			{BotId: "idle", Id: 2, Title: "Child", State: api.BoardAttentionSessionStateRunning, Busy: true},
-			{BotId: "running", Id: 10, Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning, Busy: true},
-			{BotId: "queued", Id: 20, Title: "Main", Main: true, State: api.BoardAttentionSessionStateQueued},
-			{BotId: "waiting", Id: 30, Title: "Main", Main: true, State: api.BoardAttentionSessionStateAttention},
-			{BotId: "asked", Id: 40, Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning, Busy: true, Question: question},
-			{BotId: "stalled", Id: 50, Title: "Main", Main: true, State: api.BoardAttentionSessionStateRunning, Busy: true, StalledAt: &stalledAt},
-			{BotId: "offline", Id: 60, Title: "Main", Main: true, State: api.BoardAttentionSessionStateOffline, Busy: true},
-		},
-		TaskAttention: &taskAttention,
-		Automations:   []api.BoardAttentionAutomation{{Id: "auto", BotId: "idle", Name: "Daily", Setup: true}},
-		Results:       []api.AutomationResultSummary{{BotId: "idle"}},
-	}
-	nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		store := &workspaceStore{
-			attention: core.NewSignal(cx, board),
-			now:       func() int64 { return now },
-		}
-		for _, check := range []struct {
-			bot  api.Bot
-			want string
-		}{
-			{api.Bot{ID: "idle", Activity: &api.BotActivity{ActiveSessions: 1}}, ""},
-			{api.Bot{ID: "running"}, "working"},
-			{api.Bot{ID: "queued"}, "working"},
-			{api.Bot{ID: "waiting"}, "needs"},
-			{api.Bot{ID: "asked"}, "needs"},
-			{api.Bot{ID: "stalled"}, "needs"},
-			{api.Bot{ID: "offline"}, ""},
-			{api.Bot{ID: "other"}, ""},
-		} {
-			if got := store.botStatus(check.bot); got != check.want {
-				t.Errorf("%s bot status = %q, want %q", check.bot.ID, got, check.want)
-			}
-		}
-		return core.View{}
-	})
-}
-
 func TestQuestionNotificationTitleIncludesTaskKeyAndBotName(t *testing.T) {
 	t.Parallel()
-	bots := []api.Bot{
+	bots := []navigationBot{
 		{ID: "default", Name: "Dex"},
 		{ID: "coder", Name: "Coder Bot"},
 	}

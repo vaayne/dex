@@ -82,7 +82,9 @@ func TestUserChoosesAndForgetsLocalWorkspace(t *testing.T) {
 		t.Fatalf("saved workspace = %q, want local", got)
 	}
 	if len(app.QueryMounted("id:tab-bar")) != 0 {
+		readyNavigation(t, app)
 		app.SelectTab("id:tab-bar", 1)
+		embeddedRoute(app, "/board")
 	}
 	app.WaitFor("id:dex-workspace", 15*time.Second)
 	app.Emit("id:dex-workspace", "failure", nil)
@@ -149,7 +151,9 @@ func TestUserKeepsTheMobileWorkspaceAboveTheKeyboard(t *testing.T) {
 	if bottom := web.Origin.Y + web.Size.Height; bottom != height {
 		t.Errorf("workspace bottom with tabs = %v, want %v", bottom, height)
 	}
+	readyNavigation(t, app)
 	app.SelectTab("id:tab-bar", 1)
+	embeddedRoute(app, "/board")
 	app.Emit(workspaceView, "hostMessage", `{"op":"ready","embedded":true}`)
 	embeddedRoute(app, "/board")
 	embeddedRoute(app, "/board/T-1")
@@ -374,7 +378,7 @@ func TestUserRetriesFailedRemoteViewOrSwitchesDuringRetry(t *testing.T) {
 			t.Cleanup(server.Close)
 			app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: server.URL}))
 			app.WaitFor("id:workspace-shell", 10*time.Second)
-			app.Press("text:Integrations")
+			app.FindMounted(workspaceView)
 			app.Emit("id:dex-workspace", "failure", nil)
 			assertRemoteRecovery(t, app, server.URL)
 			app.Find("text:Could not load the workspace view")

@@ -90,34 +90,35 @@ func (h *workspaceHost) deliver() {
 }
 
 type hostMessage struct {
-	Quota         *quotaSummary `json:"quota,omitempty"`
-	Open          bool          `json:"open"`
-	Op            string        `json:"op"`
-	Embedded      bool          `json:"embedded"`
-	Value         string        `json:"value"`
-	Kind          string        `json:"kind"`
-	BotID         string        `json:"botId"`
-	SessionSeg    string        `json:"sessionSeg"`
-	ItemID        string        `json:"itemId"`
-	Title         string        `json:"title"`
-	Main          *bool         `json:"main"`
-	Channel       string        `json:"channel"`
-	AutomationID  string        `json:"automationId"`
-	ParentID      int64         `json:"parentId"`
-	ParentBotID   string        `json:"parentBotId"`
-	ParentBotName string        `json:"parentBotName"`
-	ParentTitle   string        `json:"parentTitle"`
-	ParentMain    *bool         `json:"parentMain"`
-	TaskKey       string        `json:"taskKey"`
-	TaskTitle     string        `json:"taskTitle"`
-	Body          string        `json:"body"`
-	Count         int           `json:"count"`
-	Name          string        `json:"name"`
-	ArtifactID    string        `json:"artifactId"`
-	Version       int           `json:"version"`
-	Route         string        `json:"route"`
-	URL           string        `json:"url"`
-	Nonce         string        `json:"nonce"`
+	Model         *navigationModel `json:"model,omitempty"`
+	Quota         *quotaSummary    `json:"quota,omitempty"`
+	Open          bool             `json:"open"`
+	Op            string           `json:"op"`
+	Embedded      bool             `json:"embedded"`
+	Value         string           `json:"value"`
+	Kind          string           `json:"kind"`
+	BotID         string           `json:"botId"`
+	SessionSeg    string           `json:"sessionSeg"`
+	ItemID        string           `json:"itemId"`
+	Title         string           `json:"title"`
+	Main          *bool            `json:"main"`
+	Channel       string           `json:"channel"`
+	AutomationID  string           `json:"automationId"`
+	ParentID      int64            `json:"parentId"`
+	ParentBotID   string           `json:"parentBotId"`
+	ParentBotName string           `json:"parentBotName"`
+	ParentTitle   string           `json:"parentTitle"`
+	ParentMain    *bool            `json:"parentMain"`
+	TaskKey       string           `json:"taskKey"`
+	TaskTitle     string           `json:"taskTitle"`
+	Body          string           `json:"body"`
+	Count         int              `json:"count"`
+	Name          string           `json:"name"`
+	ArtifactID    string           `json:"artifactId"`
+	Version       int              `json:"version"`
+	Route         string           `json:"route"`
+	URL           string           `json:"url"`
+	Nonce         string           `json:"nonce"`
 	// embeddedDesktop reports the pane's Runner desktop entry for the header.
 	DesktopAvailable  *bool  `json:"available,omitempty"`
 	DesktopRunnerName string `json:"runnerName,omitempty"`

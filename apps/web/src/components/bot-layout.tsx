@@ -287,7 +287,7 @@ function BotPane({ settings }: { settings: Settings }) {
 
   const visitedSession = useRef<string | undefined>(undefined);
   const loadedTitle = session.data?.title ?? "";
-  const recordVisit = !embedded && !!openSession && session.isSuccess && !session.data.main;
+  const recordVisit = !!openSession && session.isSuccess && !session.data.main;
 
   useEffect(() => {
     if (!recordVisit) {

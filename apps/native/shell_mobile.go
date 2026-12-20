@@ -7,14 +7,13 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/recally-io/dex/apps/native/locales"
 )
 
 // Keep menus as popups. Only dialogs use the sheet form on touch platforms.
 type nativeDialog ui.Dialog
 
 func (d nativeDialog) Render(cx *core.Scope) core.Node {
-	if os := cx.Env().OS(); os == core.OSIOS || os == core.OSAndroid {
+	if touchPlatform(cx) {
 		a := ui.AdaptOf(cx)
 		a.Compact = ui.CompactOn
 		ui.SetAdapt(cx, a)
@@ -48,25 +47,44 @@ func (s *workspaceShell) tabBar(cx *core.Scope) core.Node {
 	if !ready.GetUntracked() {
 		cx.RequestAnimationFrame(func(time.Time) { ready.Set(true) })
 	}
-	roots := [...]nativeRoute{{kind: routeBots}, {kind: routeBoard}, workspaceWebRoute("/integrations"), workspaceWebRoute("/settings")}
-	return mobile.TabBar{TestID: "tab-bar", Selected: func() int { return routeTab(s.activeRoute()) }, OnChange: func(i int) {
-		if i == 0 && s.activeRoute().kind == routeBots {
+	roots := func() []navigationItem {
+		var result []navigationItem
+		for _, item := range s.store.model().Items {
+			if item.ID != "sessions" {
+				result = append(result, item)
+			}
+		}
+		return result
+	}
+	return mobile.TabBar{TestID: "tab-bar", Selected: func() int {
+		current := navigationItems[routeTab(s.activeRoute())]
+		for i, item := range roots() {
+			if item.ID == current {
+				return i
+			}
+		}
+		return 0
+	}, OnChange: func(i int) {
+		items := roots()
+		if i < 0 || i >= len(items) {
+			return
+		}
+		id := items[i].ID
+		if id == "bots" && s.activeRoute().kind == routeBots {
 			s.botsScroll.ScrollTo(core.Point{}, true)
 			return
 		}
-		if i >= 0 && i < len(roots) {
-			s.open(roots[i])
-		}
+		s.selectAction(id)
 	}, ItemsFunc: func() []mobile.TabBarItem {
 		if !ready.Get() {
 			return nil
 		}
-		return []mobile.TabBarItem{
-			{Title: locales.TabBots(cx), SVG: botsTabIcon},
-			{Title: locales.TabBoard(cx), SVG: boardTabIcon, Badge: mobile.TabBadge{Text: attentionBadge(s.store.attentionCount())}},
-			{Title: locales.TabIntegrations(cx), SVG: integrationsTabIcon},
-			{Title: locales.TabSettings(cx), SVG: settingsTabIcon},
+		icons := map[string]*core.SVG{"bots": botsTabIcon, "board": boardTabIcon, "integrations": integrationsTabIcon, "settings": settingsTabIcon}
+		var items []mobile.TabBarItem
+		for _, item := range roots() {
+			items = append(items, mobile.TabBarItem{Title: rootLabel(cx, item.ID), SVG: icons[item.ID], Badge: mobile.TabBadge{Text: attentionBadge(item.Badge)}})
 		}
+		return items
 	}, Style: core.Style{FlexShrink: core.NoShrink}}
 }
 

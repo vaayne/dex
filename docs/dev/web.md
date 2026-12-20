@@ -35,8 +35,13 @@ With `DexEmbedded/1`, the native shell owns navigation around the Web pane.
 Keep the Web pane mounted across native pages so drafts survive. Preserve
 query parameters when the host and Web exchange routes.
 
-- Send readiness after event listeners and the Bot list are ready. Repeat
-  the handshake when Android supplies a page token.
+- Send readiness after installing the event listeners. Repeat the handshake
+  when Android supplies a page token. Once the Bot list is available, send
+  the full [navigation model](../../apps/web/src/lib/navigation-model.ts)
+  and Board badge. Send them again on changes and after a new handshake.
+- Resolve `dex-native-action` in the embedded shell. Use the router in an
+  active Web pane. For Chat from a native list, send `openNativeRoute`
+  and wait for the host to show the pane.
 - Report the current route, child Session title, and open overlays to the
   host. Back closes the top Web overlay before it changes the route.
 - Use the [native bridge](../../apps/web/src/lib/native-host.ts) for host

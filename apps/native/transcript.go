@@ -6,17 +6,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"slices"
-	"strconv"
 
 	"github.com/recally-io/dex/internal/engine"
 )
 
 type transcriptEvent struct{ engine.Event }
-
-type transcriptHistory struct {
-	Items      []engine.Item `json:"items"`
-	NextBefore int64         `json:"nextBefore"`
-}
 
 type transcriptState struct {
 	live      []engine.Item
@@ -67,10 +61,6 @@ func isTranscriptPrompt(kind string) bool {
 		return true
 	}
 	return false
-}
-
-func (a *workspaceClient) history(ctx context.Context, path string, before int64) (transcriptHistory, error) {
-	return loadJSON[transcriptHistory](ctx, a, path+"/history?before="+strconv.FormatInt(before, 10))
 }
 
 func (a *workspaceClient) readTranscript(ctx context.Context, path string, receive func(transcriptEvent)) error {

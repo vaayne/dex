@@ -15,52 +15,35 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
-// workspaceStore keeps only the data that the shell and OS surfaces need.
-// The workspace scope owns the signals and topic listeners.
+// The notification feed stays live when the OS suspends the Web pane.
 type workspaceStore struct {
-	bots             *core.Signal[[]api.Bot]
-	attention        *core.Signal[*api.BoardAttention]
-	attentionProblem *core.Signal[string]
-	refreshBots      func(func())
-	refreshAttention func()
-	held             *core.Signal[*api.ListHeldEvents200JSONResponse]
-	cliCount         *core.Signal[int]
-	providerErrors   *core.Signal[int]
-	connected        *core.Signal[bool]
-	now              func() int64
-	listeners        map[string]map[*topicListener]struct{}
-	avatarImages     *core.Signal[map[string][]byte]
-	avatarInflight   map[string]bool
-	avatarMu         sync.Mutex
+	navigation     *core.Signal[*navigationModel]
+	attention      *core.Signal[*api.BoardAttention]
+	held           *core.Signal[*api.ListHeldEvents200JSONResponse]
+	cliCount       *core.Signal[int]
+	connected      *core.Signal[bool]
+	avatarImages   *core.Signal[map[string][]byte]
+	avatarInflight map[string]bool
+	avatarMu       sync.Mutex
 }
 
-type topicListener struct{ refresh func() }
-
-func (s *workspaceStore) listen(cx *core.Scope, topic string, refresh func()) {
-	listener := &topicListener{refresh: refresh}
-	listeners := s.listeners[topic]
-	if listeners == nil {
-		listeners = make(map[*topicListener]struct{})
-		s.listeners[topic] = listeners
+func (s *workspaceStore) model() navigationModel {
+	if s != nil && s.navigation != nil {
+		if model := s.navigation.Get(); model != nil {
+			return *model
+		}
 	}
-	listeners[listener] = struct{}{}
-	cx.Cleanup(func() { delete(listeners, listener) })
+	return navigationModel{}
 }
 
 func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspaceHost, notices *nativeNotifications, onAuthExpired func()) *workspaceStore {
 	ctx, cancel := context.WithCancel(cx.Context())
 	s := &workspaceStore{
-		bots:             core.NewSignalFunc[[]api.Bot](cx, nil, nil),
-		attention:        core.NewSignal[*api.BoardAttention](cx, nil),
-		attentionProblem: core.NewSignal(cx, ""),
-		held:             core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
-		cliCount:         core.NewSignal(cx, 0),
-		providerErrors:   core.NewSignal(cx, 0),
-		connected:        core.NewSignal(cx, false),
-		listeners:        make(map[string]map[*topicListener]struct{}),
+		navigation: core.NewSignal[*navigationModel](cx, nil),
+		attention:  core.NewSignal[*api.BoardAttention](cx, nil),
+		held:       core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
+		cliCount:   core.NewSignal(cx, 0), connected: core.NewSignal(cx, false),
 	}
-	now := core.NewSignal(cx, time.Now().UnixMilli())
-	s.now = now.Get
 	s.avatarImages = core.NewSignalFunc(cx, map[string][]byte{}, func(_, _ map[string][]byte) bool { return false })
 	s.avatarInflight = map[string]bool{}
 	post := func(apply func()) {
@@ -71,84 +54,48 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		})
 	}
 	expire := func() { post(onAuthExpired) }
-	manual := make(chan func(), 1)
-	s.refreshBots = func(done func()) {
-		select {
-		case manual <- done:
-		default:
-			done()
-		}
+	cx.Effect(func() { s.loadAvatarImages(ctx, client, s.model().Bots, post, false) })
+	refreshAvatars := func() {
+		post(func() { s.loadAvatarImages(ctx, client, s.model().Bots, post, true) })
 	}
-	refreshBots := workspaceFeedWithRefresh(ctx, post, client.ListBots, func(bots []api.Bot) {
-		s.bots.Set(bots)
-		s.loadAvatarImages(ctx, client, bots, post)
-	}, expire, manual)
-	refreshAttention := workspaceFeed(ctx, post, func(ctx context.Context) (*api.BoardAttention, error) {
-		data, err := client.GetBoardAttention(ctx)
-		post(func() {
-			if err != nil {
-				s.attentionProblem.Set(viewError(err))
-			} else {
-				s.attentionProblem.Set("")
-			}
-		})
-		return data, err
-	}, s.attention.Set, expire)
-	s.refreshAttention = refreshAttention
+	refreshAttention := workspaceFeed(ctx, post, client.GetBoardAttention, s.attention.Set, expire)
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
 	refreshSettings := workspaceFeed(ctx, post, client.GetSettings, func(settings *api.Settings) {
-		errors, cli := 0, 0
+		cli := 0
 		for _, p := range settings.Providers {
-			if p.Error != nil && *p.Error != "" {
-				errors++
-			}
 			if p.Api == "oar" {
 				cli++
 			}
 		}
-		s.providerErrors.Set(errors)
 		s.cliCount.Set(cli)
 	}, expire)
 	var tick func()
 	tick = func() {
-		now.Set(time.Now().UnixMilli())
 		if attention := s.attention.GetUntracked(); s.connected.GetUntracked() && attention != nil && slices.ContainsFunc(attention.Sessions, func(session api.BoardAttentionSession) bool {
 			return session.Busy
 		}) {
 			refreshAttention()
-			s.invalidate("sessions")
 		}
 		cx.AfterFunc(15*time.Second, tick)
 	}
 	cx.AfterFunc(15*time.Second, tick)
 	board := func() { refreshAttention(); refreshHeld() }
 	go client.streamChanges(ctx, func() {
-		refreshBots()
 		board()
+		refreshAvatars()
 		refreshSettings()
-		post(func() {
-			s.connected.Set(true)
-			// A reconnect can miss changes while the stream is down.
-			for topic := range s.listeners {
-				s.invalidate(topic)
-			}
-		})
+		post(func() { s.connected.Set(true) })
 	}, func(topics []string) {
 		for _, topic := range topics {
 			switch topic {
-			case "bots":
-				refreshBots()
 			case "board":
 				board()
+			case "bots":
+				refreshAvatars()
 			case "settings":
 				refreshSettings()
 			}
 		}
-		post(func() {
-			for _, topic := range topics {
-				s.invalidate(topic)
-			}
-		})
 	}, expire, func() { post(func() { s.connected.Set(false) }) })
 
 	var seenQuestions map[string]bool
@@ -180,7 +127,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 					BotID:      session.BotId,
 					SessionSeg: sessionSegment(session),
 					ItemID:     question.Id,
-					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, s.bots.GetUntracked()),
+					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, s.model().Bots),
 					Body:       question.Text,
 				})
 			}
@@ -194,13 +141,15 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 	return s
 }
 
-// loadAvatarImages fetches the uploaded avatar of every Bot that has one and is
-// not already in flight. A Bots refresh re-fetches them all, so a replaced
-// upload (same Bot, new image) reaches the shell without a cache key.
-func (s *workspaceStore) loadAvatarImages(ctx context.Context, client *workspaceClient, bots []api.Bot, post func(func())) {
+// A replacement upload keeps the same avatar name. Refresh it on a Bots
+// change or reconnect. Other navigation snapshots only need missing images.
+func (s *workspaceStore) loadAvatarImages(ctx context.Context, client *workspaceClient, bots []navigationBot, post func(func()), refresh bool) {
+	if bots == nil {
+		return
+	}
 	want := map[string]bool{}
 	for _, bot := range bots {
-		if bot.Avatar == "upload" {
+		if bot.Avatar == "upload" && notificationSegment(bot.ID) {
 			want[bot.ID] = true
 		}
 	}
@@ -220,7 +169,7 @@ func (s *workspaceStore) loadAvatarImages(ctx context.Context, client *workspace
 	}
 	var fetch []string
 	for id := range want {
-		if !s.avatarInflight[id] {
+		if !s.avatarInflight[id] && (refresh || s.avatarImages.GetUntracked()[id] == nil) {
 			s.avatarInflight[id] = true
 			fetch = append(fetch, id)
 		}
@@ -245,21 +194,11 @@ func (s *workspaceStore) loadAvatarImages(ctx context.Context, client *workspace
 	}
 }
 
-func (s *workspaceStore) invalidate(topic string) {
-	for listener := range s.listeners[topic] {
-		listener.refresh()
-	}
-}
-
 // One request per resource can run at a time. An invalidation during a request
 // queues a refresh so the newer data cannot be overwritten by an older response.
 // Transient fetch failures retry with bounded backoff so startup cannot stall
 // with an empty store if an initial request times out under load.
 func workspaceFeed[T any](ctx context.Context, post func(func()), fetch func(context.Context) (T, error), set func(T), expire func()) func() {
-	return workspaceFeedWithRefresh(ctx, post, fetch, set, expire, nil)
-}
-
-func workspaceFeedWithRefresh[T any](ctx context.Context, post func(func()), fetch func(context.Context) (T, error), set func(T), expire func(), manual <-chan func()) func() {
 	const initialRetry = 250 * time.Millisecond
 	const maxRetry = 4 * time.Second
 	wake := make(chan struct{}, 1)
@@ -276,12 +215,10 @@ func workspaceFeedWithRefresh[T any](ctx context.Context, post func(func()), fet
 		defer stopRetry()
 		delay := initialRetry
 		for {
-			var done func()
+
 			select {
 			case <-ctx.Done():
 				return
-			case done = <-manual:
-				stopRetry()
 			case <-wake:
 				stopRetry()
 			case <-retry:
@@ -292,9 +229,6 @@ func workspaceFeedWithRefresh[T any](ctx context.Context, post func(func()), fet
 				return
 			}
 			value, err := fetch(ctx)
-			if done != nil {
-				post(done)
-			}
 			if errors.Is(err, errDexAuthRequired) {
 				expire()
 				return
@@ -359,34 +293,7 @@ func attentionForBot(attention *api.BoardAttention, botID string) (count, workin
 	return count, working
 }
 
-// Match Web's botStatus: only the Bot's Main session lights its status dot.
-func botStatusFor(attention *api.BoardAttention, botID string, now int64) string {
-	if attention == nil {
-		return ""
-	}
-	needs, working := false, false
-	for _, session := range attention.Sessions {
-		if !session.Main || session.BotId != botID {
-			continue
-		}
-		state := boardSessionState(session, now)
-		if session.Question != nil || state == api.SessionActivityStateAttention || state == sessionStalledState {
-			needs = true
-		}
-		if state == api.SessionActivityStateRunning || state == api.SessionActivityStateQueued {
-			working = true
-		}
-	}
-	if needs {
-		return "needs"
-	}
-	if working {
-		return "working"
-	}
-	return ""
-}
-
-func questionNotificationTitle(base string, session api.BoardAttentionSession, bots []api.Bot) string {
+func questionNotificationTitle(base string, session api.BoardAttentionSession, bots []navigationBot) string {
 	var parts []string
 	if session.TaskKey != nil {
 		if key := strings.TrimSpace(*session.TaskKey); key != "" {
@@ -413,21 +320,8 @@ func questionNotificationTitle(base string, session api.BoardAttentionSession, b
 	return base + " · " + strings.Join(parts, " · ")
 }
 
-func (s *workspaceStore) attentionCount() int {
-	count, _ := workspaceCounts(s.attention.Get(), s.held.Get())
-	return count
-}
-
 func sessionWaits(c api.BoardAttentionSession) bool {
 	return c.State == api.BoardAttentionSessionStateAttention || c.Question != nil
-}
-
-func (s *workspaceStore) botStatus(bot api.Bot) string {
-	now := time.Now().UnixMilli()
-	if s.now != nil {
-		now = s.now()
-	}
-	return botStatusFor(s.attention.Get(), bot.ID, now)
 }
 
 func workspaceCounts(attention *api.BoardAttention, held *api.ListHeldEvents200JSONResponse) (int, int) {

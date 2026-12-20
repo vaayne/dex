@@ -1,19 +1,20 @@
 import { QuotaScope } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
-import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "../lib/board-attention";
+import { botStatus } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { NavigationContext, useNavigationModel, useNavigation } from "../lib/navigation-model";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 import { PanelLeft, X } from "lucide-react";
 
-import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { useNewSession } from "./bot-navigation";
 import {
   ArtifactPreviewVisibility,
   type MobileTab,
   type NativeCommand,
+  type NativeAction,
   type NativeShare,
   closeTopNativeOverlay,
   documentInBackground,
@@ -122,13 +123,24 @@ function useSidebarLayout() {
 }
 
 export function Shell() {
-  return isEmbeddedNativeWeb() ? (
-    <EmbeddedShell />
-  ) : (
-    <QuotaScope>
-      <FullShell />
-    </QuotaScope>
+  const embedded = isEmbeddedNativeWeb();
+  const navigation = useNavigationModel(embedded);
+
+  return (
+    <NavigationContext.Provider value={navigation}>
+      {embedded ? (
+        <EmbeddedShell />
+      ) : (
+        <QuotaScope>
+          <FullShell />
+        </QuotaScope>
+      )}
+    </NavigationContext.Provider>
   );
+}
+
+function sendBadge(count: number) {
+  postNativeHost({ op: "badge", count });
 }
 
 function EmbeddedShell() {
@@ -142,9 +154,64 @@ function EmbeddedShell() {
   const [previewVisible, setPreviewVisible] = useState(true);
   const [quotaCanvas, setQuotaCanvas] = useState(false);
 
-  const reportReadyState = useEffectEvent(() => {
+  const { model, bots, attention, board } = useNavigation();
+
+  const publish = useCallback(() => {
+    if (!bots.isSuccess) return;
+    postNativeHost({ op: "navigationModel", model });
+    sendBadge(attention);
+  }, [bots.isSuccess, model, attention]);
+
+  const reportRoute = useCallback(() => {
     postNativeHost({ op: "embeddedRoute", route: location.href });
+  }, [location.href]);
+
+  const reportOverlay = useCallback(() => {
     postNativeHost({ op: "embeddedOverlay", open: overlayOpen });
+  }, [overlayOpen]);
+
+  const openChat = (botId: string, id?: number) => {
+    const main = board.data?.sessions.some((row) => row.botId === botId && row.id === id && row.main);
+    const route = sessionRoute(botId, !id || main ? "main" : String(id));
+
+    if (!previewVisible) postNativeHost({ op: "openNativeRoute", route });
+    else void router.navigate({ href: route });
+  };
+
+  const create = useNewSession(openChat);
+
+  const receiveAction = useEffectEvent(({ action, botId, sessionId }: NativeAction) => {
+    if (action === "openSession" || action === "newSession") {
+      if (!botId) return;
+
+      if (action === "openSession") openChat(botId, sessionId);
+      else if (!create.isPending) create.mutate(botId);
+
+      return;
+    }
+
+    const filter = botId ? "?bot=" + encodeURIComponent(botId) : "";
+
+    const href = {
+      ...mobileTabRoutes,
+      sessions: "/sessions",
+      openAllSessions: "/sessions" + filter,
+      openArtifacts: "/artifacts" + filter,
+      openBotSettings: botId ? "/b/" + botId + "/bot" : "",
+      openRunner: "/settings/runners",
+      openAutomations: "/automations" + filter,
+    }[action];
+
+    if (!href || handoffNativeRoute(href.split("?")[0], href)) return;
+
+    if (href === location.href) reportRoute();
+    else void router.navigate({ href });
+  });
+
+  const reportReadyState = useEffectEvent(() => {
+    reportRoute();
+    reportOverlay();
+    publish();
   });
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
@@ -160,6 +227,7 @@ function EmbeddedShell() {
 
     const disconnect = listenToEmbeddedShell((href) => void router.navigate({ href, replace: true }), {
       onShare: receiveShare,
+      onAction: receiveAction,
       onBack: closeTopNativeOverlay,
       onReady: reportReadyState,
       onCanvasVisible: (visible) => {
@@ -175,12 +243,9 @@ function EmbeddedShell() {
       disconnect();
     };
   }, [router]);
-  useEffect(() => {
-    postNativeHost({ op: "embeddedRoute", route: location.href });
-  }, [location.href]);
-  useEffect(() => {
-    postNativeHost({ op: "embeddedOverlay", open: overlayOpen });
-  }, [overlayOpen]);
+  useEffect(reportRoute, [reportRoute]);
+  useEffect(publish, [publish]);
+  useEffect(reportOverlay, [reportOverlay]);
 
   return (
     <main id="main" tabIndex={-1} className="flex h-dvh min-h-0 min-w-0 flex-1 outline-none">
@@ -199,10 +264,7 @@ function EmbeddedShell() {
 
 function FullShell() {
   useChangeStream();
-  const bots = useQuery(listBotsOptions());
-  const summary = useQuery(boardAttentionOptions());
-  const held = useQuery(heldEventsOptions());
-  const { count: attentionCount } = attentionItems(summary.data, held.data);
+  const { bots, board: summary, attention: attentionCount } = useNavigation();
 
   const attention = attentionCount > 0;
 
@@ -327,7 +389,7 @@ function FullShell() {
     syncSavedNativeChatWidth();
 
     if (mobileNav) postNativeHost(mobileNav);
-    postNativeHost({ op: "badge", count: attentionCount });
+    sendBadge(attentionCount);
 
     if (status) {
       postNativeHost(status);
@@ -370,7 +432,7 @@ function FullShell() {
   }, []);
 
   useEffect(() => {
-    if (bots.isSuccess) postNativeHost({ op: "badge", count: attentionCount });
+    if (bots.isSuccess) sendBadge(attentionCount);
   }, [bots.isSuccess, attentionCount]);
 
   useEffect(() => {
@@ -609,7 +671,6 @@ function FullShell() {
             className="max-w-[85vw] max-sm:w-full max-sm:max-w-none max-sm:border-r-0"
             compact={false}
             mobileDrawer
-            sessions={summary.data?.sessions}
             onNavigate={() => setMenu(false)}
             onSearch={shell.openSearch}
             lead={

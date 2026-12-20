@@ -11,7 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/updater"
+	"github.com/recally-io/dex/internal/api"
 )
 
 func TestHostBridgeFixture(t *testing.T) {
@@ -41,6 +44,14 @@ func TestHostBridgeFixture(t *testing.T) {
 			t.Fatalf("%s: %v", raw, err)
 		}
 		ops[msg.Op] = true
+		if msg.Op == "navigationModel" {
+			if err := json.Unmarshal(raw, &msg, json.RejectUnknownMembers(true)); err != nil {
+				t.Fatal(err)
+			}
+			if msg.Model == nil || !slices.Equal(msg.Model.Artifacts, []navigationArtifact{{"doc", "Notes", 2, "default", 1}, {"html", "Report", 3, "default", 2}}) {
+				t.Fatalf("artifact sources: %+v", msg.Model)
+			}
+		}
 	}
 	cases := map[string]bool{}
 	for line := range strings.SplitSeq(string(read("embedded.go")), "\n") {
@@ -57,6 +68,7 @@ func TestHostBridgeFixture(t *testing.T) {
 	var result nativeOAuthResult
 	var geometry hostGeometry
 	for name, detail := range map[string]any{
+		"dex-native-action":       new(nativeAction),
 		"dex-native-geometry":     &geometry,
 		"dex-native-navigate":     new(string),
 		"dex-native-share":        new(sharedDraft),
@@ -99,13 +111,22 @@ func TestHostBridgeFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		labels := actionLabels(cx)
+		if !slices.Equal(slices.Sorted(maps.Keys(labels)), slices.Sorted(slices.Values(fixture.Enums["sessionAction"]))) {
+			t.Errorf("menu actions: %v", labels)
+		}
+		return core.View{}
+	})
 	var keys []string
 	for _, option := range appearances {
 		keys = append(keys, option.key)
 	}
 	for name, want := range map[string][]string{
-		"appearance": keys,
-		"chatWidth":  {chatWidthCentered, chatWidthWide},
+		"navigationItem": navigationItems,
+		"sessionState":   {string(api.SessionActivityStateAttention), string(api.SessionActivityStateRunning), string(sessionStalledState), string(api.SessionActivityStateQueued), string(api.SessionActivityStateOffline), string(api.SessionActivityStateDone), string(api.SessionActivityStateFailed), string(api.SessionActivityStateIdle)},
+		"appearance":     keys,
+		"chatWidth":      {chatWidthCentered, chatWidthWide},
 		"managed": {
 			updaterManagedName(updater.ManagedSelf), updaterManagedName(updater.ManagedPage),
 			updaterManagedName(updater.ManagedStore), updaterManagedName(updater.ManagedDevelopment),

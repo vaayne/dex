@@ -88,8 +88,8 @@ func (s *workspaceShell) botAvatarNode(botID string, size core.Points) core.Node
 		name, avatar := botID, ""
 		var uploaded []byte
 		if s.store != nil {
-			if s.store.bots != nil {
-				for _, bot := range s.store.bots.Get() {
+			if s.store.navigation != nil {
+				for _, bot := range s.store.model().Bots {
 					if bot.ID == botID {
 						name, avatar = cmp.Or(bot.Name, botID), bot.Avatar
 						break

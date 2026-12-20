@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, FolderOpen, Maximize2, Minimize2, SquarePen } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { createBotSession } from "../api/generated/sdk.gen";
-import { listArtifactsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { useNavigation } from "../lib/navigation-model";
 import { useApp } from "../lib/app-state";
 import { toggleChatWidth, useChatWidth } from "../lib/chat-width";
 import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
@@ -14,6 +14,20 @@ import { ArtifactIcon } from "./artifact-icon";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
+export function useNewSession(open: (botId: string, id: number) => void) {
+  const { notify } = useApp();
+
+  return useMutation({
+    mutationFn: async (botId: string) =>
+      (await createBotSession({ path: { botId }, throwOnError: true })).data,
+    onSuccess: async (session, botId) => {
+      await refreshSessions(botId);
+      open(botId, session.id);
+    },
+    onError: (cause) => notify(`Could not open a new session. ${errorText(cause)}`),
+  });
+}
+
 /**
  * Unified chat top-bar actions: New isolated session, Session artifacts (always present on chat
  * routes, showing a count when > 0), and Desktop wide reading width toggle.
@@ -21,24 +35,17 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number }) {
   const botId = bot.id!;
   const navigate = useNavigate();
-  const { notify } = useApp();
+
   const wide = useChatWidth() === "wide";
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [route, setRoute] = useState({ botId, sessionId });
 
-  const newSession = useMutation({
-    mutationFn: async () => (await createBotSession({ path: { botId }, throwOnError: true })).data,
-    onSuccess: async (session) => {
-      await refreshSessions(botId);
-      await navigate({ to: "/b/$botId/s/$sessionId", params: { botId, sessionId: String(session.id) } });
-    },
-    onError: (cause) => notify(`Could not open a new session. ${errorText(cause)}`),
-  });
+  const newSession = useNewSession(
+    (target, id) =>
+      void navigate({ to: "/b/$botId/s/$sessionId", params: { botId: target, sessionId: String(id) } }),
+  );
 
-  const sessionArtifacts = useQuery({
-    ...listArtifactsOptions({ query: { botId, sessionId: sessionId!, includeDescendants: true } }),
-    enabled: Boolean(sessionId),
-  });
+  const { model, sources, sessionId: activeSession } = useNavigation();
 
   if (route.botId !== botId || route.sessionId !== sessionId) {
     setRoute({ botId, sessionId });
@@ -48,7 +55,7 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
   useNativeBackOverlay(artifactsOpen, () => setArtifactsOpen(false));
   const selectTab = () => playHaptic("selection");
 
-  const items = sessionArtifacts.data?.artifacts ?? [];
+  const items = activeSession === sessionId && model.currentBotId === botId ? model.artifacts : [];
   const artifactsLabel = items.length > 0 ? `Session artifacts, ${items.length}` : "Session artifacts";
   const widthLabel = wide ? "Use centered reading width" : "Use wide reading width";
 
@@ -60,7 +67,7 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
         aria-label="New isolated session"
         title="New isolated session"
         disabled={newSession.isPending}
-        onClick={() => newSession.mutate()}
+        onClick={() => newSession.mutate(botId)}
         className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8"
       >
         <SquarePen size={15} aria-hidden />
@@ -93,9 +100,12 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
           </div>
           <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto p-1.5">
             {items.length > 0 ? (
-              items.map((item) => {
+              items.map((item, index) => {
                 const fromChild = item.sessionId !== sessionId;
-                const sourceLabel = fromChild ? item.sessionTitle || `Session #${item.sessionId}` : undefined;
+
+                const sourceLabel = fromChild
+                  ? sources?.[index]?.sessionTitle || `Session #${item.sessionId}`
+                  : undefined;
 
                 return (
                   <Link

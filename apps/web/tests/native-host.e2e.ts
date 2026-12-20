@@ -111,7 +111,28 @@ test("embedded Markdown links open Web routes in place and hand native routes to
   });
 
   const path = `/b/${bot.id}`;
-  await app.open(path);
+  // Start with the canvas behind the native Bots list.
+  await expect
+    .poll(() => browser.evaluate(() => Boolean(sessionStorage.getItem("markdown-host-navigationModel"))))
+    .toBe(true);
+  await browser.evaluate(() => sessionStorage.removeItem("markdown-host-navigationModel"));
+  await browser.reload();
+  await expect
+    .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-navigationModel")))
+    .toContain(bot.id!);
+  await browser.evaluate((botId) => {
+    window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: false }));
+    window.dispatchEvent(new CustomEvent("dex-native-action", { detail: { action: "openSession", botId } }));
+  }, bot.id);
+  await expect
+    .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-openNativeRoute")))
+    .toBe(JSON.stringify({ op: "openNativeRoute", route: path }));
+  await expect(browser).toHaveURL("/board");
+  await browser.evaluate((href) => {
+    window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: true }));
+    window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: href }));
+  }, path);
+  await expect(browser).toHaveURL(path);
   await screen
     .getByRole("textbox", "Message Markdown Bot")
     .fill(
