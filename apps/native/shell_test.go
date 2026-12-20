@@ -392,7 +392,8 @@ func TestUserChangesNativeAppearanceInSettings(t *testing.T) {
 	}
 	app.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(app)
-	app.Press("id:sidebar-settings")
+	sendNavigation(t, app, sampleNavigation(t))
+	app.Press("id:workspace-settings")
 	expectNativeRoute(t, app, `{"action":"settings"}`, "/settings")
 	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings/general"`) })
@@ -565,9 +566,8 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
 
-	// Desktop Chat header shows Bot dropdown, New session, 0-state Session artifacts, Wide width toggle.
-	app.WaitFor("id:bot-header-menu", 10*time.Second)
-	app.WaitFor("id:new-isolated-session", 10*time.Second)
+	// Desktop Chat header shows More, 0-state Session artifacts, Wide width toggle.
+	app.WaitFor("id:chat-more", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
 	app.WaitFor("id:toggle-chat-width", 10*time.Second)
 	if app.Exists("id:toggle-runner-desktop") {
@@ -611,13 +611,13 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 		return saved == chatWidthCentered
 	})
 
-	// Pad and Mobile tiers hide toggle-chat-width while keeping new-isolated-session and open-artifacts.
+	// Pad and Mobile tiers hide toggle-chat-width while keeping More and open-artifacts.
 	app.Resize(800, 760)
 	app.WaitFor("id:pad-rail", 10*time.Second)
 	if app.Exists("id:toggle-chat-width") {
 		t.Fatal("Pad tier should hide toggle-chat-width")
 	}
-	app.WaitFor("id:new-isolated-session", 10*time.Second)
+	app.WaitFor("id:chat-more", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
 	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
 
@@ -626,17 +626,17 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 	if app.Exists("id:toggle-chat-width") {
 		t.Fatal("Mobile tier should hide toggle-chat-width")
 	}
-	app.WaitFor("id:new-isolated-session", 10*time.Second)
+	app.WaitFor("id:chat-more", 10*time.Second)
 	app.WaitFor("id:open-artifacts", 10*time.Second)
 	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
 	if got := app.FindMounted("id:toggle-runner-desktop").Frame.Size; got.Width < 44 || got.Height < 44 {
 		t.Fatalf("mobile Remote desktop action size = %+v, want at least 44x44", got)
 	}
 
-	// Back to Desktop: Bot header dropdown navigates to Bot settings and hides chat actions there.
+	// Back to Desktop: More navigates to Bot settings and hides chat actions there.
 	app.Resize(1120, 760)
 	app.WaitFor("id:desktop-sidebar", 10*time.Second)
-	app.Press("id:bot-header-menu")
+	app.Press("id:chat-more")
 	app.WaitFor("id:bot-menu-settings", 10*time.Second)
 	app.Press("id:bot-menu-settings")
 	if !webCommand(app, "dex-native-action", `{"action":"openBotSettings","botId":"default"}`) {
@@ -647,8 +647,10 @@ func TestBotHeaderMenuAndChatHeaderActionsAcrossTiers(t *testing.T) {
 		t.Fatal("Bot settings page should not render chat header actions")
 	}
 
-	// Bot header dropdown on Bot settings navigates to All sessions.
-	app.Press("id:bot-header-menu")
+	// Back returns to Chat where More also opens All sessions.
+	app.Press("id:mobile-back")
+	embeddedRoute(app, "/b/default")
+	app.Press("id:chat-more")
 	app.WaitFor("id:bot-menu-all-sessions", 10*time.Second)
 	app.Press("id:bot-menu-all-sessions")
 	expectNativeRoute(t, app, `{"action":"openAllSessions","botId":"default"}`, "/sessions?bot=default")
@@ -1237,7 +1239,162 @@ func TestUserOpensDrawerQuota(t *testing.T) {
 	// Then the sheet closes before the canvas displays the quota.
 	app.WaitForGone("id:sidebar-drawer", 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-open", "true") })
-	app.Focus("id:new-isolated-session")
+	app.Focus("id:open-artifacts")
 	app.Emit(workspaceView, "hostMessage", `{"op":"quotaClosed"}`)
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("role:button Toggle Sidebar").Focused })
+}
+
+func TestUserNavigatesAppleSidebarAndReturnsToChat(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses headless window resizing")
+	}
+	for name, env := range map[string]core.Environment{
+		"iPad": {OS: core.OSIOS, Idiom: core.IdiomTablet, ReduceMotion: true},
+		"Mac":  {OS: core.OSMacOS, Idiom: core.IdiomDesktop, ReduceMotion: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given an expanded sidebar with the shared navigation model.
+			app := nsgotest.Start(t, root, nsgotest.Size(1194, 834), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+			readyNavigation(t, app)
+			canvas := app.FindMounted(workspaceView).ID
+			for _, label := range []string{"Bots", "Board", "Integrations", "Settings"} {
+				app.WaitFor("id:workspace-roots >> text:"+label, time.Second)
+			}
+			if app.Exists("id:tab-bar") || app.Exists("id:bot-header-menu") {
+				t.Fatal("duplicate navigation in the split view")
+			}
+			app.Find("id:sidebar-main")
+			app.Press("id:sidebar-sessions >> role:button Sessions")
+			app.WaitForGone("id:sidebar-all-sessions", time.Second)
+			app.Find("id:sidebar-bots >> text:Dex")
+			app.Press("id:sidebar-sessions >> role:button Sessions")
+			app.WaitFor("id:sidebar-all-sessions", time.Second)
+			// When the user opens a child Session, then Bot settings from More.
+			app.AccessibilityAction("id:session-default-2", core.ActionActivate)
+			if !webCommand(app, "dex-native-action", `{"action":"openSession","botId":"default","sessionId":2}`) {
+				t.Fatal("missing Session action")
+			}
+			embeddedRoute(app, "/b/default/s/2")
+			app.Press("id:chat-more")
+			app.Press("id:bot-menu-settings")
+			if !webCommand(app, "dex-native-action", `{"action":"openBotSettings","botId":"default"}`) {
+				t.Fatal("missing Bot settings action")
+			}
+			embeddedRoute(app, "/b/default/bot")
+			app.Press("id:mobile-back")
+			app.WaitUntil(time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/b/default/s/2"`) })
+			embeddedRoute(app, "/b/default/s/2")
+			app.Press("id:workspace-board")
+			embeddedRoute(app, "/board")
+			embeddedRoute(app, "/board/T-1")
+			app.Press("id:mobile-back")
+			embeddedRoute(app, "/board")
+			before := webCommandCount(app, "dex-native-navigate", `"/b/default/s/2"`)
+			app.Press("id:mobile-back")
+			app.WaitUntil(time.Second, func() bool { return webCommandCount(app, "dex-native-navigate", `"/b/default/s/2"`) > before })
+			embeddedRoute(app, "/b/default/s/2")
+			// Then rotating or narrowing keeps the same Chat and WebView.
+			app.Resize(834, 1194)
+			if name == "iPad" {
+				if got := app.FindMounted("id:sidebar-slot").Frame.Size.Width; got != 340 {
+					t.Fatalf("iPad sidebar width = %v", got)
+				}
+				app.Press("id:toggle-split")
+				app.WaitForGone("id:desktop-sidebar", time.Second)
+				app.Resize(1194, 834)
+				app.WaitFor("id:desktop-sidebar", time.Second)
+				app.Resize(834, 1194)
+				app.WaitForGone("id:desktop-sidebar", time.Second)
+				app.Press("id:toggle-split")
+				app.WaitFor("id:desktop-sidebar", time.Second)
+			} else {
+				app.WaitFor("id:rail-bots", time.Second)
+				app.Find("id:rail-settings")
+				if top := app.Find("id:rail-bots").Frame.Origin.Y; top < macTitleBarHeight {
+					t.Fatalf("Bots overlaps the title bar at y=%v", top)
+				}
+				app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+				app.WaitFor("id:drawer-sidebar >> id:sidebar-main", time.Second)
+				app.Back()
+				app.WaitForGone("id:sidebar-drawer", time.Second)
+				app.Resize(560, 800)
+				app.WaitForGone("id:pad-rail", time.Second)
+				app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+				app.WaitFor("id:drawer-sidebar >> id:sidebar-main", time.Second)
+				app.Back()
+				app.WaitForGone("id:sidebar-drawer", time.Second)
+			}
+			if app.FindMounted(workspaceView).ID != canvas || app.Exists("id:tab-bar") {
+				t.Fatal("lost canvas or repeated tabs")
+			}
+		})
+	}
+}
+
+func TestUserNavigatesAppleSidebarWithArrowKeys(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses headless keyboard input")
+	}
+	for name, env := range map[string]core.Environment{
+		"iPad": {OS: core.OSIOS, Idiom: core.IdiomTablet, ReduceMotion: true},
+		"Mac":  {OS: core.OSMacOS, Idiom: core.IdiomDesktop, ReduceMotion: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a Bot and its Main Chat shortcut in the same sidebar.
+			app := nsgotest.Start(t, root, nsgotest.Size(1194, 834), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+			readyNavigation(t, app)
+			const bot = "id:sidebar-bots >> label:Dex"
+			const main = `{"action":"openSession","botId":"default"}`
+			const review = `{"action":"openSession","botId":"default","sessionId":2}`
+			app.Press(bot)
+			app.Key("down")
+			if app.Find(bot).Props.Selected || !app.Find("id:sidebar-main").Props.Selected {
+				t.Error("Down should select only Main Chat")
+			}
+			app.Key("down")
+			if !webCommand(app, "dex-native-action", review) {
+				t.Error("Down did not reach Review from Dex")
+			}
+
+			// When the user leaves Chat, returns to Dex and opens Settings.
+			model := sampleNavigation(t)
+			visit := func(row, path, botID string, sessionID int64) {
+				app.Press(row)
+				embeddedRoute(app, path)
+				model.CurrentBotID, model.CurrentSessionID = botID, sessionID
+				sendNavigation(t, app, model)
+			}
+			visit("id:workspace-board", "/board", "", 0)
+			visit(bot, "/b/default", "default", 1)
+			app.WaitFor("id:sidebar-main", time.Second)
+			visit("id:workspace-settings", "/settings/general", "", 0)
+			app.WaitForGone("id:sidebar-main", time.Second)
+			app.WaitUntil(time.Second, func() bool { return app.Find("id:workspace-settings").Props.Selected })
+
+			// Then Down from Settings still opens Dex.
+			before := webCommandCount(app, "dex-native-action", main)
+			app.Key("down")
+			if webCommandCount(app, "dex-native-action", main) != before+1 {
+				t.Fatal("Down did not open Dex from Settings")
+			}
+
+			// A Main row with status replaces the shortcut and keeps its action.
+			embeddedRoute(app, "/b/default")
+			model.CurrentBotID, model.CurrentSessionID = "default", 1
+			group := &model.SessionGroups[0]
+			group.Sessions = append([]navigationSession{{ID: 1, BotID: "default", Kind: "Main", Title: "Main Chat", State: "attention"}}, group.Sessions...)
+			sendNavigation(t, app, model)
+			app.WaitFor("id:session-default-1", time.Second)
+			app.Key("down")
+			if app.Exists("id:sidebar-main") || !app.Find("id:session-default-1").Props.Selected || webCommandCount(app, "dex-native-action", main) != before+2 {
+				t.Fatal("Down did not select the active Main row")
+			}
+			app.Key("up")
+			if !app.Find(bot).Props.Selected {
+				t.Fatal("Up did not return to Dex")
+			}
+		})
+	}
 }

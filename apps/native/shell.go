@@ -182,6 +182,9 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 		if _, section, detail, ok := botSubpage(path); ok {
 			switch section {
 			case "bot":
+				if appleSidebar(cx) {
+					return locales.BotSettings(cx)
+				}
 				return locales.TabSettings(cx)
 			case "integrations":
 				return locales.TabIntegrations(cx)
@@ -280,6 +283,10 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 			core.Text{ContentFunc: title, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
 		}}
 	}
+	sheet := title != nil && touchPlatform(cx) && windowLayoutTier(cx.Env().Window()) == tierMobile
+	if appleSidebar(cx) && !sheet {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{s.botAvatarNode(botID, 22), nameNode}}
+	}
 	labelFunc := func() string {
 		if onMain && title != nil {
 			return title()
@@ -315,7 +322,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 			ui.Icon(lucide.ChevronDown, 14, colors.Muted),
 		},
 	}
-	if title != nil && touchPlatform(cx) && windowLayoutTier(cx.Env().Window()) == tierMobile {
+	if sheet {
 		return base.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, TestID: "bot-header-menu", LabelFunc: labelFunc, Children: []core.Node{face}, OnPress: func(core.PressEvent) { s.sessionsOpen.Set(true) }}
 	}
 	return ui.Menu{TestID: "bot-header-menu", LabelFunc: labelFunc, Placement: core.PlaceBottom, Align: core.AlignStart,
@@ -570,7 +577,7 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, t
 		if !main {
 			title = func() string {
 				name := s.chatSessionName.Get()
-				if iphone && name == "" {
+				if applePlatform(cx) && name == "" {
 					if row := s.store.model().session(r.botID, r.sessionID); row != nil {
 						return row.Title
 					}
@@ -587,7 +594,7 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, t
 		}
 		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: children}
 	}
-	if iphone {
+	if applePlatform(cx) {
 		// The navigation stack keeps a single title; the shell Back button
 		// already returns to the parent page (Board, Bot, or Chat).
 		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
@@ -647,15 +654,12 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 	}
 	artifacts := s.artifactsPopover(cx, r, size)
 	runner := s.runnerDesktopButton(cx, size)
-	if iphoneNav(cx) {
-		more := ui.Menu{TestID: "chat-more", Label: locales.SessionActions(cx), Placement: core.PlaceBottom, Align: core.AlignEnd,
-			Trigger:  ui.Button{Icon: lucide.Ellipsis, IconSize: sizes.HeaderIcon, Variant: ui.ButtonGhost, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}},
-			Children: s.botMenu(cx, r.botID, r.sessionID == 0)}
-		return []core.Node{artifacts, runner, more}
-	}
-	controls := []core.Node{s.newSessionButton(cx, size), artifacts}
-	if runner != nil {
-		controls = append([]core.Node{runner}, controls...)
+	controls := []core.Node{artifacts, runner}
+	if !applePlatform(cx) {
+		controls = []core.Node{s.newSessionButton(cx, size), artifacts}
+		if runner != nil {
+			controls = append([]core.Node{runner}, controls...)
+		}
 	}
 	if tier == tierDesktop && s.chatWidth != nil && s.setChatWidth != nil {
 		controls = append(controls, core.Dynamic(func(btnCx *core.Scope) core.Node {
@@ -681,6 +685,11 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 				},
 			}
 		}))
+	}
+	if applePlatform(cx) {
+		controls = append(controls, ui.Menu{TestID: "chat-more", Label: locales.SessionActions(cx), Placement: core.PlaceBottom, Align: core.AlignEnd,
+			Trigger:  ui.Button{Icon: lucide.Ellipsis, IconSize: sizes.HeaderIcon, Variant: ui.ButtonGhost, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}},
+			Children: s.botMenu(cx, r.botID, r.sessionID == 0)})
 	}
 	return controls
 }
