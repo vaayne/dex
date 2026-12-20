@@ -1,0 +1,4 @@
+{"kind":"header","format":"oar-voyage/3","runtime":"codex","cwd":"/repo","sessionId":"thread-1","startedAt":1,"recorder":"dex-test"}
+{"kind":"record","record":{"kind":"frame","seq":1,"sessionId":"thread-1","receivedAt":2,"type":"text_delta","body":{"text":"hi"}}}
+{"kind":"record","record":{"kind":"response","seq":2,"sessionId":"thread-1","receivedAt":3,"requestId":"r1","type":"turn_ended","output":{"outcome":"completed"}}}
+{"kind":"end","at":4,"reason":"completed"}
