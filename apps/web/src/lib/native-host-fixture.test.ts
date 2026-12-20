@@ -38,6 +38,12 @@ test("the Web bridge accepts every sample and lists every operation and enum val
     type Covers<A,B> = [A,B] extends [B,A] ? true : false;
     type Ops = Check<Covers<typeof samples[number]["op"],HostMessage["op"]>>;
     type Values = Check<Covers<{[K in keyof typeof enums]: typeof enums[K][number]},{
+      readonly navigationItem: NavigationItem;
+      readonly sessionAction: SessionAction;
+      readonly sessionState: SessionState;
+      readonly sessionKind: SessionKind;
+      readonly sessionCommand: SessionCommand;
+      readonly dataAction: Exclude<NativeAction["action"], NavigationItem | SessionAction>;
       readonly appearance: Extract<HostMessage,{op:"appearance"}>["value"];
       readonly chatWidth: Extract<HostMessage,{op:"chatWidth"}>["value"];
       readonly haptic: Haptic;
@@ -91,15 +97,21 @@ test("the embedded shell accepts the host samples and resolves the matching OAut
   const received: unknown[] = [];
 
   const stop = listenToEmbeddedShell((path) => received.push(path), {
+    onAction: (action) => received.push(action),
     onShare: (draft) => received.push(draft),
     onCanvasVisible: (visible) => received.push(visible),
   });
 
   try {
+    emit("dex-native-action");
+    window.dispatchEvent(
+      new CustomEvent("dex-native-action", { detail: { action: "openSession", sessionId: "2" } }),
+    );
     emit("dex-native-navigate");
     emit("dex-native-share");
     emit("dex-native-canvas-visible");
     expect(received).toEqual([
+      events["dex-native-action"],
       events["dex-native-navigate"],
       events["dex-native-share"],
       events["dex-native-canvas-visible"],

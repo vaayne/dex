@@ -29,17 +29,25 @@ metric M2 "$((platform + native))"
 # Exclude row rendering, native search actions and the background notification effect.
 ranges() { git show "$rev:apps/native/$1.go" | sed -n "$2"; }
 metric M3 "$({
-  # Bot previews, menu, create, mergeSessions, sessions data, actions and fork history.
-  ranges bots '53,77p;103,112p;137,157p;165,213p;216,243p;246,315p;340,343p;376,386p;443,498p'
-  # Recent visits, sessionActivity, live model, read state and priority.
-  ranges activity '20,102p;118,422p;427,437p;460,490p;716,718p'
-  ranges session_activity '14,80p'
-  ranges search '19,89p'
-  # Header menu order, chat metadata, task badge and artifactsPopover query.
-  ranges shell '354,378p;441p;458p;473,476p;501,518p;563,566p;603,607p;787,802p'
-  # Product feeds, attentionForBot, bot status and sidebar membership.
-  ranges store '74,98p;331,388p;416,432p'
-  ranges shell_layout '410,421p;489,490p'
+  if ! git cat-file -e "$rev:apps/native/session_activity.go" 2>/dev/null; then
+    # S3 retains Bot creation, session commands, local filters and badge formatting.
+    # Do not count the notification stream or native controls that display the model.
+    ranges bots '81,101p'
+    ranges activity '114,143p;206,269p;316,365p'
+    ranges shell '412p;429p;444,447p;472,489p;534,537p;574,578p'
+  else
+    # Bot previews, menu, create, mergeSessions, sessions data, actions and fork history.
+    ranges bots '53,77p;103,112p;137,157p;165,213p;216,243p;246,315p;340,343p;376,386p;443,498p'
+    # Recent visits, sessionActivity, live model, read state and priority.
+    ranges activity '20,102p;118,422p;427,437p;460,490p;716,718p'
+    ranges session_activity '14,80p'
+    ranges search '19,89p'
+    # Header menu order, chat metadata, task badge and artifactsPopover query.
+    ranges shell '354,378p;441p;458p;473,476p;501,518p;563,566p;603,607p;787,802p'
+    # Product feeds, attentionForBot, bot status and sidebar membership.
+    ranges store '74,98p;331,388p;416,432p'
+    ranges shell_layout '410,421p;489,490p'
+  fi
 } | awk 'END {print NR}')"
 metric M4 "$(git ls-tree -r --name-only "$rev" apps/native | awk '/\.go$/ && !/_test\.go$/' |
   while read -r path; do git show "$rev:$path"; done | awk 'END {print NR}')"

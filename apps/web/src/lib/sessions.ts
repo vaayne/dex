@@ -1,5 +1,7 @@
+import { sessionKey } from "./recent-sessions";
 import { format, isToday } from "date-fns";
 import type {
+  Bot,
   BoardAttentionSession,
   Session,
   SessionActivity,
@@ -155,4 +157,26 @@ export function isStalled(
     session.lastActivityAt !== undefined &&
     now - session.lastActivityAt > STALLED_IDLE_MS
   );
+}
+
+export function indexSessions(bots: Pick<Bot, "id">[], lists: (Session[] | undefined)[]) {
+  const byKey = new Map<string, { session: Session & { botId: string }; sources: Set<string> }>();
+
+  for (const [index, bot] of bots.entries()) {
+    const source = bot.id!;
+
+    for (const item of lists[index] ?? []) {
+      const botId = sessionBotId(item, source);
+      const key = sessionKey({ botId, id: item.id });
+      const existing = byKey.get(key);
+
+      if (existing) {
+        existing.sources.add(source);
+
+        if (source === botId) existing.session = { ...item, botId };
+      } else byKey.set(key, { session: { ...item, botId }, sources: new Set([source]) });
+    }
+  }
+
+  return byKey;
 }

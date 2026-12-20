@@ -26,7 +26,7 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 		{core.OSIOS, core.IdiomPhone, "iphone", "tabs", 390},
 		{core.OSIOS, core.IdiomTablet, "ipad", "split", 800},
 		{core.OSAndroid, core.IdiomPhone, "androidPhone", "tabs", 390},
-		{core.OSAndroid, core.IdiomTablet, "androidTablet", "split", 800},
+		{core.OSAndroid, core.IdiomTablet, "androidTablet", "rail", 800},
 	} {
 		t.Run(tc.shell, func(t *testing.T) {
 			t.Setenv("DEX_DATA_DIR", t.TempDir())
@@ -40,13 +40,10 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 			}, nsgotest.Environment(env), nsgotest.Size(tc.width, 860))
 			const web = "id:dex-workspace"
 			app.WaitFor("id:workspace-shell", 15*time.Second)
-			if len(app.QueryMounted("id:tab-bar")) != 0 {
-				app.SelectTab("id:tab-bar", 1)
-			}
-			app.WaitFor(web, 15*time.Second)
+			app.FindMounted(web)
 			contextEvents := func() []string {
 				var events []string
-				for _, command := range app.Find(web).NativeCommands {
+				for _, command := range app.FindMounted(web).NativeCommands {
 					var event struct {
 						Name   string         `json:"name"`
 						Detail jsontext.Value `json:"detail"`

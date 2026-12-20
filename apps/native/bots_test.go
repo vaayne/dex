@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"strconv"
 	"testing"
 	"time"
 	"uuid"
@@ -28,6 +26,7 @@ func desktopTestWorkspace(t *testing.T, client *workspaceClient) *nsgotest.App {
 	t.Helper()
 	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: client.origin}), nsgotest.Secrets(map[string]string{tokenAccount(client.origin): client.token}), nsgotest.Size(1120, 760))
 	app.WaitFor("id:workspace-shell", 15*time.Second)
+	readyNavigation(t, app)
 	return app
 }
 
@@ -40,13 +39,13 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:desktop-sidebar >> text:Dex", 15*time.Second)
+	app.WaitFor("id:sidebar-bots >> text:Dex", 15*time.Second)
 	app.AccessibilityAction("id:create-bot", core.ActionActivate)
 	app.WaitFor("id:bot-name", 10*time.Second)
 	app.Type("id:bot-name", "Native Workshop")
 	app.Type("id:bot-instructions", "Write concise notes.")
 	app.Press("id:submit-bot")
-	app.WaitFor("id:route-header >> text:Native Workshop", 15*time.Second)
+	app.WaitForGone("id:bot-name", 15*time.Second)
 	bots, err := client.ListBots(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -63,192 +62,13 @@ func TestUserCreatesABotAndOpensItsSessions(t *testing.T) {
 	if created.ID == "" || created.Instructions != "Write concise notes." || created.MainInstructions != "" || created.WorkInstructions != "" {
 		t.Fatalf("created Bot = %q, instructions = %q", created.ID, created.Instructions)
 	}
-	var extra api.Session
-	if err := client.doJSON(t.Context(), http.MethodPost, botPath(created.ID)+"/sessions", nil, &extra); err != nil {
-		t.Fatal(err)
+	model := sampleNavigation(t)
+	model.Bots = append(model.Bots, navigationBot{ID: created.ID, Name: created.Name})
+	sendNavigation(t, app, model)
+	app.WaitFor("id:desktop-sidebar >> text:Native Workshop", time.Second)
+	if !webCommand(app, "dex-native-action", `{"action":"openSession","botId":"`+created.ID+`"}`) {
+		t.Fatal("missing open action")
 	}
-	if err := client.SendMessage(t.Context(), created.ID, extra.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Draft a workshop recap"}); err != nil {
-		t.Fatal(err)
-	}
-	app.WaitUntil(15*time.Second, func() bool {
-		updated, err := client.GetSession(t.Context(), created.ID, extra.Id)
-		if err != nil || updated.Busy || updated.Title == "" {
-			return false
-		}
-		extra = updated
-		return true
-	})
-	// Given newer work in the same Bot, the older history row is below it.
-	var newer api.Session
-	if err := client.doJSON(t.Context(), http.MethodPost, botPath(created.ID)+"/sessions", nil, &newer); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.SendMessage(t.Context(), created.ID, newer.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Newer workshop work"}); err != nil {
-		t.Fatal(err)
-	}
-	// The Unread group shows completed work and All sessions opens the directory.
-	app.WaitFor("id:desktop-sidebar >> text:Newer workshop work", 15*time.Second)
-	app.Press("id:sidebar-all-sessions")
-	app.WaitFor("id:sessions-view", 15*time.Second)
-	app.WaitFor("id:sessions-view >> text:Main Chat >> nth=0", 15*time.Second)
-	app.WaitFor("id:sessions-view >> text:"+extra.Title, 15*time.Second)
-	actions := "id:session-actions-" + strconv.FormatInt(extra.Id, 10)
-	// When the Owner opens older work from history, All sessions still lists it.
-	app.Press("id:sessions-view >> text:" + extra.Title)
-	app.WaitForGone("id:sessions-view", 10*time.Second)
-	app.WaitFor(workspaceView, 15*time.Second)
-	embeddedReady(app)
-	extraPath := "/b/" + created.ID + "/s/" + strconv.FormatInt(extra.Id, 10)
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", strconv.Quote(extraPath)) })
-	embeddedRoute(app, extraPath)
-	app.Press("id:sidebar-all-sessions")
-	app.WaitFor(actions, 10*time.Second)
-	app.Press(actions)
-	app.Press("text:Fork session")
-	app.WaitForGone("id:sessions-view", 15*time.Second)
-	app.WaitUntil(15*time.Second, func() bool {
-		sessions, err := loadJSON[api.SessionList](t.Context(), client, botPath(created.ID)+"/sessions")
-		if err != nil {
-			return false
-		}
-		for _, fork := range sessions.Sessions {
-			if fork.Title == extra.Title+" (fork)" {
-				return webCommand(app, "dex-native-navigate", strconv.Quote("/b/"+created.ID+"/s/"+strconv.FormatInt(fork.Id, 10)))
-			}
-		}
-		return false
-	})
-	// When the Owner approves deletion from the default Bot, the open native pane
-	// no longer points to a Bot that has disappeared from the list.
-	setNativeTestModel(t, client, "tool")
-	main, err := client.GetMainSession(t.Context(), "default")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := client.SendMessage(t.Context(), "default", main.Id, api.MessageInput{
-		Id: uuid.NewV7().String(), Text: `bot_delete {"bot":"Native Workshop","reason":"Finished the workshop"}`,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var question *api.SessionQuestion
-	app.WaitUntil(15*time.Second, func() bool {
-		main, err := client.GetSession(t.Context(), "default", main.Id)
-		if err != nil || main.Busy || main.Question == nil || main.Question.Status != "open" {
-			return false
-		}
-		question = main.Question
-		return true
-	})
-	if err := client.SendMessage(t.Context(), "default", main.Id, api.MessageInput{
-		Id: uuid.NewV7().String(), Text: "Delete Native Workshop", AnswersQuestionId: &question.Id,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// Re-expand the sidebar before verifying Native Workshop removal in the sidebar.
-	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
-	app.WaitFor("id:route-header >> text:Dex", 15*time.Second)
-	app.WaitForGone("id:desktop-sidebar >> text:Native Workshop", 15*time.Second)
-}
-
-func TestUserOpensANeedsAttentionSessionFromTheSidebar(t *testing.T) {
-	t.Parallel()
-	// Given a Session of the default Bot that waits for an answer.
-	client := startNativeTestHTTP(t)
-	setNativeTestModel(t, client, "tool")
-	var session api.Session
-	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions", nil, &session); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{
-		Id: uuid.NewV7().String(), Text: `ask_user {"question":"Which one?","options":["Yes","No"]}`,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// When the desktop workspace opens.
-	app := desktopTestWorkspace(t, client)
-	id := strconv.FormatInt(session.Id, 10)
-	// Then the Needs you group links to the waiting Session.
-	app.WaitFor("id:sidebar-sessions-needs", 15*time.Second)
-	app.Press("id:sidebar-session-default-" + id)
-	app.WaitFor(workspaceView, 15*time.Second)
-	embeddedReady(app)
-	embeddedRoute(app, "/b/default/s/"+id)
-}
-
-func TestUserKeepsSidebarKeyboardFocusAcrossClockTicks(t *testing.T) {
-	t.Parallel()
-	if nsgotest.Target() != "" {
-		t.Skip("uses the headless clock")
-	}
-	// Given a completed Session and an expanded sidebar.
-	client := startNativeTestHTTP(t)
-	setNativeTestModel(t, client, "echo")
-	var session api.Session
-	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions", nil, &session); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{
-		Id: uuid.NewV7().String(), Text: "Clock tick notes",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	app := desktopTestWorkspace(t, client)
-	app.WaitFor(workspaceView, 15*time.Second)
-	embeddedReady(app)
-	row := "id:sidebar-session-default-" + strconv.FormatInt(session.Id, 10)
-	app.WaitFor(row, 15*time.Second)
-
-	// A clock update keeps the sidebar row available for navigation.
-	app.FastForward(15 * time.Second)
-	app.Press(row)
-	app.WaitFor(workspaceView, 15*time.Second)
-	embeddedReady(app)
-	embeddedRoute(app, "/b/default/s/"+strconv.FormatInt(session.Id, 10))
-}
-
-func TestUserReadsWorkFromTheSidebarAndFindsItInAllSessions(t *testing.T) {
-	t.Parallel()
-	// Given a Desktop workspace where a spawned Session is actively running.
-	client := startNativeTestHTTP(t)
-	setNativeTestModel(t, client, "tool")
-	var session api.Session
-	if err := client.doJSON(t.Context(), http.MethodPost, botPath("default")+"/sessions", nil, &session); err != nil {
-		t.Fatal(err)
-	}
-	gate := t.TempDir()
-	if err := client.SendMessage(t.Context(), "default", session.Id, api.MessageInput{
-		Id:   uuid.NewV7().String(),
-		Text: `bash {"command":"deadline=$((SECONDS+30)); while test -d '` + gate + `'; do if (( SECONDS >= deadline )); then exit 1; fi; sleep 0.05; done"}`,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// When the work ends, its row moves from Running to Unread.
-	app := desktopTestWorkspace(t, client)
-	id := strconv.FormatInt(session.Id, 10)
-	app.WaitFor("id:sidebar-sessions-running", 15*time.Second)
-	if err := os.Remove(gate); err != nil {
-		t.Fatal(err)
-	}
-	app.WaitFor("id:sidebar-sessions-unread", 15*time.Second)
-	app.Press("id:sidebar-session-default-" + id)
-	app.WaitFor("id:route-header", 15*time.Second)
-	embeddedReady(app)
-	embeddedRoute(app, "/b/default/s/"+id)
-	app.Press("id:sidebar-all-sessions")
-	row := "id:sessions-view >> text:Session #" + id
-	app.WaitUntil(15*time.Second, func() bool {
-		updated, err := client.GetSession(t.Context(), "default", session.Id)
-		if err == nil && updated.Title != "" {
-			row = "id:sessions-view >> text:" + updated.Title
-		}
-		return app.Exists(row)
-	})
-	app.Press(row)
-	app.WaitFor(workspaceView, 15*time.Second)
-	embeddedReady(app)
-	embeddedRoute(app, "/b/default/s/"+id)
 }
 
 func TestUserSeesTheRunningSessionIconRotateUnlessMotionIsReduced(t *testing.T) {
@@ -275,21 +95,6 @@ func TestUserSeesTheRunningSessionIconRotateUnlessMotionIsReduced(t *testing.T) 
 	}
 }
 
-func TestUserForksFromACompletedAssistantEntry(t *testing.T) {
-	t.Parallel()
-	items := []engine.Item{
-		{Kind: "assistant", EntryID: 10},
-		{Kind: "assistant", EntryID: 11}, {Kind: "tool", EntryID: 11},
-		{Kind: "user", EntryID: 12},
-	}
-	if got := finishedAssistantEntry(items); got != 10 {
-		t.Fatalf("fork entry = %d, want completed assistant entry 10", got)
-	}
-	if got := finishedAssistantEntry(items[1:]); got != 0 {
-		t.Fatalf("forked without a valid answer at entry %d", got)
-	}
-}
-
 func TestUserOpensAllSessionsFromTheOldBotLink(t *testing.T) {
 	t.Parallel()
 	// Given the global URL or a previously saved Bot link.
@@ -306,40 +111,128 @@ func TestUserOpensAllSessionsFromTheOldBotLink(t *testing.T) {
 	}
 }
 
-func TestUserRefreshesBotsWhileOffline(t *testing.T) {
+func TestUserForksFromACompletedAssistantEntry(t *testing.T) {
 	t.Parallel()
-	handler := startNativeDex(t, "").Handler()
-	refresh := make(chan struct{}, 1)
-	fail := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/api/bots" {
-			select {
-			case <-refresh:
-				select {
-				case <-fail:
-					http.Error(w, "offline", http.StatusServiceUnavailable)
-				case <-r.Context().Done():
-				}
-				return
-			default:
+	items := []engine.Item{
+		{Kind: "assistant", EntryID: 10},
+		{Kind: "assistant", EntryID: 11}, {Kind: "tool", EntryID: 11},
+		{Kind: "user", EntryID: 12},
+	}
+	if got := finishedAssistantEntry(items); got != 10 {
+		t.Fatalf("fork entry = %d, want completed assistant entry 10", got)
+	}
+	if got := finishedAssistantEntry(items[1:]); got != 0 {
+		t.Fatalf("forked without a valid answer at entry %d", got)
+	}
+}
+
+func TestAllSessionsFiltersDelegatedWorkAndForksOnTheOwner(t *testing.T) {
+	t.Parallel()
+	client := startNativeTestHTTP(t)
+	setNativeTestModel(t, client, "echo")
+	app := desktopTestWorkspace(t, client)
+	var child api.Session
+	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots/default/sessions", nil, &child); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendMessage(t.Context(), "default", child.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: "Delegated work"}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(10*time.Second, func() bool {
+		c, err := client.GetSession(t.Context(), "default", child.Id)
+		return err == nil && !c.Busy && c.Title != ""
+	})
+	main, err := client.GetMainSession(t.Context(), "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := sampleNavigation(t)
+	model.Bots = append(model.Bots, navigationBot{ID: "parent", Name: "Parent"})
+	model.SessionGroups = []navigationGroup{{ID: "unreadDone", Label: "Unread results", Sessions: []navigationSession{
+		{ID: child.Id, BotID: "default", SourceBotIDs: []string{"parent", "default"}, Kind: "Session", Title: "Delegated work", State: "done", Unread: true, Actions: []string{"fork", "compact", "markRead"}},
+	}}, {ID: "other", Label: "Other sessions", Sessions: []navigationSession{
+		{ID: main.Id, BotID: "default", Kind: "Main", Title: "Main", State: "idle", Actions: []string{"fork", "compact", "clear"}},
+	}}}
+	sendNavigation(t, app, model)
+	app.Press("id:sidebar-all-sessions")
+	expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
+	app.Find("id:sessions-view >> text:Main Chat")
+	app.Press(fmt.Sprintf("id:session-actions-%d", main.Id))
+	app.Press("text:Clear Main")
+	app.Answer(0)
+	if webCommand(app, "dex-native-action", `{"action":"refreshNavigation"}`) {
+		t.Fatal("cancel cleared Main")
+	}
+	app.AccessibilityAction("id:sessions-bot-filter", core.ActionActivate)
+	app.Press("role:menuitem Parent")
+	expectNativeRoute(t, app, `{"action":"openAllSessions","botId":"parent"}`, "/sessions?bot=parent")
+	app.Find("id:sessions-view >> text:Delegated work")
+	if app.Exists("id:sessions-view >> text:Main Chat") {
+		t.Fatal("unrelated Main matched delegator")
+	}
+	for _, kind := range []string{"Automation", "Session"} {
+		app.AccessibilityAction("id:sessions-kind-filter", core.ActionActivate)
+		app.Press("role:menuitem " + kind)
+		if app.Exists("id:sessions-view >> text:Delegated work") != (kind == "Session") {
+			t.Fatal("wrong kind filter", kind)
+		}
+	}
+	actions := fmt.Sprintf("id:session-actions-%d", child.Id)
+	app.Press(actions)
+	app.Find("text:Compact session")
+	app.Press("text:Mark as read")
+	app.WaitUntil(5*time.Second, func() bool { return webCommand(app, "dex-native-action", `{"action":"refreshNavigation"}`) })
+	app.Press(actions)
+	app.Press("text:Fork session")
+	app.WaitUntil(10*time.Second, func() bool {
+		var list api.SessionList
+		if client.doJSON(t.Context(), http.MethodGet, "/api/bots/default/sessions", nil, &list) != nil {
+			return false
+		}
+		for _, c := range list.Sessions {
+			if c.Title == "Delegated work (fork)" {
+				return webCommand(app, "dex-native-action", fmt.Sprintf(`{"action":"openSession","botId":"default","sessionId":%d}`, c.Id))
 			}
 		}
-		handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(server.Close)
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		shell := workspaceShell{client: &workspaceClient{origin: server.URL}}
-		shell.store = startWorkspaceStore(cx, shell.client, &workspaceHost{}, &nativeNotifications{}, func() { t.Error("unexpected sign-in") })
-		return shell.bots(cx)
-	}, nsgotest.Size(393, 852), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}))
-	app.WaitFor("id:bot-default", 15*time.Second)
-	refresh <- struct{}{}
-	app.PullToRefresh("id:bots-view")
-	app.WaitUntil(5*time.Second, func() bool { return len(refresh) == 0 })
-	if !app.Find("id:bots-view").Scroll.Refreshing {
-		t.Fatal("spinner stopped before the refresh response")
+		return false
+	})
+}
+
+func TestSidebarMarksAllUnreadResultsSeen(t *testing.T) {
+	t.Parallel()
+	client := startNativeTestHTTP(t)
+	setNativeTestModel(t, client, "echo")
+	app := desktopTestWorkspace(t, client)
+	group := navigationGroup{ID: "unreadDone", Label: "Unread results"}
+	for _, title := range []string{"First result", "Second result"} {
+		var c api.Session
+		if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots/default/sessions", nil, &c); err != nil {
+			t.Fatal(err)
+		}
+		if err := client.SendMessage(t.Context(), "default", c.Id, api.MessageInput{Id: uuid.NewV7().String(), Text: title}); err != nil {
+			t.Fatal(err)
+		}
+		group.Sessions = append(group.Sessions, navigationSession{ID: c.Id, BotID: "default", Kind: "Session", Title: title, State: "done", Unread: true, Actions: []string{"markRead"}})
 	}
-	close(fail)
-	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:bots-view").Scroll.Refreshing })
-	app.Find("id:bot-default")
+	count := func() int {
+		board, err := client.GetBoardAttention(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, row := range board.Sessions {
+			if row.State == "done" {
+				n++
+			}
+		}
+		return n
+	}
+	app.WaitUntil(10*time.Second, func() bool { return count() == 2 })
+	model := sampleNavigation(t)
+	model.SessionGroups = []navigationGroup{group}
+	sendNavigation(t, app, model)
+	app.Press("id:sidebar-mark-all-read")
+	app.WaitUntil(10*time.Second, func() bool {
+		return count() == 0 && webCommand(app, "dex-native-action", `{"action":"refreshNavigation"}`)
+	})
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"net/http"
-	"reflect"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -14,85 +12,12 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
-func loadJSON[T any](ctx context.Context, client *workspaceClient, path string) (T, error) {
-	var value T
-	err := client.doJSON(ctx, http.MethodGet, path, nil, &value)
-	return value, err
-}
-
 func postCurrent(ctx context.Context, cx *core.Scope, apply func()) {
 	cx.Post(func() {
 		if ctx.Err() == nil {
 			apply()
 		}
 	})
-}
-
-type viewData[T any] struct {
-	value   *core.Signal[*T]
-	problem *core.Signal[string]
-	refresh func()
-}
-
-func watchView[T any](cx *core.Scope, s *workspaceShell, topic string, fetch func(context.Context) (T, error)) viewData[T] {
-	ctx := cx.Context()
-	value := core.NewSignal[*T](cx, nil)
-	problem := core.NewSignal(cx, "")
-	wake := make(chan struct{}, 1)
-	refresh := func() {
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
-	}
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-wake:
-			}
-			if ctx.Err() != nil {
-				return
-			}
-			loaded, err := fetch(ctx)
-			postCurrent(ctx, cx, func() {
-				if errors.Is(err, errDexAuthRequired) {
-					s.authExpired()
-					return
-				}
-				if err != nil {
-					problem.Set(viewError(err))
-					return
-				}
-				// A topic can change without changing this resource. Keep the
-				// current input and click targets mounted for identical results.
-				if previous := value.GetUntracked(); previous == nil || !reflect.DeepEqual(*previous, loaded) {
-					value.Set(&loaded)
-				}
-				problem.Set("")
-			})
-		}
-	}()
-	if topic != "" {
-		s.store.listen(cx, topic, refresh)
-	}
-	refresh()
-	return viewData[T]{value, problem, refresh}
-}
-
-func (v viewData[T]) feedback(cx *core.Scope) core.Node {
-	return core.Show{When: func() bool { return v.value.Get() == nil || v.problem.Get() != "" }, Then: func(*core.Scope) core.Node {
-		return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-			core.Text{ContentFunc: func() string {
-				if v.problem.Get() != "" {
-					return v.problem.Get()
-				}
-				return locales.Loading(cx)
-			}, Style: ui.TypeBody},
-			core.Show{When: func() bool { return v.problem.Get() != "" }, Then: func(*core.Scope) core.Node { return ui.Button{Text: locales.Retry(cx), OnPress: v.refresh} }},
-		}}
-	}}
 }
 
 func viewError(err error) string {

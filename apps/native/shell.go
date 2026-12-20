@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
-	"github.com/recally-io/dex/internal/api"
 )
 
 type chatHeaderMeta struct {
@@ -112,7 +111,9 @@ type workspaceShell struct {
 	chatSessionName                                    *core.Signal[string]
 	chatSessionMain                                    *core.Signal[*bool]
 	chatSessionMeta                                    *core.Signal[chatHeaderMeta]
-	recents                                            recentVisits
+	sessionsOpen                                       *core.Signal[bool]
+	reload                                             *core.Signal[int]
+	awaitingWeb                                        bool
 	store                                              *workspaceStore
 	client                                             *workspaceClient
 	host                                               *workspaceHost
@@ -158,7 +159,7 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 	case routeSessions:
 		return locales.AllSessions(cx)
 	case routeChat:
-		for _, b := range s.store.bots.Get() {
+		for _, b := range s.store.model().Bots {
 			if b.ID == r.botID {
 				return cmp.Or(b.Name, b.ID)
 			}
@@ -212,7 +213,7 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 }
 
 func (s *workspaceShell) botName(cx *core.Scope, botID string) string {
-	for _, b := range s.store.bots.Get() {
+	for _, b := range s.store.model().Bots {
 		if b.ID == botID {
 			return cmp.Or(b.Name, b.ID)
 		}
@@ -287,7 +288,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 			StyleFunc:   ui.Colored(colors.Text),
 		}
 	default:
-		if iphoneNav(cx) && title != nil {
+		if touchPlatform(cx) && title != nil {
 			// The iPhone child-session title is the one header title; the Bot
 			// name stays in the VoiceOver label below.
 			nameNode = core.Text{
@@ -310,7 +311,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 		if onMain && title != nil {
 			return title()
 		}
-		if iphoneNav(cx) && title != nil {
+		if touchPlatform(cx) && title != nil {
 			return botName + ", " + title()
 		}
 		return botName
@@ -330,53 +331,23 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 	if !onMain && (!iphoneNav(cx) || title == nil) {
 		faceStyle.MaxWidth = core.Pt(112)
 	}
-	var mainCheck core.Node
-	if onMain {
-		mainCheck = ui.Icon(lucide.Check, 14, colors.Text)
-	}
-	return ui.Menu{
-		TestID:    "bot-header-menu",
-		LabelFunc: labelFunc,
-		Placement: core.PlaceBottom,
-		Align:     core.AlignStart,
-		Trigger:   ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
-		Face: core.View{
-			Style: faceStyle,
-			StyleFunc: func() core.Style {
-				return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}}
-			},
-			Children: []core.Node{
-				s.botAvatarNode(botID, 22),
-				nameNode,
-				ui.Icon(lucide.ChevronDown, 14, colors.Muted),
-			},
+	face := core.View{
+		Style: faceStyle,
+		StyleFunc: func() core.Style {
+			return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}}
 		},
 		Children: []core.Node{
-			ui.MenuItem{
-				TestID:   "bot-menu-main-chat",
-				Text:     locales.MainChat(cx),
-				Trailing: mainCheck,
-				OnSelect: func() { s.open(nativeRoute{kind: routeChat, botID: botID}) },
-			},
-			ui.MenuItem{
-				TestID:   "bot-menu-settings",
-				Text:     locales.BotSettings(cx),
-				OnSelect: func() { s.open(workspaceWebRoute("/b/" + botID + "/bot")) },
-			},
-			ui.MenuItem{
-				TestID:   "bot-menu-automations",
-				Text:     locales.Automations(cx),
-				OnSelect: func() { s.open(workspaceWebRoute(automationsPath + "?bot=" + url.QueryEscape(botID))) },
-			},
-			ui.MenuItem{TestID: "bot-menu-artifacts", Text: locales.Artifacts(cx), OnSelect: func() { s.open(workspaceWebRoute(artifactsPath + "?bot=" + url.QueryEscape(botID))) }},
-			ui.MenuSeparator{},
-			ui.MenuItem{
-				TestID:   "bot-menu-all-sessions",
-				Text:     locales.AllSessions(cx),
-				OnSelect: func() { s.open(nativeRoute{kind: routeSessions, botID: botID}) },
-			},
+			s.botAvatarNode(botID, 22),
+			nameNode,
+			ui.Icon(lucide.ChevronDown, 14, colors.Muted),
 		},
 	}
+	if title != nil && touchPlatform(cx) && windowLayoutTier(cx.Env().Window()) == tierMobile {
+		return base.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, TestID: "bot-header-menu", LabelFunc: labelFunc, Children: []core.Node{face}, OnPress: func(core.PressEvent) { s.sessionsOpen.Set(true) }}
+	}
+	return ui.Menu{TestID: "bot-header-menu", LabelFunc: labelFunc, Placement: core.PlaceBottom, Align: core.AlignStart,
+		Trigger: ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
+		Face:    face, Children: s.botMenu(cx, botID, onMain)}
 }
 
 func (s *workspaceShell) botBreadcrumb(cx *core.Scope, botID string, parents []breadcrumbCrumb, leafTitle func() string, trailing ...core.Node) core.Node {
@@ -626,6 +597,9 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, t
 			leafTitle := func() string {
 				return cmp.Or(s.chatSessionName.Get(), locales.Sessions(cx))
 			}
+			if tabs && !iphone {
+				return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{s.botHeaderMenu(cx, r.botID, false, leafTitle), s.chatMetaBadge(r), s.chatTaskBadge()}}
+			}
 			if iphone {
 				// One title carries the Bot/Session switch; Back returns to the
 				// parent Session or Main, and Board reaches the Task.
@@ -695,7 +669,7 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 			Icon:     lucide.SquarePen,
 			Size:     size,
 			IconSize: sizes.HeaderIcon,
-			OnPress:  func() { s.newIsolatedSession(cx, r) },
+			OnPress:  func() { s.action(nativeAction{Action: "newSession", BotID: r.botID}) },
 		},
 		s.artifactsPopover(cx, r, size),
 	}
@@ -761,11 +735,6 @@ func (s *workspaceShell) runnerDesktopButton(_ *core.Scope, size core.Points) co
 	})
 }
 
-type sessionArtifactsSnapshot struct {
-	sessionID int64
-	artifacts []api.Artifact
-}
-
 func artifactsRoutePath(botID, artifactID string, sessionID int64) string {
 	q := url.Values{}
 	if botID != "" {
@@ -784,22 +753,13 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 	botID := r.botID
 	open := core.NewSignal(cx, false)
 	colors := ui.ColorsOf(cx)
-	list := watchView(cx, s, "artifacts", func(ctx context.Context) (sessionArtifactsSnapshot, error) {
-		sid := r.sessionID
-		if sid == 0 {
-			mainSess, err := s.client.GetMainSession(ctx, botID)
-			if err != nil {
-				return sessionArtifactsSnapshot{}, err
-			}
-			sid = mainSess.Id
+	items := func() []navigationArtifact {
+		model := s.store.model()
+		if model.CurrentBotID != botID {
+			return nil
 		}
-		path := "/api/artifacts?botId=" + url.QueryEscape(botID) + "&sessionId=" + strconv.FormatInt(sid, 10) + "&includeDescendants=true"
-		resp, err := loadJSON[api.ListArtifacts200JSONResponse](ctx, s.client, path)
-		if err != nil {
-			return sessionArtifactsSnapshot{}, err
-		}
-		return sessionArtifactsSnapshot{sessionID: sid, artifacts: resp.Artifacts}, nil
-	})
+		return model.Artifacts
+	}
 	return base.Popover{
 		TestID:       "open-artifacts",
 		Open:         open.Get,
@@ -809,8 +769,8 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 		Offset:       4,
 		Margin:       8,
 		LabelFunc: func() string {
-			if snap := list.value.Get(); snap != nil && len(snap.artifacts) > 0 {
-				return locales.SessionArtifacts(cx) + ", " + strconv.Itoa(len(snap.artifacts))
+			if len(items()) > 0 {
+				return locales.SessionArtifacts(cx) + ", " + strconv.Itoa(len(items()))
 			}
 			return locales.SessionArtifacts(cx)
 		},
@@ -836,14 +796,13 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				ui.Icon(lucide.FolderOpen, shellSizes(cx).HeaderIcon, colors.Muted),
 				core.Show{
 					When: func() bool {
-						snap := list.value.Get()
-						return snap != nil && len(snap.artifacts) > 0
+						return len(items()) > 0
 					},
 					Then: func(*core.Scope) core.Node {
 						return core.Text{
 							ContentFunc: func() string {
-								if snap := list.value.Get(); snap != nil && len(snap.artifacts) > 0 {
-									return strconv.Itoa(len(snap.artifacts))
+								if len(items()) > 0 {
+									return strconv.Itoa(len(items()))
 								}
 								return ""
 							},
@@ -865,38 +824,21 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 				Style:  core.Style{Direction: core.Column},
 				Children: []core.Node{
 					core.Dynamic(func(inner *core.Scope) core.Node {
-						snap := list.value.Get()
-						var items []api.Artifact
-						sid := r.sessionID
-						if snap != nil {
-							items = snap.artifacts
-							if snap.sessionID > 0 {
-								sid = snap.sessionID
-							}
-						}
 						var rows []core.Node
-						for _, item := range items {
-							artifactID := item.Id
-							itemSessionID := item.SessionId
-							if itemSessionID == 0 {
-								itemSessionID = sid
-							}
+						for _, item := range items() {
 							versionLabel := "v" + strconv.Itoa(item.Version)
 							titleNodes := []core.Node{
 								core.Text{Content: item.Name, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Text)},
 							}
-							if item.SessionId != 0 && item.SessionId != sid {
-								source := "Session #" + strconv.FormatInt(item.SessionId, 10)
-								if item.SessionTitle != nil && strings.TrimSpace(*item.SessionTitle) != "" {
-									source = strings.TrimSpace(*item.SessionTitle)
-								}
+							if item.BotID != botID || item.SessionID != s.store.model().CurrentSessionID {
+								source := "Session #" + strconv.FormatInt(item.SessionID, 10)
 								titleNodes = append(titleNodes, core.Text{Content: "from " + source, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)})
 							}
 							rows = append(rows, base.Button{
 								Label: item.Name,
 								OnPress: func(core.PressEvent) {
 									open.Set(false)
-									s.openChatArtifacts("", artifactID, itemSessionID)
+									s.openChatArtifacts("", item.ID, item.SessionID)
 								},
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
 								StyleFunc: func() core.Style {
@@ -911,7 +853,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 							})
 						}
 						var body core.Node
-						if snap != nil && len(rows) == 0 {
+						if len(rows) == 0 {
 							body = core.View{Style: core.Style{Padding: core.Symmetric(16, 12), AlignItems: core.AlignCenter}, Children: []core.Node{
 								core.Text{Content: locales.NoSessionArtifacts(inner), Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
 							}}
@@ -920,10 +862,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 								core.View{Style: core.Style{Padding: core.All(6), Gap: 2}, Children: rows},
 							}}
 						}
-						countText := ""
-						if snap != nil {
-							countText = strconv.Itoa(len(items))
-						}
+						countText := strconv.Itoa(len(items()))
 						return core.View{Children: []core.Node{
 							core.View{
 								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}},
@@ -933,7 +872,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 									core.Text{Content: countText, Style: ui.TypeCaption, StyleFunc: ui.Colored(colors.Muted)},
 								},
 							},
-							list.feedback(inner),
+
 							body,
 						}}
 					}),
@@ -946,7 +885,7 @@ func (s *workspaceShell) artifactsPopover(cx *core.Scope, r nativeRoute, size co
 								Label:  locales.AllArtifacts(cx),
 								OnPress: func(core.PressEvent) {
 									open.Set(false)
-									s.openChatArtifacts(botID, "", 0)
+									s.action(nativeAction{Action: "openArtifacts", BotID: botID})
 								},
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 8), CornerRadius: 6, Cursor: core.CursorDefault},
 								StyleFunc: func() core.Style {
@@ -979,7 +918,7 @@ func (s *workspaceShell) workspaceLabel(cx *core.Scope, full bool) string {
 
 func (s *workspaceShell) defaultBot() string {
 	first := ""
-	for _, bot := range s.store.bots.Get() {
+	for _, bot := range s.store.model().Bots {
 		if bot.ID == "default" {
 			return bot.ID
 		}
@@ -1030,12 +969,4 @@ func (s *workspaceShell) deliverShares() {
 		h.shares[0] = sharedDraft{}
 		h.shares = h.shares[1:]
 	}
-}
-
-func routeForQuestion(session api.BoardAttentionSession) nativeRoute {
-	r := nativeRoute{kind: routeChat, botID: session.BotId}
-	if !session.Main {
-		r.sessionID = session.Id
-	}
-	return r
 }

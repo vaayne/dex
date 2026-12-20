@@ -1,463 +1,117 @@
 package main
 
 import (
-	"cmp"
-	"encoding/json/v2"
+	"context"
 	"errors"
-	"fmt"
-	"math"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+	"uuid"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/recally-io/dex/apps/native/locales"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 )
 
-type sessionKey struct {
-	BotID string `json:"botId"`
-	ID    int64  `json:"id"`
+func (s *workspaceShell) reloadPane() {
+	s.store.navigation.Set(nil)
+	s.reload.Set(s.reload.GetUntracked() + 1)
 }
 
-func (key sessionKey) route() nativeRoute {
-	return nativeRoute{kind: routeChat, botID: key.BotID, sessionID: key.ID}
-}
+const refreshNavigation = "refreshNavigation"
 
-type recentVisit struct {
-	sessionKey
-	Title string `json:"title"`
-	At    int64  `json:"at"`
-}
+var sessionKinds = []string{"Main", "Session", "Automation", "Channel"}
 
-type recentRow struct {
-	recentVisit
-	disambiguator string
-}
-
-type recentVisits struct {
-	rows *core.Signal[[]recentVisit]
-	save func([]recentVisit)
-}
-
-func newRecentVisits(cx *core.Scope, workspace string) recentVisits {
-	storage := cx.Storage()
-	key := "dex-recent-sessions:" + workspace
-	raw := core.Untracked(cx, func() string { value, _ := storage.GetItem(key); return value })
-	var rows []recentVisit
-	if json.Unmarshal([]byte(raw), &rows) != nil {
-		rows = nil
+func (s *workspaceShell) refreshNavigation() {
+	if s.host.ready && s.host.send != nil {
+		s.host.send("dex-native-action", nativeAction{Action: refreshNavigation})
 	}
-	return recentVisits{rows: core.NewSignalFunc(cx, rows, slices.Equal), save: func(rows []recentVisit) {
-		data, _ := json.Marshal(rows)
-		_ = storage.SetItem(key, string(data))
-	}}
 }
 
-func (r recentVisits) put(rows []recentVisit) {
-	r.rows.Set(rows)
-	r.save(rows)
-}
-
-func (r recentVisits) remove(key sessionKey) {
-	rows := slices.Clone(r.rows.GetUntracked())
-	r.put(slices.DeleteFunc(rows, func(row recentVisit) bool { return row.sessionKey == key }))
-}
-
-func (r recentVisits) record(visit recentVisit, refreshTitle bool) {
-	rows := slices.Clone(r.rows.GetUntracked())
-	if refreshTitle {
-		if i := slices.IndexFunc(rows, func(row recentVisit) bool { return row.sessionKey == visit.sessionKey }); i >= 0 && rows[i].Title != visit.Title {
-			rows[i].Title = visit.Title
-			r.put(rows)
-		}
-		return
+func (s *workspaceShell) action(a nativeAction) {
+	if s.host.ready && s.host.send != nil {
+		s.sessionsOpen.Set(false)
+		s.awaitingWeb = !s.activeRoute().isWeb() && a.Action != "openSession" && a.Action != "newSession"
+		s.host.send("dex-native-action", a)
 	}
-	rows = slices.DeleteFunc(rows, func(row recentVisit) bool { return row.sessionKey == visit.sessionKey })
-	rows = slices.Insert(rows, 0, visit)
-	r.put(rows[:min(len(rows), 20)])
 }
 
-type activityRow struct {
-	sessionKey
-	main           bool
-	title          string
-	parentTitle    string
-	since          int64
-	state          api.SessionActivityState
-	text           string
-	unread         bool
-	activeMonitors int
-	disambiguator  string
-}
-
-func (r activityRow) route() nativeRoute {
-	if r.main {
-		return nativeRoute{kind: routeChat, botID: r.BotID}
-	}
-	return r.sessionKey.route()
-}
-
-type activityPillTone string
-
-const (
-	pillToneIdle    activityPillTone = "idle"
-	pillToneNeeds   activityPillTone = "needs"
-	pillToneRunning activityPillTone = "running"
-	pillToneUnread  activityPillTone = "unread"
-)
-
-type activityPill struct {
-	tone  activityPillTone
-	count int
-	text  string
-}
-
-type sessionActivityView struct {
-	needs      []activityRow
-	targets    []activityTarget
-	heldNote   string
-	running    []activityRow
-	unreadDone []activityRow
-	status     []activityRow
-	recent     []recentRow
-	need       int
-	pill       activityPill
-	label      string
-}
-
-type activityTarget struct {
-	id, title, detail string
-	botID             string
-	route             nativeRoute
-}
-
-// readableSessionTitle mirrors the web session-title guard and the server
-// title derivation: machine envelopes (whole JSON values, tool-input
-// payloads such as `bash {"command":"…"}`) are not readable titles, while
-// bracketed prose such as "[iOS] fix the settings page" is. Display paths
-// fall back when it returns "".
-func readableSessionTitle(title string) string {
-	text := strings.Join(strings.Fields(title), " ")
-	if isPayloadTitle(text) {
-		return ""
-	}
-	return text
-}
-
-func isPayloadTitle(text string) bool {
-	switch {
-	case text == "":
-		return true
-	case strings.HasPrefix(text, "Dex Task: {"):
-		return true
-	case strings.HasPrefix(text, "<tool") || strings.HasPrefix(text, "<function") || strings.HasPrefix(text, "<invoke"):
-		return true
-	case strings.HasPrefix(text, "```"):
-		return true
-	}
-	return isJSONEnvelope(text)
-}
-
-func isJSONEnvelope(text string) bool {
-	if isJSONValue(text) {
-		return true
-	}
-	head, rest, ok := strings.Cut(text, " ")
-	return ok && isToolName(head) && isJSONValue(rest)
-}
-
-func isJSONValue(text string) bool {
-	text = strings.TrimSpace(text)
-	if text == "" || (text[0] != '{' && text[0] != '[') {
-		return false
-	}
-	var value any
-	return json.Unmarshal([]byte(text), &value) == nil
-}
-
-func isToolName(text string) bool {
-	for i, r := range text {
-		switch {
-		case r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z'):
-		case i > 0 && (('0' <= r && r <= '9') || r == '.' || r == '-'):
-		default:
-			return false
+func (m navigationModel) badge(id string) int {
+	for _, item := range m.Items {
+		if item.ID == id {
+			return item.Badge
 		}
 	}
-	return text != ""
+	return 0
 }
 
-func sessionActivity(board *api.BoardAttention, held *api.ListHeldEvents200JSONResponse, now int64, visits []recentVisit, current sessionKey) sessionActivityView {
-	view := sessionActivityView{
-		pill:  activityPill{tone: pillToneIdle},
-		label: "Sessions",
+func (a nativeAction) key() string {
+	if a.BotID == "" {
+		return a.Action
 	}
-	eligible := map[sessionKey]bool{}
-	titles := map[sessionKey]string{}
-	if board != nil {
-		for _, row := range board.Recent {
-			key := sessionKey{row.BotId, row.Id}
-			eligible[key] = true
-			titles[key] = row.Title
-		}
-		projected := make([]activityRow, 0, len(board.Sessions))
-		for _, row := range board.Sessions {
-			key := sessionKey{row.BotId, row.Id}
-			titles[key] = cmp.Or(strings.TrimSpace(row.Title), titles[key])
-			state := boardSessionState(row, now)
-			if sessionWaits(row) {
-				state = api.SessionActivityStateAttention
-			}
-			title := cmp.Or(readableSessionTitle(row.Title), "Session #"+strconv.FormatInt(row.Id, 10))
-			if row.Main {
-				title = "Main"
-			}
-			var parentTitle string
-			if row.ParentTitle != nil {
-				parentTitle = strings.TrimSpace(*row.ParentTitle)
-			}
-			monitors := 0
-			if row.ActiveMonitors != nil {
-				monitors = *row.ActiveMonitors
-			}
-			projected = append(projected, activityRow{
-				sessionKey:     key,
-				main:           row.Main,
-				title:          title,
-				parentTitle:    parentTitle,
-				since:          *cmp.Or(row.Since, new(int64)),
-				state:          state,
-				text:           activityRowText(row, state, now),
-				unread:         activityUnread(state),
-				activeMonitors: monitors,
-			})
-		}
-		slices.SortStableFunc(projected, func(a, b activityRow) int {
-			return cmp.Or(cmp.Compare(sessionPriority(a.state), sessionPriority(b.state)), cmp.Compare(b.since, a.since))
-		})
-
-		for _, row := range projected {
-			switch {
-			case row.state == api.SessionActivityStateAttention || row.state == api.SessionActivityStateFailed:
-				view.needs = append(view.needs, row)
-			case (!row.main || row.activeMonitors > 0) && (row.state == api.SessionActivityStateRunning || row.state == api.SessionActivityStateQueued || row.state == sessionStalledState || row.state == api.SessionActivityStateOffline || row.activeMonitors > 0):
-				view.running = append(view.running, row)
-			case !row.main && row.state == api.SessionActivityStateDone && eligible[row.sessionKey]:
-				view.unreadDone = append(view.unreadDone, row)
-			}
-		}
-		if board.TaskAttention != nil {
-			for _, task := range *board.TaskAttention {
-				target := activityTarget{id: "task-" + task.Key, title: task.Title, detail: task.Key, botID: task.AssigneeBotId, route: nativeRoute{kind: routeTask, taskKey: task.Key}}
-				view.targets = append(view.targets, target)
-			}
-		}
-		for _, a := range board.Automations {
-			if !a.Setup {
-				continue
-			}
-			target := workspaceWebRoute("/b/" + a.BotId + "/bot")
-			if a.TargetSessionId != nil {
-				target = sessionKey{a.BotId, *a.TargetSessionId}.route()
-			}
-			view.targets = append(view.targets, activityTarget{id: "setup-" + a.Id, title: a.Name, detail: "Configure", botID: a.BotId, route: target})
-		}
-	}
-	if held != nil {
-		for _, e := range held.Events {
-			view.targets = append(view.targets, activityTarget{id: "held-" + e.Id, title: cmp.Or(e.Content, e.EventType), detail: "Decide on Board", route: nativeRoute{kind: routeBoard}})
-		}
-		if int64(len(held.Events)) < held.Total {
-			view.heldNote = fmt.Sprintf("Held events: latest %d of %d", len(held.Events), held.Total)
-		}
-	}
-	view.status = make([]activityRow, 0, len(view.needs)+len(view.running)+len(view.unreadDone))
-	view.status = append(view.status, view.needs...)
-	view.status = append(view.status, view.running...)
-	view.status = append(view.status, view.unreadDone...)
-
-	occupied := make(map[sessionKey]bool, len(view.status))
-	for _, row := range view.status {
-		occupied[row.sessionKey] = true
-	}
-	// Recent holds only read visits, capped at five rows. Unread results are their own group.
-	recentLimit := 5
-	for _, row := range visits {
-		if len(view.recent) >= recentLimit {
-			break
-		}
-		if occupied[row.sessionKey] || row.sessionKey == current {
-			continue
-		}
-		row.Title = cmp.Or(readableSessionTitle(titles[row.sessionKey]), readableSessionTitle(row.Title), "New session")
-		view.recent = append(view.recent, recentRow{recentVisit: row})
-	}
-
-	// Same-title Sessions on one Bot show #id in the subtitle so each row is distinct.
-	titleCounts := map[string]map[string]int{}
-	countTitle := func(botID, title string) {
-		if titleCounts[botID] == nil {
-			titleCounts[botID] = map[string]int{}
-		}
-		titleCounts[botID][title]++
-	}
-	for _, rows := range [][]activityRow{view.needs, view.running, view.unreadDone} {
-		for _, row := range rows {
-			countTitle(row.BotID, row.title)
-		}
-	}
-	for _, row := range view.recent {
-		countTitle(row.BotID, row.Title)
-	}
-	markDisambiguated := func(row *activityRow) {
-		if titleCounts[row.BotID][row.title] > 1 {
-			row.disambiguator = "#" + strconv.FormatInt(row.ID, 10)
-		}
-	}
-	for i := range view.needs {
-		markDisambiguated(&view.needs[i])
-	}
-	for i := range view.running {
-		markDisambiguated(&view.running[i])
-	}
-	for i := range view.unreadDone {
-		markDisambiguated(&view.unreadDone[i])
-	}
-	for i := range view.recent {
-		if titleCounts[view.recent[i].BotID][view.recent[i].Title] > 1 {
-			view.recent[i].disambiguator = "#" + strconv.FormatInt(view.recent[i].ID, 10)
-		}
-	}
-
-	view.need, _ = workspaceCounts(board, held)
-	switch {
-	case view.need > 0:
-		view.pill = activityPill{tone: pillToneNeeds, count: view.need, text: fmt.Sprintf("%d needs you", view.need)}
-	case len(view.running) > 0:
-		view.pill = activityPill{tone: pillToneRunning, count: len(view.running), text: fmt.Sprintf("%d running", len(view.running))}
-	case len(view.unreadDone) > 0:
-		view.pill = activityPill{tone: pillToneUnread, count: len(view.unreadDone), text: fmt.Sprintf("%d unread", len(view.unreadDone))}
-	}
-
-	var counts []string
-	if view.need > 0 {
-		counts = append(counts, fmt.Sprintf("%d needs you", view.need))
-	}
-	if len(view.running) > 0 {
-		counts = append(counts, fmt.Sprintf("%d running", len(view.running)))
-	}
-	if len(view.unreadDone) > 0 {
-		counts = append(counts, fmt.Sprintf("%d unread", len(view.unreadDone)))
-	}
-	if len(counts) > 0 {
-		view.label = "Sessions: " + strings.Join(counts, ", ")
-	}
-	return view
+	return a.Action + ":" + a.BotID + ":" + strconv.FormatInt(a.SessionID, 10)
 }
 
-func compactAgo(at, now int64) string {
-	minutes := int(math.Round(float64(now-at) / 60_000))
-	if minutes < 1 {
-		return "now"
+func (row navigationSession) action() nativeAction {
+	if row.Kind == "Main" {
+		return nativeAction{Action: "openSession", BotID: row.BotID}
 	}
-	if minutes < 60 {
-		return strconv.Itoa(minutes) + "m"
-	}
-	hours := int(math.Round(float64(minutes) / 60))
-	if hours < 24 {
-		return strconv.Itoa(hours) + "h"
-	}
-	return strconv.Itoa(int(math.Round(float64(hours)/24))) + "d"
+	return nativeAction{Action: "openSession", BotID: row.BotID, SessionID: row.ID}
 }
 
-func activityRowText(row api.BoardAttentionSession, state api.SessionActivityState, now int64) string {
-	monitors := 0
-	if row.ActiveMonitors != nil {
-		monitors = *row.ActiveMonitors
-	}
-	monitorText := fmt.Sprintf("%d monitors", monitors)
-	if monitors == 1 {
-		monitorText = "1 monitor"
-	}
-	since := "now"
-	if row.Since != nil {
-		since = compactAgo(*row.Since, now)
-	}
-	silent := cmp.Or(row.ToolStartedAt, row.LastActivityAt)
-	switch state {
-	case api.SessionActivityStateAttention:
-		return "Needs you"
-	case api.SessionActivityStateRunning:
-		if !row.Busy && monitors > 0 {
-			return monitorText
-		}
-		if since == "now" {
-			return ""
-		}
-		return since
-	case sessionStalledState:
-		if silent == nil {
-			return "Stalled"
-		}
-		return "Stalled " + compactAgo(*silent, now)
-	case api.SessionActivityStateQueued:
-		return "Queued"
-	case api.SessionActivityStateOffline:
-		return "Offline"
-	case api.SessionActivityStateDone:
-		if !row.Busy && monitors > 0 {
-			return monitorText
-		}
-		return since
-	case api.SessionActivityStateFailed:
-		return "Failed"
-	case api.SessionActivityStateIdle:
-		return "Idle"
-	}
-	return ""
-}
-
-type liveSessionsState struct {
-	model func() sessionActivityView
-}
-
-func newLiveSessionsState(cx *core.Scope, s *workspaceShell, active func() nativeRoute, tabs func() bool) *liveSessionsState {
-	model := core.NewMemoFunc(cx, func() sessionActivityView {
-		var current sessionKey
-		if tabs() {
-			r := active()
-			current = sessionKey{r.botID, r.sessionID}
-		}
-		return sessionActivity(s.store.attention.Get(), s.store.held.Get(), s.store.now(), s.recents.rows.Get(), current)
-	}, nil).Get
-	return &liveSessionsState{model: model}
-}
-
-// avatarRing and avatarDot derive the BotAvatar status signals for a Session row in a group.
-func avatarRing(group string) string {
-	switch group {
-	case "needs":
-		return "needs"
+func (row navigationSession) glyph(cx *core.Scope) core.Node {
+	size := shellSizes(cx).Avatar
+	switch row.State {
+	case "attention":
+		return sessionStatusGlyph(cx, size, "needs", "", false)
+	case "failed":
+		return sessionStatusGlyph(cx, size, "needs", "failed", false)
 	case "running":
-		return "running"
+		return sessionStatusGlyph(cx, size, "running", "", false)
+	case "idle":
+		return sessionStatusGlyph(cx, size, "", "", true)
 	}
-	return ""
+	if row.Unread {
+		return sessionStatusGlyph(cx, size, "", "unread", false)
+	}
+	return sessionStatusIcon(cx, api.SessionActivityState(row.State), size)
 }
 
-func avatarDot(row activityRow, group string) string {
-	if row.state == api.SessionActivityStateFailed {
-		return "failed"
+func (s *workspaceShell) sessionRow(cx *core.Scope, row navigationSession) ui.SidebarItem {
+	state := api.SessionActivityState(row.State)
+	_, _, label := sessionStatus(cx, state)
+	if row.Unread {
+		label += " · " + locales.SessionUnread(cx)
 	}
-	if group == "unread" {
-		return "unread"
+	// NSGo keeps custom content for a keyed item. Use its live label and subtitle.
+	return ui.SidebarItem{
+		ID: row.action().key(), TestID: "session-" + row.BotID + "-" + strconv.FormatInt(row.ID, 10),
+		Text: row.Title, Subtitle: s.botName(cx, row.BotID) + " · " + label,
+		LeadingWidth: shellSizes(cx).Avatar,
+		Leading: core.Dynamic(func(cx *core.Scope) core.Node {
+			for _, group := range s.store.model().SessionGroups {
+				for _, current := range group.Sessions {
+					if current.ID == row.ID && current.BotID == row.BotID {
+						return current.glyph(cx)
+					}
+				}
+			}
+			return nil
+		}),
 	}
-	return ""
 }
 
-func (s *workspaceShell) markSessionsSeen(cx *core.Scope, keys []sessionKey) {
+func (row navigationSession) canMarkRead() bool {
+	return row.ID > 0 && notificationSegment(row.BotID) && slices.Contains(row.Actions, "markRead")
+}
+
+func (s *workspaceShell) markSessionsSeen(cx *core.Scope, keys []navigationSession) {
 	if len(keys) == 0 {
 		return
 	}
@@ -478,7 +132,7 @@ func (s *workspaceShell) markSessionsSeen(cx *core.Scope, keys []sessionKey) {
 				return
 			}
 			if marked {
-				s.store.refreshAttention()
+				s.refreshNavigation()
 			}
 			if failure != nil {
 				cx.ShowAlert(core.AlertConfig{Title: locales.MarkSessionRead(cx), Message: viewError(failure),
@@ -488,231 +142,286 @@ func (s *workspaceShell) markSessionsSeen(cx *core.Scope, keys []sessionKey) {
 	}()
 }
 
-func (s *workspaceShell) sidebarSessionSections(cx *core.Scope, model sessionActivityView, live func() sessionActivityView) []ui.SidebarSection {
-	// Bots and Sessions are parallel first-level groups. Sessions is one parent section;
-	// Needs you / Running / Unread / Recent are indented subgroups inside it, and All
-	// sessions is the parent group's bottom entry — never sibling sections.
-	//
-	// Row content is read through live() (not the snapshot above): NSGo keeps a row's
-	// Content node mounted by key while the model changes underneath it, so static
-	// titles, counts, and avatar rings would go stale when a Session changes group.
-	colors := ui.ColorsOf(cx)
-
-	findLive := func(key sessionKey) (activityRow, string, bool) {
-		m := live()
-		for _, row := range m.needs {
-			if row.sessionKey == key {
-				return row, "needs", true
-			}
+func (s *workspaceShell) markAllRead(cx *core.Scope, rows []navigationSession) core.Node {
+	var unread []navigationSession
+	for _, row := range rows {
+		if row.canMarkRead() {
+			unread = append(unread, row)
 		}
-		for _, row := range m.running {
-			if row.sessionKey == key {
-				return row, "running", true
-			}
-		}
-		for _, row := range m.unreadDone {
-			if row.sessionKey == key {
-				return row, "unread", true
-			}
-		}
-		for _, visit := range m.recent {
-			if visit.sessionKey == key {
-				return activityRow{sessionKey: key, title: visit.Title, disambiguator: visit.disambiguator}, "recent", true
-			}
-		}
-		return activityRow{}, "", false
 	}
+	if len(unread) == 0 {
+		return nil
+	}
+	return ui.IconButton{TestID: "sidebar-mark-all-read", Icon: lucide.CheckCheck, Label: locales.MarkAllSessionsRead(cx), Size: shellSizes(cx).Target, IconSize: 14, OnPress: func() { s.markSessionsSeen(cx, unread) }}
+}
 
-	subtitleFor := func(title, botID, disambiguator string) string {
-		m := live()
-		count := 0
-		for _, rows := range [][]activityRow{m.needs, m.running, m.unreadDone} {
-			for _, row := range rows {
-				if row.title == title {
-					count++
+func (s *workspaceShell) sessionSections(cx *core.Scope, sheet bool) []ui.SidebarSection {
+	var sections []ui.SidebarSection
+	for _, group := range s.store.model().SessionGroups {
+		section := ui.SidebarSection{TestID: "sessions-" + group.ID, Title: group.Label, Collapsible: true, DefaultClosed: group.CollapsedByDefault && !sheet, Actions: s.markAllRead(cx, group.Sessions)}
+		for _, row := range group.Sessions {
+			if row.Kind == "Main" && (group.ID == "other" || sheet && row.BotID == s.activeRoute().botID) {
+				continue
+			}
+			item := s.sessionRow(cx, row)
+			if row.canMarkRead() {
+				// Split sidebars keep a keyed row across groups, including its initial menu.
+				item.ID = "unread:" + item.ID
+				item.Menu = []core.Node{ui.MenuItem{Text: locales.MarkSessionRead(cx), TestID: item.TestID + "-mark-read", OnSelect: func() { s.markSessionsSeen(cx, []navigationSession{row}) }}}
+			}
+			section.Items = append(section.Items, item)
+		}
+		if len(section.Items) > 0 {
+			sections = append(sections, section)
+		}
+	}
+	return sections
+}
+
+func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) core.Node {
+	query := core.NewSignal(cx, "")
+	label := func() string {
+		if id := active().botID; id != "" {
+			return s.botName(cx, id)
+		}
+		return "All bots"
+	}
+	filter := ui.Menu{TestID: "sessions-bot-filter", LabelFunc: label, Trigger: ui.Button{TextFunc: label, Icon: lucide.ChevronDown, Variant: ui.ButtonGhost}, Children: []core.Node{
+		core.Dynamic(func(*core.Scope) core.Node {
+			item := func(id, name string) core.Node {
+				return ui.MenuItem{Text: name, Checked: func() bool { return active().botID == id }, OnSelect: func() { s.action(nativeAction{Action: "openAllSessions", BotID: id}) }}
+			}
+			items := core.Group{item("", "All bots")}
+			for _, bot := range s.store.model().Bots {
+				items = append(items, item(bot.ID, bot.Name))
+			}
+			return items
+		}),
+	}}
+	kind := core.NewSignal(cx, "All kinds")
+	kindFilter := ui.Menu{TestID: "sessions-kind-filter", LabelFunc: kind.Get, Trigger: ui.Button{TextFunc: kind.Get, Icon: lucide.ChevronDown, Variant: ui.ButtonGhost}}
+	for _, name := range append([]string{"All kinds"}, sessionKinds...) {
+		kindFilter.Children = append(kindFilter.Children, ui.MenuItem{Text: name, Checked: func() bool { return kind.Get() == name }, OnSelect: func() { kind.Set(name) }})
+	}
+	filtered := func() []navigationSession {
+		var rows []navigationSession
+		bot, needle := active().botID, strings.ToLower(strings.TrimSpace(query.Get()))
+		for _, group := range s.store.model().SessionGroups {
+			for _, row := range group.Sessions {
+				if bot != "" && row.BotID != bot && !slices.Contains(row.SourceBotIDs, bot) || kind.Get() != "All kinds" && row.Kind != kind.Get() {
+					continue
+				}
+				if strings.Contains(strings.ToLower(row.Title), needle) || strings.Contains(strings.ToLower(s.botName(cx, row.BotID)), needle) {
+					rows = append(rows, row)
 				}
 			}
 		}
-		for _, visit := range m.recent {
-			if visit.Title == title {
-				count++
-			}
-		}
-		if count <= 1 {
-			return ""
-		}
-		parts := []string{s.botName(cx, botID)}
-		if disambiguator != "" {
-			parts = append(parts, disambiguator)
-		}
-		return strings.Join(parts, " · ")
+		return rows
 	}
-
-	markAllButtonSize := func() core.Points {
-		if touchPlatform(cx) {
-			return 44
+	action := newViewAction(cx, s)
+	pending := make(map[string]string)
+	forkEntries := make(map[string]int64)
+	run := func(op string, session navigationSession) {
+		targetBot := session.BotID
+		path := sessionPath(targetBot, session.ID)
+		key := path + "/" + op
+		requestID := pending[key]
+		if requestID == "" {
+			requestID = uuid.NewV7().String()
+			pending[key] = requestID
 		}
-		return 24
-	}
-	headingItem := func(title, group, testID string) ui.SidebarItem {
-		label := func() string {
-			m := live()
-			count := 0
-			switch group {
-			case "needs":
-				count = len(m.needs)
-			case "running":
-				count = len(m.running)
-			case "unread":
-				count = len(m.unreadDone)
-			case "recent":
-				count = len(m.recent)
+		var fork api.ForkSession201JSONResponse
+		entry := forkEntries[key]
+		noHistory := locales.NoForkHistory(cx)
+		action.run(func(ctx context.Context) error {
+			switch op {
+			case "clear":
+				return s.client.doJSON(ctx, http.MethodPost, path+"/clear", api.ClearContextJSONRequestBody{Id: requestID}, nil)
+			case "compact":
+				return s.client.doJSON(ctx, http.MethodPost, path+"/compact", api.CompactSessionJSONRequestBody{Id: &requestID}, nil)
+			case "fork":
+				if entry == 0 {
+					var err error
+					entry, err = s.latestForkEntry(ctx, path)
+					if err != nil {
+						return err
+					}
+					if entry == 0 {
+						return errors.New(noHistory)
+					}
+				}
+				return s.client.doJSON(ctx, http.MethodPost, path+"/fork", api.ForkSessionJSONRequestBody{EntryId: entry, Id: &requestID}, &fork)
 			}
-			return fmt.Sprintf("%s (%d)", title, count)
-		}
-		children := []core.Node{
-			core.Text{ContentFunc: label, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium, FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
-		}
-		if group == "unread" {
-			children = append(children,
-				core.View{Style: core.Style{FlexGrow: 1}},
-				ui.IconButton{
-					TestID: "sidebar-mark-all-read", Icon: lucide.CheckCheck, Label: locales.MarkAllSessionsRead(cx),
-					// The glyph stays 12pt; on touch platforms the button box grows to a
-					// 44pt target (Size is the hit box; the framework does not enlarge it).
-					Size:     markAllButtonSize(),
-					IconSize: 12,
-					OnPress: func() {
-						keys := make([]sessionKey, 0)
-						for _, row := range live().unreadDone {
-							keys = append(keys, row.sessionKey)
-						}
-						s.markSessionsSeen(cx, keys)
-					},
-				},
-			)
-		}
-		return ui.SidebarItem{
-			ID: "session-group:" + testID, Text: label(), TextFunc: label, TestID: testID,
-			Content: core.View{
-				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Edges{Top: 4, Bottom: 1}},
-				Children: children,
-			},
-		}
-	}
-
-	rowContent := func(key sessionKey, fallbackTitle string) core.Node {
-		titleFunc := func() string {
-			if row, _, ok := findLive(key); ok {
-				return row.title
+			return nil
+		}, func(err error) {
+			if err != nil && entry > 0 {
+				forkEntries[key] = entry
 			}
-			return fallbackTitle
-		}
-		subtitleFunc := func() string {
-			if row, _, ok := findLive(key); ok {
-				return subtitleFor(row.title, row.BotID, row.disambiguator)
+			if err == nil {
+				delete(pending, key)
+				delete(forkEntries, key)
+				s.refreshNavigation()
+				if fork.SessionId > 0 {
+					s.action(nativeAction{Action: "openSession", BotID: targetBot, SessionID: fork.SessionId})
+				}
 			}
-			return ""
-		}
-		texts := []core.Node{
-			core.Text{ContentFunc: titleFunc, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail})},
-			core.Show{When: func() bool { return subtitleFunc() != "" }, Then: func(*core.Scope) core.Node {
-				return core.Text{ContentFunc: subtitleFunc, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)}
-			}},
-		}
-		sizes := shellSizes(cx)
-		rowGap := core.Points(10)
-		rowMin := core.Points(36)
-		if touchPlatform(cx) {
-			rowGap = 12
-			rowMin = sizes.RowMin
-		}
-		avatar := core.Dynamic(func(*core.Scope) core.Node {
-			row, group, ok := findLive(key)
-			if !ok {
-				return sessionStatusGlyph(cx, sizes.Avatar, "", "", false)
-			}
-			return sessionStatusGlyph(cx, sizes.Avatar, avatarRing(group), avatarDot(row, group), group == "recent")
 		})
-		return core.View{
-			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: rowGap, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(rowMin)},
-			Children: []core.Node{avatar, core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1}, Children: texts}},
-		}
 	}
 
-	item := func(row activityRow, group string) ui.SidebarItem {
-		id := row.route().path()
-		if row.main {
-			id = "session:" + id
-		}
-		item := ui.SidebarItem{
-			ID: id, Text: row.title,
-			Content: rowContent(row.sessionKey, row.title),
-			TestID:  fmt.Sprintf("sidebar-session-%s-%d", row.BotID, row.ID),
-		}
-		if group == "unread" {
-			key := row.sessionKey
-			item.Menu = []core.Node{ui.MenuItem{
-				Text: locales.MarkSessionRead(cx), TestID: fmt.Sprintf("sidebar-session-%s-%d-mark-read", key.BotID, key.ID),
-				OnSelect: func() { s.markSessionsSeen(cx, []sessionKey{key}) },
-			}}
-		}
-		return item
-	}
-
-	section := ui.SidebarSection{Title: locales.Sessions(cx), TestID: "sidebar-sessions"}
-
-	if len(model.needs) > 0 {
-		section.Items = append(section.Items, headingItem(locales.SessionNeedsYou(cx), "needs", "sidebar-sessions-needs"))
-		for _, row := range model.needs {
-			section.Items = append(section.Items, item(row, "needs"))
-		}
-	}
-	if len(model.running) > 0 {
-		section.Items = append(section.Items, headingItem(locales.SessionRunning(cx), "running", "sidebar-sessions-running"))
-		for _, row := range model.running {
-			section.Items = append(section.Items, item(row, "running"))
-		}
-	}
-	if len(model.unreadDone) > 0 {
-		section.Items = append(section.Items, headingItem(locales.SessionUnread(cx), "unread", "sidebar-sessions-unread"))
-		for _, row := range model.unreadDone {
-			section.Items = append(section.Items, item(row, "unread"))
-		}
-	}
-	if len(model.recent) > 0 {
-		section.Items = append(section.Items, headingItem(locales.SessionRecent(cx), "recent", "sidebar-sessions-recent"))
-		for _, visit := range model.recent {
-			section.Items = append(section.Items, ui.SidebarItem{
-				ID: visit.sessionKey.route().path(), Text: visit.Title,
-				Content: rowContent(visit.sessionKey, visit.Title),
-				TestID:  fmt.Sprintf("sidebar-session-%s-%d", visit.BotID, visit.ID),
-			})
-		}
-	}
-	// All sessions is the Sessions group's own bottom entry, below every subgroup. Same first
-	// column and row geometry as the Bot and Session rows above it.
-	allSizes := shellSizes(cx)
-	allGap := core.Points(10)
-	allMin := core.Points(36)
-	iconSize := core.Points(16)
-	if touchPlatform(cx) {
-		allGap = 12
-		allMin = allSizes.RowMin
-		iconSize = 20
-	}
-	section.Items = append(section.Items, ui.SidebarItem{
-		ID: "/sessions", Text: locales.AllSessions(cx), TestID: "sidebar-all-sessions",
-		Content: core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: allGap, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(allMin)},
-			Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(allSizes.Avatar), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(lucide.Activity, iconSize, colors.Muted)}},
-				core.Text{Content: locales.AllSessions(cx), MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), TextOverflow: core.EllipsizeTail})},
-			},
-		},
+	labels := map[string]string{"fork": locales.ForkSession(cx), "compact": locales.CompactSession(cx), "clear": locales.ClearMain(cx), "markRead": locales.MarkSessionRead(cx)}
+	rows := core.Each(filtered, func(row navigationSession) string { return row.action().key() }, func(row *core.Scope, read func() navigationSession, _ func() int) core.Node {
+		menu := core.Dynamic(func(*core.Scope) core.Node {
+			c := read()
+			if len(c.Actions) == 0 || !notificationSegment(c.BotID) || c.ID <= 0 {
+				return nil
+			}
+			m := ui.Menu{TestID: "session-actions-" + strconv.FormatInt(c.ID, 10), Trigger: ui.Button{Icon: lucide.Ellipsis, Label: locales.SessionActions(row), Variant: ui.ButtonGhost}}
+			for _, op := range c.Actions {
+				if labels[op] == "" || op == "clear" && c.Kind != "Main" {
+					continue
+				}
+				m.Children = append(m.Children, ui.MenuItem{Text: labels[op], Disabled: action.busy.Get, OnSelect: func() {
+					switch op {
+					case "clear":
+						row.ShowAlert(core.AlertConfig{Title: locales.ClearMain(row), Message: locales.ClearMainConfirm(row), Cancelable: true, Actions: []core.AlertAction{{Label: locales.NavCancel(row)}, {Label: locales.ClearMain(row)}}}, func(i int) {
+							if i == 1 {
+								run(op, c)
+							}
+						})
+					case "markRead":
+						s.markSessionsSeen(cx, []navigationSession{c})
+					default:
+						run(op, c)
+					}
+				}})
+			}
+			return m
+		})
+		return ui.FormRow{LeadingWidth: shellSizes(row).Avatar, Leading: core.Dynamic(func(inner *core.Scope) core.Node { return read().glyph(inner) }), TitleFunc: func() string {
+			if read().Kind == "Main" {
+				return locales.MainChat(row)
+			}
+			return read().Title
+		}, DetailFunc: func() string {
+			c := read()
+			_, _, status := sessionStatus(row, api.SessionActivityState(c.State))
+			return s.botName(row, c.BotID) + " · " + c.Kind + " · " + status
+		}, OnPress: func() { s.action(read().action()) }, Control: menu}
 	})
-	return []ui.SidebarSection{section}
+	return viewScroll("sessions-view", ui.Input{TestID: "sessions-search", Label: "Search sessions", Placeholder: "Search title or Bot name", Value: query.Get, OnChange: query.Set},
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{filter, kindFilter, core.Dynamic(func(*core.Scope) core.Node { return s.markAllRead(cx, filtered()) })}},
+		action.feedback(), ui.FormSection{Children: []core.Node{rows}})
 }
-func activityUnread(state api.SessionActivityState) bool {
-	return state == api.SessionActivityStateDone || state == api.SessionActivityStateFailed
+
+func (s *workspaceShell) latestForkEntry(ctx context.Context, path string) (int64, error) {
+	readCtx, cancel := context.WithTimeout(ctx, workspaceRequestTimeout)
+	defer cancel()
+	var snapshot *transcriptEvent
+	err := s.client.readTranscript(readCtx, path, func(e transcriptEvent) {
+		if e.Type == "snapshot" {
+			snapshot = &e
+			cancel()
+		}
+	})
+	if snapshot == nil {
+		return 0, err
+	}
+	if id := finishedAssistantEntry(snapshot.Items); id > 0 {
+		return id, nil
+	}
+	for before := snapshot.HistoryBefore; before > 0; {
+		var page engine.History
+		err := s.client.doJSON(ctx, http.MethodGet, path+"/history?before="+strconv.FormatInt(before, 10), nil, &page)
+		if err != nil {
+			return 0, err
+		}
+		if id := finishedAssistantEntry(page.Items); id > 0 {
+			return id, nil
+		}
+		if page.NextBefore >= before {
+			break
+		}
+		before = page.NextBefore
+	}
+	return 0, nil
+}
+
+func finishedAssistantEntry(items []engine.Item) int64 {
+	// A single committed assistant entry can contain both text and tool
+	// calls. Forking there would copy a call without its result.
+	tools := make(map[int64]bool)
+	for _, item := range items {
+		if item.Kind == "tool" {
+			tools[item.EntryID] = true
+		}
+	}
+	var entry int64
+	for _, item := range items {
+		if item.Kind == "assistant" && !tools[item.EntryID] {
+			entry = max(entry, item.EntryID)
+		}
+	}
+	return entry
+}
+
+func (s *workspaceShell) sessionsSheet(cx *core.Scope) core.Node {
+	return nativeDialog{TestID: "sessions-sheet", Open: s.sessionsOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { s.sessionsOpen.Set(open) }, Label: locales.Sessions(cx),
+		Style: core.Style{Height: core.Pct(80)}, Children: []core.Node{
+			ui.Sidebar{TestID: "sheet-sessions", OnSelect: s.selectAction, SectionsFunc: func() []ui.SidebarSection {
+				id := s.activeRoute().botID
+				sections := s.sessionSections(cx, true)
+				if id != "" {
+					sections = append([]ui.SidebarSection{{Title: s.botName(cx, id), Items: []ui.SidebarItem{{ID: nativeAction{Action: "openSession", BotID: id}.key(), Text: locales.MainChat(cx), Menu: s.botMenu(cx, id, false)}}}}, sections...)
+				}
+				return append(sections, ui.SidebarSection{Items: []ui.SidebarItem{{ID: "sessions", Text: locales.AllSessions(cx)}}})
+			}},
+		}}
+}
+
+const sessionStalledState api.SessionActivityState = "stalled"
+
+// sessionStatus supplies the same icon and label to each native session surface.
+func sessionStatus(cx *core.Scope, state api.SessionActivityState) (func() *core.SVG, func() core.Color, string) {
+	colors := ui.ColorsOf(cx)
+	switch state {
+	case api.SessionActivityStateAttention:
+		return lucide.MessageCircleQuestionMark, colors.Warn, locales.SessionNeedsYou(cx)
+	case sessionStalledState:
+		return lucide.TriangleAlert, colors.Warn, locales.Stalled(cx)
+	case api.SessionActivityStateRunning:
+		return lucide.LoaderCircle, colors.Accent, locales.SessionRunning(cx)
+	case api.SessionActivityStateOffline:
+		return lucide.Unplug, colors.Muted, locales.SessionOffline(cx)
+	case api.SessionActivityStateDone:
+		return lucide.CircleCheck, colors.Up, locales.SessionDone(cx)
+	case api.SessionActivityStateFailed:
+		return lucide.CircleX, colors.Danger, locales.SessionFailed(cx)
+	case api.SessionActivityStateQueued:
+		return lucide.CircleDashed, colors.Muted, locales.SessionQueued(cx)
+	case api.SessionActivityStateIdle:
+		return lucide.Circle, colors.Muted, locales.Idle(cx)
+	}
+	return lucide.Circle, colors.Muted, locales.Idle(cx)
+}
+
+// sessionStatusIcon keeps the running indicator in motion unless the Owner reduces motion.
+func sessionStatusIcon(cx *core.Scope, state api.SessionActivityState, size core.Points) core.Node {
+	if state == "" {
+		return ui.Icon(lucide.MessageCircle, size, ui.ColorsOf(cx).Muted)
+	}
+	icon, tint, _ := sessionStatus(cx, state)
+	if state != api.SessionActivityStateRunning {
+		return ui.Icon(icon, size, tint)
+	}
+	return core.Dynamic(func(inner *core.Scope) core.Node {
+		style := core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink}
+		if !ui.ReduceMotion(inner) {
+			turn := core.NewAnimatedValue(inner, 0)
+			inner.StartAnimation(core.ValueKeyframes(turn, core.KeyframeTiming{
+				Duration: time.Second, Iterations: core.Forever, Easing: core.Easing{Bezier: core.Linear},
+			}, core.Stops(0, 360)...), nil)
+			style.Animated = &core.AnimatedStyle{Rotate: turn}
+		}
+		return core.View{Style: style, Children: []core.Node{ui.Icon(icon, size, tint)}}
+	})
 }

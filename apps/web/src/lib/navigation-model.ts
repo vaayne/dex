@@ -1,0 +1,223 @@
+import { createContext, useContext, useMemo } from "react";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
+import {
+  getMainSessionOptions,
+  getSettingsOptions,
+  listBotsOptions,
+  listSessionsOptions,
+  listArtifactsOptions,
+} from "../api/generated/@tanstack/react-query.gen";
+import type { Bot, Artifact, Session, BoardAttention } from "../api/generated/types.gen";
+import { activity } from "./activity";
+import { attentionItems, boardAttentionOptions, heldEventsOptions } from "./board-attention";
+import { useNow } from "./clock";
+import { sessionActions, type NavigationModel } from "./native-host";
+import { sessionKey, useRecentSessions, type RecentSession } from "./recent-sessions";
+import { sessionDisplayTitle } from "./session-title";
+import {
+  type SessionState,
+  indexSessions,
+  sessionKind,
+  sessionState,
+  refreshRunningSessions,
+} from "./sessions";
+
+export function buildNavigationModel(input: {
+  bots: Pick<Bot, "id" | "name" | "avatar">[];
+  board?: BoardAttention;
+  visits: RecentSession[];
+  now: number;
+  attention: number;
+  errors: number;
+  currentBotId?: string;
+  sessionId?: number;
+  artifacts?: Pick<Artifact, "id" | "name" | "version" | "botId" | "sessionId">[];
+  lists?: Session[][];
+}) {
+  const { bots, board, visits, now, attention, errors, currentBotId, sessionId, lists } = input;
+  const currentKey = sessionId ? currentBotId + ":" + sessionId : undefined;
+  const groups = activity(board, now, visits, currentKey);
+  const sessionGroups: NavigationModel["sessionGroups"] = [];
+  const history = indexSessions(bots, lists ?? []);
+
+  type Row = NavigationModel["sessionGroups"][number]["sessions"][number];
+
+  const rowOf = (
+    row: { botId: string; id: number; title: string; main?: boolean },
+    state?: SessionState,
+    unread = false,
+    markRead = false,
+  ): Row => {
+    const key = sessionKey(row);
+    const entry = history.get(key);
+    history.delete(key);
+    const session = entry?.session;
+    const actions: Row["actions"] = [];
+
+    if (session) {
+      actions.push("fork");
+
+      if (!session.busy) {
+        actions.push("compact");
+
+        if (session.main) actions.push("clear");
+      }
+    }
+
+    if (markRead) actions.push("markRead");
+
+    return {
+      botId: row.botId,
+      id: row.id,
+      title: sessionDisplayTitle(session ?? row),
+      state: state ?? (session ? sessionState(session, now) : "idle"),
+      unread,
+      sourceBotIds: entry ? [...entry.sources] : [row.botId],
+      kind: session ? sessionKind(session) : row.main ? "Main" : "Session",
+      actions,
+    };
+  };
+
+  for (const [id, label] of [
+    ["needs", "Needs you"],
+    ["running", "Running"],
+    ["unreadDone", "Unread results"],
+    ["recent", "Recent"],
+  ] as const) {
+    const sessions = groups[id].map((row) =>
+      rowOf(row, "state" in row ? row.state : undefined, "unread" in row && row.unread, id === "unreadDone"),
+    );
+
+    if (sessions.length) sessionGroups.push({ id, label, collapsedByDefault: false, sessions });
+  }
+
+  const currentVisit = visits.find(
+    (visit) =>
+      sessionKey(visit) === currentKey && !groups.status.some((row) => sessionKey(row) === currentKey),
+  );
+
+  const remaining = Array.from(history.values())
+    .sort((a, b) => b.session.updatedAt - a.session.updatedAt)
+    .map(({ session }) => rowOf(session));
+
+  if (remaining.length)
+    sessionGroups.push({
+      id: "other",
+      label: "Other sessions",
+      collapsedByDefault: true,
+      sessions: remaining,
+    });
+
+  const model: NavigationModel = {
+    items: [
+      { id: "bots" },
+      { id: "board", badge: attention },
+      { id: "integrations" },
+      { id: "settings", badge: errors },
+      { id: "sessions" },
+    ],
+    bots: bots.map((bot) => ({
+      id: bot.id!,
+      name: bot.name,
+      avatar: bot.avatar,
+      unread: groups.status.filter((row) => row.botId === bot.id && (row.unread || row.state === "attention"))
+        .length,
+      actions: sessionActions,
+    })),
+    currentBotId,
+    currentSessionId: sessionId,
+    sessionGroups,
+    artifacts: sessionId
+      ? (input.artifacts ?? []).map(({ id, name, version, botId, sessionId: source }) => ({
+          id,
+          name,
+          version,
+          botId,
+          sessionId: source,
+        }))
+      : [],
+  };
+
+  return { model, groups, currentVisit };
+}
+
+export function useNavigationModel(embedded: boolean) {
+  const path = useRouterState({ select: (state) => state.location.pathname });
+  const [, area, id, section, segment] = path.split("/");
+  const currentBotId = area === "b" ? id : undefined;
+  const botId = currentBotId ?? "";
+  const bots = useQuery(listBotsOptions());
+  const board = useQuery(boardAttentionOptions());
+  const held = useQuery(heldEventsOptions());
+  const settings = useQuery(getSettingsOptions());
+
+  const allBots = embedded ? (bots.data?.bots ?? []) : [];
+
+  const mains = useQueries({
+    queries: (embedded ? allBots.map((bot) => bot.id!) : botId && !section ? [botId] : []).map((mainBotId) =>
+      getMainSessionOptions({ path: { botId: mainBotId } }),
+    ),
+    combine: (rows) => rows.map((row) => row.data),
+  });
+
+  const sessionId = !botId
+    ? undefined
+    : !section
+      ? mains[embedded ? allBots.findIndex((bot) => bot.id === botId) : 0]?.id
+      : section === "s"
+        ? Number(segment)
+        : undefined;
+
+  const artifacts = useQuery({
+    ...listArtifactsOptions({ query: { botId, sessionId: sessionId!, includeDescendants: true } }),
+    enabled: Boolean(sessionId),
+  });
+
+  const lists = useQueries({
+    queries: allBots.map((bot) => ({
+      ...listSessionsOptions({ path: { botId: bot.id! } }),
+      refetchInterval: refreshRunningSessions,
+    })),
+    combine: (rows) => rows.map((row) => row.data?.sessions ?? []),
+  });
+
+  const now = useNow();
+  const visits = useRecentSessions();
+  const { count: attention } = attentionItems(board.data, held.data);
+  const errors = settings.data?.providers.filter((p) => p.error).length ?? 0;
+
+  const navigation = useMemo(
+    () =>
+      buildNavigationModel({
+        bots: bots.data?.bots ?? [],
+        board: board.data,
+        visits,
+        now,
+        attention,
+        errors,
+        currentBotId,
+        sessionId,
+        artifacts: artifacts.data?.artifacts,
+        lists: lists.map((list, i) => (mains[i] ? [mains[i], ...list] : list)),
+      }),
+    [
+      bots.data,
+      board.data,
+      visits,
+      now,
+      attention,
+      errors,
+      currentBotId,
+      sessionId,
+      artifacts.data,
+      lists,
+      mains,
+    ],
+  );
+
+  return { ...navigation, bots, board, attention, errors, sessionId, sources: artifacts.data?.artifacts };
+}
+
+export const NavigationContext = createContext<ReturnType<typeof useNavigationModel> | null>(null);
+export const useNavigation = () => useContext(NavigationContext)!;

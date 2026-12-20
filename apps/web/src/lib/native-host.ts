@@ -1,10 +1,66 @@
 import { z } from "zod";
 import { createContext, type MouseEvent, useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import type { SessionState } from "./sessions";
 import type { BoardAttention } from "../api/generated/types.gen";
 
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
+const navigationItems = ["bots", "board", "integrations", "settings", "sessions"] as const;
+
+export const sessionActions = [
+  "openSession",
+  "openAllSessions",
+  "newSession",
+  "openArtifacts",
+  "openBotSettings",
+  "openRunner",
+  "openAutomations",
+] as const;
+
+type NavigationItem = (typeof navigationItems)[number];
+
+type SessionAction = (typeof sessionActions)[number];
+
+type SessionCommand = "fork" | "compact" | "clear" | "markRead";
+
+type SessionKind = ReturnType<typeof import("./sessions").sessionKind>;
+
+export type NavigationModel = {
+  currentSessionId?: number;
+  items: { id: NavigationItem; badge?: number }[];
+  bots: { id: string; name: string; avatar?: string; unread?: number; actions: readonly SessionAction[] }[];
+  currentBotId?: string;
+  artifacts: { id: string; name: string; version: number; botId: string; sessionId: number }[];
+  sessionGroups: {
+    id: string;
+    label: string;
+    collapsedByDefault: boolean;
+    sessions: {
+      sourceBotIds: string[];
+      kind: SessionKind;
+      actions: SessionCommand[];
+      botId: string;
+      id: number;
+      title: string;
+      state: SessionState;
+      unread: boolean;
+    }[];
+  }[];
+};
+
+const actionSchema = z.object({
+  action: z.enum([...navigationItems, ...sessionActions, "refreshNavigation"]),
+  botId: z
+    .string()
+    .regex(/^[\w-]+$/)
+    .optional(),
+  sessionId: z.int().positive().optional(),
+});
+
+export type NativeAction = z.infer<typeof actionSchema>;
+
 type HostMessage =
+  | { op: "navigationModel"; model: NavigationModel }
   | { op: "tailRemote"; url?: string; x?: number; y?: number; width?: number; height?: number }
   | { op: "tailRemoteExternal"; url: string }
   | { op: "embeddedQuota"; route: string; quota: QuotaSummary | null }
@@ -692,6 +748,7 @@ export function listenToEmbeddedShell(
     onShare?: (share: NativeShare) => void;
     onBack?: () => void;
     onReady?: () => void;
+    onAction?: (action: NativeAction) => void;
     onCanvasVisible?: (visible: boolean) => void;
   } = {},
 ) {
@@ -718,6 +775,8 @@ export function listenToEmbeddedShell(
 
   window.addEventListener("dex-native-back", () => handlers.onBack?.(), { signal });
   window.addEventListener("dex-host-ready", ready, { signal });
+  const action = nativeDetail(actionSchema, (value) => handlers.onAction?.(value));
+  window.addEventListener("dex-native-action", action, { signal });
   window.addEventListener("dex-native-canvas-visible", canvasVisibility, { signal });
   window.addEventListener("dex-native-app-info", appInfo, { signal });
   ready();

@@ -17,17 +17,14 @@ Dex uses a native shell with one warm WebView for each open workspace. See
 
 - **Native shell:** All platforms share one responsive `SidebarShell` driven by
   window size. Mobile (`width < 640` or `height < 500`) uses bottom tabs on
-  iOS and Android. On touch tablets, Pad (`640 <= width < 1024` and
-  `height >= 500`) and Desktop (`width >= 1024` and `height >= 500`) both dock
-  the full sidebar clamped to 320-360pt, with no icon rail or covering drawer
-  and at least 44pt touch targets. Pointer Pad keeps the 56pt rail. macOS
-  also has a drawer at both sizes. Desktop docks the sidebar for every
-  platform. Only macOS can collapse it.
+  iOS and Android. At Pad width (640 to 1023 pt with at least 500 pt
+  height), iPad docks the full sidebar. Android and pointer windows use
+  a rail and drawer. Desktop docks the sidebar at 1024 pt or wider.
+  Only macOS can collapse it.
   NSGo owns the macOS
   title bar, material, and menus. Native owns the sidebar/rail/drawer,
-  Live Sessions, All sessions, Search, and the header (the `[Bot ▾]` menu,
-  chat actions, Session artifacts, and the always-present live status pill).
-- **Warm canvas:** Mount one `DexEmbedded/1` WebView on the first Web route.
+  Sessions, Search, and the header.
+- **Warm canvas:** Mount one `DexEmbedded/1` WebView at workspace startup.
   It stays mounted across layout tier
   changes and shows Chat, Board, Task Detail, Artifacts, Integrations, and
   configuration pages.
@@ -120,10 +117,9 @@ not UI state. Quick Ask and the native store use the same workspace client.
   return to Bots. All sessions returns to its source across filter changes.
   On iPhone, swipe from the leading edge for the same action.
 - **Search:** `Cmd+K` or the native Search button opens `CommandDialog`. It
-  includes Bots, open questions, owner reviews, workspace pages, macOS
-  Quick Ask, and **Check for App Updates…** when the build supports in-app
-  checks (`ManagedSelf` or `ManagedPage`). It routes directly inside the
-  native window.
+  filters the navigation model locally. Questions appear under Sessions.
+  Find Tasks on Board or in Web search. The dialog also offers Switch
+  Workspace, Quick Ask on macOS and Check for App Updates where available.
 - **Appearance:** Settings → General stores and updates the choice of System,
   Light, or Dark through the `appearance` host message. Dex restores it at
   launch and sends `dex-native-appearance` to the ready pane. The widget
@@ -147,9 +143,11 @@ not UI state. Quick Ask and the native store use the same workspace client.
   Closing quota details returns keyboard focus to the entry or to the control
   that opened the drawer if the drawer has closed.
   On phones, the embedded General page shows quota above its settings.
-  A report cannot replace a native page or an outbound route that Web has not
-  confirmed. A return to the confirmed route only shows the canvas again.
-  Web sends `openNativeRoute` for native pages and `authRequired` on a 401.
+  The host sends `dex-native-action` for selections. Web resolves routes.
+  While a native list is visible, the host accepts a Chat handoff through
+  `openNativeRoute` only from a ready pane with a confirmed route and no
+  pending navigation. Other Web destinations require a selection before
+  a route report can replace the list. Web sends `authRequired` on a 401.
 - **MCP OAuth and files:** The ready pane can request `mcpOAuth` with the start
   URL and nonce. The host opens the system session only for the workspace
   origin or local relay. It checks the callback and nonce before sending
@@ -238,41 +236,23 @@ for the server contract.
 
 ## Native workspace views
 
-- **Bots and Sessions:** Create a Bot from Bots, the sidebar, rail, or drawer. The
-  global section lists Board, Automations (`/automations`, with `?bot=$botId`
-  filter; `/b/$botId/automations` canonicalizes here), Artifacts, and
-  Integrations. Bot rows show `[BotAvatar] [name] [status dot]` with a desktop
-  context menu and no inline action buttons. On touch tablets, the docked
-  sidebar adds a Sessions section below Bots for the active Bot (Main chat and
-  live child Sessions from Board attention, capped at eight, plus All
-  sessions); the pointer sidebar and drawer embed no Sessions section. The
-  docked footer is a separate status area: CLI quota above the connected
-  server/workspace row and Settings, set off by a rule from navigation. The
-  header always shows the compact live status
-  pill at the far right across Desktop, Pad, and Mobile. Below 640pt wide or 500pt high,
-  Activity opens a bottom sheet. Otherwise, a 300pt panel overlays the right
-  edge below 1280pt and docks at 1280pt or wider. Navigation closes a sheet
-  or overlay and keeps a docked panel open. The app remembers the panel state
-  across launches. The Mobile sheet leaves this preference unchanged.
-  Command-period toggles Activity on macOS. The list uses the cross-Bot
-  [Activity rules](sessions.md#activity-entry). Only a title report for the
-  current, loaded non-Main Session records a native visit.
-- **All sessions:** Open `/sessions` from Activity (**All sessions**) or the
-  header `[Bot ▾]` menu. The Bot context menu or a
-  legacy `/b/{botId}/sessions` link opens the list with that Bot selected.
-  The list loads on demand, refreshes on the session topic, and searches by
-  title or Bot name. Its row menu forks or compacts a Session or clears Main
-  for its executing Bot. If the open Bot is deleted, the native view opens
-  the default Bot.
-- **Bot header:** Main Chat, child Sessions, and Bot sub-pages render a
-  `[BotAvatar + Bot name + ChevronDown]` dropdown menu (`Main chat`,
-  `Bot settings`, `Automations`, `All sessions`). Child Sessions show
-  `/ Session` and origin/parent metadata after it; Bot sub-pages show their
-  breadcrumbs after it. Chat headers render New isolated session (`SquarePen`),
-  Session artifacts (`FolderOpen`, always visible, showing the count only when
-  `> 0`, querying `includeDescendants=true`), and Desktop Wide reading width
-  (`Maximize2`/`Minimize2`) separated by a vertical divider from the live
-  status pill.
+- **Bots and Sessions:** Web sends `navigationModel` with root items, badges,
+  Bots, the current Bot, Session groups and Session Artifacts. Each update
+  replaces the previous snapshot. Until the first snapshot arrives, the
+  shell shows a loading message. If the pane or model stays unavailable,
+  **Reload** starts a new pane. A host reset restarts the same two-second warning.
+  Pull to refresh sends `refreshNavigation` to Web and keeps the pane mounted.
+- **Sessions:** Tap the Chat title on a phone or the Sessions entry in the
+  Android rail to open a sheet. The iPad sidebar has a collapsible group.
+  The desktop sidebar and drawer show groups from the same model.
+  **All sessions** filters by title, kind and Bot. Delegated rows match both
+  the source Bot and the executing Bot. The executing Bot owns the action.
+  Web supplies the available actions. Native keeps the controls for Fork,
+  Compact, Clear Main and marking one or all unread results as read.
+- **Bot menu:** Row and header menus use the same action order from Web.
+  The Chat header shows the Artifact count. The popover preserves query
+  order and compares the source Bot and Session with the resolved current
+  IDs. Main has a real Session ID even when its route omits it.
 - **Board and Task Detail:** Board loads task lists on demand and keeps attention
   data in the native store. A question opens its Chat. An owner review opens Task
   Detail. An approval uses the review sequence shown on that screen. If the

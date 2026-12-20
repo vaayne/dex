@@ -1,6 +1,6 @@
 import { QuotaButton } from "./provider-quota";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   Cable,
@@ -14,16 +14,12 @@ import {
   Search,
   Settings,
 } from "lucide-react";
-import type { BoardAttentionSession, Bot } from "../api/generated/types.gen";
-import {
-  getSettingsOptions,
-  listBotsOptions,
-  markSessionSeenMutation,
-} from "../api/generated/@tanstack/react-query.gen";
-import { activity } from "../lib/activity";
-import { boardAttentionOptions, type BotStatus } from "../lib/board-attention";
-import { useNow } from "../lib/clock";
-import { sessionKey, useRecentSessions } from "../lib/recent-sessions";
+import type { Bot } from "../api/generated/types.gen";
+import { markSessionSeenMutation } from "../api/generated/@tanstack/react-query.gen";
+import { useNavigation } from "../lib/navigation-model";
+import { type BotStatus } from "../lib/board-attention";
+
+import { sessionKey } from "../lib/recent-sessions";
 import { sessionDisplayTitle } from "../lib/session-title";
 import { BotContext } from "../lib/bot-scope";
 import { refreshBoardAttention } from "../lib/queries";
@@ -72,7 +68,6 @@ export function Sidebar({
   compact: savedCompact = false,
   mobileDrawer = false,
   resize,
-  sessions,
 }: {
   path: string;
   openBot?: string;
@@ -85,10 +80,8 @@ export function Sidebar({
   compact?: boolean;
   mobileDrawer?: boolean;
   resize?: SidebarResize;
-  /** Live Sessions for the open Bot. Only the docked touch-Pad sidebar passes these. */
-  sessions?: readonly BoardAttentionSession[];
 }) {
-  const bots = useQuery(listBotsOptions());
+  const { bots } = useNavigation();
   const [creating, setCreating] = useState(false);
   const [area] = path.split("/").filter(Boolean);
   const sidebar = useRef<HTMLElement>(null);
@@ -316,20 +309,11 @@ export function Sidebar({
             </p>
           ) : null}
         </nav>
-        {sessions && openBot && !compact ? (
-          <SessionsNav
-            path={path}
-            botId={openBot}
-            sessions={sessions}
-            mobileDrawer={mobileDrawer}
-            onNavigate={onNavigate}
-          />
-        ) : null}
         <SidebarSessionGroups
           bots={bots.data?.bots ?? []}
           compact={compact}
           mobileDrawer={mobileDrawer}
-          currentKey={currentSessionKey(path)}
+
           onNavigate={onNavigate}
         />
       </div>
@@ -379,29 +363,25 @@ export function Sidebar({
  * a Task marker. Unread rows can be marked read in place, one at a time or all at once. The compact
  * rail shows the same avatars as icon buttons.
  */
-function currentSessionKey(path: string) {
-  const match = /^\/b\/([^/]+)\/s\/(\d+)/.exec(path);
-
-  return match ? `${decodeURIComponent(match[1]!)}:${match[2]}` : undefined;
-}
-
 function SidebarSessionGroups({
   bots,
   compact,
   mobileDrawer,
-  currentKey,
   onNavigate,
 }: {
   bots: Bot[];
   compact: boolean;
   mobileDrawer?: boolean;
-  currentKey?: string;
   onNavigate?: () => void;
 }) {
-  const board = useQuery(boardAttentionOptions());
-  const now = useNow();
-  const visits = useRecentSessions();
-  const { needs, running, unreadDone, recent } = activity(board.data, now, visits, currentKey);
+  const {
+    board,
+    model,
+    currentVisit,
+    groups: { needs, running, unreadDone, recent: visits },
+  } = useNavigation();
+
+  const recent = mobileDrawer && currentVisit ? [currentVisit, ...visits] : visits;
   const seen = useMutation(markSessionSeenMutation());
 
   const markRead = (session: (typeof unreadDone)[number]) => {
@@ -489,7 +469,8 @@ function SidebarSessionGroups({
     />
   );
 
-  const hasGroups = needs.length + running.length + unreadDone.length + recent.length > 0;
+  const mainBot = mobileDrawer ? model.currentBotId : undefined;
+  const hasGroups = model.sessionGroups.length > 0 || mainBot;
 
   if (!hasGroups) {
     if (!board.isError) return null;
@@ -631,6 +612,17 @@ function SidebarSessionGroups({
   return (
     <nav aria-label="Sessions" className="flex flex-col gap-0.5">
       <h2 className="px-2 pt-3 pb-2 text-sm font-semibold text-foreground">Sessions</h2>
+      {mainBot ? (
+        <Link
+          to="/b/$botId"
+          params={{ botId: mainBot }}
+          activeOptions={{ exact: true, includeSearch: false }}
+          className={cn(row, "flex min-h-11 items-center")}
+          onClick={onNavigate}
+        >
+          Main chat
+        </Link>
+      ) : null}
       {needs.length > 0 ? (
         <section aria-label="Needs you">
           {heading("Needs you", needs.length)}
@@ -776,6 +768,7 @@ function WorkspaceNav({
     buttonVariants({ variant: "ghost", size: "sm" }),
     row,
     compact ? "relative size-9 justify-center rounded-lg p-0" : "w-full",
+    !compact && "pointer-coarse:min-h-11",
     mobileDrawer && !compact && "min-h-11",
   );
 
@@ -876,8 +869,7 @@ function Footer({
   compact: boolean;
   mobileDrawer?: boolean;
 }) {
-  const settings = useQuery(getSettingsOptions());
-  const errors = settings.data?.providers.filter((p) => p.error).length ?? 0;
+  const { errors } = useNavigation();
   const label = `${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`;
   const settingsLabel = errors ? `Settings, ${label}` : "Settings";
 
@@ -921,108 +913,6 @@ function Footer({
         ) : null}
       </Link>
     </nav>
-  );
-}
-
-const sessionStateRank = { attention: 0, running: 1, queued: 2, offline: 3, done: 4, failed: 4 } as const;
-
-/**
- * The open Bot's Main and live child Sessions, under Bots. Rendered only by
- * the docked touch-Pad sidebar, where switching Sessions must not need an
- * overlay; desktop and phone sidebars keep using the Activity panel.
- */
-function SessionsNav({
-  path,
-  botId,
-  sessions,
-  mobileDrawer = false,
-  onNavigate,
-}: {
-  path: string;
-  botId: string;
-  sessions: readonly BoardAttentionSession[];
-  mobileDrawer?: boolean;
-  onNavigate?: () => void;
-}) {
-  const children = sessions
-    .filter((session) => session.botId === botId && !session.main)
-    .sort((a, b) => {
-      const rank = sessionStateRank[a.state] - sessionStateRank[b.state];
-
-      if (rank) return rank;
-
-      return (b.lastActivityAt ?? b.since ?? 0) - (a.lastActivityAt ?? a.since ?? 0);
-    })
-    .slice(0, 8);
-
-  const item = cn(
-    "flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 text-sm transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-    current,
-  );
-
-  const mainPath = `/b/${botId}`;
-
-  const [expanded, setExpanded] = useState(!mobileDrawer);
-
-  return (
-    <section aria-label="Sessions" className="mt-2 min-h-0">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((open) => !open)}
-        className="flex min-h-11 w-full items-center rounded-lg px-2 text-left text-xs font-semibold text-muted-foreground hover:bg-accent"
-      >
-        <span className="flex-1">Sessions</span>
-        <span aria-hidden>{expanded ? "⌃" : "⌄"}</span>
-      </button>
-      <nav
-        aria-label="Session list"
-        hidden={!expanded}
-        className="flex max-h-64 min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain pb-1"
-      >
-        <Link
-          to="/b/$botId"
-          params={{ botId }}
-          aria-current={path === mainPath ? "page" : undefined}
-          className={cn(item, path === mainPath ? "font-semibold text-foreground" : "text-muted-foreground")}
-          onClick={onNavigate}
-        >
-          <span className="min-w-0 flex-1 truncate">Main chat</span>
-        </Link>
-        {children.map((session) => {
-          const href = `${mainPath}/s/${session.id}`;
-          const label = session.title.trim() || `Session #${session.id}`;
-
-          return (
-            <Link
-              key={session.id}
-              to="/b/$botId/s/$sessionId"
-              params={{ botId, sessionId: String(session.id) }}
-              aria-current={path === href ? "page" : undefined}
-              title={label}
-              className={cn(item, path === href ? "font-semibold text-foreground" : "text-muted-foreground")}
-              onClick={onNavigate}
-            >
-              {session.state === "attention" ? (
-                <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
-              ) : session.state === "running" ? (
-                <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-green-solid" />
-              ) : null}
-              <span className="min-w-0 flex-1 truncate">{label}</span>
-            </Link>
-          );
-        })}
-        <Link
-          to="/sessions"
-          search={{ bot: botId }}
-          aria-current={path.startsWith("/sessions") ? "page" : undefined}
-          className={cn(item, "font-medium text-muted-foreground")}
-          onClick={onNavigate}
-        >
-          <span className="min-w-0 flex-1 truncate">All sessions</span>
-        </Link>
-      </nav>
-    </section>
   );
 }
 

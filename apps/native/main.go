@@ -582,14 +582,12 @@ func root(cx *core.Scope) core.Node {
 				return
 			}
 			switch command {
-			case "settings":
-				shell.open(nativeRoute{kind: routeSettingsIndex})
-			case "board":
-				shell.open(nativeRoute{kind: routeBoard})
+			case "settings", "board":
+				shell.selectAction(command)
 			case "search":
 				shell.search.Set(true)
 			case "allSessions":
-				shell.open(nativeRoute{kind: routeSessions})
+				shell.selectAction("sessions")
 			case "toggleSidebar":
 				if toggleSidebar != nil {
 					toggleSidebar()
@@ -770,7 +768,7 @@ func root(cx *core.Scope) core.Node {
 								// SidebarShell owns the top and side safe areas; reserve only the bottom safe area or software keyboard here.
 								offset := core.NewSignal(view, core.Points(0))
 								var edge *core.Responder
-								if view.Env().OS() == core.OSIOS && view.Env().Idiom() == core.IdiomPhone {
+								if !showSidebarDrawer(view) {
 									edge = s.edgeBack(view, offset, shellBack)
 								}
 								node = core.View{TestID: "mobile-content", Responder: edge, Style: ui.FillRest, StyleFunc: func() core.Style {
@@ -786,7 +784,7 @@ func root(cx *core.Scope) core.Node {
 							host.onShare = s.routeShares
 							view.Effect(func() {
 								// A share can arrive before the first Bot list.
-								_ = s.store.bots.Get()
+								_ = s.store.model().Bots
 								core.Untracked(view, func() bool { s.routeShares(); return true })
 							})
 							if host.route != "" {

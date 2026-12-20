@@ -13,6 +13,56 @@ import (
 	"github.com/recally-io/dex/apps/native/locales"
 )
 
+var navigationItems = []string{"bots", "board", "integrations", "settings", "sessions"}
+
+type navigationModel struct {
+	CurrentSessionID int64                `json:"currentSessionId,omitzero"`
+	Items            []navigationItem     `json:"items"`
+	Bots             []navigationBot      `json:"bots"`
+	CurrentBotID     string               `json:"currentBotId,omitempty"`
+	Artifacts        []navigationArtifact `json:"artifacts"`
+	SessionGroups    []navigationGroup    `json:"sessionGroups"`
+}
+type navigationItem struct {
+	ID    string `json:"id"`
+	Badge int    `json:"badge,omitempty"`
+}
+type navigationBot struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Avatar  string   `json:"avatar,omitempty"`
+	Unread  int      `json:"unread,omitempty"`
+	Actions []string `json:"actions"`
+}
+type navigationArtifact struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Version   int    `json:"version"`
+	BotID     string `json:"botId"`
+	SessionID int64  `json:"sessionId"`
+}
+type navigationGroup struct {
+	ID                 string              `json:"id"`
+	Label              string              `json:"label"`
+	CollapsedByDefault bool                `json:"collapsedByDefault"`
+	Sessions           []navigationSession `json:"sessions"`
+}
+type navigationSession struct {
+	SourceBotIDs []string `json:"sourceBotIds"`
+	Kind         string   `json:"kind"`
+	Actions      []string `json:"actions"`
+	BotID        string   `json:"botId"`
+	ID           int64    `json:"id"`
+	Title        string   `json:"title"`
+	State        string   `json:"state"`
+	Unread       bool     `json:"unread"`
+}
+type nativeAction struct {
+	Action    string `json:"action"`
+	BotID     string `json:"botId,omitempty"`
+	SessionID int64  `json:"sessionId,omitzero"`
+}
+
 // Keep the flat inset and keyboard keys for clients that predate capabilities.
 type hostGeometry struct {
 	Top                   core.Points `json:"top"`
@@ -49,6 +99,9 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostGeometry {
 			shell = tablet
 		}
 		navigation = [...]string{tierMobile: "tabs", tierPad: "split", tierDesktop: "split"}[tier]
+		if android && tier == tierPad {
+			navigation = "rail"
+		}
 	}
 	return hostGeometry{
 		Top: insets.Top, Right: insets.Right, Bottom: insets.Bottom, Left: insets.Left,
@@ -110,28 +163,22 @@ func nativeAppInfoEqual(a, b nativeAppInfo) bool {
 }
 
 func (s *workspaceShell) routePane(active func() nativeRoute) core.Node {
-	var initial string
-	return core.View{Style: ui.FillRest, Children: []core.Node{
-		core.Show{When: func() bool {
-			if initial == "" {
-				if r := active(); r.isWeb() {
-					initial = r.path()
-				}
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		_ = s.reload.Get()
+		initial := "/board"
+		cx.Untrack(func() {
+			if r := active(); r.isWeb() && r.path() != "" {
+				initial = r.path()
 			}
-			return initial != ""
-		}, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
-				if !active().isWeb() {
-					return core.Style{Display: core.DisplayNone}
-				}
-				return core.Style{}
-			}, Children: []core.Node{s.embedded(cx, active, initial)}}
-		}},
-		core.Show{When: func() bool { return active().kind == routeBots }, Then: s.bots},
-		core.Show{When: func() bool { return active().kind == routeSessions }, Then: func(cx *core.Scope) core.Node {
-			return s.sessions(cx, active)
-		}},
-	}}
+		})
+		return core.View{Style: ui.FillRest, Children: []core.Node{
+			s.embedded(cx, active, initial),
+			core.Show{When: func() bool { return active().kind == routeBots }, Then: s.bots},
+			core.Show{When: func() bool { return active().kind == routeSessions }, Then: func(cx *core.Scope) core.Node {
+				return s.sessions(cx, active)
+			}},
+		}}
+	})
 }
 
 func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, initial string) core.Node {
@@ -147,7 +194,14 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		sentAppInfo bool
 		lastAppInfo nativeAppInfo
 	)
-	clearSessionTitle := func() {
+	// Native lists hide the pane. Keep its header until the Web route changes.
+	clearChatHeader := func() {
+		if model := s.store.navigation.GetUntracked(); model != nil && len(model.Artifacts) > 0 {
+			cleared := *model
+			cleared.Artifacts = nil
+			s.store.navigation.Set(&cleared)
+		}
+
 		s.chatSessionName.Set("")
 		s.chatSessionMain.Set(nil)
 		if s.chatSessionMeta != nil {
@@ -160,7 +214,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			return
 		}
 		pendingPath = path
-		clearSessionTitle()
+		clearChatHeader()
 		controller.Send("dex-native-navigate", path)
 	}
 	reset := func() {
@@ -169,12 +223,14 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			stopNotice = nil
 		}
 		warning.Set(false)
+		s.store.navigation.Set(nil)
+		s.awaitingWeb = false
 		ready.Set(false)
 		s.quota.Set(nil)
 		sentAppInfo = false
 		lastAppInfo = nativeAppInfo{}
 		confirmedPath, pendingPath = "", ""
-		clearSessionTitle()
+		clearChatHeader()
 		s.toggleDesktop = nil
 		s.webOverlayOpen.Set(false)
 		s.artifactViewer.close()
@@ -190,15 +246,15 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			h.onContext = nil
 		}
 	})
-	controller.OnReset = reset
-	controller.OnFinished = func() {
-		if s.client.local == nil && !ready.GetUntracked() {
-			if stopNotice != nil {
-				stopNotice()
-			}
-			stopNotice = cx.AfterFunc(2*time.Second, func() { warning.Set(!ready.GetUntracked()) })
+	warnIfMissing := func() {
+		if stopNotice != nil {
+			stopNotice()
 		}
+		stopNotice = cx.AfterFunc(2*time.Second, func() { warning.Set(s.store.navigation.GetUntracked() == nil) })
 	}
+	controller.OnReset = func() { reset(); warnIfMissing() }
+	controller.OnFinished = warnIfMissing
+	warnIfMissing()
 	controller.OnAuthRequired = s.authExpired
 	dispatch := func(h *workspaceHost, msg hostMessage) {
 		switch msg.Op {
@@ -210,12 +266,18 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				return
 			}
 			warning.Set(false)
+			warnIfMissing()
 			ready.Set(true)
 			h.setReady(true)
 			// Commit the latest destination before the new page reports its first route.
 			navigate(active())
 			controller.Send("dex-native-oauth", true)
 			s.deliverShares()
+		case "navigationModel":
+			if ready.GetUntracked() && msg.Model != nil && msg.Model.Items != nil && msg.Model.Bots != nil && msg.Model.SessionGroups != nil && msg.Model.Artifacts != nil {
+				warning.Set(false)
+				s.store.navigation.Set(msg.Model)
+			}
 		case "embeddedRoute":
 			if !ready.GetUntracked() {
 				return
@@ -233,12 +295,16 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			// just as native destinations are canonical before being sent to Web.
 			confirmedPath = r.path()
 			current := active()
-			if pendingPath != "" {
+			switch {
+			case pendingPath != "":
 				if confirmedPath == pendingPath {
 					pendingPath = ""
 				}
-			} else if current.isWeb() && current.path() != confirmedPath {
-				clearSessionTitle()
+			case !current.isWeb() && s.awaitingWeb && r.kind != routeChat:
+				s.awaitingWeb = false
+				s.open(r)
+			case current.isWeb() && current.path() != confirmedPath:
+				clearChatHeader()
 				s.syncWebRoute(r)
 			}
 			if s.quotaPending && pendingPath == "" && active().path() == confirmedPath {
@@ -286,7 +352,10 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				s.previewArtifact(msg.ArtifactID, msg.Version)
 			}
 		case "openNativeRoute":
-			if r, ok := parseNativeRoute(msg.Route); ok && !r.isWeb() {
+			r, ok := parseNativeRoute(msg.Route)
+			fromList := active().kind == routeBots || active().kind == routeSessions
+			if ok && (!r.isWeb() || (r.kind == routeChat && fromList && ready.GetUntracked() && pendingPath == "" && confirmedPath != "")) {
+				s.awaitingWeb = false
 				s.open(r)
 			}
 		case "appearance":
@@ -319,8 +388,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				s.notices.show(cx, h.target, msg)
 			}
 		case "badge":
-			// The embedded workspace already has a native badge feed.
-			if ready.GetUntracked() && h.nativeStore == nil {
+			if ready.GetUntracked() {
 				h.setBadge(cx, s.notices, msg.Count)
 			}
 		case "haptic":
@@ -365,21 +433,6 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			publishGeometry()
 		}
 	}
-	// The title signals are set only by a matching embeddedTitle report. If the
-	// warm canvas returns from All sessions, it still has that confirmed title.
-	var visited nativeRoute
-	cx.Effect(func() {
-		r := active()
-		main, title := s.chatSessionMain.Get(), s.chatSessionName.Get()
-		if r != visited && (r.sessionID == 0 || r.kind != routeChat) {
-			visited = nativeRoute{}
-		}
-		if r.kind != routeChat || r.sessionID == 0 || main == nil || *main || r.path() != confirmedPath {
-			return
-		}
-		s.recents.record(recentVisit{sessionKey{r.botID, r.sessionID}, title, time.Now().UnixMilli()}, visited == r)
-		visited = r
-	})
 	cx.Effect(func() {
 		r := active()
 		if ready.Get() {
@@ -428,15 +481,25 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		lastAppInfo = info
 		controller.Send("dex-native-app-info", info)
 	})
-	return core.View{Style: ui.FillRest, Children: []core.Node{
+	return core.Group{
 		core.Show{When: warning.Get, Then: func(cx *core.Scope) core.Node {
-			return core.Text{TestID: "embedded-upgrade", Content: locales.EmbeddedUpgrade(cx), Style: ui.TypeCaption.Merge(core.Style{Padding: core.Symmetric(8, 12)}), StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}
+			return core.View{TestID: "embedded-upgrade", Style: core.Style{Padding: core.All(12)}, Children: []core.Node{
+				core.Text{Content: "Navigation unavailable", Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)},
+				ui.Button{Text: "Reload", TestID: "reload-navigation", OnPress: s.reloadPane},
+			}}
+		}},
+		core.Show{When: func() bool { return !warning.Get() && s.store.navigation.Get() == nil }, Then: func(cx *core.Scope) core.Node {
+			return core.Text{TestID: "navigation-loading", Content: locales.Loading(cx), Style: ui.TypeCaption}
 		}},
 		core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
-			if warning.Get() {
+			// A hidden native view may not be created until it has a frame.
+			if !active().isWeb() && s.store.navigation.Get() == nil && !warning.Get() {
+				return core.Style{Position: core.Absolute, Width: core.Pt(1), Height: core.Pt(1), Opacity: core.Alpha(0), PointerEvents: core.PointerEventsNone}
+			}
+			if warning.Get() || !active().isWeb() || active().path() == "" {
 				return core.Style{Display: core.DisplayNone}
 			}
 			return core.Style{}
 		}, Children: []core.Node{web}},
-	}}
+	}
 }

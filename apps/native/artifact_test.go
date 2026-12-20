@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -56,168 +54,52 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	}
 }
 
+func TestUserSeesBothArtifactsImmediatelyAfterBackFromAllSessions(t *testing.T) {
+	t.Parallel()
+	env := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}
+	app := nsgotest.Start(t, root, nsgotest.Size(1120, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	readyNavigation(t, app)
+	// All sessions hides Chat. Back does not navigate or deliver a new model.
+	app.Press("id:sidebar-all-sessions")
+	expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
+	app.Find("id:sessions-view")
+	app.Back()
+	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
+	app.Find("id:artifacts-popover >> text:Notes")
+	app.Find("id:artifacts-popover >> text:Report")
+}
+
 func TestUserOpensSessionArtifactsPopoverAndNavigatesToAllArtifacts(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	dex := startNativeDexInDir(t, "", dir)
-	remote := httptest.NewServer(dex.Handler())
-	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
-	client := &workspaceClient{origin: remote.URL}
-	mainSess, err := client.GetMainSession(t.Context(), "default")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var child api.Session
-	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots/default/sessions", nil, &child); err != nil {
-		t.Fatal(err)
-	}
-	mainID, _ := writeSessionVersionNote(t, dir, "default", mainSess.Id, "main-report.md")
-	writeSessionVersionNote(t, dir, "default", child.Id, "child-notes.txt")
-
-	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:open-artifacts", 10*time.Second)
-	embeddedReady(app)
+	app := desktopTestWorkspace(t, startNativeTestHTTP(t))
 	embeddedRoute(app, "/b/default")
 	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
-	app.WaitFor("id:artifacts-popover >> text:main-report.md", 10*time.Second)
-	if app.Exists("id:artifacts-popover >> text:child-notes.txt") {
-		t.Fatal("session artifacts popover showed an artifact from another session")
+	app.WaitFor("id:artifacts-popover >> text:Notes", time.Second)
+	if app.Exists("id:artifacts-popover >> text:from Session #1") {
+		t.Fatal("Main artifact showed a child source")
 	}
-
-	// Clicking an artifact row navigates the warm canvas directly to that artifact.
-	app.AccessibilityAction("id:artifacts-popover >> role:button main-report.md", core.ActionActivate)
-	wantItemRoute := `"/artifacts?artifact=` + mainID + `&session=` + strconv.FormatInt(mainSess.Id, 10) + `"`
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", wantItemRoute) })
-	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
-
-	// Returning to Main Chat and clicking All artifacts opens the full list without a pre-selected item.
-	// A matching legacy report with reordered parameters acknowledges the pending native route.
-	embeddedRoute(app, "/b/default/artifacts?session="+strconv.FormatInt(mainSess.Id, 10)+"&artifact="+mainID)
-	embeddedRoute(app, "/b/default")
-	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.Find("id:artifacts-popover >> text:from Session #2")
+	app.Find("id:artifacts-popover >> text:v3")
+	app.AccessibilityAction("id:artifacts-popover >> role:button Report", core.ActionActivate)
+	if !webCommand(app, "dex-native-navigate", `"/artifacts?artifact=html&session=2"`) {
+		t.Fatal("child session source lost")
+	}
+	embeddedRoute(app, "/artifacts?artifact=html&session=2")
+	embeddedRoute(app, "/b/default/s/3")
 	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
-	app.WaitFor("id:artifacts-popover >> text:main-report.md", 10*time.Second)
-	app.WaitFor("id:all-artifacts", 10*time.Second)
+	if app.Exists("id:artifacts-popover >> text:Report") {
+		t.Fatal("old rows on new session")
+	}
 	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
-	wantAllRoute := `"/artifacts?bot=default"`
-	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", wantAllRoute) })
-	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
-	embeddedRoute(app, "/artifacts?bot=default")
-	app.AccessibilityAction("id:artifacts-back-to-chat", core.ActionActivate)
-	app.WaitFor("id:open-artifacts", 10*time.Second)
-}
-
-// The project of the current session is not copied: its path can be invalid on the Runner of the new session.
-func TestUserOpensANewIsolatedSessionWithoutTheCurrentProjectDirectory(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	projectDir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	if !webCommand(app, "dex-native-action", `{"action":"openArtifacts","botId":"default"}`) {
+		t.Fatal("missing artifacts action")
 	}
-	dex := startNativeDexInDir(t, "", dir)
-	remote := httptest.NewServer(dex.Handler())
-	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
-	client := &workspaceClient{origin: remote.URL}
-	mainSess, err := client.GetMainSession(t.Context(), "default")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := client.doJSON(t.Context(), http.MethodPut, sessionPath("default", mainSess.Id)+"/project", api.SetSessionProjectJSONRequestBody{Cwd: projectDir}, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:new-isolated-session", 10*time.Second)
-	embeddedReady(app)
-	embeddedRoute(app, "/b/default")
 	app.AccessibilityAction("id:new-isolated-session", core.ActionActivate)
-
-	var createdID int64
-	app.WaitUntil(10*time.Second, func() bool {
-		for _, command := range app.FindMounted(workspaceView).NativeCommands {
-			const prefix = `{"name":"dex-native-navigate","detail":"/b/default/s/`
-			args, ok := command.Args.(string)
-			if !ok || !strings.HasPrefix(args, prefix) {
-				continue
-			}
-			raw := strings.TrimSuffix(strings.TrimPrefix(args, prefix), `"}`)
-			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
-				createdID = id
-				return true
-			}
-		}
-		return false
-	})
-	got, err := client.GetSession(t.Context(), "default", createdID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Cwd != "" {
-		t.Fatalf("new isolated session cwd = %q, want the default workspace", got.Cwd)
+	if !webCommand(app, "dex-native-action", `{"action":"newSession","botId":"default"}`) {
+		t.Fatal("missing new session action")
 	}
 }
 
-func TestUserOpensANewIsolatedSessionDuringSidebarRefresh(t *testing.T) {
-	t.Parallel()
-	// Given a desktop workspace whose session creation waits while the sidebar rebuilds.
-	dex := startNativeDex(t, "")
-	started := make(chan struct{})
-	release := make(chan struct{})
-	var holdOnce sync.Once
-	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/api/bots/default/sessions" {
-			holdOnce.Do(func() {
-				close(started)
-				select {
-				case <-release:
-				case <-r.Context().Done():
-				}
-			})
-		}
-		dex.Handler().ServeHTTP(w, r)
-	}))
-	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
-	client := &workspaceClient{origin: remote.URL}
-
-	app := desktopTestWorkspace(t, client)
-	app.WaitFor("id:new-isolated-session", 10*time.Second)
-	embeddedReady(app)
-	embeddedRoute(app, "/b/default")
-
-	// When the Owner clicks New isolated session and a Bot list update rebuilds the sidebar before the request completes.
-	app.AccessibilityAction("id:new-isolated-session", core.ActionActivate)
-	select {
-	case <-started:
-	case <-time.After(10 * time.Second):
-		t.Fatal("new isolated session request did not start")
-	}
-	var createdBot api.Bot
-	if err := client.doJSON(t.Context(), http.MethodPost, "/api/bots", api.CreateBotJSONRequestBody{Name: "Sidecar"}, &createdBot); err != nil {
-		close(release)
-		t.Fatal(err)
-	}
-	app.WaitFor("id:desktop-sidebar >> text:Sidecar", 10*time.Second)
-	close(release)
-
-	// Then the workspace still navigates to the newly created isolated session.
-	app.WaitUntil(10*time.Second, func() bool {
-		for _, command := range app.FindMounted(workspaceView).NativeCommands {
-			const prefix = `{"name":"dex-native-navigate","detail":"/b/default/s/`
-			args, ok := command.Args.(string)
-			if !ok || !strings.HasPrefix(args, prefix) {
-				continue
-			}
-			raw := strings.TrimSuffix(strings.TrimPrefix(args, prefix), `"}`)
-			if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-// writeLegacyNote writes a file in the flat artifacts directory of a Bot before Dex starts.
 func writeLegacyNote(t *testing.T, dir, bot, name, contents string) {
 	t.Helper()
 	folder := filepath.Join(dir, "agents", bot, "artifacts")
