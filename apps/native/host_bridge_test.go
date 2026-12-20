@@ -53,6 +53,21 @@ func TestHostBridgeFixture(t *testing.T) {
 	if !maps.Equal(cases, ops) {
 		t.Errorf("dispatcher %v, samples %v", cases, ops)
 	}
+	// Decode samples with the same payload types that the host sends.
+	var result nativeOAuthResult
+	for name, detail := range map[string]any{
+		"dex-native-navigate":     new(string),
+		"dex-native-share":        new(sharedDraft),
+		"dex-native-app-info":     new(nativeAppInfo),
+		"dex-native-oauth-result": &result,
+	} {
+		if err := json.Unmarshal(fixture.Events[name], detail, json.RejectUnknownMembers(true)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if result.Nonce == "" || !slices.Contains(fixture.Enums["oauth"], result.Status) {
+		t.Errorf("invalid OAuth result sample: %+v", result)
+	}
 	event := regexp.MustCompile(`\.[sS]end\("(dex-native-[a-z-]+)"`)
 	err := filepath.WalkDir(".", func(path string, _ os.DirEntry, err error) error {
 		if err != nil {
