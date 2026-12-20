@@ -15,11 +15,12 @@ import (
 
 // Runtime describes a detected Go OAR provider executable.
 type Runtime struct {
-	ID           string   `json:"id"`
-	Command      string   `json:"command"`
-	Version      string   `json:"version,omitempty"`
-	Capabilities []string `json:"capabilities"`
-	Available    bool     `json:"available"`
+	ID                  string               `json:"id"`
+	Command             string               `json:"command"`
+	Version             string               `json:"version,omitempty"`
+	Capabilities        []string             `json:"capabilities"`
+	SessionCapabilities *SessionCapabilities `json:"sessionCapabilities,omitempty"`
+	Available           bool                 `json:"available"`
 }
 
 var ErrNotFound = errors.New("oar: executable not found")
@@ -34,8 +35,14 @@ func Detect(ctx context.Context) ([]Runtime, error) {
 			continue
 		}
 		version := probeVersion(ctx, path)
+		var sessionCaps SessionCapabilities
+		if spec.id == "codex" {
+			sessionCaps = NewCodexAdaptor().SessionCapabilities()
+		} else {
+			sessionCaps = NewAgyAdaptor().SessionCapabilities()
+		}
 		out = append(out, Runtime{ID: spec.id, Command: path, Version: version, Available: true,
-			Capabilities: []string{"record", "command", "event", "response", "session.start", "session.resume", "session.cancel", "transcript"}})
+			Capabilities: []string{"record", "command", "event", "response", "session.start", "session.resume", "session.cancel", "transcript"}, SessionCapabilities: &sessionCaps})
 	}
 	return out, nil
 }
