@@ -1,6 +1,7 @@
 package oar
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,6 +55,50 @@ func TestFixturesAreConsumable(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestOriginalProviderFixturesDifferential(t *testing.T) {
+	for _, tc := range []struct {
+		name, file string
+		adaptor    interface{ ParseProviderLine([]byte) (Record, error) }
+	}{
+		{"codex", "provider-codex.jsonl", NewCodexAdaptor()},
+		{"agy", "provider-agy.jsonl", NewAgyAdaptor()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := os.ReadFile(filepath.Join("testdata", tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			if len(lines) != 2 {
+				t.Fatalf("fixture lines: %d", len(lines))
+			}
+			first, err := tc.adaptor.ParseProviderLine([]byte(lines[0]))
+			if err != nil || first.Native == nil || !strings.Contains(string(first.Body), `"events"`) {
+				t.Fatalf("frame: %+v %v", first, err)
+			}
+			second, err := tc.adaptor.ParseProviderLine([]byte(lines[1]))
+			if err != nil || second.Native == nil {
+				t.Fatalf("terminal: %+v %v", second, err)
+			}
+			if !strings.Contains(string(second.Native), `"outcome"`) {
+				t.Fatalf("terminal payload: %s", second.Native)
+			}
+		})
+	}
+}
+
+func TestUnknownFieldsSurviveRoundTrip(t *testing.T) {
+	input := []byte(`{"kind":"frame","seq":1,"sessionId":"s","type":"text_delta","vendorField":{"stable":true}}`)
+	var r Record
+	if err := json.Unmarshal(input, &r); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(r)
+	if err != nil || !strings.Contains(string(out), `"vendorField":{"stable":true}`) {
+		t.Fatalf("%s %v", out, err)
+	}
+}
+
 func TestProviderDecodeBoundaryAndEventFidelity(t *testing.T) {
 	for _, a := range []interface{ ParseProviderLine([]byte) (Record, error) }{NewCodexAdaptor(), NewAgyAdaptor()} {
 		r, err := a.ParseProviderLine([]byte(`{"type":"turn_ended","requestId":"r1","body":{"text":"done"}}`))

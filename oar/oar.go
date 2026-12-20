@@ -24,18 +24,60 @@ type Header struct {
 	Recorder    string `json:"recorder"`
 }
 type Record struct {
-	Kind       string          `json:"kind"`
-	Seq        int64           `json:"seq,omitempty"`
-	SessionID  string          `json:"sessionId,omitempty"`
-	AgentPath  []string        `json:"agentPath,omitempty"`
-	ReceivedAt int64           `json:"receivedAt,omitempty"`
-	Type       string          `json:"type,omitempty"`
-	RequestID  string          `json:"requestId,omitempty"`
-	Input      any             `json:"input,omitempty"`
-	Output     any             `json:"output,omitempty"`
-	Native     json.RawMessage `json:"native,omitempty"`
-	Body       json.RawMessage `json:"body,omitempty"`
+	Kind       string                     `json:"kind"`
+	Seq        int64                      `json:"seq,omitempty"`
+	SessionID  string                     `json:"sessionId,omitempty"`
+	AgentPath  []string                   `json:"agentPath,omitempty"`
+	ReceivedAt int64                      `json:"receivedAt,omitempty"`
+	Type       string                     `json:"type,omitempty"`
+	RequestID  string                     `json:"requestId,omitempty"`
+	Input      any                        `json:"input,omitempty"`
+	Output     any                        `json:"output,omitempty"`
+	Native     json.RawMessage            `json:"native,omitempty"`
+	Body       json.RawMessage            `json:"body,omitempty"`
+	Extra      map[string]json.RawMessage `json:"-"`
 }
+
+// UnmarshalJSON keeps provider-specific fields available across a Go round trip.
+func (r *Record) UnmarshalJSON(data []byte) error {
+	type alias Record
+	var v alias
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	for _, key := range []string{"kind", "seq", "sessionId", "agentPath", "receivedAt", "type", "requestId", "input", "output", "native", "body"} {
+		delete(raw, key)
+	}
+	v.Extra = raw
+	*r = Record(v)
+	return nil
+}
+
+func (r Record) MarshalJSON() ([]byte, error) {
+	type alias Record
+	base, err := json.Marshal(alias(r))
+	if err != nil {
+		return nil, err
+	}
+	if len(r.Extra) == 0 {
+		return base, nil
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(base, &raw); err != nil {
+		return nil, err
+	}
+	for key, value := range r.Extra {
+		if _, exists := raw[key]; !exists {
+			raw[key] = value
+		}
+	}
+	return json.Marshal(raw)
+}
+
 type Line struct {
 	Kind   string  `json:"kind"`
 	Format string  `json:"format,omitempty"`
