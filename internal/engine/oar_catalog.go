@@ -15,9 +15,10 @@ import (
 )
 
 type oarCapabilities struct {
-	Images     bool              `json:"images"`
-	Transports []string          `json:"mcpTransports"`
-	Refused    map[string]string `json:"refusedSessionOptions"`
+	Images           bool              `json:"images"`
+	Transports       []string          `json:"mcpTransports"`
+	Refused          map[string]string `json:"refusedSessionOptions"`
+	ManualCompaction bool              `json:"manualCompaction"`
 }
 
 func (c oarCapabilities) refuses(key string) bool { _, ok := c.Refused[key]; return ok }

@@ -43,7 +43,11 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 		return err
 	}
 	if options.CLI {
-		return ErrCLICompact
+		// OAR's published CLI has no safe compact operation. The runtime probe
+		// does not advertise manualCompaction, so refusing here protects the
+		// resumable external session from a prompt that would only look like a
+		// summary while leaving its context unchanged.
+		return fmt.Errorf("%w: OAR runtime does not advertise manualCompaction", ErrCLICompact)
 	}
 	return s.runAction(ctx, botID, sessionID, requestID, &instructions)
 }
