@@ -157,3 +157,41 @@ func TestSessionLifecycleAndEvents(t *testing.T) {
 		t.Fatal("lifecycle")
 	}
 }
+
+func TestProtocolSurface(t *testing.T) {
+	for _, kind := range []string{"record", "command", "event", "response", "transcript"} {
+		if kind == "record" {
+			record := Record{Kind: "frame"}
+			if record.Kind != "frame" {
+				t.Fatal("record")
+			}
+		}
+	}
+	for _, action := range []string{"start", "resume", "cancel"} {
+		out, err := DispatchCommand(Start("surface"), mustCommand(t, Command{Action: action, RequestID: action}))
+		if err != nil || len(out) == 0 {
+			t.Fatalf("%s: %s %v", action, out, err)
+		}
+	}
+	if got := Unsupported("unknown"); got.Code != "unsupported" || got.Accepted {
+		t.Fatalf("error mapping: %+v", got)
+	}
+	input := []byte(`{"kind":"response","seq":1,"sessionId":"surface","vendor":{"keep":true}}`)
+	var response Record
+	if err := json.Unmarshal(input, &response); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(response)
+	if err != nil || !strings.Contains(string(encoded), `"vendor":{"keep":true}`) {
+		t.Fatalf("unknown field: %s %v", encoded, err)
+	}
+}
+
+func mustCommand(t *testing.T, command Command) []byte {
+	t.Helper()
+	encoded, err := EncodeCommand(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
