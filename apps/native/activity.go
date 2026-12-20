@@ -375,13 +375,25 @@ func (s *workspaceShell) sessionsSheet(cx *core.Scope) core.Node {
 	query := core.NewSignal(cx, "")
 	return nativeDialog{TestID: "sessions-sheet", Open: s.sessionsOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { s.sessionsOpen.Set(open) }, Label: locales.Sessions(cx),
 		Style: core.Style{Height: core.Pct(80)}, Children: []core.Node{
-			core.Show{When: func() bool { return iphoneNav(cx) }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return iphoneNav(cx) || androidPlatform(cx) }, Then: func(cx *core.Scope) core.Node {
 				query.Set("")
 				return core.Group{
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
 						core.Text{Content: locales.Sessions(cx), Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(ui.ColorsOf(cx).Text)},
-						s.newSessionButton(cx, shellSizes(cx).Target),
+						core.Dynamic(func(cx *core.Scope) core.Node {
+							if s.activeRoute().botID == "" {
+								return nil
+							}
+							return s.newSessionButton(cx, shellSizes(cx).Target)
+						}),
 					}},
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						r := s.activeRoute()
+						if !androidPlatform(cx) || !phoneNav(cx) || r.kind != routeChat || r.sessionID == 0 {
+							return nil
+						}
+						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{s.chatMetaBadge(r), s.chatTaskBadge()}}
+					}),
 					ui.Input{TestID: "sheet-search", Label: locales.Search(cx), Placeholder: locales.Search(cx), Value: query.Get, OnChange: query.Set},
 				}
 			}},

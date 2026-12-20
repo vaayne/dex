@@ -85,7 +85,7 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostGeometry {
 	env := cx.Env()
 	insets := env.SafeArea()
 	macLocal := local && env.OS() == core.OSMacOS
-	android := env.OS() == core.OSAndroid
+	android := androidPlatform(cx)
 	tier := windowLayoutTier(env.Window())
 	shell, navigation := "mac", [...]string{tierMobile: "drawer", tierPad: "rail", tierDesktop: "split"}[tier]
 	touch := touchPlatform(cx)
