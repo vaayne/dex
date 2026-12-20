@@ -1,15 +1,16 @@
-# MacMini Codex 验证
+# MacMini runner 验证
 
-本记录来自已授权的 MacMini runner 验证。命令均使用当前安装并登录的 Codex CLI。
+本记录来自已授权的 MacMini runner。命令使用当前安装并登录的 Codex CLI 和 Agy CLI。
 
 ## 探测
 
 - `codex --version` → `codex-cli 0.178.0`
-- `codex exec --help` → exit 0
+- `agy --version` → `1.5.32`
+- `codex exec --help` 和 `agy --help` → exit 0
 
-## Start、JSONL 和正常退出
+## Codex
 
-命令：
+### Start、JSONL 和正常退出
 
 ```sh
 codex exec --json --skip-git-repo-check -c approval_policy='never' 'Reply with exactly OK'
@@ -17,12 +18,11 @@ codex exec --json --skip-git-repo-check -c approval_policy='never' 'Reply with e
 
 结果：
 
-- JSONL 事件顺序为 `thread.started`、`turn.started`、`item.completed`、`turn.completed`
-- `item.completed` 的消息为 `OK`
+- 事件顺序为 `thread.started`、`turn.started`、`item.completed`、`turn.completed`
+- 响应为 `OK`
 - exit code 为 0
-- stderr 只有 CLI 的 stdin 提示，没有 provider 错误
 
-## Resume
+### Resume
 
 使用 start 返回的 thread ID：
 
@@ -31,26 +31,42 @@ codex exec resume --json --skip-git-repo-check -c approval_policy='never' \
   01a293d8-2396-7fd1-950a-991d023b3432 'Reply with exactly RESUMED'
 ```
 
-结果：
+结果为 `RESUMED`，事件完整，exit code 为 0。
 
-- JSONL 事件顺序为 `thread.started`、`turn.started`、`item.completed`、`turn.completed`
-- `item.completed` 的消息为 `RESUMED`
-- exit code 为 0
+### Cancel
 
-## Cancel
+通过 SIGINT 取消长运行 turn。进程收到 `thread.started` 和 `turn.started`，随后中止。shell status 为 124。
 
-命令通过 SIGINT 取消一个长运行 turn：
+## Agy
+
+### Start、JSONL 和正常退出
 
 ```sh
-timeout -s INT 3 codex exec --json --skip-git-repo-check \
-  -c approval_policy='never' \
-  'Write a 10000 word essay about distributed systems and continue until complete.'
+agy --print='Reply with exactly OK' --output-format stream-json \
+  --dangerously-skip-permissions
 ```
 
 结果：
 
-- 收到 `thread.started` 和 `turn.started`
-- SIGINT 后进程退出，shell status 为 124
-- provider 未输出伪造的完成记录
+- `init`、`step_update` 和 `result` JSONL 均输出
+- conversation ID 为 `8e3f6214-d514-477a-9e03-b4121b425dd6`
+- result status 为 `SUCCESS`
+- 响应为 `OK`
+- exit code 为 0
+- stderr 为空
 
-Agy 真实认证 start/resume/cancel 未执行。当前用户授权只覆盖 MacMini Codex 测试。
+### Resume
+
+```sh
+agy --conversation 8e3f6214-d514-477a-9e03-b4121b425dd6 \
+  --print='Reply with exactly RESUMED' --output-format stream-json \
+  --dangerously-skip-permissions
+```
+
+结果为 `RESUMED`，result status 为 `SUCCESS`，exit code 为 0。
+
+### Cancel
+
+通过 SIGINT 取消长运行 turn。Agy 输出 `result.status=ERROR`、`error=interrupted` 和 `finished_reason=interrupted`。shell status 为 124。
+
+未执行安装、登录或账号管理。
