@@ -683,8 +683,13 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 		},
 		s.artifactsPopover(cx, r, size),
 	}
-	if button := s.runnerDesktopButton(cx, size); button != nil {
-		controls = append([]core.Node{button}, controls...)
+	// Stitch's iPhone header has only New session and Artifacts actions. Keep
+	// Remote desktop in the larger-host action row where it has room for the
+	// session controls without crowding the navigation stack.
+	if !iphoneNav(cx) {
+		if button := s.runnerDesktopButton(cx, size); button != nil {
+			controls = append([]core.Node{button}, controls...)
+		}
 	}
 	if tier == tierDesktop && s.chatWidth != nil && s.setChatWidth != nil {
 		controls = append(controls, core.Dynamic(func(btnCx *core.Scope) core.Node {
