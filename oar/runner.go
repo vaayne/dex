@@ -66,11 +66,29 @@ type Process struct {
 	Stderr io.ReadCloser
 }
 
-func StartProcess(ctx context.Context, spec CommandSpec) (*Process, error) {
-	if spec.Command == "" {
-		return nil, errors.New("oar: command is required")
+func fixedProviderCommand(runtime, command string) (string, error) {
+	if runtime != "codex" && runtime != "agy" {
+		return "", errors.New("oar: runtime must be codex or agy")
 	}
-	cmd := exec.CommandContext(ctx, spec.Command, spec.Args...)
+	fixed, err := exec.LookPath(runtime)
+	if err != nil {
+		return "", fmt.Errorf("oar: %s executable unavailable: %w", runtime, ErrNotFound)
+	}
+	if command == "" {
+		command = fixed
+	}
+	if filepath.Clean(command) != filepath.Clean(fixed) {
+		return "", errors.New("oar: command does not match detected provider executable")
+	}
+	return fixed, nil
+}
+
+func StartProcess(ctx context.Context, spec CommandSpec) (*Process, error) {
+	command, err := fixedProviderCommand(spec.Runtime, spec.Command)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, command, spec.Args...)
 	if spec.CWD != "" {
 		cmd.Dir = filepath.Clean(spec.CWD)
 	}
@@ -99,8 +117,7 @@ func (p *Process) Wait() (int, error) {
 	if err == nil {
 		return 0, nil
 	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
+	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		return ee.ExitCode(), err
 	}
 	return -1, err
@@ -155,8 +172,7 @@ func ExitStatus(err error) string {
 	if err == nil {
 		return "success"
 	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
+	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		return "exit_" + strconv.Itoa(ee.ExitCode())
 	}
 	return fmt.Sprintf("error_%s", strings.ReplaceAll(err.Error(), " ", "_"))
