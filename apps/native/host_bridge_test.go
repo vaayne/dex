@@ -66,7 +66,7 @@ func TestHostBridgeFixture(t *testing.T) {
 	}
 	// Decode samples with the same payload types that the host sends.
 	var result nativeOAuthResult
-	var geometry hostGeometry
+	var geometry hostCapabilitiesPayload
 	for name, detail := range map[string]any{
 		"dex-native-action":       new(nativeAction),
 		"dex-native-geometry":     &geometry,

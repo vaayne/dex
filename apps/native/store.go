@@ -17,32 +17,22 @@ import (
 
 // The notification feed stays live when the OS suspends the Web pane.
 type workspaceStore struct {
-	navigation     *core.Signal[*navigationModel]
 	attention      *core.Signal[*api.BoardAttention]
 	held           *core.Signal[*api.ListHeldEvents200JSONResponse]
 	cliCount       *core.Signal[int]
 	connected      *core.Signal[bool]
 	avatarImages   *core.Signal[map[string][]byte]
 	avatarInflight map[string]bool
+	avatarBots     func() []navigationBot
 	avatarMu       sync.Mutex
-}
-
-func (s *workspaceStore) model() navigationModel {
-	if s != nil && s.navigation != nil {
-		if model := s.navigation.Get(); model != nil {
-			return *model
-		}
-	}
-	return navigationModel{}
 }
 
 func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspaceHost, notices *nativeNotifications, onAuthExpired func()) *workspaceStore {
 	ctx, cancel := context.WithCancel(cx.Context())
 	s := &workspaceStore{
-		navigation: core.NewSignal[*navigationModel](cx, nil),
-		attention:  core.NewSignal[*api.BoardAttention](cx, nil),
-		held:       core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
-		cliCount:   core.NewSignal(cx, 0), connected: core.NewSignal(cx, false),
+		attention: core.NewSignal[*api.BoardAttention](cx, nil),
+		held:      core.NewSignal[*api.ListHeldEvents200JSONResponse](cx, nil),
+		cliCount:  core.NewSignal(cx, 0), connected: core.NewSignal(cx, false),
 	}
 	s.avatarImages = core.NewSignalFunc(cx, map[string][]byte{}, func(_, _ map[string][]byte) bool { return false })
 	s.avatarInflight = map[string]bool{}
@@ -54,9 +44,9 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		})
 	}
 	expire := func() { post(onAuthExpired) }
-	cx.Effect(func() { s.loadAvatarImages(ctx, client, s.model().Bots, post, false) })
+	cx.Effect(func() { s.loadAvatarImages(ctx, client, s.avatarBots(), post, false) })
 	refreshAvatars := func() {
-		post(func() { s.loadAvatarImages(ctx, client, s.model().Bots, post, true) })
+		post(func() { s.loadAvatarImages(ctx, client, s.avatarBots(), post, true) })
 	}
 	refreshAttention := workspaceFeed(ctx, post, client.GetBoardAttention, s.attention.Set, expire)
 	refreshHeld := workspaceFeed(ctx, post, client.ListHeldEvents, s.held.Set, expire)
@@ -127,7 +117,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 					BotID:      session.BotId,
 					SessionSeg: sessionSegment(session),
 					ItemID:     question.Id,
-					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, s.model().Bots),
+					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, s.avatarBots()),
 					Body:       question.Text,
 				})
 			}

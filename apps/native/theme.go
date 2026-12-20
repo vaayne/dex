@@ -13,25 +13,12 @@ func androidPlatform(cx *core.Scope) bool {
 	return cx.Env().OS() == core.OSAndroid
 }
 
-func stackNavigation(cx *core.Scope) bool {
-	return touchPlatform(cx) || cx.Env().OS() == core.OSMacOS
-}
-
-func workspaceSidebar(cx *core.Scope) bool {
-	return stackNavigation(cx) && showSidebarDrawer(cx)
-}
-
 func iphoneNav(cx *core.Scope) bool {
 	return !showSidebarDrawer(cx) && phoneNav(cx)
 }
 
 func phoneNav(cx *core.Scope) bool {
 	return (androidPlatform(cx) || !showSidebarDrawer(cx)) && windowLayoutTier(cx.Env().Window()) == tierMobile
-}
-
-// Above this scale the two title lines no longer fit the toolbar.
-func largeHeaderText(cx *core.Scope) bool {
-	return (iphoneNav(cx) || androidPlatform(cx)) && cx.Env().FontScale() > 1.2
 }
 
 // showSidebarDrawer reports whether the desktop-style sidebar drawer is

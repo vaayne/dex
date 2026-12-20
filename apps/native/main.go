@@ -719,7 +719,7 @@ func root(cx *core.Scope) core.Node {
 									requireSignIn()
 								}
 							}
-							s := &workspaceShell{ctx: view.Context(), createBot: core.NewSignal(view, false), client: activeClient, host: &host, local: &local, notices: &notices,
+							s := &workspaceShell{ctx: view.Context(), navigation: core.NewSignal[*navigationModel](view, nil), createBot: core.NewSignal(view, false), client: activeClient, host: &host, local: &local, notices: &notices,
 								search: core.NewSignal(view, false), switcherOpen: switcherOpen, switchWorkspace: openSettings,
 								quickAsk: toggleQuickAsk, authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
 								chatWidth: chatWidth, setChatWidth: setChatWidth,
@@ -743,6 +743,7 @@ func root(cx *core.Scope) core.Node {
 							s.chatSessionMeta = core.NewSignal(view, chatHeaderMeta{})
 							s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
 							host.nativeStore = s.store
+							s.store.avatarBots = func() []navigationBot { return s.model().Bots }
 							shell = s
 							host.navigate = func(raw string) bool {
 								r, ok := parseNativeRoute(raw)
@@ -784,7 +785,7 @@ func root(cx *core.Scope) core.Node {
 							host.onShare = s.routeShares
 							view.Effect(func() {
 								// A share can arrive before the first Bot list.
-								_ = s.store.model().Bots
+								_ = s.model().Bots
 								core.Untracked(view, func() bool { s.routeShares(); return true })
 							})
 							if host.route != "" {
