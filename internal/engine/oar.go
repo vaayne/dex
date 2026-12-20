@@ -241,14 +241,10 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 	}
 
 	output := false
-	var native bytes.Buffer
 	reader := bufio.NewReader(proc.stdout)
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
-			if proc.oarRuntime != "" {
-				_, _ = native.Write(line)
-			}
 			output = true
 			idle.Reset(limit)
 			if err := run.record(ctx, line, fresh, hash); err != nil {
@@ -265,9 +261,6 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 	}
 	idle.Stop()
 	result := proc.stop(failure == "")
-	if proc.oarRuntime != "" && native.Len() > 0 {
-		_ = RelayGoOAR(context.WithoutCancel(ctx), proc.oarRuntime, b.Cwd, cmp.Or(run.rootSession, "unknown"), bytes.NewReader(native.Bytes()), io.Discard)
-	}
 	cleared := false
 	if result.GroupGone {
 		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)

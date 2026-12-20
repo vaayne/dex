@@ -25,10 +25,9 @@ const (
 )
 
 type cliProcess struct {
-	stdout     io.Reader
-	pgid       int
-	oarRuntime string
-	stop       func(graceful bool) outbound.SpawnResult
+	stdout io.Reader
+	pgid   int
+	stop   func(graceful bool) outbound.SpawnResult
 }
 
 type localCLILauncher struct {
@@ -41,15 +40,6 @@ func (binding CLIBinding) start(ctx context.Context, args []string) (cliProcess,
 	if binding.remote != nil {
 		return binding.startRemote(ctx, args)
 	}
-	if binding.Runtime == "codex" || binding.Runtime == "agy" {
-		if runtimes, err := DetectGoOAR(ctx); err == nil {
-			for _, runtime := range runtimes {
-				if runtime.ID == binding.Runtime && runtime.Available {
-					return startGoOARProcess(ctx, binding, runtime.Command, args)
-				}
-			}
-		}
-	}
 	l := binding.local
 	p, err := cliproc.Start(ctx, cliproc.Spec{
 		Program: l.program, Args: args, Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
@@ -60,24 +50,6 @@ func (binding CLIBinding) start(ctx context.Context, args []string) (cliProcess,
 	return cliProcess{stdout: p.Stdout, pgid: p.Pgid, stop: func(graceful bool) outbound.SpawnResult {
 		gone := p.Stop(graceful)
 		return outbound.SpawnResult{GroupGone: gone, Stderr: p.Stderr(), ExitCode: p.ExitCode()}
-	}}, nil
-}
-
-func startGoOARProcess(ctx context.Context, binding CLIBinding, command string, args []string) (cliProcess, error) {
-	proc, err := StartGoOAR(ctx, binding.Runtime, command, args, binding.Cwd, binding.local.env)
-	if err != nil {
-		return cliProcess{}, err
-	}
-	return cliProcess{stdout: proc.Stdout, pgid: proc.Cmd.Process.Pid, oarRuntime: binding.Runtime, stop: func(graceful bool) outbound.SpawnResult {
-		if !graceful {
-			_ = proc.Cmd.Process.Kill()
-		}
-		exitCode, waitErr := proc.Wait()
-		stderr, _ := io.ReadAll(proc.Stderr)
-		if waitErr != nil && exitCode < 0 {
-			exitCode = 1
-		}
-		return outbound.SpawnResult{GroupGone: true, Stderr: string(stderr), ExitCode: exitCode}
 	}}, nil
 }
 

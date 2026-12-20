@@ -1,3 +1,10 @@
+# Historical direct provider probe (not Go OAR acceptance evidence)
+
+This file records early direct `codex exec` / `agy --print` probes run before the
+seq54 contract scope. They bypass Go OAR and the engine, so they are not
+evidence for the Go OAR adaptor or engine path. A new MacMini validation through
+the Go OAR adaptor/engine is still required.
+
 # MacMini runner 验证
 
 本记录来自已授权的 MacMini runner。命令使用当前安装并登录的 Codex CLI 和 Agy CLI。

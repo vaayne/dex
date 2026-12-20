@@ -3,6 +3,7 @@ package oar
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,12 +16,13 @@ import (
 
 // Runtime describes a detected Go OAR provider executable.
 type Runtime struct {
-	ID                  string               `json:"id"`
-	Command             string               `json:"command"`
-	Version             string               `json:"version,omitempty"`
-	Capabilities        []string             `json:"capabilities"`
-	SessionCapabilities *SessionCapabilities `json:"sessionCapabilities,omitempty"`
-	Available           bool                 `json:"available"`
+	ID                  string                        `json:"id"`
+	Command             string                        `json:"command"`
+	Version             string                        `json:"version,omitempty"`
+	Capabilities        []string                      `json:"capabilities"`
+	SessionCapabilities *SessionCapabilities          `json:"sessionCapabilities,omitempty"`
+	Declaration         *SessionCapabilityDeclaration `json:"declaration,omitempty"`
+	Available           bool                          `json:"available"`
 }
 
 var ErrNotFound = errors.New("oar: executable not found")
@@ -34,15 +36,22 @@ func Detect(ctx context.Context) ([]Runtime, error) {
 			out = append(out, Runtime{ID: spec.id, Command: spec.command, Available: false})
 			continue
 		}
-		version := probeVersion(ctx, path)
+		raw := probeVersion(ctx, path)
+		version := VersionNumber(raw)
+		if version == "" {
+			version = strings.TrimSpace(raw)
+		}
 		var sessionCaps SessionCapabilities
+		var declaration SessionCapabilityDeclaration
 		if spec.id == "codex" {
-			sessionCaps = NewCodexAdaptor().SessionCapabilities()
+			sessionCaps = CodexSessionCapabilities()
+			declaration = CodexDeclaration(version)
 		} else {
-			sessionCaps = NewAgyAdaptor().SessionCapabilities()
+			sessionCaps = AgySessionCapabilities()
+			declaration = AgyDeclaration()
 		}
 		out = append(out, Runtime{ID: spec.id, Command: path, Version: version, Available: true,
-			Capabilities: []string{"record", "command", "event", "response", "session.start", "session.resume", "session.cancel", "transcript"}, SessionCapabilities: &sessionCaps})
+			Capabilities: runtimeCapabilities(declaration), SessionCapabilities: &sessionCaps, Declaration: &declaration})
 	}
 	return out, nil
 }
@@ -144,7 +153,63 @@ func (p *Process) Wait() (int, error) {
 	return -1, err
 }
 
-// Relay converts provider JSONL into OAR records and writes a durable voyage.
+// runtimeCapabilities lists the control actions a provider declaration accepts.
+func runtimeCapabilities(decl SessionCapabilityDeclaration) []string {
+	out := []string{"record", "command", "event", "response", "session.start", "session.resume", "session.cancel", "transcript"}
+	refused := func(option RefusableSessionOption) bool { _, ok := decl.RefusedSessionOptions[option]; return ok }
+	for _, action := range CoreControlActions {
+		switch action {
+		case "compact":
+			if decl.ManualCompaction == nil || decl.ManualCompaction.Kind != "supported" {
+				continue
+			}
+		case "goal_set", "goal_read", "goal_clear":
+			if refused(OptionGoals) {
+				continue
+			}
+		case "steer":
+			if decl.Steer == nil || !*decl.Steer {
+				continue
+			}
+		case "stop_task":
+			if decl.StopTask == nil || !*decl.StopTask {
+				continue
+			}
+		}
+		out = append(out, action)
+	}
+	return out
+}
+
+// decodeProviderLine validates one provider JSONL object and keeps it verbatim as a frame.
+func decodeProviderLine(runtime string, line []byte) (Record, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(line, &object); err != nil || object == nil {
+		return Record{}, fmt.Errorf("oar: %s provider line must be a JSON object", runtime)
+	}
+	typeName := asStringRaw(object["method"])
+	if typeName == "" {
+		typeName = asStringRaw(object["type"])
+	}
+	if typeName == "" {
+		typeName = runtime + ".event"
+	}
+	body := FrameBody{Type: typeName, Native: rawCopy(json.RawMessage(line)), Events: []RuntimeEventBody{}}
+	return Record{Kind: "frame", Type: typeName, Native: rawCopy(json.RawMessage(line)), Body: marshalRaw(body)}, nil
+}
+
+func asStringRaw(v json.RawMessage) string {
+	if len(v) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(v, &s) != nil {
+		return ""
+	}
+	return s
+}
+
+// Relay converts provider JSONL into voyage records and writes a durable voyage.
 func Relay(ctx context.Context, runtime, cwd, sessionID string, in io.Reader, out io.Writer) error {
 	h := Header{Runtime: runtime, CWD: cwd, SessionID: sessionID, StartedAt: time.Now().UnixMilli(), Recorder: "dex-go-oar"}
 	b, err := HeaderLine(h)
@@ -156,13 +221,12 @@ func Relay(ctx context.Context, runtime, cwd, sessionID string, in io.Reader, ou
 	}
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 4096), 16<<20)
-	s := Start(sessionID)
 	var seq int64
 	for sc.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		r, err := parseProviderLine(sc.Bytes(), runtime+".event")
+		r, err := decodeProviderLine(runtime, sc.Bytes())
 		if err != nil {
 			return err
 		}
@@ -170,7 +234,6 @@ func Relay(ctx context.Context, runtime, cwd, sessionID string, in io.Reader, ou
 		r.Seq = seq
 		r.SessionID = sessionID
 		r.ReceivedAt = time.Now().UnixMilli()
-		s.records = append(s.records, r)
 		b, err := RecordLine(r)
 		if err != nil {
 			return err
