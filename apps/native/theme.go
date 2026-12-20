@@ -6,28 +6,32 @@ import (
 )
 
 func touchPlatform(cx *core.Scope) bool {
-	return cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
+	return cx.Env().OS() == core.OSIOS || androidPlatform(cx)
 }
 
-func applePlatform(cx *core.Scope) bool {
-	os := cx.Env().OS()
-	return os == core.OSMacOS || os == core.OSIOS
+func androidPlatform(cx *core.Scope) bool {
+	return cx.Env().OS() == core.OSAndroid
 }
 
-func appleSidebar(cx *core.Scope) bool {
-	return applePlatform(cx) && showSidebarDrawer(cx)
+func stackNavigation(cx *core.Scope) bool {
+	return touchPlatform(cx) || cx.Env().OS() == core.OSMacOS
 }
 
-// iphoneNav reports the iPhone phone layout, where HIG navigation replaces
-// the desktop sidebar and breadcrumbs with a navigation stack: one title,
-// a leading Back, and trailing icon actions at 44pt targets.
+func workspaceSidebar(cx *core.Scope) bool {
+	return stackNavigation(cx) && showSidebarDrawer(cx)
+}
+
 func iphoneNav(cx *core.Scope) bool {
-	return !showSidebarDrawer(cx) && windowLayoutTier(cx.Env().Window()) == tierMobile
+	return !showSidebarDrawer(cx) && phoneNav(cx)
 }
 
-// Above this scale the two title lines no longer fit the 44 pt toolbar.
-func largeIPhoneText(cx *core.Scope) bool {
-	return iphoneNav(cx) && cx.Env().FontScale() > 1.2
+func phoneNav(cx *core.Scope) bool {
+	return (androidPlatform(cx) || !showSidebarDrawer(cx)) && windowLayoutTier(cx.Env().Window()) == tierMobile
+}
+
+// Above this scale the two title lines no longer fit the toolbar.
+func largeHeaderText(cx *core.Scope) bool {
+	return (iphoneNav(cx) || androidPlatform(cx)) && cx.Env().FontScale() > 1.2
 }
 
 // showSidebarDrawer reports whether the desktop-style sidebar drawer is
@@ -41,7 +45,11 @@ func showSidebarDrawer(cx *core.Scope) bool {
 
 func shellSizes(cx *core.Scope) tokens.Sizes {
 	if touchPlatform(cx) {
-		return tokens.Touch()
+		sizes := tokens.Touch()
+		if androidPlatform(cx) {
+			sizes.Target = 48
+		}
+		return sizes
 	}
 	return tokens.Pointer()
 }
