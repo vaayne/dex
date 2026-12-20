@@ -13,7 +13,7 @@ import (
 func TestGoOARProcessLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	codex := filepath.Join(dir, "codex")
-	if err := os.WriteFile(codex, []byte("#!/bin/sh\nprintf '%s\\n' '{\"type\":\"text_delta\",\"body\":{\"text\":\"hello\"}}'\nexit 7\n"), 0o700); err != nil {
+	if err := os.WriteFile(codex, []byte("#!/bin/sh\nprintf '%s\\n' '{\"type\":\"text_delta\",\"body\":{\"text\":\"hello\"}}'\nprintf '%s\\n' 'diagnostic' >&2\nexit 7\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
@@ -29,9 +29,13 @@ func TestGoOARProcessLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	errOut, err := io.ReadAll(proc.Stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
 	exitCode, waitErr := proc.Wait()
-	if exitCode != 7 || waitErr == nil || !strings.Contains(string(out), "text_delta") {
-		t.Fatalf("stdout/exit = %q, %d, %v", out, exitCode, waitErr)
+	if exitCode != 7 || waitErr == nil || !strings.Contains(string(out), "text_delta") || !strings.Contains(string(errOut), "diagnostic") {
+		t.Fatalf("stdout/stderr/exit = %q/%q, %d, %v", out, errOut, exitCode, waitErr)
 	}
 	var transcript strings.Builder
 	if err := RelayGoOAR(t.Context(), "codex", dir, "s1", strings.NewReader(string(out)), &transcript); err != nil {

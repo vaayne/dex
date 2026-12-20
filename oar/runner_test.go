@@ -2,9 +2,26 @@ package oar
 
 import (
 	"context"
+	"os/exec"
 	"strings"
 	"testing"
 )
+
+func TestRelayRejectsMalformedProviderLine(t *testing.T) {
+	var b strings.Builder
+	if err := Relay(context.Background(), "codex", "/tmp/project", "s1", strings.NewReader("not-json\\n"), &b); err == nil {
+		t.Fatal("malformed provider line accepted")
+	}
+}
+
+func TestExitStatusMapping(t *testing.T) {
+	if got := ExitStatus(nil); got != "success" {
+		t.Fatal(got)
+	}
+	if got := ExitStatus(&exec.ExitError{}); got == "success" || !strings.HasPrefix(got, "exit_") {
+		t.Fatal(got)
+	}
+}
 
 func TestRelayAndReadVoyage(t *testing.T) {
 	var b strings.Builder
