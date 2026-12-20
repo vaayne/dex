@@ -352,11 +352,16 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 			ui.Icon(lucide.ChevronDown, 14, colors.Muted),
 		},
 	}
-	if title != nil && touchPlatform(cx) && windowLayoutTier(cx.Env().Window()) == tierMobile {
+	if title != nil && touchPlatform(cx) && !iphoneNav(cx) && windowLayoutTier(cx.Env().Window()) == tierMobile {
 		return base.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, TestID: "bot-header-menu", LabelFunc: labelFunc, Children: []core.Node{face}, OnPress: func(core.PressEvent) { s.sessionsOpen.Set(true) }}
 	}
+	triggerStyle := core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}
+	if touchPlatform(cx) {
+		triggerStyle.MinWidth = core.Pt(shellSizes(cx).Target)
+		triggerStyle.MinHeight = core.Pt(shellSizes(cx).Target)
+	}
 	return ui.Menu{TestID: "bot-header-menu", LabelFunc: labelFunc, Placement: core.PlaceBottom, Align: core.AlignStart,
-		Trigger: ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
+		Trigger: ui.Button{Style: triggerStyle},
 		Face:    face, Children: s.botMenu(cx, botID, onMain)}
 }
 
@@ -611,11 +616,9 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, t
 				return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{s.botHeaderMenu(cx, r.botID, false, leafTitle), s.chatMetaBadge(r), s.chatTaskBadge()}}
 			}
 			if iphone {
-				// One title carries the Bot/Session switch; Back returns to the
-				// parent Session or Main, and Board reaches the Task.
-				return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{
-					s.botHeaderMenu(cx, r.botID, false, leafTitle),
-				}}
+				// Keep the Bot switcher visible on iPhone. The Session title follows
+				// it as a breadcrumb and stays on one line at large text sizes.
+				return s.botBreadcrumb(cx, r.botID, nil, leafTitle, s.chatMetaBadge(r), s.chatTaskBadge())
 			}
 			return s.botBreadcrumb(cx, r.botID, nil, leafTitle, s.chatMetaBadge(r), s.chatTaskBadge())
 		}

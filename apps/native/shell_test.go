@@ -1290,9 +1290,9 @@ func TestUserNavigatesFromIPhoneChatThroughSessions(t *testing.T) {
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"A very long workshop name that must truncate inside the iPhone header","main":false,"channel":"web","parentId":1,"parentBotId":"default","parentTitle":"Parent run","parentMain":true,"taskKey":"T-57","taskTitle":"ACL cleanup"}`)
 	app.WaitFor("id:route-header >> text:A very long workshop name that must truncate inside the iPhone header", 10*time.Second)
-	// Then the Session owns the single title, with no drawer toggle.
-	if app.Exists("id:chat-parent-link") || app.Exists("id:chat-task-badge") {
-		t.Fatal("iPhone child header shows parent/task badges beside the title")
+	// Then the Bot breadcrumb keeps the parent and task metadata visible.
+	if !app.Exists("id:chat-parent-link") || !app.Exists("id:chat-task-badge") {
+		t.Fatal("iPhone child header lost parent/task metadata")
 	}
 	// And the title switcher, Back, and Stitch actions keep 44pt targets inside the window.
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedDesktop","route":"/b/default/s/42","available":true,"runnerName":"Netcup"}`)
@@ -1320,27 +1320,15 @@ func TestUserNavigatesFromIPhoneChatThroughSessions(t *testing.T) {
 	embeddedRoute(app, "/b/default")
 	embeddedRoute(app, "/b/default/s/42")
 	app.Press("id:bot-header-menu")
-	app.WaitFor("id:sessions-sheet >> text:Review", time.Second)
-	app.Press("id:sessions-sheet >> text:Main Chat")
-	embeddedRoute(app, "/b/default")
-	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
-	app.Press("id:bot-header-menu")
-	app.Press("id:sessions-sheet >> text:Review")
-	if !webCommand(app, "dex-native-action", `{"action":"openSession","botId":"default","sessionId":2}`) {
-		t.Fatal("Sheet did not request the selected Session")
-	}
-	embeddedRoute(app, "/b/default/s/2")
-	app.WaitFor("id:bot-header-menu >> text:Sessions", time.Second)
-	// At accessibility sizes the sheet action must still fit on the screen.
+	app.WaitFor("id:bot-menu-settings", time.Second)
+	app.Back()
+	// At accessibility sizes the dropdown actions must still fit on the screen.
 	env.FontScale = 2.3
 	app.SetEnvironment(env)
-	app.Press("id:bot-header-menu")
 	if frame := app.Find("id:new-isolated-session").WindowFrame(); frame.Origin.X+frame.Size.Width > 393 || frame.Size.Width < 44 {
 		t.Fatalf("new Session action at large text size = %+v", frame)
 	}
-	app.Back()
 	app.Press("id:mobile-back")
-	embeddedRoute(app, "/b/default")
 	app.Press("id:mobile-back")
 	app.WaitFor("id:bot-default", 10*time.Second)
 }
