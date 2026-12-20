@@ -176,6 +176,25 @@ func TestSessionLifecycleAndEvents(t *testing.T) {
 	}
 }
 
+func TestCoreContractTypesRoundTrip(t *testing.T) {
+	input := []byte(`{"sessionId":"s","seq":4,"receivedAt":9,"kind":"frame","body":{"type":"compaction_ended","outcome":{"status":"completed"}}}`)
+	var frame struct {
+		RecordEnvelope
+		Kind string          `json:"kind"`
+		Body json.RawMessage `json:"body"`
+	}
+	if err := json.Unmarshal(input, &frame); err != nil || frame.SessionID != "s" || frame.Seq != 4 {
+		t.Fatalf("frame: %+v %v", frame, err)
+	}
+	var outcome CompactionOutcome
+	if err := json.Unmarshal([]byte(`{"status":"cancelled","reason":"user"}`), &outcome); err != nil || outcome.Status != "cancelled" {
+		t.Fatalf("compaction: %+v %v", outcome, err)
+	}
+	if len(CoreControlActions) != 12 || CoreControlActions[0] != "prompt" || CoreControlActions[11] != "configure" {
+		t.Fatalf("controls: %v", CoreControlActions)
+	}
+}
+
 func TestProtocolSurface(t *testing.T) {
 	for _, kind := range []string{"record", "command", "event", "response", "transcript"} {
 		if kind == "record" {

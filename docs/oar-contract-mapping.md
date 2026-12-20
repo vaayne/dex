@@ -26,6 +26,12 @@ The core control set is prompt, steer, queue, withdraw, stop_task, abort, dispos
 
 The mapping preserves running, complete, failed, and cancelled compaction states, request and response IDs, sequence numbers, session IDs, terminal records, error codes, and unknown fields.
 
+## Complete source inventory
+
+The source inventory is complete for the contract directory. Core mappings are `records.ts`, `control.ts`, `session.ts`, `session-options.ts`, `compaction.ts`, `configure.ts`, `context-breakdown.ts`, `context-usage.ts`, `deliver.ts`, `errors.ts`, `failure.ts`, `goal.ts`, `graph.ts`, `input.ts`, `model-request.ts`, `placement.ts`, `runtime-failure-error.ts`, `status.ts`, `tasks.ts`, `tool-output.ts`, `turn-outcome.ts`, and `user-questions.ts`. The Go package exposes typed envelopes, control actions, session options, usage totals, turn outcomes, and compaction lifecycle values for this set.
+
+Deferred source files are `account-usage.ts`, `brand.ts`, `credentials.ts`, `dictation.ts`, `installation.ts`, `install.ts`, `inventory.ts`, `list-models.ts`, `login.ts`, `model-confirmation-error.ts`, `open-step.ts`, `orientation.ts`, `provider-auth.ts`, `resume-cwd-error.ts`, `runtime.ts`, `session-not-found-error.ts`, `session-unavailable-error.ts`, `shell-environment.ts`, `side-question.ts`, and `update.ts`. `index.ts` is an export barrel and is covered by the source inventory.
+
 ## Upgrade trigger
 
 If the 0.155.2 contract changes a required field, enum, lifecycle state, control action, or provider capability, add a fixture from the TypeScript contract or real runtime output and extend the Go mapping before changing the compatibility claim.
