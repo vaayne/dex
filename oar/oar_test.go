@@ -57,7 +57,7 @@ func TestFixturesAreConsumable(t *testing.T) {
 	}
 }
 func TestOriginalCLIFixtureDifferential(t *testing.T) {
-	cmd := exec.Command("../apps/web/tests/fixtures/oar-cli", "run")
+	cmd := exec.CommandContext(t.Context(), "../apps/web/tests/fixtures/oar-cli", "run")
 	output, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
