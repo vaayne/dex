@@ -3,7 +3,7 @@ import type { BotSettings as Settings } from "../lib/bot-scope";
 import { BotContext, useBotSettings, useBotId } from "../lib/bot-scope";
 import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, Monitor } from "lucide-react";
+import { Check, ChevronDown, EllipsisVertical, Monitor } from "lucide-react";
 
 import type { Bot, Session } from "../api/generated/types.gen";
 import {
@@ -15,7 +15,7 @@ import {
 import { SessionTitle, MainTimeline } from "../routes/session";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import { BotNavigation } from "./bot-navigation";
+import { BotNavigation, NewSession } from "./bot-navigation";
 import { ChatRunnerDesktop } from "./runner-desktop";
 import { Button } from "./ui/button";
 import { effectiveSessionRunner } from "../lib/workdir";
@@ -212,7 +212,7 @@ function BotView() {
 }
 
 function BotPane({ settings }: { settings: Settings }) {
-  const { activity } = useContext(ShellContext);
+  const { activity, phone } = useContext(ShellContext);
   const botId = useBotId();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
@@ -358,6 +358,8 @@ function BotPane({ settings }: { settings: Settings }) {
     return () => window.removeEventListener("dex-native-desktop-toggle", toggle);
   }, [embedded, desktopEntryAvailable]);
 
+  const actions = <BotNavigation bot={settings.bot} sessionId={shown?.id} />;
+
   return (
     <InPaneContext.Provider value>
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background dex-touch:bg-sidebar">
@@ -367,10 +369,29 @@ function BotPane({ settings }: { settings: Settings }) {
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               {isChat ? (
                 <>
-                  {!isMain && shown ? (
+                  {phone ? (
                     <>
-                      {/* On phones the session title is the one header title; Bot switching lives in the navigation sheet. */}
-                      <span className="flex min-w-0 items-center gap-1.5 max-sm:hidden">
+                      <BotAvatar bot={settings.bot} className="size-8 shrink-0 rounded-lg text-xs" />
+                      <div className="min-w-0">
+                        <div
+                          id={isMain ? "page-title" : undefined}
+                          tabIndex={isMain ? -1 : undefined}
+                          className="truncate text-sm font-semibold outline-none"
+                        >
+                          {settings.bot.name}
+                        </div>
+                        {!isMain && shown ? (
+                          <div className="flex items-center gap-1 text-muted-foreground">
+                            <SessionTitle session={shown} heading mainTitle={settings.bot.name} />
+                          </div>
+                        ) : isMain ? (
+                          <div className="text-xs text-muted-foreground">Main chat</div>
+                        ) : null}
+                      </div>
+                    </>
+                  ) : !isMain && shown ? (
+                    <>
+                      <span className="flex min-w-0 items-center gap-1.5">
                         <BotHeaderMenu bot={settings.bot} onMain={false} path={path} />
                         <span className="text-muted-foreground" aria-hidden>
                           /
@@ -425,6 +446,7 @@ function BotPane({ settings }: { settings: Settings }) {
             <div className="flex shrink-0 items-center justify-end gap-1">
               {isChat ? (
                 <>
+                  {phone ? actions : null}
                   {desktopAvailable && desktopRunner ? (
                     <Button
                       type="button"
@@ -442,8 +464,17 @@ function BotPane({ settings }: { settings: Settings }) {
                       <Monitor aria-hidden className="size-4 shrink-0" />
                     </Button>
                   ) : null}
-                  <BotNavigation bot={settings.bot} sessionId={shown?.id} />
-                  <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+                  {phone ? (
+                    <BotHeaderMenu bot={settings.bot} onMain={isMain} path={path} more />
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-0.5">
+                        <NewSession botId={botId} />
+                        {actions}
+                      </div>
+                      <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+                    </>
+                  )}
                 </>
               ) : null}
               {activity}
@@ -480,7 +511,17 @@ function BotPane({ settings }: { settings: Settings }) {
   );
 }
 
-function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path: string }) {
+function BotHeaderMenu({
+  bot,
+  onMain,
+  path,
+  more = false,
+}: {
+  bot: Bot;
+  onMain: boolean;
+  path: string;
+  more?: boolean;
+}) {
   const botId = bot.id!;
   const navigate = useNavigate();
   const { draft } = useApp();
@@ -498,23 +539,44 @@ function BotHeaderMenu({ bot, onMain, path }: { bot: Bot; onMain: boolean; path:
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        render={
-          <button
-            type="button"
-            id={onMain ? "page-title" : undefined}
-            className={cn(
-              "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:px-2.5",
-              onMain ? "font-medium text-foreground" : "shrink-0 text-muted-foreground hover:text-foreground",
-            )}
-          />
-        }
+      {more ? (
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="size-11 text-muted-foreground"
+              aria-label="More"
+            />
+          }
+        >
+          <EllipsisVertical aria-hidden />
+        </DropdownMenuTrigger>
+      ) : (
+        <DropdownMenuTrigger
+          render={
+            <button
+              type="button"
+              id={onMain ? "page-title" : undefined}
+              className={cn(
+                "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:px-2.5",
+                onMain
+                  ? "font-medium text-foreground"
+                  : "shrink-0 text-muted-foreground hover:text-foreground",
+              )}
+            />
+          }
+        >
+          <BotAvatar bot={bot} className="size-6 shrink-0 rounded-md text-xs" />
+          <span className={cn("truncate", !onMain && "max-w-20 sm:max-w-28")}>{bot.name}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        </DropdownMenuTrigger>
+      )}
+      <DropdownMenuContent
+        align={more ? "end" : "start"}
+        className="w-56 max-sm:[&_[role=menuitem]]:min-h-11"
       >
-        <BotAvatar bot={bot} className="size-6 shrink-0 rounded-md text-xs" />
-        <span className={cn("truncate", !onMain && "max-w-20 sm:max-w-28")}>{bot.name}</span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
+        {more ? <NewSession botId={botId} menu /> : null}
         <DropdownMenuItem
           onClick={() => {
             setOpen(false);

@@ -5,6 +5,7 @@ import { cn } from "../lib/utils";
 import { isEmbeddedNativeWeb } from "../lib/native-host";
 
 export const ShellContext = createContext<{
+  phone?: boolean;
   openDrawer: () => void;
   openSearch: () => void;
   attention: boolean;

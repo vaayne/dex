@@ -18,6 +18,49 @@ import {
 
 const separatorSelector = '[aria-label="Resize sidebar"]';
 
+test("phone Back dismisses navigation before leaving Chat", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/bots");
+  await screen.getByRole("list", "Bots").getByRole("link", "Dex").click();
+  await expect(browser).toHaveURL("/b/default");
+  await screen.getByRole("button", /^Open navigation/).click();
+  const drawer = screen.getByRole("dialog", "Navigation");
+  const main = drawer.getByRole("link", "Main chat");
+  await expect(main).toBeVisible();
+  expect((await drawer.boundingBox())!.width).toBeLessThan(390);
+  await drawer.getByText("Collapse", { exact: true }).click();
+  await expect(main).toBeHidden();
+  await expect(drawer.getByRole("link", "All sessions")).toBeVisible();
+  await drawer.getByText("Expand", { exact: true }).click();
+  await expect(main).toBeVisible();
+  await browser.evaluate(() => history.back());
+  await expect(drawer).toBeHidden();
+  await expect(browser).toHaveURL("/b/default");
+  await browser.evaluate(() => history.back());
+  await expect(browser).toHaveURL("/bots");
+});
+
+test("phone Chat keeps Bot settings in More for child Sessions", async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/b/default");
+  const more = screen.getByRole("button", "More", { exact: true });
+  await more.click();
+  await screen.getByRole("menuitem", "New isolated session").click();
+  await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
+  const session = await browser.url();
+  await screen.getByRole("button", /^Session artifacts/).click();
+  const artifacts = screen.getByRole("link", "All artifacts");
+  await expect(artifacts).toBeVisible();
+  await browser.evaluate(() => history.back());
+  await expect(artifacts).toBeHidden();
+  await expect(browser).toHaveURL(session);
+  await more.click();
+  await screen.getByRole("menuitem", "Bot settings").click();
+  await expect(browser).toHaveURL("/b/default/bot");
+  await browser.evaluate(() => history.back());
+  await expect(browser).toHaveURL(session);
+});
+
 test("resizes the desktop sidebar and keeps its icon rail out of the mobile drawer", async ({
   app,
   browser,
@@ -157,7 +200,7 @@ test("resizes the desktop sidebar and keeps its icon rail out of the mobile draw
   await expect(drawer.getByText("Search", { exact: true })).toBeVisible();
   await expect(drawer.getByText("Bots", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("button", "New bot")).toBeVisible();
-  await expect(drawer.getByText("Dex", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("link", /^Dex\b/)).toBeVisible();
   await expect(drawer.getByText("Integrations", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("separator", "Resize sidebar")).toHaveCount(0);
   await browser.setViewport({ width: 1024, height: 800 });

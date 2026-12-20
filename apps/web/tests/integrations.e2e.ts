@@ -200,7 +200,7 @@ test("keeps Board, Artifacts, and Integrations above Bots and Settings in the fi
   // A global page has no Bot actions.
   await expect(screen.getByRole("button", "New isolated session", { exact: true })).toHaveCount(0);
 
-  // On a phone the drawer keeps Board separate from the footer too.
+  // The phone Drawer keeps both Board and Settings above Bots.
   await browser.setViewport({ width: 390, height: 640 });
   await app.open("/b/default");
   await screen.getByRole("button", /^Open navigation/).tap();
@@ -343,10 +343,10 @@ test("shows an unsaved instructions draft on the mobile Bot menu", async ({ app,
     await screen.getByRole("dialog", "Navigation").getByRole("link", `${name}, instructions draft`).tap();
     await expect(browser).toHaveURL(`/b/${id}`);
 
-    // Then the header keeps Session artifacts visible and the Bot header menu names the draft.
+    // The phone header keeps Session artifacts visible and names the draft in More.
     const artifacts = browser.locator("main").getByRole("button", "Session artifacts", { exact: true });
     await expect(artifacts).toBeVisible();
-    await screen.getByRole("button", name, { exact: true }).tap();
+    await screen.getByRole("button", "More", { exact: true }).tap();
     await expect(screen.getByRole("menuitem", /Bot settings.*Unsaved draft/)).toBeVisible();
   } finally {
     await fetch(`${dex}/api/bots/${id}`, { method: "DELETE" });
