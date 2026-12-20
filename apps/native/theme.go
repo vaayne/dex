@@ -13,7 +13,12 @@ func touchPlatform(cx *core.Scope) bool {
 // the desktop sidebar and breadcrumbs with a navigation stack: one title,
 // a leading Back, and trailing icon actions at 44pt targets.
 func iphoneNav(cx *core.Scope) bool {
-	return cx.Env().OS() == core.OSIOS && windowLayoutTier(cx.Env().Window()) == tierMobile
+	return !showSidebarDrawer(cx) && windowLayoutTier(cx.Env().Window()) == tierMobile
+}
+
+// Above this scale the two title lines no longer fit the 44 pt toolbar.
+func largeIPhoneText(cx *core.Scope) bool {
+	return iphoneNav(cx) && cx.Env().FontScale() > 1.2
 }
 
 // showSidebarDrawer reports whether the desktop-style sidebar drawer is

@@ -159,12 +159,7 @@ func (s *workspaceShell) title(cx *core.Scope, r nativeRoute) string {
 	case routeSessions:
 		return locales.AllSessions(cx)
 	case routeChat:
-		for _, b := range s.store.model().Bots {
-			if b.ID == r.botID {
-				return cmp.Or(b.Name, b.ID)
-			}
-		}
-		return cmp.Or(r.botID, locales.MainChat(cx))
+		return s.botName(cx, r.botID)
 	case routeWeb:
 		if r.isArtifacts() {
 			return locales.Artifacts(cx)
@@ -271,41 +266,19 @@ func (s *workspaceShell) breadcrumbHeader(cx *core.Scope, crumbs []breadcrumbCru
 func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	botName := s.botName(cx, botID)
-	var nameNode core.Node
-	switch {
-	case onMain && touchPlatform(cx):
-		sizes := shellSizes(cx)
-		// Single-line heading, like desktop and Web: no "Main" subtitle and no
-		// running-child count. Other sessions carry real names; the heading
-		// already names the Bot.
-		nameNode = core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.Body, FontWeight: sizes.WeightName, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}
-	case onMain:
-		nameNode = core.Text{
-			ContentFunc: title,
-			Role:        core.RoleHeader,
-			MaxLines:    1,
-			Style:       ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
-			StyleFunc:   ui.Colored(colors.Text),
-		}
-	default:
-		if touchPlatform(cx) && title != nil {
-			// The iPhone child-session title is the one header title; the Bot
-			// name stays in the VoiceOver label below.
-			nameNode = core.Text{
-				ContentFunc: title,
-				Role:        core.RoleHeader,
-				MaxLines:    1,
-				Style:       ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
-				StyleFunc:   ui.Colored(colors.Text),
-			}
-		} else {
-			nameNode = core.Text{
-				Content:   botName,
-				MaxLines:  1,
-				Style:     ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), NumberOfLines: 1, TextOverflow: core.EllipsizeTail}),
-				StyleFunc: ui.Colored(colors.Muted),
-			}
-		}
+	text := ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), TextOverflow: core.EllipsizeTail})
+	sizes := shellSizes(cx)
+	if onMain && touchPlatform(cx) {
+		text.FontSize, text.FontWeight = sizes.Body, sizes.WeightName
+	}
+	var nameNode core.Node = core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: text, StyleFunc: ui.Colored(colors.Text)}
+	if title == nil {
+		nameNode = core.Text{Content: botName, MaxLines: 1, Style: text, StyleFunc: ui.Colored(colors.Muted)}
+	} else if !onMain && iphoneNav(cx) && !largeIPhoneText(cx) {
+		nameNode = core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
+			core.Text{Content: botName, MaxLines: 1, Style: text, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{ContentFunc: title, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
+		}}
 	}
 	labelFunc := func() string {
 		if onMain && title != nil {
@@ -337,7 +310,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 			return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}}
 		},
 		Children: []core.Node{
-			s.botAvatarNode(botID, 22),
+			core.Show{When: func() bool { return !largeIPhoneText(cx) }, Then: func(*core.Scope) core.Node { return s.botAvatarNode(botID, 22) }},
 			nameNode,
 			ui.Icon(lucide.ChevronDown, 14, colors.Muted),
 		},
@@ -593,25 +566,26 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, t
 	colors := ui.ColorsOf(cx)
 	iphone := iphoneNav(cx)
 	if r.kind == routeChat && r.botID != "" {
-		if r.sessionID > 0 {
-			leafTitle := func() string {
-				return cmp.Or(s.chatSessionName.Get(), locales.Sessions(cx))
+		main := r.sessionID == 0
+		if !main {
+			title = func() string {
+				name := s.chatSessionName.Get()
+				if iphone && name == "" {
+					if row := s.store.model().session(r.botID, r.sessionID); row != nil {
+						return row.Title
+					}
+				}
+				return cmp.Or(name, locales.Sessions(cx))
 			}
-			if tabs && !iphone {
-				return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{s.botHeaderMenu(cx, r.botID, false, leafTitle), s.chatMetaBadge(r), s.chatTaskBadge()}}
+			if !tabs {
+				return s.botBreadcrumb(cx, r.botID, nil, title, s.chatMetaBadge(r), s.chatTaskBadge())
 			}
-			if iphone {
-				// One title carries the Bot/Session switch; Back returns to the
-				// parent Session or Main, and Board reaches the Task.
-				return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{
-					s.botHeaderMenu(cx, r.botID, false, leafTitle),
-				}}
-			}
-			return s.botBreadcrumb(cx, r.botID, nil, leafTitle, s.chatMetaBadge(r), s.chatTaskBadge())
 		}
-		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{
-			s.botHeaderMenu(cx, r.botID, true, title),
-		}}
+		children := []core.Node{s.botHeaderMenu(cx, r.botID, main, title)}
+		if !main && !iphone {
+			children = append(children, s.chatMetaBadge(r), s.chatTaskBadge())
+		}
+		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: children}
 	}
 	if iphone {
 		// The navigation stack keeps a single title; the shell Back button
@@ -653,7 +627,16 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, t
 	}}
 }
 
-func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutTier, _ bool) []core.Node {
+func (s *workspaceShell) newSessionButton(cx *core.Scope, size core.Points) core.Node {
+	create := func() { s.action(nativeAction{Action: "newSession", BotID: s.activeRoute().botID}) }
+	if iphoneNav(cx) && !largeIPhoneText(cx) {
+		return ui.Button{TestID: "new-isolated-session", Icon: lucide.Plus, Text: locales.NewIsolatedSession(cx), Variant: ui.ButtonPrimary, OnPress: create}
+	}
+	return ui.IconButton{TestID: "new-isolated-session", Label: locales.NewIsolatedSession(cx), Icon: lucide.SquarePen, Size: size, IconSize: shellSizes(cx).HeaderIcon,
+		OnPress: create}
+}
+
+func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutTier) []core.Node {
 	if r.botID == "" || r.kind != routeChat {
 		return nil
 	}
@@ -662,19 +645,17 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 	if tier == tierMobile {
 		size = 44
 	}
-	controls := []core.Node{
-		ui.IconButton{
-			TestID:   "new-isolated-session",
-			Label:    locales.NewIsolatedSession(cx),
-			Icon:     lucide.SquarePen,
-			Size:     size,
-			IconSize: sizes.HeaderIcon,
-			OnPress:  func() { s.action(nativeAction{Action: "newSession", BotID: r.botID}) },
-		},
-		s.artifactsPopover(cx, r, size),
+	artifacts := s.artifactsPopover(cx, r, size)
+	runner := s.runnerDesktopButton(cx, size)
+	if iphoneNav(cx) {
+		more := ui.Menu{TestID: "chat-more", Label: locales.SessionActions(cx), Placement: core.PlaceBottom, Align: core.AlignEnd,
+			Trigger:  ui.Button{Icon: lucide.Ellipsis, IconSize: sizes.HeaderIcon, Variant: ui.ButtonGhost, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}},
+			Children: s.botMenu(cx, r.botID, r.sessionID == 0)}
+		return []core.Node{artifacts, runner, more}
 	}
-	if button := s.runnerDesktopButton(cx, size); button != nil {
-		controls = append([]core.Node{button}, controls...)
+	controls := []core.Node{s.newSessionButton(cx, size), artifacts}
+	if runner != nil {
+		controls = append([]core.Node{runner}, controls...)
 	}
 	if tier == tierDesktop && s.chatWidth != nil && s.setChatWidth != nil {
 		controls = append(controls, core.Dynamic(func(btnCx *core.Scope) core.Node {

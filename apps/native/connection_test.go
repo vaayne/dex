@@ -157,6 +157,12 @@ func TestUserKeepsTheMobileWorkspaceAboveTheKeyboard(t *testing.T) {
 	app.Emit(workspaceView, "hostMessage", `{"op":"ready","embedded":true}`)
 	embeddedRoute(app, "/board")
 	embeddedRoute(app, "/board/T-1")
+	// The iPhone tab bar owns the bottom inset until a Web overlay hides it.
+	web = app.Find("id:workspace-shell").Bounds()
+	if bottom := web.Origin.Y + web.Size.Height; bottom != height {
+		t.Errorf("task with tabs ends at %v, want %v", bottom, height)
+	}
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedOverlay","open":true}`)
 	web = app.Find("id:workspace-shell").Bounds()
 	if bottom := web.Origin.Y + web.Size.Height; bottom != height-env.SafeArea.Bottom {
 		t.Errorf("workspace bottom without the keyboard = %v, want %v", bottom, height-env.SafeArea.Bottom)

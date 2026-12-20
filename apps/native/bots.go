@@ -55,6 +55,13 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 					if unread > 0 {
 						nodes = append(nodes, ui.Badge{Text: attentionBadge(unread), Variant: ui.BadgeAccent})
 					}
+					if iphoneNav(row) {
+						chevron := lucide.ChevronRight
+						if row.Env().RTL() {
+							chevron = lucide.ChevronLeft
+						}
+						nodes = append(nodes, ui.Icon(chevron, sizes.Detail, colors.Muted))
+					}
 					return nodes
 				}),
 			},
@@ -118,23 +125,26 @@ func actionLabels(cx *core.Scope) map[string]struct{ label, id string } {
 }
 
 func (s *workspaceShell) botMenu(cx *core.Scope, id string, onMain bool) []core.Node {
-	var menu []core.Node
 	labels := actionLabels(cx)
-	for _, bot := range s.store.model().Bots {
-		if bot.ID != id {
-			continue
-		}
-		for _, action := range bot.Actions {
-			label, ok := labels[action]
-			if !ok {
-				continue
+	actions := func() []string {
+		for _, bot := range s.store.model().Bots {
+			if bot.ID == id {
+				return bot.Actions
 			}
-			item := ui.MenuItem{Text: label.label, TestID: "bot-menu-" + label.id, OnSelect: func() { s.action(nativeAction{Action: action, BotID: id}) }}
-			if action == "openSession" && onMain {
-				item.Trailing = ui.Icon(lucide.Check, 14, ui.ColorsOf(cx).Text)
-			}
-			menu = append(menu, item)
 		}
+		return nil
 	}
-	return menu
+	// Keep the pressed row mounted when a new model arrives before touch-up.
+	return []core.Node{core.Each(actions, func(id string) string { return id }, func(cx *core.Scope, value func() string, _ func() int) core.Node {
+		action := value()
+		label, ok := labels[action]
+		if !ok {
+			return nil
+		}
+		item := ui.MenuItem{Text: label.label, TestID: "bot-menu-" + label.id, OnSelect: func() { s.action(nativeAction{Action: action, BotID: id}) }}
+		if action == "openSession" && onMain {
+			item.Trailing = ui.Icon(lucide.Check, 14, ui.ColorsOf(cx).Text)
+		}
+		return item
+	})}
 }
