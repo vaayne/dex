@@ -1,6 +1,8 @@
 package oar
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -32,6 +34,40 @@ func TestVoyageValidation(t *testing.T) {
 	}
 	if _, _, _, err := ReadVoyage(strings.NewReader(voyage(h, string(e), string(r1)))); err == nil {
 		t.Fatal("after end")
+	}
+}
+func TestFixturesAreConsumable(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "voyage-golden.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, records, _, err := ReadVoyage(strings.NewReader(string(b))); err != nil || len(records) != 2 {
+		t.Fatalf("voyage fixture: %v %d", err, len(records))
+	}
+	cb, err := os.ReadFile(filepath.Join("testdata", "command-dispatch.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(cb)), "\n")
+	s := Start("thread-1")
+	if _, err := DispatchCommand(s, []byte(lines[0])); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestProviderDecodeBoundaryAndEventFidelity(t *testing.T) {
+	for _, a := range []interface{ ParseProviderLine([]byte) (Record, error) }{NewCodexAdaptor(), NewAgyAdaptor()} {
+		r, err := a.ParseProviderLine([]byte(`{"type":"turn_ended","requestId":"r1","body":{"text":"done"}}`))
+		if err != nil || r.Type != "turn_ended" || r.RequestID != "r1" {
+			t.Fatalf("%+v %v", r, err)
+		}
+		if _, err := a.ParseProviderLine([]byte(`[]`)); err == nil {
+			t.Fatal("array accepted")
+		}
+	}
+	r := Record{Type: "text_delta", Seq: 3, SessionID: "s", AgentPath: []string{"child"}, RequestID: "r", Output: map[string]string{"x": "y"}, Body: []byte(`{"text":"hello"}`)}
+	e := EventsFrom([]Record{r})[0]
+	if e.Type != "text_delta" || e.Seq != 3 || e.SessionID != "s" || e.RequestID != "r" || e.Text != "hello" || e.Data == nil || len(e.AgentPath) != 1 {
+		t.Fatalf("event fidelity: %+v", e)
 	}
 }
 func TestCommandDispatch(t *testing.T) {
