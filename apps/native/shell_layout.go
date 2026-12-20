@@ -244,13 +244,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		s.artifactViewer.close()
 		directFromBots = previous.kind == routeBots && next.kind == routeChat
-		if previous.kind == routeChat && next != previous {
-			if model := s.store.navigation.GetUntracked(); model != nil && len(model.Artifacts) > 0 {
-				cleared := *model
-				cleared.Artifacts = nil
-				s.store.navigation.Set(&cleared)
-			}
-		}
 		if next.kind == routeSessions && previous.kind != routeSessions {
 			sessionParent = &previous
 		}

@@ -194,7 +194,14 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		sentAppInfo bool
 		lastAppInfo nativeAppInfo
 	)
-	clearSessionTitle := func() {
+	// Native lists hide the pane. Keep its header until the Web route changes.
+	clearChatHeader := func() {
+		if model := s.store.navigation.GetUntracked(); model != nil && len(model.Artifacts) > 0 {
+			cleared := *model
+			cleared.Artifacts = nil
+			s.store.navigation.Set(&cleared)
+		}
+
 		s.chatSessionName.Set("")
 		s.chatSessionMain.Set(nil)
 		if s.chatSessionMeta != nil {
@@ -207,7 +214,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			return
 		}
 		pendingPath = path
-		clearSessionTitle()
+		clearChatHeader()
 		controller.Send("dex-native-navigate", path)
 	}
 	reset := func() {
@@ -223,7 +230,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		sentAppInfo = false
 		lastAppInfo = nativeAppInfo{}
 		confirmedPath, pendingPath = "", ""
-		clearSessionTitle()
+		clearChatHeader()
 		s.toggleDesktop = nil
 		s.webOverlayOpen.Set(false)
 		s.artifactViewer.close()
@@ -297,7 +304,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				s.awaitingWeb = false
 				s.open(r)
 			case current.isWeb() && current.path() != confirmedPath:
-				clearSessionTitle()
+				clearChatHeader()
 				s.syncWebRoute(r)
 			}
 			if s.quotaPending && pendingPath == "" && active().path() == confirmedPath {

@@ -54,6 +54,21 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	}
 }
 
+func TestUserSeesBothArtifactsImmediatelyAfterBackFromAllSessions(t *testing.T) {
+	t.Parallel()
+	env := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}
+	app := nsgotest.Start(t, root, nsgotest.Size(1120, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	readyNavigation(t, app)
+	// All sessions hides Chat. Back does not navigate or deliver a new model.
+	app.Press("id:sidebar-all-sessions")
+	expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
+	app.Find("id:sessions-view")
+	app.Back()
+	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
+	app.Find("id:artifacts-popover >> text:Notes")
+	app.Find("id:artifacts-popover >> text:Report")
+}
+
 func TestUserOpensSessionArtifactsPopoverAndNavigatesToAllArtifacts(t *testing.T) {
 	t.Parallel()
 	app := desktopTestWorkspace(t, startNativeTestHTTP(t))
