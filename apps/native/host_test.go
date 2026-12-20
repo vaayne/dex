@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/url"
 	"slices"
@@ -15,19 +16,28 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("This test supplies system events to the headless host.")
 	}
-	for _, platform := range []core.OS{core.OSMacOS, core.OSIOS, core.OSAndroid} {
-		t.Run(string(platform), func(t *testing.T) {
+	for _, tc := range []struct {
+		platform          core.OS
+		idiom             core.Idiom
+		shell, navigation string
+		width             core.Points
+	}{
+		{core.OSMacOS, core.IdiomDesktop, "mac", "rail", 800},
+		{core.OSIOS, core.IdiomPhone, "iphone", "tabs", 390},
+		{core.OSIOS, core.IdiomTablet, "ipad", "split", 800},
+		{core.OSAndroid, core.IdiomPhone, "androidPhone", "tabs", 390},
+		{core.OSAndroid, core.IdiomTablet, "androidTablet", "split", 800},
+	} {
+		t.Run(tc.shell, func(t *testing.T) {
 			t.Setenv("DEX_DATA_DIR", t.TempDir())
-			env := core.Environment{OS: platform, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 47, Bottom: 34, Left: 11.5}}
-			if platform == core.OSMacOS {
-				env.Idiom = core.IdiomDesktop
-			}
+			env := core.Environment{OS: tc.platform, Idiom: tc.idiom, SafeArea: core.Edges{Top: 47, Bottom: 34, Left: 11.5}}
+			env.OSVersion.Major = 19
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				if err := cx.Storage().SetItem(savedOriginKey, localWorkspaceTarget); err != nil {
 					t.Fatal(err)
 				}
 				return root(cx)
-			}, nsgotest.Environment(env))
+			}, nsgotest.Environment(env), nsgotest.Size(tc.width, 860))
 			const web = "id:dex-workspace"
 			app.WaitFor("id:workspace-shell", 15*time.Second)
 			if len(app.QueryMounted("id:tab-bar")) != 0 {
@@ -38,16 +48,12 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				var events []string
 				for _, command := range app.Find(web).NativeCommands {
 					var event struct {
-						Name   string `json:"name"`
-						Detail any    `json:"detail"`
+						Name   string         `json:"name"`
+						Detail jsontext.Value `json:"detail"`
 					}
 					if raw, ok := command.Args.(string); ok && json.Unmarshal([]byte(raw), &event) == nil &&
 						(event.Name == "dex-native-window-focus" || event.Name == "dex-native-geometry") {
-						detail, err := json.Marshal(event.Detail, json.Deterministic(true))
-						if err != nil {
-							t.Fatal(err)
-						}
-						events = append(events, event.Name+" "+string(detail))
+						events = append(events, event.Name+" "+string(event.Detail))
 					}
 				}
 				return events
@@ -68,30 +74,52 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 			if webCommandCount(app, "dex-native-oauth", "true") != 1 {
 				t.Fatal("expected OAuth support after embedded ready")
 			}
+			mac := tc.platform == core.OSMacOS
+			geometry := hostGeometry{Shell: tc.shell, Navigation: tc.navigation, Touch: !mac, DynamicType: 1,
+				Top: 47, Bottom: 34, Left: 11.5, RevealArtifact: mac, SameDeviceDesktop: mac, DirectDesktopExternal: tc.platform == core.OSAndroid, ArtifactViewer: true}
+			snapshot := func() string {
+				detail, err := json.Marshal(geometry)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return "dex-native-geometry " + string(detail)
+			}
 			var want []string
-			if platform == core.OSMacOS {
+			if mac {
 				want = append(want, "dex-native-window-focus true")
-				assertEvents(want...)
+			}
+			want = append(want, snapshot())
+			assertEvents(want...)
+			if mac {
 				focus(false)
 				focus(nil)
 				want = append(want, "dex-native-window-focus false", "dex-native-window-focus null")
-			} else {
-				want = append(want, `dex-native-geometry {"bottom":34,"keyboard":0,"left":11.5,"right":0,"top":47}`)
-				assertEvents(want...)
-				env.KeyboardHeight = 291
-				app.SetEnvironment(env)
-				want = append(want, `dex-native-geometry {"bottom":34,"keyboard":291,"left":11.5,"right":0,"top":47}`)
 			}
+			env.KeyboardHeight, env.FontScale = 291, 1.25
+			app.SetEnvironment(env)
+			geometry.Keyboard, geometry.DynamicType = 291, 1.25
+			want = append(want, snapshot())
 			assertEvents(want...)
 
-			// A navigation resets readiness; the next ready page gets the current snapshot.
 			app.Emit(web, "hostReset", nil)
 			focus(true)
 			env.KeyboardHeight = 0
 			app.SetEnvironment(env)
 			assertEvents(want...)
 			ready()
-			assertEvents(append(want, want[0])...)
+			geometry.Keyboard = 0
+			if mac {
+				want = append(want, "dex-native-window-focus true")
+			}
+			want = append(want, snapshot())
+			assertEvents(want...)
+
+			// A new page token can trigger another handshake without a navigation.
+			ready()
+			if mac {
+				want = append(want, "dex-native-window-focus true")
+			}
+			assertEvents(append(want, snapshot())...)
 		})
 	}
 }

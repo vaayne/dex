@@ -15,9 +15,8 @@ import {
 } from "../lib/runner-desktop";
 import {
   isNativeWorkspace,
-  isLocalNativeWorkspace,
+  useHostFeatures,
   isSameDeviceDesktop,
-  hostPlatform,
   postNativeHost,
   useNativeBackOverlay,
 } from "../lib/native-host";
@@ -107,7 +106,8 @@ export function RunnerDesktop({
   const [sheet, setSheet] = useState(false);
   const [generation, reload] = useState(0);
   const native = isNativeWorkspace();
-  const same = hostPlatform() === "macos" && isLocalNativeWorkspace() && runnerId === "local";
+  const { sameDeviceDesktop, directDesktopExternal } = useHostFeatures();
+  const same = sameDeviceDesktop && runnerId === "local";
 
   // Narrow native screens open the Viewer full-screen with a chat peek;
   // wider ones (including Android tablets) join the split second column.
@@ -228,7 +228,7 @@ export function RunnerDesktop({
   // Android grants no app-wide cleartext allowance for LAN Direct pages,
   // so a validated Direct address opens in the system browser exactly once
   // per address instead of embedding a WebView the platform would refuse.
-  const external = native && hostPlatform() === "android" && selected?.kind === "direct";
+  const external = native && directDesktopExternal && selected?.kind === "direct";
   const externalUrl = external && active ? selected?.url : undefined;
   const postedExternal = useRef<string | undefined>(undefined);
 

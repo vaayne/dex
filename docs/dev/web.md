@@ -42,6 +42,10 @@ query parameters when the host and Web exchange routes.
 - Use the [native bridge](../../apps/web/src/lib/native-host.ts) for host
   services. Follow the [native client contract](native-client.md#navigation-and-os-services)
   for route ownership, shortcuts, and platform capabilities.
+- Read host actions with `useHostFeatures()`. The first complete
+  `dex-native-geometry` event replaces the user agent defaults until the
+  next handshake. Only the bridge, Shell and workspace settings can read
+  the platform, shell and navigation mode. Design lint checks these imports.
 
 ## CLI quota
 

@@ -324,7 +324,16 @@ function checkWebFile(file, text) {
   }
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const addAt = (node) => atLine(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1);
+  const hostReader = ["lib/native-host.ts", "components/shell.tsx", "components/workspace-settings.tsx"]
+    .some((path) => file === `apps/web/src/${path}`);
   function visit(node) {
+    if (!hostReader && ts.isImportDeclaration(node) && /\/native-host$/.test(node.moduleSpecifier.text)) {
+      const imports = node.importClause?.namedBindings;
+      const restricted = ["hostPlatform", "isNativeMac", "isNativeMobile", "hostCapabilities"];
+      if (imports && (ts.isNamespaceImport(imports) ||
+        imports.elements.some((item) => restricted.includes((item.propertyName ?? item.name).text))))
+        addAt(node)("host-capabilities", "platform or shell details outside shell code", "use useHostFeatures()");
+    }
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
       checkClasses(addAt(node), node.text, file);
     if (ts.isJsxAttribute(node)) {
@@ -408,6 +417,11 @@ function runNative() {
 
 const selfTestCases = [
   // [mode, code, shouldFail]
+  ["web", 'import { hostPlatform as platform } from "../lib/native-host"', true],
+  ["web", 'import { hostCapabilities } from "../lib/native-host"', true],
+  ["web", 'import * as host from "../lib/native-host"', true],
+  ["web", 'import { useHostFeatures } from "../lib/native-host"', false],
+  ["web", 'import { hostCapabilities } from "../lib/native-host"', false, "apps/web/src/components/shell.tsx"],
   ["web", `<p className="text-[13px]">x</p>`, true],
   ["web", `<p className="text-sm text-dex-body">x</p>`, false],
   ["web", `<p className="font-[560]">x</p>`, true],

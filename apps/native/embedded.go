@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"math"
 	"time"
@@ -11,6 +12,51 @@ import (
 	"github.com/recally-io/dex/apps/native/internal/webview"
 	"github.com/recally-io/dex/apps/native/locales"
 )
+
+// Keep the flat inset and keyboard keys for clients that predate capabilities.
+type hostGeometry struct {
+	Top                   core.Points `json:"top"`
+	Right                 core.Points `json:"right"`
+	Bottom                core.Points `json:"bottom"`
+	Left                  core.Points `json:"left"`
+	Keyboard              core.Points `json:"keyboard"`
+	Shell                 string      `json:"shell"`
+	Navigation            string      `json:"navigation"`
+	Touch                 bool        `json:"touch"`
+	DynamicType           float32     `json:"dynamicType"`
+	RevealArtifact        bool        `json:"revealArtifact"`
+	SameDeviceDesktop     bool        `json:"sameDeviceDesktop"`
+	DirectDesktopExternal bool        `json:"directDesktopExternal"`
+	HTMLPreview           bool        `json:"htmlPreview"`
+	ArtifactViewer        bool        `json:"artifactViewer"`
+}
+
+func workspaceGeometry(cx *core.Scope, local, preview bool) hostGeometry {
+	env := cx.Env()
+	insets := env.SafeArea()
+	macLocal := local && env.OS() == core.OSMacOS
+	android := env.OS() == core.OSAndroid
+	tier := windowLayoutTier(env.Window())
+	shell, navigation := "mac", [...]string{tierMobile: "drawer", tierPad: "rail", tierDesktop: "split"}[tier]
+	touch := touchPlatform(cx)
+	if touch {
+		phone, tablet := "iphone", "ipad"
+		if android {
+			phone, tablet = "androidPhone", "androidTablet"
+		}
+		shell = phone
+		if env.Idiom() == core.IdiomTablet {
+			shell = tablet
+		}
+		navigation = [...]string{tierMobile: "tabs", tierPad: "split", tierDesktop: "split"}[tier]
+	}
+	return hostGeometry{
+		Top: insets.Top, Right: insets.Right, Bottom: insets.Bottom, Left: insets.Left,
+		Keyboard: env.KeyboardHeight(), DynamicType: env.FontScale(), Touch: touch,
+		Shell: shell, Navigation: navigation, RevealArtifact: macLocal, SameDeviceDesktop: macLocal,
+		DirectDesktopExternal: android, HTMLPreview: preview, ArtifactViewer: artifactViewerSupported(cx),
+	}
+}
 
 type nativeAppInfo struct {
 	Version   string `json:"version"`
@@ -43,47 +89,24 @@ func buildNativeAppInfo(app core.AppInfo, state updater.State) nativeAppInfo {
 }
 
 func updaterManagedName(m updater.Managed) string {
-	switch m {
-	case updater.ManagedSelf:
-		return "self"
-	case updater.ManagedPage:
-		return "page"
-	case updater.ManagedStore:
-		return "store"
-	case updater.ManagedDevelopment:
-		return "development"
-	case updater.ManagedChannel:
-		return "channel"
-	case updater.ManagedUnavailable:
-		return "unavailable"
-	default:
-		return "unavailable"
-	}
+	return cmp.Or(map[updater.Managed]string{
+		updater.ManagedSelf: "self", updater.ManagedPage: "page", updater.ManagedStore: "store",
+		updater.ManagedDevelopment: "development", updater.ManagedChannel: "channel",
+	}[m], "unavailable")
 }
 
 func updaterPhaseName(p updater.Phase) string {
-	switch p {
-	// The native updater handles the ready-to-install prompt.
-	case updater.PhaseIdle, updater.PhaseReady:
-		return "idle"
-	case updater.PhaseDownloading:
-		return "downloading"
-	case updater.PhaseInstalling:
-		return "installing"
-	default:
-		return "idle"
-	}
+	// Native owns the ready-to-install prompt.
+	return cmp.Or(map[updater.Phase]string{
+		updater.PhaseDownloading: "downloading", updater.PhaseInstalling: "installing",
+	}[p], "idle")
 }
 
 func nativeAppInfoEqual(a, b nativeAppInfo) bool {
-	if a.Version != b.Version || a.Build != b.Build || a.Managed != b.Managed ||
-		a.Store != b.Store || a.Available != b.Available || a.LastCheck != b.LastCheck || a.Phase != b.Phase {
-		return false
+	if a.Progress != nil && b.Progress != nil && *a.Progress == *b.Progress {
+		a.Progress = b.Progress
 	}
-	if (a.Progress == nil) != (b.Progress == nil) {
-		return false
-	}
-	return a.Progress == nil || *a.Progress == *b.Progress
+	return a == b
 }
 
 func (s *workspaceShell) routePane(active func() nativeRoute) core.Node {
@@ -329,7 +352,19 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 	config := webview.Config{Origin: client.origin, InitialPath: initial, AuthToken: client.token, Embedded: true}
 	web := webview.View(cx, config, client.local, s.paneFailed, s.switchWorkspace, controller)
 	h.send = controller.Send
-	h.onContext = controller.SetReady
+	publishGeometry := func() {
+		geometry := workspaceGeometry(cx, client.local != nil, controller.HTMLPreview)
+		if h.pane == controller && ready.GetUntracked() {
+			controller.Send("dex-native-geometry", geometry)
+		}
+	}
+	cx.Effect(publishGeometry)
+	h.onContext = func(active bool) {
+		controller.SetReady(active)
+		if active {
+			publishGeometry()
+		}
+	}
 	// The title signals are set only by a matching embeddedTitle report. If the
 	// warm canvas returns from All sessions, it still has that confirmed title.
 	var visited nativeRoute
@@ -383,6 +418,9 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			return
 		}
 		info := buildNativeAppInfo(core.App(), state)
+		if info.Managed == "page" && info.Store == "" && cx.Env().OS() == core.OSIOS {
+			info.Store = "App Store"
+		}
 		if sentAppInfo && nativeAppInfoEqual(lastAppInfo, info) {
 			return
 		}

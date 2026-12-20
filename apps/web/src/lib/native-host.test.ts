@@ -2,13 +2,12 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import { syncSavedNativeAppearance } from "../components/theme";
 import {
   checkNativeAppUpdates,
+  hostCapabilities,
   closeTopNativeOverlay,
   decodeNativeAppInfo,
   mobileParentRoute,
   mobileTabRoutes,
   supportsNativeMobileTabs,
-  supportsNativeArtifactViewer,
-  supportsNativeHtmlPreview,
   decodeNativeShare,
   documentInBackground,
   nativeStatus,
@@ -31,6 +30,7 @@ import {
   registerNativeBackOverlay,
   useNativeAppInfo,
 } from "./native-host";
+import fixture from "../../../../docs/fixtures/host-bridge.json";
 
 function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1") {
   const messages: unknown[] = [];
@@ -49,6 +49,88 @@ function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexMobileTa
   return { page, messages };
 }
 
+test.each([
+  ["", 390, "web", "drawer"],
+  ["", 1440, "web", "split"],
+  ["iOS", 390, "iphone", "tabs"],
+  ["iOS", 820, "ipad", "split"],
+  ["Android", 390, "androidPhone", "tabs"],
+  ["Android", 820, "androidTablet", "split"],
+  ["macOS", 820, "mac", "rail"],
+  ["macOS", 1440, "mac", "split"],
+] as const)("reads the initial capabilities for %s at %i", (platform, width, shell, navigation) => {
+  androidHost(platform ? `DexWorkspace/1 DexEmbedded/1 DexPlatform/${platform}` : "Mozilla/5.0");
+  vi.stubGlobal("innerWidth", width);
+  vi.stubGlobal("innerHeight", 900);
+  vi.stubGlobal("location", new URL("dex-local://workspace/"));
+  expect(hostCapabilities()).toMatchObject({
+    shell,
+    navigation,
+    touch: platform === "iOS" || platform === "Android",
+    revealArtifact: platform === "macOS",
+    sameDeviceDesktop: platform === "macOS",
+    directDesktopExternal: platform === "Android",
+    htmlPreview: false,
+    artifactViewer: false,
+  });
+});
+
+test.each([
+  ["iphone", "tabs"],
+  ["ipad", "split"],
+  ["androidPhone", "tabs"],
+  ["androidTablet", "split"],
+  ["mac", "rail"],
+] as const)("the %s event replaces UA features until the next handshake", (shell, navigation) => {
+  const { page } = androidHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1");
+  const styles = new Map<string, string>();
+  vi.stubGlobal("document", {
+    documentElement: {
+      style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
+    },
+  });
+  const stop = listenToEmbeddedShell(() => {});
+
+  const detail = {
+    ...fixture.hostToWeb["dex-native-geometry"],
+    shell,
+    navigation,
+    touch: shell !== "mac",
+    htmlPreview: false,
+    directDesktopExternal: shell.startsWith("android"),
+  };
+
+  const emit = (value: Partial<typeof detail>) =>
+    page.dispatchEvent(new CustomEvent("dex-native-geometry", { detail: value }));
+
+  try {
+    emit({ top: 10, right: 0, bottom: 0, left: 0, keyboard: 0 });
+    expect(styles.get("--dex-native-safe-area-top")).toBe("10px");
+    page.dispatchEvent(new Event("dex-host-ready"));
+    expect(styles.size).toBe(0);
+    expect(hostCapabilities().htmlPreview).toBe(true);
+    emit(detail);
+    expect(hostCapabilities()).toMatchObject({ shell, navigation, htmlPreview: false, artifactViewer: true });
+    emit({ ...detail, keyboard: 280, dynamicType: 1.5, artifactViewer: false });
+    page.dispatchEvent(
+      new CustomEvent("dex-native-geometry", { detail: { ...detail, revealArtifact: "false" } }),
+    );
+    expect(hostCapabilities()).toMatchObject({
+      keyboardHeight: 280,
+      dynamicType: 1.5,
+      artifactViewer: false,
+    });
+    page.dispatchEvent(new Event("dex-host-ready"));
+    expect(hostCapabilities().htmlPreview).toBe(true);
+    emit(detail);
+  } finally {
+    stop();
+  }
+
+  expect(hostCapabilities().htmlPreview).toBe(true);
+  expect(styles.size).toBe(0);
+});
+
 test("the embedded agent requires both capability tokens", () => {
   expect(isEmbeddedNativeWeb("DexWorkspace/1 DexPlatform/iOS DexEmbedded/1")).toBe(true);
   expect(isEmbeddedNativeWeb("DexEmbedded/1")).toBe(false);
@@ -61,8 +143,8 @@ test.each([
   ["DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexHtmlPreview/1 DexArtifactViewer/1", false, true],
   ["DexWorkspace/1 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1", false, false],
 ])("only supported embedded hosts get interactive HTML surfaces: %s", (agent, inline, viewer) => {
-  expect(supportsNativeHtmlPreview(agent)).toBe(inline);
-  expect(supportsNativeArtifactViewer(agent)).toBe(viewer);
+  androidHost(agent);
+  expect(hostCapabilities()).toMatchObject({ htmlPreview: inline, artifactViewer: viewer });
 });
 
 test.each([
