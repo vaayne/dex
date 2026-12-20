@@ -3,6 +3,7 @@ package oar
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,6 +56,23 @@ func TestFixturesAreConsumable(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestOriginalCLIFixtureDifferential(t *testing.T) {
+	cmd := exec.Command("../apps/web/tests/fixtures/oar-cli", "run")
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("fixture lines: %d", len(lines))
+	}
+	for _, line := range lines {
+		if _, err := NewCodexAdaptor().ParseProviderLine([]byte(line)); err != nil {
+			t.Fatalf("fixture line %q: %v", line, err)
+		}
+	}
+}
+
 func TestOriginalProviderFixturesDifferential(t *testing.T) {
 	for _, tc := range []struct {
 		name, file string
