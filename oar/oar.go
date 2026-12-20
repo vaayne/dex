@@ -46,7 +46,17 @@ type Line struct {
 }
 
 func HeaderLine(h Header) ([]byte, error) {
-	return json.Marshal(Line{Kind: "header", Format: VoyageFormat, Header: &h})
+	v := map[string]any{"kind": "header", "format": VoyageFormat, "runtime": h.Runtime, "cwd": h.CWD, "sessionId": h.SessionID, "startedAt": h.StartedAt, "recorder": h.Recorder}
+	if h.Model != "" {
+		v["model"] = h.Model
+	}
+	if h.Effort != "" {
+		v["effort"] = h.Effort
+	}
+	if h.ServiceTier != "" {
+		v["serviceTier"] = h.ServiceTier
+	}
+	return json.Marshal(v)
 }
 func RecordLine(r Record) ([]byte, error) {
 	return json.Marshal(struct {
@@ -77,6 +87,8 @@ func DispatchCommand(s *Session, b []byte) ([]byte, error) {
 	return json.Marshal(s.Command(c))
 }
 
+func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+
 // ReadVoyage validates the discriminated JSONL envelope and returns its records.
 func ReadVoyage(r io.Reader) (Header, []Record, string, error) {
 	s := bufio.NewScanner(r)
@@ -93,10 +105,18 @@ func ReadVoyage(r io.Reader) (Header, []Record, string, error) {
 			return h, nil, "", err
 		}
 		if first {
-			if l.Kind != "header" || l.Format != VoyageFormat || l.Header == nil {
+			var raw map[string]json.RawMessage
+			if err := json.Unmarshal(s.Bytes(), &raw); err != nil {
+				return h, nil, "", err
+			}
+			var kind, format string
+			_ = json.Unmarshal(raw["kind"], &kind)
+			_ = json.Unmarshal(raw["format"], &format)
+			delete(raw, "kind")
+			delete(raw, "format")
+			if kind != "header" || format != VoyageFormat || json.Unmarshal(mustJSON(raw), &h) != nil {
 				return h, nil, "", errors.New("oar: invalid voyage header")
 			}
-			h = *l.Header
 			first = false
 			continue
 		}
@@ -228,7 +248,7 @@ func (s *Session) Transcript() []Record { return s.Records() }
 func EventsFrom(records []Record) []Event {
 	out := make([]Event, 0, len(records))
 	for _, r := range records {
-		out = append(out, Event{Type: r.Type, Seq: r.Seq, SessionID: r.SessionID, AgentPath: r.AgentPath, RequestID: r.RequestID})
+		out = append(out, eventFromRecord(r))
 	}
 	return out
 }
@@ -286,11 +306,7 @@ func NewCodexAdaptor() CodexAdaptor {
 }
 func (a CodexAdaptor) Command(c Command) ([]byte, error) { return EncodeCommand(c) }
 func (a CodexAdaptor) ParseProviderLine(b []byte) (Record, error) {
-	var native json.RawMessage
-	if err := json.Unmarshal(b, &native); err != nil {
-		return Record{}, err
-	}
-	return Record{Kind: "frame", Type: "codex.notification", Native: native}, nil
+	return parseProviderLine(b, "codex.notification")
 }
 
 type AgyAdaptor struct{ BasicAdaptor }
@@ -300,9 +316,23 @@ func NewAgyAdaptor() AgyAdaptor {
 }
 func (a AgyAdaptor) Command(c Command) ([]byte, error) { return EncodeCommand(c) }
 func (a AgyAdaptor) ParseProviderLine(b []byte) (Record, error) {
-	var native json.RawMessage
-	if err := json.Unmarshal(b, &native); err != nil {
-		return Record{}, err
+	return parseProviderLine(b, "agy.event")
+}
+
+func parseProviderLine(b []byte, defaultType string) (Record, error) {
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(b, &object); err != nil || object == nil {
+		return Record{}, errors.New("oar: provider line must be a JSON object")
 	}
-	return Record{Kind: "frame", Type: "agy.event", Native: native}, nil
+	r := Record{Kind: "frame", Type: defaultType, Native: json.RawMessage(append([]byte(nil), b...))}
+	if v, ok := object["type"]; ok {
+		_ = json.Unmarshal(v, &r.Type)
+	}
+	if v, ok := object["requestId"]; ok {
+		_ = json.Unmarshal(v, &r.RequestID)
+	}
+	if v, ok := object["body"]; ok {
+		r.Body = append([]byte(nil), v...)
+	}
+	return r, nil
 }
