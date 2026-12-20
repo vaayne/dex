@@ -146,7 +146,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		savedWidth, _ = storage.GetItem(sidebarWidthKey)
 	})
 	touch := touchPlatform(cx)
-	split := touch && cx.Env().OS() != core.OSAndroid
+	apple := appleSidebar(cx)
+	split := touch && applePlatform(cx)
 	s.sessionsOpen = core.NewSignal(cx, false)
 	s.reload = core.NewSignal(cx, 0)
 	// Touch tablets (iPad) keep a docked sidebar in the HIG 320-360pt band at
@@ -154,6 +155,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	sidebarMinWidth, sidebarDefaultWidth := core.Points(180), core.Points(240)
 	if touch {
 		sidebarMinWidth, sidebarDefaultWidth = 320, 320
+		if split {
+			sidebarDefaultWidth = 340
+		}
 	}
 	value, err := strconv.ParseFloat(savedWidth, 64)
 	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
@@ -161,19 +165,22 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	}
 	width := core.NewSignal(cx, core.Points(max(float64(sidebarMinWidth), min(360, value))))
 	sizes := shellSizes(cx)
-	dockedOpen := core.NewSignal(cx, touch || savedOpen != "false")
+	dockedOpen := core.NewSignal(cx, touch && !split || savedOpen != "false")
+	landscape := func() bool { w := cx.Env().Window(); return split && w.Width > w.Height }
+	docked := func() bool { return tier() == tierDesktop || split && tier() == tierPad }
+	visible := func() bool { return docked() && (landscape() || dockedOpen.Get()) }
 	setDockedOpen := func(next bool) { dockedOpen.Set(next); _ = storage.SetItem(sidebarOpenKey, strconv.FormatBool(next)) }
 	drawerOpen := core.NewSignal(cx, false)
 	var drawerTrigger *core.Ref
 
 	cx.Effect(func() {
 		// A docked sidebar (Desktop, or touch Pad) never also opens the drawer.
-		if tier() == tierDesktop || split && tier() == tierPad {
+		if docked() {
 			drawerOpen.Set(false)
 		}
 	})
 	toggle := func() {
-		if tier() == tierDesktop {
+		if docked() {
 			setDockedOpen(!dockedOpen.GetUntracked())
 			return
 		}
@@ -195,7 +202,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		if tabs() {
 			return "phone"
 		}
-		return tier() == tierPad || tier() == tierDesktop && dockedOpen.Get() || drawerOpen.Get()
+		return visible() || tier() == tierPad && !split || drawerOpen.Get()
 	}
 	workspace := cmp.Or(s.client.origin, localWorkspaceTarget)
 	key := "dex-last-route:" + workspace
@@ -206,7 +213,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				initial = nativeRoute{kind: routeBots}
 			}
 			raw, _ := storage.GetItem(key)
-			if saved, ok := parseNativeRoute(raw); ok && (saved.kind != routeBots || tabs()) {
+			if saved, ok := parseNativeRoute(raw); ok && (saved.kind != routeBots || tabs() || apple) {
 				initial = saved
 				if saved.kind == routeSettingsIndex {
 					initial = workspaceWebRoute(map[bool]string{true: "/settings", false: "/settings/general"}[tabs()])
@@ -226,7 +233,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	if touch {
 		cx.Effect(func() {
 			r := active()
-			if r.kind == routeBots && !tabs() {
+			if r.kind == routeBots && !tabs() && !apple {
 				route.Set(nativeRoute{kind: routeChat})
 				return
 			}
@@ -240,9 +247,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	listParent := core.NewSignal(cx, updateListParent(nativeRoute{}, nativeRoute{}, initial, false))
 	s.listParent = listParent.Get
 	s.activeRoute = active
-	// On iPhone the Board stack and Bot settings can both start in a child Chat.
+	// On Apple platforms the Board stack and Bot settings can both start in a child Chat.
 	chatChild := func(r, from nativeRoute) bool {
-		if !iphoneNav(cx) || from.kind != routeChat {
+		if !applePlatform(cx) || from.kind != routeChat {
 			return false
 		}
 		bot, section, detail, _ := botSubpage(r.webPath)
@@ -280,7 +287,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		case routeSettingsIndex:
 			next = workspaceWebRoute(map[bool]string{true: "/settings", false: "/settings/general"}[tabs()])
 		case routeBots:
-			if !tabs() {
+			if !tabs() && !apple {
 				next = nativeRoute{kind: routeChat, botID: s.defaultBot()}
 			}
 		case routeChat, routeSessions, routeBoard, routeTask, routeWeb:
@@ -331,7 +338,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	s.showTabBar = func() bool {
 		return tabs() && (iphoneNav(cx) || parent() == nil) && !activeOverlay() && !s.sessionsOpen.Get() && !s.search.Get() && !s.createBot.Get() && !s.switcherOpen.Get() && cx.Env().KeyboardHeight() == 0
 	}
-	s.showBack = func() bool { return tabs() && (activeOverlay() || parent() != nil) }
+	s.showBack = func() bool { return (tabs() || apple) && (activeOverlay() || parent() != nil) }
 	// NSGo dismisses the native preview dialog before dispatching to the shell Back handler.
 	back := func() bool {
 		switch {
@@ -390,6 +397,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 	}
 
+	rootIcons := map[string]func() *core.SVG{"bots": lucide.Bot, "board": lucide.ListTodo, "integrations": lucide.Cable, "settings": lucide.Settings}
+	sessionsExpanded := core.NewSignal(cx, true)
 	sidebarSections := func(onCreateBot func()) []ui.SidebarSection {
 		rowMin := core.Points(0)
 		if touch {
@@ -421,15 +430,19 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			})
 		}
 		m := s.store.model()
-		var roots []ui.SidebarItem
+		roots := ui.SidebarSection{TestID: "workspace-roots"}
+		if apple {
+			roots.Title = locales.Workspace(cx)
+		}
+		var shortcuts []ui.SidebarItem
 		var sessions []ui.SidebarSection
 		for _, item := range m.Items {
 			switch item.ID {
-			case "board", "integrations":
-				icon := lucide.ListTodo
-				if item.ID == "integrations" {
-					icon = lucide.Cable
+			case "bots", "board", "integrations", "settings":
+				if !apple && (item.ID == "bots" || item.ID == "settings") {
+					continue
 				}
+				icon := rootIcons[item.ID]
 				label := rootLabel(cx, item.ID)
 				nodes := []core.Node{ui.Icon(icon, 16, ui.ColorsOf(cx).Muted), core.Text{Content: label, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FlexGrow: 1})}}
 				nodes = append(nodes, core.Dynamic(func(*core.Scope) core.Node {
@@ -438,26 +451,38 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					}
 					return nil
 				}))
-				roots = append(roots, ui.SidebarItem{ID: item.ID, Text: label, Content: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinHeight: core.Pt(rowMin)}, Children: nodes}})
+				roots.Items = append(roots.Items, ui.SidebarItem{TestID: "workspace-" + item.ID, ID: item.ID, Text: label, Content: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinHeight: core.Pt(rowMin)}, Children: nodes}})
 				if item.ID == "board" {
-					roots = append(roots, ui.SidebarItem{TestID: "sidebar-automations", ID: "openAutomations", Text: locales.Automations(cx), Icon: lucide.CalendarClock}, ui.SidebarItem{TestID: "sidebar-artifacts", ID: "openArtifacts", Text: locales.Artifacts(cx), Icon: lucide.FolderOpen})
+					shortcuts = []ui.SidebarItem{{TestID: "sidebar-automations", ID: "openAutomations", Text: locales.Automations(cx), Icon: lucide.CalendarClock}, {TestID: "sidebar-artifacts", ID: "openArtifacts", Text: locales.Artifacts(cx), Icon: lucide.FolderOpen}}
+					if !apple {
+						roots.Items = append(roots.Items, shortcuts...)
+					}
 				}
 			case "sessions":
-				sessions = s.sessionSections(cx, false)
-				if split {
-					section := ui.SidebarSection{Title: locales.Sessions(cx), Collapsible: true, TestID: "sidebar-sessions"}
-					for _, group := range sessions {
-						if group.Actions != nil {
-							section.Actions = group.Actions
-						}
-						section.Items = append(section.Items, group.Items...)
+				groups := s.sessionSections(cx, false)
+				if apple {
+					section := ui.SidebarSection{TestID: "sidebar-sessions", Title: locales.Sessions(cx), Collapsible: true, Open: sessionsExpanded.Get, OnOpenChange: sessionsExpanded.Set}
+					main := nativeAction{Action: "openSession", BotID: m.CurrentBotID}.key()
+					// An active Main session already has a row with its status and menu.
+					listed := slices.ContainsFunc(groups, func(group ui.SidebarSection) bool {
+						return slices.ContainsFunc(group.Items, func(item ui.SidebarItem) bool { return strings.TrimPrefix(item.ID, "unread:") == main })
+					})
+					if notificationSegment(m.CurrentBotID) && !listed {
+						section.Items = []ui.SidebarItem{{TestID: "sidebar-main", ID: main, Text: locales.MainChat(cx), Icon: lucide.House}}
 					}
-					sessions = []ui.SidebarSection{section}
+					sessions = append(sessions, section)
+					if !sessionsExpanded.Get() {
+						continue
+					}
 				}
+				sessions = append(sessions, groups...)
 				sessions = append(sessions, ui.SidebarSection{Items: []ui.SidebarItem{{ID: item.ID, TestID: "sidebar-all-sessions", Text: locales.AllSessions(cx), Icon: lucide.Activity}}})
 			}
 		}
-		return append([]ui.SidebarSection{{Items: roots}, bots}, sessions...)
+		if apple && len(shortcuts) > 0 {
+			sessions = append(sessions, ui.SidebarSection{Items: shortcuts})
+		}
+		return append([]ui.SidebarSection{roots, bots}, sessions...)
 	}
 
 	colors := ui.ColorsOf(cx)
@@ -552,6 +577,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				}},
 			},
 		}
+		footer := []core.Node{workspaceButton}
+		if !apple {
+			footer = append(footer, settingsButton)
+		}
 		var dismiss func() *core.Ref
 		if closeDrawer {
 			dismiss = func() *core.Ref {
@@ -572,7 +601,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			StyleFunc: func() core.Style { return core.Style{BorderColor: cx.Palette().Border} },
 			Children: []core.Node{
 				s.quotaButton(prefix, func() bool { return closeDrawer || width.Get() > 225 }, footerSize, dismiss),
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{workspaceButton, settingsButton}},
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: footer},
 			},
 		}}
 	}
@@ -636,12 +665,15 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		TestID: "pad-rail",
 		StyleFunc: func() core.Style {
 			// iPad docks the full sidebar instead of the icon rail.
-			if tier() != tierPad || split {
+			collapsed := apple && tier() == tierDesktop && !dockedOpen.Get()
+			if split || tier() != tierPad && !collapsed {
 				return core.Style{Display: core.DisplayNone}
 			}
-			// The rail sits beside the shell (see the return below), so its column
-			// runs the full window height to the very top; only its content clears
-			// the safe area.
+			// The rail spans the window. Keep the first button below the title bar.
+			top := cx.Env().SafeArea().Top
+			if apple {
+				top = max(top, ui.ShellHeaderHeight(cx))
+			}
 			return core.Style{
 				Width:       core.Pt(padRailWidth),
 				Height:      core.Pct(100),
@@ -650,34 +682,52 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				Borders:     core.Edges{Right: 1},
 				BorderColor: cx.Palette().Border,
 				AlignItems:  core.AlignCenter,
-				Padding:     core.Edges{Top: cx.Env().SafeArea().Top + 8, Bottom: 8},
+				Padding:     core.Edges{Top: top + 8, Bottom: 8},
 				Gap:         4,
 			}
 		},
 		Children: []core.Node{
-			railButton("open-drawer", locales.MenuToggleSidebar(cx), nil, toggle,
-				ui.Icon(lucide.PanelLeft, sizes.HeaderIcon, colors.Text),
-				core.Show{When: func() bool { return s.store.model().badge("board") > 0 }, Then: func(mc *core.Scope) core.Node {
-					return core.View{TestID: "menu-needs-badge", Style: core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style {
-						return core.Style{Background: mc.Palette().Colors["warningSolid"]}
-					}}
-				}},
-			),
-			railButton("rail-search", locales.Search(cx), nil, func() { s.search.Set(true) }, ui.Icon(lucide.Search, 16, colors.Muted)),
-			railButton("rail-board", locales.TabBoard(cx), func() bool { return routeTab(active()) == 1 }, func() { s.selectAction("board") },
-				ui.Icon(lucide.ListTodo, 16, colors.Muted),
-				core.Show{When: func() bool { return s.store.model().badge("board") > 0 }, Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style:     core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
-						StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Accent} },
-					}
-				}},
-			),
-			railButton("rail-automations", locales.Automations(cx), func() bool { return active().isAutomations() }, func() { s.selectAction("openAutomations") },
-				ui.Icon(lucide.CalendarClock, 16, colors.Muted),
-			),
-			railButton("rail-artifacts", locales.Artifacts(cx), func() bool { return active().isArtifacts() }, func() { s.selectAction("openArtifacts") }, ui.Icon(lucide.FolderOpen, 16, colors.Muted)),
-			railButton("rail-integrations", locales.TabIntegrations(cx), func() bool { return routeTab(active()) == 2 }, func() { s.selectAction("integrations") }, ui.Icon(lucide.Cable, 16, colors.Muted)),
+			core.Dynamic(func(*core.Scope) core.Node {
+				if apple {
+					return core.Each(func() []navigationItem { return s.store.model().Items }, func(item navigationItem) string { return item.ID }, func(cx *core.Scope, read func() navigationItem, _ func() int) core.Node {
+						id := read().ID
+						icon := rootIcons[id]
+						if icon == nil {
+							return nil
+						}
+						return railButton("rail-"+id, rootLabel(cx, id), func() bool { return navigationItems[routeTab(active())] == id }, func() { s.selectAction(id) },
+							ui.Icon(icon, 16, colors.Muted),
+							core.Show{When: func() bool { return read().Badge > 0 }, Then: func(*core.Scope) core.Node {
+								return dangerDot("rail-"+id+"-badge", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4})
+							}})
+					})
+				}
+				return core.Group{
+					railButton("open-drawer", locales.MenuToggleSidebar(cx), nil, toggle,
+						ui.Icon(lucide.PanelLeft, sizes.HeaderIcon, colors.Text),
+						core.Show{When: func() bool { return s.store.model().badge("board") > 0 }, Then: func(mc *core.Scope) core.Node {
+							return core.View{TestID: "menu-needs-badge", Style: core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style {
+								return core.Style{Background: mc.Palette().Colors["warningSolid"]}
+							}}
+						}},
+					),
+					railButton("rail-search", locales.Search(cx), nil, func() { s.search.Set(true) }, ui.Icon(lucide.Search, 16, colors.Muted)),
+					railButton("rail-board", locales.TabBoard(cx), func() bool { return routeTab(active()) == 1 }, func() { s.selectAction("board") },
+						ui.Icon(lucide.ListTodo, 16, colors.Muted),
+						core.Show{When: func() bool { return s.store.model().badge("board") > 0 }, Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style:     core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
+								StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Accent} },
+							}
+						}},
+					),
+					railButton("rail-automations", locales.Automations(cx), func() bool { return active().isAutomations() }, func() { s.selectAction("openAutomations") },
+						ui.Icon(lucide.CalendarClock, 16, colors.Muted),
+					),
+					railButton("rail-artifacts", locales.Artifacts(cx), func() bool { return active().isArtifacts() }, func() { s.selectAction("openArtifacts") }, ui.Icon(lucide.FolderOpen, 16, colors.Muted)),
+					railButton("rail-integrations", locales.TabIntegrations(cx), func() bool { return routeTab(active()) == 2 }, func() { s.selectAction("integrations") }, ui.Icon(lucide.Cable, 16, colors.Muted)),
+				}
+			}),
 			railDivider(),
 			core.Scroll{
 				Style: ui.FillRest.Merge(core.Style{Width: core.Pct(100)}),
@@ -711,12 +761,17 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			railDivider(),
 			railButton("rail-workspace", locales.SwitchWorkspace(cx), nil, s.switchWorkspace, ui.Icon(wsIcon, 16, colors.Muted)),
 			s.quotaButton("rail", nil, railTarget, nil),
-			railButton("rail-settings", locales.TabSettings(cx), func() bool { return routeTab(active()) == 3 }, func() { s.selectAction("settings") },
-				ui.Icon(lucide.Settings, 16, colors.Muted),
-				core.Show{When: func() bool { return s.store.model().badge("settings") > 0 }, Then: func(*core.Scope) core.Node {
-					return dangerDot("rail-settings-error", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4})
-				}},
-			),
+			core.Dynamic(func(*core.Scope) core.Node {
+				if apple {
+					return railButton("rail-search", locales.Search(cx), nil, func() { s.search.Set(true) }, ui.Icon(lucide.Search, 16, colors.Muted))
+				}
+				return railButton("rail-settings", locales.TabSettings(cx), func() bool { return routeTab(active()) == 3 }, func() { s.selectAction("settings") },
+					ui.Icon(lucide.Settings, 16, colors.Muted),
+					core.Show{When: func() bool { return s.store.model().badge("settings") > 0 }, Then: func(*core.Scope) core.Node {
+						return dangerDot("rail-settings-error", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4})
+					}},
+				)
+			}),
 		},
 	}
 
@@ -826,7 +881,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		Variant:      ui.SidebarShellPlain,
 		TestID:       "workspace-shell",
 		ToggleLabel:  locales.MenuToggleSidebar(cx),
-		Open:         func() bool { return (tier() == tierDesktop || split && tier() == tierPad) && dockedOpen.Get() },
+		Open:         visible,
 		OnOpenChange: onOpenChange,
 		Width:        width.Get,
 		OnWidthChange: func(next core.Points) {
@@ -842,6 +897,9 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		Sidebar:       []core.Node{searchRow, dockedSide},
 		SidebarFooter: sidebarFooter("sidebar", false),
 		Header: []core.Node{core.Dynamic(func(menuCx *core.Scope) core.Node {
+			if split && docked() && !landscape() {
+				return ui.IconButton{TestID: "toggle-split", Label: locales.MenuToggleSidebar(cx), Icon: lucide.PanelLeft, Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: toggle}
+			}
 			if !showSidebarDrawer(menuCx) || !tabs() || active().kind == routeBots {
 				return nil
 			}
@@ -896,7 +954,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				controls = append(controls, ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Variant: ui.IconButtonFilled, Label: locales.CreateBot(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.createBot.Set(true) }})
 			case r.kind == routeChat:
 				controls = s.chatActions(cx, r, tier())
-				if tabs() && !iphoneNav(cx) {
+				if tabs() && !applePlatform(cx) {
 					controls = append(controls, core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(16), Margin: core.Symmetric(0, 2), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Border} }})
 				}
 			default:
@@ -907,8 +965,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		Content: content,
 	}
 
-	// Pad: the rail is a full-height column beside the shell, so it reaches the
-	// window top instead of starting below the title bar. Other tiers hide it.
 	return core.View{
 		Style:    ui.FillRest.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignStretch}),
 		Children: []core.Node{padRail, core.View{Style: ui.FillRest, Children: []core.Node{layout}}},

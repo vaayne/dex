@@ -21,12 +21,15 @@ Dex uses a native shell with one warm WebView for each open workspace. See
 - **Native shell:** All platforms share one responsive `SidebarShell` driven by
   window size. Mobile (`width < 640` or `height < 500`) uses bottom tabs on
   iOS and Android. At Pad width (640 to 1023 pt with at least 500 pt
-  height), iPad docks the full sidebar. Android and pointer windows use
-  a rail and drawer. Desktop docks the sidebar at 1024 pt or wider.
-  Only macOS can collapse it.
-  NSGo owns the macOS
-  title bar, material, and menus. Native owns the sidebar/rail/drawer,
-  Sessions, Search, and the header.
+  height), Android and pointer windows use a rail and drawer. Desktop
+  docks the sidebar at 1024 pt or wider. On macOS, collapse the sidebar
+  to a rail or use the title bar toggle to open the drawer at Pad width.
+  NSGo owns the macOS title bar, material, and menus.
+- **iPad and macOS:** The sidebar lists Bots, Board, Integrations and
+  Settings under Workspace. Bots and collapsible Sessions follow. The
+  iPad split view has no tabs. Its sidebar opens in landscape and remembers
+  the portrait toggle. The default width is 340 pt. In Chat, use More for
+  Bot Settings or a new isolated Session.
 - **Warm canvas:** Mount one `DexEmbedded/1` WebView at workspace startup.
   It stays mounted across layout tier
   changes and shows Chat, Board, Task Detail, Artifacts, Integrations, and
@@ -105,18 +108,19 @@ not UI state. Quick Ask and the native store use the same workspace client.
   A launch link or shared draft takes priority. On first launch, open Bots
   in the Mobile tier and the default Bot Main Chat at larger sizes.
   In Mobile, show tabs on Bots, Board, Integrations, and Settings → General.
-  Hide them on child pages and while an overlay, dialog, or keyboard is open.
+  iPhone keeps tabs on child pages. Hide tabs while a Web overlay, dialog,
+  or keyboard is open.
   Board shows the attention count, capped at `99+`. Tap Bots again to scroll
   to the top. Pull to refresh or hold a Bot row to open its menu. On iPhone
-  (`OSIOS`, Mobile tier) the header shows one title (the session title on
-  child sessions, reached through the title menu for Bot context), the
-  desktop sidebar drawer is not mounted, and the Bots root header carries
-  an Artifacts icon beside Create Bot; parent and Task links stay reachable
-  through Back and the Board tab.
+  the Chat title opens the Sessions sheet and More opens Bot Settings.
+  At large text sizes, the child Session title uses one line. The Bots
+  header has an Artifacts icon beside Create Bot.
 - **Back:** Close native dialogs and Activity first. Then send
   `dex-native-back` for a Web overlay. Otherwise open the parent page.
   In the tab layout, Main Chat returns to Bots and task detail returns to
-  Board. Bot pages return to their Bot. Global Automations and Artifacts
+  Board. On Apple devices, Bot Settings and Board return to the Chat that
+  opened them. Integrations for a Bot returns to Bot Settings first.
+  Global Automations and Artifacts
   return to Bots. All sessions returns to its source across filter changes.
   On iPhone, swipe from the leading edge for the same action.
 - **Search:** `Cmd+K` or the native Search button opens `CommandDialog`. It
