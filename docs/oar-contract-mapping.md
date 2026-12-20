@@ -296,3 +296,31 @@ The following inventory was generated from `~/workspace/oar/packages/oar/src/con
 | `UtcInstant`                         | deferred       |
 
 This inventory is evidence of source coverage. It does not claim deferred APIs are implemented.
+
+## Provider runtime export inventory
+
+The following runtime exports were read from the original TypeScript sources. Core session and control exports map to the Go adaptor capability declarations. Installation, account, realtime, thread listing, voice, skills, and upgrade exports are deferred by the task scope.
+
+### Codex runtime
+
+Source directory: `~/workspace/oar/packages/oar/src/runtimes/codex`.
+
+| Export family                                                                                | Status   | Go mapping                                          |
+| -------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------- |
+| `codexRuntime`, `codexSession`, `codexRefusedSessionOptions`                                 | core     | `CodexAdaptor`, `SessionCapabilities`               |
+| `CodexNativeSession`, `CodexNativeThread`, `CodexNativeTurn`, `CodexInputs`, `CodexMessages` | core     | JSON-preserving provider frames and session records |
+| `RpcControlPlan`, `ProjectionCommand`, `RpcOutcome`                                          | core     | `Command`, `ControlResult`, `ResponseBody`          |
+| approvals, questions, token usage, subagent activity                                         | core     | capability and event body projections               |
+| account, install, models, realtime, thread listing, voice, skills                            | deferred | no Go API                                           |
+
+### Agy runtime
+
+Source directory: `~/workspace/oar/packages/oar/src/runtimes/antigravity`.
+
+| Export family                                                                  | Status   | Go mapping                                                |
+| ------------------------------------------------------------------------------ | -------- | --------------------------------------------------------- |
+| `antigravityRuntime`, `antigravitySession`, `antigravityRefusedSessionOptions` | core     | `AgyAdaptor`, `SessionCapabilities`                       |
+| ACP session, open failure, model selection, conversation cleanup               | core     | provider frames, failure and terminal outcome projections |
+| account, install, models, update, skills                                       | deferred | no Go API                                                 |
+
+This provider inventory is source evidence. It does not claim deferred provider APIs are implemented.
