@@ -13,10 +13,7 @@ import (
 func TestGoOARProcessLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	codex := filepath.Join(dir, "codex")
-	if err := os.WriteFile(codex, []byte(`#!/bin/sh
-printf '%s\n' '{"type":"text_delta","body":{"text":"hello"}}'
-exit 7
-`), 0o700); err != nil {
+	if err := os.WriteFile(codex, []byte("#!/bin/sh\nprintf '%s\\n' '{\"type\":\"text_delta\",\"body\":{\"text\":\"hello\"}}'\nexit 7\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
@@ -48,9 +45,7 @@ exit 7
 func TestGoOARProcessCancellation(t *testing.T) {
 	dir := t.TempDir()
 	codex := filepath.Join(dir, "codex")
-	if err := os.WriteFile(codex, []byte(`#!/bin/sh
-sleep 10
-`), 0o700); err != nil {
+	if err := os.WriteFile(codex, []byte("#!/bin/sh\nsleep 10\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
