@@ -232,3 +232,16 @@ func mustCommand(t *testing.T, command Command) []byte {
 	}
 	return encoded
 }
+
+func TestProviderCapabilitiesDeclareAgyRefusals(t *testing.T) {
+	codex := NewCodexAdaptor().SessionCapabilities()
+	if !codex.Controls["compact"] || codex.Refused != nil {
+		t.Fatalf("codex capability declaration: %+v", codex)
+	}
+	agy := NewAgyAdaptor().SessionCapabilities()
+	for _, action := range []string{"compact", "goal_set", "goal_read", "goal_clear"} {
+		if agy.Controls[action] || agy.Refused[action] != "unsupported" {
+			t.Fatalf("agy capability %s: %+v", action, agy)
+		}
+	}
+}
