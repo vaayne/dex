@@ -1,0 +1,107 @@
+{
+  "webToHost": [
+    { "op": "ready", "embedded": true },
+    { "op": "unready" },
+    { "op": "authRequired" },
+    { "op": "openNativeRoute", "route": "/bots" },
+    { "op": "embeddedRoute", "route": "/board" },
+    { "op": "embeddedOverlay", "open": true },
+    {
+      "op": "embeddedTitle",
+      "route": "/b/default/s/2",
+      "title": "Notes",
+      "main": false,
+      "channel": "web",
+      "automationId": "a",
+      "parentId": 1,
+      "parentBotId": "default",
+      "parentBotName": "Dex",
+      "parentTitle": "Main",
+      "parentMain": true,
+      "taskKey": "T-1",
+      "taskTitle": "Review"
+    },
+    { "op": "embeddedDesktop", "route": "/b/default", "available": true, "open": false, "runnerName": "Local" },
+    {
+      "op": "embeddedQuota",
+      "route": "/board",
+      "quota": {
+        "current": true,
+        "name": "CLI",
+        "mode": "usage",
+        "label": "Quota",
+        "warning": false,
+        "extra": "",
+        "others": 0,
+        "status": "OK",
+        "windows": [{ "label": "Day", "text": "50%", "value": 0.5, "low": false }],
+        "kind": "codex"
+      }
+    },
+    { "op": "quotaClosed" },
+    { "op": "appearance", "value": "dark" },
+    { "op": "chatWidth", "value": "wide" },
+    { "op": "checkAppUpdates" },
+    {
+      "op": "notify",
+      "kind": "notice",
+      "botId": "default",
+      "sessionSeg": "main",
+      "itemId": "1",
+      "title": "Dex",
+      "body": "Ready"
+    },
+    { "op": "badge", "count": 1 },
+    { "op": "haptic", "name": "selection" },
+    { "op": "mcpOAuth", "url": "https://dex.example/mcp/oauth/start?ticket=sample", "nonce": "sample" },
+    { "op": "revealArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
+    { "op": "quickLookArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
+    { "op": "previewArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
+    { "op": "saveArtifact", "artifactId": "01900000-0000-7000-8000-000000000001", "version": 1 },
+    { "op": "saveArtifact", "botId": "default", "name": "report.pdf" }
+  ],
+  "platform": [
+    { "op": "tailRemote", "url": "https://desktop.example", "x": 1, "y": 2, "width": 640, "height": 480 },
+    { "op": "tailRemoteExternal", "url": "https://desktop.example" },
+    { "op": "windowDrag" },
+    { "op": "windowTitleBarDoubleClick" }
+  ],
+  "legacy": [
+    { "op": "ready", "commands": true, "chrome": false, "mobileTabs": true },
+    { "op": "mobileNav", "tab": "board", "canGoBack": false, "hideTabBar": false },
+    { "op": "status", "working": 1, "attention": 0, "title": "Dex", "route": "/board" }
+  ],
+  "hostToWeb": {
+    "dex-native-navigate": "/board",
+    "dex-native-share": { "text": "Note", "files": [], "botId": "default" },
+    "dex-native-oauth": true,
+    "dex-native-oauth-result": { "nonce": "sample", "status": "ok" },
+    "dex-native-window-focus": true,
+    "dex-native-geometry": { "top": 47, "right": 0, "bottom": 34, "left": 0, "keyboard": 0 },
+    "dex-native-app-info": { "version": "1.0", "managed": "development", "phase": "idle" },
+    "dex-native-back": true,
+    "dex-native-canvas-visible": true,
+    "dex-native-quota-visible": "phone",
+    "dex-native-quota-open": true,
+    "dex-native-appearance": "dark",
+    "dex-native-chat-width": "wide",
+    "dex-native-desktop-toggle": true,
+    "dex-native-command": "board",
+    "dex-native-command-host": true,
+    "dex-native-titlebar": { "left": 80, "merged": true, "material": false },
+    "dex-native-mobile-tabs": true,
+    "dex-native-tab": "bots"
+  },
+  "enums": {
+    "appearance": ["system", "light", "dark"],
+    "chatWidth": ["centered", "wide"],
+    "haptic": ["selection", "light", "medium", "success", "warning", "error"],
+    "notify": ["ask", "notice"],
+    "command": ["settings", "board", "search", "toggleSidebar"],
+    "mobileTab": ["bots", "board", "integrations", "settings"],
+    "managed": ["self", "page", "store", "development", "channel", "unavailable"],
+    "phase": ["idle", "downloading", "installing"],
+    "oauth": ["ok", "cancelled", "error"],
+    "quotaKind": ["codex", "claude", "antigravity", "gemini", "deepseek", "cursor", "opencode", "unknown"]
+  }
+}

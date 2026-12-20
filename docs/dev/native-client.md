@@ -167,7 +167,8 @@ not UI state. Quick Ask and the native store use the same workspace client.
   Artifacts action clears that parent. `saveArtifact` downloads a fixed Version
   through the workspace API and opens the system save dialog. Legacy links
   download Version 1 by its old name. Local macOS also offers Quick Look and
-  Reveal in Finder. The shared resolver accepts an Artifact ID and Version, not
+  Reveal in Finder. Other workspaces show a disabled Reveal action with the reason.
+  The shared resolver accepts an Artifact ID and Version, not
   a host path, and opens only regular files below `<data dir>/artifacts`.
 - **Apple HTML preview:** macOS and iOS 18.4 or later use an opaque sandboxed
   data frame for inline HTML. It runs scripts on open, but it cannot use the

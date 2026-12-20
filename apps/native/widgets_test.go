@@ -21,7 +21,7 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 		t.Fatalf("launch ended the activity: %+v", got)
 	}
 
-	host.receive(nil, nil, nil, `{"op":"status","working":2,"attention":1,"title":"Build docs","route":"/b/default/s/42"}`)
+	host.status.update(target, workspaceStatus{Working: 2, Attention: 1, Title: "Build docs", Route: "/b/default/s/42"})
 	entries := app.Widgets()["dex_status"]
 	if len(entries) != 1 || len(entries[0].Families) != 4 || entries[0].URL != statusLink(target, "/b/default/s/42") {
 		t.Fatalf("widget entry = %+v", entries)
@@ -34,11 +34,11 @@ func TestUserSeesWorkspaceStatusAndActivity(t *testing.T) {
 		t.Fatalf("activity content = %+v", content)
 	}
 
-	host.receive(nil, nil, nil, `{"op":"status","working":0,"attention":1,"route":"/board"}`)
+	host.status.update(target, workspaceStatus{Working: 0, Attention: 1, Title: "", Route: "/board"})
 	if end := app.LiveActivities()[0].End; end == nil || end.Dismissal != widget.DismissDefault {
 		t.Fatalf("completion = %+v", end)
 	}
-	host.receive(nil, nil, nil, `{"op":"status","working":1,"title":"Build again","route":"/b/default"}`)
+	host.status.update(target, workspaceStatus{Working: 1, Attention: 0, Title: "Build again", Route: "/b/default"})
 	host.switchTarget("https://other.example")
 	records := app.LiveActivities()
 	if len(records) != 2 {

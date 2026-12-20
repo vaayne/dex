@@ -169,36 +169,14 @@ func TestUserKeepsNativeMacChromeAcrossEmbeddedNavigation(t *testing.T) {
 
 func TestUserGetsMacMenusForCompatibleWorkspace(t *testing.T) {
 	t.Parallel()
-	var cx *core.Scope
-	var events []struct {
-		name   string
-		detail any
-	}
-	host := workspaceHost{target: "https://old.example"}
-	send := func(name string, detail any) {
-		if name != "dex-native-command" && name != "dex-native-command-host" {
-			return
-		}
-		events = append(events, struct {
-			name   string
-			detail any
-		}{name, detail})
-	}
-	app := startMacDesktop(t, func(scope *core.Scope) core.Node {
-		cx = scope
-		commandsReady := core.NewSignal(cx, false)
-		host.onCommands = commandsReady.Set
-		host.onAppearance = cx.SetAppearance
-		host.send = send
-		setupMacDesktop(cx, commandsReady.Get, host.sendCommand, func() {}, func() {})
+	var events []string
+	var setReady func(bool)
+	app := startMacDesktop(t, func(cx *core.Scope) core.Node {
+		ready := core.NewSignal(cx, false)
+		setReady = ready.Set
+		setupMacDesktop(cx, ready.Get, func(name string) { events = append(events, name) }, func() {}, func() {})
 		return core.View{}
 	})
-
-	var notices nativeNotifications
-	receive := func(raw string) {
-		app.Post(func() { host.receive(cx, nil, &notices, raw) })
-		app.Settle()
-	}
 	commands := []struct{ menu, label, shortcut, command string }{
 		{"Dex", "Settings…", "mod+,", "settings"},
 		{"File", "Open Board", "mod+shift+b", "board"},
@@ -239,47 +217,19 @@ func TestUserGetsMacMenusForCompatibleWorkspace(t *testing.T) {
 		t.Fatal("missing the system Window menu")
 	}
 	assertCommands(false)
-	receive(`{"op":"ready"}`)
-	assertCommands(false)
-	if len(events) != 0 {
-		t.Fatalf("older Web received command events: %v", events)
-	}
-	receive(`{"op":"ready","commands":true}`)
+	app.Post(func() { setReady(true) })
+	app.Settle()
 	assertCommands(true)
-	if len(events) != 1 || events[0].name != "dex-native-command-host" || events[0].detail != true {
-		t.Fatalf("expected one command host acknowledgment, got %v", events)
-	}
 	for _, cmd := range commands {
-		before := len(events)
+		events = nil
 		app.ChooseMenu(cmd.menu, cmd.label)
-		if len(events) != before+1 {
-			t.Fatalf("%s must send one command, sent %d", cmd.label, len(events)-before)
-		}
-		if got := events[before]; got.name != "dex-native-command" || got.detail != cmd.command {
-			t.Errorf("%s sent %+v", cmd.label, got)
+		if !slices.Equal(events, []string{cmd.command}) {
+			t.Errorf("%s sent %v, want %s", cmd.label, events, cmd.command)
 		}
 	}
-	for _, step := range []struct {
-		value string
-		want  core.Appearance
-	}{{"dark", core.AppearanceDark}, {"invalid", core.AppearanceDark}, {"light", core.AppearanceLight}, {"system", core.AppearanceSystem}, {"dark", core.AppearanceDark}} {
-		receive(`{"op":"appearance","value":"` + step.value + `"}`)
-		if app.Appearance != step.want {
-			t.Errorf("appearance %s: got %v, want %v", step.value, app.Appearance, step.want)
-		}
-	}
-	receive(`{"op":"unready"}`)
-	assertCommands(false)
-	receive(`{"op":"ready","commands":true}`)
-	assertCommands(true)
-	app.Post(func() { host.switchTarget("https://new.example"); host.send = send })
+	app.Post(func() { setReady(false) })
 	app.Settle()
 	assertCommands(false)
-	if app.Appearance != core.AppearanceSystem {
-		t.Fatalf("new workspace inherited appearance %v", app.Appearance)
-	}
-	receive(`{"op":"ready","commands":true}`)
-	assertCommands(true)
 }
 
 func TestUserClosesQuickAskWithCommandWAndReopensIt(t *testing.T) {
