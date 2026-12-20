@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.30.0] - 2026-12-20
+
 ### Upgrade notes
 
 - **Native apps require v0.21.0 or later.** This server supports only the embedded workspace. Versions v0.1.0 through v0.20.0 (including release candidates) and v0.21.0-rc.1 through v0.21.0-rc.9 use the old protocol. These apps show an update notice when they connect. Update the app to continue. Browser access is unchanged.
@@ -396,7 +398,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.30.0...HEAD
+[v0.30.0]: https://github.com/vaayne/dex/compare/v0.29.0...v0.30.0
 [v0.29.0]: https://github.com/vaayne/dex/compare/v0.28.0...v0.29.0
 [v0.28.0]: https://github.com/vaayne/dex/compare/v0.27.0...v0.28.0
 [v0.27.0]: https://github.com/vaayne/dex/compare/v0.26.0...v0.27.0
