@@ -54,9 +54,11 @@ type UsageReport struct {
 
 // TurnOutcome is the runtime-owned terminal classification.
 type TurnOutcome struct {
-	Kind    string `json:"kind"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message,omitempty"`
+	Kind             string          `json:"kind"`
+	Reason           string          `json:"reason,omitempty"`
+	Message          string          `json:"message,omitempty"`
+	Failure          FailureClass    `json:"failure,omitempty"`
+	StructuredOutput json.RawMessage `json:"structuredOutput,omitempty"`
 }
 
 // Compaction lifecycle types keep running, completed, failed, and cancelled states explicit.

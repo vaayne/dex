@@ -157,3 +157,40 @@ type McpServer struct {
 	URL     string            `json:"url,omitempty"`
 	Headers map[string]string `json:"headers,omitempty"`
 }
+
+type RequestBody struct {
+	Kind          string                `json:"kind"`
+	Action        string                `json:"action,omitempty"`
+	Input         string                `json:"input,omitempty"`
+	InputID       string                `json:"inputId,omitempty"`
+	TaskID        string                `json:"taskId,omitempty"`
+	Configuration *SessionConfiguration `json:"configuration,omitempty"`
+	Options       json.RawMessage       `json:"options,omitempty"`
+	Native        json.RawMessage       `json:"native,omitempty"`
+}
+
+type EventBody struct {
+	Kind    string            `json:"kind"`
+	Runtime *RuntimeEventBody `json:"runtime,omitempty"`
+	Control *ControlEventBody `json:"control,omitempty"`
+}
+
+type SessionResources struct {
+	Scope     string `json:"scope,omitempty"`
+	RSS       int64  `json:"rss"`
+	Processes int    `json:"processes"`
+}
+
+type ReasoningContent struct {
+	Kind string `json:"kind"`
+	Text string `json:"text,omitempty"`
+}
+
+type TaskEventBody struct {
+	Kind        string `json:"kind"`
+	TaskID      string `json:"taskId"`
+	TaskType    string `json:"taskType,omitempty"`
+	Status      string `json:"status,omitempty"`
+	Description string `json:"description,omitempty"`
+	Output      string `json:"output,omitempty"`
+}
