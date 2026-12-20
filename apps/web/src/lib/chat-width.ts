@@ -1,5 +1,5 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { isEmbeddedNativeWeb, postNativeHost } from "./native-host";
+import { useSyncExternalStore } from "react";
+import { postNativeHost } from "./native-host";
 
 export type ChatWidth = "centered" | "wide";
 
@@ -57,10 +57,6 @@ function syncNativeChatWidth(value: ChatWidth) {
   postNativeHost({ op: "chatWidth", value });
 }
 
-export function syncSavedNativeChatWidth() {
-  syncNativeChatWidth(readChatWidth());
-}
-
 export function setChatWidth(next: ChatWidth) {
   writeChatWidth(next);
   applyChatWidthAttribute(next);
@@ -87,18 +83,4 @@ export function listenNativeChatWidth() {
   window.addEventListener("dex-native-chat-width", receiveChatWidth);
 
   return () => window.removeEventListener("dex-native-chat-width", receiveChatWidth);
-}
-
-export function useChatWidthSync(shellReady: boolean) {
-  useEffect(() => {
-    if (!shellReady) return;
-
-    if (!isEmbeddedNativeWeb()) {
-      syncSavedNativeChatWidth();
-
-      return;
-    }
-
-    return listenNativeChatWidth();
-  }, [shellReady]);
 }

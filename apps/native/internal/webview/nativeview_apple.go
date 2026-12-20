@@ -273,7 +273,7 @@ func (h *dexWorkspaceHost) SetProp(name string, value any) {
 		address, storeID = canonical, dexStoreID(canonical)
 	}
 	origin, _ := dexParseOrigin(address)
-	openDexAppleWebView(origin, storeID, h.emit, config, func(page *dexAppleWebView, err error) {
+	openDexAppleWebView(origin, storeID, h.emit, func(page *dexAppleWebView, err error) {
 		if h.closed {
 			if page != nil {
 				page.close()
@@ -367,17 +367,12 @@ type dexAppleWebView struct {
 	storeID     uuid.UUID
 	emit        func(string, any)
 	local       *dexAppleLocal
-	embedded    bool
 	previews    artifactPreviewPermits
 
 	openPanel    objc.ID
 	pickingFiles bool
 
-	focusWindow       objc.ID
-	eventMonitor      objc.ID
-	eventMonitorBlock objc.Block
-	lastMouseDown     objc.ID
-	lastDoubleClickAt time.Time
+	focusWindow objc.ID
 }
 
 type dexAppleLocal struct {
@@ -445,9 +440,9 @@ var dexIOSPreviewDelegate = sync.OnceValues(func() (objc.Class, error) {
 // before that task can reach the Local handler, without restricting HTTP(S).
 const dexLocalArtifactRule = `[{"trigger":{"url-filter":"^dex-local:","load-context":["child-frame"]},"action":{"type":"block"}}]`
 
-func openDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), config Config, done func(*dexAppleWebView, error)) {
-	if origin.scheme != "dex-local" || !supportsArtifactPreview(runtime.GOOS, dexAppleSystemVersion(), config) {
-		done(makeDexAppleWebView(origin, id, emit, config, 0))
+func openDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), done func(*dexAppleWebView, error)) {
+	if origin.scheme != "dex-local" || !supportsAppleArtifactViewer(runtime.GOOS, dexAppleSystemVersion()) {
+		done(makeDexAppleWebView(origin, id, emit, 0))
 		return
 	}
 	if err := dexLoadWebKit(); err != nil {
@@ -456,7 +451,7 @@ func openDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	}
 	store := dexClass("WKContentRuleListStore").Send(dexSel("defaultStore"))
 	if store == 0 {
-		done(makeDexAppleWebView(origin, id, emit, config, 0))
+		done(makeDexAppleWebView(origin, id, emit, 0))
 		return
 	}
 	complete := objc.NewBlock(func(_ objc.Block, rule, err objc.ID) {
@@ -464,20 +459,15 @@ func openDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 			rule = 0
 		}
 		// On failure, keep the workspace but suppress the preview capability.
-		done(makeDexAppleWebView(origin, id, emit, config, rule))
+		done(makeDexAppleWebView(origin, id, emit, rule))
 	})
 	defer complete.Release()
 	store.Send(dexSel("compileContentRuleListForIdentifier:encodedContentRuleList:completionHandler:"), dexNSString("DexLocalArtifactIsolation-v1"), dexNSString(dexLocalArtifactRule), complete)
 }
 
-func newDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), options ...bool) (*dexAppleWebView, error) {
-	return makeDexAppleWebView(origin, id, emit, Config{Embedded: len(options) > 0 && options[0]}, 0)
-}
-
-func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), workspace Config, localPreviewRule objc.ID) (*dexAppleWebView, error) {
-	embedded := workspace.Embedded
+func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any), localPreviewRule objc.ID) (*dexAppleWebView, error) {
 	version := dexAppleSystemVersion()
-	preview := supportsArtifactPreview(runtime.GOOS, version, workspace) && (origin.scheme != "dex-local" || localPreviewRule != 0)
+	preview := supportsAppleArtifactViewer(runtime.GOOS, version) && (origin.scheme != "dex-local" || localPreviewRule != 0)
 	if err := dexLoadWebKit(); err != nil {
 		return nil, err
 	}
@@ -504,21 +494,19 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 		}
 	}
 	if runtime.GOOS == "ios" {
-		agent = "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1"
+		agent = "DexWorkspace/1 DexPlatform/iOS"
 	}
-	if embedded {
-		agent = strings.ReplaceAll(agent, " DexMobileTabs/1", "") + " DexEmbedded/1"
-	}
+	agent += " DexEmbedded/1"
 	if preview {
 		agent += " " + artifactPreviewUA
 	}
-	if embedded && SupportsArtifactViewer(runtime.GOOS, version) {
+	if SupportsArtifactViewer(runtime.GOOS, version) {
 		agent += " " + artifactViewerUA
 	}
 	config.Send(dexSel("setApplicationNameForUserAgent:"), dexNSString(agent))
 	config.Send(dexSel("preferences")).Send(dexSel("setJavaScriptCanOpenWindowsAutomatically:"), false)
 	controller := config.Send(dexSel("userContentController"))
-	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, emit: emit, embedded: embedded}
+	w := &dexAppleWebView{delegate: objc.ID(delegate).Send(dexSel("new")), controller: controller, origin: origin, storeID: id, emit: emit}
 	if preview {
 		w.previews = make(artifactPreviewPermits)
 	}
@@ -542,9 +530,6 @@ func makeDexAppleWebView(origin dexOrigin, id uuid.UUID, emit func(string, any),
 	view.Send(dexSel("setAllowsLinkPreview:"), false)
 	setDexAppleBackground(view)
 	w.view = view
-	if runtime.GOOS == "darwin" && !embedded {
-		w.monitorMouse()
-	}
 	dexWebViews[w.delegate] = w
 	view.Send(dexSel("setNavigationDelegate:"), w.delegate)
 	view.Send(dexSel("setUIDelegate:"), w.delegate)
@@ -621,15 +606,6 @@ func (w *dexAppleWebView) close() {
 	clear(w.previews)
 	w.stopObservingWindow()
 	w.finishOpenPanel(nil)
-	if w.eventMonitor != 0 {
-		dexClass("NSEvent").Send(dexSel("removeMonitor:"), w.eventMonitor)
-		w.eventMonitor = 0
-	}
-	if w.eventMonitorBlock != 0 {
-		w.eventMonitorBlock.Release()
-		w.eventMonitorBlock = 0
-	}
-	w.clearMouseDown()
 	delete(dexWebViews, w.delegate)
 	w.controller.Send(dexSel("removeScriptMessageHandlerForName:"), dexNSString("dexHost"))
 	if w.local != nil {
@@ -722,77 +698,8 @@ func dexReceiveScriptMessage(self objc.ID, _ objc.SEL, _, message objc.ID) {
 		if w.viewerMessage(raw) {
 			return
 		}
-		if w.embedded || runtime.GOOS != "darwin" || !w.handleWindowMessage(raw) {
-			w.emit("hostMessage", raw)
-		}
+		w.emit("hostMessage", raw)
 	}
-}
-
-func (w *dexAppleWebView) monitorMouse() {
-	const leftMouseDown, leftMouseUp = 1, 2
-	w.eventMonitorBlock = objc.NewBlock(func(_ objc.Block, event objc.ID) objc.ID {
-		switch objc.Send[uint](event, dexSel("type")) {
-		case leftMouseDown:
-			if win := w.view.Send(dexSel("window")); win != 0 && event.Send(dexSel("window")) == win {
-				w.clearMouseDown()
-				w.lastMouseDown = event.Send(dexSel("retain"))
-				if objc.Send[int](event, dexSel("clickCount")) == 2 {
-					w.lastDoubleClickAt = time.Now()
-				}
-			}
-		case leftMouseUp:
-			w.clearMouseDown()
-		}
-		return event
-	})
-	w.eventMonitor = dexClass("NSEvent").Send(dexSel("addLocalMonitorForEventsMatchingMask:handler:"),
-		uint(1<<leftMouseDown|1<<leftMouseUp), w.eventMonitorBlock)
-}
-
-func (w *dexAppleWebView) clearMouseDown() {
-	if w.lastMouseDown != 0 {
-		w.lastMouseDown.Send(dexSel("release"))
-		w.lastMouseDown = 0
-	}
-}
-
-func (w *dexAppleWebView) handleWindowMessage(raw string) bool {
-	var msg struct {
-		Op string `json:"op"`
-	}
-	if json.Unmarshal([]byte(raw), &msg) != nil {
-		return false
-	}
-	switch msg.Op {
-	case "windowDrag":
-		ev, win := w.lastMouseDown, w.view.Send(dexSel("window"))
-		if ev != 0 && win != 0 && objc.Send[bool](win, dexSel("titlebarAppearsTransparent")) &&
-			ev.Send(dexSel("window")) == win && objc.Send[int](ev, dexSel("clickCount")) == 1 &&
-			objc.Send[uint](dexClass("NSEvent"), dexSel("pressedMouseButtons"))&1 != 0 {
-			// AppKit requires the original mouse-down, not the event active when WebKit replies.
-			w.lastMouseDown = 0
-			defer ev.Send(dexSel("release"))
-			win.Send(dexSel("performWindowDragWithEvent:"), ev)
-		}
-	case "windowTitleBarDoubleClick":
-		if win := w.view.Send(dexSel("window")); win != 0 && objc.Send[bool](win, dexSel("titlebarAppearsTransparent")) &&
-			!w.lastDoubleClickAt.IsZero() && time.Since(w.lastDoubleClickAt) <= 500*time.Millisecond {
-			// The second mouse-up can arrive before WebKit delivers this message.
-			w.lastDoubleClickAt = time.Time{}
-			w.clearMouseDown()
-			defaults := dexClass("NSUserDefaults").Send(dexSel("standardUserDefaults"))
-			switch dexGoString(defaults.Send(dexSel("stringForKey:"), dexNSString("AppleActionOnDoubleClick"))) {
-			case "Minimize":
-				win.Send(dexSel("miniaturize:"), objc.ID(0))
-			case "None":
-			default:
-				win.Send(dexSel("zoom:"), objc.ID(0))
-			}
-		}
-	default:
-		return false
-	}
-	return true
 }
 
 func (w *dexAppleWebView) command(name, raw string) {
@@ -908,14 +815,13 @@ func dexNavigationAction(self objc.ID, _ objc.SEL, view, action, decision objc.I
 	main := target == 0 || objc.Send[bool](target, dexSel("isMainFrame"))
 	request := action.Send(dexSel("request"))
 	raw := dexRequestURL(request)
-	if w.embedded && main {
+	if main {
 		source := action.Send(dexSel("sourceFrame"))
 		if !objc.Send[bool](source, dexSel("isMainFrame")) && dexRequestURL(source.Send(dexSel("request"))) != "" {
 			dexDecide(decision, false)
 			return
 		}
-	}
-	if w.embedded && !main {
+	} else {
 		source := action.Send(dexSel("sourceFrame"))
 		from, _ := dexParseOrigin(dexRequestURL(source.Send(dexSel("request"))))
 		trusted := objc.Send[bool](source, dexSel("isMainFrame")) && from == w.origin
@@ -964,7 +870,7 @@ func dexNavigationResponse(self objc.ID, _ objc.SEL, view, response, decision ob
 	w := dexWebViews[self]
 	res := response.Send(dexSel("response"))
 	raw := dexGoString(res.Send(dexSel("URL")).Send(dexSel("absoluteString")))
-	if w != nil && w.embedded && !objc.Send[bool](response, dexSel("isForMainFrame")) {
+	if w != nil && !objc.Send[bool](response, dexSel("isForMainFrame")) {
 		allow := view == w.view && w.previews.allowResponse(raw, dexGoString(res.Send(dexSel("MIMEType"))), false, objc.Send[bool](response, dexSel("canShowMIMEType")))
 		dexDecide(decision, allow)
 		return
@@ -981,7 +887,7 @@ func dexNavigationResponse(self objc.ID, _ objc.SEL, view, response, decision ob
 	if allow && w.local == nil && main &&
 		objc.Send[bool](res, dexSel("isKindOfClass:"), dexClass("NSHTTPURLResponse")) {
 		status := objc.Send[int](res, dexSel("statusCode"))
-		if status == http.StatusUnauthorized && w.embedded {
+		if status == http.StatusUnauthorized {
 			dexDecide(decision, false)
 			w.emit("authRequired", nil)
 			return

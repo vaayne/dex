@@ -3,6 +3,7 @@
 package webview
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -78,21 +79,24 @@ func TestUserOpensTailRemoteFromChat(t *testing.T) {
 	t.Cleanup(func() { instance.Close() })
 	ws := startArtifactWorkspace(t, instance.Handler())
 	runApplePreviewMain(t, func() { ws.page.view.Send(dexSel("setFrame:"), dexRect{Width: 1000, Height: 650}) })
-	ws.eval(`setTimeout(()=>window.dispatchEvent(new CustomEvent("dex-native-navigate",{detail:"/b/default"})),800);
- let clicked=false;
- const poll=setInterval(()=>{
- const btn=document.querySelector('button[title^="Remote desktop"]');
- if(btn&&!clicked){btn.click();clicked=true}
- if(document.body.textContent.includes("own desktop")){
- clearInterval(poll);
- webkit.messageHandlers.dexHost.postMessage("same");
- }
- },150)`)
 	for {
 		select {
-		case msg := <-ws.events:
-			if msg == "same" {
+		case raw := <-ws.events:
+			if raw == "same" {
 				return
+			}
+			var msg struct {
+				Op        string `json:"op"`
+				Available bool   `json:"available"`
+				Open      bool   `json:"open"`
+			}
+			if json.Unmarshal([]byte(raw), &msg) != nil || msg.Op != "embeddedDesktop" || !msg.Available {
+				continue
+			}
+			if msg.Open {
+				ws.eval(`if (document.body.textContent.includes("own desktop")) webkit.messageHandlers.dexHost.postMessage("same")`)
+			} else {
+				ws.eval(`window.dispatchEvent(new CustomEvent("dex-native-desktop-toggle",{detail:true}))`)
 			}
 		case <-ws.ctx.Done():
 			t.Fatal("missing same device warning")

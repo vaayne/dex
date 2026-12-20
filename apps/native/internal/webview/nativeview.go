@@ -64,7 +64,6 @@ type Config struct {
 	Origin      string `json:"origin"`
 	InitialPath string `json:"path"`
 	AuthToken   string `json:"token"`
-	Embedded    bool   `json:"embedded"`
 }
 
 func validInitialPath(raw string) bool {

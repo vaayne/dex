@@ -7,7 +7,6 @@ import {
   decodeNativeAppInfo,
   hostCapabilities,
   listenToEmbeddedShell,
-  listenToNativeShell,
   runNativeMcpOAuth,
   supportsNativeOAuth,
 } from "./native-host";
@@ -27,7 +26,7 @@ test("the Web bridge accepts every sample and lists every operation and enum val
 
   const host = ts.createCompilerHost(options);
   const read = host.readFile;
-  const samples = [...fixture.webToHost, ...fixture.platform, ...fixture.legacy];
+  const samples = [...fixture.webToHost, ...fixture.platform];
   host.readFile = (name) =>
     name !== path
       ? read(name)
@@ -48,8 +47,6 @@ test("the Web bridge accepts every sample and lists every operation and enum val
       readonly chatWidth: Extract<HostMessage,{op:"chatWidth"}>["value"];
       readonly haptic: Haptic;
       readonly notify: Extract<HostMessage,{op:"notify"}>["kind"];
-      readonly command: NativeCommand;
-      readonly mobileTab: MobileTab;
       readonly managed: NativeAppUpdateManaged;
       readonly phase: NativeAppUpdatePhase;
       readonly oauth: NativeMcpOAuthResult["status"];
@@ -94,15 +91,42 @@ function emit(name: keyof typeof events) {
 
 test("the embedded shell accepts the host samples and resolves the matching OAuth request", async () => {
   vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1" });
+  const dataset: Record<string, string> = {};
+  const styles = new Map<string, string>();
+  vi.stubGlobal("document", {
+    documentElement: {
+      dataset,
+      style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
+    },
+  });
   const received: unknown[] = [];
 
   const stop = listenToEmbeddedShell((path) => received.push(path), {
+    onBack: () => received.push(true),
     onAction: (action) => received.push(action),
     onShare: (draft) => received.push(draft),
     onCanvasVisible: (visible) => received.push(visible),
   });
 
+  const stopWidth = listenNativeChatWidth();
+
   try {
+    emit("dex-native-window-focus");
+    expect(dataset).toEqual({ windowFocused: String(events["dex-native-window-focus"]) });
+    emit("dex-native-chat-width");
+    expect(dataset.chatWidth).toBe(events["dex-native-chat-width"]);
+    emit("dex-native-geometry");
+    const { top, right, bottom, left, keyboard, ...features } = events["dex-native-geometry"];
+    const insets = { top, right, bottom, left };
+    expect(hostCapabilities()).toEqual({ ...features, safeArea: insets, keyboardHeight: keyboard });
+
+    for (const edge of ["top", "right", "bottom", "left"] as const) {
+      expect(styles.get("--dex-native-safe-area-" + edge)).toBe(insets[edge] + "px");
+    }
+
+    expect(styles.get("--dex-native-keyboard-height")).toBe(keyboard + "px");
+    emit("dex-native-back");
     emit("dex-native-action");
     window.dispatchEvent(
       new CustomEvent("dex-native-action", { detail: { action: "openSession", sessionId: "2" } }),
@@ -111,6 +135,7 @@ test("the embedded shell accepts the host samples and resolves the matching OAut
     emit("dex-native-share");
     emit("dex-native-canvas-visible");
     expect(received).toEqual([
+      events["dex-native-back"],
       events["dex-native-action"],
       events["dex-native-navigate"],
       events["dex-native-share"],
@@ -131,74 +156,7 @@ test("the embedded shell accepts the host samples and resolves the matching OAut
     emit("dex-native-oauth-result");
     await expect(result).resolves.toEqual({ status: response.status });
   } finally {
-    stop();
-  }
-});
-
-test.each(["macOS", "iOS"])("the %s shell applies the host samples", (platform) => {
-  const styles = new Map<string, string>();
-  const classes = new Map<string, boolean>();
-  const dataset: Record<string, string> = {};
-  const received: unknown[] = [];
-  vi.stubGlobal("window", new EventTarget());
-  vi.stubGlobal("navigator", { userAgent: `DexWorkspace/1 DexPlatform/${platform} DexMobileTabs/1` });
-  vi.stubGlobal("document", {
-    documentElement: {
-      dataset,
-      classList: { toggle: classes.set.bind(classes) },
-      style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
-    },
-  });
-
-  const stop = listenToNativeShell(true, {
-    navigate: () => {},
-    share: () => {},
-    hostReady: () => {},
-    command: (name) => received.push(name),
-    commandHost: (ownsSearch) => received.push(ownsSearch),
-    mobileTabs: (active) => received.push(active),
-    mobileTab: (tab) => received.push(tab),
-    mobileBack: () => received.push(true),
-  });
-
-  const stopWidth = listenNativeChatWidth();
-
-  try {
-    if (platform === "macOS") {
-      emit("dex-native-command");
-      emit("dex-native-command-host");
-      expect(received).toEqual([events["dex-native-command"], events["dex-native-command-host"]]);
-      emit("dex-native-window-focus");
-      expect(dataset.windowFocused).toBe(String(events["dex-native-window-focus"]));
-      emit("dex-native-titlebar");
-      const bar = events["dex-native-titlebar"];
-      expect(styles.get("--dex-titlebar-left")).toBe(`${bar.left}px`);
-      expect(classes.get("dex-macos-chrome")).toBe(bar.merged);
-      expect(classes.get("dex-macos-vibrancy")).toBe(bar.material);
-      emit("dex-native-chat-width");
-      expect(dataset.chatWidth ?? "centered").toBe(events["dex-native-chat-width"]);
-    } else {
-      emit("dex-native-mobile-tabs");
-      emit("dex-native-tab");
-      emit("dex-native-back");
-      expect(received).toEqual([
-        events["dex-native-mobile-tabs"],
-        events["dex-native-tab"],
-        events["dex-native-back"],
-      ]);
-      emit("dex-native-geometry");
-      const { top, right, bottom, left, keyboard, ...features } = events["dex-native-geometry"];
-      const insets = { top, right, bottom, left };
-      expect(hostCapabilities()).toEqual({ ...features, safeArea: insets, keyboardHeight: keyboard });
-
-      for (const edge of ["top", "right", "bottom", "left"] as const) {
-        expect(styles.get(`--dex-native-safe-area-${edge}`)).toBe(`${insets[edge]}px`);
-      }
-
-      expect(styles.get("--dex-native-keyboard-height")).toBe(`${keyboard}px`);
-    }
-  } finally {
     stopWidth();
-    stop?.();
+    stop();
   }
 });

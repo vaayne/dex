@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **Native apps require v0.21.0 or later.** This server supports only the embedded workspace. Versions v0.1.0 through v0.20.0 (including release candidates) and v0.21.0-rc.1 through v0.21.0-rc.9 use the old protocol. These apps show an update notice when they connect. Update the app to continue. Browser access is unchanged.
+
 ## [v0.29.0] - 2026-12-19
 
 ### Upgrade notes

@@ -368,3 +368,17 @@ test("buildEmbeddedDesktopMessage mirrors the header toggle and clears stale run
     runnerName: "",
   });
 });
+
+test.each([
+  ["iOS DexMobileTabs/1", false],
+  ["macOS", true],
+  ["Android DexMobileTabs/1", true],
+  ["unknown DexEmbedded/10", false],
+] as const)("an old %s workspace shows only the upgrade notice", (platform, linked) => {
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/" + platform });
+  const html = renderToStaticMarkup(createElement(Shell));
+  expect(html).toContain("This Dex app version is no longer supported. Update to v0.21.0 or later.");
+
+  if (linked) expect(html).toContain('href="https://github.com/vaayne/dex/releases"');
+  else expect(html).not.toContain("href=");
+});

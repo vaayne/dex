@@ -21,7 +21,7 @@ import { Button } from "./ui/button";
 import { effectiveSessionRunner } from "../lib/workdir";
 import { BotAvatar } from "./bot-avatar";
 import { Failure, Loading } from "./feedback";
-import { InPaneContext, MainPane, MenuButton, MobileBackLink, ShellContext } from "./page";
+import { InPaneContext, MainPane, MenuButton, ShellContext } from "./page";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,7 +35,6 @@ import {
   isEmbeddedNativeWeb,
   isNativeWorkspace,
   postNativeHost,
-  titleBarDragProps,
   useNativeBackOverlay,
 } from "../lib/native-host";
 
@@ -213,7 +212,7 @@ function BotView() {
 }
 
 function BotPane({ settings }: { settings: Settings }) {
-  const { mobileParent, activity } = useContext(ShellContext);
+  const { activity } = useContext(ShellContext);
   const botId = useBotId();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [, , segment, sessionSegment] = path.split("/").filter(Boolean);
@@ -363,12 +362,9 @@ function BotPane({ settings }: { settings: Settings }) {
     <InPaneContext.Provider value>
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background dex-touch:bg-sidebar">
         {!embedded ? (
-          <header
-            className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4"
-            {...titleBarDragProps()}
-          >
-            {mobileParent ? !openSession ? <MobileBackLink parent={mobileParent} /> : null : <MenuButton />}
-            <div data-no-drag className="flex min-w-0 flex-1 items-center gap-1.5">
+          <header className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4">
+            <MenuButton />
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
               {isChat ? (
                 <>
                   {!isMain && shown ? (

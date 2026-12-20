@@ -198,87 +198,6 @@ test("embedded Markdown links open Web routes in place and hand native routes to
   );
 });
 
-test("a four-tab host enters Bots directly and gives a failed Chat page a way back", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await browser.setViewport({ width: 390, height: 844 });
-  await browser.addInitScript(() => {
-    Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1",
-    });
-  });
-  await browser.route("**/api/bots/default", async (route) => {
-    await route.fulfill({ status: 503, json: { error: "Bot unavailable" } });
-  });
-  await app.open("/");
-  await expect(browser).toHaveURL("/bots");
-  await expect(screen.getByRole("button", /^Open navigation/)).toBeVisible();
-  await expect(screen.getByRole("link", /^Dex(?: |$)/)).toBeVisible();
-  await browser.evaluate(() =>
-    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
-  );
-  await screen.getByRole("link", /^Dex(?: |$)/).click();
-  await expect(screen.getByText("Could not load settings")).toBeVisible();
-  await screen.getByRole("link", "Back to Bots").click();
-  await expect(browser).toHaveURL("/bots");
-});
-
-for (const path of ["/settings", "/settings/general"]) {
-  test(`keeps ${path} on a cold start when the native tab bar takes over`, async ({
-    app,
-    browser,
-    screen,
-  }) => {
-    await browser.setViewport({ width: 390, height: 844 });
-    await browser.addInitScript(() => {
-      Object.defineProperty(navigator, "userAgent", {
-        value: "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1",
-      });
-    });
-
-    await app.open(path);
-    const menu = screen.getByRole("button", /^Open navigation/);
-    const back = screen.getByRole("link", "Back to Settings");
-
-    await expect(menu).toBeVisible();
-    await expect(browser).toHaveURL(path);
-    await browser.evaluate(() =>
-      window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
-    );
-    await expect(menu).toBeHidden();
-    await expect(browser).toHaveURL(path);
-
-    if (path === "/settings/general") {
-      await expect(screen.getByRole("navigation", "Settings pages")).toHaveCount(0);
-      await back.click();
-      await expect(browser).toHaveURL("/settings");
-    }
-
-    await expect(back).toHaveCount(0);
-    await expect(screen.getByRole("heading", "Settings", { exact: true })).toBeVisible();
-  });
-}
-
-test("wide Android WebView has no header Sessions pill and finds All sessions in the drawer", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await browser.setViewport({ width: 755, height: 520 });
-  await browser.addInitScript(() => {
-    Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
-    });
-  });
-  await app.open("/b/default");
-  await expect(screen.getByRole("button", /^Sessions/)).toHaveCount(0);
-  await screen.getByRole("button", /^Open navigation/).click();
-  const drawer = screen.getByRole("dialog", "Navigation");
-  await expect(drawer.getByRole("link", "All sessions", { exact: true })).toBeVisible();
-});
-
 test("Android Settings centers its cards without widening them in landscape", async ({
   app,
   browser,
@@ -287,21 +206,18 @@ test("Android Settings centers its cards without widening them in landscape", as
   await browser.setViewport({ width: 755, height: 520 });
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
+      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
     });
   });
   await app.open("/settings");
   const general = screen.getByRole("link", "General", { exact: true });
 
   await expect(general).toBeVisible();
-  await browser.evaluate(() =>
-    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
-  );
   await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
 
   const bounds = () =>
     browser.evaluate(() => {
-      const pane = document.querySelector(".dex-pane-body")!.getBoundingClientRect();
+      const pane = document.querySelector("main")!.getBoundingClientRect();
       const link = document.querySelector('a[aria-label="General"]')!;
       const card = link.parentElement!.getBoundingClientRect();
       const row = link.getBoundingClientRect();
@@ -314,9 +230,9 @@ test("Android Settings centers its cards without widening them in landscape", as
       return { pane: pane.width, card: gutters(card), link: gutters(row) };
     });
 
-  expect(await bounds()).toEqual({ pane: 755, card: [24, 24], link: [24, 24] });
+  expect(await bounds()).toEqual({ pane: 755, card: [16, 16], link: [16, 16] });
   await browser.setViewport({ width: 1132, height: 520 });
-  expect(await bounds()).toEqual({ pane: 1132, card: [182, 182], link: [182, 182] });
+  expect(await bounds()).toEqual({ pane: 1132, card: [174, 174], link: [174, 174] });
 
   await general.click();
   await expect(browser).toHaveURL("/settings/general");
@@ -331,9 +247,6 @@ test("Android Settings centers its cards without widening them in landscape", as
   const workdir = screen.getByRole("dialog", "Workdir");
   await expect(workdir.getByLabel("Runner", { exact: true })).toBeVisible();
   await workdir.getByRole("button", "Cancel", { exact: true }).first().click();
-  await screen.getByRole("link", "Back to Settings").click();
-  await expect(browser).toHaveURL("/settings");
-  await expect(general).toBeVisible();
 });
 
 test("matches the browser theme color to the effective appearance", async ({ app, browser, screen }) => {
@@ -373,46 +286,19 @@ test("matches the browser theme color to the effective appearance", async ({ app
   await expect.poll(appearance).toEqual(light);
 });
 
-test("keeps a provider draft when the native tab bar takes over", async ({ app, browser, screen }) => {
+test("embedded Android closes one overlay per Back and keeps drafts while saving", async ({
+  app,
+  browser,
+  screen,
+}) => {
   await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/iOS DexMobileTabs/1",
+      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
     });
   });
-  await app.open("/settings/providers");
-  const pages = screen.getByRole("navigation", "Settings pages");
-
-  await expect(pages).toBeVisible();
-  await screen.getByRole("button", "Add provider", { exact: true }).click();
-  const dialog = screen.getByRole("dialog", "Add provider");
-  await dialog.getByRole("button", "Custom endpoint", { exact: true }).click();
-  const name = dialog.getByLabel("Name", { exact: true });
-
-  await name.fill("Unsaved provider");
-  await browser.evaluate(() =>
-    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
-  );
-  await expect(pages).toHaveCount(0);
-  await expect(name).toHaveValue("Unsaved provider");
-});
-
-test("uses native mobile tabs and closes one overlay per Back press", async ({ app, browser, screen }) => {
-  await browser.setViewport({ width: 390, height: 844 });
-  await browser.addInitScript((key) => {
-    Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
-    });
-
-    if (location.protocol !== "about:") localStorage.setItem("dex-theme", "dark");
-    Object.assign(window, {
-      dexHost: {
-        postMessage(token: string, json: string) {
-          sessionStorage.setItem(key, `${sessionStorage.getItem(key) ?? ""}${token} ${json}\n`);
-        },
-      },
-    });
-  }, hostOpsKey);
+  await app.open("/b/default");
+  await expect(screen.getByRole("textbox", "Message Dex", { exact: true })).toBeVisible();
 
   const send = (type: string, detail: string | boolean) =>
     browser.evaluate((event) => window.dispatchEvent(new CustomEvent(event.type, { detail: event.detail })), {
@@ -420,156 +306,7 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       detail,
     });
 
-  const installToken = (token: string) =>
-    browser.evaluate((value) => {
-      Object.assign(window, { __dexHostToken: value });
-      window.dispatchEvent(new Event("dex-host-ready"));
-    }, token);
-
-  const pickTab = (name: string) => send("dex-native-tab", name);
   const back = () => send("dex-native-back", true);
-  const operations = () => browser.evaluate((key) => sessionStorage.getItem(key) ?? "", hostOpsKey);
-
-  const expectNav = (tab: string, canGoBack: boolean, hideTabBar: boolean, token = "mobile-token") =>
-    expect
-      .poll(async () =>
-        (await operations())
-          .split("\n")
-          .filter((line) => line.includes('"op":"mobileNav"'))
-          .at(-1),
-      )
-      .toBe(`${token} ${JSON.stringify({ op: "mobileNav", tab, canGoBack, hideTabBar })}`);
-
-  await app.open("/");
-  await expect(browser).toHaveURL("/bots");
-  const menu = screen.getByRole("button", /^Open navigation/);
-  const drawer = screen.getByRole("dialog", "Navigation");
-  const workspace = drawer.getByRole("navigation", "Workspace");
-  const settingsNav = drawer.getByRole("navigation", "Settings");
-  const search = screen.getByRole("dialog", "Search bots and sessions");
-
-  await menu.click();
-  await expect(workspace.getByRole("link", /^Board/)).toBeVisible();
-  await expect(settingsNav.getByRole("link", "Settings")).toBeVisible();
-  await drawer.getByRole("button", "Close navigation").click();
-  expect(await operations()).toBe("");
-  await installToken("mobile-token");
-  await expect
-    .poll(operations)
-    .toContain('mobile-token {"op":"ready","commands":true,"chrome":false,"mobileTabs":true}');
-  await expect.poll(operations).toContain('mobile-token {"op":"appearance","value":"dark"}');
-  await send("dex-native-mobile-tabs", true);
-  await expectNav("bots", false, false);
-  await installToken("next-mobile-token");
-  await expectNav("bots", false, false, "next-mobile-token");
-  await expect.poll(operations).toContain('next-mobile-token {"op":"appearance","value":"dark"}');
-  await installToken("mobile-token");
-
-  await expect(menu).toBeHidden();
-  await expect(drawer).toBeHidden();
-  const botsPage = screen.getByRole("main");
-
-  await expect(botsPage.getByRole("heading", "Bots", { exact: true })).toBeVisible();
-  await botsPage.getByRole("button", "Search bots and sessions").click();
-  await expect(search).toBeVisible();
-  await expectNav("bots", true, true);
-  await pickTab("board");
-  await expect(browser).toHaveURL("/bots");
-  await back();
-  await expect(search).toBeHidden();
-  await expectNav("bots", false, false);
-  await botsPage.getByRole("button", "New bot").click();
-  const newBot = screen.getByRole("dialog", "Create bot");
-  const botName = newBot.getByRole("textbox", "Name");
-  const modelPicker = screen.getByRole("dialog", "Session model");
-
-  await botName.fill("Keep this draft");
-  await newBot.getByRole("button", "Model", { exact: true }).click();
-  await expect(modelPicker).toBeVisible();
-  await expectNav("bots", true, true);
-  await back();
-  await expect(modelPicker).toBeHidden();
-  await expect(botName).toHaveValue("Keep this draft");
-  await back();
-  await expect(newBot).toBeHidden();
-  await expectNav("bots", false, false);
-
-  await pickTab("integrations");
-  await expect(browser).toHaveURL("/integrations");
-  await expectNav("integrations", false, false);
-  await expect(menu).toBeHidden();
-
-  await pickTab("board");
-  await expect(browser).toHaveURL("/board");
-  await expectNav("board", false, false);
-  await expect(screen.getByRole("textbox", "Task title")).toBeVisible();
-  expect(
-    await browser.evaluate(
-      () => getComputedStyle(document.querySelector('[aria-label="Task title"]')!).fontSize,
-    ),
-  ).toBe("16px");
-  await send("dex-native-navigate", "/b/default");
-  await expect(browser).toHaveURL("/b/default");
-  await expectNav("none", true, true);
-  await expect(screen.getByRole("link", "Back to Bots")).toBeVisible();
-  await back();
-  await expect(browser).toHaveURL("/bots");
-  await expectNav("bots", false, false);
-  await pickTab("board");
-  await expectNav("board", false, false);
-  await send("dex-native-navigate", "/board/T-1");
-  await expect(browser).toHaveURL("/board/T-1");
-  await expectNav("board", true, true);
-  await screen.getByRole("link", "Back to Board").click();
-  await expect(browser).toHaveURL("/board");
-  await expectNav("board", false, false);
-
-  await pickTab("settings");
-  await expect(browser).toHaveURL("/settings");
-  await expectNav("settings", false, false);
-  await expect(screen.getByRole("link", /^Switch workspace/)).toBeHidden();
-  await expect(menu).toBeHidden();
-  await send("dex-native-mobile-tabs", false);
-  await screen.getByRole("button", "System mode").click();
-
-  const systemOps = async () =>
-    (await operations())
-      .split("\n")
-      .filter((line) => line === 'mobile-token {"op":"appearance","value":"system"}');
-
-  await expect.poll(systemOps).toHaveLength(1);
-  await send("dex-native-mobile-tabs", true);
-  await screen.getByRole("link", "About").click();
-  await expect(browser).toHaveURL("/settings/about");
-  await expectNav("settings", true, true);
-  await expect(screen.getByRole("link", "Back to Settings")).toBeVisible();
-  await back();
-  await expect(browser).toHaveURL("/settings");
-  await expectNav("settings", false, false);
-  expect(await systemOps()).toHaveLength(1);
-  await pickTab("bots");
-  await screen.getByRole("link", /^Dex(?: |$)/).click();
-  await expect(browser).toHaveURL("/b/default");
-
-  await expect(screen.getByRole("button", /^Sessions/)).toHaveCount(0);
-  await browser.evaluate(() =>
-    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: false })),
-  );
-  const allSessionsLink = screen.getByRole("link", "All sessions", { exact: true });
-
-  await screen.getByRole("button", /^Open navigation/).click();
-  await expect(allSessionsLink).toBeVisible();
-  await back();
-  await expect(browser).toHaveURL("/b/default");
-  await screen.getByRole("button", /^Close navigation/).click();
-  await expect(allSessionsLink).toBeHidden();
-  await screen.getByRole("button", /^Open navigation/).click();
-  await allSessionsLink.click();
-  await expect(browser).toHaveURL("/sessions");
-  await send("dex-native-mobile-tabs", true);
-  await back();
-  await expect(browser).toHaveURL("/b/default");
-
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
   const { data: routineBot } = await createBot({
@@ -602,17 +339,14 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: target }));
   }, `/b/default/s/${createdSessionId}`);
   await expect(browser).toHaveURL(new RegExp(`/b/default/s/${createdSessionId}$`));
-  await expectNav("none", true, true);
   await screen.getByRole("button", "Session settings", { exact: true }).click();
   const locationTrigger = screen.getByRole("button", "Session location", { exact: true });
   await locationTrigger.click();
   const settings = screen.getByRole("dialog", "Session location", { exact: true });
   const project = settings.getByRole("region", "Project directory");
   await expect(project).toBeVisible();
-  await expectNav("none", true, true);
   await back();
   await expect(settings).toBeHidden();
-  await expectNav("none", true, true);
 
   await locationTrigger.click();
   await expect(project).toBeVisible();
@@ -678,22 +412,13 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       throwOnError: true,
     });
     artifactId = (await publishArtifact(client, path, fileName)).id;
-    await screen.getByRole("button", /^Session artifacts, 1$/).click();
-    await expect(screen.getByText("Session artifacts")).toBeVisible();
-    await browser
-      .locator('[data-slot="popover-content"]')
-      .getByRole("link", new RegExp(`^${fileName}`))
-      .click();
-    await expect(browser).toHaveURL(new RegExp(`/artifacts\\?.*artifact=${artifactId}`));
-    await expectNav("none", true, true);
-
+    await send("dex-native-navigate", "/artifacts?artifact=" + artifactId + "&version=1");
     await screen.getByRole("button", "More actions", { exact: true }).click();
     await screen.getByRole("menuitem", "Rename").click();
     const rename = screen.getByRole("dialog", "Rename artifact");
     await expect(rename).toBeVisible();
     await back();
     await expect(rename).toBeHidden();
-    await expectNav("none", true, true);
     await screen.getByRole("button", "More actions", { exact: true }).click();
     await screen.getByRole("menuitem", "Rename").click();
 
@@ -711,7 +436,6 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
       await back();
       await back();
       await expect(rename).toBeVisible();
-      await expectNav("none", true, true);
     } finally {
       respond.resolve();
     }
@@ -720,7 +444,6 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     // Back returns from the mobile artifact detail view to the artifact list.
     await back();
     await expect(screen.getByRole("button", new RegExp(`^${renamedFile}`))).toBeVisible();
-    await expectNav("none", true, true);
   } finally {
     await rm(join(workspaceDir, fileName), { force: true });
 
@@ -736,14 +459,6 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     throwOnError: true,
   });
   await app.open(sessionPath);
-  // This navigation can create a new document. Wait for that host handshake before taking tab ownership.
-  const composerToken = "composer-back-token";
-  await installToken(composerToken);
-  await expect
-    .poll(operations)
-    .toContain(`${composerToken} {"op":"ready","commands":true,"chrome":false,"mobileTabs":true}`);
-  await send("dex-native-mobile-tabs", true);
-  await expectNav("none", true, true, composerToken);
   const gate = await mkdtemp(join(tmpdir(), "dex-back-e2e-"));
 
   try {
@@ -764,400 +479,23 @@ test("uses native mobile tabs and closes one overlay per Back press", async ({ a
     await expect(browser).toHaveURL(sessionPath);
     await expect(queue).toBeHidden();
     await expect(draft).toHaveValue("Keep this draft");
-    await back();
-    await expect(browser).toHaveURL("/b/default");
-    await screen.getByRole("link", "Back to Bots").click();
-    await expect(browser).toHaveURL("/bots");
   } finally {
     await rm(gate, { recursive: true, force: true });
   }
 
-  // Don't leak a working session into the next test's native status counts.
   await waitForArtifactTurn(client, composerPath);
 });
 
-test("publishes native status after Board loads and again for the Android page token", async ({
-  app,
-  browser,
-}) => {
-  await browser.addInitScript((key) => {
-    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/Android" });
-    Object.assign(window, {
-      __dexHostToken: "first-token",
-      dexHost: {
-        postMessage(token: string, json: string) {
-          sessionStorage.setItem(key, `${sessionStorage.getItem(key) ?? ""}${token} ${json}\n`);
-        },
-      },
-    });
-  }, hostOpsKey);
-
-  const pending = Promise.withResolvers<void>();
-  const respond = Promise.withResolvers<void>();
-  await browser.route("**/api/board/attention", async (route) => {
-    pending.resolve();
-    await respond.promise;
-    await route.continue();
-  });
-  const hostOps = () => browser.evaluate((key) => sessionStorage.getItem(key) ?? "", hostOpsKey);
-
-  try {
-    await app.open("/");
-    await pending.promise;
-    await expect(browser).toHaveURL("/b/default");
-    await expect
-      .poll(hostOps)
-      .toContain('first-token {"op":"ready","commands":true,"chrome":false,"mobileTabs":false}');
-    expect(await hostOps()).not.toContain('"op":"status"');
-  } finally {
-    respond.resolve();
-  }
-
-  const statuses = async () => (await hostOps()).split("\n").filter((line) => line.includes('"op":"status"'));
-
-  await expect.poll(statuses).toHaveLength(1);
-  const [first] = await statuses();
-
-  expect(first).toMatch(/^first-token /);
-  await browser.evaluate(() => {
-    Object.assign(window, { __dexHostToken: "next-token" });
-    window.dispatchEvent(new Event("dex-host-ready"));
-  });
-  await expect.poll(statuses).toEqual([first, first!.replace(/^first-token /, "next-token ")]);
-  expect(await hostOps()).toContain(
-    'next-token {"op":"ready","commands":true,"chrome":false,"mobileTabs":false}',
-  );
-});
-
-test("uses macOS menu commands and keeps browser shortcuts until the host takes Cmd+K", async ({
+test("embedded Android hands sign-in to the host and accepts shares on the next page", async ({
   app,
   browser,
   screen,
 }) => {
-  await browser.addInitScript((key) => {
-    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS" });
-
-    if (location.protocol !== "about:") localStorage.setItem("dex-theme", "dark");
-
-    Object.assign(window, {
-      webkit: {
-        messageHandlers: {
-          dexHost: {
-            postMessage(json: string) {
-              sessionStorage.setItem(key, `${sessionStorage.getItem(key) ?? ""}${json}\n`);
-            },
-          },
-        },
-      },
-    });
-  }, hostOpsKey);
-
-  const hostOps = () => browser.evaluate((key) => sessionStorage.getItem(key) ?? "", hostOpsKey);
-
-  const command = (detail: string) =>
-    browser.evaluate(
-      (value) => window.dispatchEvent(new CustomEvent("dex-native-command", { detail: value })),
-      detail,
-    );
-
-  const search = screen.getByRole("dialog", "Search bots and sessions");
-
-  await browser.setViewport({ width: 1024, height: 760 });
-  await app.open("/b/default");
-  await expect.poll(hostOps).toContain('{"op":"ready","commands":true,"chrome":true,"mobileTabs":false}');
-  await expect.poll(hostOps).toContain('{"op":"appearance","value":"dark"}');
-
-  const main = screen.getByRole("main");
-
-  await main.press("Meta+k");
-  await expect(search).toBeVisible();
-  await search.press("Meta+k");
-  await expect(search).toBeHidden();
-
-  await browser.evaluate(() =>
-    window.dispatchEvent(new CustomEvent("dex-native-command-host", { detail: true })),
-  );
-  await command("search");
-  await expect(search).toBeVisible();
-  await search.press("Meta+k");
-  await expect(search).toBeVisible();
-  await search.press("Control+k");
-  await expect(search).toBeHidden();
-  await main.press("Control+k");
-  await expect(search).toBeVisible();
-  await command("search");
-  await expect(search).toBeHidden();
-
-  const sidebar = screen.getByRole("button", "Hide sidebar");
-
-  await expect(sidebar).toBeVisible();
-  await command("toggleSidebar");
-  await expect(sidebar).toBeHidden();
-  await command("toggleSidebar");
-  await expect(sidebar).toBeVisible();
-
-  const drawer = screen.getByRole("dialog", "Navigation");
-
-  await browser.setViewport({ width: 1023, height: 760 });
-  await command("toggleSidebar");
-  await expect(drawer).toBeVisible();
-  await command("toggleSidebar");
-  await expect(drawer).toBeHidden();
-  await command("toggleSidebar");
-  await expect(drawer).toBeVisible();
-
-  await browser.setViewport({ width: 1024, height: 760 });
-  await sidebar.click();
-  await expect(sidebar).toBeHidden();
-  await command("toggleSidebar");
-  await expect(sidebar).toBeVisible();
-  await browser.setViewport({ width: 1023, height: 760 });
-  await expect(drawer).toBeHidden();
-  await browser.setViewport({ width: 1024, height: 760 });
-
-  await command("search");
-  await expect(search).toBeVisible();
-  await command("board");
-  await expect(browser).toHaveURL("/board");
-  await expect(search).toBeHidden();
-
-  await command("search");
-  await expect(search).toBeVisible();
-  await browser.evaluate(() =>
-    window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "/b/default" })),
-  );
-  await expect(browser).toHaveURL("/b/default");
-  await expect(search).toBeHidden();
-
-  await command("search");
-  await expect(search).toBeVisible();
-  await command("settings");
-  await expect(browser).toHaveURL("/settings/general");
-  await expect(search).toBeHidden();
-  await screen.getByRole("combobox", "Theme").selectOption({ value: "light" });
-  await expect.poll(hostOps).toContain('{"op":"appearance","value":"light"}');
-  await screen.getByRole("combobox", "Theme").selectOption({ value: "system" });
-  await expect.poll(hostOps).toContain('{"op":"appearance","value":"system"}');
-});
-
-test("merges macOS chrome after host approval and leaves controls and portals clickable", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await browser.addInitScript((key) => {
-    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/macOS" });
-    Object.assign(window, {
-      webkit: {
-        messageHandlers: {
-          dexHost: {
-            postMessage(json: string) {
-              sessionStorage.setItem(key, `${sessionStorage.getItem(key) ?? ""}${json}\n`);
-            },
-          },
-        },
-      },
-    });
-  }, hostOpsKey);
-
-  const operations = () => browser.evaluate((key) => sessionStorage.getItem(key) ?? "", hostOpsKey);
-
-  const sendTitleBar = (left: number, merged: boolean, material: boolean) =>
-    browser.evaluate((detail) => window.dispatchEvent(new CustomEvent("dex-native-titlebar", { detail })), {
-      left,
-      merged,
-      material,
-    });
-
-  const press = (targetSelector: string, clickCount: number) =>
-    browser.evaluate(
-      ({ selector, detail }) => {
-        const target = document.querySelector(selector);
-
-        if (!target) throw new Error(`Missing mouse target ${selector}`);
-
-        return target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail }));
-      },
-      { selector: targetSelector, detail: clickCount },
-    );
-
-  const chrome = () =>
-    browser.evaluate(() => document.documentElement.classList.contains("dex-macos-chrome"));
-
-  await browser.setViewport({ width: 1024, height: 760 });
-  await app.open("/b/default");
-  await expect.poll(operations).toContain('"chrome":true');
-  await expect(screen.getByRole("textbox", "Message Dex", { exact: true })).toBeVisible();
-  expect(await chrome()).toBe(false);
-  expect(await press(".dex-pane-titlebar", 1)).toBe(true);
-
-  await sendTitleBar(78, true, true);
-  expect(await chrome()).toBe(true);
-  expect(
-    await browser.evaluate(() => {
-      const link = document.querySelector<HTMLAnchorElement>('a[href="#main"]')!;
-
-      link.focus();
-
-      return link.getBoundingClientRect().left;
-    }),
-  ).toBe(86);
-  expect(
-    await browser.evaluate(() => {
-      const sidebar = document.getElementById("desktop-sidebar")!;
-      const bar = sidebar.querySelector(".dex-sidebar-titlebar")!;
-      const hide = bar.querySelector("button")!.getBoundingClientRect();
-      const search = sidebar.querySelector(".dex-sidebar-search button")!.getBoundingClientRect();
-      const bounds = bar.getBoundingClientRect();
-
-      return {
-        height: bounds.height,
-        padding: getComputedStyle(bar).paddingLeft,
-        buttonOnRight: hide.right === bounds.right - 8,
-        searchBelow: search.top >= bounds.bottom && search.width > 220,
-        // The tint can serialize as rgba() or oklch(), so a canvas reads its alpha.
-        transparentSidebar: (() => {
-          const ctx = document.createElement("canvas").getContext("2d")!;
-          ctx.fillStyle = getComputedStyle(sidebar).backgroundColor;
-          ctx.fillRect(0, 0, 1, 1);
-
-          return ctx.getImageData(0, 0, 1, 1).data[3] < 255;
-        })(),
-        opaquePane:
-          getComputedStyle(document.querySelector("main > section")!).backgroundColor !== "rgba(0, 0, 0, 0)",
-      };
-    }),
-  ).toEqual({
-    height: 48,
-    padding: "78px",
-    buttonOnRight: true,
-    searchBelow: true,
-    transparentSidebar: true,
-    opaquePane: true,
-  });
-
-  expect(await press("#desktop-sidebar .dex-sidebar-titlebar", 1)).toBe(false);
-  expect(await press(".dex-pane-titlebar", 2)).toBe(false);
-  expect(await press(".dex-pane-titlebar #page-title", 1)).toBe(true);
-  expect(await press(".dex-pane-titlebar button", 2)).toBe(true);
-  const dragOps = async () => (await operations()).split("\n").filter((line) => line.includes('"window'));
-
-  expect(await dragOps()).toEqual(['{"op":"windowDrag"}', '{"op":"windowTitleBarDoubleClick"}']);
-  await expect(screen.getByRole("menu")).toBeVisible();
-  await browser.keyboard.press("Escape");
-  await expect(screen.getByRole("menu")).toBeHidden();
-  await screen.getByRole("button", "Hide sidebar", { exact: true }).click();
-  await screen.getByRole("button", /^Show sidebar/).click();
-  await expect(screen.getByRole("link", "All sessions", { exact: true })).toBeVisible();
-  expect(await press('#desktop-sidebar a[href="/sessions"]', 1)).toBe(true);
-  expect(await press('#desktop-sidebar a[href="/sessions"]', 2)).toBe(true);
-  expect(await dragOps()).toHaveLength(2);
-
-  const separator = screen.getByRole("separator", "Resize sidebar");
-
-  const panePadding = () =>
-    browser.evaluate(() => getComputedStyle(document.querySelector(".dex-pane-titlebar")!).paddingLeft);
-
-  const rail = () =>
-    browser.evaluate(() => {
-      const sidebar = document.getElementById("desktop-sidebar")!;
-      const band = sidebar.querySelector(".dex-sidebar-titlebar")!.getBoundingClientRect();
-
-      const hide = document
-        .querySelector('.dex-pane-titlebar [aria-label="Hide sidebar"]')!
-        .getBoundingClientRect();
-
-      const search = sidebar
-        .querySelector('[aria-label="Search bots and sessions"]')!
-        .getBoundingClientRect();
-
-      const handle = sidebar.querySelector('[aria-label="Resize sidebar"]')!.getBoundingClientRect();
-      const body = document.querySelector(".dex-pane-body")!;
-
-      return {
-        width: sidebar.getBoundingClientRect().width,
-        searchBelowBand: search.top >= band.bottom,
-        hideLeft: Math.round(hide.left),
-        handleTop: handle.top,
-        bandHeight: band.height,
-        insetRadius: getComputedStyle(body).borderTopLeftRadius,
-      };
-    });
-
-  const { x, y } = await browser.evaluate(() => {
-    const rect = document.querySelector('[aria-label="Resize sidebar"]')!.getBoundingClientRect();
-
-    return { x: rect.x + rect.width / 2, y: rect.y + 20 };
-  });
-
-  await browser.mouse.move(x, y);
-  await browser.mouse.down();
-  await browser.mouse.move(120, y);
-  await browser.mouse.up();
-  await expect.poll(rail).toEqual({
-    width: 52,
-    searchBelowBand: true,
-    hideLeft: 82,
-    handleTop: 48,
-    bandHeight: 48,
-    insetRadius: "12px",
-  });
-  await sendTitleBar(0, true, false);
-  await expect.poll(rail).toEqual({
-    width: 52,
-    searchBelowBand: true,
-    hideLeft: 56,
-    handleTop: 48,
-    bandHeight: 48,
-    insetRadius: "12px",
-  });
-  await separator.dblclick();
-  expect(await dragOps()).toHaveLength(2);
-  await separator.press("Home");
-  await browser.evaluate(() =>
-    window.dispatchEvent(new CustomEvent("dex-native-command", { detail: "toggleSidebar" })),
-  );
-  await expect(screen.getByRole("button", /^Show sidebar/)).toBeVisible();
-  await screen.getByRole("button", /^Show sidebar/).click();
-  await expect(separator).toHaveAttribute("aria-valuenow", "260");
-  await sendTitleBar(78, true, true);
-  await screen.getByRole("button", "Hide sidebar").click();
-  expect(await panePadding()).toBe("90px");
-  await sendTitleBar(0, true, false);
-  expect(await panePadding()).toBe("12px");
-  expect(
-    await browser.evaluate(() => document.documentElement.classList.contains("dex-macos-vibrancy")),
-  ).toBe(false);
-  await sendTitleBar(78, true, true);
-  await screen.getByRole("button", /^Show sidebar/).click();
-  await browser.setViewport({ width: 390, height: 760 });
-  expect(await panePadding()).toBe("90px");
-  await screen.getByRole("button", /^Open navigation/).click();
-  await expect(screen.getByRole("button", "Close navigation")).toBeVisible();
-  await expect
-    .poll(() =>
-      browser.evaluate(() => {
-        const drawer = document.querySelector('[aria-label="Navigation"]')!;
-        const bar = drawer.querySelector(".dex-sidebar-titlebar")!;
-        const close = bar.querySelector("button")!.getBoundingClientRect();
-        const bounds = bar.getBoundingClientRect();
-
-        return {
-          height: Math.round(bounds.height),
-          padding: getComputedStyle(bar).paddingLeft,
-          closeOnRight: Math.round(bounds.right - close.right) === 8,
-          opaque: getComputedStyle(drawer).backgroundColor !== "rgba(0, 0, 0, 0)",
-        };
-      }),
-    )
-    .toEqual({ height: 48, padding: "78px", closeOnRight: true, opaque: true });
-  expect(await dragOps()).toHaveLength(2);
-});
-
-test("waits for sign-in before a native share can reach Main", async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript((key) => {
-    Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/Android" });
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+    });
     Object.assign(window, {
       dexHost: {
         postMessage(_token: string, json: string) {
@@ -1202,17 +540,15 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
     await app.open("/board");
     await pending.promise;
     await installToken();
-    await showShare();
-    expect(await hostOps()).not.toMatch(/^ready$/m);
     await expect(browser).toHaveURL("/board");
   } finally {
     respond.resolve();
   }
 
-  await expect(screen.getByRole("heading", "Sign in to dex")).toBeVisible();
-  await expect(screen.getByRole("button", /^Activity/)).toHaveCount(0);
-  expect(await hostOps()).not.toMatch(/^ready$/m);
+  await expect.poll(hostOps).toMatch(/^authRequired$/m);
+  await expect(screen.getByRole("heading", "Sign in to dex")).toHaveCount(0);
   await browser.unroute(bots);
+  await browser.evaluate((key) => sessionStorage.removeItem(key), hostOpsKey);
 
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
@@ -1223,7 +559,6 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
   });
 
   const main = `/b/${bot.id}`;
-  const sessions = `/sessions?bot=${bot.id}`;
 
   await app.open(main);
   const composer = screen.getByRole("textbox", "Message Share Bot");
@@ -1232,11 +567,6 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
   expect(await hostOps()).not.toMatch(/^ready$/m);
   await installToken();
   await expect.poll(hostOps).toMatch(/^ready$/m);
-  await browser.evaluate(
-    (detail) => window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail })),
-    `${main}/sessions`,
-  );
-  await expect(browser).toHaveURL(sessions);
   await showShare();
   await expect(browser).toHaveURL(main);
   await expect(composer).toHaveValue("Existing draft\n\nhttps://example.com/shared");
@@ -1261,9 +591,9 @@ test("waits for sign-in before a native share can reach Main", async ({ app, bro
 });
 
 for (const [agent, host] of [
-  ["DexWorkspace/1 DexPlatform/macOS", "macos"],
-  ["DexWorkspace/1 DexPlatform/iOS", "ios"],
-  ["DexWorkspace/1 DexPlatform/Android DexMobileTabs/1", "android"],
+  ["DexWorkspace/1 DexPlatform/macOS DexEmbedded/1", "macos"],
+  ["DexWorkspace/1 DexPlatform/iOS DexEmbedded/1", "ios"],
+  ["DexWorkspace/1 DexPlatform/Android DexEmbedded/1", "android"],
   ["DexPlatform/iOS", "web"],
 ] as const) {
   test(`reports ${host} and only applies its own native context`, async ({ app, browser, screen }) => {
@@ -1340,5 +670,29 @@ for (const [agent, host] of [
     });
     await focus(null); // Detached WebView.
     expect(await context()).toEqual({ host, focus: null, geometry: afterKeyboard });
+  });
+}
+
+for (const platform of ["iOS DexMobileTabs/1", "Android DexMobileTabs/1", "macOS"]) {
+  test(`an old ${platform} workspace shows the update notice instead of Chat`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.addInitScript((name) => {
+      Object.defineProperty(navigator, "userAgent", { value: "DexWorkspace/1 DexPlatform/" + name });
+    }, platform);
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/b/default");
+    await expect(
+      screen.getByText("This Dex app version is no longer supported. Update to v0.21.0 or later.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(screen.getByRole("textbox")).toHaveCount(0);
+    const link = screen.getByRole("link");
+
+    if (platform.startsWith("iOS")) await expect(link).toHaveCount(0);
+    else await expect(link).toHaveAttribute("href", "https://github.com/vaayne/dex/releases");
   });
 }

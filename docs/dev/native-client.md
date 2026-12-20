@@ -10,6 +10,9 @@
 - **Standalone Web (`apps/web`):** Owns the full workspace in the browser.
   Its navigation and sign-in do not change.
 
+Native apps must use v0.21.0 or later. Versions v0.1.0 through v0.20.0,
+including release candidates, show an update notice on this server.
+
 Dex uses a native shell with one warm WebView for each open workspace. See
 [Native app setup](../../apps/native/README.md) for storage, builds, and signing.
 
@@ -287,8 +290,7 @@ for the server contract.
   held events when the change stream is ready. It refreshes the affected
   data on invalidation. It sends changes in counts, title, or route to the
   OS. The widget supports small, medium, rectangular, and circular sizes
-  where the OS supports them. The host ignores duplicate badge, status,
-  and `ask_user` messages from legacy pages.
+  where the OS supports them.
 - **Live Activity:** Dex adopts a running Dex activity at startup. It waits
   for the first status before it decides whether work is complete. A workspace
   switch or forget clears the widget and dismisses the running activity at once.

@@ -121,11 +121,7 @@ async function seed(request, say, data) {
 
 async function open(page, origin, pathName) {
   await page.goto(origin + pathName);
-  await page.waitForFunction(
-    () =>
-      document.documentElement.classList.contains("dex-macos-chrome") ||
-      document.documentElement.classList.contains("dex-mobile-tabs"),
-  );
+  await page.waitForFunction(() => window.dexPaneReady);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
@@ -154,8 +150,7 @@ async function layout(page) {
       dpr: devicePixelRatio,
       scrollWidth: root.scrollWidth,
       host: root.dataset.host ?? null,
-      mergedMac: root.classList.contains("dex-macos-chrome"),
-      mobileTabs: root.classList.contains("dex-mobile-tabs"),
+      embedded: window.dexPaneReady,
       reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
       composer: c && { top: c.top, bottom: c.bottom, right: c.right, left: c.left },
       fonts: {
@@ -273,37 +268,26 @@ export async function captureDesign({ origin, out, before, request, say }) {
             new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
           );
           await context.addInitScript(
-            ({ platform, mobile, themeChoice }) => {
+            ({ platform, themeChoice }) => {
               localStorage.setItem("dex-theme", themeChoice);
               Object.defineProperty(navigator, "userAgent", {
-                value: `${navigator.userAgent} DexWorkspace/1 DexPlatform/${platform}${mobile ? " DexMobileTabs/1" : ""}`,
+                value: `${navigator.userAgent} DexWorkspace/1 DexPlatform/${platform} DexEmbedded/1`,
               });
               Object.assign(window, {
                 webkit: {
                   messageHandlers: {
                     dexHost: {
                       postMessage(raw) {
-                        const { op, chrome, mobileTabs } = JSON.parse(raw);
+                        const { op, embedded } = JSON.parse(raw);
 
-                        if (op !== "ready") return;
-                        queueMicrotask(() => {
-                          if (chrome)
-                            window.dispatchEvent(
-                              new CustomEvent("dex-native-titlebar", {
-                                detail: { merged: true, left: 78, material: false },
-                              }),
-                            );
-
-                          if (mobileTabs)
-                            window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true }));
-                        });
+                        if (op === "ready" && embedded) window.dexPaneReady = true;
                       },
                     },
                   },
                 },
               });
             },
-            { platform: device.platform, mobile: device.mobile, themeChoice: theme },
+            { platform: device.platform, themeChoice: theme },
           );
           const page = await context.newPage();
           const record = {};

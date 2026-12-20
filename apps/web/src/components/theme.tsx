@@ -1,7 +1,7 @@
 /* oxlint-disable anti-slop/require-readable-spacing */
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
-import { isEmbeddedNativeWeb, postNativeHost } from "../lib/native-host";
+import { postNativeHost } from "../lib/native-host";
 import { Select } from "./form";
 
 // This browser preference is independent of dex settings. `system` follows the OS until a choice is made.
@@ -58,18 +58,9 @@ function syncNativeAppearance(value: ThemeChoice) {
   postNativeHost({ op: "appearance", value });
 }
 
-export function syncSavedNativeAppearance() {
-  syncNativeAppearance(choice());
-}
-
-export function useSystemTheme(shellReady: boolean) {
+export function useSystemTheme(embedded: boolean) {
   useEffect(() => {
-    if (!shellReady) return;
-    if (!isEmbeddedNativeWeb()) {
-      syncSavedNativeAppearance();
-
-      return;
-    }
+    if (!embedded) return;
     const receiveAppearance = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       const value: unknown = event.detail;
@@ -82,7 +73,7 @@ export function useSystemTheme(shellReady: boolean) {
     window.addEventListener("dex-native-appearance", receiveAppearance);
 
     return () => window.removeEventListener("dex-native-appearance", receiveAppearance);
-  }, [shellReady]);
+  }, [embedded]);
   useEffect(() => {
     const media = system();
     if (!media) return;

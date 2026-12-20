@@ -1,46 +1,25 @@
 import { createContext, useContext, useId, type ReactNode, type Ref } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, Menu, PanelLeft } from "lucide-react";
+import { Menu, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
-import { type MobileParent, isEmbeddedNativeWeb, playHaptic, titleBarDragProps } from "../lib/native-host";
+import { isEmbeddedNativeWeb } from "../lib/native-host";
 
 export const ShellContext = createContext<{
   openDrawer: () => void;
   openSearch: () => void;
-  nativeMobileTabs: boolean;
-  mobileParent: MobileParent | null;
   attention: boolean;
   activity?: ReactNode;
   /** The desktop sidebar. Shows Board attention while the sidebar is hidden. */
   sidebar?: {
     open: boolean;
-    rail?: boolean;
     toggle: () => void;
     attention: boolean;
   };
 }>({
   openDrawer: () => {},
   openSearch: () => {},
-  nativeMobileTabs: false,
-  mobileParent: null,
   attention: false,
 });
-
-export function MobileBackLink({ parent }: { parent: MobileParent }) {
-  if (!parent.label) return null;
-
-  return (
-    <Link
-      to={parent.to}
-      aria-label={`Back to ${parent.label}`}
-      className="flex h-11 min-w-0 items-center gap-0.5 rounded-md pr-2 text-sm font-medium hover:bg-accent active:bg-accent"
-      onClick={() => playHaptic("selection")}
-    >
-      <ChevronLeft className="size-5 shrink-0" aria-hidden />
-      <span className="truncate">{parent.label}</span>
-    </Link>
-  );
-}
 
 export function HeaderBreadcrumb({
   items,
@@ -70,35 +49,15 @@ export function HeaderBreadcrumb({
 }
 
 function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode }) {
-  const { nativeMobileTabs, mobileParent, activity } = useContext(ShellContext);
-
-  if (nativeMobileTabs && !mobileParent?.label) return null;
+  const { activity } = useContext(ShellContext);
 
   return (
-    <header
-      className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4"
-      {...titleBarDragProps()}
-    >
-      {mobileParent ? (
-        <div className="min-w-0 flex-1">
-          <MobileBackLink parent={mobileParent} />
-        </div>
-      ) : (
-        <>
-          <MenuButton />
-          <div
-            data-no-drag
-            className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none"
-          >
-            {title}
-          </div>
-          {actions ? (
-            <div data-no-drag className="flex shrink-0 items-center gap-2">
-              {actions}
-            </div>
-          ) : null}
-        </>
-      )}
+    <header className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4">
+      <MenuButton />
+      <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none">
+        {title}
+      </div>
+      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       {activity}
     </header>
   );
@@ -114,17 +73,6 @@ export function MenuButton() {
 
   return (
     <>
-      {sidebar && sidebar.rail ? (
-        <button
-          type="button"
-          aria-label="Hide sidebar"
-          title="Hide sidebar"
-          onClick={sidebar.toggle}
-          className="dex-macos-rail-toggle relative -ml-1 hidden size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <PanelLeft size={16} />
-        </button>
-      ) : null}
       {sidebar && !sidebar.open ? (
         <button
           type="button"
@@ -190,7 +138,6 @@ export function MainPane({
   return (
     <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
       <PageHeader title={headerTitle} actions={headerActions} />
-      {/* Keep the content mounted when the native host takes control of navigation. */}
       <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
@@ -225,8 +172,6 @@ type PageProps = {
  * section, and a rule marks where the next one starts.
  */
 export function FramedPage(props: PageProps) {
-  const { nativeMobileTabs, mobileParent } = useContext(ShellContext);
-
   if (useContext(InPaneContext)) return <PanePage {...props} />;
 
   const {
@@ -244,10 +189,8 @@ export function FramedPage(props: PageProps) {
     breadcrumb,
   } = props;
 
-  // The title bar names the page once, as "Area / Page" when they differ. Native mobile tabs and
-  // back links replace the title bar text, and a breadcrumb names only the parent, so those pages
-  // keep the heading in the content.
-  const inTitleBar = !breadcrumb && !nativeMobileTabs && !mobileParent;
+  // A breadcrumb names only the parent, so keep the page heading in the content.
+  const inTitleBar = !breadcrumb;
 
   const barTitle = hideHeaderTitle ? (
     ""
