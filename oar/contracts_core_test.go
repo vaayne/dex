@@ -70,3 +70,28 @@ func TestCoreContractControlsAndFailures(t *testing.T) {
 		t.Fatal(failure)
 	}
 }
+
+func TestCoreContractWireFields(t *testing.T) {
+	request := RequestBody{Kind: "prompt", Action: "prompt", Input: "hello", InputID: "input-1"}
+	data, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"kind", "action", "input", "inputId"} {
+		if _, ok := fields[name]; !ok {
+			t.Fatalf("missing %s in %s", name, data)
+		}
+	}
+	response := ResponseBody{Kind: "rejected", Code: "unsupported", Reason: "compact"}
+	data, err = json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(data) {
+		t.Fatalf("invalid response: %s", data)
+	}
+}
