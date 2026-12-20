@@ -117,7 +117,7 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 					BotID:      session.BotId,
 					SessionSeg: sessionSegment(session),
 					ItemID:     question.Id,
-					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, nil),
+					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, s.avatarBots()),
 					Body:       question.Text,
 				})
 			}
