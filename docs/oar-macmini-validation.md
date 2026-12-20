@@ -77,3 +77,22 @@ agy --conversation 8e3f6214-d514-477a-9e03-b4121b425dd6 \
 通过 SIGINT 取消长运行 turn。Agy 输出 `result.status=ERROR`、`error=interrupted` 和 `finished_reason=interrupted`。shell status 为 124。
 
 未执行安装、登录或账号管理。
+
+## Go OAR engine validation (MacMini, 2026-12-20)
+
+Commit `13862ae6` (PR #772) passed a real end-to-end test on the MacMini runner
+with `codex-cli 0.179.0` and Go 1.27.5:
+
+```sh
+DEX_REAL_CODEX_MACMINI=1 go test ./internal/engine -run TestGoCodexOARRealMacMini -count=1 -v
+```
+
+Results (8.38s, PASS):
+
+- start: answer `"OK"`, saved Codex thread id `01a2944b-b9bb-74d3-8668-48c56585d300`
+- resume: `"Reply with exactly RESUMED"` -> answer `"RESUMED"`, same thread id kept
+- cancel: a 400ms context canceled a long prompt and the prompt returned within 6s
+- the fixture Node `oar run` stub was never executed; Codex was driven by the
+  Go OAR `codex app-server` path (initialize -> thread/start|resume -> turn/start)
+
+Agy is not part of this narrowed PR and remains unvalidated through Go OAR.
