@@ -1331,3 +1331,70 @@ func TestUserNavigatesAppleSidebarAndReturnsToChat(t *testing.T) {
 		})
 	}
 }
+
+func TestUserNavigatesAppleSidebarWithArrowKeys(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses headless keyboard input")
+	}
+	for name, env := range map[string]core.Environment{
+		"iPad": {OS: core.OSIOS, Idiom: core.IdiomTablet, ReduceMotion: true},
+		"Mac":  {OS: core.OSMacOS, Idiom: core.IdiomDesktop, ReduceMotion: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a Bot and its Main Chat shortcut in the same sidebar.
+			app := nsgotest.Start(t, root, nsgotest.Size(1194, 834), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+			readyNavigation(t, app)
+			const bot = "id:sidebar-bots >> label:Dex"
+			const main = `{"action":"openSession","botId":"default"}`
+			const review = `{"action":"openSession","botId":"default","sessionId":2}`
+			app.Press(bot)
+			app.Key("down")
+			if app.Find(bot).Props.Selected || !app.Find("id:sidebar-main").Props.Selected {
+				t.Error("Down should select only Main Chat")
+			}
+			app.Key("down")
+			if !webCommand(app, "dex-native-action", review) {
+				t.Error("Down did not reach Review from Dex")
+			}
+
+			// When the user leaves Chat, returns to Dex and opens Settings.
+			model := sampleNavigation(t)
+			visit := func(row, path, botID string, sessionID int64) {
+				app.Press(row)
+				embeddedRoute(app, path)
+				model.CurrentBotID, model.CurrentSessionID = botID, sessionID
+				sendNavigation(t, app, model)
+			}
+			visit("id:workspace-board", "/board", "", 0)
+			visit(bot, "/b/default", "default", 1)
+			app.WaitFor("id:sidebar-main", time.Second)
+			visit("id:workspace-settings", "/settings/general", "", 0)
+			app.WaitForGone("id:sidebar-main", time.Second)
+			app.WaitUntil(time.Second, func() bool { return app.Find("id:workspace-settings").Props.Selected })
+
+			// Then Down from Settings still opens Dex.
+			before := webCommandCount(app, "dex-native-action", main)
+			app.Key("down")
+			if webCommandCount(app, "dex-native-action", main) != before+1 {
+				t.Fatal("Down did not open Dex from Settings")
+			}
+
+			// A Main row with status replaces the shortcut and keeps its action.
+			embeddedRoute(app, "/b/default")
+			model.CurrentBotID, model.CurrentSessionID = "default", 1
+			group := &model.SessionGroups[0]
+			group.Sessions = append([]navigationSession{{ID: 1, BotID: "default", Kind: "Main", Title: "Main Chat", State: "attention"}}, group.Sessions...)
+			sendNavigation(t, app, model)
+			app.WaitFor("id:session-default-1", time.Second)
+			app.Key("down")
+			if app.Exists("id:sidebar-main") || !app.Find("id:session-default-1").Props.Selected || webCommandCount(app, "dex-native-action", main) != before+2 {
+				t.Fatal("Down did not select the active Main row")
+			}
+			app.Key("up")
+			if !app.Find(bot).Props.Selected {
+				t.Fatal("Up did not return to Dex")
+			}
+		})
+	}
+}

@@ -370,6 +370,16 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		s.search.Set(true)
 	})
 
+	// Bot and Main Chat open the same route. Keep their keyboard positions
+	// distinct in NSGo, which keys rows across the entire sidebar.
+	sessionsExpanded := core.NewSignal(cx, true)
+	mainInSessions := core.NewSignal(cx, false)
+	selectRow := func(id string) {
+		key, bot := strings.CutPrefix(id, "bot:")
+		// Only Main has a session key with a zero ID.
+		mainInSessions.Set(!bot && strings.HasSuffix(key, ":0"))
+		s.selectAction(key)
+	}
 	selectedRoute := func() string {
 		r := active()
 		if r.kind == routeSessions {
@@ -385,7 +395,11 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			if main := s.chatSessionMain.Get(); main != nil && *main {
 				r.sessionID = 0
 			}
-			return nativeAction{Action: "openSession", BotID: r.botID, SessionID: r.sessionID}.key()
+			key := nativeAction{Action: "openSession", BotID: r.botID, SessionID: r.sessionID}.key()
+			if r.sessionID == 0 && (!mainInSessions.Get() || !sessionsExpanded.Get()) {
+				return "bot:" + key
+			}
+			return key
 		}
 		return navigationItems[routeTab(r)]
 	}
@@ -398,7 +412,6 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	}
 
 	rootIcons := map[string]func() *core.SVG{"bots": lucide.Bot, "board": lucide.ListTodo, "integrations": lucide.Cable, "settings": lucide.Settings}
-	sessionsExpanded := core.NewSignal(cx, true)
 	sidebarSections := func(onCreateBot func()) []ui.SidebarSection {
 		rowMin := core.Points(0)
 		if touch {
@@ -417,7 +430,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			path := nativeAction{Action: "openSession", BotID: botID}.key()
 			menu := s.botMenu(cx, botID, false)
 			bots.Items = append(bots.Items, ui.SidebarItem{
-				ID: path, Text: cmp.Or(bot.Name, botID), Menu: menu,
+				ID: "bot:" + path, Text: cmp.Or(bot.Name, botID), Menu: menu,
 				Leading: s.botAvatarNode(botID, sizes.Avatar), LeadingWidth: sizes.Avatar,
 				Trailing: core.Dynamic(func(*core.Scope) core.Node {
 					for _, b := range s.store.model().Bots {
@@ -609,7 +622,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	dockedSide := ui.Sidebar{
 		TestID:   "desktop-sidebar",
 		Selected: selectedRoute,
-		OnSelect: s.selectAction,
+		OnSelect: selectRow,
 		SectionsFunc: func() []ui.SidebarSection {
 			return sidebarSections(func() { s.createBot.Set(true) })
 		},
@@ -825,7 +838,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			ui.Sidebar{
 				TestID:   "drawer-sidebar",
 				Selected: selectedRoute,
-				OnSelect: func(id string) { drawerOpen.Set(false); s.selectAction(id) },
+				OnSelect: func(id string) { drawerOpen.Set(false); selectRow(id) },
 				SectionsFunc: func() []ui.SidebarSection {
 					return sidebarSections(func() {
 						drawerOpen.Set(false)
