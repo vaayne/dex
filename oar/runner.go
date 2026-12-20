@@ -66,34 +66,43 @@ type Process struct {
 	Stderr io.ReadCloser
 }
 
-func fixedProviderCommand(runtime, command string) error {
+func fixedProviderCommand(runtime, command string) (string, error) {
 	if runtime != "codex" && runtime != "agy" {
-		return errors.New("oar: runtime must be codex or agy")
+		return "", errors.New("oar: runtime must be codex or agy")
 	}
 	fixed, err := exec.LookPath(runtime)
 	if err != nil {
-		return fmt.Errorf("oar: %s executable unavailable: %w", runtime, ErrNotFound)
+		return "", fmt.Errorf("oar: %s executable unavailable: %w", runtime, ErrNotFound)
 	}
 	if command == "" {
 		command = fixed
 	}
 	if filepath.Clean(command) != filepath.Clean(fixed) {
-		return errors.New("oar: command does not match detected provider executable")
+		return "", errors.New("oar: command does not match detected provider executable")
+	}
+	return fixed, nil
+}
+
+func validateArgs(args []string) error {
+	for _, arg := range args {
+		if strings.IndexByte(arg, 0) >= 0 {
+			return errors.New("oar: argument contains NUL byte")
+		}
 	}
 	return nil
 }
 
 func StartProcess(ctx context.Context, spec CommandSpec) (*Process, error) {
-	if err := fixedProviderCommand(spec.Runtime, spec.Command); err != nil {
+	fixedPath, err := fixedProviderCommand(spec.Runtime, spec.Command)
+	if err != nil {
 		return nil, err
 	}
-	var cmd *exec.Cmd
-	switch spec.Runtime {
-	case "codex":
-		cmd = exec.CommandContext(ctx, "codex", spec.Args...)
-	case "agy":
-		cmd = exec.CommandContext(ctx, "agy", spec.Args...)
+	if err := validateArgs(spec.Args); err != nil {
+		return nil, err
 	}
+	// fixedPath is restricted to the LookPath result for codex or agy above.
+	cmd := exec.CommandContext(ctx, fixedPath) // #nosec G204 -- executable is fixed and validated above
+	cmd.Args = append([]string{fixedPath}, spec.Args...)
 	if spec.CWD != "" {
 		cmd.Dir = filepath.Clean(spec.CWD)
 	}
