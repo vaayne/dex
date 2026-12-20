@@ -649,10 +649,8 @@ func (s *workspaceShell) chatActions(cx *core.Scope, r nativeRoute, tier layoutT
 	runner := s.runnerDesktopButton(cx, size)
 	if iphoneNav(cx) {
 		more := ui.Menu{TestID: "chat-more", Label: locales.SessionActions(cx), Placement: core.PlaceBottom, Align: core.AlignEnd,
-			Trigger: ui.Button{Icon: lucide.Ellipsis, IconSize: sizes.HeaderIcon, Variant: ui.ButtonGhost, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}},
-			Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
-				return core.Group(s.botMenu(cx, r.botID, r.sessionID == 0))
-			})}}
+			Trigger:  ui.Button{Icon: lucide.Ellipsis, IconSize: sizes.HeaderIcon, Variant: ui.ButtonGhost, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}},
+			Children: s.botMenu(cx, r.botID, r.sessionID == 0)}
 		return []core.Node{artifacts, runner, more}
 	}
 	controls := []core.Node{s.newSessionButton(cx, size), artifacts}

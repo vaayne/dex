@@ -1131,8 +1131,9 @@ func TestUserNavigatesFromIPhoneChatThroughMoreAndSessions(t *testing.T) {
 	}
 	// More opens Bot settings through Web. Back returns to this child Session.
 	app.Press("id:chat-more")
+	press := app.Touch("id:bot-menu-settings", core.Point{X: 24, Y: 16})
 	sendNavigation(t, app, sampleNavigation(t))
-	app.Press("id:bot-menu-settings")
+	press.Lift()
 	if !webCommand(app, "dex-native-action", `{"action":"openBotSettings","botId":"default"}`) {
 		t.Fatal("More did not request Bot settings")
 	}
