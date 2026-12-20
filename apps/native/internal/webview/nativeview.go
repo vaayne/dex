@@ -115,9 +115,7 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 	}
 	host.SetReady = func(next bool) {
 		ready = next
-		if ready {
-			publishFocus()
-		}
+		publishFocus()
 	}
 	var local *bridge.Bridge
 	if origin == LocalTarget {

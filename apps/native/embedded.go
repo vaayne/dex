@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"math"
 	"time"
@@ -35,38 +36,26 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostGeometry {
 	insets := env.SafeArea()
 	macLocal := local && env.OS() == core.OSMacOS
 	android := env.OS() == core.OSAndroid
-	g := hostGeometry{
+	tier := windowLayoutTier(env.Window())
+	shell, navigation := "mac", [...]string{tierMobile: "drawer", tierPad: "rail", tierDesktop: "split"}[tier]
+	touch := touchPlatform(cx)
+	if touch {
+		phone, tablet := "iphone", "ipad"
+		if android {
+			phone, tablet = "androidPhone", "androidTablet"
+		}
+		shell = phone
+		if env.Idiom() == core.IdiomTablet {
+			shell = tablet
+		}
+		navigation = [...]string{tierMobile: "tabs", tierPad: "split", tierDesktop: "split"}[tier]
+	}
+	return hostGeometry{
 		Top: insets.Top, Right: insets.Right, Bottom: insets.Bottom, Left: insets.Left,
-		Keyboard: env.KeyboardHeight(), DynamicType: env.FontScale(), Touch: touchPlatform(cx),
-		Shell: "mac", Navigation: "split", RevealArtifact: macLocal, SameDeviceDesktop: macLocal,
+		Keyboard: env.KeyboardHeight(), DynamicType: env.FontScale(), Touch: touch,
+		Shell: shell, Navigation: navigation, RevealArtifact: macLocal, SameDeviceDesktop: macLocal,
 		DirectDesktopExternal: android, HTMLPreview: preview, ArtifactViewer: artifactViewerSupported(cx),
 	}
-	if g.Touch {
-		tablet := env.Idiom() == core.IdiomTablet
-		switch {
-		case android && tablet:
-			g.Shell = "androidTablet"
-		case android:
-			g.Shell = "androidPhone"
-		case tablet:
-			g.Shell = "ipad"
-		default:
-			g.Shell = "iphone"
-		}
-	}
-	switch windowLayoutTier(env.Window()) {
-	case tierMobile:
-		g.Navigation = "drawer"
-		if g.Touch {
-			g.Navigation = "tabs"
-		}
-	case tierPad:
-		if !g.Touch {
-			g.Navigation = "rail"
-		}
-	case tierDesktop:
-	}
-	return g
 }
 
 type nativeAppInfo struct {
@@ -100,47 +89,24 @@ func buildNativeAppInfo(app core.AppInfo, state updater.State) nativeAppInfo {
 }
 
 func updaterManagedName(m updater.Managed) string {
-	switch m {
-	case updater.ManagedSelf:
-		return "self"
-	case updater.ManagedPage:
-		return "page"
-	case updater.ManagedStore:
-		return "store"
-	case updater.ManagedDevelopment:
-		return "development"
-	case updater.ManagedChannel:
-		return "channel"
-	case updater.ManagedUnavailable:
-		return "unavailable"
-	default:
-		return "unavailable"
-	}
+	return cmp.Or(map[updater.Managed]string{
+		updater.ManagedSelf: "self", updater.ManagedPage: "page", updater.ManagedStore: "store",
+		updater.ManagedDevelopment: "development", updater.ManagedChannel: "channel",
+	}[m], "unavailable")
 }
 
 func updaterPhaseName(p updater.Phase) string {
-	switch p {
-	// The native updater handles the ready-to-install prompt.
-	case updater.PhaseIdle, updater.PhaseReady:
-		return "idle"
-	case updater.PhaseDownloading:
-		return "downloading"
-	case updater.PhaseInstalling:
-		return "installing"
-	default:
-		return "idle"
-	}
+	// Native owns the ready-to-install prompt.
+	return cmp.Or(map[updater.Phase]string{
+		updater.PhaseDownloading: "downloading", updater.PhaseInstalling: "installing",
+	}[p], "idle")
 }
 
 func nativeAppInfoEqual(a, b nativeAppInfo) bool {
-	if a.Version != b.Version || a.Build != b.Build || a.Managed != b.Managed ||
-		a.Store != b.Store || a.Available != b.Available || a.LastCheck != b.LastCheck || a.Phase != b.Phase {
-		return false
+	if a.Progress != nil && b.Progress != nil && *a.Progress == *b.Progress {
+		a.Progress = b.Progress
 	}
-	if (a.Progress == nil) != (b.Progress == nil) {
-		return false
-	}
-	return a.Progress == nil || *a.Progress == *b.Progress
+	return a == b
 }
 
 func (s *workspaceShell) routePane(active func() nativeRoute) core.Node {

@@ -57,41 +57,42 @@ type NativeStatus = { op: "status"; working: number; attention: number; title: s
 
 export type NativeMcpOAuthResult = { status: "ok" | "cancelled" } | { status: "error"; error: string };
 
-export type NativeAppUpdateManaged = "self" | "page" | "store" | "development" | "channel" | "unavailable";
+const optionalLabel = z.string().min(1).optional().catch(undefined);
 
-export type NativeAppUpdatePhase = "idle" | "downloading" | "installing";
+const appInfoSchema = z.object({
+  version: z.string(),
+  build: optionalLabel,
+  managed: z.enum(["self", "page", "store", "development", "channel", "unavailable"]),
+  store: optionalLabel,
+  available: optionalLabel,
+  lastCheck: z.number().positive().optional().catch(undefined),
+  phase: z.enum(["idle", "downloading", "installing"]).optional().catch(undefined),
+  progress: z.number().min(0).max(100).optional().catch(undefined),
+});
 
-export type NativeAppInfo = {
-  version: string;
-  build?: string;
-  managed: NativeAppUpdateManaged;
-  store?: string;
-  available?: string;
-  lastCheck?: number;
-  phase?: NativeAppUpdatePhase;
-  progress?: number;
-};
+export type NativeAppInfo = z.infer<typeof appInfoSchema>;
+
+export type NativeAppUpdateManaged = NativeAppInfo["managed"];
+
+export type NativeAppUpdatePhase = NonNullable<NativeAppInfo["phase"]>;
 
 let nativeAppInfo: NativeAppInfo | null = null;
-const appInfoListeners = new Set<() => void>();
+const hostListeners = new Set<() => void>();
 
-function setNativeAppInfo(next: NativeAppInfo | null) {
-  nativeAppInfo = next;
-  appInfoListeners.forEach((listener) => listener());
+function subscribeToHost(listener: () => void) {
+  hostListeners.add(listener);
+
+  return () => hostListeners.delete(listener);
 }
 
-function subscribeToAppInfo(listener: () => void) {
-  appInfoListeners.add(listener);
-
-  return () => appInfoListeners.delete(listener);
+function notifyHostListeners() {
+  hostListeners.forEach((listener) => listener());
 }
 
-export function useNativeAppInfo(): NativeAppInfo | null {
-  return useSyncExternalStore(
-    subscribeToAppInfo,
-    () => nativeAppInfo,
-    () => nativeAppInfo,
-  );
+const readAppInfo = () => nativeAppInfo;
+
+export function useNativeAppInfo() {
+  return useSyncExternalStore(subscribeToHost, readAppInfo, readAppInfo);
 }
 
 export function checkNativeAppUpdates() {
@@ -103,7 +104,9 @@ const nativeOAuthWaiters = new Map<string, (result: NativeMcpOAuthResult) => voi
 
 export type NativeShare = { text: string; files: File[]; botId?: string };
 
-export type NativeCommand = "settings" | "board" | "search" | "toggleSidebar";
+const commands = z.enum(["settings", "board", "search", "toggleSidebar"]);
+
+export type NativeCommand = z.infer<typeof commands>;
 
 export const mobileTabRoutes = {
   bots: "/bots",
@@ -206,20 +209,6 @@ export function isNativeWorkspace(userAgent?: string): boolean {
 
 export function isEmbeddedNativeWeb(userAgent?: string): boolean {
   return isNativeWorkspace(userAgent) && agentTokens(userAgent).includes("DexEmbedded/1");
-}
-
-export function supportsNativeHtmlPreview(userAgent?: string): boolean {
-  const platform = hostPlatform(userAgent);
-
-  return (
-    (platform === "macos" || platform === "ios") &&
-    isEmbeddedNativeWeb(userAgent) &&
-    agentTokens(userAgent).includes("DexHtmlPreview/1")
-  );
-}
-
-export function supportsNativeArtifactViewer(userAgent?: string): boolean {
-  return isEmbeddedNativeWeb(userAgent) && agentTokens(userAgent).includes("DexArtifactViewer/1");
 }
 
 export const ArtifactPreviewVisibility = createContext(true);
@@ -503,18 +492,18 @@ const geometryProperties = [
   "--dex-native-keyboard-height",
 ];
 
-// eslint-disable-next-line anti-slop/no-unknown-parameters
-function isNativeLength(value: unknown): value is number {
-  // eslint-disable-next-line anti-slop/no-runtime-typeof
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
 function isText(value: unknown): value is string {
   // eslint-disable-next-line anti-slop/no-runtime-typeof
   return typeof value === "string";
 }
 
 const lengthSchema = z.number().nonnegative();
+
+const titleBarSchema = z.object({
+  left: lengthSchema,
+  merged: z.boolean(),
+  material: z.boolean(),
+});
 
 const measurements = z.object({
   top: lengthSchema,
@@ -550,45 +539,19 @@ type HostCapabilities = Omit<NativeCapabilities, "shell"> & {
 };
 
 let injected: HostCapabilities | undefined;
-const capabilityListeners = new Set<() => void>();
-
-function setCapabilities(next?: HostCapabilities) {
-  injected = next;
-  capabilityListeners.forEach((listener) => listener());
-}
-
-function subscribeToCapabilities(listener: () => void) {
-  capabilityListeners.add(listener);
-
-  return () => capabilityListeners.delete(listener);
-}
-
-function fallbackFeatures(): HostFeatures {
-  const localMac = isNativeMac() && isLocalNativeWorkspace();
-
-  return {
-    revealArtifact: localMac,
-    sameDeviceDesktop: localMac,
-    directDesktopExternal: hostPlatform() === "android",
-    htmlPreview: supportsNativeHtmlPreview(),
-    artifactViewer: supportsNativeArtifactViewer(),
-  };
-}
+const readCapabilities = () => injected;
 
 export function useHostFeatures(): HostFeatures {
-  const current = useSyncExternalStore(
-    subscribeToCapabilities,
-    () => injected,
-    () => injected,
-  );
-
-  return current ?? fallbackFeatures();
+  return useSyncExternalStore(subscribeToHost, readCapabilities, readCapabilities) ?? hostCapabilities();
 }
 
 export function hostCapabilities(): HostCapabilities {
   if (injected) return injected;
 
   const platform = hostPlatform();
+  const embedded = isEmbeddedNativeWeb();
+  const tokens = agentTokens();
+  const localMac = platform === "macos" && isLocalNativeWorkspace();
 
   const touch =
     isNativeMobile() || (platform === "web" && !!globalThis.matchMedia?.("(pointer: coarse)").matches);
@@ -600,24 +563,25 @@ export function hostCapabilities(): HostCapabilities {
   const inset = (edge: string) =>
     Number.parseFloat(style?.getPropertyValue(`--dex-browser-${edge}`) ?? "") || 0;
 
-  let shell: HostCapabilities["shell"] = "web";
+  const shell = {
+    macos: "mac",
+    web: "web",
+    ios: tablet ? "ipad" : "iphone",
+    android: tablet ? "androidTablet" : "androidPhone",
+  } as const;
 
-  if (platform === "macos") shell = "mac";
-
-  if (platform === "ios" && width) shell = tablet ? "ipad" : "iphone";
-
-  if (platform === "android" && width) shell = tablet ? "androidTablet" : "androidPhone";
+  const narrow = isNativeMobile() && width ? "tabs" : "drawer";
+  const wide = width >= 1024 || touch ? "split" : "rail";
 
   return {
-    ...fallbackFeatures(),
-    shell,
-    navigation: tablet
-      ? width >= 1024 || touch
-        ? "split"
-        : "rail"
-      : isNativeMobile() && width
-        ? "tabs"
-        : "drawer",
+    revealArtifact: localMac,
+    sameDeviceDesktop: localMac,
+    directDesktopExternal: platform === "android",
+    htmlPreview:
+      embedded && (platform === "macos" || platform === "ios") && tokens.includes("DexHtmlPreview/1"),
+    artifactViewer: embedded && tokens.includes("DexArtifactViewer/1"),
+    shell: !width && isNativeMobile() ? "web" : shell[platform],
+    navigation: tablet ? wide : narrow,
     touch,
     safeArea: { top: inset("top"), right: inset("right"), bottom: inset("bottom"), left: inset("left") },
     dynamicType: 1,
@@ -640,12 +604,15 @@ function geometry(event: Event) {
 
   const next = capabilities.safeParse(event.detail);
 
-  if (next.success)
-    setCapabilities({ ...next.data, safeArea: { top, right, bottom, left }, keyboardHeight: keyboard });
+  if (next.success) {
+    injected = { ...next.data, safeArea: { top, right, bottom, left }, keyboardHeight: keyboard };
+    notifyHostListeners();
+  }
 }
 
 function clearGeometry() {
-  setCapabilities();
+  injected = undefined;
+  notifyHostListeners();
 
   if (!globalThis.document) return;
   geometryProperties.forEach((property) => document.documentElement.style.removeProperty(property));
@@ -681,6 +648,44 @@ function clearNativeOAuth() {
   nativeOAuthWaiters.clear();
 }
 
+function nativeDetail<T>(schema: z.ZodType<T>, accept: (value: T) => void) {
+  return (event: Event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const result = schema.safeParse(event.detail);
+
+    if (result.success) accept(result.data);
+  };
+}
+
+function listenToWorkspaceEvents(
+  route: RegExp,
+  navigate: (href: string) => void,
+  share?: (draft: NativeShare) => void,
+) {
+  const events = new AbortController();
+  const { signal } = events;
+
+  const open = nativeDetail(z.string().regex(route), navigate);
+
+  function receive(event: Event) {
+    const draft = event instanceof CustomEvent && decodeNativeShare(event.detail);
+
+    if (draft) share?.(draft);
+  }
+
+  const oauth = nativeDetail(z.literal(true), () => {
+    nativeOAuthSupported = true;
+  });
+
+  window.addEventListener("dex-native-navigate", open, { signal });
+  window.addEventListener("dex-native-share", receive, { signal });
+  window.addEventListener("dex-native-oauth", oauth, { signal });
+  window.addEventListener("dex-native-oauth-result", nativeOAuthResult, { signal });
+  window.addEventListener("dex-native-geometry", geometry, { signal });
+
+  return events;
+}
+
 export function listenToEmbeddedShell(
   navigate: (href: string) => void,
   handlers: {
@@ -690,37 +695,15 @@ export function listenToEmbeddedShell(
     onCanvasVisible?: (visible: boolean) => void;
   } = {},
 ) {
-  function share(event: Event) {
-    if (!(event instanceof CustomEvent)) return;
-    const draft = decodeNativeShare(event.detail);
+  const events = listenToWorkspaceEvents(/^\/(?!\/)[^\\#]+$/, navigate, handlers.onShare);
+  const { signal } = events;
 
-    if (draft) handlers.onShare?.(draft);
-  }
-
-  function back() {
-    handlers.onBack?.();
-  }
-
-  function route(event: Event) {
-    if (!(event instanceof CustomEvent)) return;
-    const href: unknown = event.detail;
-
-    if (isText(href) && /^\/(?!\/)[^\\#]+$/.test(href)) navigate(href);
-  }
-
-  function canvasVisibility(event: Event) {
-    if (event instanceof CustomEvent && (event.detail === false || event.detail === true))
-      handlers.onCanvasVisible?.(event.detail);
-  }
+  const canvasVisibility = nativeDetail(z.boolean(), (visible) => handlers.onCanvasVisible?.(visible));
 
   function ready() {
-    if (injected) clearGeometry();
+    clearGeometry();
     postNativeHost({ op: "ready", embedded: true });
     handlers.onReady?.();
-  }
-
-  function oauth(event: Event) {
-    if (event instanceof CustomEvent && event.detail === true) nativeOAuthSupported = true;
   }
 
   function appInfo(event: Event) {
@@ -728,36 +711,21 @@ export function listenToEmbeddedShell(
     const decoded = decodeNativeAppInfo(event.detail);
 
     if (decoded) {
-      // Older iOS hosts omit the store for App Store page updates.
-      if (!decoded.store && decoded.managed === "page" && hostPlatform() === "ios")
-        decoded.store = "App Store";
-      setNativeAppInfo(decoded);
+      nativeAppInfo = decoded;
+      notifyHostListeners();
     }
   }
 
-  window.addEventListener("dex-native-geometry", geometry);
-  window.addEventListener("dex-native-navigate", route);
-  window.addEventListener("dex-native-share", share);
-  window.addEventListener("dex-native-back", back);
-  window.addEventListener("dex-native-oauth", oauth);
-  window.addEventListener("dex-native-oauth-result", nativeOAuthResult);
-  window.addEventListener("dex-host-ready", ready);
-  window.addEventListener("dex-native-canvas-visible", canvasVisibility);
-  window.addEventListener("dex-native-app-info", appInfo);
+  window.addEventListener("dex-native-back", () => handlers.onBack?.(), { signal });
+  window.addEventListener("dex-host-ready", ready, { signal });
+  window.addEventListener("dex-native-canvas-visible", canvasVisibility, { signal });
+  window.addEventListener("dex-native-app-info", appInfo, { signal });
   ready();
 
   return () => {
-    window.removeEventListener("dex-native-geometry", geometry);
+    events.abort();
+    nativeAppInfo = null;
     clearGeometry();
-    window.removeEventListener("dex-native-navigate", route);
-    window.removeEventListener("dex-native-share", share);
-    window.removeEventListener("dex-native-back", back);
-    window.removeEventListener("dex-native-oauth", oauth);
-    window.removeEventListener("dex-native-oauth-result", nativeOAuthResult);
-    window.removeEventListener("dex-host-ready", ready);
-    window.removeEventListener("dex-native-canvas-visible", canvasVisibility);
-    window.removeEventListener("dex-native-app-info", appInfo);
-    setNativeAppInfo(null);
     clearNativeOAuth();
     postNativeHost({ op: "unready" });
   };
@@ -779,90 +747,55 @@ export function listenToNativeShell(
 ) {
   if (!isNativeWorkspace()) return;
 
-  function navigate(event: Event) {
-    if (!ready || !(event instanceof CustomEvent)) return;
-    const path: unknown = event.detail;
+  if (!ready)
+    return () => {
+      clearNativeOAuth();
+      postNativeHost({ op: "unready" });
+    };
 
-    if (isText(path) && /^\/(?:b\/[\w-]+(?:\/[\w-]+)*|board(?:\/[\w-]+)*)$/.test(path))
-      handlers.navigate(path);
-  }
+  const events = listenToWorkspaceEvents(
+    /^\/(?:b\/[\w-]+(?:\/[\w-]+)*|board(?:\/[\w-]+)*)$/,
+    handlers.navigate,
+    handlers.share,
+  );
 
-  function share(event: Event) {
-    if (!ready || !(event instanceof CustomEvent)) return;
-    const draft = decodeNativeShare(event.detail);
-
-    if (draft) handlers.share(draft);
-  }
-
-  function command(event: Event) {
-    if (!ready || !isNativeMac() || !(event instanceof CustomEvent)) return;
-    const name: unknown = event.detail;
-
-    if (name === "settings" || name === "board" || name === "search" || name === "toggleSidebar")
-      handlers.command(name);
-  }
-
-  function commandHost(event: Event) {
-    if (ready && isNativeMac() && event instanceof CustomEvent && event.detail === true)
-      handlers.commandHost(true);
-  }
+  const { signal } = events;
 
   const mac = isNativeMac();
   const mobile = supportsNativeMobileTabs();
 
-  function windowFocus(event: Event) {
-    if (!ready || !mac || !(event instanceof CustomEvent)) return;
-    const root = document.documentElement;
-    const detail: unknown = event.detail;
+  if (mac) {
+    const focus = nativeDetail(z.boolean().nullable(), (focused) => {
+      const root = document.documentElement;
 
-    if (detail === null) delete root.dataset.windowFocused;
-    else if (detail === true || detail === false) root.dataset.windowFocused = String(detail);
-  }
-
-  function mobileTabs(event: Event) {
-    if (!ready || !mobile || !(event instanceof CustomEvent)) return;
-    const active = event.detail === true;
-
-    if (!active && event.detail !== false) return;
-    applyMobileTabsClass(document.documentElement, active);
-    handlers.mobileTabs(active);
-  }
-
-  function mobileTab(event: Event) {
-    if (!ready || !mobile || !(event instanceof CustomEvent)) return;
-    const tab: unknown = event.detail;
-
-    if (tab === "bots" || tab === "board" || tab === "integrations" || tab === "settings")
-      handlers.mobileTab(tab);
-  }
-
-  function mobileBack(event: Event) {
-    if (ready && mobile && event instanceof CustomEvent && event.detail === true) handlers.mobileBack();
-  }
-
-  function titleBar(event: Event) {
-    if (!ready || !mac || !(event instanceof CustomEvent)) return;
-    const detail: unknown = event.detail;
-
-    if (!(detail instanceof Object && "left" in detail && "merged" in detail && "material" in detail)) return;
-    const { left, merged, material } = detail;
-
-    // eslint-disable-next-line anti-slop/no-runtime-typeof
-    if (typeof left !== "number" || !Number.isFinite(left) || left < 0) return;
-
-    applyMacTitleBar(document.documentElement, {
-      left,
-      merged: merged === true,
-      material: material === true,
+      if (focused === null) delete root.dataset.windowFocused;
+      else root.dataset.windowFocused = String(focused);
     });
+
+    const titleBar = nativeDetail(titleBarSchema, (state) =>
+      applyMacTitleBar(document.documentElement, state),
+    );
+
+    const commandHost = nativeDetail(z.literal(true), handlers.commandHost);
+
+    window.addEventListener("dex-native-command", nativeDetail(commands, handlers.command), { signal });
+    window.addEventListener("dex-native-command-host", commandHost, { signal });
+    window.addEventListener("dex-native-titlebar", titleBar, { signal });
+    window.addEventListener("dex-native-window-focus", focus, { signal });
   }
 
-  function oauthCapability(event: Event) {
-    if (ready && event instanceof CustomEvent && event.detail === true) nativeOAuthSupported = true;
-  }
+  if (mobile) {
+    const mobileTabs = nativeDetail(z.boolean(), (active) => {
+      applyMobileTabsClass(document.documentElement, active);
+      handlers.mobileTabs(active);
+    });
 
-  function oauthResult(event: Event) {
-    if (ready) nativeOAuthResult(event);
+    const tab = nativeDetail(z.enum(["bots", "board", "integrations", "settings"]), handlers.mobileTab);
+    const back = nativeDetail(z.literal(true), () => handlers.mobileBack());
+
+    window.addEventListener("dex-native-mobile-tabs", mobileTabs, { signal });
+    window.addEventListener("dex-native-tab", tab, { signal });
+    window.addEventListener("dex-native-back", back, { signal });
   }
 
   function announceReady() {
@@ -870,62 +803,31 @@ export function listenToNativeShell(
   }
 
   function hostReady() {
-    if (!ready) return;
     clearGeometry();
     announceReady();
     handlers.hostReady();
   }
 
-  window.addEventListener("dex-native-navigate", navigate);
-  window.addEventListener("dex-native-share", share);
-  window.addEventListener("dex-native-command", command);
-  window.addEventListener("dex-native-command-host", commandHost);
-  window.addEventListener("dex-native-titlebar", titleBar);
-  window.addEventListener("dex-native-window-focus", windowFocus);
-
-  if (ready) window.addEventListener("dex-native-geometry", geometry);
-  window.addEventListener("dex-native-mobile-tabs", mobileTabs);
-  window.addEventListener("dex-native-tab", mobileTab);
-  window.addEventListener("dex-native-back", mobileBack);
-  window.addEventListener("dex-native-oauth", oauthCapability);
-  window.addEventListener("dex-native-oauth-result", oauthResult);
-  window.addEventListener("dex-host-ready", hostReady);
-
-  if (ready) announceReady();
+  window.addEventListener("dex-host-ready", hostReady, { signal });
+  announceReady();
 
   return () => {
-    window.removeEventListener("dex-native-navigate", navigate);
-    window.removeEventListener("dex-native-share", share);
-    window.removeEventListener("dex-native-command", command);
-    window.removeEventListener("dex-native-command-host", commandHost);
-    window.removeEventListener("dex-native-titlebar", titleBar);
-    window.removeEventListener("dex-native-window-focus", windowFocus);
-    window.removeEventListener("dex-native-geometry", geometry);
-    window.removeEventListener("dex-native-mobile-tabs", mobileTabs);
-    window.removeEventListener("dex-native-tab", mobileTab);
-    window.removeEventListener("dex-native-back", mobileBack);
-    window.removeEventListener("dex-native-oauth", oauthCapability);
-    window.removeEventListener("dex-native-oauth-result", oauthResult);
-    window.removeEventListener("dex-host-ready", hostReady);
-
+    events.abort();
     clearNativeOAuth();
+    handlers.commandHost(false);
 
-    if (ready) {
-      handlers.commandHost(false);
+    if (mac && globalThis.document) {
+      const root = document.documentElement;
 
-      if (mac && globalThis.document) {
-        const root = document.documentElement;
+      delete root.dataset.windowFocused;
+      applyMacTitleBar(root);
+    }
 
-        delete root.dataset.windowFocused;
-        applyMacTitleBar(root);
-      }
+    clearGeometry();
 
-      clearGeometry();
-
-      if (mobile) {
-        if (globalThis.document) applyMobileTabsClass(document.documentElement, false);
-        handlers.mobileTabs(false);
-      }
+    if (mobile) {
+      if (globalThis.document) applyMobileTabsClass(document.documentElement, false);
+      handlers.mobileTabs(false);
     }
 
     postNativeHost({ op: "unready" });
@@ -971,51 +873,16 @@ export function decodeNativeShare(value: unknown): NativeShare | null {
   return botId ? { text: value.text, files, botId } : { text: value.text, files };
 }
 
-function isManagedKind(value: unknown): value is NativeAppUpdateManaged {
-  return (
-    value === "self" ||
-    value === "page" ||
-    value === "store" ||
-    value === "development" ||
-    value === "channel" ||
-    value === "unavailable"
-  );
-}
-
-function isUpdatePhase(value: unknown): value is NativeAppUpdatePhase {
-  return value === "idle" || value === "downloading" || value === "installing";
-}
-
-// Validate the detail from the native dex-native-app-info CustomEvent.
 // eslint-disable-next-line anti-slop/no-unknown-parameters
 export function decodeNativeAppInfo(value: unknown): NativeAppInfo | null {
-  if (!(value && value instanceof Object && "version" in value && isText(value.version))) return null;
+  const info = appInfoSchema.safeParse(value).data;
 
-  if (!("managed" in value && isManagedKind(value.managed))) return null;
+  if (!info) return null;
 
-  const info: NativeAppInfo = {
-    version: value.version,
-    managed: value.managed,
-  };
+  if (info.phase !== "downloading") delete info.progress;
 
-  if ("build" in value && isText(value.build) && value.build) info.build = value.build;
-
-  if ("store" in value && isText(value.store) && value.store) info.store = value.store;
-
-  if ("available" in value && isText(value.available) && value.available) info.available = value.available;
-
-  if ("lastCheck" in value && isNativeLength(value.lastCheck) && value.lastCheck > 0)
-    info.lastCheck = value.lastCheck;
-
-  if ("phase" in value && isUpdatePhase(value.phase)) info.phase = value.phase;
-
-  if (
-    info.phase === "downloading" &&
-    "progress" in value &&
-    isNativeLength(value.progress) &&
-    value.progress <= 100
-  )
-    info.progress = value.progress;
+  // Older iOS hosts omit the store for App Store page updates.
+  if (!info.store && info.managed === "page" && hostPlatform() === "ios") info.store = "App Store";
 
   return info;
 }

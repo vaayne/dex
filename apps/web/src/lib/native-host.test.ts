@@ -8,8 +8,6 @@ import {
   mobileParentRoute,
   mobileTabRoutes,
   supportsNativeMobileTabs,
-  supportsNativeArtifactViewer,
-  supportsNativeHtmlPreview,
   decodeNativeShare,
   documentInBackground,
   nativeStatus,
@@ -107,6 +105,9 @@ test.each([
 
   try {
     emit({ top: 10, right: 0, bottom: 0, left: 0, keyboard: 0 });
+    expect(styles.get("--dex-native-safe-area-top")).toBe("10px");
+    page.dispatchEvent(new Event("dex-host-ready"));
+    expect(styles.size).toBe(0);
     expect(hostCapabilities().htmlPreview).toBe(true);
     emit(detail);
     expect(hostCapabilities()).toMatchObject({ shell, navigation, htmlPreview: false, artifactViewer: true });
@@ -142,8 +143,8 @@ test.each([
   ["DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexHtmlPreview/1 DexArtifactViewer/1", false, true],
   ["DexWorkspace/1 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1", false, false],
 ])("only supported embedded hosts get interactive HTML surfaces: %s", (agent, inline, viewer) => {
-  expect(supportsNativeHtmlPreview(agent)).toBe(inline);
-  expect(supportsNativeArtifactViewer(agent)).toBe(viewer);
+  androidHost(agent);
+  expect(hostCapabilities()).toMatchObject({ htmlPreview: inline, artifactViewer: viewer });
 });
 
 test.each([

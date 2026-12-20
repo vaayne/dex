@@ -72,20 +72,14 @@ function formatAppVersion(info: NativeAppInfo): string {
 }
 
 function appUpdateChannelLabel(info: NativeAppInfo): string {
-  switch (info.managed) {
-    case "self":
-      return "Direct release";
-    case "page":
-      return info.store || "Release page";
-    case "store":
-      return info.store || "App Store";
-    case "development":
-      return "Development build";
-    case "channel":
-      return "Distribution channel";
-    default:
-      return "Unavailable";
-  }
+  return {
+    self: "Direct release",
+    page: info.store || "Release page",
+    store: info.store || "App Store",
+    development: "Development build",
+    channel: "Distribution channel",
+    unavailable: "Unavailable",
+  }[info.managed];
 }
 
 function appUpdateNoteText(info: NativeAppInfo): string {

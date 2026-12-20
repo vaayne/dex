@@ -111,6 +111,14 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 			if mac {
 				want = append(want, "dex-native-window-focus true")
 			}
+			want = append(want, snapshot())
+			assertEvents(want...)
+
+			// A new page token can trigger another handshake without a navigation.
+			ready()
+			if mac {
+				want = append(want, "dex-native-window-focus true")
+			}
 			assertEvents(append(want, snapshot())...)
 		})
 	}
