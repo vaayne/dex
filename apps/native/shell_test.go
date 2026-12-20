@@ -1015,7 +1015,7 @@ func TestCommandItemsUseNavigationModel(t *testing.T) {
 	t.Parallel()
 	model := sampleNavigation(t)
 	nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		shell := workspaceShell{store: &workspaceStore{navigation: core.NewSignal(cx, model)}, quickAsk: func() {}}
+		shell := workspaceShell{navigation: core.NewSignal(cx, model), store: &workspaceStore{}, quickAsk: func() {}}
 		got := map[string]string{}
 		for _, item := range shell.commandItems(cx) {
 			got[item.ID] = item.Label
@@ -1209,17 +1209,13 @@ func TestUserSeesNoSubtitleInMainChatOnTablet(t *testing.T) {
 	t.Parallel()
 	// Given two running Bots and a queued session for Dex.
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		store := &workspaceStore{
-			navigation: core.NewSignal(cx, sampleNavigation(t)),
-			attention: core.NewSignal(cx, &api.BoardAttention{Sessions: []api.BoardAttentionSession{
-				{BotId: "default", Main: true, State: api.BoardAttentionSessionStateRunning},
-				{BotId: "default", State: api.BoardAttentionSessionStateRunning},
-				{BotId: "default", State: api.BoardAttentionSessionStateQueued},
-				{BotId: "other", State: api.BoardAttentionSessionStateRunning},
-			}}),
-		}
-		// When the user opens Main on a tablet.
-		shell := workspaceShell{store: store}
+		store := &workspaceStore{attention: core.NewSignal(cx, &api.BoardAttention{Sessions: []api.BoardAttentionSession{
+			{BotId: "default", Main: true, State: api.BoardAttentionSessionStateRunning},
+			{BotId: "default", State: api.BoardAttentionSessionStateRunning},
+			{BotId: "default", State: api.BoardAttentionSessionStateQueued},
+			{BotId: "other", State: api.BoardAttentionSessionStateRunning},
+		}})}
+		shell := workspaceShell{store: store, navigation: core.NewSignal(cx, sampleNavigation(t))}
 		return shell.chatHeading(cx, nativeRoute{kind: routeChat, botID: "default"}, false, func() string { return "Dex" })
 	}, nsgotest.Size(834, 1210), nsgotest.Environment(core.Environment{OS: core.OSIOS}))
 	// Then the heading is single-line: no "Main" label and no running count.

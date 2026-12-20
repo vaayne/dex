@@ -49,7 +49,7 @@ func (s *workspaceShell) tabBar(cx *core.Scope) core.Node {
 	}
 	roots := func() []navigationItem {
 		var result []navigationItem
-		for _, item := range s.store.model().Items {
+		for _, item := range s.model().Items {
 			if item.ID != "sessions" {
 				result = append(result, item)
 			}

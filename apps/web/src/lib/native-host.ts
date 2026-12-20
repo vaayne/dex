@@ -469,7 +469,7 @@ const features = z.object({
   artifactViewer: z.boolean(),
 });
 
-const capabilities = features.extend({
+export const hostCapabilitiesSchema = features.extend({
   shell: z.enum(["iphone", "ipad", "androidPhone", "androidTablet", "mac"]),
   navigation: z.enum(["tabs", "split", "rail", "drawer"]),
   touch: z.boolean(),
@@ -478,9 +478,9 @@ const capabilities = features.extend({
 
 type HostFeatures = z.infer<typeof features>;
 
-type NativeCapabilities = z.infer<typeof capabilities>;
+type NativeCapabilities = z.infer<typeof hostCapabilitiesSchema>;
 
-type HostCapabilities = Omit<NativeCapabilities, "shell"> & {
+export type HostCapabilities = Omit<NativeCapabilities, "shell"> & {
   shell: NativeCapabilities["shell"] | "web";
   safeArea: { top: number; right: number; bottom: number; left: number };
   keyboardHeight: number;
@@ -550,7 +550,7 @@ function geometry(event: Event) {
     document.documentElement.style.setProperty(property, `${values[index]}px`),
   );
 
-  const next = capabilities.safeParse(event.detail);
+  const next = hostCapabilitiesSchema.safeParse(event.detail);
 
   if (next.success) {
     injected = { ...next.data, safeArea: { top, right, bottom, left }, keyboardHeight: keyboard };

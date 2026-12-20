@@ -64,7 +64,7 @@ type nativeAction struct {
 }
 
 // Keep the flat inset and keyboard keys for clients that predate capabilities.
-type hostGeometry struct {
+type hostCapabilitiesPayload struct {
 	Top                   core.Points `json:"top"`
 	Right                 core.Points `json:"right"`
 	Bottom                core.Points `json:"bottom"`
@@ -81,7 +81,7 @@ type hostGeometry struct {
 	ArtifactViewer        bool        `json:"artifactViewer"`
 }
 
-func workspaceGeometry(cx *core.Scope, local, preview bool) hostGeometry {
+func workspaceGeometry(cx *core.Scope, local, preview bool) hostCapabilitiesPayload {
 	env := cx.Env()
 	insets := env.SafeArea()
 	macLocal := local && env.OS() == core.OSMacOS
@@ -103,7 +103,7 @@ func workspaceGeometry(cx *core.Scope, local, preview bool) hostGeometry {
 			navigation = "rail"
 		}
 	}
-	return hostGeometry{
+	return hostCapabilitiesPayload{
 		Top: insets.Top, Right: insets.Right, Bottom: insets.Bottom, Left: insets.Left,
 		Keyboard: env.KeyboardHeight(), DynamicType: env.FontScale(), Touch: touch,
 		Shell: shell, Navigation: navigation, RevealArtifact: macLocal, SameDeviceDesktop: macLocal,
@@ -196,10 +196,10 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 	)
 	// Native lists hide the pane. Keep its header until the Web route changes.
 	clearChatHeader := func() {
-		if model := s.store.navigation.GetUntracked(); model != nil && len(model.Artifacts) > 0 {
+		if model := s.navigation.GetUntracked(); model != nil && len(model.Artifacts) > 0 {
 			cleared := *model
 			cleared.Artifacts = nil
-			s.store.navigation.Set(&cleared)
+			s.navigation.Set(&cleared)
 		}
 
 		s.chatSessionName.Set("")
@@ -223,7 +223,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			stopNotice = nil
 		}
 		warning.Set(false)
-		s.store.navigation.Set(nil)
+		s.navigation.Set(nil)
 		s.awaitingWeb = false
 		ready.Set(false)
 		s.quota.Set(nil)
@@ -250,7 +250,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		if stopNotice != nil {
 			stopNotice()
 		}
-		stopNotice = cx.AfterFunc(2*time.Second, func() { warning.Set(s.store.navigation.GetUntracked() == nil) })
+		stopNotice = cx.AfterFunc(2*time.Second, func() { warning.Set(s.navigation.GetUntracked() == nil) })
 	}
 	controller.OnReset = func() { reset(); warnIfMissing() }
 	controller.OnFinished = warnIfMissing
@@ -276,7 +276,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		case "navigationModel":
 			if ready.GetUntracked() && msg.Model != nil && msg.Model.Items != nil && msg.Model.Bots != nil && msg.Model.SessionGroups != nil && msg.Model.Artifacts != nil {
 				warning.Set(false)
-				s.store.navigation.Set(msg.Model)
+				s.navigation.Set(msg.Model)
 			}
 		case "embeddedRoute":
 			if !ready.GetUntracked() {
@@ -488,12 +488,12 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				ui.Button{Text: "Reload", TestID: "reload-navigation", OnPress: s.reloadPane},
 			}}
 		}},
-		core.Show{When: func() bool { return !warning.Get() && s.store.navigation.Get() == nil }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return !warning.Get() && s.navigation.Get() == nil }, Then: func(cx *core.Scope) core.Node {
 			return core.Text{TestID: "navigation-loading", Content: locales.Loading(cx), Style: ui.TypeCaption}
 		}},
 		core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
 			// A hidden native view may not be created until it has a frame.
-			if !active().isWeb() && s.store.navigation.Get() == nil && !warning.Get() {
+			if !active().isWeb() && s.navigation.Get() == nil && !warning.Get() {
 				return core.Style{Position: core.Absolute, Width: core.Pt(1), Height: core.Pt(1), Opacity: core.Alpha(0), PointerEvents: core.PointerEventsNone}
 			}
 			if warning.Get() || !active().isWeb() || active().path() == "" {

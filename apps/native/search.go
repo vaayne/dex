@@ -14,7 +14,7 @@ import (
 func (s *workspaceShell) commandItems(cx *core.Scope) []base.CommandItem {
 	var out []base.CommandItem
 	add := func(group, label, id string) { out = append(out, base.CommandItem{ID: id, Group: group, Label: label}) }
-	m := s.store.model()
+	m := s.model()
 	for _, bot := range m.Bots {
 		add(locales.TabBots(cx), bot.Name, nativeAction{Action: "openSession", BotID: bot.ID}.key())
 	}

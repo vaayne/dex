@@ -72,7 +72,7 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				t.Fatal("expected OAuth support after embedded ready")
 			}
 			mac := tc.platform == core.OSMacOS
-			geometry := hostGeometry{Shell: tc.shell, Navigation: tc.navigation, Touch: !mac, DynamicType: 1,
+			geometry := hostCapabilitiesPayload{Shell: tc.shell, Navigation: tc.navigation, Touch: !mac, DynamicType: 1,
 				Top: 47, Bottom: 34, Left: 11.5, RevealArtifact: mac, SameDeviceDesktop: mac, DirectDesktopExternal: tc.platform == core.OSAndroid, ArtifactViewer: true}
 			snapshot := func() string {
 				detail, err := json.Marshal(geometry)
