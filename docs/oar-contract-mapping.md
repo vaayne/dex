@@ -32,6 +32,12 @@ The source inventory is complete for the contract directory. Core mappings are `
 
 Deferred source files are `account-usage.ts`, `brand.ts`, `credentials.ts`, `dictation.ts`, `installation.ts`, `install.ts`, `inventory.ts`, `list-models.ts`, `login.ts`, `model-confirmation-error.ts`, `open-step.ts`, `orientation.ts`, `provider-auth.ts`, `resume-cwd-error.ts`, `runtime.ts`, `session-not-found-error.ts`, `session-unavailable-error.ts`, `shell-environment.ts`, `side-question.ts`, and `update.ts`. `index.ts` is an export barrel and is covered by the source inventory.
 
+## Provider mapping
+
+Codex runtime sources map to session, compaction, configure, goal, task-control, RPC control, approvals, user questions, input delivery, usage, and failure handling. Codex advertises nested attribution, durable queue, images, manual compaction, configure, goals, task control, and experimental app-server capabilities.
+
+Antigravity runtime sources map to its ACP session, options, failure, model selection, and conversation lifecycle. Antigravity capabilities are intentionally narrower. Unsupported controls remain explicit in the capability declaration and return the original rejection code.
+
 ## Upgrade trigger
 
 If the 0.155.2 contract changes a required field, enum, lifecycle state, control action, or provider capability, add a fixture from the TypeScript contract or real runtime output and extend the Go mapping before changing the compatibility claim.
