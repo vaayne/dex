@@ -2,14 +2,14 @@
 
 Source repository: ~/workspace/oar/packages/oar/src/contracts.
 
-The Go package currently exposes a generic JSON-preserving envelope. This table defines the upgraded core mapping and deferred surface.
+The Go package exposes typed envelopes, event projections, control results, lifecycle states, and JSON-preserving native payloads. This table defines the core mapping and deferred surface.
 
 | TypeScript contract | Go mapping | Status |
 | --- | --- | --- |
-| records.ts RecordEnvelope, Frame, RequestRecord, ResponseRecord, Event | oar.Record, oar.Event, envelope fields | core |
-| control.ts ControlResult, ControlOutcome | oar.Command, oar.Result | core |
-| session.ts and session-options.ts | oar.Session, oar.Command.Input | core |
-| compaction.ts | compact command and lifecycle event bodies | core |
+| records.ts RecordEnvelope, Frame, RequestRecord, ResponseRecord, Event | oar.RecordEnvelope, oar.Frame, oar.RequestRecord, oar.ResponseRecord, oar.Event | core |
+| control.ts ControlResult, ControlOutcome | oar.ControlResult, oar.ControlOutcome, oar.Command, oar.Result | core |
+| session.ts and session-options.ts | oar.Session, oar.SessionOptions, oar.SessionCapabilities, oar.SessionGraph, oar.Cursor, oar.Command.Input | core |
+| compaction.ts | oar.CompactionOptions, oar.CompactionOutcome, oar.CompactionEvent, oar.CompactionEvents | core |
 | input.ts, deliver.ts, goal.ts, configure.ts | command input preserved as JSON | core |
 | approvals.ts, user-questions.ts, tool-output.ts, tasks.ts | request/event body preserved as JSON | core |
 | context-usage.ts, account-usage.ts, model-request.ts | usage/model event body preserved as JSON | core |
@@ -36,7 +36,7 @@ Deferred source files are `account-usage.ts`, `brand.ts`, `credentials.ts`, `dic
 
 Codex runtime sources map to session, compaction, configure, goal, task-control, RPC control, approvals, user questions, input delivery, usage, and failure handling. Codex advertises nested attribution, durable queue, images, manual compaction, configure, goals, task control, and experimental app-server capabilities.
 
-Antigravity runtime sources map to its ACP session, options, failure, model selection, and conversation lifecycle. Antigravity capabilities are intentionally narrower. Unsupported controls remain explicit in the capability declaration and return the original rejection code.
+Antigravity runtime sources map to its ACP session, options, failure, model selection, and conversation lifecycle. Agy capabilities are intentionally narrower. `NewAgyAdaptor().SessionCapabilities()` marks `compact`, `goal_set`, `goal_read`, and `goal_clear` as refused with `unsupported`. Codex exposes compact and goal controls. Unsupported controls remain explicit in the capability declaration and return the original rejection code.
 
 ## Upgrade trigger
 

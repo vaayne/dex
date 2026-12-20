@@ -17,11 +17,13 @@ type FrameBody struct {
 	Type       string            `json:"type"`
 	Native     json.RawMessage   `json:"native"`
 	Events     []json.RawMessage `json:"events,omitempty"`
+	Elided     bool              `json:"elided,omitempty"`
 }
 
 // RequestRecord and ResponseRecord model the request/response protocol layers.
 type RequestRecord struct {
 	RecordEnvelope
+	Kind      string          `json:"kind"`
 	ID        string          `json:"id"`
 	Direction string          `json:"direction"`
 	Body      json.RawMessage `json:"body"`
@@ -29,6 +31,7 @@ type RequestRecord struct {
 
 type ResponseRecord struct {
 	RecordEnvelope
+	Kind      string          `json:"kind"`
 	RequestID string          `json:"requestId"`
 	Body      json.RawMessage `json:"body"`
 }

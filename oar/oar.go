@@ -346,6 +346,14 @@ type CodexAdaptor struct{ BasicAdaptor }
 func NewCodexAdaptor() CodexAdaptor {
 	return CodexAdaptor{BasicAdaptor{Runtime: "codex", Capabilities: map[string]bool{"resume": true, "cancel": true, "prompt": true, "steer": true, "queue": true, "withdraw": true, "stop_task": true, "abort": true, "dispose": true, "compact": true, "goal_set": true, "goal_read": true, "goal_clear": true, "configure": true}}}
 }
+
+// SessionCapabilities reports the native Codex control surface.
+func (a CodexAdaptor) SessionCapabilities() SessionCapabilities {
+	return SessionCapabilities{
+		QueueDurable: true, Attribution: "attributed", Images: true,
+		Controls: a.Capabilities, Compaction: &CompactionEvents{Started: "compaction_started", Ended: "compaction_ended"},
+	}
+}
 func (a CodexAdaptor) Command(c Command) ([]byte, error) { return EncodeCommand(c) }
 func (a CodexAdaptor) ParseProviderLine(b []byte) (Record, error) {
 	return parseProviderLine(b, "codex.notification")
@@ -354,7 +362,17 @@ func (a CodexAdaptor) ParseProviderLine(b []byte) (Record, error) {
 type AgyAdaptor struct{ BasicAdaptor }
 
 func NewAgyAdaptor() AgyAdaptor {
-	return AgyAdaptor{BasicAdaptor{Runtime: "agy", Capabilities: map[string]bool{"resume": true, "cancel": true, "prompt": true, "steer": true, "queue": true, "withdraw": true, "stop_task": true, "abort": true, "dispose": true, "compact": true, "goal_set": true, "goal_read": true, "goal_clear": true, "configure": true}}}
+	controls := map[string]bool{"resume": true, "cancel": true, "prompt": true, "steer": true, "queue": true, "withdraw": true, "stop_task": true, "abort": true, "dispose": true, "configure": true}
+	return AgyAdaptor{BasicAdaptor{Runtime: "agy", Capabilities: controls}}
+}
+
+// SessionCapabilities reports Agy support and explicit provider refusals.
+func (a AgyAdaptor) SessionCapabilities() SessionCapabilities {
+	return SessionCapabilities{
+		QueueDurable: true, Attribution: "opaque", Images: false,
+		Controls: a.Capabilities,
+		Refused:  map[string]string{"compact": "unsupported", "goal_set": "unsupported", "goal_read": "unsupported", "goal_clear": "unsupported"},
+	}
 }
 func (a AgyAdaptor) Command(c Command) ([]byte, error) { return EncodeCommand(c) }
 func (a AgyAdaptor) ParseProviderLine(b []byte) (Record, error) {
