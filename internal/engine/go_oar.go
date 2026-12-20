@@ -2,8 +2,9 @@ package engine
 
 import (
 	"context"
-	"github.com/recally-io/dex/oar"
 	"io"
+
+	"github.com/recally-io/dex/oar"
 )
 
 // GoOARRuntime is the native runner report consumed by engine integrations.
