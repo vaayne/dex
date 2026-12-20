@@ -42,6 +42,31 @@ func TestGoOARProcessLifecycle(t *testing.T) {
 	}
 }
 
+func TestGoOARLauncherUsesNativeRuntime(t *testing.T) {
+	dir := t.TempDir()
+	codex := filepath.Join(dir, "codex")
+	if err := os.WriteFile(codex, []byte("#!/bin/sh\nprintf '%s\\n' '{\"type\":\"turn_ended\",\"body\":{\"outcome\":\"completed\"}}'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	binding := CLIBinding{Runtime: "codex", Cwd: dir}
+	proc, err := startGoOARProcess(t.Context(), binding, codex, []string{"run", "--json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(proc.stdout)
+	if err != nil || !strings.Contains(string(out), "turn_ended") {
+		t.Fatalf("stdout=%q err=%v", out, err)
+	}
+	if proc.oarRuntime != "codex" {
+		t.Fatalf("runtime=%q", proc.oarRuntime)
+	}
+	result := proc.stop(true)
+	if !result.GroupGone || result.ExitCode != 0 {
+		t.Fatalf("stop=%+v", result)
+	}
+}
+
 func TestGoOARProcessCancellation(t *testing.T) {
 	dir := t.TempDir()
 	codex := filepath.Join(dir, "codex")
