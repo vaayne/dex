@@ -81,6 +81,10 @@ func routeTab(r nativeRoute) int {
 	return 0
 }
 
+func botSettingsChild(section, detail string) bool {
+	return section == "integrations" || section == "secrets" || (section == "channels" && detail != "")
+}
+
 func parentRoute(r nativeRoute, sessionParent *nativeRoute, listParent nativeRoute, meta chatHeaderMeta) *nativeRoute {
 	switch r.kind {
 	case routeChat:
@@ -108,7 +112,7 @@ func parentRoute(r nativeRoute, sessionParent *nativeRoute, listParent nativeRou
 			return new(nativeRoute{kind: routeBoard})
 		case strings.HasPrefix(path, "/b/"):
 			if bot, section, detail, ok := botSubpage(path); ok {
-				if section == "integrations" || section == "secrets" || (section == "channels" && detail != "") {
+				if botSettingsChild(section, detail) {
 					return new(workspaceWebRoute("/b/" + bot + "/bot"))
 				}
 				if section == "automations" && detail != "" {
@@ -241,8 +245,8 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		if !iphoneNav(cx) || from.kind != routeChat {
 			return false
 		}
-		bot, section, _, _ := botSubpage(r.webPath)
-		return r.kind == routeBoard || r.kind == routeTask || section == "bot" && bot == from.botID
+		bot, section, detail, _ := botSubpage(r.webPath)
+		return r.kind == routeBoard || r.kind == routeTask || bot == from.botID && (section == "bot" || botSettingsChild(section, detail))
 	}
 	setRoute := func(next nativeRoute, globalListEntry bool) {
 		previous := active()
@@ -313,14 +317,16 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		if directFromBots && r.kind == routeChat {
 			return new(nativeRoute{kind: routeBots})
 		}
-		if from := listParent.Get(); r.kind != routeTask && chatChild(r, from) {
+		from := listParent.Get()
+		p := parentRoute(r, sessionParent, from, s.chatSessionMeta.Get())
+		// Detail pages first return to Board or Bot settings, then to the source Chat.
+		if chatChild(r, from) && (p == nil || p.kind == routeChat) {
 			return &from
 		}
-		p := parentRoute(r, sessionParent, listParent.Get(), s.chatSessionMeta.Get())
 		if p != nil || !tabs() {
 			return p
 		}
-		return tabParent(r, listParent.Get())
+		return tabParent(r, from)
 	}
 	s.showTabBar = func() bool {
 		return tabs() && (iphoneNav(cx) || parent() == nil) && !activeOverlay() && !s.sessionsOpen.Get() && !s.search.Get() && !s.createBot.Get() && !s.switcherOpen.Get() && cx.Env().KeyboardHeight() == 0
