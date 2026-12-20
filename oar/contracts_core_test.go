@@ -8,7 +8,7 @@ import (
 func TestCoreContractRoundTripPreservesFields(t *testing.T) {
 	seq := int64(7)
 	frame := Frame{
-		RecordEnvelope{SessionID: "s-1", AgentPath: []string{}, Seq: seq, ReceivedAt: 123},
+		SessionID: "s-1", AgentPath: []string{}, Seq: seq, ReceivedAt: 123,
 		Kind: "frame",
 		Body: FrameBody{Type: "turn/completed", Native: json.RawMessage(`{"native":true}`)},
 	}
