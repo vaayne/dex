@@ -34,8 +34,7 @@ import {
   handoffNativeArtifactLink,
   isNativeWorkspace,
   postNativeHost,
-  supportsNativeArtifactViewer,
-  supportsNativeHtmlPreview,
+  useHostFeatures,
   useNativeBackOverlay,
 } from "../lib/native-host";
 import { cn } from "../lib/utils";
@@ -155,8 +154,9 @@ function HtmlArtifactPreview({ url, name, size, kind, leading, trailing, menu }:
   const id = match?.[1] ?? "";
   const version = match?.[2] ?? "";
   const native = isNativeWorkspace();
-  const nativeViewer = Boolean(id && version && supportsNativeArtifactViewer());
-  const apple = Boolean(match && supportsNativeHtmlPreview());
+  const { artifactViewer, htmlPreview } = useHostFeatures();
+  const nativeViewer = Boolean(id && version && artifactViewer);
+  const apple = Boolean(match && htmlPreview);
   const canPreview = Boolean(match && (!native || apple || nativeViewer));
   const [showSource, setSourceMode] = useState(false);
   const sourceMode = showSource || !canPreview;

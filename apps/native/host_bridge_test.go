@@ -55,7 +55,9 @@ func TestHostBridgeFixture(t *testing.T) {
 	}
 	// Decode samples with the same payload types that the host sends.
 	var result nativeOAuthResult
+	var geometry hostGeometry
 	for name, detail := range map[string]any{
+		"dex-native-geometry":     &geometry,
 		"dex-native-navigate":     new(string),
 		"dex-native-share":        new(sharedDraft),
 		"dex-native-app-info":     new(nativeAppInfo),
@@ -65,11 +67,23 @@ func TestHostBridgeFixture(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	encoded, err := json.Marshal(geometry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual := jsontext.Value(encoded)
+	if err := actual.Canonicalize(); err != nil {
+		t.Fatal(err)
+	}
+	sample := fixture.Events["dex-native-geometry"]
+	if err := sample.Canonicalize(); err != nil || string(sample) != string(actual) {
+		t.Errorf("geometry fields differ: got %s, want %s", actual, sample)
+	}
 	if result.Nonce == "" || !slices.Contains(fixture.Enums["oauth"], result.Status) {
 		t.Errorf("invalid OAuth result sample: %+v", result)
 	}
 	event := regexp.MustCompile(`\.[sS]end\("(dex-native-[a-z-]+)"`)
-	err := filepath.WalkDir(".", func(path string, _ os.DirEntry, err error) error {
+	err = filepath.WalkDir(".", func(path string, _ os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

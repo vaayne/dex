@@ -290,6 +290,8 @@ func (h *dexWorkspaceHost) mount(page *dexAppleWebView, err error, address strin
 		return
 	}
 	h.page = page
+	// A failed local isolation rule must also suppress the capability in geometry.
+	h.emit("htmlPreview", page.previews != nil)
 	dexMountAppleWebView(h.container, page.view)
 	if runtime.GOOS == "darwin" {
 		if class, err := dexFocusContainerClass(); err == nil && h.container.Class() == class {

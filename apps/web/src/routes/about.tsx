@@ -25,7 +25,7 @@ import { getWorkspaceInfo } from "../components/workspace-settings";
 import { useApp } from "../lib/app-state";
 import {
   checkNativeAppUpdates,
-  hostPlatform,
+  nativePlatformLabel,
   type NativeAppInfo,
   useNativeAppInfo,
 } from "../lib/native-host";
@@ -71,25 +71,12 @@ function formatAppVersion(info: NativeAppInfo): string {
   return info.managed === "development" ? "Development" : "—";
 }
 
-function platformLabel(platform: ReturnType<typeof hostPlatform>): string | null {
-  switch (platform) {
-    case "macos":
-      return "macOS";
-    case "ios":
-      return "iOS";
-    case "android":
-      return "Android";
-    default:
-      return null;
-  }
-}
-
-function appUpdateChannelLabel(info: NativeAppInfo, platform: ReturnType<typeof hostPlatform>): string {
+function appUpdateChannelLabel(info: NativeAppInfo): string {
   switch (info.managed) {
     case "self":
       return "Direct release";
     case "page":
-      return platform === "ios" ? "App Store" : "Release page";
+      return info.store || "Release page";
     case "store":
       return info.store || "App Store";
     case "development":
@@ -174,7 +161,6 @@ function isActiveOperation(state: SystemStatus["state"] | undefined) {
 export function AboutPage() {
   const { notify } = useApp();
   const appInfo = useNativeAppInfo();
-  const platform = hostPlatform();
   const isLocal = getWorkspaceInfo()?.isLocal === true;
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [confirmUpgrade, setConfirmUpgrade] = useState(false);
@@ -287,7 +273,7 @@ export function AboutPage() {
 
   const canCheckAppUpdates = appInfo?.managed === "self" || appInfo?.managed === "page";
   const appUpdateBusy = Boolean(appInfo?.phase && appInfo.phase !== "idle");
-  const nativePlatform = platformLabel(platform);
+  const nativePlatform = nativePlatformLabel();
 
   const appFacts: [string, ReactNode][] = appInfo
     ? [
@@ -318,7 +304,7 @@ export function AboutPage() {
     appFacts.push([
       "Updates",
       <span key="app-updates" className="text-xs text-muted-foreground">
-        {appUpdateChannelLabel(appInfo, platform)}
+        {appUpdateChannelLabel(appInfo)}
       </span>,
     ]);
   }

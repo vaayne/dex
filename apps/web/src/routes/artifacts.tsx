@@ -24,7 +24,7 @@ import {
   listBotsOptions,
 } from "../api/generated/@tanstack/react-query.gen";
 import { artifactPreviewKind } from "../lib/artifact-preview";
-import { isNativeMac, isNativeWorkspace, postNativeHost, useNativeBackOverlay } from "../lib/native-host";
+import { useHostFeatures, isNativeWorkspace, postNativeHost, useNativeBackOverlay } from "../lib/native-host";
 import { putSessionDraft } from "../lib/session-draft";
 import { sessionTime } from "../lib/sessions";
 import { cn } from "../lib/utils";
@@ -202,7 +202,7 @@ export function ArtifactsPage({
         versions[0]);
 
   const fileName = current?.fileName ?? active?.fileName ?? "";
-  const localMac = isNativeMac() && getWorkspaceInfo()?.isLocal;
+  const { revealArtifact } = useHostFeatures();
 
   const refresh = async () => {
     await Promise.all([
@@ -354,7 +354,7 @@ export function ArtifactsPage({
             </DropdownMenuItem>
           </>
         ) : null}
-        {localMac ? (
+        {revealArtifact ? (
           <DropdownMenuItem
             onClick={() =>
               postNativeHost({ op: "quickLookArtifact", artifactId: active.id, version: current.version })
@@ -365,16 +365,16 @@ export function ArtifactsPage({
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem
-          disabled={!localMac}
+          disabled={!revealArtifact}
           onClick={() =>
-            localMac &&
+            revealArtifact &&
             postNativeHost({ op: "revealArtifact", artifactId: active.id, version: current.version })
           }
         >
           <FolderSearch aria-hidden />
           <span>
             Reveal in Finder
-            {!localMac ? (
+            {!revealArtifact ? (
               <span className="block text-xs font-normal">Requires a local workspace in the Mac app.</span>
             ) : null}
           </span>

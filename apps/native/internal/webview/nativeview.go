@@ -51,6 +51,7 @@ const SettingsURL = "dex-workspace://settings"
 
 // HostController connects the mounted workspace to native OS services.
 type HostController struct {
+	HTMLPreview    bool
 	Send           func(name string, detail any)
 	SetReady       func(bool)
 	OnMessage      func(string)
@@ -75,15 +76,6 @@ func validInitialPath(raw string) bool {
 func (c Config) valid() bool {
 	return validInitialPath(c.InitialPath) && (c.AuthToken == "" ||
 		(c.Origin != LocalTarget && (&http.Cookie{Name: "dex_session", Value: c.AuthToken}).Valid() == nil))
-}
-
-// mobileGeometry reports native measurements, not space for CSS to reserve.
-type mobileGeometry struct {
-	Top      core.Points `json:"top"`
-	Right    core.Points `json:"right"`
-	Bottom   core.Points `json:"bottom"`
-	Left     core.Points `json:"left"`
-	Keyboard core.Points `json:"keyboard"`
 }
 
 // View opens a workspace. Only LocalTarget uses the local handler.
@@ -114,7 +106,6 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 		}
 	}
 	mac := cx.Env().OS() == core.OSMacOS
-	mobile := cx.Env().OS() == core.OSIOS || cx.Env().OS() == core.OSAndroid
 	var focused *bool
 	var ready bool
 	publishFocus := func() {
@@ -122,23 +113,10 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 			host.Send("dex-native-window-focus", focused)
 		}
 	}
-	publishGeometry := func() {
-		// Track both signals even while the Shell is unready.
-		insets, keyboard := cx.Env().SafeArea(), cx.Env().KeyboardHeight()
-		if ready {
-			host.Send("dex-native-geometry", mobileGeometry{insets.Top, insets.Right, insets.Bottom, insets.Left, keyboard})
-		}
-	}
-	if mobile {
-		cx.Effect(publishGeometry)
-	}
 	host.SetReady = func(next bool) {
 		ready = next
 		if ready {
 			publishFocus()
-			if mobile {
-				publishGeometry()
-			}
 		}
 	}
 	var local *bridge.Bridge
@@ -164,6 +142,9 @@ func View(cx *core.Scope, config Config, handler http.Handler, onFailure, onSett
 				if raw, ok := data.(string); ok && local != nil {
 					local.HandleMessage(ctx, raw, event == "localStatic", send)
 				}
+				return
+			case "htmlPreview":
+				host.HTMLPreview, _ = data.(bool)
 				return
 			case "hostMessage":
 				if raw, ok := data.(string); ok {

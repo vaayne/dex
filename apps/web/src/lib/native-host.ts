@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createContext, type MouseEvent, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { BoardAttention } from "../api/generated/types.gen";
 
@@ -369,6 +370,10 @@ export function hostPlatform(userAgent?: string): "macos" | "ios" | "android" | 
   return "web";
 }
 
+export function nativePlatformLabel() {
+  return { macos: "macOS", ios: "iOS", android: "Android", web: null }[hostPlatform()];
+}
+
 export function isNativeMac(userAgent?: string): boolean {
   return hostPlatform(userAgent) === "macos";
 }
@@ -509,6 +514,143 @@ function isText(value: unknown): value is string {
   return typeof value === "string";
 }
 
+const lengthSchema = z.number().nonnegative();
+
+const measurements = z.object({
+  top: lengthSchema,
+  right: lengthSchema,
+  bottom: lengthSchema,
+  left: lengthSchema,
+  keyboard: lengthSchema,
+});
+
+const features = z.object({
+  revealArtifact: z.boolean(),
+  sameDeviceDesktop: z.boolean(),
+  directDesktopExternal: z.boolean(),
+  htmlPreview: z.boolean(),
+  artifactViewer: z.boolean(),
+});
+
+const capabilities = features.extend({
+  shell: z.enum(["iphone", "ipad", "androidPhone", "androidTablet", "mac"]),
+  navigation: z.enum(["tabs", "split", "rail", "drawer"]),
+  touch: z.boolean(),
+  dynamicType: z.number().positive(),
+});
+
+type HostFeatures = z.infer<typeof features>;
+
+type NativeCapabilities = z.infer<typeof capabilities>;
+
+type HostCapabilities = Omit<NativeCapabilities, "shell"> & {
+  shell: NativeCapabilities["shell"] | "web";
+  safeArea: { top: number; right: number; bottom: number; left: number };
+  keyboardHeight: number;
+};
+
+let injected: HostCapabilities | undefined;
+const capabilityListeners = new Set<() => void>();
+
+function setCapabilities(next?: HostCapabilities) {
+  injected = next;
+  capabilityListeners.forEach((listener) => listener());
+}
+
+function subscribeToCapabilities(listener: () => void) {
+  capabilityListeners.add(listener);
+
+  return () => capabilityListeners.delete(listener);
+}
+
+function fallbackFeatures(): HostFeatures {
+  const localMac = isNativeMac() && isLocalNativeWorkspace();
+
+  return {
+    revealArtifact: localMac,
+    sameDeviceDesktop: localMac,
+    directDesktopExternal: hostPlatform() === "android",
+    htmlPreview: supportsNativeHtmlPreview(),
+    artifactViewer: supportsNativeArtifactViewer(),
+  };
+}
+
+export function useHostFeatures(): HostFeatures {
+  const current = useSyncExternalStore(
+    subscribeToCapabilities,
+    () => injected,
+    () => injected,
+  );
+
+  return current ?? fallbackFeatures();
+}
+
+export function hostCapabilities(): HostCapabilities {
+  if (injected) return injected;
+
+  const platform = hostPlatform();
+
+  const touch =
+    isNativeMobile() || (platform === "web" && !!globalThis.matchMedia?.("(pointer: coarse)").matches);
+
+  const width = globalThis.innerWidth ?? 0;
+  const tablet = width >= 640 && (globalThis.innerHeight ?? 0) >= 500;
+  const style = globalThis.document && globalThis.getComputedStyle?.(document.documentElement);
+
+  const inset = (edge: string) =>
+    Number.parseFloat(style?.getPropertyValue(`--dex-browser-${edge}`) ?? "") || 0;
+
+  let shell: HostCapabilities["shell"] = "web";
+
+  if (platform === "macos") shell = "mac";
+
+  if (platform === "ios" && width) shell = tablet ? "ipad" : "iphone";
+
+  if (platform === "android" && width) shell = tablet ? "androidTablet" : "androidPhone";
+
+  return {
+    ...fallbackFeatures(),
+    shell,
+    navigation: tablet
+      ? width >= 1024 || touch
+        ? "split"
+        : "rail"
+      : isNativeMobile() && width
+        ? "tabs"
+        : "drawer",
+    touch,
+    safeArea: { top: inset("top"), right: inset("right"), bottom: inset("bottom"), left: inset("left") },
+    dynamicType: 1,
+    keyboardHeight: 0,
+  };
+}
+
+function geometry(event: Event) {
+  if (!(event instanceof CustomEvent)) return;
+  const sizes = measurements.safeParse(event.detail);
+
+  if (!sizes.success) return;
+
+  // Older hosts send only these five measurements.
+  const { top, right, bottom, left, keyboard } = sizes.data;
+  const values = [top, right, bottom, left, keyboard];
+  geometryProperties.forEach((property, index) =>
+    document.documentElement.style.setProperty(property, `${values[index]}px`),
+  );
+
+  const next = capabilities.safeParse(event.detail);
+
+  if (next.success)
+    setCapabilities({ ...next.data, safeArea: { top, right, bottom, left }, keyboardHeight: keyboard });
+}
+
+function clearGeometry() {
+  setCapabilities();
+
+  if (!globalThis.document) return;
+  geometryProperties.forEach((property) => document.documentElement.style.removeProperty(property));
+}
+
 function nativeOAuthResult(event: Event) {
   if (!(event instanceof CustomEvent)) return;
   const detail: unknown = event.detail;
@@ -572,6 +714,7 @@ export function listenToEmbeddedShell(
   }
 
   function ready() {
+    if (injected) clearGeometry();
     postNativeHost({ op: "ready", embedded: true });
     handlers.onReady?.();
   }
@@ -584,9 +727,15 @@ export function listenToEmbeddedShell(
     if (!(event instanceof CustomEvent)) return;
     const decoded = decodeNativeAppInfo(event.detail);
 
-    if (decoded) setNativeAppInfo(decoded);
+    if (decoded) {
+      // Older iOS hosts omit the store for App Store page updates.
+      if (!decoded.store && decoded.managed === "page" && hostPlatform() === "ios")
+        decoded.store = "App Store";
+      setNativeAppInfo(decoded);
+    }
   }
 
+  window.addEventListener("dex-native-geometry", geometry);
   window.addEventListener("dex-native-navigate", route);
   window.addEventListener("dex-native-share", share);
   window.addEventListener("dex-native-back", back);
@@ -598,6 +747,8 @@ export function listenToEmbeddedShell(
   ready();
 
   return () => {
+    window.removeEventListener("dex-native-geometry", geometry);
+    clearGeometry();
     window.removeEventListener("dex-native-navigate", route);
     window.removeEventListener("dex-native-share", share);
     window.removeEventListener("dex-native-back", back);
@@ -657,7 +808,6 @@ export function listenToNativeShell(
   }
 
   const mac = isNativeMac();
-  const mobileHost = isNativeMobile();
   const mobile = supportsNativeMobileTabs();
 
   function windowFocus(event: Event) {
@@ -667,36 +817,6 @@ export function listenToNativeShell(
 
     if (detail === null) delete root.dataset.windowFocused;
     else if (detail === true || detail === false) root.dataset.windowFocused = String(detail);
-  }
-
-  function geometry(event: Event) {
-    if (!ready || !mobileHost || !(event instanceof CustomEvent)) return;
-    const detail: unknown = event.detail;
-
-    if (!(
-      detail instanceof Object &&
-      "top" in detail &&
-      "right" in detail &&
-      "bottom" in detail &&
-      "left" in detail &&
-      "keyboard" in detail
-    ))
-      return;
-
-    const values = [detail.top, detail.right, detail.bottom, detail.left, detail.keyboard];
-
-    if (values.every(isNativeLength)) {
-      const { style } = document.documentElement;
-
-      geometryProperties.forEach((property, index) => style.setProperty(property, `${values[index]}px`));
-    }
-  }
-
-  function clearGeometry() {
-    if (!mobileHost || !globalThis.document) return;
-    const { style } = document.documentElement;
-
-    geometryProperties.forEach((property) => style.removeProperty(property));
   }
 
   function mobileTabs(event: Event) {
@@ -762,7 +882,8 @@ export function listenToNativeShell(
   window.addEventListener("dex-native-command-host", commandHost);
   window.addEventListener("dex-native-titlebar", titleBar);
   window.addEventListener("dex-native-window-focus", windowFocus);
-  window.addEventListener("dex-native-geometry", geometry);
+
+  if (ready) window.addEventListener("dex-native-geometry", geometry);
   window.addEventListener("dex-native-mobile-tabs", mobileTabs);
   window.addEventListener("dex-native-tab", mobileTab);
   window.addEventListener("dex-native-back", mobileBack);

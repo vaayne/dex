@@ -13,6 +13,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  --dex-browser-top: env(safe-area-inset-top, 0px);
+  --dex-browser-right: env(safe-area-inset-right, 0px);
+  --dex-browser-bottom: env(safe-area-inset-bottom, 0px);
+  --dex-browser-left: env(safe-area-inset-left, 0px);
   --radius: 0.6875rem;
   color-scheme: light;
   --dex-chat-prose-max: 680px;

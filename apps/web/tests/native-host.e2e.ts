@@ -1249,7 +1249,7 @@ for (const [agent, host] of [
     const geometry = (keyboard: number) =>
       send("dex-native-geometry", { top: 47, right: 0, bottom: 34, left: 11.5, keyboard });
 
-    const mobile = host === "ios" || host === "android";
+    const native = host !== "web";
     const empty = ["", "", "", "", ""];
 
     const paneHeight = () =>
@@ -1261,7 +1261,7 @@ for (const [agent, host] of [
     expect(await context()).toEqual({ host, focus: null, geometry: empty });
     await focus(true);
     await geometry(291);
-    const expectedGeometry = mobile ? ["47px", "0px", "34px", "11.5px", "291px"] : empty;
+    const expectedGeometry = native ? ["47px", "0px", "34px", "11.5px", "291px"] : empty;
     await expect
       .poll(context)
       .toEqual({ host, focus: host === "macos" ? "true" : null, geometry: expectedGeometry });
@@ -1275,7 +1275,7 @@ for (const [agent, host] of [
     });
     await focus(false); // Quick Ask can steal key focus without blurring the application.
     await geometry(0);
-    const afterKeyboard = mobile ? ["47px", "0px", "34px", "11.5px", "0px"] : empty;
+    const afterKeyboard = native ? ["47px", "0px", "34px", "11.5px", "0px"] : empty;
 
     expect(await context()).toEqual({
       host,

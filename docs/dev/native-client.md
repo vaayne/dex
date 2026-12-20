@@ -81,6 +81,11 @@ The pane uses these signals and transports:
   The host returns named JSON events at the workspace origin. On Android each
   event also checks the receiving page token. Only local workspaces can
   use `dexLocal` or the native `eval` command.
+- Each native shell sends `dex-native-geometry` when the pane is ready and
+  when its environment changes. The [bridge fixture](../fixtures/host-bridge.json)
+  keeps the five flat measurements for older pages. The same event reports
+  the shell, navigation, touch input, text scale and available host features.
+  The host still checks permissions when it handles an action.
 
 Do not copy React state into the native host. The local bridge carries HTTP,
 not UI state. Quick Ask and the native store use the same workspace client.

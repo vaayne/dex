@@ -12,6 +12,63 @@ import (
 	"github.com/recally-io/dex/apps/native/locales"
 )
 
+// Keep the flat inset and keyboard keys for clients that predate capabilities.
+type hostGeometry struct {
+	Top                   core.Points `json:"top"`
+	Right                 core.Points `json:"right"`
+	Bottom                core.Points `json:"bottom"`
+	Left                  core.Points `json:"left"`
+	Keyboard              core.Points `json:"keyboard"`
+	Shell                 string      `json:"shell"`
+	Navigation            string      `json:"navigation"`
+	Touch                 bool        `json:"touch"`
+	DynamicType           float32     `json:"dynamicType"`
+	RevealArtifact        bool        `json:"revealArtifact"`
+	SameDeviceDesktop     bool        `json:"sameDeviceDesktop"`
+	DirectDesktopExternal bool        `json:"directDesktopExternal"`
+	HTMLPreview           bool        `json:"htmlPreview"`
+	ArtifactViewer        bool        `json:"artifactViewer"`
+}
+
+func workspaceGeometry(cx *core.Scope, local, preview bool) hostGeometry {
+	env := cx.Env()
+	insets := env.SafeArea()
+	macLocal := local && env.OS() == core.OSMacOS
+	android := env.OS() == core.OSAndroid
+	g := hostGeometry{
+		Top: insets.Top, Right: insets.Right, Bottom: insets.Bottom, Left: insets.Left,
+		Keyboard: env.KeyboardHeight(), DynamicType: env.FontScale(), Touch: touchPlatform(cx),
+		Shell: "mac", Navigation: "split", RevealArtifact: macLocal, SameDeviceDesktop: macLocal,
+		DirectDesktopExternal: android, HTMLPreview: preview, ArtifactViewer: artifactViewerSupported(cx),
+	}
+	if g.Touch {
+		tablet := env.Idiom() == core.IdiomTablet
+		switch {
+		case android && tablet:
+			g.Shell = "androidTablet"
+		case android:
+			g.Shell = "androidPhone"
+		case tablet:
+			g.Shell = "ipad"
+		default:
+			g.Shell = "iphone"
+		}
+	}
+	switch windowLayoutTier(env.Window()) {
+	case tierMobile:
+		g.Navigation = "drawer"
+		if g.Touch {
+			g.Navigation = "tabs"
+		}
+	case tierPad:
+		if !g.Touch {
+			g.Navigation = "rail"
+		}
+	case tierDesktop:
+	}
+	return g
+}
+
 type nativeAppInfo struct {
 	Version   string `json:"version"`
 	Build     string `json:"build,omitempty"`
@@ -329,7 +386,19 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 	config := webview.Config{Origin: client.origin, InitialPath: initial, AuthToken: client.token, Embedded: true}
 	web := webview.View(cx, config, client.local, s.paneFailed, s.switchWorkspace, controller)
 	h.send = controller.Send
-	h.onContext = controller.SetReady
+	publishGeometry := func() {
+		geometry := workspaceGeometry(cx, client.local != nil, controller.HTMLPreview)
+		if h.pane == controller && ready.GetUntracked() {
+			controller.Send("dex-native-geometry", geometry)
+		}
+	}
+	cx.Effect(publishGeometry)
+	h.onContext = func(active bool) {
+		controller.SetReady(active)
+		if active {
+			publishGeometry()
+		}
+	}
 	// The title signals are set only by a matching embeddedTitle report. If the
 	// warm canvas returns from All sessions, it still has that confirmed title.
 	var visited nativeRoute
@@ -383,6 +452,9 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			return
 		}
 		info := buildNativeAppInfo(core.App(), state)
+		if info.Managed == "page" && info.Store == "" && cx.Env().OS() == core.OSIOS {
+			info.Store = "App Store"
+		}
 		if sentAppInfo && nativeAppInfoEqual(lastAppInfo, info) {
 			return
 		}

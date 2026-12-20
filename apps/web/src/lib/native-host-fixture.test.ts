@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import { listenNativeChatWidth } from "./chat-width";
 import {
   decodeNativeAppInfo,
+  hostCapabilities,
   listenToEmbeddedShell,
   listenToNativeShell,
   runNativeMcpOAuth,
@@ -174,13 +175,15 @@ test.each(["macOS", "iOS"])("the %s shell applies the host samples", (platform) 
         events["dex-native-back"],
       ]);
       emit("dex-native-geometry");
-      const insets = events["dex-native-geometry"];
+      const { top, right, bottom, left, keyboard, ...features } = events["dex-native-geometry"];
+      const insets = { top, right, bottom, left };
+      expect(hostCapabilities()).toEqual({ ...features, safeArea: insets, keyboardHeight: keyboard });
 
       for (const edge of ["top", "right", "bottom", "left"] as const) {
         expect(styles.get(`--dex-native-safe-area-${edge}`)).toBe(`${insets[edge]}px`);
       }
 
-      expect(styles.get("--dex-native-keyboard-height")).toBe(`${insets.keyboard}px`);
+      expect(styles.get("--dex-native-keyboard-height")).toBe(`${keyboard}px`);
     }
   } finally {
     stopWidth();
