@@ -65,6 +65,9 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 			focus(true)
 			assertEvents()
 			ready()
+			if webCommandCount(app, "dex-native-oauth", "true") != 1 {
+				t.Fatal("expected OAuth support after embedded ready")
+			}
 			var want []string
 			if platform == core.OSMacOS {
 				want = append(want, "dex-native-window-focus true")
@@ -99,15 +102,11 @@ func TestUserCompletesMcpOAuthInTheSystemBrowser(t *testing.T) {
 		t.Skip("This test supplies browser responses to the headless host.")
 	}
 	var receive func(string, string)
-	var capability any
 	type result struct{ Nonce, Status, Error string }
 	var results []result
 	browser := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		host := workspaceHost{target: "https://dex.example", send: func(name string, detail any) {
-			switch name {
-			case "dex-native-oauth":
-				capability = detail
-			case "dex-native-oauth-result":
+			if name == "dex-native-oauth-result" {
 				raw, err := json.Marshal(detail)
 				if err != nil {
 					t.Error(err)
@@ -121,21 +120,12 @@ func TestUserCompletesMcpOAuthInTheSystemBrowser(t *testing.T) {
 				results = append(results, reply)
 			}
 		}}
-		var notices nativeNotifications
+		host.setReady(true)
 		receive = func(target, nonce string) {
-			raw, err := json.Marshal(map[string]string{"op": "mcpOAuth", "url": target, "nonce": nonce})
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			host.receive(cx, nil, &notices, string(raw))
+			host.startOAuth(cx, nil, hostMessage{URL: target, Nonce: nonce})
 		}
-		host.receive(cx, nil, &notices, `{"op":"ready"}`)
 		return core.View{}
 	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
-	if capability != true {
-		t.Fatalf("OAuth capability on ready = %v, want true", capability)
-	}
 	const start = "https://DEX.example:443/mcp/oauth/start?ticket="
 	const callback = "dex-workspace:/mcp/oauth/callback"
 	wantResult := func(nonce, status, message string) {

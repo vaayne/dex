@@ -355,25 +355,30 @@ export function ArtifactsPage({
           </>
         ) : null}
         {localMac ? (
-          <>
-            <DropdownMenuItem
-              onClick={() =>
-                postNativeHost({ op: "quickLookArtifact", artifactId: active.id, version: current.version })
-              }
-            >
-              <Eye aria-hidden />
-              Quick Look
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() =>
-                postNativeHost({ op: "revealArtifact", artifactId: active.id, version: current.version })
-              }
-            >
-              <FolderSearch aria-hidden />
-              Reveal in Finder
-            </DropdownMenuItem>
-          </>
+          <DropdownMenuItem
+            onClick={() =>
+              postNativeHost({ op: "quickLookArtifact", artifactId: active.id, version: current.version })
+            }
+          >
+            <Eye aria-hidden />
+            Quick Look
+          </DropdownMenuItem>
         ) : null}
+        <DropdownMenuItem
+          disabled={!localMac}
+          onClick={() =>
+            localMac &&
+            postNativeHost({ op: "revealArtifact", artifactId: active.id, version: current.version })
+          }
+        >
+          <FolderSearch aria-hidden />
+          <span>
+            Reveal in Finder
+            {!localMac ? (
+              <span className="block text-xs font-normal">Requires a local workspace in the Mac app.</span>
+            ) : null}
+          </span>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={() => {

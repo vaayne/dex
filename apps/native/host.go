@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"encoding/json/v2"
 	"errors"
 	"net/url"
 	"time"
@@ -14,26 +13,20 @@ import (
 // workspaceHost holds OS events until the active workspace has an authenticated Shell.
 // The root scope owns it. File reads post their results back to that scope.
 type workspaceHost struct {
-	target       string
-	generation   uint64
-	send         func(string, any)
-	ready        bool
-	commands     bool
-	chrome       bool
-	onCommands   func(bool)
-	onChrome     func(bool)
-	onTitleBar   func()
-	onContext    func(ready bool)
-	onAppearance func(core.Appearance)
-	route        string
-	shares       []sharedDraft
-	onShare      func()
-	status       nativeStatus
-	nativeStore  *workspaceStore
-	pane         *webview.HostController
-	navigate     func(string) bool
-	oauthID      uint64
-	oauthCancel  func()
+	target      string
+	generation  uint64
+	send        func(string, any)
+	ready       bool
+	onContext   func(ready bool)
+	route       string
+	shares      []sharedDraft
+	onShare     func()
+	status      nativeStatus
+	nativeStore *workspaceStore
+	pane        *webview.HostController
+	navigate    func(string) bool
+	oauthID     uint64
+	oauthCancel func()
 }
 
 func (h *workspaceHost) switchTarget(target string) {
@@ -44,7 +37,6 @@ func (h *workspaceHost) switchTarget(target string) {
 	h.status.reset()
 	*h = workspaceHost{
 		target: target, generation: h.generation + 1,
-		onCommands: h.onCommands, onChrome: h.onChrome, onTitleBar: h.onTitleBar, onAppearance: h.onAppearance,
 	}
 }
 
@@ -63,43 +55,12 @@ func (h *workspaceHost) setReady(ready bool) {
 	if h.onContext != nil {
 		h.onContext(ready)
 	}
-	if !ready {
-		h.setCommands(false)
-		h.setChrome(false)
-	}
 	h.deliver()
-}
-
-func (h *workspaceHost) setCommands(commands bool) {
-	if h.commands != commands {
-		h.commands = commands
-		if h.onCommands != nil {
-			h.onCommands(commands)
-		}
-	}
-}
-
-func (h *workspaceHost) setChrome(chrome bool) {
-	if h.chrome != chrome {
-		h.chrome = chrome
-		if h.onChrome != nil {
-			h.onChrome(chrome)
-		}
-	}
 }
 
 func (h *workspaceHost) reset() {
 	h.cancelOAuth()
 	h.setReady(false)
-	if h.onAppearance != nil {
-		h.onAppearance(core.AppearanceSystem)
-	}
-}
-
-func (h *workspaceHost) sendCommand(command string) {
-	if h.commands && h.send != nil {
-		h.send("dex-native-command", command)
-	}
 }
 
 func (h *workspaceHost) queueShare(generation uint64, draft sharedDraft) {
@@ -133,8 +94,6 @@ type hostMessage struct {
 	Open          bool          `json:"open"`
 	Op            string        `json:"op"`
 	Embedded      bool          `json:"embedded"`
-	Commands      bool          `json:"commands"`
-	Chrome        bool          `json:"chrome"`
 	Value         string        `json:"value"`
 	Kind          string        `json:"kind"`
 	BotID         string        `json:"botId"`
@@ -156,8 +115,6 @@ type hostMessage struct {
 	Name          string        `json:"name"`
 	ArtifactID    string        `json:"artifactId"`
 	Version       int           `json:"version"`
-	Working       int           `json:"working"`
-	Attention     int           `json:"attention"`
 	Route         string        `json:"route"`
 	URL           string        `json:"url"`
 	Nonce         string        `json:"nonce"`
@@ -166,61 +123,8 @@ type hostMessage struct {
 	DesktopRunnerName string `json:"runnerName,omitempty"`
 }
 
-func (h *workspaceHost) receive(cx *core.Scope, local *localWorkspace, notices *nativeNotifications, raw string) {
-	var msg hostMessage
-	if err := json.Unmarshal([]byte(raw), &msg); err != nil {
-		return
-	}
-	switch msg.Op {
-	case "ready":
-		h.setReady(true)
-		mac := cx.Env().OS() == core.OSMacOS
-		h.setCommands(msg.Commands && mac)
-		h.setChrome(msg.Chrome && mac)
-		if h.onTitleBar != nil {
-			h.onTitleBar()
-		}
-		if h.send != nil {
-			if h.commands {
-				h.send("dex-native-command-host", true)
-			}
-			h.send("dex-native-oauth", true)
-		}
-	case "mcpOAuth":
-		h.startOAuth(cx, local, msg)
-	case "unready":
-		h.reset()
-	case "appearance":
-		if h.ready && h.onAppearance != nil {
-			switch msg.Value {
-			case "light":
-				h.onAppearance(core.AppearanceLight)
-			case "dark":
-				h.onAppearance(core.AppearanceDark)
-			case "system":
-				h.onAppearance(core.AppearanceSystem)
-			}
-		}
-	case "notify":
-		if h.nativeStore == nil || msg.Kind == "notice" {
-			notices.show(cx, h.target, msg)
-		}
-	case "badge":
-		if h.nativeStore == nil {
-			h.setBadge(cx, notices, max(msg.Count, 0))
-		}
-	case "status":
-		if h.nativeStore == nil && h.target != "" && msg.Working >= 0 && msg.Attention >= 0 && (msg.Route == "" || validStatusRoute(msg.Route)) {
-			h.status.update(h.target, workspaceStatus{Working: msg.Working, Attention: msg.Attention, Title: msg.Title, Route: msg.Route})
-		}
-	case "haptic":
-		playHostHaptic(cx, msg.Name)
-	case "revealArtifact", "quickLookArtifact":
-		openDesktopArtifact(cx, h.target, local, msg)
-	}
-}
-
 func (h *workspaceHost) setBadge(cx *core.Scope, notices *nativeNotifications, count int) {
+	count = max(count, 0)
 	notices.badge = count
 	cx.SetBadge(count)
 }

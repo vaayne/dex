@@ -81,6 +81,9 @@ test("shows session artifacts in a popover and previews versions on the Artifact
     await app.open(`/artifacts?artifact=${artifactId}&session=${path.sessionId}&version=1`);
     await expect(download).toHaveAttribute("href", `/api/artifacts/${artifactId}/versions/1`);
     await screen.getByRole("button", "More actions", { exact: true }).click();
+    const reveal = screen.getByRole("menuitem", /Reveal in Finder/);
+    await expect(reveal).toHaveAttribute("aria-disabled", "true");
+    await expect(screen.getByText("Requires a local workspace in the Mac app.")).toBeVisible();
     await screen.getByRole("menuitem", "Continue editing").click();
     await expect(browser).toHaveURL(`/b/default/s/${path.sessionId}`);
     await expect(browser.locator("textarea").first()).toHaveValue(/version 1\)/);

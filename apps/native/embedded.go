@@ -177,14 +177,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		}
 	}
 	controller.OnAuthRequired = s.authExpired
-	controller.OnMessage = func(raw string) {
-		if h.pane != controller {
-			return
-		}
-		var msg hostMessage
-		if json.Unmarshal([]byte(raw), &msg) != nil {
-			return
-		}
+	dispatch := func(h *workspaceHost, msg hostMessage) {
 		switch msg.Op {
 		case "ready":
 			if !msg.Embedded {
@@ -294,11 +287,38 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 			s.authExpired()
 		case "unready":
 			reset()
-		case "mcpOAuth", "haptic", "notify", "revealArtifact", "quickLookArtifact":
+		case "mcpOAuth":
 			if ready.GetUntracked() {
-				h.receive(cx, s.local, s.notices, raw)
+				h.startOAuth(cx, s.local, msg)
+			}
+		case "notify":
+			if ready.GetUntracked() && (h.nativeStore == nil || msg.Kind == "notice") {
+				s.notices.show(cx, h.target, msg)
+			}
+		case "badge":
+			// The embedded workspace already has a native badge feed.
+			if ready.GetUntracked() && h.nativeStore == nil {
+				h.setBadge(cx, s.notices, msg.Count)
+			}
+		case "haptic":
+			if ready.GetUntracked() {
+				playHostHaptic(cx, msg.Name)
+			}
+		case "revealArtifact", "quickLookArtifact":
+			if ready.GetUntracked() {
+				openDesktopArtifact(cx, h.target, s.local, msg)
 			}
 		}
+	}
+	controller.OnMessage = func(raw string) {
+		if h.pane != controller {
+			return
+		}
+		var msg hostMessage
+		if json.Unmarshal([]byte(raw), &msg) != nil {
+			return
+		}
+		dispatch(h, msg)
 	}
 	s.toggleDesktop = func() {
 		if h.pane == controller && ready.GetUntracked() {

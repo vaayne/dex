@@ -45,11 +45,11 @@ func TestUserAllowsNotificationsOnTheFirstNotice(t *testing.T) {
 		host := workspaceHost{target: "local"}
 		var notices nativeNotifications
 		return core.View{Children: []core.Node{
-			ui.Button{Text: "Count", OnPress: func() { host.receive(cx, nil, &notices, `{"op":"badge","count":2}`) }},
+			ui.Button{Text: "Count", OnPress: func() { host.setBadge(cx, &notices, 2) }},
 			ui.Button{Text: "Notify", OnPress: func() {
-				host.receive(cx, nil, &notices, `{"op":"notify","kind":"ask","botId":"default","sessionSeg":"main","itemId":"question","title":"Question","body":"Please answer"}`)
+				notices.show(cx, host.target, hostMessage{Kind: "ask", BotID: "default", SessionSeg: "main", ItemID: "question", Title: "Question", Body: "Please answer"})
 			}},
-			ui.Button{Text: "Clear", OnPress: func() { host.receive(cx, nil, &notices, `{"op":"badge","count":-3}`) }},
+			ui.Button{Text: "Clear", OnPress: func() { host.setBadge(cx, &notices, -3) }},
 		}}
 	})
 	app.Press("role:button Count")
@@ -80,7 +80,7 @@ func TestUserOpensSessionFromNotifyUserNotification(t *testing.T) {
 		cx.OnNotificationPress(host.openNotification)
 		var notices nativeNotifications
 		return ui.Button{Text: "Notify", OnPress: func() {
-			host.receive(cx, nil, &notices, `{"op":"notify","kind":"notice","botId":"default","sessionSeg":"23","itemId":"notify:default/42","title":"Dex","body":"Task complete"}`)
+			notices.show(cx, host.target, hostMessage{Kind: "notice", BotID: "default", SessionSeg: "23", ItemID: "notify:default/42", Title: "Dex", Body: "Task complete"})
 		}}
 	})
 
