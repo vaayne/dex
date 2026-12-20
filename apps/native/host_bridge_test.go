@@ -36,7 +36,7 @@ func TestHostBridgeFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The WebView consumes platform ops before this switch. Legacy ops have no pane handler.
+	// The WebView consumes platform ops before this switch.
 	ops := map[string]bool{}
 	for _, raw := range fixture.Messages {
 		var msg hostMessage

@@ -27,10 +27,9 @@ import { FramedPage, Section } from "./components/page";
 import { Button, buttonVariants } from "./components/ui/button";
 import { applySavedTheme } from "./components/theme";
 import { applySavedChatWidth } from "./lib/chat-width";
-import { applyNativeShellClass } from "./components/workspace-settings";
 import { SignIn } from "./components/sign-in";
 import { reportEmbeddedAuthRequired, useSignedOut } from "./lib/session";
-import { isEmbeddedNativeMobile, isEmbeddedNativeWeb, supportsNativeMobileTabs } from "./lib/native-host";
+import { applyNativeShellClass, isEmbeddedNativeMobile, isEmbeddedNativeWeb } from "./lib/native-host";
 import "./styles.css";
 
 const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
@@ -328,8 +327,7 @@ const defaultSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
   beforeLoad: () => {
-    if (!supportsNativeMobileTabs() && !isEmbeddedNativeMobile())
-      throw redirect({ to: "/settings/general", replace: true });
+    if (!isEmbeddedNativeMobile()) throw redirect({ to: "/settings/general", replace: true });
   },
   component: SettingsIndexPage,
 });
@@ -465,7 +463,6 @@ const index = createRoute({
   getParentRoute: () => root,
   path: "/",
   beforeLoad: () => {
-    if (supportsNativeMobileTabs()) throw redirect({ to: "/bots", replace: true });
     throw redirect({ to: "/b/$botId", params: { botId: "default" }, replace: true });
   },
 });

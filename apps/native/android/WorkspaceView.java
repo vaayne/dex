@@ -70,7 +70,6 @@ public final class WorkspaceView extends FrameLayout {
 
     private Uri origin;
     private boolean local;
-    private boolean embedded;
     private String initialURL;
     private String authToken;
     private Listener events;
@@ -97,7 +96,6 @@ public final class WorkspaceView extends FrameLayout {
                 return;
             }
             local = "local".equals(address);
-            embedded = config.getBoolean("embedded");
             authToken = config.getString("token");
             String base = local ? "https://local.dex.internal" : address;
             origin = Uri.parse(base);
@@ -126,8 +124,8 @@ public final class WorkspaceView extends FrameLayout {
         prefs.setAllowContentAccess(false);
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         prefs.setSupportMultipleWindows(true); // Send popup requests to onCreateWindow so they can be denied.
-        prefs.setUserAgentString(prefs.getUserAgentString() + " DexWorkspace/1 DexPlatform/Android" +
-            (embedded ? " DexEmbedded/1 DexArtifactViewer/1" : " DexMobileTabs/1"));
+        prefs.setUserAgentString(prefs.getUserAgentString() +
+            " DexWorkspace/1 DexPlatform/Android DexEmbedded/1 DexArtifactViewer/1");
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         page.setWebViewClient(new Client());
         page.setWebChromeClient(new Chrome());
@@ -610,7 +608,7 @@ public final class WorkspaceView extends FrameLayout {
 
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse response) {
             if (view != page || !req.isForMainFrame() || !inside(req.getUrl())) return;
-            if (embedded && response.getStatusCode() == 401) {
+            if (response.getStatusCode() == 401) {
                 view.stopLoading();
                 events.authRequired();
             } else if (response.getStatusCode() >= 400) {

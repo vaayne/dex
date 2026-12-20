@@ -5,8 +5,8 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { NavigationContext, useNavigationModel } from "../lib/navigation-model";
 import { Sidebar } from "./sidebar";
-import { isNativeMac, isNativeMobile, isNativeWorkspace } from "../lib/native-host";
-import { applyNativeShellClass, getWorkspaceInfo, WorkspaceSettings } from "./workspace-settings";
+import { applyNativeShellClass, isNativeMac, isNativeMobile, isNativeWorkspace } from "../lib/native-host";
+import { getWorkspaceInfo, WorkspaceSettings } from "./workspace-settings";
 
 const nativeUA = "Mozilla/5.0 DexWorkspace/1";
 const settingsHref = 'href="dex-workspace://settings"';
@@ -74,23 +74,21 @@ test("applies native shell styles only when the user agent has the native token"
 test.each([
   ["dex-local://workspace/", true],
   ["https://dex.example/", false],
-])("prepares merged macOS chrome before paint at %s only for the embedded workspace", (url, merged) => {
+])("prepares macOS vibrancy before paint at %s only for the embedded workspace", (url, merged) => {
   const classes = new Map<string, boolean>();
-  const styles = new Map<string, string>();
 
   vi.stubGlobal("window", { location: new URL(url) });
   vi.stubGlobal("document", {
     documentElement: {
       dataset: {},
       classList: { toggle: classes.set.bind(classes) },
-      style: { setProperty: styles.set.bind(styles) },
     },
   });
 
-  expect(applyNativeShellClass(document.documentElement, `${nativeUA} DexPlatform/macOS`)).toBe(true);
-  expect(classes.get("dex-macos-chrome")).toBe(merged ? true : undefined);
-  expect(classes.get("dex-macos-vibrancy")).toBe(merged ? true : undefined);
-  expect(styles.get("--dex-titlebar-left")).toBe(merged ? "78px" : undefined);
+  expect(applyNativeShellClass(document.documentElement, `${nativeUA} DexPlatform/macOS DexEmbedded/1`)).toBe(
+    true,
+  );
+  expect(classes.get("dex-macos-vibrancy")).toBe(merged);
 });
 
 test("handles startup without browser globals", () => {

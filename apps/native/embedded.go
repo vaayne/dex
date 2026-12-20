@@ -417,7 +417,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 		}
 	}
 	client := s.client
-	config := webview.Config{Origin: client.origin, InitialPath: initial, AuthToken: client.token, Embedded: true}
+	config := webview.Config{Origin: client.origin, InitialPath: initial, AuthToken: client.token}
 	web := webview.View(cx, config, client.local, s.paneFailed, s.switchWorkspace, controller)
 	h.send = controller.Send
 	publishGeometry := func() {

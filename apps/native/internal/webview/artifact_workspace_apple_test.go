@@ -113,7 +113,7 @@ func startArtifactWorkspace(t *testing.T, handler http.Handler) *artifactWorkspa
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
-	config := Config{Origin: LocalTarget, InitialPath: "/", Embedded: true}
+	config := Config{Origin: LocalTarget, InitialPath: "/"}
 	fixture := &artifactWorkspaceFixture{t: t, ctx: ctx, address: bridge.AppleOrigin, events: make(chan string, 16)}
 	local := bridge.New(handler)
 	result := make(chan error, 1)
@@ -134,7 +134,7 @@ func startArtifactWorkspace(t *testing.T, handler http.Handler) *artifactWorkspa
 			case "finished", "openPanel", "failure", "blocked":
 				fixture.events <- name
 			}
-		}, config, func(page *dexAppleWebView, err error) {
+		}, func(page *dexAppleWebView, err error) {
 			fixture.page = page
 			if err == nil {
 				page.loadWorkspace(fixture.address, config)

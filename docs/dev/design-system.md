@@ -81,8 +81,8 @@ data path and uses a fresh faux workspace. It captures 20 PNGs at DPR 1:
 1440 × 900 (`DexPlatform/macOS`) and 390 × 844 (`DexPlatform/iOS`), both modes,
 five cases per mode. With `<before-dir>`, it also writes four comparison sheets.
 
-The capture driver acknowledges the native title bar and mobile tabs through
-the existing ready bridge. Chromium does not draw the native tab bar, traffic
+The capture driver waits for the embedded pane to signal readiness.
+Chromium does not draw the native tab bar, traffic
 lights, or window material. The baseline can lack `data-host` and run selection;
 do not fabricate them. `browser-evidence.json` records the actual viewport,
 image dimensions, controls, keyboard focus, and rendered contrast samples.
@@ -100,9 +100,8 @@ CSS must not add padding for space the host already reserves. Older hosts
 continue to use the WebView viewport. Leave zoom and content selection available.
 Limit long-press and double-tap rules to controls.
 
-Keep the first-paint 78 px inset for local macOS pages and the ready handshake
-for remote pages. Keep controls, selectable text, and portals out of drag
-regions. `Window.Focus()` changes focus; it does not report focus. On macOS,
+The native macOS shell owns the title bar and window drag
+regions. `Window.Focus()` changes focus without reporting it. On macOS,
 `Env.Lifecycle()` uses app activation for visible windows, so Quick Ask can
 become key without changing that value. Use AppKit key-window state if the
 bridge reports native focus. Use document focus for a browser fallback. Do not

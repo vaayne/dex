@@ -90,11 +90,11 @@ func TestUserWorkspaceStaysOnItsOrigin(t *testing.T) {
 	events := make(chan string, 8)
 	if err := dexOnAppleMain(func() {
 		origin, _ := dexParseOrigin(inside.URL)
-		page, hostErr = newDexAppleWebView(origin, uuid.Nil(), func(event string, _ any) {
+		page, hostErr = makeDexAppleWebView(origin, uuid.Nil(), func(event string, _ any) {
 			if event != "hostReset" {
 				events <- event
 			}
-		})
+		}, 0)
 		events <- "created"
 	}); err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestUserWorkspaceStaysOnItsOrigin(t *testing.T) {
 
 	// Only a server error in the main document triggers workspace recovery.
 	load(inside.URL+"/sign-in", http.MethodGet)
-	wait("finished")
+	wait("authRequired")
 	load(inside.URL+"/frame-unavailable", http.MethodGet)
 	wait("finished")
 	load(inside.URL+"/unavailable", http.MethodGet)
@@ -171,9 +171,7 @@ func TestUserGetsHostEventsInTheRemoteWebView(t *testing.T) {
 			const post = (value) => webkit.messageHandlers.dexHost.postMessage(value);
 			window.addEventListener('dex-native-share', (event) => post(JSON.stringify([event.detail, window.remoteEvalRan])));
 			window.addEventListener('load', () => {
-				post(JSON.stringify({op: 'windowDrag'}));
-				post(JSON.stringify({op: 'windowTitleBarDoubleClick'}));
-				post(navigator.userAgent.includes('DexWorkspace/1 DexPlatform/macOS') && !webkit.messageHandlers.dexLocal ? 'ready' : 'bad bridge');
+				post(navigator.userAgent.includes('DexWorkspace/1 DexPlatform/macOS') && navigator.userAgent.includes(' DexEmbedded/1') && !webkit.messageHandlers.dexLocal ? 'ready' : 'bad bridge');
 			});
 		</script>`)
 	}))
@@ -191,13 +189,13 @@ func TestUserGetsHostEventsInTheRemoteWebView(t *testing.T) {
 	onMain(func() {
 		origin, _ := dexParseOrigin(server.URL)
 		var err error
-		page, err = newDexAppleWebView(origin, uuid.Nil(), func(name string, value any) {
+		page, err = makeDexAppleWebView(origin, uuid.Nil(), func(name string, value any) {
 			if name == "hostMessage" {
 				events <- value.(string)
 			} else if name != "finished" {
 				events <- name
 			}
-		})
+		}, 0)
 		if err != nil {
 			events <- err.Error()
 			return
@@ -285,7 +283,7 @@ func TestMacWebViewOpenPanelDeliversSelectedFile(t *testing.T) {
 	onMain(func() {
 		origin, _ := dexParseOrigin(server.URL)
 		var err error
-		page, err = newDexAppleWebView(origin, uuid.Nil(), func(name string, data any) {
+		page, err = makeDexAppleWebView(origin, uuid.Nil(), func(name string, data any) {
 			switch name {
 			case "hostMessage":
 				events <- data.(string)
@@ -294,7 +292,7 @@ func TestMacWebViewOpenPanelDeliversSelectedFile(t *testing.T) {
 			default:
 				events <- name
 			}
-		})
+		}, 0)
 		if err != nil {
 			events <- err.Error()
 			return
@@ -360,72 +358,6 @@ func TestMacWebViewOpenPanelDeliversSelectedFile(t *testing.T) {
 	pick()
 }
 
-func TestUserWindowDoubleClickNeedsMergedChromeAndRecentMouseInput(t *testing.T) {
-	if nsgotest.Target() != "macos" {
-		t.Skip("A native macOS run is required")
-	}
-	nsgotest.Start(t, func(*core.Scope) core.Node { return core.Text{Content: "Window fixture"} })
-
-	result := make(chan error, 1)
-	if err := dexOnAppleMain(func() {
-		result <- func() error {
-			// Set a process-only action so the check does not depend on the user's preference.
-			defaults := dexClass("NSUserDefaults").Send(dexSel("standardUserDefaults"))
-			domain := dexNSString("NSArgumentDomain")
-			previous := defaults.Send(dexSel("volatileDomainForName:"), domain)
-			values := previous.Send(dexSel("mutableCopy"))
-			defer values.Send(dexSel("release"))
-			values.Send(dexSel("setObject:forKey:"), dexNSString("Zoom"), dexNSString("AppleActionOnDoubleClick"))
-			defaults.Send(dexSel("setVolatileDomain:forName:"), values, domain)
-			defer defaults.Send(dexSel("setVolatileDomain:forName:"), previous, domain)
-
-			const titledResizable = 1 | 8
-			win := dexClass("NSWindow").Send(dexSel("alloc")).Send(dexSel("initWithContentRect:styleMask:backing:defer:"),
-				dexRect{X: 80, Y: 100, Width: 340, Height: 230}, uint(titledResizable), uint(2), false)
-			defer win.Send(dexSel("release"))
-			page := dexAppleWebView{view: win.Send(dexSel("contentView"))}
-			frame := func() dexRect { return objc.Send[dexRect](win, dexSel("frame")) }
-			original := frame()
-			const op = `{"op":"windowTitleBarDoubleClick"}`
-
-			page.lastDoubleClickAt = time.Now()
-			page.handleWindowMessage(op)
-			if frame() != original {
-				return fmt.Errorf("the script changed a standard window's frame")
-			}
-			win.Send(dexSel("setTitlebarAppearsTransparent:"), true)
-			for _, at := range []time.Time{{}, time.Now().Add(-time.Second)} {
-				page.lastDoubleClickAt = at
-				page.handleWindowMessage(op)
-				if frame() != original {
-					return fmt.Errorf("the script changed the frame without recent mouse input")
-				}
-			}
-			page.lastDoubleClickAt = time.Now()
-			page.handleWindowMessage(op)
-			zoomed := frame()
-			if zoomed == original {
-				return fmt.Errorf("a recent double-click did not zoom the merged window")
-			}
-			page.handleWindowMessage(op)
-			if frame() != zoomed {
-				return fmt.Errorf("the script reused the same double-click")
-			}
-			return nil
-		}()
-	}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case err := <-result:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("did not get the macOS window result")
-	}
-}
-
 func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() == "" {
@@ -460,7 +392,7 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 	webReady, handoff := make(chan string, 4), make(chan string, 4)
 	if err := dexOnAppleMain(func() {
 		origin, _ := dexParseOrigin(bridge.AppleOrigin)
-		page, hostErr = newDexAppleWebView(origin, uuid.Nil(), func(event string, data any) {
+		page, hostErr = makeDexAppleWebView(origin, uuid.Nil(), func(event string, data any) {
 			switch event {
 			case "localMessage", "localStatic":
 				local.HandleMessage(ctx, data.(string), event == "localStatic", func(command string, value any) {
@@ -489,10 +421,10 @@ func TestUserOpensLocalWorkspaceInWebKit(t *testing.T) {
 					}
 				}
 			}
-		}, true)
+		}, 0)
 		loaded <- "created"
 		if hostErr == nil {
-			page.loadWorkspace(bridge.AppleOrigin, Config{Origin: LocalTarget, InitialPath: "/settings/providers", Embedded: true})
+			page.loadWorkspace(bridge.AppleOrigin, Config{Origin: LocalTarget, InitialPath: "/settings/providers"})
 		}
 	}); err != nil {
 		t.Fatal(err)
@@ -680,13 +612,13 @@ func TestUserBootstrapsIsolatedWebKitSignInAndForgetsIt(t *testing.T) {
 				view.close()
 			}
 			origin, _ := dexParseOrigin(originURL)
-			view, err = newDexAppleWebView(origin, dexStoreID(originURL), func(event string, _ any) {
+			view, err = makeDexAppleWebView(origin, dexStoreID(originURL), func(event string, _ any) {
 				if event != "hostReset" {
 					events <- event
 				}
-			}, true)
+			}, 0)
 			if err == nil {
-				view.loadWorkspace(originURL, Config{Origin: originURL, InitialPath: path, AuthToken: token, Embedded: true})
+				view.loadWorkspace(originURL, Config{Origin: originURL, InitialPath: path, AuthToken: token})
 			}
 		})
 		if err != nil {

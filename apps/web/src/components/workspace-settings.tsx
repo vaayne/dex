@@ -1,10 +1,4 @@
-import {
-  applyMacTitleBar,
-  hostPlatform,
-  isNativeMac,
-  isNativeMobile,
-  isNativeWorkspace,
-} from "../lib/native-host";
+import { isNativeWorkspace } from "../lib/native-host";
 import { ChevronsUpDown, Globe, Laptop } from "lucide-react";
 import { Panel, Section } from "./page";
 import { buttonVariants } from "./ui/button";
@@ -12,28 +6,6 @@ import { cn } from "../lib/utils";
 
 // The native WebView handles activation of this link.
 export const workspaceSettingsHref = "dex-workspace://settings";
-
-export function applyNativeShellClass(root?: HTMLElement, userAgent?: string): boolean {
-  const native = isNativeWorkspace(userAgent);
-  const html = root ?? globalThis.document?.documentElement;
-
-  if (html) html.dataset.host = hostPlatform(userAgent);
-  html?.classList.toggle("dex-native", native);
-  html?.classList.toggle("dex-mobile", isNativeMobile(userAgent));
-
-  const location = globalThis.window?.location;
-
-  if (
-    html &&
-    isNativeMac(userAgent) &&
-    location?.protocol === "dex-local:" &&
-    location.host === "workspace"
-  ) {
-    applyMacTitleBar(html, { left: 78, merged: true, material: true });
-  }
-
-  return native;
-}
 
 export function getWorkspaceInfo() {
   if (!isNativeWorkspace()) return null;

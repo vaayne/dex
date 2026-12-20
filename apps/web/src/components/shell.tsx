@@ -1,10 +1,11 @@
+import { buttonVariants } from "./ui/button";
 import { QuotaScope } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
 import { botStatus } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { NavigationContext, useNavigationModel, useNavigation } from "../lib/navigation-model";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 import { PanelLeft, X } from "lucide-react";
@@ -12,20 +13,14 @@ import { PanelLeft, X } from "lucide-react";
 import { useNewSession } from "./bot-navigation";
 import {
   ArtifactPreviewVisibility,
-  type MobileTab,
-  type NativeCommand,
   type NativeAction,
   type NativeShare,
   closeTopNativeOverlay,
-  documentInBackground,
   handoffNativeRoute,
   isEmbeddedNativeWeb,
   isNativeWorkspace,
+  nativeUpgradeURL,
   listenToEmbeddedShell,
-  listenToNativeShell,
-  mobileParentRoute,
-  mobileTabRoutes,
-  nativeStatus,
   postNativeHost,
   sessionRoute,
   useNativeOverlayCount,
@@ -34,8 +29,8 @@ import { putMainSessionDraft } from "../lib/session-draft";
 import { InPaneContext, ShellContext } from "./page";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
-import { syncSavedNativeAppearance, useSystemTheme } from "./theme";
-import { syncSavedNativeChatWidth, useChatWidthSync } from "../lib/chat-width";
+import { useSystemTheme } from "./theme";
+import { listenNativeChatWidth } from "../lib/chat-width";
 
 const sidebarKey = "dex-sidebar";
 const sidebarWidthKey = "dex-sidebar-width";
@@ -124,6 +119,28 @@ function useSidebarLayout() {
 
 export function Shell() {
   const embedded = isEmbeddedNativeWeb();
+
+  if (isNativeWorkspace() && !embedded) {
+    const href = nativeUpgradeURL();
+
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background p-6 text-center text-foreground">
+        <p className="max-w-sm text-base dex-touch:text-dex-body">
+          This Dex app version is no longer supported. Update to v0.21.0 or later.
+        </p>
+        {href ? (
+          <a className={buttonVariants({ variant: "accent", size: "lg" })} href={href}>
+            Update Dex
+          </a>
+        ) : null}
+      </main>
+    );
+  }
+
+  return <WorkspaceShell embedded={embedded} />;
+}
+
+function WorkspaceShell({ embedded }: { embedded: boolean }) {
   const navigation = useNavigationModel(embedded);
 
   return (
@@ -139,14 +156,10 @@ export function Shell() {
   );
 }
 
-function sendBadge(count: number) {
-  postNativeHost({ op: "badge", count });
-}
-
 function EmbeddedShell() {
   useChangeStream();
   useSystemTheme(true);
-  useChatWidthSync(true);
+  useEffect(listenNativeChatWidth, []);
   const router = useRouter();
   const location = useRouterState({ select: (state) => state.location });
   const overlayOpen = useNativeOverlayCount() > 0;
@@ -159,7 +172,7 @@ function EmbeddedShell() {
   const publish = useCallback(() => {
     if (!bots.isSuccess) return;
     postNativeHost({ op: "navigationModel", model });
-    sendBadge(attention);
+    postNativeHost({ op: "badge", count: attention });
   }, [bots.isSuccess, model, attention]);
 
   const reportRoute = useCallback(() => {
@@ -200,7 +213,10 @@ function EmbeddedShell() {
     const filter = botId ? "?bot=" + encodeURIComponent(botId) : "";
 
     const href = {
-      ...mobileTabRoutes,
+      bots: "/bots",
+      board: "/board",
+      integrations: "/integrations",
+      settings: "/settings",
       sessions: "/sessions",
       openAllSessions: "/sessions" + filter,
       openArtifacts: "/artifacts" + filter,
@@ -279,10 +295,6 @@ function FullShell() {
 
   const [menu, setMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [nativeMenuSearch, setNativeMenuSearch] = useState(false);
-  const [nativeMobileTabs, setNativeMobileTabs] = useState(false);
-  const openOverlayCount = useNativeOverlayCount();
-
   const searchOpener = useRef<HTMLElement | null>(null);
 
   const changeSearch = useCallback((open: boolean) => {
@@ -318,114 +330,6 @@ function FullShell() {
   const [menuPath, setMenuPath] = useState(path);
   const [lastBot, setLastBot] = useState<string>();
   const routeBot = path.match(/^\/b\/([^/]+)/)?.[1];
-  const navigate = useNavigate();
-  const botName = bots.data?.bots.find((bot) => bot.id === routeBot)?.name;
-  const parent = useMemo(() => mobileParentRoute(path, botName, lastBot), [path, botName, lastBot]);
-  const area = path.split("/")[1];
-
-  const tab =
-    area === "bots" || area === "board" || area === "integrations" || area === "settings" ? area : "none";
-
-  const overlayOpen = menu || searchOpen || openOverlayCount > 0;
-  const canGoBack = overlayOpen || parent !== null;
-  const hideTabBar = overlayOpen || tab === "none" || parent?.label != null;
-
-  const mobileNav = useMemo(
-    () => (nativeMobileTabs ? ({ op: "mobileNav", tab, canGoBack, hideTabBar } as const) : undefined),
-    [nativeMobileTabs, tab, canGoBack, hideTabBar],
-  );
-
-  const seenQuestions = useRef<Set<string> | null>(null);
-
-  const openNativeRoute = useEffectEvent((href: string) => {
-    setMenu(false);
-    setSearchOpen(false);
-    void navigate({ href });
-  });
-
-  const receiveCommand = useEffectEvent((command: NativeCommand) => {
-    switch (command) {
-      case "settings":
-        openNativeRoute("/settings/general");
-        break;
-      case "board":
-        openNativeRoute("/board");
-        break;
-      case "search":
-        setMenu(false);
-        setSearchOpen((open) => !open);
-        break;
-      case "toggleSidebar":
-        if (matchMedia(desktopSidebarQuery).matches) {
-          setMenu(false);
-          toggleSidebar();
-        } else setMenu((open) => !open);
-        break;
-    }
-  });
-
-  const receiveMobileTab = useEffectEvent((target: MobileTab) => {
-    if (nativeMobileTabs && !hideTabBar) openNativeRoute(mobileTabRoutes[target]);
-  });
-
-  const receiveMobileBack = useEffectEvent(() => {
-    if (!nativeMobileTabs || closeTopNativeOverlay()) return;
-
-    if (searchOpen) setSearchOpen(false);
-    else if (menu) setMenu(false);
-    else if (parent) openNativeRoute(parent.to);
-  });
-
-  const receiveShare = useEffectEvent((share: NativeShare) => {
-    if (!share.text && !share.files.length) return;
-    const botId = routeBot ?? lastBot ?? "default";
-
-    putMainSessionDraft(botId, share.text, share.files);
-    void navigate({ to: "/b/$botId", params: { botId } });
-  });
-
-  const status = useMemo(
-    () => nativeStatus(summary.isSuccess ? summary.data : undefined, attentionCount),
-    [summary.isSuccess, summary.data, attentionCount],
-  );
-
-  const lastStatus = useRef<typeof status>(undefined);
-
-  const resendNativeState = useEffectEvent(() => {
-    syncSavedNativeAppearance();
-    syncSavedNativeChatWidth();
-
-    if (mobileNav) postNativeHost(mobileNav);
-    sendBadge(attentionCount);
-
-    if (status) {
-      postNativeHost(status);
-      lastStatus.current = status;
-    }
-  });
-
-  useEffect(
-    () =>
-      listenToNativeShell(bots.isSuccess, {
-        navigate: (href) => openNativeRoute(href),
-        share: (detail) => receiveShare(detail),
-        command: (command) => receiveCommand(command),
-        commandHost: setNativeMenuSearch,
-        mobileTabs: (active) => {
-          if (active) setMenu(false);
-          setNativeMobileTabs(active);
-        },
-        mobileTab: (target) => receiveMobileTab(target),
-        mobileBack: () => receiveMobileBack(),
-        hostReady: () => resendNativeState(),
-      }),
-    [bots.isSuccess],
-  );
-
-  useEffect(() => {
-    if (bots.isSuccess && mobileNav) postNativeHost(mobileNav);
-  }, [bots.isSuccess, mobileNav]);
-
   useEffect(() => {
     const query = matchMedia(desktopSidebarQuery);
 
@@ -438,71 +342,20 @@ function FullShell() {
     return () => query.removeEventListener("change", onChange);
   }, []);
 
-  useEffect(() => {
-    if (bots.isSuccess) sendBadge(attentionCount);
-  }, [bots.isSuccess, attentionCount]);
-
-  useEffect(() => {
-    if (!bots.isSuccess || !status) return;
-
-    const previous = lastStatus.current;
-
-    if (
-      previous?.working === status.working &&
-      previous.attention === status.attention &&
-      previous.title === status.title &&
-      previous.route === status.route
-    )
-      return;
-
-    postNativeHost(status);
-    lastStatus.current = status;
-  }, [bots.isSuccess, status]);
-
-  useEffect(() => {
-    if (!isNativeWorkspace() || !bots.isSuccess || !summary.data) return;
-    const seed = seenQuestions.current === null;
-    const seen = (seenQuestions.current ??= new Set());
-
-    for (const session of summary.data.sessions) {
-      const question = session.question;
-
-      if (!question || seen.has(question.id)) continue;
-      seen.add(question.id);
-      const sessionSeg = session.main ? "main" : String(session.id);
-
-      if (!seed && (documentInBackground() || path !== sessionRoute(session.botId, sessionSeg))) {
-        postNativeHost({
-          op: "notify",
-          kind: "ask",
-          botId: session.botId,
-          sessionSeg,
-          itemId: question.id,
-          title: "Dex: Question for you",
-          body: question.text,
-        });
-      }
-    }
-  }, [bots.isSuccess, summary.data, path]);
-
   const shell = useMemo(() => {
     return {
       openDrawer: () => setMenu(true),
       openSearch: () => changeSearch(true),
-      nativeMobileTabs,
-      mobileParent: nativeMobileTabs ? parent : null,
       attention,
       sidebar: {
         open: sidebarOpen,
-        rail: sidebarMode === "rail",
         toggle: toggleSidebar,
         attention,
       },
     };
-  }, [attention, changeSearch, nativeMobileTabs, parent, sidebarMode, sidebarOpen, toggleSidebar]);
+  }, [attention, changeSearch, sidebarOpen, toggleSidebar]);
 
-  useSystemTheme(bots.isSuccess);
-  useChatWidthSync(bots.isSuccess);
+  useSystemTheme(false);
 
   if (routeBot && routeBot !== lastBot) setLastBot(routeBot);
 
@@ -558,11 +411,7 @@ function FullShell() {
 
   return (
     <ShellContext.Provider value={shell}>
-      <div
-        className="dex-shell relative flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0"
-        data-sidebar-open={sidebarOpen && !nativeMobileTabs ? "" : undefined}
-        data-sidebar-rail={sidebarMode === "rail" && !nativeMobileTabs ? "" : undefined}
-      >
+      <div className="dex-shell relative flex h-dvh bg-sidebar text-foreground lg:gap-0 lg:p-0">
         <a
           href="#main"
           onClick={(e) => {
@@ -573,7 +422,7 @@ function FullShell() {
         >
           Skip to content
         </a>
-        {!nativeMobileTabs && padTouch && !(padPortrait && padCollapsed) ? (
+        {padTouch && !(padPortrait && padCollapsed) ? (
           <Sidebar
             path={path}
             openBot={routeBot}
@@ -596,7 +445,7 @@ function FullShell() {
               ) : null
             }
           />
-        ) : !nativeMobileTabs ? (
+        ) : (
           <Sidebar
             path={path}
             openBot={routeBot}
@@ -617,8 +466,8 @@ function FullShell() {
               </button>
             }
           />
-        ) : null}
-        {sidebarOpen && !nativeMobileTabs ? (
+        )}
+        {sidebarOpen ? (
           <Sidebar
             path={path}
             openBot={routeBot}
@@ -694,7 +543,6 @@ function FullShell() {
       <SearchDialog
         open={searchOpen}
         onOpenChange={changeSearch}
-        nativeMenuSearch={nativeMenuSearch}
         returnFocus={() => {
           const opener = searchOpener.current;
 

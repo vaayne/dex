@@ -149,26 +149,11 @@ test("the Automation sheet keeps its draft, blocks dismissal while saving, and s
 
     await context.addInitScript(() => {
       Object.defineProperty(navigator, "userAgent", {
-        value: "DexWorkspace/1 DexPlatform/Android DexMobileTabs/1",
-      });
-      Object.assign(window, {
-        webkit: {
-          messageHandlers: {
-            dexHost: {
-              postMessage(raw: string) {
-                if (JSON.parse(raw).op === "ready")
-                  queueMicrotask(() =>
-                    window.dispatchEvent(new CustomEvent("dex-native-mobile-tabs", { detail: true })),
-                  );
-              },
-            },
-          },
-        },
+        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
       });
     });
     const page = await context.newPage();
     await page.goto(`${origin}/b/${bot.id}/automations`);
-    await page.locator("html.dex-mobile-tabs").waitFor({ state: "attached" });
 
     const back = () =>
       page.evaluate(() => window.dispatchEvent(new CustomEvent("dex-native-back", { detail: true })));

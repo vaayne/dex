@@ -1,7 +1,6 @@
 import { z } from "zod";
-import { createContext, type MouseEvent, useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { createContext, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { SessionState } from "./sessions";
-import type { BoardAttention } from "../api/generated/types.gen";
 
 type Haptic = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
@@ -65,7 +64,6 @@ type HostMessage =
   | { op: "tailRemoteExternal"; url: string }
   | { op: "embeddedQuota"; route: string; quota: QuotaSummary | null }
   | { op: "quotaClosed" }
-  | { op: "ready"; commands: true; chrome: boolean; mobileTabs: boolean }
   | { op: "ready"; embedded: true }
   | { op: "openNativeRoute" | "embeddedRoute"; route: string }
   | {
@@ -86,15 +84,12 @@ type HostMessage =
   | { op: "embeddedDesktop"; route: string; available: boolean; open: boolean; runnerName: string }
   | { op: "embeddedOverlay"; open: boolean }
   | { op: "authRequired" }
-  | { op: "mobileNav"; tab: MobileTab | "none"; canGoBack: boolean; hideTabBar: boolean }
-  | { op: "windowDrag" | "windowTitleBarDoubleClick" }
   | { op: "unready" }
   | { op: "mcpOAuth"; url: string; nonce: string }
   | { op: "appearance"; value: "light" | "dark" | "system" }
   | { op: "chatWidth"; value: "centered" | "wide" }
   | { op: "checkAppUpdates" }
   | { op: "badge"; count: number }
-  | NativeStatus
   | {
       op: "notify";
       kind: "ask" | "notice";
@@ -108,8 +103,6 @@ type HostMessage =
   | { op: "revealArtifact" | "quickLookArtifact" | "previewArtifact"; artifactId: string; version: number }
   | { op: "saveArtifact"; artifactId: string; version: number }
   | { op: "saveArtifact"; botId: string; name: string };
-
-type NativeStatus = { op: "status"; working: number; attention: number; title: string; route: string };
 
 export type NativeMcpOAuthResult = { status: "ok" | "cancelled" } | { status: "error"; error: string };
 
@@ -159,48 +152,6 @@ let nativeOAuthSupported = false;
 const nativeOAuthWaiters = new Map<string, (result: NativeMcpOAuthResult) => void>();
 
 export type NativeShare = { text: string; files: File[]; botId?: string };
-
-const commands = z.enum(["settings", "board", "search", "toggleSidebar"]);
-
-export type NativeCommand = z.infer<typeof commands>;
-
-export const mobileTabRoutes = {
-  bots: "/bots",
-  board: "/board",
-  integrations: "/integrations",
-  settings: "/settings",
-} as const;
-
-export type MobileTab = keyof typeof mobileTabRoutes;
-
-export type MobileParent = { to: string; label: string | null };
-
-export function mobileParentRoute(path: string, botName?: string, lastBot?: string): MobileParent | null {
-  const [area, id, subpage, detail] = path.split("/").filter(Boolean);
-
-  if (area === "sessions")
-    return lastBot ? { to: `/b/${lastBot}`, label: "Chat" } : { to: "/bots", label: "Bots" };
-
-  if (area === "artifacts") return { to: "/bots", label: null };
-
-  if (!id) return null;
-
-  switch (area) {
-    case "b":
-      if (subpage === "integrations" || subpage === "secrets" || (subpage === "channels" && detail))
-        return { to: `/b/${id}/bot`, label: "Bot settings" };
-
-      if (subpage === "automations" && detail) return { to: `/b/${id}/automations`, label: "Automations" };
-
-      return subpage ? { to: `/b/${id}`, label: botName || "Chat" } : { to: "/bots", label: "Bots" };
-    case "board":
-      return { to: "/board", label: "Board" };
-    case "settings":
-      return { to: "/settings", label: "Settings" };
-    default:
-      return null;
-  }
-}
 
 const overlays: Array<() => void> = [];
 const overlayListeners = new Set<() => void>();
@@ -415,6 +366,24 @@ export function hostPlatform(userAgent?: string): "macos" | "ios" | "android" | 
   return "web";
 }
 
+export function applyNativeShellClass(root = globalThis.document?.documentElement, userAgent?: string) {
+  const native = isNativeWorkspace(userAgent);
+
+  if (!root) return native;
+  const host = hostPlatform(userAgent);
+  root.dataset.host = host;
+  root.classList.toggle("dex-native", native);
+  root.classList.toggle("dex-mobile", host === "ios" || host === "android");
+
+  const location = globalThis.window?.location;
+  root.classList.toggle(
+    "dex-macos-vibrancy",
+    host === "macos" && location?.protocol === "dex-local:" && location.host === "workspace",
+  );
+
+  return native;
+}
+
 export function nativePlatformLabel() {
   return { macos: "macOS", ios: "iOS", android: "Android", web: null }[hostPlatform()];
 }
@@ -438,59 +407,18 @@ export function isEmbeddedNativeMobile(userAgent?: string): boolean {
   return isEmbeddedNativeWeb(userAgent) && isNativeMobile(userAgent);
 }
 
-export function supportsNativeMobileTabs(userAgent?: string): boolean {
-  return isNativeMobile(userAgent) && agentTokens(userAgent).includes("DexMobileTabs/1");
+export function nativeUpgradeURL() {
+  const platform = hostPlatform();
+
+  if (platform === "macos" || platform === "android") return "https://github.com/vaayne/dex/releases";
 }
 
 export function postNativeHost(message: HostMessage) {
-  if (!isNativeWorkspace() || !globalThis.window) return;
+  if (!isEmbeddedNativeWeb() || !globalThis.window) return;
   const { __dexHostToken: token, dexHost, webkit } = window;
 
   if (token && dexHost) dexHost.postMessage(token, JSON.stringify(message));
   else webkit?.messageHandlers?.dexHost?.postMessage(JSON.stringify(message));
-}
-
-export function applyMacTitleBar(
-  root: HTMLElement,
-  state?: { left: number; merged: boolean; material: boolean },
-) {
-  root.classList.toggle("dex-macos-chrome", state?.merged === true);
-  root.classList.toggle("dex-macos-vibrancy", state?.merged === true && state.material);
-
-  if (state?.merged) root.style.setProperty("--dex-titlebar-left", `${state.left}px`);
-  else root.style.removeProperty("--dex-titlebar-left");
-}
-
-export function applyMobileTabsClass(root: HTMLElement, enabled: boolean) {
-  root.classList.toggle("dex-mobile-tabs", enabled);
-}
-
-export function titleBarDragProps() {
-  if (!isNativeMac()) return {};
-
-  return {
-    onMouseDown(event: MouseEvent<HTMLElement>) {
-      const { target, currentTarget, button, detail } = event;
-
-      if (!document.documentElement.classList.contains("dex-macos-chrome") || button !== 0) return;
-
-      // React also bubbles events from portals that live outside the header in the DOM.
-      if (!(target instanceof Node) || !currentTarget.contains(target)) return;
-      const element = target instanceof Element ? target : target.parentElement;
-
-      if (
-        element?.closest(
-          'button, a, input, textarea, select, [role="button"], [role="menuitem"], [contenteditable], [data-no-drag]',
-        )
-      )
-        return;
-
-      if (detail !== 1 && detail !== 2) return;
-
-      event.preventDefault();
-      postNativeHost({ op: detail === 1 ? "windowDrag" : "windowTitleBarDoubleClick" });
-    },
-  };
 }
 
 export function playHaptic(name: Haptic) {
@@ -501,36 +429,6 @@ export function sessionRoute(botId: string, sessionSeg: string) {
   const base = `/b/${encodeURIComponent(botId)}`;
 
   return sessionSeg === "main" ? base : `${base}/s/${sessionSeg}`;
-}
-
-export function nativeStatus(summary: Pick<BoardAttention, "sessions"> | undefined, attention: number) {
-  if (!summary) return;
-
-  const busy = summary.sessions.filter((session) => session.busy);
-
-  const waiting =
-    attention > 0 ? summary.sessions.find((item) => item.state === "attention" || item.question) : undefined;
-
-  const session = waiting ?? busy[0];
-
-  const safe =
-    session &&
-    /^[\w-]+$/.test(session.botId) &&
-    (session.main || (Number.isSafeInteger(session.id) && session.id > 0));
-
-  const route = safe
-    ? sessionRoute(session.botId, session.main ? "main" : String(session.id))
-    : attention > 0 || busy.length > 0
-      ? "/board"
-      : "";
-
-  return {
-    op: "status",
-    working: busy.length,
-    attention,
-    title: session?.title ?? "",
-    route,
-  } satisfies NativeStatus;
 }
 
 export function documentInBackground() {
@@ -554,12 +452,6 @@ function isText(value: unknown): value is string {
 }
 
 const lengthSchema = z.number().nonnegative();
-
-const titleBarSchema = z.object({
-  left: lengthSchema,
-  merged: z.boolean(),
-  material: z.boolean(),
-});
 
 const measurements = z.object({
   top: lengthSchema,
@@ -713,20 +605,24 @@ function nativeDetail<T>(schema: z.ZodType<T>, accept: (value: T) => void) {
   };
 }
 
-function listenToWorkspaceEvents(
-  route: RegExp,
+export function listenToEmbeddedShell(
   navigate: (href: string) => void,
-  share?: (draft: NativeShare) => void,
+  handlers: {
+    onShare?: (share: NativeShare) => void;
+    onBack?: () => void;
+    onReady?: () => void;
+    onAction?: (action: NativeAction) => void;
+    onCanvasVisible?: (visible: boolean) => void;
+  } = {},
 ) {
   const events = new AbortController();
   const { signal } = events;
-
-  const open = nativeDetail(z.string().regex(route), navigate);
+  const open = nativeDetail(z.string().regex(/^\/(?!\/)[^\\#]+$/), navigate);
 
   function receive(event: Event) {
     const draft = event instanceof CustomEvent && decodeNativeShare(event.detail);
 
-    if (draft) share?.(draft);
+    if (draft) handlers.onShare?.(draft);
   }
 
   const oauth = nativeDetail(z.literal(true), () => {
@@ -739,21 +635,16 @@ function listenToWorkspaceEvents(
   window.addEventListener("dex-native-oauth-result", nativeOAuthResult, { signal });
   window.addEventListener("dex-native-geometry", geometry, { signal });
 
-  return events;
-}
+  if (isNativeMac()) {
+    const focus = nativeDetail(z.boolean().nullable(), (focused) => {
+      const root = document.documentElement;
 
-export function listenToEmbeddedShell(
-  navigate: (href: string) => void,
-  handlers: {
-    onShare?: (share: NativeShare) => void;
-    onBack?: () => void;
-    onReady?: () => void;
-    onAction?: (action: NativeAction) => void;
-    onCanvasVisible?: (visible: boolean) => void;
-  } = {},
-) {
-  const events = listenToWorkspaceEvents(/^\/(?!\/)[^\\#]+$/, navigate, handlers.onShare);
-  const { signal } = events;
+      if (focused === null) delete root.dataset.windowFocused;
+      else root.dataset.windowFocused = String(focused);
+    });
+
+    window.addEventListener("dex-native-window-focus", focus, { signal });
+  }
 
   const canvasVisibility = nativeDetail(z.boolean(), (visible) => handlers.onCanvasVisible?.(visible));
 
@@ -783,112 +674,11 @@ export function listenToEmbeddedShell(
 
   return () => {
     events.abort();
+
+    if (globalThis.document) delete document.documentElement.dataset.windowFocused;
     nativeAppInfo = null;
     clearGeometry();
     clearNativeOAuth();
-    postNativeHost({ op: "unready" });
-  };
-}
-
-// Set up listeners before announcing readiness. Android may install its token before or after this.
-export function listenToNativeShell(
-  ready: boolean,
-  handlers: {
-    navigate(path: string): void;
-    share(draft: NativeShare): void;
-    command(command: NativeCommand): void;
-    commandHost(ownsSearch: boolean): void;
-    mobileTabs(active: boolean): void;
-    mobileTab(tab: MobileTab): void;
-    mobileBack(): void;
-    hostReady(): void;
-  },
-) {
-  if (!isNativeWorkspace()) return;
-
-  if (!ready)
-    return () => {
-      clearNativeOAuth();
-      postNativeHost({ op: "unready" });
-    };
-
-  const events = listenToWorkspaceEvents(
-    /^\/(?:b\/[\w-]+(?:\/[\w-]+)*|board(?:\/[\w-]+)*)$/,
-    handlers.navigate,
-    handlers.share,
-  );
-
-  const { signal } = events;
-
-  const mac = isNativeMac();
-  const mobile = supportsNativeMobileTabs();
-
-  if (mac) {
-    const focus = nativeDetail(z.boolean().nullable(), (focused) => {
-      const root = document.documentElement;
-
-      if (focused === null) delete root.dataset.windowFocused;
-      else root.dataset.windowFocused = String(focused);
-    });
-
-    const titleBar = nativeDetail(titleBarSchema, (state) =>
-      applyMacTitleBar(document.documentElement, state),
-    );
-
-    const commandHost = nativeDetail(z.literal(true), handlers.commandHost);
-
-    window.addEventListener("dex-native-command", nativeDetail(commands, handlers.command), { signal });
-    window.addEventListener("dex-native-command-host", commandHost, { signal });
-    window.addEventListener("dex-native-titlebar", titleBar, { signal });
-    window.addEventListener("dex-native-window-focus", focus, { signal });
-  }
-
-  if (mobile) {
-    const mobileTabs = nativeDetail(z.boolean(), (active) => {
-      applyMobileTabsClass(document.documentElement, active);
-      handlers.mobileTabs(active);
-    });
-
-    const tab = nativeDetail(z.enum(["bots", "board", "integrations", "settings"]), handlers.mobileTab);
-    const back = nativeDetail(z.literal(true), () => handlers.mobileBack());
-
-    window.addEventListener("dex-native-mobile-tabs", mobileTabs, { signal });
-    window.addEventListener("dex-native-tab", tab, { signal });
-    window.addEventListener("dex-native-back", back, { signal });
-  }
-
-  function announceReady() {
-    postNativeHost({ op: "ready", commands: true, chrome: mac, mobileTabs: mobile });
-  }
-
-  function hostReady() {
-    clearGeometry();
-    announceReady();
-    handlers.hostReady();
-  }
-
-  window.addEventListener("dex-host-ready", hostReady, { signal });
-  announceReady();
-
-  return () => {
-    events.abort();
-    clearNativeOAuth();
-    handlers.commandHost(false);
-
-    if (mac && globalThis.document) {
-      const root = document.documentElement;
-
-      delete root.dataset.windowFocused;
-      applyMacTitleBar(root);
-    }
-
-    clearGeometry();
-
-    if (mobile) {
-      if (globalThis.document) applyMobileTabsClass(document.documentElement, false);
-      handlers.mobileTabs(false);
-    }
-
     postNativeHost({ op: "unready" });
   };
 }

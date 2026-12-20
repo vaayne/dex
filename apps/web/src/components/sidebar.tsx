@@ -25,7 +25,6 @@ import { BotContext } from "../lib/bot-scope";
 import { refreshBoardAttention } from "../lib/queries";
 import { useApp } from "../lib/app-state";
 import { instructionsDirty } from "../lib/instructions";
-import { titleBarDragProps } from "../lib/native-host";
 import { cn } from "../lib/utils";
 import { BotAvatar, SessionStatusGlyph } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
@@ -220,9 +219,7 @@ export function Sidebar({
           compact && "h-auto flex-col items-center gap-1 px-0 py-2",
         )}
       >
-        <div className="dex-sidebar-titlebar contents" {...titleBarDragProps()}>
-          {lead}
-        </div>
+        {lead}
         <div className="dex-sidebar-search contents">
           <Button
             variant="ghost"
@@ -339,7 +336,6 @@ export function Sidebar({
           aria-valuenow={compact ? sidebarWidth.rail : resize.width}
           aria-valuetext={compact ? "Icon rail" : undefined}
           tabIndex={0}
-          data-no-drag
           className="dex-sidebar-resize absolute inset-y-0 -right-1.5 z-20 w-3 cursor-col-resize touch-none outline-none before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 hover:before:bg-ring/60 focus-visible:before:bg-ring data-resizing:before:bg-ring"
           onPointerDown={startResize}
           onDoubleClick={() => resize.onCommit(false, sidebarWidth.default)}

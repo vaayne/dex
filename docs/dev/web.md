@@ -31,6 +31,11 @@ confirm the selection or the Owner confirms the saved location.
 
 ## Embedded pane contract
 
+A native workspace needs Dex v0.21.0 or later. If the user agent has
+`DexWorkspace/1` without `DexEmbedded/1`, show the update notice before the
+workspace loads. Link to GitHub Releases on macOS and Android. Show only the
+notice on iOS until Dex publishes an App Store link.
+
 With `DexEmbedded/1`, the native shell owns navigation around the Web pane.
 Keep the Web pane mounted across native pages so drafts survive. Preserve
 query parameters when the host and Web exchange routes.

@@ -139,14 +139,7 @@
   ],
   "platform": [
     { "op": "tailRemote", "url": "https://desktop.example", "x": 1, "y": 2, "width": 640, "height": 480 },
-    { "op": "tailRemoteExternal", "url": "https://desktop.example" },
-    { "op": "windowDrag" },
-    { "op": "windowTitleBarDoubleClick" }
-  ],
-  "legacy": [
-    { "op": "ready", "commands": true, "chrome": false, "mobileTabs": true },
-    { "op": "mobileNav", "tab": "board", "canGoBack": false, "hideTabBar": false },
-    { "op": "status", "working": 1, "attention": 0, "title": "Dex", "route": "/board" }
+    { "op": "tailRemoteExternal", "url": "https://desktop.example" }
   ],
   "hostToWeb": {
     "dex-native-navigate": "/board",
@@ -178,11 +171,6 @@
     "dex-native-appearance": "dark",
     "dex-native-chat-width": "wide",
     "dex-native-desktop-toggle": true,
-    "dex-native-command": "board",
-    "dex-native-command-host": true,
-    "dex-native-titlebar": { "left": 80, "merged": true, "material": false },
-    "dex-native-mobile-tabs": true,
-    "dex-native-tab": "bots",
     "dex-native-action": { "action": "openSession", "botId": "default", "sessionId": 2 }
   },
   "enums": {
@@ -204,8 +192,6 @@
     "chatWidth": ["centered", "wide"],
     "haptic": ["selection", "light", "medium", "success", "warning", "error"],
     "notify": ["ask", "notice"],
-    "command": ["settings", "board", "search", "toggleSidebar"],
-    "mobileTab": ["bots", "board", "integrations", "settings"],
     "managed": ["self", "page", "store", "development", "channel", "unavailable"],
     "phase": ["idle", "downloading", "installing"],
     "oauth": ["ok", "cancelled", "error"],
