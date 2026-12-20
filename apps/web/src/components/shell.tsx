@@ -5,7 +5,7 @@ import { botStatus } from "../lib/board-attention";
 import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
+import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { NavigationContext, useNavigationModel, useNavigation } from "../lib/navigation-model";
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 import { PanelLeft, X } from "lucide-react";
@@ -24,6 +24,7 @@ import {
   postNativeHost,
   sessionRoute,
   useNativeOverlayCount,
+  useNativeBackOverlay,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
 import { InPaneContext, ShellContext } from "./page";
@@ -46,33 +47,19 @@ const padTouchSidebarQuery =
 
 export const padSidebarWidth = 320;
 
-function usePadTouchSidebar() {
-  const [pad, setPad] = useState(() => globalThis.matchMedia?.(padTouchSidebarQuery).matches ?? false);
+function useMedia(query: string) {
+  const [matches, setMatches] = useState(() => globalThis.matchMedia?.(query).matches ?? false);
 
   useEffect(() => {
-    const query = matchMedia(padTouchSidebarQuery);
-    const onChange = (event: MediaQueryListEvent) => setPad(event.matches);
-    query.addEventListener("change", onChange);
-
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-
-  return pad;
-}
-
-function usePadPortrait() {
-  const [portrait, setPortrait] = useState(() => globalThis.matchMedia?.(padPortraitQuery).matches ?? false);
-
-  useEffect(() => {
-    const query = matchMedia(padPortraitQuery);
-    const update = () => setPortrait(query.matches);
+    const media = matchMedia(query);
+    const update = () => setMatches(media.matches);
     update();
-    query.addEventListener("change", update);
+    media.addEventListener("change", update);
 
-    return () => query.removeEventListener("change", update);
-  }, []);
+    return () => media.removeEventListener("change", update);
+  }, [query]);
 
-  return portrait;
+  return matches;
 }
 
 type SidebarMode = "open" | "rail" | "collapsed";
@@ -306,8 +293,21 @@ function FullShell() {
     setSearchOpen(open);
   }, []);
 
-  const padTouch = usePadTouchSidebar();
-  const padPortrait = usePadPortrait();
+  const desktop = useMedia(desktopSidebarQuery);
+  const padTouch = useMedia(padTouchSidebarQuery);
+  const padPortrait = useMedia(padPortraitQuery);
+  const phone = useMedia("(width < 40rem)");
+
+  useNativeBackOverlay(menu, () => setMenu(false));
+  useNativeBackOverlay(searchOpen, () => changeSearch(false));
+  const overlays = useNativeOverlayCount();
+
+  // Consume the same overlays as host Back, without adding a route for each popup.
+  useBlocker({
+    disabled: !phone || !overlays,
+    enableBeforeUnload: false,
+    shouldBlockFn: ({ action }) => action === "BACK" && closeTopNativeOverlay(),
+  });
 
   const [padCollapsed, setPadCollapsed] = useState(() => localStorage.getItem(padCollapsedKey) === "true");
 
@@ -330,20 +330,10 @@ function FullShell() {
   const [menuPath, setMenuPath] = useState(path);
   const [lastBot, setLastBot] = useState<string>();
   const routeBot = path.match(/^\/b\/([^/]+)/)?.[1];
-  useEffect(() => {
-    const query = matchMedia(desktopSidebarQuery);
-
-    const onChange = (event: MediaQueryListEvent) => {
-      if (event.matches) setMenu(false);
-    };
-
-    query.addEventListener("change", onChange);
-
-    return () => query.removeEventListener("change", onChange);
-  }, []);
 
   const shell = useMemo(() => {
     return {
+      phone,
       openDrawer: () => setMenu(true),
       openSearch: () => changeSearch(true),
       attention,
@@ -353,7 +343,7 @@ function FullShell() {
         attention,
       },
     };
-  }, [attention, changeSearch, sidebarOpen, toggleSidebar]);
+  }, [attention, changeSearch, phone, sidebarOpen, toggleSidebar]);
 
   useSystemTheme(false);
 
@@ -364,8 +354,7 @@ function FullShell() {
     setMenu(false);
   }
 
-  // The docked Pad sidebar replaces the drawer; never leave it open behind it.
-  if (padTouch && menu) setMenu(false);
+  if ((desktop || padTouch) && menu) setMenu(false);
 
   // After navigation, focus moves to the page title, so keyboard and screen reader users land on
   // the new page.
@@ -517,14 +506,14 @@ function FullShell() {
         <DialogContent
           showCloseButton={false}
           aria-label="Navigation"
-          className="fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden max-sm:w-full max-sm:max-w-none"
+          className="fixed inset-y-0 left-0 top-0 z-50 flex h-full w-auto max-w-[85vw] translate-x-0 translate-y-0 dex-anim-drawer-in flex-row gap-0 rounded-none bg-sidebar p-0 shadow-raised outline-none lg:hidden max-sm:w-4/5 max-sm:max-w-80"
         >
           <Sidebar
             path={path}
             openBot={routeBot}
             statuses={statuses}
             attentionCount={attentionCount}
-            className="max-w-[85vw] max-sm:w-full max-sm:max-w-none max-sm:border-r-0"
+            className="max-w-[85vw] max-sm:w-full max-sm:border-r-0"
             compact={false}
             mobileDrawer
             onNavigate={() => setMenu(false)}

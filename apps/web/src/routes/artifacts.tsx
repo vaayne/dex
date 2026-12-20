@@ -183,7 +183,8 @@ export function ArtifactsPage({
     if (botFilter) onBotFilterChange(undefined);
   }
 
-  useNativeBackOverlay(mobileDetailOpen, () => onSelectArtifact(undefined));
+  // Browser Back already restores the previous URL. Replacing it here would overwrite the source Chat.
+  useNativeBackOverlay(mobileDetailOpen && isNativeWorkspace(), () => onSelectArtifact(undefined));
   useNativeBackOverlay(versionsOpen, () => setVersionsOpen(false));
 
   const history = useQuery({

@@ -194,7 +194,7 @@ export function useNativeBackOverlay(open: boolean, onBack: () => void) {
   const back = useEffectEvent(onBack);
 
   useEffect(() => {
-    if (open && isNativeMobile()) return registerNativeBackOverlay(() => back());
+    if (open && (isNativeMobile() || !isEmbeddedNativeWeb())) return registerNativeBackOverlay(() => back());
   }, [open]);
 }
 

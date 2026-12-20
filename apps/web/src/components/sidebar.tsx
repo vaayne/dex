@@ -200,6 +200,22 @@ export function Sidebar({
     event.preventDefault();
   }
 
+  const workspace = (
+    <WorkspaceNav
+      area={area}
+      attentionCount={attentionCount}
+      automationFailed={anyAutomationFailed}
+      compact={compact}
+      mobileDrawer={mobileDrawer}
+    />
+  );
+
+  const settings = <Footer area={area} compact={compact} mobileDrawer={mobileDrawer} />;
+
+  const section = mobileDrawer
+    ? "text-xs font-semibold uppercase text-muted-foreground"
+    : "text-sm font-semibold text-foreground";
+
   return (
     <aside
       ref={sidebar}
@@ -213,13 +229,20 @@ export function Sidebar({
         className,
       )}
     >
+      {mobileDrawer ? (
+        <div className="flex min-h-14 shrink-0 items-center justify-between border-b border-border pl-4 pr-2">
+          <span className="font-semibold">Dex</span>
+          {lead}
+        </div>
+      ) : null}
       <div
         className={cn(
           "dex-sidebar-header flex h-12 shrink-0 items-center gap-1 px-2",
+          mobileDrawer && "h-16 px-3",
           compact && "h-auto flex-col items-center gap-1 px-0 py-2",
         )}
       >
-        {lead}
+        {mobileDrawer ? null : lead}
         <div className="dex-sidebar-search contents">
           <Button
             variant="ghost"
@@ -230,6 +253,7 @@ export function Sidebar({
             onClick={onSearch}
             className={cn(
               "min-w-0 text-muted-foreground",
+              mobileDrawer && "min-h-11 border border-border",
               compact
                 ? "size-9 rounded-lg p-0 hover:bg-accent hover:text-foreground"
                 : "flex-1 justify-start gap-2 bg-muted/60",
@@ -239,35 +263,39 @@ export function Sidebar({
             {compact ? null : (
               <>
                 <span>Search</span>
-                <kbd className="ml-auto text-xs">⌘K</kbd>
+                {mobileDrawer ? null : <kbd className="ml-auto text-xs">⌘K</kbd>}
               </>
             )}
           </Button>
         </div>
       </div>
-      <WorkspaceNav
-        area={area}
-        attentionCount={attentionCount}
-        automationFailed={anyAutomationFailed}
-        compact={compact}
-        mobileDrawer={mobileDrawer}
-      />
+      {mobileDrawer ? null : workspace}
       <div
         className={cn(
           "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pb-3",
           compact ? "items-center px-0" : "px-2",
         )}
       >
+        {mobileDrawer ? (
+          <>
+            <h2 className={cn(section, "px-2 pt-1 pb-2")}>Workspace</h2>
+            {workspace}
+            {settings}
+          </>
+        ) : null}
         <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
           {compact ? null : (
             <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
-              <h2 className="text-sm font-semibold text-foreground">Bots</h2>
+              <h2 className={section}>Bots</h2>
               <button
                 type="button"
                 aria-label="New bot"
                 title="New bot"
                 onClick={() => setCreating(true)}
-                className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                className={cn(
+                  "flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+                  mobileDrawer ? "size-11" : "size-6",
+                )}
               >
                 <Plus className="size-3.5" aria-hidden />
               </button>
@@ -310,12 +338,11 @@ export function Sidebar({
           bots={bots.data?.bots ?? []}
           compact={compact}
           mobileDrawer={mobileDrawer}
-
           onNavigate={onNavigate}
         />
       </div>
       <AllSessionsLink compact={compact} mobileDrawer={mobileDrawer} onNavigate={onNavigate} />
-      <Footer area={area} compact={compact} mobileDrawer={mobileDrawer} />
+      {mobileDrawer ? null : settings}
       <WorkspaceSwitcher
         compact={compact}
         className={cn(
@@ -605,9 +632,8 @@ function SidebarSessionGroups({
     );
   };
 
-  return (
-    <nav aria-label="Sessions" className="flex flex-col gap-0.5">
-      <h2 className="px-2 pt-3 pb-2 text-sm font-semibold text-foreground">Sessions</h2>
+  const rows = (
+    <>
       {mainBot ? (
         <Link
           to="/b/$botId"
@@ -692,6 +718,26 @@ function SidebarSessionGroups({
           <Failure title="Could not mark as read" error={seen.error} />
         </div>
       ) : null}
+    </>
+  );
+
+  return (
+    <nav aria-label="Sessions" className="flex flex-col gap-0.5">
+      {mobileDrawer ? (
+        <details open className="group/sessions">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between px-2 text-xs text-muted-foreground">
+            <span className="font-semibold uppercase">Sessions</span>
+            <span className="group-open/sessions:hidden">Expand</span>
+            <span className="hidden group-open/sessions:inline">Collapse</span>
+          </summary>
+          {rows}
+        </details>
+      ) : (
+        <>
+          <h2 className="px-2 pt-3 pb-2 text-sm font-semibold text-foreground">Sessions</h2>
+          {rows}
+        </>
+      )}
     </nav>
   );
 }
@@ -775,7 +821,9 @@ function WorkspaceNav({
         "flex shrink-0 flex-col gap-1",
         compact
           ? "items-center pb-2 after:mt-1 after:block after:h-px after:w-5 after:bg-border"
-          : "px-2 pb-2",
+          : mobileDrawer
+            ? ""
+            : "px-2 pb-2",
       )}
     >
       <Link
@@ -885,7 +933,9 @@ function Footer({
         "flex shrink-0 flex-col gap-1",
         compact
           ? "items-center py-2 before:mb-1 before:block before:h-px before:w-5 before:bg-border"
-          : "border-t border-border p-2",
+          : mobileDrawer
+            ? ""
+            : "border-t border-border p-2",
       )}
     >
       <QuotaButton compact={compact} />

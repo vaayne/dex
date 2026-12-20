@@ -11,6 +11,7 @@ import { playHaptic, useNativeBackOverlay } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
 import { cn } from "../lib/utils";
 import { ArtifactIcon } from "./artifact-icon";
+import { DropdownMenuItem } from "./ui/dropdown-menu";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
@@ -28,22 +29,40 @@ export function useNewSession(open: (botId: string, id: number) => void) {
   });
 }
 
-/**
- * Unified chat top-bar actions: New isolated session, Session artifacts (always present on chat
- * routes, showing a count when > 0), and Desktop wide reading width toggle.
- */
-export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number }) {
-  const botId = bot.id!;
+export function NewSession({ botId, menu = false }: { botId: string; menu?: boolean }) {
   const navigate = useNavigate();
-
-  const wide = useChatWidth() === "wide";
-  const [artifactsOpen, setArtifactsOpen] = useState(false);
-  const [route, setRoute] = useState({ botId, sessionId });
 
   const newSession = useNewSession(
     (target, id) =>
       void navigate({ to: "/b/$botId/s/$sessionId", params: { botId: target, sessionId: String(id) } }),
   );
+
+  const start = () => newSession.mutate(botId);
+
+  return menu ? (
+    <DropdownMenuItem disabled={newSession.isPending} onClick={start}>
+      New isolated session
+    </DropdownMenuItem>
+  ) : (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="New isolated session"
+      title="New isolated session"
+      disabled={newSession.isPending}
+      onClick={start}
+      className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8"
+    >
+      <SquarePen size={15} aria-hidden />
+    </Button>
+  );
+}
+
+export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number }) {
+  const botId = bot.id!;
+  const wide = useChatWidth() === "wide";
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const [route, setRoute] = useState({ botId, sessionId });
 
   const { model, sources, sessionId: activeSession } = useNavigation();
 
@@ -61,17 +80,6 @@ export function BotNavigation({ bot, sessionId }: { bot: Bot; sessionId?: number
 
   return (
     <div className="flex shrink-0 items-center gap-0.5">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="New isolated session"
-        title="New isolated session"
-        disabled={newSession.isPending}
-        onClick={() => newSession.mutate(botId)}
-        className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8"
-      >
-        <SquarePen size={15} aria-hidden />
-      </Button>
       <Popover open={artifactsOpen} onOpenChange={setArtifactsOpen}>
         <PopoverTrigger
           render={
