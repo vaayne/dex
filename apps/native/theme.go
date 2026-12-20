@@ -13,7 +13,7 @@ func touchPlatform(cx *core.Scope) bool {
 // the desktop sidebar and breadcrumbs with a navigation stack: one title,
 // a leading Back, and trailing icon actions at 44pt targets.
 func iphoneNav(cx *core.Scope) bool {
-	return cx.Env().OS() == core.OSIOS && windowLayoutTier(cx.Env().Window()) == tierMobile
+	return !showSidebarDrawer(cx) && windowLayoutTier(cx.Env().Window()) == tierMobile
 }
 
 // showSidebarDrawer reports whether the desktop-style sidebar drawer is

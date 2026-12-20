@@ -83,6 +83,17 @@ func (row navigationSession) glyph(cx *core.Scope) core.Node {
 	return sessionStatusIcon(cx, api.SessionActivityState(row.State), size)
 }
 
+func (m navigationModel) session(botID string, id int64) *navigationSession {
+	for _, group := range m.SessionGroups {
+		for i, row := range group.Sessions {
+			if row.ID == id && row.BotID == botID {
+				return &group.Sessions[i]
+			}
+		}
+	}
+	return nil
+}
+
 func (s *workspaceShell) sessionRow(cx *core.Scope, row navigationSession) ui.SidebarItem {
 	state := api.SessionActivityState(row.State)
 	_, _, label := sessionStatus(cx, state)
@@ -95,12 +106,8 @@ func (s *workspaceShell) sessionRow(cx *core.Scope, row navigationSession) ui.Si
 		Text: row.Title, Subtitle: s.botName(cx, row.BotID) + " · " + label,
 		LeadingWidth: shellSizes(cx).Avatar,
 		Leading: core.Dynamic(func(cx *core.Scope) core.Node {
-			for _, group := range s.store.model().SessionGroups {
-				for _, current := range group.Sessions {
-					if current.ID == row.ID && current.BotID == row.BotID {
-						return current.glyph(cx)
-					}
-				}
+			if current := s.store.model().session(row.BotID, row.ID); current != nil {
+				return current.glyph(cx)
 			}
 			return nil
 		}),
@@ -365,13 +372,34 @@ func finishedAssistantEntry(items []engine.Item) int64 {
 }
 
 func (s *workspaceShell) sessionsSheet(cx *core.Scope) core.Node {
+	query := core.NewSignal(cx, "")
 	return nativeDialog{TestID: "sessions-sheet", Open: s.sessionsOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { s.sessionsOpen.Set(open) }, Label: locales.Sessions(cx),
 		Style: core.Style{Height: core.Pct(80)}, Children: []core.Node{
+			core.Show{When: func() bool { return iphoneNav(cx) }, Then: func(cx *core.Scope) core.Node {
+				query.Set("")
+				return core.Group{
+					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
+						core.Text{Content: locales.Sessions(cx), Role: core.RoleHeader, Style: ui.TypeTitle, StyleFunc: ui.Colored(ui.ColorsOf(cx).Text)},
+						s.newSessionButton(cx, shellSizes(cx).Target),
+					}},
+					ui.Input{TestID: "sheet-search", Label: locales.Search(cx), Placeholder: locales.Search(cx), Value: query.Get, OnChange: query.Set},
+				}
+			}},
 			ui.Sidebar{TestID: "sheet-sessions", OnSelect: s.selectAction, SectionsFunc: func() []ui.SidebarSection {
 				id := s.activeRoute().botID
 				sections := s.sessionSections(cx, true)
 				if id != "" {
 					sections = append([]ui.SidebarSection{{Title: s.botName(cx, id), Items: []ui.SidebarItem{{ID: nativeAction{Action: "openSession", BotID: id}.key(), Text: locales.MainChat(cx), Menu: s.botMenu(cx, id, false)}}}}, sections...)
+				}
+				if q := strings.ToLower(strings.TrimSpace(query.Get())); q != "" {
+					for i, section := range sections {
+						// Mark all applies to the whole group, including hidden rows.
+						sections[i].Actions = nil
+						sections[i].Items = slices.DeleteFunc(section.Items, func(item ui.SidebarItem) bool {
+							return !strings.Contains(strings.ToLower(item.Text+" "+item.Subtitle+" "+section.Title), q)
+						})
+					}
+					sections = slices.DeleteFunc(sections, func(section ui.SidebarSection) bool { return len(section.Items) == 0 })
 				}
 				return append(sections, ui.SidebarSection{Items: []ui.SidebarItem{{ID: "sessions", Text: locales.AllSessions(cx)}}})
 			}},

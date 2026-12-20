@@ -55,6 +55,13 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 					if unread > 0 {
 						nodes = append(nodes, ui.Badge{Text: attentionBadge(unread), Variant: ui.BadgeAccent})
 					}
+					if iphoneNav(row) {
+						chevron := lucide.ChevronRight
+						if row.Env().RTL() {
+							chevron = lucide.ChevronLeft
+						}
+						nodes = append(nodes, ui.Icon(chevron, sizes.Detail, colors.Muted))
+					}
 					return nodes
 				}),
 			},
