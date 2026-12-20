@@ -26,6 +26,43 @@ async function startArtifactSession(client: ReturnType<typeof createClient>) {
   return path;
 }
 
+test("phone Back returns from Artifact detail to the originating child Session", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/b/default");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const path = await startArtifactSession(client);
+  const session = `/b/default/s/${path.sessionId}`;
+  const data = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspace = join(data, "agents", "default", "workspace");
+  const file = `review-${Date.now()}.md`;
+  await mkdir(workspace, { recursive: true });
+  await writeFile(join(workspace, file), "Review notes");
+  let artifactId = "";
+
+  try {
+    artifactId = (await publishArtifact(client, path, file)).id;
+    await app.open(session);
+    const artifacts = screen.getByRole("button", "Session artifacts, 1", { exact: true });
+    await artifacts.click();
+    await browser.locator('[data-slot="popover-content"]').getByRole("link", `${file} v1`).click();
+    await expect(browser).toHaveURL(`/artifacts?artifact=${artifactId}&session=${path.sessionId}`);
+    await expect(screen.getByRole("region", "Artifact detail")).toBeVisible();
+
+    await browser.evaluate(() => history.back());
+    await expect(artifacts).toBeVisible();
+    await expect(browser).toHaveURL(session);
+    await expect(screen.getByRole("textbox", "Message Dex")).toBeVisible();
+  } finally {
+    await rm(join(workspace, file), { force: true });
+
+    if (artifactId) await deleteArtifact({ client, path: { artifactId }, throwOnError: true });
+  }
+});
+
 test("shows session artifacts in a popover and previews versions on the Artifacts page", async ({
   app,
   browser,
