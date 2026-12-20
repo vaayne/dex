@@ -1,6 +1,16 @@
 # OAR 兼容矩阵
 
-本矩阵以仓库内原版 OAR CLI fixture `apps/web/tests/fixtures/oar-cli` 的实际 stdout 为基线。fixture 由原版 shell 适配器执行后脱敏保存，测试不手写替代事件。
+## 盘点范围与可核验来源
+
+仓库不包含原版 OAR SDK、`@botiverse/oar-cli` 的 Node 源码或 vendored npm 包。以下来源可以在当前提交中直接核验：
+
+- `apps/web/tests/fixtures/oar-cli` 是仓库既有的原版 CLI 黑盒 fixture。它输出 `installation`、`models` 和 `run` 的 JSON/JSONL 响应。
+- `internal/engine/oar_catalog.go` 读取 `installation`、`models` 和 `account usage` 的字段。
+- `internal/engine/oar.go` 读取 JSONL frame、`outcome`、session 和工具事件。
+- `apps/web/src/api/oar.ts` 消费 OAR setup stream 的 `error`、`done` 和 `manual` envelope。
+- `docs/oar.md` 与 `docs/oar-integration.md` 记录 CLI 安装、runtime ID 和 provider 配置约定。
+
+因此，本矩阵标注的是基于仓库可核验黑盒协议面的兼容性。它不声称覆盖未 vendored 的官方 SDK API。`oar/testdata/provider-codex.jsonl` 和 `oar/testdata/provider-agy.jsonl` 由既有 fixture 实际执行生成，并只做脱敏，不手写替代事件。
 
 | 原版公开面                            | Go OAR   | 证据                                         | 说明                                     |
 | ------------------------------------- | -------- | -------------------------------------------- | ---------------------------------------- |
