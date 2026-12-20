@@ -687,14 +687,22 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	railRoots := func() core.Node {
 		return core.Each(func() []navigationItem { return s.store.model().Items }, func(item navigationItem) string { return item.ID }, func(cx *core.Scope, read func() navigationItem, _ func() int) core.Node {
 			id := read().ID
+			selected := func() bool {
+				r := active()
+				// The Android Rail has a Sessions destination. The phone bar groups it under Bots.
+				if android && r.kind == routeSessions {
+					return id == "sessions"
+				}
+				return navigationItems[routeTab(r)] == id
+			}
 			if android && id == "sessions" {
-				return railButton("rail-sessions", locales.Sessions(cx), func() bool { return active().kind == routeSessions }, func() { s.sessionsOpen.Set(true) }, ui.Icon(lucide.Activity, sizes.HeaderIcon, colors.Muted))
+				return railButton("rail-sessions", locales.Sessions(cx), selected, func() { s.sessionsOpen.Set(true) }, ui.Icon(lucide.Activity, sizes.HeaderIcon, colors.Muted))
 			}
 			icon := rootIcons[id]
 			if icon == nil {
 				return nil
 			}
-			return railButton("rail-"+id, rootLabel(cx, id), func() bool { return navigationItems[routeTab(active())] == id }, func() { s.selectAction(id) },
+			return railButton("rail-"+id, rootLabel(cx, id), selected, func() { s.selectAction(id) },
 				ui.Icon(icon, railIcon, colors.Muted),
 				core.Show{When: func() bool { return read().Badge > 0 }, Then: func(*core.Scope) core.Node {
 					return dangerDot("rail-"+id+"-badge", core.Style{Position: core.Absolute, Top: core.Pt(5), Right: core.Pt(5), Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4})

@@ -229,6 +229,74 @@ func TestUserKeepsMainOnTheBotRowWhenOpeningItByID(t *testing.T) {
 	app.WaitFor(sidebar+"text:Old session", 10*time.Second)
 }
 
+func TestUserSeesOneAndroidDestinationForAllSessions(t *testing.T) {
+	t.Parallel()
+	if nsgotest.Target() != "" {
+		t.Skip("uses headless Android windows")
+	}
+	for _, tc := range []struct {
+		name          string
+		idiom         core.Idiom
+		width, height core.Points
+	}{
+		{"phone", core.IdiomPhone, 393, 852},
+		{"rail", core.IdiomTablet, 800, 1280},
+		{"collapsed-drawer", core.IdiomTablet, 1280, 800},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Given Main Chat on a phone or a tablet with a visible Rail.
+			env := core.Environment{OS: core.OSAndroid, Idiom: tc.idiom, ReduceMotion: true}
+			app := nsgotest.Start(t, root, nsgotest.Size(tc.width, tc.height), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+			readyNavigation(t, app)
+			entry := "id:rail-sessions"
+			if tc.idiom == core.IdiomPhone {
+				app.Press("id:bot-default")
+				expectNativeRoute(t, app, `{"action":"openSession","botId":"default"}`, "/b/default")
+				embeddedRoute(app, "/b/default")
+				entry = "id:bot-header-menu"
+			} else if tc.name == "collapsed-drawer" {
+				app.Press("id:collapse-drawer")
+			}
+			checkSelection := func(page, want string) {
+				t.Helper()
+				if tc.idiom == core.IdiomPhone {
+					props := app.FindMounted("id:tab-bar").NativeProps
+					items, _ := props["items"].([]any)
+					if len(items) != 4 || items[0].(map[string]any)["title"] != "Bots" || props["selectedIndex"] != float64(0) {
+						t.Errorf("%s: expected Bots in the four-item bar, got %d items and index %v", page, len(items), props["selectedIndex"])
+					}
+					return
+				}
+				var selected []string
+				for _, id := range []string{"bots", "board", "integrations", "settings", "sessions"} {
+					if app.Find("id:rail-" + id).Props.Selected {
+						selected = append(selected, id)
+					}
+				}
+				if len(selected) != 1 || selected[0] != want {
+					t.Errorf("%s: Rail selected %v, want only %s", page, selected, want)
+				}
+			}
+			checkSelection("Chat", "bots")
+			// When All sessions opens the global list and the user filters by Bot.
+			app.Press(entry)
+			app.Press("id:sessions-sheet >> text:All sessions")
+			expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
+			app.Find("id:sessions-view")
+			checkSelection("All sessions", "sessions")
+			app.AccessibilityAction("id:sessions-bot-filter", core.ActionActivate)
+			app.Press("role:menuitem Dex")
+			expectNativeRoute(t, app, `{"action":"openAllSessions","botId":"default"}`, "/sessions?bot=default")
+			checkSelection("Filtered sessions", "sessions")
+			// Then system Back restores the Chat and its single destination.
+			app.Back()
+			app.Find("id:route-header >> text:Dex")
+			checkSelection("Back", "bots")
+		})
+	}
+}
+
 func TestUserReturnsToTheAndroidSessionFromBotSettingsAndBoard(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
