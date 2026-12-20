@@ -95,3 +95,32 @@ func TestGoOARProcessCancellation(t *testing.T) {
 		t.Fatal("process did not stop after cancellation")
 	}
 }
+
+func TestGoOARAgyProcessLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	agy := filepath.Join(dir, "agy")
+	if err := os.WriteFile(agy, []byte("#!/bin/sh\nprintf '%s\\n' '{\"type\":\"message\",\"result\":\"OK\"}'\nprintf '%s\\n' 'agy diagnostic' >&2\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	proc, err := StartGoOAR(t.Context(), "agy", agy, []string{"--output-format", "stream-json"}, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, readErr := io.ReadAll(proc.Stdout)
+	errOut, errRead := io.ReadAll(proc.Stderr)
+	exitCode, waitErr := proc.Wait()
+	if readErr != nil || errRead != nil || waitErr != nil || exitCode != 0 {
+		t.Fatalf("agy process: stdout=%q stderr=%q exit=%d wait=%v read=%v/%v", out, errOut, exitCode, waitErr, readErr, errRead)
+	}
+	if !strings.Contains(string(out), "OK") || !strings.Contains(string(errOut), "agy diagnostic") {
+		t.Fatalf("agy output=%q stderr=%q", out, errOut)
+	}
+	var transcript strings.Builder
+	if err := RelayGoOAR(t.Context(), "agy", dir, "agy-session", strings.NewReader(string(out)), &transcript); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(transcript.String(), `"sessionId":"agy-session"`) {
+		t.Fatalf("transcript=%s", transcript.String())
+	}
+}
