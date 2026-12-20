@@ -310,7 +310,7 @@ func (s *Session) Command(c Command) Result {
 		return Result{Code: "session_cancelled", Reason: "session is cancelled"}
 	}
 	switch c.Action {
-	case "start", "resume":
+	case "start", "resume", "prompt", "steer", "queue", "withdraw", "stop_task", "abort", "dispose", "compact", "goal_set", "goal_read", "goal_clear", "configure":
 		return Result{Accepted: true, SessionID: s.id}
 	case "cancel":
 		s.cancelled = true
@@ -344,7 +344,7 @@ func (a BasicAdaptor) Cancel(s *Session) Result           { return s.Cancel() }
 type CodexAdaptor struct{ BasicAdaptor }
 
 func NewCodexAdaptor() CodexAdaptor {
-	return CodexAdaptor{BasicAdaptor{Runtime: "codex", Capabilities: map[string]bool{"resume": true, "cancel": true}}}
+	return CodexAdaptor{BasicAdaptor{Runtime: "codex", Capabilities: map[string]bool{"resume": true, "cancel": true, "prompt": true, "steer": true, "queue": true, "withdraw": true, "stop_task": true, "abort": true, "dispose": true, "compact": true, "goal_set": true, "goal_read": true, "goal_clear": true, "configure": true}}}
 }
 func (a CodexAdaptor) Command(c Command) ([]byte, error) { return EncodeCommand(c) }
 func (a CodexAdaptor) ParseProviderLine(b []byte) (Record, error) {
@@ -354,7 +354,7 @@ func (a CodexAdaptor) ParseProviderLine(b []byte) (Record, error) {
 type AgyAdaptor struct{ BasicAdaptor }
 
 func NewAgyAdaptor() AgyAdaptor {
-	return AgyAdaptor{BasicAdaptor{Runtime: "agy", Capabilities: map[string]bool{"resume": true, "cancel": true}}}
+	return AgyAdaptor{BasicAdaptor{Runtime: "agy", Capabilities: map[string]bool{"resume": true, "cancel": true, "prompt": true, "steer": true, "queue": true, "withdraw": true, "stop_task": true, "abort": true, "dispose": true, "compact": true, "goal_set": true, "goal_read": true, "goal_clear": true, "configure": true}}}
 }
 func (a AgyAdaptor) Command(c Command) ([]byte, error) { return EncodeCommand(c) }
 func (a AgyAdaptor) ParseProviderLine(b []byte) (Record, error) {

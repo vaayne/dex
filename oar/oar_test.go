@@ -185,7 +185,7 @@ func TestProtocolSurface(t *testing.T) {
 			}
 		}
 	}
-	for _, action := range []string{"start", "resume", "cancel"} {
+	for _, action := range []string{"start", "resume", "cancel", "prompt", "steer", "queue", "withdraw", "stop_task", "abort", "dispose", "compact", "goal_set", "goal_read", "goal_clear", "configure"} {
 		out, err := DispatchCommand(Start("surface"), mustCommand(t, Command{Action: action, RequestID: action}))
 		if err != nil || len(out) == 0 {
 			t.Fatalf("%s: %s %v", action, out, err)
