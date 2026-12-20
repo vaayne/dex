@@ -13,7 +13,8 @@ This document states what the Go OAR package actually implements today. It is no
 
 ## Not implemented yet
 
-- `internal/engine` still executes the configured OAR CLI (`oar run --json ...`) for OAR providers, locally and on remote Runners. The Go package provides validated process primitives (`Detect`, `StartProcess`, `Relay`), but no Go implementation of the OAR CLI `run` command exists yet, so the engine is not cut over. A regression test (`TestEngineNeverHandsOARArgsToNativeProvider`) guards against passing OAR CLI arguments to native `codex`/`agy` binaries.
+- Local Codex OAR runs are now driven by the Go app-server client (`oar/codex_appserver.go`, `internal/engine/cli_launcher.go`): OAR run arguments are parsed, `codex app-server` is launched and its RPC notifications are relayed live as OAR JSONL frames with a terminal outcome; resume uses `thread/resume`. Covered by `TestCodexAppServerRunRelaysOARFramesAndResume`, `TestGoCodexOARDrivesEnginePromptAndResume`, `TestGoCodexOARProcessCancelsOnContext`.
+- Still on the Node OAR CLI: Agy runs, remote Runners, and installation/models/account probes.
 - No MacMini end-to-end run through the Go OAR adaptor or engine exists. `docs/oar-macmini-validation.md` records only early direct provider CLI probes.
 - Deferred scope (v1 exclusions, triggers in `docs/oar-contract-mapping.md`): installation/update, login/logout, account usage/quota reset, inventory, model listing/dictation, provider-auth facade, orientation/shell-environment/brand/open-step/status/side-question host helpers.
 

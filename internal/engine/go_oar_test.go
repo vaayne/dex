@@ -56,7 +56,7 @@ func TestEngineNeverHandsOARArgsToNativeProvider(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	// The configured OAR command is a fixture shell script, like the engine tests.
-	oar := filepath.Join(dir, "oar")
+	oar := filepath.Join(dir, "custom-cli")
 	if err := os.WriteFile(oar, []byte("#!/bin/sh\nprintf '%s\\n' '{\"kind\":\"frame\",\"sessionId\":\"s1\",\"body\":{\"events\":[{\"kind\":\"text_delta\",\"text\":\"ok\"}]}}'\nprintf '%s\\n' '{\"outcome\":{\"kind\":\"completed\"}}'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
