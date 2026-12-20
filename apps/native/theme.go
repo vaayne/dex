@@ -16,6 +16,11 @@ func iphoneNav(cx *core.Scope) bool {
 	return !showSidebarDrawer(cx) && windowLayoutTier(cx.Env().Window()) == tierMobile
 }
 
+// Above this scale the two title lines no longer fit the 44 pt toolbar.
+func largeIPhoneText(cx *core.Scope) bool {
+	return iphoneNav(cx) && cx.Env().FontScale() > 1.2
+}
+
 // showSidebarDrawer reports whether the desktop-style sidebar drawer is
 // mounted. Only iPhone excludes it; iPad, Android, and macOS keep their
 // existing drawer path. It keys on the device idiom, not the window tier,

@@ -791,12 +791,14 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 	}
 	heading := func(cx *core.Scope) core.Node {
 		style := core.Style{Padding: core.Symmetric(4, 20), FlexShrink: core.NoShrink}
+		var titleScale float32
 		if iphoneNav(cx) {
+			titleScale = 1.1
 			style.Padding = core.Symmetric(0, 8)
 			style.FlexShrink = core.Shrink(1)
 		}
 		return core.View{TestID: "route-header", Style: style, Children: []core.Node{
-			core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle}, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, MaxLines: 1, MaxFontSizeMultiplier: titleScale, Style: core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle}, StyleFunc: ui.Colored(colors.Text)},
 		}}
 	}
 	content := []core.Node{
@@ -861,7 +863,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			if cx.Env().RTL() {
 				icon = lucide.ChevronRight
 			}
-			if r := active(); r.kind == routeChat && r.sessionID == 0 && !activeOverlay() {
+			if r := active(); r.kind == routeChat && r.sessionID == 0 && !activeOverlay() && !largeIPhoneText(cx) {
 				return base.Button{TestID: "mobile-back", Label: locales.TabBots(cx), OnPress: func(core.PressEvent) { back() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(sizes.Target), MinWidth: core.Pt(sizes.Target)}, Children: []core.Node{
 					ui.Icon(icon, sizes.HeaderIcon, colors.Accent), core.Text{Content: locales.TabBots(cx), Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Accent)},
 				}}

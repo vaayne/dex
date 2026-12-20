@@ -274,7 +274,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 	var nameNode core.Node = core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: 1, Style: text, StyleFunc: ui.Colored(colors.Text)}
 	if title == nil {
 		nameNode = core.Text{Content: botName, MaxLines: 1, Style: text, StyleFunc: ui.Colored(colors.Muted)}
-	} else if !onMain && iphoneNav(cx) {
+	} else if !onMain && iphoneNav(cx) && !largeIPhoneText(cx) {
 		nameNode = core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 			core.Text{Content: botName, MaxLines: 1, Style: text, StyleFunc: ui.Colored(colors.Text)},
 			core.Text{ContentFunc: title, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{TextOverflow: core.EllipsizeTail}), StyleFunc: ui.Colored(colors.Muted)},
@@ -310,7 +310,7 @@ func (s *workspaceShell) botHeaderMenu(cx *core.Scope, botID string, onMain bool
 			return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}}
 		},
 		Children: []core.Node{
-			s.botAvatarNode(botID, 22),
+			core.Show{When: func() bool { return !largeIPhoneText(cx) }, Then: func(*core.Scope) core.Node { return s.botAvatarNode(botID, 22) }},
 			nameNode,
 			ui.Icon(lucide.ChevronDown, 14, colors.Muted),
 		},
@@ -629,7 +629,7 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, t
 
 func (s *workspaceShell) newSessionButton(cx *core.Scope, size core.Points) core.Node {
 	create := func() { s.action(nativeAction{Action: "newSession", BotID: s.activeRoute().botID}) }
-	if iphoneNav(cx) {
+	if iphoneNav(cx) && !largeIPhoneText(cx) {
 		return ui.Button{TestID: "new-isolated-session", Icon: lucide.Plus, Text: locales.NewIsolatedSession(cx), Variant: ui.ButtonPrimary, OnPress: create}
 	}
 	return ui.IconButton{TestID: "new-isolated-session", Label: locales.NewIsolatedSession(cx), Icon: lucide.SquarePen, Size: size, IconSize: shellSizes(cx).HeaderIcon,

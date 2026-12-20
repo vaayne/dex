@@ -1165,6 +1165,14 @@ func TestUserNavigatesFromIPhoneChatThroughMoreAndSessions(t *testing.T) {
 	}
 	embeddedRoute(app, "/b/default/s/2")
 	app.WaitFor("id:bot-header-menu >> text:Review", time.Second)
+	// At accessibility sizes the sheet action must still fit on the screen.
+	env.FontScale = 2.3
+	app.SetEnvironment(env)
+	app.Press("id:bot-header-menu")
+	if frame := app.Find("id:new-isolated-session").WindowFrame(); frame.Origin.X+frame.Size.Width > 393 || frame.Size.Width < 44 {
+		t.Fatalf("new Session action at large text size = %+v", frame)
+	}
+	app.Back()
 	app.Press("id:mobile-back")
 	embeddedRoute(app, "/b/default")
 	app.Press("id:mobile-back")
