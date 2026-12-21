@@ -21,7 +21,7 @@ type workspaceHost struct {
 	route       string
 	shares      []sharedDraft
 	onShare     func()
-	status      nativeStatus
+	status      *nativeStatus
 	nativeStore *workspaceStore
 	pane        *webview.HostController
 	navigate    func(string) bool

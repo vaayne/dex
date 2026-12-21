@@ -164,12 +164,17 @@ not UI state. Quick Ask and the native store use the same workspace client.
   origin or local relay. It checks the callback and nonce before sending
   `dex-native-oauth-result`. A pane reset or unmount cancels pending OAuth.
   The pane uses the platform file picker.
-- **Notifications:** The native store seeds open `ask_user` questions on its first
+- **Notifications and Live Activities:** The native store seeds open `ask_user` questions on its first
   load. It notifies only for new IDs. Web reports new live `notify_user` items
   when Chat is inactive or in the background. Initial and historical items
   do not send notifications. Notification actions focus the app
   and open the Session only if the workspace tag matches. Dex does not switch
-  workspaces. The app icon badge follows the Board attention count.
+  workspaces. The app icon badge follows the Board attention count. The
+  `dex_status` Home Screen widget keeps the workspace summary. Live Activities
+  track only Bot Main sessions (one per active Bot) with live phase, tool
+  progress, elapsed timer, stalled state, and Lock Screen / Dynamic Island
+  actions to stop a running turn or answer an open question (up to three
+  options).
 - **Share intake:** Dex holds mobile text, links, images, and PDFs for the
   active workspace. It reads at most 10 files and 10 MiB per batch. Switching
   workspaces drops pending shares. Dex opens Main for the active Bot or the
