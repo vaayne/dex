@@ -104,11 +104,6 @@ rl.on("line", (line) => {
       send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "warm-sess-" + stats.opens, event: { kind: "text_delta", text: "ok:" + stats.inputs.length } } });
       send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "warm-sess-" + stats.opens, event: { kind: "turn_ended", outcome: { kind: "completed" } } } });
       break;
-    case "session.withdraw":
-      stats.withdraws.push(p.inputId);
-      save();
-      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted", seq: 3 } });
-      break;
     case "session.stopTask":
       stats.stopTasks.push(p.taskId);
       save();
@@ -146,7 +141,6 @@ rl.on("close", () => process.exit(0));
 			Text    string `json:"text"`
 			InputID string `json:"inputId"`
 		} `json:"steers"`
-		Withdraws []string `json:"withdraws"`
 		StopTasks []string `json:"stopTasks"`
 		Aborts    int      `json:"aborts"`
 		Closes    int      `json:"closes"`
@@ -251,21 +245,18 @@ rl.on("close", () => process.exit(0));
 		t.Fatal("turn 4 did not start")
 	}
 
-	if out, err := a.WithdrawDexOAR(t.Context(), ref, "queued-1"); err != nil || out.Kind != "accepted" {
-		t.Fatalf("WithdrawDexOAR = (%+v, %v)", out, err)
-	}
 	if out, err := a.StopDexOARTask(t.Context(), ref, "task-1"); err != nil || out.Kind != "accepted" {
 		t.Fatalf("StopDexOARTask = (%+v, %v)", out, err)
 	}
-	if out, err := a.SteerDexOAR(t.Context(), ref, "focus", "steer-1"); err != nil || out.Kind != "accepted" {
-		t.Fatalf("SteerDexOAR = (%+v, %v)", out, err)
+	if out, err := a.SteerDexOARInput(t.Context(), ref, Input{Content: "focus", RequestID: "steer-1", Model: ModelRef{Provider: p.ID, ModelID: "m2"}}); err != nil || out.Kind != "accepted" {
+		t.Fatalf("SteerDexOARInput = (%+v, %v)", out, err)
 	}
 
 	res4 := <-done
 	if res4.fail != "" || !strings.Contains(res4.ans, "steered:focus") {
 		t.Fatalf("turn 4: %+v", res4)
 	}
-	if s := readStats(); s.Opens != 1 || len(s.Steers) != 1 || len(s.Withdraws) != 1 || len(s.StopTasks) != 1 {
+	if s := readStats(); s.Opens != 1 || len(s.Steers) != 1 || len(s.StopTasks) != 1 {
 		t.Fatalf("after turn 4 stats=%+v", s)
 	}
 

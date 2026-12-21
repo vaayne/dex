@@ -56,13 +56,16 @@ interface ActiveSession {
   unsubscribe: () => void;
 }
 
-const OAR_VERSION = "0.156.0";
+declare const __OAR_VERSION__: string;
+const OAR_VERSION = typeof __OAR_VERSION__ === "string" ? __OAR_VERSION__ : "unknown";
 const sessions = new Map<string, ActiveSession>();
 const activeLogins = new Map<string, AbortController>();
 let shuttingDown = false;
 
 function send(msg: Record<string, unknown>): void {
-  process.stdout.write(`${JSON.stringify(msg)}\n`);
+  process.stdout.write(
+    `${JSON.stringify(msg, (_key, v) => (typeof v === "bigint" ? v.toString() : v))}\n`,
+  );
 }
 
 function sendResult(id: JsonRpcId, result: unknown): void {
@@ -81,12 +84,6 @@ function notify(method: string, params: Record<string, unknown>): void {
 
 function log(msg: string): void {
   process.stderr.write(`[dex-oar] ${msg}\n`);
-}
-
-function safeJson(value: unknown): unknown {
-  return JSON.parse(
-    JSON.stringify(value, (_key, v) => (typeof v === "bigint" ? v.toString() : v)),
-  );
 }
 
 function getRuntime(runtimeId: string): Runtime {
@@ -133,7 +130,6 @@ function serializeCapabilities(rt: Runtime, inst: AvailableInstallation, session
     declared: decl,
     methods: {
       steer: typeof session.steer === "function",
-      withdraw: typeof session.withdraw === "function",
       compact: typeof session.compact === "function",
       configure: typeof session.configure === "function",
       stopTask: typeof session.stopTask === "function",
@@ -171,7 +167,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
           }
         }),
       );
-      return safeJson(rows);
+      return rows;
     }
 
     case "runtime.accountStatus": {
@@ -191,7 +187,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
           }
         }),
       );
-      return safeJson(rows);
+      return rows;
     }
 
     case "runtime.accountUsage": {
@@ -203,7 +199,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       }
       const inst = await probeAvailable(rt, timeoutMs);
       const accountUsage = await rt.accountUsage(inst, { timeoutMs });
-      return safeJson({ runtimeId: rt.id, accountUsage });
+      return { runtimeId: rt.id, accountUsage };
     }
 
     case "runtime.models": {
@@ -216,7 +212,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       }
       const inst = await probeAvailable(rt, timeoutMs);
       const models = await rt.listModels(inst, { cwd, timeoutMs });
-      return safeJson({ runtimeId: rt.id, models });
+      return { runtimeId: rt.id, models };
     }
 
     case "runtime.install": {
@@ -225,10 +221,10 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       const line = typeof params.line === "string" && params.line ? params.line : undefined;
       const rt = getRuntime(runtimeId);
       if (!rt.install) {
-        return safeJson({ runtimeId: rt.id, result: { kind: "unsupported", reason: "configuration" } });
+        return { runtimeId: rt.id, result: { kind: "unsupported", reason: "configuration" } };
       }
       const result = await rt.install({ timeoutMs, ...(line ? { line } : {}) });
-      return safeJson({ runtimeId: rt.id, result });
+      return { runtimeId: rt.id, result };
     }
 
     case "runtime.login": {
@@ -238,7 +234,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       const loginId = typeof params.handleId === "string" && params.handleId ? params.handleId : crypto.randomUUID();
       const rt = getRuntime(runtimeId);
       if (!rt.login) {
-        return safeJson({ runtimeId: rt.id, result: { kind: "unsupported", reason: "unsupported_installation" } });
+        return { runtimeId: rt.id, result: { kind: "unsupported", reason: "unsupported_installation" } };
       }
       const inst = await probeAvailable(rt);
       const controller = new AbortController();
@@ -250,7 +246,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
           {
             signal: controller.signal,
             onEvent: (event) => {
-              notify("session.event", { handleId: loginId, sessionId: loginId, event: safeJson({ kind: "login_event", event }) });
+              notify("session.event", { handleId: loginId, sessionId: loginId, event: { kind: "login_event", event } });
             },
             prompt: () => {
               manualRequired = true;
@@ -261,12 +257,12 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
           { openBrowser, timeoutMs },
         );
         if (manualRequired) {
-          return safeJson({ runtimeId: rt.id, result: { kind: "manual" } });
+          return { runtimeId: rt.id, result: { kind: "manual" } };
         }
-        return safeJson({ runtimeId: rt.id, result });
+        return { runtimeId: rt.id, result };
       } catch (err) {
         if (manualRequired) {
-          return safeJson({ runtimeId: rt.id, result: { kind: "manual" } });
+          return { runtimeId: rt.id, result: { kind: "manual" } };
         }
         throw err;
       } finally {
@@ -289,15 +285,11 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       if (!cwd) throw new Error("cwd is required");
       const rt = getRuntime(runtimeId);
       const inst = await probeAvailable(rt);
-      const forkOpt =
-        params.fork === true
-          ? {}
-          : params.fork && typeof params.fork === "object" && !Array.isArray(params.fork)
-            ? (() => {
-                const through = (params.fork as Record<string, unknown>).through;
-                return typeof through === "string" && through ? { through } : {};
-              })()
-            : undefined;
+      let forkOpt: { through?: string } | undefined;
+      if (params.fork && typeof params.fork === "object" && !Array.isArray(params.fork)) {
+        const through = (params.fork as Record<string, unknown>).through;
+        forkOpt = typeof through === "string" && through ? { through } : {};
+      }
       const opts: SessionOptions = {
         cwd,
         ...(typeof params.model === "string" && params.model ? { model: params.model } : {}),
@@ -330,16 +322,16 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
         throw new Error(`handleId already active: ${handleId}`);
       }
       const unsubscribe = session.events((event) => {
-        notify("session.event", { handleId, sessionId: session.id, event: safeJson(event) });
+        notify("session.event", { handleId, sessionId: session.id, event });
       });
       sessions.set(handleId, { handleId, runtimeId: rt.id, session, unsubscribe });
-      return safeJson({
+      return {
         handleId,
         sessionId: session.id,
         runtimeId: rt.id,
         capabilities: serializeCapabilities(rt, inst, session),
         placement: session.placement,
-      });
+      };
     }
 
     case "session.input": {
@@ -356,22 +348,9 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
         if (!active.session.steer) {
           throw new Error(`runtime ${active.runtimeId} session does not support steer`);
         }
-        return safeJson(await active.session.steer(text, opts));
+        return await active.session.steer(text, opts);
       }
-      if (mode === "queue") {
-        return safeJson(await active.session.queue(text, opts));
-      }
-      return safeJson(await active.session.prompt(text, opts));
-    }
-
-    case "session.withdraw": {
-      const active = getSession(params.handleId);
-      if (!active.session.withdraw) {
-        throw new Error(`runtime ${active.runtimeId} session does not support withdraw`);
-      }
-      const inputId = typeof params.inputId === "string" ? params.inputId : "";
-      if (!inputId) throw new Error("inputId is required");
-      return safeJson(await active.session.withdraw(inputId));
+      return await active.session.prompt(text, opts);
     }
 
     case "session.configure": {
@@ -383,7 +362,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
         ...(typeof params.model === "string" && params.model ? { model: params.model } : {}),
         ...(typeof params.effort === "string" && params.effort ? { effort: params.effort } : {}),
       };
-      return safeJson(await active.session.configure(config));
+      return await active.session.configure(config);
     }
 
     case "session.stopTask": {
@@ -393,7 +372,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       }
       const taskId = typeof params.taskId === "string" ? params.taskId : "";
       if (!taskId) throw new Error("taskId is required");
-      return safeJson(await active.session.stopTask(taskId));
+      return await active.session.stopTask(taskId);
     }
 
     case "session.compact": {
@@ -402,18 +381,17 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
         throw new Error(`runtime ${active.runtimeId} session does not support compact`);
       }
       const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 60000;
-      const outcome = await active.session.compact({ timeoutMs });
-      return safeJson(outcome);
+      return await active.session.compact({ timeoutMs });
     }
 
     case "session.abort": {
       const active = getSession(params.handleId);
-      return safeJson(await active.session.abort());
+      return await active.session.abort();
     }
 
     case "session.status": {
       const active = getSession(params.handleId);
-      return safeJson(active.session.status());
+      return active.session.status();
     }
 
     case "session.contextBreakdown": {
@@ -421,7 +399,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       if (typeof active.session.contextBreakdown !== "function") {
         throw new Error(`runtime ${active.runtimeId} session does not support contextBreakdown`);
       }
-      return safeJson(await active.session.contextBreakdown());
+      return await active.session.contextBreakdown();
     }
 
     case "session.resources": {
@@ -429,7 +407,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       if (typeof active.session.resources !== "function") {
         throw new Error(`runtime ${active.runtimeId} session does not support resources`);
       }
-      return safeJson(await active.session.resources());
+      return await active.session.resources();
     }
 
     case "session.close": {

@@ -109,8 +109,8 @@ func TestUserCallsEmbeddedDexOAROverOutboundConnection(t *testing.T) {
 	if !ping.OK {
 		t.Fatalf("Ping OK = false: %+v", ping)
 	}
-	if len(ping.Runtimes) != 13 {
-		t.Fatalf("Ping runtimes len = %d, want 13: %+v", len(ping.Runtimes), ping.Runtimes)
+	if len(ping.Runtimes) != 14 {
+		t.Fatalf("Ping runtimes len = %d, want 14: %+v", len(ping.Runtimes), ping.Runtimes)
 	}
 	major, err := dexoar.ParseNodeMajor(ping.NodeVersion)
 	if err != nil || major < dexoar.MinNodeMajor {

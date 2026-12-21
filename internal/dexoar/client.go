@@ -66,7 +66,7 @@ type Client struct {
 	pgid             int
 	stdin            *os.File
 	stdout           *os.File
-	stderr           *lockedStderr
+	stderr           *cliproc.StderrTail
 	gracefulShutdown time.Duration
 	killTimeout      time.Duration
 
@@ -121,7 +121,7 @@ func Start(ctx context.Context, cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("create dex-oar stdout pipe: %w", err)
 	}
 
-	stderr := new(lockedStderr)
+	stderr := new(cliproc.StderrTail)
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), nodeProgram, scriptPath) //nolint:gosec // Node binary and script path are validated or embedded.
 	cmd.Stdin = stdinR
 	cmd.Stdout = stdoutW
@@ -402,20 +402,17 @@ func (c *Client) OpenSession(ctx context.Context, params OpenParams, onEvent fun
 		params.HandleID = uuid.NewV4().String()
 	}
 	handleID := params.HandleID
+	var unsub func()
 	if onEvent != nil {
-		c.listenersMu.Lock()
-		c.listeners[handleID] = onEvent
-		c.listenersMu.Unlock()
+		unsub = c.Subscribe(handleID, onEvent)
 	}
 	c.activeSessions.Add(1)
 
 	var res OpenResult
 	if err := c.Call(ctx, "session.open", params, &res); err != nil {
 		c.activeSessions.Add(-1)
-		if onEvent != nil {
-			c.listenersMu.Lock()
-			delete(c.listeners, handleID)
-			c.listenersMu.Unlock()
+		if unsub != nil {
+			unsub()
 		}
 		return OpenResult{}, err
 	}
@@ -432,10 +429,7 @@ func (c *Client) CloseSession(ctx context.Context, handleID string) error {
 			c.activeSessions.Store(0)
 		}
 	}()
-	params := struct {
-		HandleID string `json:"handleId"`
-	}{HandleID: handleID}
-	return c.Call(ctx, "session.close", params, nil)
+	return c.Call(ctx, "session.close", handleParams{HandleID: handleID}, nil)
 }
 
 // Close stops the daemon gracefully via stdin EOF, escalating to SIGTERM and SIGKILL
@@ -481,39 +475,7 @@ func (c *Client) Err() error {
 	return c.exitErr
 }
 
-// Stderr returns the retained stderr tail captured from the daemon process.
-func (c *Client) Stderr() string {
-	return c.stderr.String()
-}
-
 // Pgid returns the process group ID of the daemon process.
 func (c *Client) Pgid() int {
 	return c.pgid
-}
-
-type lockedStderr struct {
-	mu  sync.Mutex
-	buf []byte
-}
-
-func (b *lockedStderr) Write(data []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	const size = cliproc.StderrLimit
-	n := len(data)
-	if n >= size {
-		b.buf = append(b.buf[:0], data[n-size:]...)
-	} else {
-		if extra := len(b.buf) + n - size; extra > 0 {
-			b.buf = b.buf[:copy(b.buf, b.buf[extra:])]
-		}
-		b.buf = append(b.buf, data...)
-	}
-	return n, nil
-}
-
-func (b *lockedStderr) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return strings.ToValidUTF8(string(b.buf), "?")
 }

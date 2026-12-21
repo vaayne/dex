@@ -113,8 +113,10 @@ func (s *Service) queueCompact(ctx context.Context, r engine.TaskContext, caller
 		if err != nil {
 			return err
 		}
-		if options.CLI && !s.engine.Catalog.CachedOARSupportsCompact(options.Model.Provider) {
-			return ErrCLICompact
+		if options.CLI {
+			if caps, ok := s.engine.Catalog.CachedOARCapabilities(options.Model.Provider); !ok || !caps.Compact {
+				return ErrCLICompact
+			}
 		}
 		args, err := json.Marshal(queuedCompact{Instructions: instructions})
 		if err != nil {

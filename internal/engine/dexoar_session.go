@@ -6,8 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
-	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -82,7 +81,6 @@ type dexOARHandle struct {
 	effort     string
 	openedCaps dexoar.OpenedCapabilities
 	active     bool
-	lastUsed   time.Time
 	idleTimer  *time.Timer
 	cleanup    func()
 	closeOnce  sync.Once
@@ -186,12 +184,7 @@ func (h *dexOARHandle) applyTaskEvent(kind string, raw jsontext.Value) bool {
 }
 
 func (h *dexOARHandle) removeTaskOrderLocked(taskID string) {
-	for i, id := range h.taskOrder {
-		if id == taskID {
-			h.taskOrder = append(h.taskOrder[:i], h.taskOrder[i+1:]...)
-			return
-		}
-	}
+	h.taskOrder = slices.DeleteFunc(h.taskOrder, func(id string) bool { return id == taskID })
 }
 
 func (h *dexOARHandle) clearTurnState() {
@@ -347,7 +340,6 @@ func (p *dexOARPool) releaseIdle(ctx context.Context, ref Ref, h *dexOARHandle) 
 	}
 	h.stopIdleTimer()
 	h.active = false
-	h.lastUsed = time.Now()
 	timeout := cmp.Or(p.idleTimeout, defaultDexOARIdleLimit)
 	idleCtx := context.WithoutCancel(ctx)
 	h.idleTimer = time.AfterFunc(timeout, func() {
@@ -461,49 +453,30 @@ func (a *Bots) dexOARPool() *dexOARPool {
 	return a.dexoarPool
 }
 
-func (a *Bots) dexOARBridgeToken(ref Ref, command, url string) string {
+func (a *Bots) existingDexOARPool() *dexOARPool {
 	a.mu.Lock()
 	pool := a.dexoarPool
 	a.mu.Unlock()
-	if pool == nil {
-		return ""
+	return pool
+}
+
+func (a *Bots) dexOARBridgeToken(ref Ref, command, url string) string {
+	if pool := a.existingDexOARPool(); pool != nil {
+		return pool.bridgeToken(ref, command, url)
 	}
-	return pool.bridgeToken(ref, command, url)
+	return ""
 }
 
 func (a *Bots) evictDexOARBot(ctx context.Context, botID string) {
-	a.mu.Lock()
-	pool := a.dexoarPool
-	a.mu.Unlock()
-	if pool != nil {
+	if pool := a.existingDexOARPool(); pool != nil {
 		pool.evictBot(ctx, botID)
 	}
 }
 
 func (a *Bots) closeDexOARPool(ctx context.Context) {
-	a.mu.Lock()
-	pool := a.dexoarPool
-	a.mu.Unlock()
-	if pool != nil {
+	if pool := a.existingDexOARPool(); pool != nil {
 		pool.closeAll(ctx)
 	}
-}
-
-// SteerDexOAR sends a mid-turn steering message to an active dex-oar session handle.
-func (a *Bots) SteerDexOAR(ctx context.Context, ref Ref, text, inputID string) (dexoar.ControlOutcome, error) {
-	h, active, ok := a.dexOARPool().lookup(ref)
-	if !ok || !active {
-		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
-	}
-	if !h.openedCaps.Methods.Steer {
-		return dexoar.ControlOutcome{}, ErrDexOARUnsupportedControl
-	}
-	return h.api.Input(ctx, dexoar.InputParams{
-		HandleID: h.handleID,
-		Text:     text,
-		Mode:     "steer",
-		InputID:  inputID,
-	})
 }
 
 // SteerDexOARInput stages any attachments and sends a mid-turn steering input
@@ -530,7 +503,7 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 		}
 		target, err := envs.byID(ctx, input.RunnerID)
 		if err == nil && envs.status(ctx, input.RunnerID) == "offline" {
-			err = fmt.Errorf("%w: %w", runner.ErrUnavailable, outbound.ErrOffline)
+			err = errors.Join(runner.ErrUnavailable, outbound.ErrOffline)
 		}
 		if err != nil {
 			return dexoar.ControlOutcome{}, err
@@ -542,23 +515,13 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 		supportsImages := h.openedCaps.Session.Images || (h.openedCaps.Declared != nil && h.openedCaps.Declared.Images)
 		var rawImages []cliImageContent
 		text, rawImages = a.cliPromptContent(text, CLIRequest{Attachments: input.Attachments}, supportsImages)
-		if len(rawImages) > 0 {
-			remote, _ := h.conn.(*outbound.Client)
-			imgDir, imgCleanup, err := cliTempDir(ctx, remote, "dex-oar-steer-img-")
-			if err != nil {
-				return dexoar.ControlOutcome{}, fmt.Errorf("could not create the OAR temporary directory: %w", err)
-			}
-			images = make([]dexoar.InputImage, 0, len(rawImages))
-			for i, img := range rawImages {
-				file := path.Join(imgDir, fmt.Sprintf("image-%d.%s", i+1, strings.TrimPrefix(img.MimeType, "image/")))
-				if err := writeCLIFile(ctx, remote, file, img.Data); err != nil {
-					imgCleanup()
-					return dexoar.ControlOutcome{}, fmt.Errorf("could not prepare OAR steering images: %w", err)
-				}
-				images = append(images, dexoar.InputImage{Path: file, MediaType: img.MimeType})
-			}
-			h.addTurnCleanup(imgCleanup)
+		remote, _ := h.conn.(*outbound.Client)
+		var imgCleanup func()
+		images, imgCleanup, err = stageDexOARImages(ctx, remote, "dex-oar-steer-img-", rawImages)
+		if err != nil {
+			return dexoar.ControlOutcome{}, err
 		}
+		h.addTurnCleanup(imgCleanup)
 	}
 	return h.api.Input(ctx, dexoar.InputParams{
 		HandleID: h.handleID,
@@ -569,15 +532,32 @@ func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexo
 	})
 }
 
-// RecordCLISteer appends a display-only entry for an accepted mid-turn CLI steer so
-// the transcript preserves the user input immediately without queuing a second turn.
-func (a *Bots) RecordCLISteer(ctx context.Context, ref Ref, input Input) error {
+func (a *Bots) recordCLIEntry(ctx context.Context, ref Ref, requestID, kind string, payload any) error {
 	conversation, release, err := a.acquireConversation(ctx, ref, false)
 	if err != nil {
 		return err
 	}
 	defer release()
-	meta := inputMetadata{
+	data, err := durable.ToJsonValue(payload)
+	if err != nil {
+		return err
+	}
+	sub, err := conversation.Submit(ctx, durable.SubmissionDraft{
+		Type:      durable.SubmissionTypeWrite,
+		RequestId: &requestID,
+		Entry:     &durable.EntryDraft{Kind: kind, Data: data},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = sub.Wait(ctx)
+	return err
+}
+
+// RecordCLISteer appends a display-only entry for an accepted mid-turn CLI steer so
+// the transcript preserves the user input immediately without queuing a second turn.
+func (a *Bots) RecordCLISteer(ctx context.Context, ref Ref, input Input) error {
+	return a.recordCLIEntry(ctx, ref, input.RequestID, cliSteerKind, inputMetadata{
 		RequestID:   input.RequestID,
 		Content:     input.Content,
 		HasTask:     input.TaskContext != "",
@@ -587,21 +567,7 @@ func (a *Bots) RecordCLISteer(ctx context.Context, ref Ref, input Input) error {
 		Source:      input.Source,
 		Attachments: input.Attachments,
 		Title:       input.Title,
-	}
-	data, err := durable.ToJsonValue(meta)
-	if err != nil {
-		return err
-	}
-	sub, err := conversation.Submit(ctx, durable.SubmissionDraft{
-		Type:      durable.SubmissionTypeWrite,
-		RequestId: &input.RequestID,
-		Entry:     &durable.EntryDraft{Kind: cliSteerKind, Data: data},
 	})
-	if err != nil {
-		return err
-	}
-	_, err = sub.Wait(ctx)
-	return err
 }
 
 // RecordCLICompaction appends a display-only compaction boundary entry after a
@@ -610,44 +576,11 @@ func (a *Bots) RecordCLICompaction(ctx context.Context, ref Ref, requestID strin
 	if ref.ID == 0 {
 		return nil
 	}
-	conversation, release, err := a.acquireConversation(ctx, ref, false)
-	if err != nil {
-		return err
-	}
-	defer release()
-	data, err := durable.ToJsonValue(compactionNote{})
-	if err != nil {
-		return err
-	}
 	reqID := "dex.cli.compaction:" + requestID
 	if requestID == "" {
 		reqID = "dex.cli.compaction:" + uuid.NewV7().String()
 	}
-	sub, err := conversation.Submit(ctx, durable.SubmissionDraft{
-		Type:      durable.SubmissionTypeWrite,
-		RequestId: &reqID,
-		Entry:     &durable.EntryDraft{Kind: compactionNoteKind, Data: data},
-	})
-	if err != nil {
-		return err
-	}
-	_, err = sub.Wait(ctx)
-	return err
-}
-
-// WithdrawDexOAR withdraws a held queued input from an open dex-oar session handle.
-func (a *Bots) WithdrawDexOAR(ctx context.Context, ref Ref, inputID string) (dexoar.ControlOutcome, error) {
-	h, _, ok := a.dexOARPool().lookup(ref)
-	if !ok {
-		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
-	}
-	if !h.openedCaps.Methods.Withdraw {
-		return dexoar.ControlOutcome{}, ErrDexOARUnsupportedControl
-	}
-	return h.api.Withdraw(ctx, dexoar.WithdrawParams{
-		HandleID: h.handleID,
-		InputID:  inputID,
-	})
+	return a.recordCLIEntry(ctx, ref, reqID, compactionNoteKind, compactionNote{})
 }
 
 // StopDexOARTask stops one background task within an open dex-oar session handle.
@@ -665,20 +598,31 @@ func (a *Bots) StopDexOARTask(ctx context.Context, ref Ref, taskID string) (dexo
 	})
 }
 
+func (a *Bots) verifyLocalCLIPin(ctx context.Context, b CLIBinding) error {
+	pin, err := a.pinCLI(ctx, b.Cwd)
+	if err != nil {
+		return err
+	}
+	if pin.Cwd != b.Cwd || (b.HostKey != "" && pin.HostKey != b.HostKey) {
+		return errors.New("the original local CLI host, home, or project directory is unavailable")
+	}
+	return nil
+}
+
 // CompactDexOAR runs capability-gated manual compaction on a warm or resumed dex-oar session.
-func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, providerID string) (dexoar.CompactOutcome, error) {
+func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, providerID string) (dexoar.ControlOutcome, error) {
 	caps, err := a.Catalog.oarCapabilities(ctx, b, providerID)
 	if err != nil {
-		return dexoar.CompactOutcome{}, err
+		return dexoar.ControlOutcome{}, err
 	}
 	if !caps.supportsManualCompaction() {
-		return dexoar.CompactOutcome{}, ErrDexOARUnsupportedControl
+		return dexoar.ControlOutcome{}, ErrDexOARUnsupportedControl
 	}
 	runnerID := cmp.Or(b.RunnerID, runner.LocalID)
 	remote := runnerID != runner.LocalID
 	api, conn, err := a.Catalog.dexOARConn(ctx, b.RunnerID)
 	if err != nil {
-		return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
+		return dexoar.ControlOutcome{}, dexOARUserError(err, remote)
 	}
 	timeoutMS := (2 * time.Minute).Milliseconds()
 
@@ -686,7 +630,7 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 		pool := a.dexOARPool()
 		if h, wasActive, ok := pool.acquireForCompact(ref, conn, runnerID, b.Runtime, b.Cwd, b.ExternalID); ok {
 			if wasActive && caps.ManualCompaction.ActiveTurn == "reject" {
-				return dexoar.CompactOutcome{}, ErrBusy
+				return dexoar.ControlOutcome{}, ErrBusy
 			}
 			keep := true
 			if !wasActive {
@@ -700,27 +644,23 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 				}()
 			}
 			if !h.openedCaps.Methods.Compact {
-				return dexoar.CompactOutcome{}, ErrDexOARUnsupportedControl
+				return dexoar.ControlOutcome{}, ErrDexOARUnsupportedControl
 			}
 			outcome, err := api.Compact(ctx, dexoar.CompactParams{HandleID: h.handleID, TimeoutMS: timeoutMS})
 			if err != nil {
 				keep = false
-				return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
+				return dexoar.ControlOutcome{}, dexOARUserError(err, remote)
 			}
 			return outcome, nil
 		}
 	}
 
 	if b.ExternalID == "" || !caps.canResume(b.ExternalID) {
-		return dexoar.CompactOutcome{}, ErrDexOARUnsupportedControl
+		return dexoar.ControlOutcome{}, ErrDexOARUnsupportedControl
 	}
 	if !remote {
-		pin, err := a.pinCLI(ctx, b.Cwd)
-		if err != nil {
-			return dexoar.CompactOutcome{}, err
-		}
-		if pin.Cwd != b.Cwd || (b.HostKey != "" && pin.HostKey != b.HostKey) {
-			return dexoar.CompactOutcome{}, errors.New("the original local CLI host, home, or project directory is unavailable")
+		if err := a.verifyLocalCLIPin(ctx, b); err != nil {
+			return dexoar.ControlOutcome{}, err
 		}
 	}
 
@@ -730,7 +670,7 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 		Resume:    b.ExternalID,
 	}, nil)
 	if err != nil {
-		return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
+		return dexoar.ControlOutcome{}, dexOARUserError(err, remote)
 	}
 	defer func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -738,7 +678,7 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 		_ = api.CloseSession(clean, res.HandleID)
 	}()
 	if !res.Capabilities.Methods.Compact {
-		return dexoar.CompactOutcome{}, ErrDexOARUnsupportedControl
+		return dexoar.ControlOutcome{}, ErrDexOARUnsupportedControl
 	}
 	outcome, err := api.Compact(ctx, dexoar.CompactParams{HandleID: res.HandleID, TimeoutMS: timeoutMS})
 	return outcome, dexOARUserError(err, remote)
@@ -750,9 +690,7 @@ func (a *Bots) CLILiveState(ref Ref) *CLILiveState {
 	if ref.ID == 0 {
 		return nil
 	}
-	a.mu.Lock()
-	pool := a.dexoarPool
-	a.mu.Unlock()
+	pool := a.existingDexOARPool()
 	if pool == nil {
 		return nil
 	}
@@ -773,9 +711,7 @@ func (a *Bots) InspectDexOAR(ctx context.Context, ref Ref) (CLIRuntimeInfo, erro
 	if ref.ID == 0 {
 		return CLIRuntimeInfo{}, nil
 	}
-	a.mu.Lock()
-	pool := a.dexoarPool
-	a.mu.Unlock()
+	pool := a.existingDexOARPool()
 	if pool == nil {
 		return CLIRuntimeInfo{}, nil
 	}
@@ -843,12 +779,8 @@ func (a *Bots) ForkDexOAR(ctx context.Context, b CLIBinding, providerID, through
 	runnerID := cmp.Or(b.RunnerID, runner.LocalID)
 	remote := runnerID != runner.LocalID
 	if !remote {
-		pin, err := a.pinCLI(ctx, b.Cwd)
-		if err != nil {
+		if err := a.verifyLocalCLIPin(ctx, b); err != nil {
 			return "", err
-		}
-		if pin.Cwd != b.Cwd || (b.HostKey != "" && pin.HostKey != b.HostKey) {
-			return "", errors.New("the original local CLI host, home, or project directory is unavailable")
 		}
 	}
 	api, err := a.Catalog.dexOARAPI(ctx, b.RunnerID)

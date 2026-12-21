@@ -62,6 +62,12 @@ type CLIStream struct {
 	OnTool     func(update CLIToolUpdate)
 }
 
+// CLIUsage is the last reported use and size of the CLI context window.
+type CLIUsage struct {
+	Used int64 `json:"used"`
+	Size int64 `json:"size"`
+}
+
 // CLITurnHooks update the claimed turn's binding and revoke its tool grant.
 type CLITurnHooks struct {
 	SetGroup       func(context.Context, int, int) error

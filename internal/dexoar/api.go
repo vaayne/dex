@@ -37,15 +37,18 @@ func (a *API) Ping(ctx context.Context) (PingResult, error) {
 	return res, err
 }
 
+type handleParams struct {
+	HandleID string `json:"handleId"`
+}
+
+type runtimeTimeoutParams struct {
+	RuntimeID string `json:"runtimeId,omitempty"`
+	TimeoutMS int64  `json:"timeoutMs,omitzero"`
+}
+
 // Installation probes runtime installation status and declared capabilities.
 func (a *API) Installation(ctx context.Context, runtimeID string, timeout time.Duration) ([]InstallationReport, error) {
-	params := struct {
-		RuntimeID string `json:"runtimeId,omitempty"`
-		TimeoutMS int64  `json:"timeoutMs,omitzero"`
-	}{
-		RuntimeID: runtimeID,
-		TimeoutMS: timeout.Milliseconds(),
-	}
+	params := runtimeTimeoutParams{RuntimeID: runtimeID, TimeoutMS: timeout.Milliseconds()}
 	var res []InstallationReport
 	err := a.t.Call(ctx, "runtime.installation", params, &res)
 	return res, err
@@ -53,13 +56,7 @@ func (a *API) Installation(ctx context.Context, runtimeID string, timeout time.D
 
 // AccountStatus probes authentication status for one or all runtimes.
 func (a *API) AccountStatus(ctx context.Context, runtimeID string, timeout time.Duration) ([]AccountStatusReport, error) {
-	params := struct {
-		RuntimeID string `json:"runtimeId,omitempty"`
-		TimeoutMS int64  `json:"timeoutMs,omitzero"`
-	}{
-		RuntimeID: runtimeID,
-		TimeoutMS: timeout.Milliseconds(),
-	}
+	params := runtimeTimeoutParams{RuntimeID: runtimeID, TimeoutMS: timeout.Milliseconds()}
 	var res []AccountStatusReport
 	err := a.t.Call(ctx, "runtime.accountStatus", params, &res)
 	return res, err
@@ -67,13 +64,7 @@ func (a *API) AccountStatus(ctx context.Context, runtimeID string, timeout time.
 
 // AccountUsage fetches account usage details for one runtime.
 func (a *API) AccountUsage(ctx context.Context, runtimeID string, timeout time.Duration) (AccountUsageReport, error) {
-	params := struct {
-		RuntimeID string `json:"runtimeId"`
-		TimeoutMS int64  `json:"timeoutMs,omitzero"`
-	}{
-		RuntimeID: runtimeID,
-		TimeoutMS: timeout.Milliseconds(),
-	}
+	params := runtimeTimeoutParams{RuntimeID: runtimeID, TimeoutMS: timeout.Milliseconds()}
 	var res AccountUsageReport
 	err := a.t.Call(ctx, "runtime.accountUsage", params, &res)
 	return res, err
@@ -116,9 +107,7 @@ func (a *API) Login(ctx context.Context, params LoginParams, onEvent func(Sessio
 	stopCancel := context.AfterFunc(ctx, func() {
 		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
-		_ = a.t.Call(cancelCtx, "runtime.login.cancel", struct {
-			HandleID string `json:"handleId"`
-		}{HandleID: handleID}, nil)
+		_ = a.t.Call(cancelCtx, "runtime.login.cancel", handleParams{HandleID: handleID}, nil)
 	})
 	defer stopCancel()
 
@@ -140,8 +129,8 @@ func (a *API) Input(ctx context.Context, params InputParams) (ControlOutcome, er
 }
 
 // Compact triggers native manual compaction on an open session.
-func (a *API) Compact(ctx context.Context, params CompactParams) (CompactOutcome, error) {
-	var res CompactOutcome
+func (a *API) Compact(ctx context.Context, params CompactParams) (ControlOutcome, error) {
+	var res ControlOutcome
 	err := a.t.Call(ctx, "session.compact", params, &res)
 	return res, err
 }
@@ -150,13 +139,6 @@ func (a *API) Compact(ctx context.Context, params CompactParams) (CompactOutcome
 func (a *API) Configure(ctx context.Context, params ConfigureParams) (ControlOutcome, error) {
 	var res ControlOutcome
 	err := a.t.Call(ctx, "session.configure", params, &res)
-	return res, err
-}
-
-// Withdraw removes a held queued input from an open session.
-func (a *API) Withdraw(ctx context.Context, params WithdrawParams) (ControlOutcome, error) {
-	var res ControlOutcome
-	err := a.t.Call(ctx, "session.withdraw", params, &res)
 	return res, err
 }
 
@@ -169,41 +151,29 @@ func (a *API) StopTask(ctx context.Context, params StopTaskParams) (ControlOutco
 
 // Abort interrupts the active turn on an open session.
 func (a *API) Abort(ctx context.Context, handleID string) (ControlOutcome, error) {
-	params := struct {
-		HandleID string `json:"handleId"`
-	}{HandleID: handleID}
 	var res ControlOutcome
-	err := a.t.Call(ctx, "session.abort", params, &res)
+	err := a.t.Call(ctx, "session.abort", handleParams{HandleID: handleID}, &res)
 	return res, err
 }
 
 // Status returns the folded root agent status for an open session.
 func (a *API) Status(ctx context.Context, handleID string) (StatusResult, error) {
-	params := struct {
-		HandleID string `json:"handleId"`
-	}{HandleID: handleID}
 	var res StatusResult
-	err := a.t.Call(ctx, "session.status", params, &res)
+	err := a.t.Call(ctx, "session.status", handleParams{HandleID: handleID}, &res)
 	return res, err
 }
 
 // ContextBreakdown returns the runtime's current context window breakdown, or nil if unavailable.
 func (a *API) ContextBreakdown(ctx context.Context, handleID string) (*ContextBreakdown, error) {
-	params := struct {
-		HandleID string `json:"handleId"`
-	}{HandleID: handleID}
 	var res *ContextBreakdown
-	err := a.t.Call(ctx, "session.contextBreakdown", params, &res)
+	err := a.t.Call(ctx, "session.contextBreakdown", handleParams{HandleID: handleID}, &res)
 	return res, err
 }
 
 // Resources returns host memory and process count for an open session, or nil if unavailable.
 func (a *API) Resources(ctx context.Context, handleID string) (*SessionResources, error) {
-	params := struct {
-		HandleID string `json:"handleId"`
-	}{HandleID: handleID}
 	var res *SessionResources
-	err := a.t.Call(ctx, "session.resources", params, &res)
+	err := a.t.Call(ctx, "session.resources", handleParams{HandleID: handleID}, &res)
 	return res, err
 }
 

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -28,7 +27,7 @@ type Process struct {
 	Stdout io.Reader
 	stop   func(bool) bool
 	cmd    *exec.Cmd
-	stderr *stderrTail
+	stderr *StderrTail
 }
 
 func Start(ctx context.Context, spec Spec) (*Process, error) {
@@ -42,7 +41,7 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 	defer output.Close()
 	// The watcher owns cancellation. WaitDelay only bounds inherited stderr after exit.
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), spec.Program, spec.Args...) //nolint:gosec // The owner selects the host executable. No shell is used.
-	stderr := new(stderrTail)
+	stderr := new(StderrTail)
 	cmd.Dir, cmd.Env = spec.Cwd, spec.Env
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = output, stderr, time.Second
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: !spec.NewSession, Setsid: spec.NewSession}
@@ -51,12 +50,7 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 		return nil, err
 	}
 	p := &Process{Pgid: cmd.Process.Pid, Stdout: stdout, cmd: cmd, stderr: stderr}
-	signal := syscall.SIGTERM
-	// OAR account login handles SIGINT and stops the detached login process.
-	if filepath.Base(spec.Program) == "oar" && len(spec.Args) == 4 && spec.Args[0] == "account" && spec.Args[1] == "login" && spec.Args[3] == "--json" {
-		signal = syscall.SIGINT
-	}
-	p.watchTerm(ctx, stdout, signal)
+	p.watchTerm(ctx, stdout)
 	return p, nil
 }
 
@@ -94,7 +88,7 @@ func GroupExists(group int) bool {
 }
 
 // Give the CLI time to dispose of runtimes in their own process groups.
-func (p *Process) watchTerm(ctx context.Context, stdout *os.File, signal syscall.Signal) {
+func (p *Process) watchTerm(ctx context.Context, stdout *os.File) {
 	done := make(chan struct{})
 	go func() { _ = p.cmd.Wait(); close(done) }()
 	stop := sync.OnceValue(func() bool {
@@ -102,7 +96,7 @@ func (p *Process) watchTerm(ctx context.Context, stdout *os.File, signal syscall
 		select {
 		case <-done:
 		default:
-			_ = p.cmd.Process.Signal(signal)
+			_ = p.cmd.Process.Signal(syscall.SIGTERM)
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):
@@ -129,23 +123,35 @@ func (p *Process) watchTerm(ctx context.Context, stdout *os.File, signal syscall
 // StderrLimit bounds the retained stderr tail in bytes.
 const StderrLimit = 8 << 10
 
-type stderrTail []byte
+// StderrTail is a thread-safe bounded buffer retaining the last StderrLimit bytes of stderr.
+type StderrTail struct {
+	mu  sync.Mutex
+	buf []byte
+}
 
-func (b *stderrTail) Write(data []byte) (int, error) {
+func (b *StderrTail) Write(data []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	const size = StderrLimit
 	n := len(data)
 	if n >= size {
-		*b = append((*b)[:0], data[n-size:]...)
+		b.buf = append(b.buf[:0], data[n-size:]...)
 	} else {
-		if extra := len(*b) + n - size; extra > 0 {
-			*b = (*b)[:copy(*b, (*b)[extra:])]
+		if extra := len(b.buf) + n - size; extra > 0 {
+			b.buf = b.buf[:copy(b.buf, b.buf[extra:])]
 		}
-		*b = append(*b, data...)
+		b.buf = append(b.buf, data...)
 	}
 	return n, nil
 }
 
+func (b *StderrTail) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.ToValidUTF8(string(b.buf), "?")
+}
+
 // Stderr returns the captured tail after Stop.
 func (p *Process) Stderr() string {
-	return strings.ToValidUTF8(string(*p.stderr), "?")
+	return p.stderr.String()
 }
