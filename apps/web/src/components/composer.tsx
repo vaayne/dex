@@ -298,7 +298,7 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-2xl border border-border bg-card px-2 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-2xl border border-border bg-card px-1.5 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls &&
             (expandedSettings
               ? "grid-cols-[auto_auto_minmax(0,1fr)_auto]"
@@ -333,7 +333,7 @@ export function Composer({
           ref={area}
           rows={1}
           className={cn(
-            "dex-touch:text-dex-body dex-touch:placeholder:truncate field-sizing-fixed max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-3 text-sm leading-5 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base @lg/composer:order-2 @lg/composer:col-span-full @lg/composer:min-h-[48px] @lg/composer:px-0.5 @lg/composer:py-0",
+            "dex-touch:text-dex-body dex-touch:placeholder:truncate field-sizing-fixed max-h-[min(200px,35dvh)] min-h-[44px] w-full min-w-0 resize-none rounded-none border-0 bg-transparent px-1 py-2.5 text-sm leading-6 text-foreground shadow-none outline-none [overflow-wrap:anywhere] dark:bg-transparent placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0 disabled:cursor-not-allowed pointer-coarse:text-base @lg/composer:order-2 @lg/composer:col-span-full @lg/composer:min-h-[48px] @lg/composer:px-0.5 @lg/composer:py-0 @lg/composer:leading-5",
             expandedSettings ? "order-2 col-span-full" : "order-3 col-start-2",
           )}
           maxLength={32000}
@@ -423,7 +423,7 @@ export function Composer({
               disabled={!canAttach}
               onClick={() => picker.current?.click()}
               className={cn(
-                "col-start-1 self-center shrink-0 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11 @lg/composer:order-3 @lg/composer:size-8 @lg/composer:rounded-lg",
+                "col-start-1 self-end shrink-0 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 pointer-coarse:size-11 @lg/composer:order-3 @lg/composer:-ml-1.5 @lg/composer:size-8 @lg/composer:self-center @lg/composer:rounded-lg",
                 expandedSettings ? "order-3" : "order-2",
               )}
             >
@@ -456,7 +456,7 @@ export function Composer({
                   aria-label="Session settings"
                   title="Session settings"
                   className={cn(
-                    "order-4 self-center shrink-0 rounded-xl text-muted-foreground aria-expanded:bg-accent max-sm:size-11 pointer-coarse:size-11 @lg/composer:hidden",
+                    "order-4 self-end shrink-0 rounded-xl text-muted-foreground aria-expanded:bg-accent max-sm:size-11 pointer-coarse:size-11 @lg/composer:hidden",
                     expandedSettings ? "col-start-2" : "col-start-3",
                   )}
                 >
@@ -478,7 +478,7 @@ export function Composer({
         ) : null}
         <div
           className={cn(
-            "flex items-center gap-1 self-center @lg/composer:order-3 @lg/composer:col-start-3",
+            "flex items-center gap-1 self-end @lg/composer:order-3 @lg/composer:col-start-3 @lg/composer:self-center",
             expandedSettings ? "order-6" : "order-5",
             controls ? "col-start-4" : "col-start-3",
           )}

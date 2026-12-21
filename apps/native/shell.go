@@ -713,7 +713,12 @@ func (s *workspaceShell) chatHeading(cx *core.Scope, r nativeRoute, tabs bool, t
 			maxLines = 0
 			style = ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})
 		}
-		return core.View{TestID: "route-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+		headerStyle := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}
+		if iphoneNav(cx) {
+			headerStyle.FlexGrow = 1
+			headerStyle.JustifyContent = core.JustifyCenter
+		}
+		return core.View{TestID: "route-header", Style: headerStyle, Children: []core.Node{
 			core.Text{ContentFunc: title, Role: core.RoleHeader, MaxLines: maxLines, Style: style, StyleFunc: ui.Colored(colors.Text)},
 		}}
 	}
