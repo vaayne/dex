@@ -41,6 +41,7 @@ export function SettingsPage({
 
   return (
     <FramedPage
+      hideNativeTouchTitle
       headerTitle="Settings"
       breadcrumb={
         phone ? (

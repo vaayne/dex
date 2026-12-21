@@ -176,7 +176,8 @@ func TestUserOpensSettingsIndexFromEmbeddedPaneAndReturnsToIt(t *testing.T) {
 
 	// When the user opens a Settings subpage and presses Back, they return to the index.
 	embeddedRoute(app, "/settings/providers")
-	app.WaitFor("id:route-header >> text:Settings", 10*time.Second)
+	app.WaitFor("id:route-header >> text:Providers", 10*time.Second)
+	app.WaitFor("id:mobile-back >> text:Settings", 10*time.Second)
 	app.Press("id:mobile-back")
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/settings"`) })
 }

@@ -186,7 +186,7 @@ function NeedsYouTaskRow({
       >
         {!onNavigate && (
           <>
-            <span aria-hidden className="size-2 shrink-0 max-sm:order-2 lg:order-2" />
+            <span aria-hidden className="size-2 shrink-0 max-sm:hidden lg:hidden" />
             <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground max-sm:order-2 lg:order-2">
               {task.key}
             </span>

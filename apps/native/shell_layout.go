@@ -1008,7 +1008,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		r := active()
 		path, _, _ := strings.Cut(r.path(), "?")
-		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings" || path == "/settings/general"
+		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings"
 	}
 	heading := func(cx *core.Scope) core.Node {
 		maxLines := 1
@@ -1096,10 +1096,22 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					icon = lucide.ArrowRight
 				}
 			}
-			if r := active(); iphoneNav(cx) && r.kind == routeChat && !activeOverlay() {
-				return base.Button{TestID: "mobile-back", Label: locales.TabBots(cx), OnPress: func(core.PressEvent) { back() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(sizes.Target), MinWidth: core.Pt(sizes.Target)}, Children: []core.Node{
-					ui.Icon(icon, sizes.HeaderIcon, colors.Accent), core.Text{Content: locales.TabBots(cx), Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Accent)},
-				}}
+			if r := active(); iphoneNav(cx) && !activeOverlay() {
+				path, _, _ := strings.Cut(r.path(), "?")
+				var label string
+				switch {
+				case r.kind == routeChat || r.kind == routeSessions:
+					label = locales.TabBots(cx)
+				case r.kind == routeTask || strings.HasPrefix(path, "/board/"):
+					label = locales.TabBoard(cx)
+				case r.kind == routeWeb && strings.HasPrefix(path, "/settings/"):
+					label = locales.TabSettings(cx)
+				}
+				if label != "" {
+					return base.Button{TestID: "mobile-back", Label: label, OnPress: func(core.PressEvent) { back() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(sizes.Target), MinWidth: core.Pt(sizes.Target)}, Children: []core.Node{
+						ui.Icon(icon, sizes.HeaderIcon, colors.Accent), core.Text{Content: label, Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Accent)},
+					}}
+				}
 			}
 			return ui.IconButton{TestID: "mobile-back", Icon: icon, Label: locales.Back(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { back() }}
 		}), core.Dynamic(func(cx *core.Scope) core.Node {
@@ -1114,6 +1126,13 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 				r := active()
 				if tabs() && r.kind == routeBots {
 					return ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Variant: ui.IconButtonFilled, Label: locales.CreateBot(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.createBot.Set(true) }}
+				}
+				if tabs() && r.kind == routeWeb {
+					if path, _, _ := strings.Cut(r.path(), "?"); path == "/integrations" {
+						return ui.IconButton{TestID: "add-mcp-server", Icon: lucide.Plus, Variant: ui.IconButtonFilled, Label: "Add MCP server", Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() {
+							s.open(workspaceWebRoute("/integrations?section=mcp&add=mcp"))
+						}}
+					}
 				}
 				if r.kind != routeChat {
 					return nil

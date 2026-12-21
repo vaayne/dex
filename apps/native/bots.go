@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -89,7 +90,7 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 					unread := bot().Unread
 					preview := locales.MainChat(row)
 					if unread > 0 {
-						preview = locales.NeedsAttention(row)
+						preview = locales.MainChat(row) + " · " + strconv.Itoa(unread) + " unread"
 					}
 					line := core.Style{FontSize: sizes.Detail, TextOverflow: core.EllipsizeTail}
 					nodes := core.Group{core.View{Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0), Gap: 2}), Children: []core.Node{
@@ -97,8 +98,12 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 						core.Text{Content: cmp.Or(preview, locales.MainChat(row)), MaxLines: 1, Style: line, StyleFunc: ui.Colored(colors.Muted)},
 					}}}
 					if unread > 0 {
-						nodes = append(nodes, ui.Badge{Text: attentionBadge(unread), Variant: ui.BadgeAccent})
+						nodes = append(nodes, core.View{
+							Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
+							StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Colors["blueSolid"]} },
+						})
 					}
+					nodes = append(nodes, ui.Icon(lucide.ChevronRight, 16, colors.Muted))
 					return nodes
 				}),
 			},
@@ -108,11 +113,24 @@ func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 		return ui.ContextMenu{Open: menuOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { menuOpen.Set(open) }, Trigger: trigger, Children: items}
 	})
 	search := base.Button{TestID: "mobile-search", Label: locales.Search(cx), OnPress: func(core.PressEvent) { s.search.Set(true) }, Style: core.Style{MinHeight: core.Pt(sizes.Target), JustifyContent: core.JustifyCenter}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 12), Height: core.Pt(sizes.FieldHeight), CornerRadius: sizes.RadiusField}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().SurfaceHover} }, Children: []core.Node{
-			ui.Icon(lucide.Search, sizes.HeaderIcon, colors.Muted), core.Text{Content: locales.Search(cx), Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Text)},
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 12), Height: core.Pt(sizes.FieldHeight), CornerRadius: sizes.RadiusField}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Text(), 0.05)} }, Children: []core.Node{
+			ui.Icon(lucide.Search, sizes.HeaderIcon, colors.Muted), core.Text{Content: "Search bots", Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Muted)},
 		}},
 	}}
-	list := viewScroll("bots-view", search, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, Overflow: core.Hidden}, StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Surface} }, Children: []core.Node{rows}})
+	sectionHeader := core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Edges{Left: 4, Right: 4, Bottom: 4}},
+		Children: []core.Node{
+			core.Text{Content: "BOTS", Style: core.Style{FontSize: sizes.Section, FontWeight: sizes.WeightName}, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{ContentFunc: func() string { return strconv.Itoa(len(s.model().Bots)) }, Style: core.Style{FontSize: sizes.Section, FontWeight: sizes.WeightName}, StyleFunc: ui.Colored(colors.Muted)},
+		},
+	}
+	group := core.View{
+		Style: core.Style{Gap: 6},
+		Children: []core.Node{sectionHeader, core.View{Style: core.Style{CornerRadius: sizes.RadiusGroup, BorderWidth: 1, Overflow: core.Hidden}, StyleFunc: func() core.Style {
+			return core.Style{Background: cx.Palette().Surface, BorderColor: cx.Palette().Border}
+		}, Children: []core.Node{rows}}},
+	}
+	list := viewScroll("bots-view", search, group)
 	list.Ref = &s.botsScroll
 	list.OnRefresh = s.refreshNavigation
 	return list

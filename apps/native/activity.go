@@ -283,9 +283,8 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 	}
 
 	labels := map[string]string{"fork": locales.ForkSession(cx), "compact": locales.CompactSession(cx), "clear": locales.ClearMain(cx), "markRead": locales.MarkSessionRead(cx)}
-	rows := core.Each(filtered, func(row navigationSession) string { return row.action().key() }, func(row *core.Scope, read func() navigationSession, _ func() int) core.Node {
+	sessionItem := func(row *core.Scope, c navigationSession) core.Node {
 		menu := core.Dynamic(func(*core.Scope) core.Node {
-			c := read()
 			if len(c.Actions) == 0 || !notificationSegment(c.BotID) || c.ID <= 0 {
 				return nil
 			}
@@ -311,20 +310,82 @@ func (s *workspaceShell) sessions(cx *core.Scope, active func() nativeRoute) cor
 			}
 			return m
 		})
-		return ui.FormRow{LeadingWidth: shellSizes(row).Avatar, Leading: core.Dynamic(func(inner *core.Scope) core.Node { return read().glyph(inner) }), TitleFunc: func() string {
-			if read().Kind == "Main" {
-				return locales.MainChat(row)
+		title := c.Title
+		if c.Kind == "Main" {
+			title = locales.MainChat(row)
+		}
+		_, _, status := sessionStatus(row, api.SessionActivityState(c.State))
+		detail := s.botName(row, c.BotID) + " · " + c.Kind + " · " + status
+		return ui.FormRow{
+			LeadingWidth: shellSizes(row).Avatar,
+			Leading:      c.glyph(row),
+			Title:        title,
+			Detail:       detail,
+			OnPress:      func() { s.action(c.action()) },
+			Control:      menu,
+		}
+	}
+	sizes := shellSizes(cx)
+	colors := ui.ColorsOf(cx)
+	grouped := core.Dynamic(func(inner *core.Scope) core.Node {
+		var mainRows, needsRows, runningRows, unreadRows, recentRows []navigationSession
+		for _, c := range filtered() {
+			switch {
+			case c.Kind == "Main":
+				mainRows = append(mainRows, c)
+			case c.State == "attention" || c.State == "failed" || c.State == "stalled":
+				needsRows = append(needsRows, c)
+			case c.State == "running":
+				runningRows = append(runningRows, c)
+			case c.Unread:
+				unreadRows = append(unreadRows, c)
+			default:
+				recentRows = append(recentRows, c)
 			}
-			return read().Title
-		}, DetailFunc: func() string {
-			c := read()
-			_, _, status := sessionStatus(row, api.SessionActivityState(c.State))
-			return s.botName(row, c.BotID) + " · " + c.Kind + " · " + status
-		}, OnPress: func() { s.action(read().action()) }, Control: menu}
+		}
+		type groupDef struct {
+			id      string
+			title   string
+			rows    []navigationSession
+			actions core.Node
+		}
+		groups := []groupDef{
+			{id: "main", title: "", rows: mainRows},
+			{id: "needs", title: "NEEDS YOU", rows: needsRows},
+			{id: "running", title: "RUNNING", rows: runningRows},
+			{id: "unread", title: "UNREAD", rows: unreadRows, actions: s.markAllRead(inner, unreadRows)},
+			{id: "recent", title: "RECENT", rows: recentRows},
+		}
+		var nodes []core.Node
+		for _, g := range groups {
+			if len(g.rows) == 0 {
+				continue
+			}
+			var children []core.Node
+			for _, c := range g.rows {
+				children = append(children, sessionItem(inner, c))
+			}
+			if g.title != "" {
+				right := []core.Node{core.Text{Content: strconv.Itoa(len(g.rows)), Style: core.Style{FontSize: sizes.Section, FontWeight: sizes.WeightName}, StyleFunc: ui.Colored(colors.Muted)}}
+				if g.actions != nil {
+					right = []core.Node{g.actions}
+				}
+				header := core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Edges{Left: 4, Right: 4, Bottom: 4}},
+					Children: append([]core.Node{
+						core.Text{Content: g.title, Style: core.Style{FontSize: sizes.Section, FontWeight: sizes.WeightName}, StyleFunc: ui.Colored(colors.Muted)},
+					}, right...),
+				}
+				nodes = append(nodes, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{header, ui.FormSection{Children: children}}})
+			} else {
+				nodes = append(nodes, ui.FormSection{Children: children})
+			}
+		}
+		return core.View{Style: core.Style{Gap: 16}, Children: nodes}
 	})
 	return viewScroll("sessions-view", ui.Input{TestID: "sessions-search", Label: "Search sessions", Placeholder: "Search title or Bot name", Value: query.Get, OnChange: query.Set},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{filter, kindFilter, core.Dynamic(func(*core.Scope) core.Node { return s.markAllRead(cx, filtered()) })}},
-		action.feedback(), ui.FormSection{Children: []core.Node{rows}})
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{filter, kindFilter}},
+		action.feedback(), grouped)
 }
 
 func (s *workspaceShell) latestForkEntry(ctx context.Context, path string) (int64, error) {
@@ -442,7 +503,7 @@ func (s *workspaceShell) sessionsSheet(cx *core.Scope) core.Node {
 					if id == "" {
 						return nil
 					}
-					return ui.Button{TestID: "new-isolated-session", Icon: lucide.Plus, Text: "New session", Variant: ui.ButtonPrimary, Style: core.Style{MinHeight: core.Pt(sizes.Target)}, OnPress: func() {
+					return ui.Button{TestID: "new-isolated-session", Icon: lucide.Plus, Text: "New session", Variant: ui.ButtonPrimary, Style: core.Style{MinHeight: core.Pt(sizes.Target), CornerRadius: sizes.RadiusPill}, OnPress: func() {
 						s.action(nativeAction{Action: "newSession", BotID: id})
 					}}
 				}),
@@ -454,7 +515,7 @@ func (s *workspaceShell) sessionsSheet(cx *core.Scope) core.Node {
 				}
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{s.chatMetaBadge(r), s.chatTaskBadge()}}
 			}),
-			ui.Input{TestID: "sheet-search", Label: "Search sessions", Placeholder: "Search sessions", Value: query.Get, OnChange: query.Set, Style: core.Style{MinHeight: core.Pt(sizes.Target)}},
+			ui.Input{TestID: "sheet-search", Label: "Search sessions", Placeholder: "Search sessions", Value: query.Get, OnChange: query.Set, Style: core.Style{MinHeight: core.Pt(sizes.Target), CornerRadius: sizes.RadiusField}},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 				chip("all", locales.AllSessions(cx)),
 				chip("needs", locales.SessionNeedsYou(cx)),
@@ -486,7 +547,7 @@ func (s *workspaceShell) sessionsSheet(cx *core.Scope) core.Node {
 					mainLabel := locales.MainChat(cx)
 					showMain := f == "all" && (q == "" || strings.Contains(strings.ToLower(s.botName(cx, activeBot)+" "+mainLabel), q))
 					if showMain {
-						sections = append([]ui.SidebarSection{{Title: s.botName(cx, activeBot), Items: []ui.SidebarItem{{ID: nativeAction{Action: "openSession", BotID: activeBot}.key(), Text: mainLabel, Menu: s.botMenu(cx, activeBot, false)}}}}, sections...)
+						sections = append([]ui.SidebarSection{{Title: s.botName(cx, activeBot), Items: []ui.SidebarItem{{ID: nativeAction{Action: "openSession", BotID: activeBot}.key(), Text: mainLabel, LeadingWidth: sizes.Avatar, Leading: s.botAvatarNode(activeBot, 24), Menu: s.botMenu(cx, activeBot, false)}}}}, sections...)
 					}
 				}
 				return append(sections, ui.SidebarSection{Items: []ui.SidebarItem{{ID: "sessions", TestID: "sheet-all-sessions", Text: locales.AllSessions(cx)}}})
