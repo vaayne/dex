@@ -21,8 +21,9 @@ case "$mode" in
     "$root/.mise/tasks/generate" --check
     "$root/.mise/scripts/check-web"
     mise run build web
-    DEX_SKIP_WEB_BUILD=1 "$root/.mise/scripts/check-go"
-    DEX_SKIP_WEB_BUILD=1 "$root/.mise/scripts/check-native"
+    mise run build dexoar
+    DEX_SKIP_WEB_BUILD=1 DEX_SKIP_DEXOAR_BUILD=1 "$root/.mise/scripts/check-go"
+    DEX_SKIP_WEB_BUILD=1 DEX_SKIP_DEXOAR_BUILD=1 "$root/.mise/scripts/check-native"
     ;;
   pr)
     exec node "$root/.mise/pr-policy/check.mjs" pr "$@"

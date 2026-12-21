@@ -1,5 +1,7 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const entry = path.join(dir, "src/index.ts");
@@ -52,4 +54,12 @@ if (!result.success) {
   }
   process.exit(1);
 }
-console.log(`Built ${outFile} (${result.outputs.map((o) => `${(o.size / 1024).toFixed(1)} KB`).join(", ")})`);
+const sizes = result.outputs.map((o) => `${(o.size / 1024).toFixed(1)} KB`).join(", ");
+if (compile) {
+  console.log(`Built ${outFile} (${sizes})`);
+} else {
+  const gzFile = `${outFile}.gz`;
+  const gz = gzipSync(readFileSync(outFile), { level: 9 });
+  writeFileSync(gzFile, gz);
+  console.log(`Built ${outFile} (${sizes}) and ${gzFile} (${(gz.length / 1024).toFixed(1)} KB)`);
+}

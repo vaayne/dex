@@ -228,9 +228,28 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
         ...(typeof params.appendSystemPrompt === "string" && params.appendSystemPrompt
           ? { appendSystemPrompt: params.appendSystemPrompt }
           : {}),
+        ...(Array.isArray(params.mcpServers) && params.mcpServers.length > 0
+          ? { mcpServers: params.mcpServers as SessionOptions["mcpServers"] }
+          : {}),
+        ...(params.env && typeof params.env === "object" && !Array.isArray(params.env)
+          ? { env: params.env as SessionOptions["env"] }
+          : {}),
+        retainedRecords:
+          typeof params.retainedRecords === "number" &&
+          Number.isInteger(params.retainedRecords) &&
+          params.retainedRecords > 0
+            ? params.retainedRecords
+            : 500,
       };
       const session = await rt.session(inst, opts);
-      const handleId = crypto.randomUUID();
+      const handleId =
+        typeof params.handleId === "string" && params.handleId
+          ? params.handleId
+          : crypto.randomUUID();
+      if (sessions.has(handleId)) {
+        await session.dispose();
+        throw new Error(`handleId already active: ${handleId}`);
+      }
       const unsubscribe = session.events((event) => {
         notify("session.event", { handleId, sessionId: session.id, event: safeJson(event) });
       });
@@ -248,8 +267,12 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       const active = getSession(params.handleId);
       const text = String(params.text ?? "");
       const mode = typeof params.mode === "string" ? params.mode : "input";
-      const inputId = typeof params.inputId === "string" ? params.inputId : undefined;
-      const opts = inputId ? { inputId } : undefined;
+      const inputId = typeof params.inputId === "string" && params.inputId ? params.inputId : undefined;
+      const images =
+        Array.isArray(params.images) && params.images.length > 0
+          ? (params.images as NonNullable<Parameters<Session["prompt"]>[1]>["images"])
+          : undefined;
+      const opts = inputId || images ? { ...(inputId ? { inputId } : {}), ...(images ? { images } : {}) } : undefined;
       if (mode === "steer") {
         if (!active.session.steer) {
           throw new Error(`runtime ${active.runtimeId} session does not support steer`);
@@ -260,6 +283,38 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
         return safeJson(await active.session.queue(text, opts));
       }
       return safeJson(await active.session.prompt(text, opts));
+    }
+
+    case "session.withdraw": {
+      const active = getSession(params.handleId);
+      if (!active.session.withdraw) {
+        throw new Error(`runtime ${active.runtimeId} session does not support withdraw`);
+      }
+      const inputId = typeof params.inputId === "string" ? params.inputId : "";
+      if (!inputId) throw new Error("inputId is required");
+      return safeJson(await active.session.withdraw(inputId));
+    }
+
+    case "session.configure": {
+      const active = getSession(params.handleId);
+      if (!active.session.configure) {
+        throw new Error(`runtime ${active.runtimeId} session does not support configure`);
+      }
+      const config = {
+        ...(typeof params.model === "string" && params.model ? { model: params.model } : {}),
+        ...(typeof params.effort === "string" && params.effort ? { effort: params.effort } : {}),
+      };
+      return safeJson(await active.session.configure(config));
+    }
+
+    case "session.stopTask": {
+      const active = getSession(params.handleId);
+      if (!active.session.stopTask) {
+        throw new Error(`runtime ${active.runtimeId} session does not support stopTask`);
+      }
+      const taskId = typeof params.taskId === "string" ? params.taskId : "";
+      if (!taskId) throw new Error("taskId is required");
+      return safeJson(await active.session.stopTask(taskId));
     }
 
     case "session.compact": {
@@ -328,8 +383,10 @@ rl.on("line", (line) => {
     },
     (err) => {
       const message = err instanceof Error ? err.message : String(err);
-      const data = err && typeof err === "object" && "code" in err ? { code: (err as { code: unknown }).code } : undefined;
-      if (req.id !== undefined) sendError(id, -32000, message, data);
+      const data: Record<string, unknown> = {};
+      if (err instanceof Error && err.name) data.name = err.name;
+      if (err && typeof err === "object" && "code" in err) data.code = (err as { code: unknown }).code;
+      if (req.id !== undefined) sendError(id, -32000, message, Object.keys(data).length > 0 ? data : undefined);
     },
   );
 });

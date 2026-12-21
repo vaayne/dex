@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Build binaries or clients: build [server|web|apple|android] (default: server)"
+#MISE description="Build binaries or clients: build [server|web|dexoar|apple|android] (default: server)"
 set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
@@ -14,13 +14,21 @@ build_web() {
   (cd "$root/apps/web" && bunx --no-install vp build)
 }
 
+build_dexoar() {
+  bun "$root/internal/dexoar/build.mjs"
+}
+
 case "$target" in
   server)
     build_web
+    build_dexoar
     exec go build -o bin/dex ./cmd/dex
     ;;
   web)
     build_web
+    ;;
+  dexoar)
+    build_dexoar
     ;;
   apple)
     exec "$root/.mise/scripts/apple-build" "$@"
@@ -29,7 +37,7 @@ case "$target" in
     exec "$root/.mise/scripts/android-build" "$@"
     ;;
   *)
-    echo "Usage: mise run build [server|web|apple|android [tag]]" >&2
+    echo "Usage: mise run build [server|web|dexoar|apple|android [tag]]" >&2
     exit 2
     ;;
 esac

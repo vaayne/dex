@@ -1,0 +1,574 @@
+package dexoar
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/recally-io/dex/internal/cliproc"
+)
+
+func waitUntil(t *testing.T, deadline time.Duration, cond func() bool, desc string) {
+	t.Helper()
+	timer := time.NewTimer(deadline)
+	defer timer.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if cond() {
+			return
+		}
+		select {
+		case <-timer.C:
+			t.Fatalf("timed out after %s waiting for %s", deadline, desc)
+		case <-ticker.C:
+		}
+	}
+}
+
+func writeHelperScript(t *testing.T, name, source string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		t.Fatalf("write helper script %s: %v", name, err)
+	}
+	return path
+}
+
+func TestExtractEmbeddedBundleAndDeduplicates(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "cache")
+	digest := BundleDigest()
+	if len(digest) != 64 {
+		t.Fatalf("expected 64-char sha256 digest, got %q", digest)
+	}
+
+	const workers = 6
+	paths := make([]string, workers)
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Go(func() {
+			paths[i], errs[i] = Extract(dir)
+		})
+	}
+	wg.Wait()
+
+	wantName := "dex-oar-" + digest[:16] + ".mjs"
+	for i := range workers {
+		if errs[i] != nil {
+			t.Fatalf("worker %d extract failed: %v", i, errs[i])
+		}
+		if filepath.Base(paths[i]) != wantName {
+			t.Fatalf("worker %d got path %q, want suffix %q", i, paths[i], wantName)
+		}
+		if paths[i] != paths[0] {
+			t.Fatalf("worker %d got %q, want %q", i, paths[i], paths[0])
+		}
+	}
+	info, err := os.Stat(paths[0])
+	if err != nil {
+		t.Fatalf("stat extracted bundle: %v", err)
+	}
+	if info.Size() == 0 {
+		t.Fatal("extracted bundle is empty")
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("extracted bundle perm = %o, want 600", perm)
+	}
+	// Second call reuses the existing file.
+	again, err := Extract(dir)
+	if err != nil {
+		t.Fatalf("second extract failed: %v", err)
+	}
+	if again != paths[0] {
+		t.Fatalf("second extract path = %q, want %q", again, paths[0])
+	}
+}
+
+func TestParseNodeMajor(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		in      string
+		want    int
+		wantErr bool
+	}{
+		{in: "v24.14.1\n", want: 24},
+		{in: "v26.11.1", want: 26},
+		{in: "22.5.0", want: 22},
+		{in: "v24", want: 24},
+		{in: "", wantErr: true},
+		{in: "v0.1.0", wantErr: true},
+		{in: "not-a-version", wantErr: true},
+		{in: "v-1.0.0", wantErr: true},
+	}
+	for _, tc := range cases {
+		got, err := ParseNodeMajor(tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("ParseNodeMajor(%q) = %d, want error", tc.in, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("ParseNodeMajor(%q) unexpected error: %v", tc.in, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("ParseNodeMajor(%q) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestClientPingAndProbeRealBundle(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	client, err := Start(ctx, Config{CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() {
+		if err := client.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	}()
+
+	ping, err := client.Ping(ctx)
+	if err != nil {
+		t.Fatalf("Ping: %v", err)
+	}
+	if !ping.OK {
+		t.Fatalf("Ping OK = false: %+v", ping)
+	}
+	if len(ping.Runtimes) == 0 {
+		t.Fatalf("Ping returned no runtimes: %+v", ping)
+	}
+	major, err := ParseNodeMajor(ping.NodeVersion)
+	if err != nil || major < MinNodeMajor {
+		t.Fatalf("Ping NodeVersion = %q (err=%v), want >= %d", ping.NodeVersion, err, MinNodeMajor)
+	}
+
+	reports, err := client.Installation(ctx, "codex", 15*time.Second)
+	if err != nil {
+		t.Fatalf("Installation(codex): %v", err)
+	}
+	if len(reports) != 1 || reports[0].RuntimeID != "codex" {
+		t.Fatalf("unexpected codex report: %+v", reports)
+	}
+
+	_, err = client.Installation(ctx, "nonexistent-runtime", 5*time.Second)
+	rpcErr, ok := errors.AsType[*RPCError](err)
+	if !ok {
+		t.Fatalf("expected *RPCError for unknown runtime, got %T: %v", err, err)
+	}
+	if !strings.Contains(rpcErr.Message, "unknown runtime") {
+		t.Fatalf("unexpected RPCError message: %q", rpcErr.Message)
+	}
+
+	if err := client.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := client.Ping(ctx); !errors.Is(err, ErrClosed) {
+		t.Fatalf("Ping after Close error = %v, want ErrClosed", err)
+	}
+}
+
+func TestClientConcurrentCallsAndStreamingNotifications(t *testing.T) {
+	t.Parallel()
+	script := writeHelperScript(t, "rpc-helper.mjs", `
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  const p = req.params ?? {};
+  switch (req.method) {
+    case "echo": {
+      const delay = p.delayMs ?? 0;
+      setTimeout(() => {
+        send({ jsonrpc: "2.0", id: req.id, result: { n: p.n, payload: p.payload ?? "" } });
+      }, delay);
+      break;
+    }
+    case "fail.typed":
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        error: { code: -32000, message: "bad option", data: { name: "UnsupportedOptionError", code: "unsupported" } },
+      });
+      break;
+    case "session.open":
+      // Emit an event before replying to session.open to verify pre-registered handleId listener.
+      send({
+        jsonrpc: "2.0",
+        method: "session.event",
+        params: { handleId: p.handleId, sessionId: "sess-1", event: { kind: "opened_early" } },
+      });
+      setTimeout(() => {
+        send({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            handleId: p.handleId,
+            sessionId: "sess-1",
+            runtimeId: p.runtimeId,
+            capabilities: {
+              session: { queue: { durable: false }, attribution: "none", images: true },
+              methods: { steer: true, withdraw: true, compact: true, configure: true, stopTask: true },
+            },
+          },
+        });
+      }, 20);
+      break;
+    case "session.input":
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: { kind: "accepted", seq: 1, requestId: "req-input", request: p },
+      });
+      break;
+    case "session.compact":
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: { kind: "completed", request: p },
+      });
+      break;
+    case "session.configure":
+    case "session.withdraw":
+    case "session.stopTask":
+    case "session.abort":
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: { kind: "accepted", seq: 2, requestId: req.method },
+      });
+      break;
+    case "session.close":
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true, handleId: p.handleId } });
+      break;
+  }
+});
+rl.on("close", () => process.exit(0));
+`)
+
+	ctx := t.Context()
+	client, err := Start(ctx, Config{ScriptPath: script})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	// 10 concurrent out-of-order calls including a >128 KB payload.
+	const count = 10
+	big := strings.Repeat("x", 140<<10)
+	var wg sync.WaitGroup
+	errs := make([]error, count)
+	for i := range count {
+		wg.Go(func() {
+			payload := ""
+			if i == 0 {
+				payload = big
+			}
+			var out struct {
+				N       int    `json:"n"`
+				Payload string `json:"payload"`
+			}
+			err := client.Call(ctx, "echo", map[string]any{
+				"n":       i,
+				"delayMs": (count - i) * 10,
+				"payload": payload,
+			}, &out)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			if out.N != i || out.Payload != payload {
+				errs[i] = fmt.Errorf("echo %d mismatch: got n=%d len=%d", i, out.N, len(out.Payload))
+			}
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("call %d failed: %v", i, err)
+		}
+	}
+
+	// Pre-reply open-time event ordering.
+	events := make(chan SessionEvent, 4)
+	openRes, err := client.OpenSession(ctx, OpenParams{
+		RuntimeID: "codex",
+		Cwd:       t.TempDir(),
+	}, func(ev SessionEvent) {
+		events <- ev
+	})
+	if err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+	select {
+	case ev := <-events:
+		var body struct {
+			Kind string `json:"kind"`
+		}
+		if err := json.Unmarshal(ev.Event, &body); err != nil {
+			t.Fatalf("unmarshal event: %v", err)
+		}
+		if ev.HandleID != openRes.HandleID || ev.SessionID != "sess-1" || body.Kind != "opened_early" {
+			t.Fatalf("unexpected early event: %+v", ev)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not receive pre-reply session.event")
+	}
+
+	// Verify typed session control methods including images.
+	inRes, err := client.Input(ctx, InputParams{
+		HandleID: openRes.HandleID,
+		Text:     "hello",
+		Mode:     "input",
+		InputID:  "in-1",
+		Images:   []InputImage{{Path: "/tmp/a.png", MediaType: "image/png"}},
+	})
+	if err != nil || inRes.Kind != "accepted" {
+		t.Fatalf("Input = (%+v, %v), want accepted", inRes, err)
+	}
+	if !strings.Contains(string(inRes.Request), "/tmp/a.png") {
+		t.Fatalf("Input request did not preserve images: %s", inRes.Request)
+	}
+	if comp, err := client.Compact(ctx, CompactParams{HandleID: openRes.HandleID, TimeoutMS: 1000}); err != nil || comp.Kind != "completed" {
+		t.Fatalf("Compact = (%+v, %v), want completed", comp, err)
+	}
+	if cfgRes, err := client.Configure(ctx, ConfigureParams{HandleID: openRes.HandleID, Model: "m1", Effort: "high"}); err != nil || cfgRes.Kind != "accepted" {
+		t.Fatalf("Configure = (%+v, %v), want accepted", cfgRes, err)
+	}
+	if wdRes, err := client.Withdraw(ctx, WithdrawParams{HandleID: openRes.HandleID, InputID: "in-1"}); err != nil || wdRes.Kind != "accepted" {
+		t.Fatalf("Withdraw = (%+v, %v), want accepted", wdRes, err)
+	}
+	if stRes, err := client.StopTask(ctx, StopTaskParams{HandleID: openRes.HandleID, TaskID: "t-1"}); err != nil || stRes.Kind != "accepted" {
+		t.Fatalf("StopTask = (%+v, %v), want accepted", stRes, err)
+	}
+	if abRes, err := client.Abort(ctx, openRes.HandleID); err != nil || abRes.Kind != "accepted" {
+		t.Fatalf("Abort = (%+v, %v), want accepted", abRes, err)
+	}
+	if err := client.CloseSession(ctx, openRes.HandleID); err != nil {
+		t.Fatalf("CloseSession: %v", err)
+	}
+
+	// Structured RPC error metadata.
+	err = client.Call(ctx, "fail.typed", nil, nil)
+	rpcErr, ok := errors.AsType[*RPCError](err)
+	if !ok {
+		t.Fatalf("expected *RPCError, got %T: %v", err, err)
+	}
+	if rpcErr.ErrorName() != "UnsupportedOptionError" || rpcErr.ErrorCode() != "unsupported" {
+		t.Fatalf("unexpected RPCError metadata: name=%q code=%q", rpcErr.ErrorName(), rpcErr.ErrorCode())
+	}
+}
+
+func TestClientCrashFailsPendingCallsAndSupervisorRestarts(t *testing.T) {
+	t.Parallel()
+	script := writeHelperScript(t, "crash-helper.mjs", `
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  if (req.method === "pid") {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { pid: process.pid } }) + "\n");
+  } else if (req.method === "hang_then_crash") {
+    setTimeout(() => {
+      process.stderr.write("fatal boom detail\n");
+      process.exit(42);
+    }, 30);
+  }
+});
+rl.on("close", () => process.exit(0));
+`)
+
+	ctx := t.Context()
+	sup := NewSupervisor(Config{ScriptPath: script})
+	defer func() { _ = sup.Close() }()
+
+	c1, err := sup.Client(ctx)
+	if err != nil {
+		t.Fatalf("first Client: %v", err)
+	}
+	var p1 struct {
+		PID int `json:"pid"`
+	}
+	if err := c1.Call(ctx, "pid", nil, &p1); err != nil {
+		t.Fatalf("first pid call: %v", err)
+	}
+
+	err = c1.Call(ctx, "hang_then_crash", nil, nil)
+	if err == nil {
+		t.Fatal("expected error from crashing call")
+	}
+	if !strings.Contains(err.Error(), "fatal boom detail") {
+		t.Fatalf("expected stderr tail in error, got: %v", err)
+	}
+	waitUntil(t, 5*time.Second, func() bool {
+		select {
+		case <-c1.Done():
+			return true
+		default:
+			return false
+		}
+	}, "crashed client Done channel")
+
+	c2, err := sup.Client(ctx)
+	if err != nil {
+		t.Fatalf("restarted Client: %v", err)
+	}
+	var p2 struct {
+		PID int `json:"pid"`
+	}
+	if err := c2.Call(ctx, "pid", nil, &p2); err != nil {
+		t.Fatalf("second pid call: %v", err)
+	}
+	if p2.PID == p1.PID {
+		t.Fatalf("expected new daemon PID after crash, both were %d", p1.PID)
+	}
+}
+
+func TestSupervisorIdleReapAndRestart(t *testing.T) {
+	t.Parallel()
+	script := writeHelperScript(t, "idle-helper.mjs", `
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { pid: process.pid } }) + "\n");
+});
+rl.on("close", () => process.exit(0));
+`)
+
+	ctx := t.Context()
+	sup := NewSupervisor(Config{
+		ScriptPath:  script,
+		IdleTimeout: 120 * time.Millisecond,
+	})
+
+	c1, err := sup.Client(ctx)
+	if err != nil {
+		t.Fatalf("first Client: %v", err)
+	}
+	var p1 struct {
+		PID int `json:"pid"`
+	}
+	if err := c1.Call(ctx, "pid", nil, &p1); err != nil {
+		t.Fatalf("first pid call: %v", err)
+	}
+	if !sup.Running() {
+		t.Fatal("expected supervisor to report Running=true")
+	}
+
+	waitUntil(t, 5*time.Second, func() bool {
+		return !sup.Running()
+	}, "idle daemon reap")
+
+	c2, err := sup.Client(ctx)
+	if err != nil {
+		t.Fatalf("restarted Client: %v", err)
+	}
+	var p2 struct {
+		PID int `json:"pid"`
+	}
+	if err := c2.Call(ctx, "pid", nil, &p2); err != nil {
+		t.Fatalf("second pid call: %v", err)
+	}
+	if p2.PID == p1.PID {
+		t.Fatalf("expected new daemon PID after idle reap, both were %d", p1.PID)
+	}
+
+	if err := sup.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := sup.Client(ctx); !errors.Is(err, ErrClosed) {
+		t.Fatalf("Client after Close error = %v, want ErrClosed", err)
+	}
+}
+
+func TestClientGracefulShutdownOnCloseAndProcessGroupCleanup(t *testing.T) {
+	t.Parallel()
+
+	t.Run("graceful stdin close", func(t *testing.T) {
+		t.Parallel()
+		script := writeHelperScript(t, "graceful.mjs", `
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { ok: true } }) + "\n");
+});
+rl.on("close", () => process.exit(0));
+`)
+		client, err := Start(t.Context(), Config{
+			ScriptPath:       script,
+			GracefulShutdown: 2 * time.Second,
+			KillTimeout:      500 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		pgid := client.Pgid()
+		if err := client.Call(t.Context(), "ping", nil, nil); err != nil {
+			t.Fatalf("ping: %v", err)
+		}
+		if err := client.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		if cliproc.GroupExists(pgid) {
+			t.Fatalf("process group %d still exists after graceful Close", pgid)
+		}
+	})
+
+	t.Run("stubborn process killed by pgid", func(t *testing.T) {
+		t.Parallel()
+		script := writeHelperScript(t, "stubborn.mjs", `
+import readline from "node:readline";
+process.on("SIGTERM", () => {});
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { ok: true } }) + "\n");
+});
+// Intentionally ignore stdin close and keep event loop alive.
+setInterval(() => {}, 10000);
+`)
+		ctx := t.Context()
+		client, err := Start(ctx, Config{
+			ScriptPath:       script,
+			GracefulShutdown: 100 * time.Millisecond,
+			KillTimeout:      100 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		pgid := client.Pgid()
+		if err := client.Call(ctx, "ping", nil, nil); err != nil {
+			t.Fatalf("ping: %v", err)
+		}
+		closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- client.Close() }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("Close: %v", err)
+			}
+		case <-closeCtx.Done():
+			t.Fatal("Close timed out waiting for stubborn process group to die")
+		}
+		if cliproc.GroupExists(pgid) {
+			t.Fatalf("process group %d still exists after forced Close", pgid)
+		}
+	})
+}
