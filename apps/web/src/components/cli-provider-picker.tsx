@@ -70,7 +70,7 @@ const icons = new Map([
   ["cursor", <Box key="cursor" aria-hidden />],
 ]);
 
-const manualInstall = new Set(["cursor", "morph", "pi"]);
+const manualInstall = new Set(["cursor", "morph"]);
 
 const popularSet = new Set(popular);
 

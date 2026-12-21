@@ -5,6 +5,7 @@ import {
   claudeRuntime,
   codebuddyRuntime,
   codexRuntime,
+  createPiRuntime,
   createRuntimeRegistry,
   devinRuntime,
   dshRuntime,
@@ -34,6 +35,7 @@ const runtimesRegistry = createRuntimeRegistry([
   kimiRuntime,
   museRuntime,
   opencodeRuntime,
+  createPiRuntime({ execution: "subprocess", command: "pi" }),
   qwenRuntime,
   qoderRuntime,
 ]);
