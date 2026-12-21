@@ -903,6 +903,25 @@ p:has(+ .stream-caret) {
   background-color: var(--muted);
 }
 
+.dex-running-step [data-slot="trace-collapsible-trigger"] {
+  width: 100%;
+  border: 0;
+  background-color: transparent;
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--muted);
+    }
+  }
+
+  @media (forced-colors: active) {
+    &:is(:hover, :focus-visible) {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}
+
 .dex-scroll-fade-sidebar {
   --dex-scroll-fade-bg: var(--sidebar);
 }
