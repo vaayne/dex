@@ -111,7 +111,7 @@ func TestUserCallsDexToolsFromTheDesktopWorkspace(t *testing.T) {
 	}
 	post(endpoint, "", http.StatusUnauthorized)
 	post(endpoint, cliproc.CLIMCPTokenPrefix+"invalid", http.StatusUnauthorized)
-	servers, _ := holdWorkspaceCLITurn(t, rt.Handler())
+	servers, _ := holdWorkspaceCLITurn(t, rt)
 	if err := os.WriteFile(filepath.Join(dataDir, "memory", "native-note.txt"), []byte("loopback tool result"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestUserKeepsMobileWorkspaceOffTheNetwork(t *testing.T) {
 	if rt.mcpServer != nil || rt.mcpListener != nil || rt.OAuthOrigin() != "" {
 		t.Fatal("Mobile started a TCP listener")
 	}
-	servers, release := holdWorkspaceCLITurn(t, rt.Handler())
+	servers, release := holdWorkspaceCLITurn(t, rt)
 	if len(servers) != 0 {
 		t.Fatal("Mobile advertised a CLI MCP server")
 	}
@@ -383,20 +383,153 @@ func startWorkspace(t *testing.T, cfg Config) *Runtime {
 	return rt
 }
 
-// The real CLI subprocess records its setup and holds the turn on a FIFO.
-const workspaceOAR = `#!/bin/sh
-set -eu
-fixture=${0%/*}
-if [ "$1" = installation ]; then echo '[{"runtimeId":"demo","installation":{"kind":"available"},"capabilities":{"mcpTransports":["stdio"]}}]'; exit; fi
-setup="[]"
-while [ "$1" != -- ]; do
- if [ "$1" = --mcp-config ]; then setup=$(cat "$2"); fi
- shift
-done
-printf "%s" "$setup" > "$fixture/active"
-read -r release < "$fixture/release"
-echo '{"kind":"request","sessionId":"fixture"}'
-echo '{"outcome":{"kind":"completed"}}'
+// The dex-oar fixture records MCP setup and holds the turn on a FIFO without blocking readline
+// or libuv worker threads (which would delay process.exit(0) on macOS until SIGTERM).
+const workspaceDexOARTemplate = `import fs from "node:fs";
+import readline from "node:readline";
+
+const activeFile = %s;
+const fifoPath = %s;
+const sessions = new Map();
+
+function send(obj) {
+  process.stdout.write(JSON.stringify(obj) + "\n");
+}
+
+function stopWatcher(active) {
+  if (active.timer !== null) {
+    clearInterval(active.timer);
+    active.timer = null;
+  }
+  if (active.fd !== null) {
+    try {
+      fs.closeSync(active.fd);
+    } catch {}
+    active.fd = null;
+  }
+}
+
+function releaseSession(active, outcome) {
+  if (active.done) return;
+  active.done = true;
+  stopWatcher(active);
+  send({
+    jsonrpc: "2.0",
+    method: "session.event",
+    params: {
+      handleId: active.handleId,
+      sessionId: active.sessionId,
+      event: { kind: "turn_ended", outcome },
+    },
+  });
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  const req = JSON.parse(trimmed);
+  const p = req.params ?? {};
+
+  switch (req.method) {
+    case "ping":
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true, nodeVersion: process.version, oarVersion: "fixture", runtimes: ["demo"] } });
+      return;
+
+    case "runtime.installation":
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: [{ runtimeId: p.runtimeId || "demo", installation: { kind: "available" }, capabilities: { mcpTransports: ["stdio"] } }],
+      });
+      return;
+
+    case "runtime.models":
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: { runtimeId: p.runtimeId || "demo", models: { kind: "ok", models: [{ id: "default" }] } },
+      });
+      return;
+
+    case "session.open":
+      sessions.set(p.handleId, {
+        handleId: p.handleId,
+        sessionId: "fixture",
+        mcpServers: p.mcpServers ?? [],
+        fd: null,
+        timer: null,
+        done: false,
+      });
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: {
+          handleId: p.handleId,
+          sessionId: "fixture",
+          runtimeId: p.runtimeId || "demo",
+          capabilities: { session: {}, declared: { mcpTransports: ["stdio"] }, methods: {} },
+        },
+      });
+      return;
+
+    case "session.input": {
+      const active = sessions.get(p.handleId);
+      if (!active) {
+        send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "session not found" } });
+        return;
+      }
+      stopWatcher(active);
+      active.done = false;
+      fs.writeFileSync(activeFile, JSON.stringify(active.mcpServers));
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted" } });
+      const fd = fs.openSync(fifoPath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+      const buf = Buffer.alloc(64);
+      active.fd = fd;
+      active.timer = setInterval(() => {
+        try {
+          const n = fs.readSync(fd, buf, 0, buf.length, null);
+          if (n > 0) {
+            releaseSession(active, { kind: "completed" });
+          }
+        } catch (e) {
+          if (e.code !== "EAGAIN") {
+            releaseSession(active, { kind: "completed" });
+          }
+        }
+      }, 20);
+      return;
+    }
+
+    case "session.abort": {
+      const active = sessions.get(p.handleId);
+      if (active) {
+        releaseSession(active, { kind: "aborted", reason: "aborted" });
+      }
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted" } });
+      return;
+    }
+
+    case "session.close": {
+      const active = sessions.get(p.handleId);
+      if (active) {
+        releaseSession(active, { kind: "aborted", reason: "aborted" });
+        sessions.delete(p.handleId);
+      }
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true } });
+      return;
+    }
+
+    default:
+      send({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: "unknown method: " + req.method } });
+  }
+});
+rl.on("close", () => {
+  for (const active of sessions.values()) {
+    stopWatcher(active);
+  }
+  process.exit(0);
+});
 `
 
 type workspaceServer struct {
@@ -404,13 +537,10 @@ type workspaceServer struct {
 	Env  map[string]string
 }
 
-func holdWorkspaceCLITurn(t *testing.T, handler http.Handler) ([]workspaceServer, func()) {
+func holdWorkspaceCLITurn(t *testing.T, rt *Runtime) ([]workspaceServer, func()) {
 	t.Helper()
 	dir := t.TempDir()
-	program := filepath.Join(dir, "fixture-cli")
-	if err := os.WriteFile(program, []byte(workspaceOAR), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	activeFile := filepath.Join(dir, "active")
 	fifo := filepath.Join(dir, "release")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
@@ -420,6 +550,20 @@ func holdWorkspaceCLITurn(t *testing.T, handler http.Handler) ([]workspaceServer
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = gate.Close() })
+	activeJSON, err := json.Marshal(activeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fifoJSON, err := json.Marshal(fifo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(dir, "dexoar-fixture.mjs")
+	if err := os.WriteFile(script, fmt.Appendf(nil, workspaceDexOARTemplate, activeJSON, fifoJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rt.app.SetDexOARScript(script)
+	handler := rt.Handler()
 	request := func(method, path, body string, status int) []byte {
 		t.Helper()
 		res := httptest.NewRecorder()
@@ -431,7 +575,7 @@ func holdWorkspaceCLITurn(t *testing.T, handler http.Handler) ([]workspaceServer
 		}
 		return res.Body.Bytes()
 	}
-	request(http.MethodPut, "/api/settings/providers/native-fixture", fmt.Sprintf(`{"api":"oar","args":"demo","models":["default"],"command":%q}`, program), http.StatusOK)
+	request(http.MethodPut, "/api/settings/providers/native-fixture", `{"api":"oar","args":"demo","models":["default"]}`, http.StatusOK)
 	var session struct {
 		ID int64 `json:"id"`
 	}
@@ -446,7 +590,7 @@ func holdWorkspaceCLITurn(t *testing.T, handler http.Handler) ([]workspaceServer
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		data, err := os.ReadFile(filepath.Join(dir, "active"))
+		data, err := os.ReadFile(activeFile)
 		var servers []workspaceServer
 		if err == nil && json.Unmarshal(data, &servers, json.MatchCaseInsensitiveNames(true)) == nil {
 			return servers, func() {
