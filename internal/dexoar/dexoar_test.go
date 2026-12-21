@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -151,6 +152,9 @@ func TestClientPingAndProbeRealBundle(t *testing.T) {
 	if len(ping.Runtimes) == 0 {
 		t.Fatalf("Ping returned no runtimes: %+v", ping)
 	}
+	if !slices.Contains(ping.Runtimes, "pi") {
+		t.Fatalf("Ping runtimes missing pi: %+v", ping.Runtimes)
+	}
 	major, err := ParseNodeMajor(ping.NodeVersion)
 	if err != nil || major < MinNodeMajor {
 		t.Fatalf("Ping NodeVersion = %q (err=%v), want >= %d", ping.NodeVersion, err, MinNodeMajor)
@@ -162,6 +166,20 @@ func TestClientPingAndProbeRealBundle(t *testing.T) {
 	}
 	if len(reports) != 1 || reports[0].RuntimeID != "codex" {
 		t.Fatalf("unexpected codex report: %+v", reports)
+	}
+
+	piReports, err := api.Installation(ctx, "pi", 15*time.Second)
+	if err != nil {
+		t.Fatalf("Installation(pi): %v", err)
+	}
+	if len(piReports) != 1 || piReports[0].RuntimeID != "pi" {
+		t.Fatalf("unexpected pi report: %+v", piReports)
+	}
+	if piReports[0].Error != "" || piReports[0].Installation == nil {
+		t.Fatalf("pi installation error or missing snapshot: %+v", piReports[0])
+	}
+	if piReports[0].Installation.Kind == "unsupported" {
+		t.Fatalf("pi installation unexpectedly unsupported: %+v", piReports[0].Installation)
 	}
 
 	_, err = api.Installation(ctx, "nonexistent-runtime", 5*time.Second)

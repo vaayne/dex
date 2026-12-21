@@ -17,7 +17,7 @@ install_web() {
 install_dexoar() {
   (
     cd "$root/internal/dexoar"
-    bun install --frozen-lockfile --omit=optional
+    bun install --frozen-lockfile
     # Keep Go package discovery out of npm dependencies that may contain Go files.
     printf 'module dex-oar-dependencies\n' > node_modules/go.mod
   )
