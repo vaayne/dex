@@ -26,6 +26,7 @@ linters:
     # packages. They are not dex code.
     paths:
       - apps/web/node_modules
+      - internal/dexoar/node_modules
     presets:
       - comments
       - std-error-handling
@@ -39,3 +40,4 @@ formatters:
   exclusions:
     paths:
       - apps/web/node_modules
+      - internal/dexoar/node_modules

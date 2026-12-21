@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Install dependencies and local tooling: install [all|web|hooks|skills]"
+#MISE description="Install dependencies and local tooling: install [all|web|dexoar|hooks|skills]"
 set -euo pipefail
 
 root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
@@ -11,6 +11,15 @@ install_web() {
     bun install --frozen-lockfile
     # Keep Go package discovery out of npm dependencies that contain Go examples.
     printf 'module dex-web-dependencies\n' > node_modules/go.mod
+  )
+}
+
+install_dexoar() {
+  (
+    cd "$root/internal/dexoar"
+    bun install --frozen-lockfile --omit=optional
+    # Keep Go package discovery out of npm dependencies that may contain Go files.
+    printf 'module dex-oar-dependencies\n' > node_modules/go.mod
   )
 }
 
@@ -38,6 +47,7 @@ install_skills() {
 
 if [[ $# -eq 0 ]]; then
   install_web
+  install_dexoar
   install_go
   exit 0
 fi
@@ -46,16 +56,18 @@ for target in "$@"; do
   case "$target" in
     all)
       install_web
+      install_dexoar
       install_go
       install_hooks
       install_skills
       ;;
     web) install_web ;;
+    dexoar) install_dexoar ;;
     go) install_go ;;
     hooks) install_hooks ;;
     skills) install_skills ;;
     *)
-      echo "Usage: mise run install [all|web|go|hooks|skills]" >&2
+      echo "Usage: mise run install [all|web|dexoar|go|hooks|skills]" >&2
       exit 2
       ;;
   esac

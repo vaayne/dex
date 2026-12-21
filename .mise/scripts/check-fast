@@ -62,6 +62,9 @@ if touched '(^go\.(mod|sum)$|^\.golangci\.yml$|\.go$|^(cmd|internal|plugins)/|^a
   if touched '^apps/(web|assets)/' || [[ ! -f apps/web/dist/index.html ]]; then
     mise run build web || assets=false
   fi
+  if touched '^internal/dexoar/(src/|build\.mjs$|package\.json$|bun\.lock$)' || [[ ! -f internal/dexoar/dist/dex-oar.mjs.gz ]]; then
+    mise run build dexoar || assets=false
+  fi
   if $assets; then
     job go-lint bash -c 'golangci-lint fmt --diff && golangci-lint run'
     job go-build go build ./...
