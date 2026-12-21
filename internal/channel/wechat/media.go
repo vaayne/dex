@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/upload"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 var errInvalidMessage = errors.New("invalid inbound WeChat message")

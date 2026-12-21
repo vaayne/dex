@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/bot"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
 )
 
 func (h *handler) SetTelegramManager(ctx context.Context, req api.SetTelegramManagerRequestObject) (api.SetTelegramManagerResponseObject, error) {

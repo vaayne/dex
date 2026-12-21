@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/cliproc"
 )
 
 func TestUserRunsCLIBridgeWithoutOpeningDexUI(t *testing.T) {

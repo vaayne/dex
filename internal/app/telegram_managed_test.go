@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/dbtest"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/dbtest"
 )
 
 const managedSetupPath = "/api/bots/default/channels/telegram/managed"

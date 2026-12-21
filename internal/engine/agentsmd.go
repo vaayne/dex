@@ -9,7 +9,7 @@ import (
 
 	durableenv "github.com/MichaelKinsy/PiG/durable/env"
 	envnode "github.com/MichaelKinsy/PiG/durable/env/node"
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // agentsMDDepth is how many import levels below an AGENTS.md dex follows.

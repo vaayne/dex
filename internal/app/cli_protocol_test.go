@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func registerCLIProvider(t *testing.T, d *dex) {

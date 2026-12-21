@@ -15,8 +15,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 var ErrRunnerCredential = errors.New("the machine certificate is not valid")

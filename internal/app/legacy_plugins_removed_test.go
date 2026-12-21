@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
 )
 
 func TestUserSeesLegacyGitHubAndEmailHistoryAfterTheGoPluginsAreRemoved(t *testing.T) {

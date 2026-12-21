@@ -15,7 +15,7 @@ import (
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 func TestUserRunsToolsOnConnectedRunner(t *testing.T) {

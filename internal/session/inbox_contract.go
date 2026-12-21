@@ -1,8 +1,8 @@
 package session
 
 import (
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // ToolInput applies channel policy to direct messages. It returns the source of

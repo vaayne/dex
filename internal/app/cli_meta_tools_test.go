@@ -14,8 +14,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func TestUserCallsCustomCLIToolsFromStdioHTTPAndOAuth(t *testing.T) {

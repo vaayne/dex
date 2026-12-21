@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/channel/markdown"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel/markdown"
 )
 
 const feishuMaxCardElements = 150

@@ -19,8 +19,8 @@ import (
 	durableenv "github.com/MichaelKinsy/PiG/durable/env"
 	envnode "github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/MichaelKinsy/PiG/durable/tools"
-	"github.com/recally-io/dex/internal/privatepath"
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/privatepath"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 type memoryRepo struct {

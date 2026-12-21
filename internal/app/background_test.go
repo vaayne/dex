@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/background"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/background"
 )
 
 // The tests in this file run real processes, real SQLite files, and the faux provider. The session uses

@@ -11,8 +11,8 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/mcp/oauth"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func TestUserLegacyOAuthIdentityWithoutSettingsIsRefusedUntilReplaced(t *testing.T) {

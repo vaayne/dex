@@ -5,10 +5,10 @@ import (
 	"context"
 	"sync"
 
-	"github.com/recally-io/dex/internal/channel/feishu"
-	"github.com/recally-io/dex/internal/channel/telegram"
-	"github.com/recally-io/dex/internal/channel/wechat"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/channel/feishu"
+	"github.com/vaayne/dex/internal/channel/telegram"
+	"github.com/vaayne/dex/internal/channel/wechat"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // Service owns cross-platform views, setting changes, and owner approvals.

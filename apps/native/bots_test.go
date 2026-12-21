@@ -10,8 +10,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func startNativeTestHTTP(t *testing.T) *workspaceClient {

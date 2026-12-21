@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func TestUserChannelQueuesDoNotReadWebHistory(t *testing.T) {

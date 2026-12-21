@@ -19,8 +19,8 @@ import (
 	"github.com/MichaelKinsy/PiG/durable"
 	durableenv "github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/MichaelKinsy/PiG/mcp"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/vault"
 	"go.yaml.in/yaml/v3"
 )
 

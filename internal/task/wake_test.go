@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/recally-io/dex/internal/event"
+	"github.com/vaayne/dex/internal/event"
 )
 
 func TestUserGetsFiveReadyTasksWithoutStartingMainOnConcurrentSourceEvents(t *testing.T) {

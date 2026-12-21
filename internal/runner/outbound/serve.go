@@ -10,9 +10,9 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/oar"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/oar"
 )
 
 var errProtocol = errors.New("unexpected machine call")

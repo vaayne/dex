@@ -7,10 +7,10 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 // ErrAlreadyStarted means the input entered native execution, or it finished. It keeps running.

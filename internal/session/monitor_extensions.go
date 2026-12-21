@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/MichaelKinsy/PiG/durable"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // MonitorSetArgs holds the scheduled fields of a Monitor.

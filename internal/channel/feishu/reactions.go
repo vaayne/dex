@@ -7,10 +7,10 @@ import (
 
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
 )
 
 // ReactionAllowed checks the current owner, app ID, and reaction setting before a status reaction.

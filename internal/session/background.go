@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/background"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/background"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // ConfigureBackground sets the manager that runs the background commands of sessions. Call it

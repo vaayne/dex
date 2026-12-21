@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/recally-io/dex/apps/native/locales"
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/apps/native/locales"
+	"github.com/vaayne/dex/internal/api"
 )
 
 // The notification feed stays live when the OS suspends the Web pane.

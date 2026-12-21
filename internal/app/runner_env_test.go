@@ -16,8 +16,8 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 // machine is one remote machine environment and the dex-agent that serves it.

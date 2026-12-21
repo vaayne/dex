@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 const sharedIntegrationsPath = "/api/integrations"

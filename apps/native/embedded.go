@@ -9,8 +9,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
-	"github.com/recally-io/dex/apps/native/internal/webview"
-	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/vaayne/dex/apps/native/internal/webview"
+	"github.com/vaayne/dex/apps/native/locales"
 )
 
 var navigationItems = []string{"bots", "board", "integrations", "settings", "sessions"}

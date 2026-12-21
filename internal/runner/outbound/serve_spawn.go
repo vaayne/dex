@@ -8,9 +8,9 @@ import (
 	"os"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/oar"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/oar"
 )
 
 func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnParams) (SpawnResult, error) {

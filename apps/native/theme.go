@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	tokens "github.com/recally-io/dex/apps/native/internal/theme"
+	tokens "github.com/vaayne/dex/apps/native/internal/theme"
 )
 
 func touchPlatform(cx *core.Scope) bool {

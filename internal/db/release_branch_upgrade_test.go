@@ -9,7 +9,7 @@ import (
 	"testing/fstest"
 
 	"github.com/pressly/goose/v3"
-	"github.com/recally-io/dex/internal/db"
+	"github.com/vaayne/dex/internal/db"
 )
 
 func TestUserUpgradesFromAReleaseBranchThatSkippedMainMigrations(t *testing.T) {

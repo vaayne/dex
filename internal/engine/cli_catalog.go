@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/cliproc"
 )
 
 func (c *Catalog) localCLIPath(ctx context.Context) []string {

@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/recally-io/dex/internal/channel/pairing"
+	"github.com/vaayne/dex/internal/channel/pairing"
 )
 
 var channelApprovalPage = template.Must(template.New("channel approval").Parse(`<!doctype html>

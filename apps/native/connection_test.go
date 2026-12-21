@@ -15,9 +15,9 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/recally-io/dex/apps/native/internal/inapp"
-	"github.com/recally-io/dex/apps/native/internal/webview"
-	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/vaayne/dex/apps/native/internal/inapp"
+	"github.com/vaayne/dex/apps/native/internal/webview"
+	"github.com/vaayne/dex/internal/cliproc"
 )
 
 func TestMain(m *testing.M) {

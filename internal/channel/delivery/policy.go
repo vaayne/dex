@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
 )
 
 // Policy supplies rules for one platform. Without a policy, the manager uses

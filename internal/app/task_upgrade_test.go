@@ -11,7 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/pressly/goose/v3"
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 const stopSupersededTaskInputsMigration = "20261218100000_stop_superseded_task_inputs.sql"

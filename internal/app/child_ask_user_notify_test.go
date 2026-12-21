@@ -10,8 +10,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
 )
 
 func startTelegramSpawn(t *testing.T, allowed ...int64) (*fakeTelegram, *dex, *sql.DB) {

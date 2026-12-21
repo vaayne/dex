@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func (h *handler) WatchSession(ctx context.Context, req api.WatchSessionRequestObject) (api.WatchSessionResponseObject, error) {

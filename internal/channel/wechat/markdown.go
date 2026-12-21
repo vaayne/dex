@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/recally-io/dex/internal/channel/markdown"
+	"github.com/vaayne/dex/internal/channel/markdown"
 )
 
 const wechatTextRunes = 2000

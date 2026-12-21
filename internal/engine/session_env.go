@@ -10,8 +10,8 @@ import (
 	"time"
 
 	durableenv "github.com/MichaelKinsy/PiG/durable/env"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 // sessionEnv is the execution environment of one session: a lease and the tool environment

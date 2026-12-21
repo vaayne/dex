@@ -10,8 +10,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/recally-io/dex/apps/native/locales"
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/apps/native/locales"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func (s *workspaceShell) bots(cx *core.Scope) core.Node {

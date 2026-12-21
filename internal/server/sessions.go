@@ -10,10 +10,10 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/background"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/upload"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/background"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 // The longest message, in characters, and the most attachments of one message, as in the contract.

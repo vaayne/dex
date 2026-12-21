@@ -17,8 +17,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 const routinesPath = "/api/bots/default/automations"

@@ -5,8 +5,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"

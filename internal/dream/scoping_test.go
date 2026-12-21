@@ -15,12 +15,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/dream"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/vault/vaulttest"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dream"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
 func TestUserIdleBotDreamsWhileAnotherBotIsBusy(t *testing.T) {

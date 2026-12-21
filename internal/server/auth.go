@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 const sessionCookie = "dex_session"

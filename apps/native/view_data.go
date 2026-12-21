@@ -8,8 +8,8 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/recally-io/dex/apps/native/locales"
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/apps/native/locales"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func postCurrent(ctx context.Context, cx *core.Scope, apply func()) {

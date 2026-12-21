@@ -3,8 +3,8 @@ package task_test
 import (
 	"testing"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 func TestUserSeesOnlyCurrentTaskWorkWithoutDuplicateCounts(t *testing.T) {

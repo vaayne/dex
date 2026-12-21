@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
 )
 
 // Webhook handles a callback for the currently active bot, if it accepts HTTP.

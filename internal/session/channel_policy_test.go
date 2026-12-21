@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // The Session tests inject channel routes without importing platform adapters.

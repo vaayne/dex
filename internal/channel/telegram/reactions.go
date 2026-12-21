@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 func (b *Bot) ReactionsEnabled(peer string) bool {

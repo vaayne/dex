@@ -9,8 +9,8 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/recally-io/dex/apps/native/internal/webview"
-	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/vaayne/dex/apps/native/internal/webview"
+	"github.com/vaayne/dex/apps/native/locales"
 )
 
 // artifactViewer belongs to one mounted workspace, not the reusable Web host.

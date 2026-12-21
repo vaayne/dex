@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 func TestUserCanRestartAfterStartupFailure(t *testing.T) {

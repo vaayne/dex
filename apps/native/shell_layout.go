@@ -13,7 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/vaayne/dex/apps/native/locales"
 )
 
 type layoutTier uint8

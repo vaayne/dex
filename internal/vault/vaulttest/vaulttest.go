@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 // New opens control.sqlite in dataDir and returns a vault over it.

@@ -25,9 +25,9 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/host/loginenv"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/host/loginenv"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 // device is the enrolled state. Dex identifies this machine by the token that enrollment

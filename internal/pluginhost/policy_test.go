@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/vmbudget"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/vmbudget"
 )
 
 // The tests in this file do not call t.Parallel, for the same reason as the poll tests.

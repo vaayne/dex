@@ -8,7 +8,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // CLIQuota reports the account limit separately from each usage window.

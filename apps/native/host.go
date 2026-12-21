@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/recally-io/dex/apps/native/internal/webview"
+	"github.com/vaayne/dex/apps/native/internal/webview"
 )
 
 // workspaceHost holds OS events until the active workspace has an authenticated Shell.

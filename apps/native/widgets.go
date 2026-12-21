@@ -10,7 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/widget"
-	tokens "github.com/recally-io/dex/apps/native/internal/theme"
+	tokens "github.com/vaayne/dex/apps/native/internal/theme"
 )
 
 const statusOpenURL = "dex-workspace://open"

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 func configureTelegramSpeech(t *testing.T, d *dex, endpoint string, stt map[string]any) {

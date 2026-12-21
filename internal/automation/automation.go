@@ -18,13 +18,13 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/scheduler"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/scheduler"
+	"github.com/vaayne/dex/internal/session"
 )
 
 // A missed time older than this is skipped.

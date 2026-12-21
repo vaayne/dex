@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/runner/outbound"
-	"github.com/recally-io/dex/oar"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/oar"
 )
 
 func oarError(message, detail string, b CLIBinding) string {

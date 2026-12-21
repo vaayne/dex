@@ -6,9 +6,9 @@ import (
 	"database/sql"
 	"strings"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
 )
 
 const peerPrefix = "telegram:"

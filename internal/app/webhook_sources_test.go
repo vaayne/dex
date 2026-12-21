@@ -16,9 +16,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/vmbudget"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/vmbudget"
 )
 
 const pluginSettings = "/api/settings/plugins"

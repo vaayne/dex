@@ -12,8 +12,8 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 )
 
 // providerToolView excludes credentials and raw discovery errors. An upstream

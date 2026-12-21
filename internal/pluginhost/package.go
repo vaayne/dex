@@ -17,8 +17,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/recally-io/dex/internal/api"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/vaayne/dex/internal/api"
 )
 
 const (

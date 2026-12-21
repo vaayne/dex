@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/recally-io/dex/internal/server"
+	"github.com/vaayne/dex/internal/server"
 )
 
 func TestUserCanUseAnOwnerTokenWithAnCLIPrefix(t *testing.T) {

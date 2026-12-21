@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/dream"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/dream"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func TestUserDreamUsesNativeToolToReadItsEvidence(t *testing.T) {

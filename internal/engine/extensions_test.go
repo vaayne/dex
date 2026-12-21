@@ -13,7 +13,7 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/MichaelKinsy/PiG/durable"
 	envnode "github.com/MichaelKinsy/PiG/durable/env/node"
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func extensionFixture(t *testing.T) (*botExtensions, string, string) {

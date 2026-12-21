@@ -3,7 +3,7 @@ package session
 import (
 	"context"
 
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 type DirectoryEntry = runner.DirectoryEntry

@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/artifact"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/artifact"
 )
 
 // artifactCSP gives a page an opaque origin and sets connect-src 'none', so a script in an Artifact

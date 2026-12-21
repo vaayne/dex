@@ -11,9 +11,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/outbound"
-	"github.com/recally-io/dex/oar"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/oar"
 )
 
 // CLIUnknownOutcome warns that a sent prompt may have changed the project.

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/automation"
-	"github.com/recally-io/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 type routineRunner struct {

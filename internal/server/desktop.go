@@ -4,10 +4,10 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/outbound"
-	"github.com/recally-io/dex/internal/settings"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/settings"
 )
 
 func (h *handler) GetRunnerDesktop(ctx context.Context, req api.GetRunnerDesktopRequestObject) (api.GetRunnerDesktopResponseObject, error) {

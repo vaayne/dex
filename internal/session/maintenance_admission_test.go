@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func executionRef(c Session) engine.Ref { return engine.Ref{BotID: "bot", ID: c.ExecutionID} }

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel/telegram"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/upload"
+	"github.com/vaayne/dex/internal/channel/telegram"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 func telegramAlbumKey(peer string, identity session.ChannelContext) (string, error) {

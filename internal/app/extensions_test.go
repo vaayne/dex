@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 // These tests use faux/section, which answers with a section of its system prompt, and faux/tool,

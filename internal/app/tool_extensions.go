@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/pluginhost"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/pluginhost"
 )
 
 // botPluginTools reads the plugin tools of a Bot when it opens. An error gives no plugin tools.

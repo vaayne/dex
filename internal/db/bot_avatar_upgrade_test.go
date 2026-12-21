@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/pressly/goose/v3"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func TestUserKeepsBotAvatarAfterUpgrade(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 
 	"github.com/pressly/goose/v3"
 
-	"github.com/recally-io/dex/internal/db"
+	"github.com/vaayne/dex/internal/db"
 )
 
 // beforeGoPluginRemoval is the last migration before Dex removed the legacy Go plugins.

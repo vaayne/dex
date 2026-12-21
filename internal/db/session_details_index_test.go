@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func TestSessionDetailsFindsLastSettlementWithoutSorting(t *testing.T) {

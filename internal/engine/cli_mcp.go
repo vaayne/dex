@@ -22,8 +22,8 @@ import (
 	"github.com/MichaelKinsy/PiG/durable/harness"
 	"github.com/MichaelKinsy/PiG/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 const CLIMCPPath = "/api/cli/mcp"

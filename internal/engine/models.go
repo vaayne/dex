@@ -17,7 +17,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/ai"
 	_ "github.com/MichaelKinsy/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 type ProviderSettings struct {

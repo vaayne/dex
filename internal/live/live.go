@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 )
 
 const heartbeat = 15 * time.Second

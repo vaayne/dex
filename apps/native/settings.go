@@ -3,7 +3,7 @@ package main
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/updater"
-	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/vaayne/dex/apps/native/locales"
 )
 
 const appearanceKey = "dex.appearance"

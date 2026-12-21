@@ -5,10 +5,10 @@ import (
 	"encoding/json/v2"
 	"log/slog"
 
-	"github.com/recally-io/dex/internal/channel/pairing"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/pluginhost"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/channel/pairing"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/pluginhost"
+	"github.com/vaayne/dex/internal/session"
 )
 
 const (

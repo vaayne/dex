@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/channel/feishu"
-	"github.com/recally-io/dex/internal/channel/markdown"
-	"github.com/recally-io/dex/internal/channel/telegram"
-	"github.com/recally-io/dex/internal/channel/wechat"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel/feishu"
+	"github.com/vaayne/dex/internal/channel/markdown"
+	"github.com/vaayne/dex/internal/channel/telegram"
+	"github.com/vaayne/dex/internal/channel/wechat"
 	"github.com/yuin/goldmark/ast"
 )
 

@@ -8,10 +8,10 @@ import (
 
 	"github.com/MichaelKinsy/PiG/ai"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/notify"
-	"github.com/recally-io/dex/internal/settings"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/notify"
+	"github.com/vaayne/dex/internal/settings"
 )
 
 func (h *handler) GetSettings(ctx context.Context, _ api.GetSettingsRequestObject) (api.GetSettingsResponseObject, error) {

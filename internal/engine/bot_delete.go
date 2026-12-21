@@ -10,7 +10,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable"
 	storage "github.com/MichaelKinsy/PiG/durable/storage/sqlite/node"
-	"github.com/recally-io/dex/internal/privatepath"
+	"github.com/vaayne/dex/internal/privatepath"
 )
 
 // DeleteLease holds the runtime slot while control commits or aborts a Bot deletion.

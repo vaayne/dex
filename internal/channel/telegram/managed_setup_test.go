@@ -9,8 +9,8 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/channel/telegram"
-	"github.com/recally-io/dex/internal/vault/vaulttest"
+	"github.com/vaayne/dex/internal/channel/telegram"
+	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
 func TestUserDoesNotKeepAnUncommittedTelegramManagerCredential(t *testing.T) {

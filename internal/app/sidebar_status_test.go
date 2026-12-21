@@ -12,7 +12,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 // boardSession is the Board entry of sessionID, or nil when the Board leaves it out.

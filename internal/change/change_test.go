@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/change"
+	"github.com/vaayne/dex/internal/change"
 )
 
 func TestUserReceivesAllTopicsAfterBurst(t *testing.T) {

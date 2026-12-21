@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/MichaelKinsy/PiG/codemode"
-	"github.com/recally-io/dex/internal/vmbudget"
+	"github.com/vaayne/dex/internal/vmbudget"
 )
 
 const (

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel/wechat"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/channel/wechat"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func TestUserWechatCanceledActivationRetainsCandidate(t *testing.T) {

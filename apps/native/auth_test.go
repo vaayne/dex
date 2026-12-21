@@ -8,7 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/recally-io/dex/apps/native/internal/webview"
+	"github.com/vaayne/dex/apps/native/internal/webview"
 )
 
 func TestUserSignsInToAProtectedServerAndForgetsIt(t *testing.T) {

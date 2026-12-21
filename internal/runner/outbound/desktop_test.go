@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/runner/outbound"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 func TestUserSeesRunnerDesktopStatus(t *testing.T) {

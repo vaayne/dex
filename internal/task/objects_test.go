@@ -3,8 +3,8 @@ package task_test
 import (
 	"testing"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/task"
 )
 
 func TestUserLinksObjectOnlyToOneTask(t *testing.T) {

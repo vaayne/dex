@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	tokens "github.com/recally-io/dex/apps/native/internal/theme"
+	tokens "github.com/vaayne/dex/apps/native/internal/theme"
 )
 
 func TestTouchThemeMeetsDesignContract(t *testing.T) {

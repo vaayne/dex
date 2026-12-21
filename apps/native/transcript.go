@@ -7,7 +7,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 type transcriptEvent struct{ engine.Event }

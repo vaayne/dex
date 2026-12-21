@@ -10,7 +10,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/MichaelKinsy/PiG/durable/harness"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 // ToolGateExtension is the name of the built-in extension with the one beforeTool hook.

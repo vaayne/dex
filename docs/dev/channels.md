@@ -395,7 +395,7 @@ work can continue. A stop error does not block later messages or other replies.
 `/feedback` is independent of the model and conversation. In a paired private
 chat, send `/feedback Title` on the first line and the description on the lines
 below. The reply shows only those fields and gives a clean link to the public
-`recally-io/dex` new-issue page. The user copies the draft and submits it in
+`vaayne/dex` new-issue page. The user copies the draft and submits it in
 GitHub. Drafts with Markdown code fences
 or drafts too large for one reply can use the Web form instead.
 

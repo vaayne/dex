@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/recally-io/dex/apps/native/internal/bridge"
-	"github.com/recally-io/dex/apps/native/locales"
+	"github.com/vaayne/dex/apps/native/internal/bridge"
+	"github.com/vaayne/dex/apps/native/locales"
 )
 
 const dexWebComponent = "DexWorkspaceWebView"

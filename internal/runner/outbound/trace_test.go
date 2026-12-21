@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 func TestUserCanCorrelateRunnerWaitSendStartAndCancellation(t *testing.T) {

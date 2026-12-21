@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/apps/native/internal/inapp"
+	"github.com/vaayne/dex/apps/native/internal/inapp"
 
 	"github.com/ebitengine/purego/objc"
 )

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 func TestUserWeChatSendPreservesRetryAfter(t *testing.T) {

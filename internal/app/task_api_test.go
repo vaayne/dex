@@ -12,9 +12,9 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
-	tasktools "github.com/recally-io/dex/internal/task/tools"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
+	tasktools "github.com/vaayne/dex/internal/task/tools"
 )
 
 func TestUserUpdatesTaskByKeyAndUUID(t *testing.T) {

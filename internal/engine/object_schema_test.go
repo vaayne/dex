@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/automation"
-	"github.com/recally-io/dex/internal/bot"
-	"github.com/recally-io/dex/internal/channel/pairing"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
-	tasktools "github.com/recally-io/dex/internal/task/tools"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/channel/pairing"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+	tasktools "github.com/vaayne/dex/internal/task/tools"
 )
 
 func TestObjectSchemaWithoutRequiredEncodesEmptyArray(t *testing.T) {

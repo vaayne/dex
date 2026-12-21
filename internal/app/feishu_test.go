@@ -19,7 +19,7 @@ import (
 	"uuid"
 
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 // This server is the platform boundary. dex, SQLite and the worker remain real.

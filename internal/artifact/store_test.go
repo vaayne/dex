@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/recally-io/dex/internal/artifact"
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/artifact"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func localWorkspaceReader(dataDir string) artifact.WorkspaceReader {

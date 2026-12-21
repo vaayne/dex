@@ -4,8 +4,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/updater"
-	"github.com/recally-io/dex/apps/native/locales"
-	"github.com/recally-io/dex/internal/artifact"
+	"github.com/vaayne/dex/apps/native/locales"
+	"github.com/vaayne/dex/internal/artifact"
 )
 
 const macTitleBarHeight = 48

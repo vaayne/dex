@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 func TestUserConfiguresCustomProviderModelCapabilities(t *testing.T) {

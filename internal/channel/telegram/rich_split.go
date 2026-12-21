@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/channel/markdown"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel/markdown"
 	"github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
 )

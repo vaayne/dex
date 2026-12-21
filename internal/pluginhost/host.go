@@ -18,11 +18,11 @@ import (
 	"uuid"
 
 	"github.com/MichaelKinsy/PiG/codemode"
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/event"
-	tasktools "github.com/recally-io/dex/internal/task/tools"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/event"
+	tasktools "github.com/vaayne/dex/internal/task/tools"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 var (

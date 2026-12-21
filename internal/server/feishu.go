@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func (h *handler) GetFeishu(ctx context.Context, _ api.GetFeishuRequestObject) (api.GetFeishuResponseObject, error) {

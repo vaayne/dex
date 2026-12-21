@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/host/service"
-	"github.com/recally-io/dex/internal/host/update"
-	"github.com/recally-io/dex/internal/settings"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/host/service"
+	"github.com/vaayne/dex/internal/host/update"
+	"github.com/vaayne/dex/internal/settings"
 )
 
 var errUsage = errors.New("usage error")

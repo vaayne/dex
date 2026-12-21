@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 // Stop cancels the observed task on Main. Without a target, other writable

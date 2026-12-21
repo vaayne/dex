@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/settings"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/settings"
 )
 
 type oarRuntimesResponse struct {
