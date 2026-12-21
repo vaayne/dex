@@ -225,34 +225,39 @@ func (q *quotaCache) record(result CLIQuota, err error, now int64) {
 	q.snapshot = result
 }
 
+func parseOARQuota(u oarAccount, remote bool) (CLIQuota, error) {
+	quota := CLIQuota{Windows: []CLIQuotaWindow{}}
+	switch u.Kind {
+	case "unsupported":
+		return quota, nil
+	case "reauth_required":
+		return CLIQuota{}, errors.New(cliLoginMessage(remote))
+	case "available":
+		quota.Supported, quota.Plan, quota.RateLimited = true, u.Plan, u.Limited
+		for _, w := range u.Windows {
+			quota.Windows = append(quota.Windows, CLIQuotaWindow{
+				Label: cmp.Or(w.Label, w.ID), UsedPercent: w.Ratio * 100,
+				DurationMs: max(0, w.Duration), ResetsAt: w.Reset,
+			})
+		}
+		return quota, nil
+	default:
+		return CLIQuota{}, errors.New("OAR could not read account usage")
+	}
+}
+
 func (c *Catalog) probeQuota(ctx context.Context, r *providerRegistration) (CLIQuota, error) {
-	if usesDexOAR(r.settings.Command) {
+	if UsesDexOAR(r.settings.Command) {
 		return c.probeDexOARQuota(ctx, r)
 	}
-	quota := CLIQuota{Windows: []CLIQuotaWindow{}}
+	var quota CLIQuota
 	err := c.withCLIProbe(ctx, r.settings, "quota check", func(ctx context.Context, b CLIBinding) error {
 		row, err := oarProbe(ctx, b, "account", "usage", b.Runtime)
 		if err != nil {
 			return err
 		}
-		u := row.Usage
-		switch u.Kind {
-		case "unsupported":
-			return nil
-		case "reauth_required":
-			return errors.New(cliLoginMessage(b.remote != nil))
-		case "available":
-			quota.Supported, quota.Plan, quota.RateLimited = true, u.Plan, u.Limited
-			for _, w := range u.Windows {
-				quota.Windows = append(quota.Windows, CLIQuotaWindow{
-					Label: cmp.Or(w.Label, w.ID), UsedPercent: w.Ratio * 100,
-					DurationMs: max(0, w.Duration), ResetsAt: w.Reset,
-				})
-			}
-			return nil
-		default:
-			return errors.New("OAR account usage is unavailable")
-		}
+		quota, err = parseOARQuota(row.Usage, b.remote != nil)
+		return err
 	})
 	return quota, err
 }

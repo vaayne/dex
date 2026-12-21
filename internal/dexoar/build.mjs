@@ -6,7 +6,6 @@ import { gzipSync } from "node:zlib";
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const entry = path.join(dir, "src/index.ts");
 const outFile = process.argv[2] ?? path.join(dir, "dist/dex-oar.mjs");
-const compile = process.argv.includes("--compile");
 
 const optionalStubPlugin = {
   name: "stub-optional-oar-deps",
@@ -45,7 +44,8 @@ const result = await Bun.build({
   format: "esm",
   minify: true,
   plugins: [optionalStubPlugin],
-  ...(compile ? { compile: { outfile: outFile } } : { outdir: path.dirname(outFile), naming: path.basename(outFile) }),
+  outdir: path.dirname(outFile),
+  naming: path.basename(outFile),
 });
 
 if (!result.success) {
@@ -55,11 +55,7 @@ if (!result.success) {
   process.exit(1);
 }
 const sizes = result.outputs.map((o) => `${(o.size / 1024).toFixed(1)} KB`).join(", ");
-if (compile) {
-  console.log(`Built ${outFile} (${sizes})`);
-} else {
-  const gzFile = `${outFile}.gz`;
-  const gz = gzipSync(readFileSync(outFile), { level: 9 });
-  writeFileSync(gzFile, gz);
-  console.log(`Built ${outFile} (${sizes}) and ${gzFile} (${(gz.length / 1024).toFixed(1)} KB)`);
-}
+const gzFile = `${outFile}.gz`;
+const gz = gzipSync(readFileSync(outFile), { level: 9 });
+writeFileSync(gzFile, gz);
+console.log(`Built ${outFile} (${sizes}) and ${gzFile} (${(gz.length / 1024).toFixed(1)} KB)`);

@@ -6,8 +6,6 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
-	"os"
-	"strings"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/recally-io/dex/internal/cliproc"
@@ -24,20 +22,7 @@ func (m *machine) buildDexOARConfig(cfg dexoar.Config) dexoar.Config {
 	}
 	cfg.SearchDirs = dirs
 	if len(cfg.Env) == 0 {
-		envList := []string{"PATH=" + strings.Join(dirs, string(os.PathListSeparator))}
-		for _, key := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
-			var value string
-			var ok bool
-			if key == "HOME" {
-				value, ok = m.home, m.home != ""
-			} else {
-				value, ok = os.LookupEnv(key)
-			}
-			if ok {
-				envList = append(envList, key+"="+value)
-			}
-		}
-		cfg.Env = envList
+		cfg.Env = dexoar.DefaultEnv(dirs, m.home)
 	}
 	return cfg
 }

@@ -350,32 +350,14 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 
 	select {
 	case reply := <-ch:
-		if reply.err != nil {
-			return reply.err
-		}
-		if out == nil || len(reply.result) == 0 {
-			return nil
-		}
-		if err := json.Unmarshal(reply.result, out); err != nil {
-			return fmt.Errorf("decode %s result: %w", method, err)
-		}
-		return nil
+		return decodeRPCReply(method, reply, out)
 	case <-ctx.Done():
 		removePending()
 		return ctx.Err()
 	case <-c.done:
 		select {
 		case reply := <-ch:
-			if reply.err != nil {
-				return reply.err
-			}
-			if out == nil || len(reply.result) == 0 {
-				return nil
-			}
-			if err := json.Unmarshal(reply.result, out); err != nil {
-				return fmt.Errorf("decode %s result: %w", method, err)
-			}
-			return nil
+			return decodeRPCReply(method, reply, out)
 		default:
 			removePending()
 			return cmp.Or(c.Err(), ErrClosed)
@@ -383,34 +365,22 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 	}
 }
 
+func decodeRPCReply(method string, reply rpcReply, out any) error {
+	if reply.err != nil {
+		return reply.err
+	}
+	if out == nil || len(reply.result) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(reply.result, out); err != nil {
+		return fmt.Errorf("decode %s result: %w", method, err)
+	}
+	return nil
+}
+
 // API returns a typed API wrapper backed by this client.
 func (c *Client) API() *API {
 	return NewAPI(c)
-}
-
-// Ping verifies daemon health and returns runtime metadata.
-func (c *Client) Ping(ctx context.Context) (PingResult, error) {
-	return c.API().Ping(ctx)
-}
-
-// Installation probes runtime installation status and declared capabilities.
-func (c *Client) Installation(ctx context.Context, runtimeID string, timeout time.Duration) ([]InstallationReport, error) {
-	return c.API().Installation(ctx, runtimeID, timeout)
-}
-
-// AccountStatus probes authentication status for one or all runtimes.
-func (c *Client) AccountStatus(ctx context.Context, runtimeID string, timeout time.Duration) ([]AccountStatusReport, error) {
-	return c.API().AccountStatus(ctx, runtimeID, timeout)
-}
-
-// AccountUsage fetches account usage details for one runtime.
-func (c *Client) AccountUsage(ctx context.Context, runtimeID string, timeout time.Duration) (AccountUsageReport, error) {
-	return c.API().AccountUsage(ctx, runtimeID, timeout)
-}
-
-// Models lists available models for one runtime in cwd.
-func (c *Client) Models(ctx context.Context, runtimeID, cwd string, timeout time.Duration) (ModelsReport, error) {
-	return c.API().Models(ctx, runtimeID, cwd, timeout)
 }
 
 // Subscribe registers an event listener for handleID and returns a function that removes it.
@@ -450,36 +420,6 @@ func (c *Client) OpenSession(ctx context.Context, params OpenParams, onEvent fun
 		return OpenResult{}, err
 	}
 	return res, nil
-}
-
-// Input sends prompt, steer, or queue input to an open session.
-func (c *Client) Input(ctx context.Context, params InputParams) (ControlOutcome, error) {
-	return c.API().Input(ctx, params)
-}
-
-// Compact triggers native manual compaction on an open session.
-func (c *Client) Compact(ctx context.Context, params CompactParams) (CompactOutcome, error) {
-	return c.API().Compact(ctx, params)
-}
-
-// Configure updates model or reasoning effort between turns on an open session.
-func (c *Client) Configure(ctx context.Context, params ConfigureParams) (ControlOutcome, error) {
-	return c.API().Configure(ctx, params)
-}
-
-// Withdraw removes a held queued input from an open session.
-func (c *Client) Withdraw(ctx context.Context, params WithdrawParams) (ControlOutcome, error) {
-	return c.API().Withdraw(ctx, params)
-}
-
-// StopTask stops one native background task within an open session.
-func (c *Client) StopTask(ctx context.Context, params StopTaskParams) (ControlOutcome, error) {
-	return c.API().StopTask(ctx, params)
-}
-
-// Abort interrupts the active turn on an open session.
-func (c *Client) Abort(ctx context.Context, handleID string) (ControlOutcome, error) {
-	return c.API().Abort(ctx, handleID)
 }
 
 // CloseSession closes an open session and removes its event listener.

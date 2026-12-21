@@ -93,6 +93,13 @@ func newDexOARPool() *dexOARPool {
 	}
 }
 
+func (h *dexOARHandle) stopIdleTimer() {
+	if h.idleTimer != nil {
+		h.idleTimer.Stop()
+		h.idleTimer = nil
+	}
+}
+
 func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp dexOARFingerprint) (*dexOARHandle, bool) {
 	p.mu.Lock()
 	if p.closed {
@@ -101,19 +108,13 @@ func (p *dexOARPool) acquireForTurn(ctx context.Context, ref Ref, conn any, fp d
 	}
 	h := p.handles[ref]
 	if h != nil && !h.active && h.conn == conn && h.fp == fp {
-		if h.idleTimer != nil {
-			h.idleTimer.Stop()
-			h.idleTimer = nil
-		}
+		h.stopIdleTimer()
 		h.active = true
 		p.mu.Unlock()
 		return h, true
 	}
 	if h != nil && !h.active {
-		if h.idleTimer != nil {
-			h.idleTimer.Stop()
-			h.idleTimer = nil
-		}
+		h.stopIdleTimer()
 		delete(p.handles, ref)
 		p.mu.Unlock()
 		h.close(ctx)
@@ -130,9 +131,8 @@ func (p *dexOARPool) registerActive(ctx context.Context, ref Ref, h *dexOARHandl
 		return false
 	}
 	old := p.handles[ref]
-	if old != nil && old != h && old.idleTimer != nil {
-		old.idleTimer.Stop()
-		old.idleTimer = nil
+	if old != nil && old != h {
+		old.stopIdleTimer()
 	}
 	h.active = true
 	p.handles[ref] = h
@@ -150,9 +150,7 @@ func (p *dexOARPool) releaseIdle(ctx context.Context, ref Ref, h *dexOARHandle) 
 		h.close(ctx)
 		return
 	}
-	if h.idleTimer != nil {
-		h.idleTimer.Stop()
-	}
+	h.stopIdleTimer()
 	h.active = false
 	h.lastUsed = time.Now()
 	timeout := cmp.Or(p.idleTimeout, defaultDexOARIdleLimit)
@@ -166,10 +164,7 @@ func (p *dexOARPool) releaseIdle(ctx context.Context, ref Ref, h *dexOARHandle) 
 func (p *dexOARPool) evict(ref Ref, h *dexOARHandle) {
 	p.mu.Lock()
 	if p.handles[ref] == h {
-		if h.idleTimer != nil {
-			h.idleTimer.Stop()
-			h.idleTimer = nil
-		}
+		h.stopIdleTimer()
 		delete(p.handles, ref)
 	}
 	p.mu.Unlock()
@@ -193,10 +188,7 @@ func (p *dexOARPool) evictBot(ctx context.Context, botID string) {
 		if ref.BotID != botID || h.active {
 			continue
 		}
-		if h.idleTimer != nil {
-			h.idleTimer.Stop()
-			h.idleTimer = nil
-		}
+		h.stopIdleTimer()
 		delete(p.handles, ref)
 		stale = append(stale, h)
 	}
@@ -211,10 +203,7 @@ func (p *dexOARPool) closeAll(ctx context.Context) {
 	p.closed = true
 	all := make([]*dexOARHandle, 0, len(p.handles))
 	for ref, h := range p.handles {
-		if h.idleTimer != nil {
-			h.idleTimer.Stop()
-			h.idleTimer = nil
-		}
+		h.stopIdleTimer()
 		delete(p.handles, ref)
 		all = append(all, h)
 	}
@@ -263,10 +252,7 @@ func (p *dexOARPool) acquireForCompact(ref Ref, conn any, runnerID, runtime, cwd
 	if h.active {
 		return h, true, true
 	}
-	if h.idleTimer != nil {
-		h.idleTimer.Stop()
-		h.idleTimer = nil
-	}
+	h.stopIdleTimer()
 	h.active = true
 	return h, false, true
 }
@@ -375,34 +361,27 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 	if ref.ID != 0 {
 		pool := a.dexOARPool()
 		if h, wasActive, ok := pool.acquireForCompact(ref, conn, runnerID, b.Runtime, b.Cwd, b.ExternalID); ok {
-			if wasActive {
-				if caps.ManualCompaction.ActiveTurn == "reject" {
-					return dexoar.CompactOutcome{}, ErrBusy
-				}
-				if !h.openedCaps.Methods.Compact {
-					return dexoar.CompactOutcome{}, ErrDexOARUnsupportedControl
-				}
-				return api.Compact(ctx, dexoar.CompactParams{HandleID: h.handleID, TimeoutMS: timeoutMS})
+			if wasActive && caps.ManualCompaction.ActiveTurn == "reject" {
+				return dexoar.CompactOutcome{}, ErrBusy
 			}
 			keep := true
-			defer func() {
-				if keep {
-					pool.releaseIdle(ctx, ref, h)
-				} else {
-					pool.evict(ref, h)
-					h.close(ctx)
-				}
-			}()
+			if !wasActive {
+				defer func() {
+					if keep {
+						pool.releaseIdle(ctx, ref, h)
+					} else {
+						pool.evict(ref, h)
+						h.close(ctx)
+					}
+				}()
+			}
 			if !h.openedCaps.Methods.Compact {
 				return dexoar.CompactOutcome{}, ErrDexOARUnsupportedControl
 			}
 			outcome, err := api.Compact(ctx, dexoar.CompactParams{HandleID: h.handleID, TimeoutMS: timeoutMS})
 			if err != nil {
 				keep = false
-				if isDexOARSetupError(err) {
-					return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
-				}
-				return dexoar.CompactOutcome{}, err
+				return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
 			}
 			return outcome, nil
 		}
@@ -427,10 +406,7 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 		Resume:    b.ExternalID,
 	}, nil)
 	if err != nil {
-		if isDexOARSetupError(err) {
-			return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
-		}
-		return dexoar.CompactOutcome{}, err
+		return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
 	}
 	defer func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -441,8 +417,5 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 		return dexoar.CompactOutcome{}, ErrDexOARUnsupportedControl
 	}
 	outcome, err := api.Compact(ctx, dexoar.CompactParams{HandleID: res.HandleID, TimeoutMS: timeoutMS})
-	if err != nil && isDexOARSetupError(err) {
-		return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
-	}
-	return outcome, err
+	return outcome, dexOARUserError(err, remote)
 }
