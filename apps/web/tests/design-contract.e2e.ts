@@ -1,6 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import { chromium } from "playwright-core";
+import { createClient } from "../src/api/generated/client";
+import {
+  createBot,
+  createTask,
+  getMainSession,
+  getTask,
+  sendMessage,
+  updateTask,
+} from "../src/api/generated/sdk.gen";
 
 const coreRoutes = ["/", "/board", "/settings"] as const;
 
@@ -410,50 +421,26 @@ test.describe("design contracts", () => {
     expect(cjkProse!.ratio, "CJK Body prose line height is the Spectrum 170% value").toBeGreaterThan(1.6);
     expect(cjkProse!.ratio).toBeLessThan(1.8);
 
-    const ring = await browser.evaluate(() => {
-      const box = document.querySelector<HTMLElement>("form textarea")?.closest("form");
+    const focusStyle = () =>
+      browser.evaluate(() => {
+        const { boxShadow, borderColor } = getComputedStyle(document.querySelector("form:has(textarea)")!);
 
-      if (!box) return "";
-      const target = box.querySelector<HTMLElement>("textarea");
+        return { boxShadow, borderColor };
+      });
 
-      target?.focus();
-
-      return getComputedStyle(box).boxShadow;
-    });
-
-    expect(ring, "composer shell shows a ring while its textarea is focused").not.toBe("none");
+    await composer.blur();
+    await expect(browser.locator("form:has(textarea):focus-within")).toHaveCount(0);
+    await browser.emulateMedia({ reducedMotion: "reduce" });
+    const rest = await focusStyle();
+    await composer.focus();
+    await expect(composer).toBeFocused();
+    await expect.poll(focusStyle).not.toEqual(rest);
   });
 
-  test("board groups align card edges and panel surfaces stay unshadowed", async ({ app, browser }) => {
+  test("Board groups align and Settings uses inset cards inside trays", async ({ app, browser, screen }) => {
+    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.emulateMedia({ colorScheme: "light" });
     await app.open("/board");
-
-    const board = await browser.evaluate(() => {
-      const section = (label: string) =>
-        document.querySelector<HTMLElement>(`section[aria-label="${label}"]`);
-
-      const needs = section("Needs you");
-      const next = section("Up Next");
-      const needsTitle = needs?.querySelector("h2");
-      const nextTitle = next?.querySelector("h2");
-      const needsCard = needs?.querySelector(".dex-group");
-      const nextCard = next?.querySelector(".dex-group");
-
-      if (!needs || !next || !needsTitle || !nextTitle || !needsCard || !nextCard) return null;
-
-      return {
-        edgeDelta: Math.abs(needsCard.getBoundingClientRect().left - nextCard.getBoundingClientRect().left),
-        titleColors: [getComputedStyle(needsTitle).color, getComputedStyle(nextTitle).color],
-        needsBorderLeft: parseFloat(getComputedStyle(needsCard).borderLeftWidth),
-      };
-    });
-
-    if (board) {
-      expect(board.edgeDelta, "Needs you and Up Next cards share one left edge").toBeLessThanOrEqual(1);
-      expect(board.titleColors[0], "group titles share one ink; the dot carries the emphasis").toBe(
-        board.titleColors[1],
-      );
-      expect(board.needsBorderLeft).toBeGreaterThanOrEqual(1);
-    }
 
     // Board keeps one visible Board title: the content heading. The pane
     // title bar keeps its actions (keyboard hint) without repeating it.
@@ -470,6 +457,7 @@ test.describe("design contracts", () => {
 
     expect(boardTitles.headingText, "Board names itself in the content heading").toBe("Board");
     expect(boardTitles.headingVisible).toBe(true);
+    await expect(screen.getByRole("heading", "Board", { exact: true })).toHaveCount(1);
     expect(boardTitles.barText, "pane title bar does not repeat the Board heading").not.toContain("Board");
     expect(boardTitles.barText, "pane title bar shows no fallback title either").not.toContain("dex");
 
@@ -484,24 +472,24 @@ test.describe("design contracts", () => {
       await fetch(`${boardBaseUrl}/api/bots`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: ownerName, provider: "faux", modelId: "echo" }),
+        body: JSON.stringify({ name: ownerName, provider: "faux", modelId: "tool" }),
       })
     ).json();
 
     // SAFETY: the create response above always carries the new bot's id.
     const owner = ownerBot.id as string;
 
-    await fetch(`${boardBaseUrl}/api/tasks`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: `Avatar contract task ${Date.now()}`,
-        status: "ready",
-        assigneeBotId: owner,
-        note: "Verify Board rows keep the bot's chosen avatar.",
-      }),
+    const client = createClient({ baseUrl: boardBaseUrl });
+    const readyTitle = `Avatar contract task ${randomUUID()}`;
+
+    const { data: ready } = await createTask({
+      client,
+      body: { title: readyTitle, status: "ready", assigneeBotId: owner },
+      throwOnError: true,
     });
+
     await app.open("/board");
+    await expect(screen.getByRole("link", new RegExp(readyTitle)).first()).toBeVisible();
 
     const currentPath = await browser.evaluate((botId) => {
       const link = document.querySelector(`nav[aria-label="Bots"] a[href="/b/${botId}"]`);
@@ -524,55 +512,191 @@ test.describe("design contracts", () => {
     expect(pinnedBot.avatar, "bot accepts the pinned mascot avatar").toBe(`mascot:${mascot}`);
     await app.open("/board");
 
-    // The ready task renders in Up Next; poll briefly for its row.
-    let rowAvatars: { name: string; path: string }[] = [];
+    const readyRow = screen.getByRole("link", new RegExp(readyTitle)).first();
+    const sidebarBot = browser.locator(`#desktop-sidebar nav[aria-label="Bots"] a[href="/b/${owner}"] img`);
+    const avatar = `/assets/bots/${mascot}.webp`;
 
-    for (let attempt = 0; attempt < 40 && rowAvatars.length === 0; attempt++) {
-      // eslint-disable-next-line no-await-in-loop -- polling row readiness in order
-      rowAvatars = await browser.evaluate((botName) => {
-        const pathOf = (src: string) => {
-          try {
-            return new URL(src).pathname;
-          } catch {
-            return src;
-          }
-        };
+    await expect(browser.locator(`[data-board-row][href="/board/${ready.key}"] img`)).toHaveAttribute(
+      "src",
+      avatar,
+    );
+    await expect(sidebarBot).toHaveAttribute("src", avatar);
 
-        const rows: { name: string; path: string }[] = [];
+    // Keep every lane populated so alignment and counts cannot pass on an empty Board.
+    const { data: main } = await getMainSession({ client, path: { botId: owner }, throwOnError: true });
+    const question = "Which sample should the Board use?";
 
-        for (const row of document.querySelectorAll('span[class*="w-28"]')) {
-          const name = row.querySelector("span")?.textContent?.trim().split(/\s+/).join(" ") ?? "";
-
-          if (name === botName) rows.push({ name, path: pathOf(row.querySelector("img")?.src ?? "") });
-        }
-
-        return rows;
-      }, ownerName);
-
-      // eslint-disable-next-line no-await-in-loop -- polling row readiness in order
-      if (rowAvatars.length === 0) await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-
-    expect(rowAvatars.length, "owner bot appears on Board rows").toBeGreaterThan(0);
-    expect(
-      rowAvatars.every((row) => row.path === `/assets/bots/${mascot}.webp`),
-      "Board row avatars use the bot's chosen mascot, matching the sidebar source",
-    ).toBe(true);
-
-    await app.open("/settings/general");
-
-    const panel = await browser.evaluate(() => {
-      const el = document.querySelector<HTMLElement>(".dex-group");
-
-      if (!el) return null;
-      const style = getComputedStyle(el);
-
-      return { shadow: style.boxShadow, border: parseFloat(style.borderTopWidth) };
+    await sendMessage({
+      client,
+      path: { botId: owner, sessionId: main.id },
+      body: {
+        id: randomUUID(),
+        text: `ask_user ${JSON.stringify({ question, options: ["First", "Second"] })}`,
+      },
+      throwOnError: true,
     });
 
-    expect(panel, "settings panel renders").not.toBeNull();
-    expect(panel!.shadow, "in-flow panels are not emphasized with a shadow").toBe("none");
-    expect(panel!.border, "panels separate with a hairline border").toBeGreaterThanOrEqual(1);
+    const { data: activeTask } = await createTask({
+      client,
+      body: { title: "Active contract task", status: "in_progress", assigneeBotId: owner },
+      throwOnError: true,
+    });
+
+    const { data: closed } = await createTask({
+      client,
+      body: { title: "Closed contract task", assigneeBotId: owner },
+      throwOnError: true,
+    });
+
+    await updateTask({
+      client,
+      path: { taskKey: closed.key },
+      body: { status: "cancelled" },
+      throwOnError: true,
+    });
+
+    const sessionId = activeTask.responsibleSessionId;
+
+    if (!sessionId) throw new Error("Missing the active task's delivery Session");
+
+    try {
+      await sendMessage({
+        client,
+        path: { botId: owner, sessionId },
+        body: {
+          id: randomUUID(),
+          text: 'monitor_create {"prompt":"Check the pending deliverable.","delaySeconds":600}',
+        },
+        throwOnError: true,
+      });
+      await expect
+        .poll(
+          async () => {
+            const { data } = await getTask({ client, path: { taskKey: activeTask.key }, throwOnError: true });
+
+            return data.task.workState;
+          },
+          { timeout: 15_000 },
+        )
+        .toBe("working");
+
+      await app.open(`/board?bot=${owner}`);
+      const needs = screen.getByRole("region", "Needs you", { exact: true });
+      const active = screen.getByRole("region", "In Progress", { exact: true });
+      const completed = screen.getByRole("region", "Completed", { exact: true });
+
+      await expect(needs.getByText(question, { exact: true })).toBeVisible();
+      await expect(active.getByRole("link", /Active contract task/)).toBeVisible();
+      await completed.getByRole("button", /Completed/).click();
+      await expect(completed.getByRole("link", /Closed contract task/)).toBeVisible();
+      await expect(readyRow).toBeVisible();
+
+      const board = await browser.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--foreground)";
+        document.body.append(probe);
+        const ink = getComputedStyle(probe).color;
+        probe.remove();
+
+        const labels = ["Needs you", "In Progress", "Up Next", "Completed"];
+
+        const groups = labels.map((label) => {
+          const tray = document.querySelector(`section[aria-label="${label}"] .dex-group[data-slot="tray"]`)!;
+          const heading = tray.querySelector("h2")!;
+          const card = tray.querySelector("[data-dex-inset-card]")!;
+          const style = getComputedStyle(heading);
+
+          return {
+            left: card.getBoundingClientRect().left,
+            border: parseFloat(getComputedStyle(tray).borderLeftWidth),
+            color: style.color,
+            font: style.fontFamily,
+            count: card.querySelectorAll("ul > li").length,
+          };
+        });
+
+        const cards = [...document.querySelectorAll("[data-board-kpi-strip] > [data-board-kpi]")].map(
+          (card) => {
+            const number = card.lastElementChild!;
+
+            return {
+              inset: card.hasAttribute("data-dex-inset-card"),
+              label: card.firstElementChild?.textContent?.trim(),
+              count: Number(number.textContent),
+              font: getComputedStyle(number).fontFamily,
+            };
+          },
+        );
+
+        const edges = groups.map((group) => group.left);
+
+        return { ink, groups, cards, edgeDelta: Math.max(...edges) - Math.min(...edges) };
+      });
+
+      expect(board.edgeDelta, "Board inset cards share one left edge").toBeLessThanOrEqual(1);
+      expect(board.cards.map((card) => card.label)).toEqual(["Needs you", "In progress", "Completed"]);
+
+      for (const group of board.groups) {
+        expect(group.border).toBe(1);
+        expect(group.color).toBe(board.ink);
+        expect(group.font).toContain("Newsreader");
+        expect(group.count).toBe(1);
+      }
+
+      expect(board.cards.map((card) => card.count)).toEqual([
+        board.groups[0]!.count,
+        board.groups[1]!.count,
+        board.groups[3]!.count,
+      ]);
+
+      for (const card of board.cards) {
+        expect(card.inset).toBe(true);
+        expect(card.font).toContain("Newsreader");
+      }
+    } finally {
+      await updateTask({
+        client,
+        path: { taskKey: activeTask.key },
+        body: { status: "cancelled" },
+        throwOnError: true,
+      });
+    }
+
+    await app.open("/settings/general");
+    const traySelector = '.dex-group[data-slot="tray"]:has([data-dex-inset-card])';
+    const tray = browser.locator(traySelector).first();
+
+    await expect(tray).toBeVisible();
+
+    const panel = await browser.evaluate((selector) => {
+      const node = document.querySelector(selector)!;
+      const outer = getComputedStyle(node);
+      const card = node.querySelector("[data-dex-inset-card]")!;
+      const inner = getComputedStyle(card);
+      const canvas = getComputedStyle(node.closest(".dex-main-pane")!);
+      const probe = document.createElement("span");
+
+      probe.style.boxShadow = "var(--dex-shadow-inset-card)";
+      node.append(probe);
+      const warmShadow = getComputedStyle(probe).boxShadow;
+      probe.remove();
+
+      return {
+        border: parseFloat(outer.borderTopWidth),
+        tray: outer.backgroundColor,
+        card: inner.backgroundColor,
+        canvas: canvas.backgroundColor,
+        shadow: inner.boxShadow,
+        warmShadow,
+      };
+    }, traySelector);
+
+    expect(panel.border).toBe(1);
+    expect(panel.tray).not.toBe(panel.canvas);
+    expect(panel.card).not.toBe(panel.tray);
+    expect(panel.shadow).not.toBe("none");
+    expect(panel.warmShadow).not.toBe("none");
+    expect(panel.shadow).toContain(panel.warmShadow);
   });
 
   test("mobile navigation drawer anchors its footer below All sessions and keeps 44px links", async ({
@@ -807,5 +931,350 @@ test.describe("design contracts", () => {
     await browser.keyboard.press("Escape");
     await expect(overlay).toBeHidden();
     await expect(trigger).toBeFocused();
+  });
+});
+
+test("the main pane floats only in a desktop browser with a fine pointer", async ({ app, browser }) => {
+  await browser.setViewport({ width: 1440, height: 900 });
+  await app.open("/b/default");
+  const pane = browser.locator(".dex-main-pane");
+  await expect(pane).toBeVisible();
+
+  const surface = () =>
+    browser.evaluate(() => {
+      const style = getComputedStyle(document.querySelector(".dex-main-pane")!);
+
+      return { radius: parseFloat(style.borderRadius), shadow: style.boxShadow };
+    });
+
+  expect(await browser.evaluate(() => matchMedia("(pointer: fine)").matches)).toBe(true);
+  const desktop = await surface();
+
+  expect(desktop.radius).toBeGreaterThanOrEqual(20);
+  expect(desktop.shadow).not.toBe("none");
+
+  await browser.setViewport({ width: 390, height: 844 });
+  await expect.poll(async () => (await surface()).radius).toBe(0);
+  await browser.setViewport({ width: 1440, height: 900 });
+  await expect.poll(async () => (await surface()).radius).toBeGreaterThanOrEqual(20);
+  await browser.evaluate(() => document.documentElement.classList.add("dex-macos-vibrancy"));
+  expect((await surface()).radius, "macOS vibrancy radius").toBe(0);
+
+  const touchBrowser = await chromium.launch();
+
+  try {
+    const touch = await touchBrowser.newPage({ viewport: { width: 1440, height: 900 }, hasTouch: true });
+    await touch.goto(await browser.url());
+    const touchPane = touch.locator(".dex-main-pane");
+
+    await touchPane.waitFor({ state: "visible" });
+    expect(await touch.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    expect(await touchPane.evaluate((node) => getComputedStyle(node).borderRadius)).toBe("0px");
+  } finally {
+    await touchBrowser.close();
+  }
+
+  await browser.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1",
+    });
+  });
+  await app.open("/b/default");
+  await expect(pane).toBeVisible();
+  expect(await browser.evaluate(() => document.documentElement.classList.contains("dex-native"))).toBe(true);
+  expect((await surface()).radius, "embedded desktop radius").toBe(0);
+});
+
+test("page titles, the Chat welcome, and Markdown headings use Newsreader", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1440, height: 900 });
+  await app.open("/board");
+  const title = browser.locator("#page-title");
+
+  const titleFont = () =>
+    browser.evaluate(() => getComputedStyle(document.querySelector("#page-title")!).fontFamily);
+
+  await expect(title).toHaveText("Board");
+  expect(await titleFont()).toContain("Newsreader");
+  await app.open("/settings/general");
+  await expect(title).toHaveText("General");
+  expect(await titleFont()).toContain("Newsreader");
+
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Typography probe", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open(`/b/${bot.id}`);
+  const welcome = screen.getByText(`What should ${bot.name} do?`, { exact: true });
+
+  await expect(welcome).toBeVisible();
+  expect(
+    await browser.evaluate((text) => {
+      const heading = [...document.querySelectorAll("main p")].find((node) => node.textContent === text);
+
+      return getComputedStyle(heading!).fontFamily;
+    }, `What should ${bot.name} do?`),
+  ).toContain("Newsreader");
+
+  const composer = screen.getByRole("textbox", `Message ${bot.name}`);
+  const send = screen.getByRole("button", "Send message", { exact: true });
+
+  await composer.fill(
+    "Type sample\n\n# First level\n\n## Second level\n\n### Third level\n\nBody type sample.",
+  );
+
+  const uiFonts = await browser.evaluate((botId) => {
+    const button = document.querySelector('button[aria-label="Send message"]')!;
+    const row = document.querySelector(`#desktop-sidebar nav[aria-label="Bots"] a[href="/b/${botId}"]`)!;
+
+    return [getComputedStyle(button).fontFamily, getComputedStyle(row).fontFamily];
+  }, bot.id);
+
+  await send.tap();
+  const reply = screen.getByRole("article").filter({ hasText: "echo: Type sample" });
+
+  await expect(reply.getByRole("heading", "Third level", { level: 3 })).toBeVisible();
+
+  const fonts = await browser.evaluate(() => {
+    const article = [...document.querySelectorAll("article")].find((node) =>
+      node.textContent?.includes("echo: Type sample"),
+    )!;
+
+    const paragraph = [...article.querySelectorAll("p")].find(
+      (node) => node.textContent === "Body type sample.",
+    );
+
+    return {
+      headings: ["h1", "h2", "h3"].map((tag) => getComputedStyle(article.querySelector(tag)!).fontFamily),
+      body: getComputedStyle(paragraph!).fontFamily,
+    };
+  });
+
+  for (const family of fonts.headings) expect(family).toContain("Newsreader");
+
+  for (const family of [...uiFonts, fonts.body]) {
+    expect(family).toContain("Geist");
+    expect(family).not.toContain("Newsreader");
+  }
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the ${theme} primary button keeps gradient contrast through press`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.emulateMedia({ colorScheme: theme, reducedMotion: "no-preference" });
+    await app.open("/");
+    await expect
+      .poll(() => browser.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
+      .toBe(theme);
+    await screen.getByRole("textbox", "Message Dex").fill("Primary contrast probe");
+
+    const selector = '[data-slot="button"][data-emphasis="primary"][aria-label="Send message"]';
+    const button = browser.locator(selector);
+
+    await expect(button).toBeEnabled();
+
+    const measure = () =>
+      browser.evaluate((query) => {
+        const node = document.querySelector(query)!;
+        const style = getComputedStyle(node);
+        const context = document.createElement("canvas").getContext("2d", { colorSpace: "srgb" })!;
+
+        const luminance = (color: string) => {
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = "transparent";
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+
+          if (alpha !== 255) throw new Error(`Expected an opaque color, got ${color}`);
+
+          const linear = (channel: number) => {
+            const value = channel / 255;
+
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          };
+
+          return 0.2126 * linear(red!) + 0.7152 * linear(green!) + 0.0722 * linear(blue!);
+        };
+
+        const ink = luminance(style.color);
+
+        const endpointContrast = (property: string) => {
+          const color = style.getPropertyValue(property).trim();
+          const background = luminance(color);
+
+          return { color, ratio: (Math.max(ink, background) + 0.05) / (Math.min(ink, background) + 0.05) };
+        };
+
+        const top = endpointContrast("--dex-btn-top");
+        const bottom = endpointContrast("--dex-btn-bottom");
+
+        return {
+          gradient: style.backgroundImage,
+          hover: node.matches(":hover"),
+          active: node.matches(":active"),
+          minContrast: Math.min(top.ratio, bottom.ratio),
+          top,
+          bottom,
+        };
+      }, selector);
+
+    await browser.mouse.move(0, 0);
+    const rest = await measure();
+    const box = (await button.boundingBox())!;
+
+    await browser.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const hover = await measure();
+
+    await browser.mouse.down();
+    const active = await measure();
+
+    try {
+      await expect
+        .poll(() =>
+          browser.evaluate((query) => {
+            const { a, d } = new DOMMatrixReadOnly(
+              getComputedStyle(document.querySelector(query)!).transform,
+            );
+
+            return Math.max(Math.abs(a - 0.97), Math.abs(d - 0.97));
+          }, selector),
+        )
+        .toBeLessThanOrEqual(0.005);
+    } finally {
+      await browser.mouse.move(0, 0);
+      await browser.mouse.up();
+    }
+
+    expect([rest.hover, rest.active, hover.hover, hover.active, active.hover, active.active]).toEqual([
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+    ]);
+
+    const states = [
+      { state: "rest", ...rest },
+      { state: "hover", ...hover },
+      { state: "active", ...active },
+    ];
+
+    for (const { state, gradient } of states) expect(gradient, state).toContain("linear-gradient");
+    expect(
+      states.filter(({ minContrast }) => minContrast < 4.5),
+      `${theme} endpoints below 4.5:1`,
+    ).toEqual([]);
+  });
+}
+
+test("the Settings switch keeps its compact track and a 44px hit area", async ({ app, browser }) => {
+  await browser.setViewport({ width: 1440, height: 900 });
+  await app.open("/settings/general");
+  const selector = '[data-slot="switch"][data-size="default"]';
+  const control = browser.locator(selector);
+
+  await expect(control).toBeVisible();
+
+  const geometry = await browser.evaluate((query) => {
+    const node = document.querySelector(query)!;
+    const { width, height, x, y } = node.getBoundingClientRect();
+    const thumb = node.querySelector('[data-slot="switch-thumb"]')!.getBoundingClientRect();
+    const hit = getComputedStyle(node, "::after");
+    const track = getComputedStyle(node);
+
+    return {
+      width,
+      height,
+      x,
+      y,
+      thumbWidth: thumb.width,
+      thumbHeight: thumb.height,
+      hitWidth:
+        width -
+        parseFloat(track.borderLeftWidth) -
+        parseFloat(track.borderRightWidth) -
+        parseFloat(hit.left) -
+        parseFloat(hit.right),
+      hitHeight:
+        height -
+        parseFloat(track.borderTopWidth) -
+        parseFloat(track.borderBottomWidth) -
+        parseFloat(hit.top) -
+        parseFloat(hit.bottom),
+    };
+  }, selector);
+
+  expect(Math.abs(geometry.width - 38)).toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.height - 22)).toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.thumbWidth - 16)).toBeLessThanOrEqual(1);
+  expect(Math.abs(geometry.thumbHeight - 16)).toBeLessThanOrEqual(1);
+  expect(geometry.hitWidth).toBeGreaterThanOrEqual(44);
+  expect(geometry.hitHeight).toBeGreaterThanOrEqual(44);
+  const initial = await control.getAttribute("aria-checked");
+
+  expect(initial).toMatch(/^(true|false)$/);
+  await control.click();
+  await expect(control).toHaveAttribute("aria-checked", initial === "true" ? "false" : "true");
+
+  await browser.mouse.move(geometry.x + geometry.width / 2, geometry.y - 10);
+  await browser.mouse.down();
+  await browser.mouse.up();
+  await expect(control).toHaveAttribute("aria-checked", initial!);
+});
+
+test("the sidebar top fade follows scroll and clears for keyboard focus", async ({ app, browser }) => {
+  await browser.setViewport({ width: 1440, height: 240 });
+  await browser.addInitScript(() => {
+    if (location.protocol !== "about:") localStorage.setItem("dex-sidebar", "open");
+  });
+  await app.open("/settings/general");
+  const host = "#desktop-sidebar .dex-scroll-fade-host";
+  const scroll = `${host} > .overflow-y-auto`;
+  const fade = browser.locator(`${host} [data-scroll-fade]`);
+  const layerSelector = `${host} [data-scroll-fade] [data-scroll-fade-layer]`;
+  const layer = browser.locator(layerSelector);
+  const position = () => browser.evaluate((selector) => document.querySelector(selector)!.scrollTop, scroll);
+
+  await expect(layer).toHaveAttribute("data-visible", "false");
+  expect(await position()).toBe(0);
+  const top = await fade.getAttribute("data-visible");
+
+  await browser.evaluate((selector) => {
+    const node = document.querySelector(selector)!;
+
+    node.scrollTop = node.scrollHeight;
+  }, scroll);
+  await expect.poll(position).toBeGreaterThan(2);
+  await expect(layer).toHaveAttribute("data-visible", "true");
+  const scrolled = await fade.getAttribute("data-visible");
+
+  const opacity = () =>
+    browser.evaluate(
+      (selector) => Number(getComputedStyle(document.querySelector(selector)!).opacity),
+      layerSelector,
+    );
+
+  await expect.poll(opacity).toBe(1);
+  await browser.locator(`${scroll} a[href]`).last().focus();
+  await browser.keyboard.press("Shift+Tab");
+  await expect(browser.locator(`${scroll} :focus-visible`)).toHaveCount(1);
+  await expect.poll(position).toBeGreaterThan(2);
+  await expect.poll(opacity).toBe(0);
+  expect({ top, scrolled }, "fade wrapper reports its scroll visibility").toEqual({
+    top: "false",
+    scrolled: "true",
   });
 });

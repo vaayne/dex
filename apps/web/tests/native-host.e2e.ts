@@ -236,7 +236,7 @@ test("Android Settings centers its cards without widening them in landscape", as
 
   await general.click();
   await expect(browser).toHaveURL("/settings/general");
-  await expect(screen.getByRole("heading", "General", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("heading", "Appearance", { exact: true })).toBeVisible();
   await expect(screen.getByRole("button", "Change workdir")).toBeVisible();
   await expect(screen.getByRole("button", "Change thinking")).toHaveCount(0);
   await screen.getByRole("button", /^(Choose|Change) model$/).click();
@@ -266,15 +266,21 @@ test("matches the browser theme color to the effective appearance", async ({ app
 
       probe.fillStyle = getComputedStyle(document.body).backgroundColor;
 
+      const canvas = probe.fillStyle;
+
+      probe.fillStyle = "transparent";
+      probe.fillStyle = style.getPropertyValue("--sidebar").trim();
+
       return {
         scheme: style.colorScheme,
-        canvas: probe.fillStyle,
+        canvas,
+        sidebarMatches: canvas === probe.fillStyle,
         themeColorMatches: meta?.getAttribute("content") === style.getPropertyValue("--background").trim(),
       };
     });
 
-  const light = { scheme: "light", canvas: "#fcfcfc", themeColorMatches: true };
-  const dark = { scheme: "dark", canvas: "#111111", themeColorMatches: true };
+  const light = { scheme: "light", canvas: "#f2f0e7", sidebarMatches: true, themeColorMatches: true };
+  const dark = { scheme: "dark", canvas: "#121211", sidebarMatches: true, themeColorMatches: true };
 
   await expect.poll(appearance).toEqual(dark);
   await screen.getByRole("button", "Light mode", { exact: true }).tap();
