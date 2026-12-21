@@ -25,7 +25,7 @@ import {
   listBotsOptions,
   listBotRunnersOptions,
 } from "../api/generated/@tanstack/react-query.gen";
-import { mergeHistory, retryMessage, retryRequest } from "../lib/session-state";
+import { mergeHistory, retryMessage, retryRequest, runningStatusLabel } from "../lib/session-state";
 import { useMarkSeen } from "../lib/session-seen";
 import { useSessionStream } from "../lib/session-stream";
 import { errorText, refreshSessions, refreshBoardAttention } from "../lib/queries";
@@ -620,8 +620,10 @@ function Session({
 
   const compactCommand: SlashCommand = {
     name: "compact",
-    args: "[what to keep]",
-    help: "Summarize older messages to free context. Text after the command says what to keep.",
+    args: isCli ? "" : "[what to keep]",
+    help: isCli
+      ? "Summarize older messages to free context."
+      : "Summarize older messages to free context. Text after the command says what to keep.",
     // The composer is disabled without an available model, so that case never reaches here.
     unavailable: empty ? "There is nothing to compact yet." : undefined,
     run: async (instructions) => {
@@ -991,6 +993,9 @@ function Session({
     [canReplyGenUI],
   );
 
+  const runningLabel =
+    running && !state.retry ? runningStatusLabel(items, settings.bot.name, state.cli) : undefined;
+
   const transcript =
     sessionId && session.isPending ? (
       <div className="flex h-60 items-center justify-center">
@@ -1055,27 +1060,10 @@ function Session({
           </GenUIActionContext.Provider>
         </ArtifactPreviewVisibility.Provider>
         {state.retry && !isCli ? <RetryNotice retry={state.retry} /> : null}
-        {running &&
-        !state.retry &&
-        (state.cli?.phase === "compacting" ||
-          (!items.some((item) => item.kind === "tool" && item.status === "running") &&
-            items.at(-1)?.kind !== "assistant" &&
-            items.at(-1)?.kind !== "thinking")) ? (
+        {runningLabel ? (
           <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
             <BotAvatar bot={settings.bot} className="dex-anim-bob" />
-            {state.cli?.phase === "compacting"
-              ? "Compacting context…"
-              : state.cli?.phase === "thinking"
-                ? `${settings.bot.name} is thinking…`
-                : state.cli?.phase === "responding"
-                  ? `${settings.bot.name} is responding…`
-                  : state.cli?.phase === "tool"
-                    ? state.cli.tool
-                      ? `Running ${state.cli.tool}…`
-                      : "Running tool…"
-                    : state.cli?.phase === "waiting_model"
-                      ? `Waiting for ${settings.bot.name}…`
-                      : `${settings.bot.name} is working…`}
+            {runningLabel}
           </div>
         ) : null}
       </>

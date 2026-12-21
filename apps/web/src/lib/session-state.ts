@@ -52,6 +52,47 @@ export function isQueued(item: Item) {
   return "queued" in item && !!item.queued;
 }
 
+export function runningStatusLabel(
+  items: Item[],
+  botName: string,
+  cli?: CliRuntimeState,
+): string | undefined {
+  const hasPendingCompaction = items.some(
+    (item) => item.kind === "boundary" && item.boundary === "compaction" && item.status === "pending",
+  );
+
+  if (cli?.phase === "compacting") return hasPendingCompaction ? undefined : "Compacting context…";
+
+  if (hasPendingCompaction) return undefined;
+
+  if (items.some((item) => item.kind === "tool" && item.status === "running")) return undefined;
+
+  const lastLive = items.findLast((item) => !isQueued(item));
+
+  if (lastLive?.kind === "assistant" && lastLive.text.trim() !== "") return undefined;
+
+  if (lastLive?.kind === "thinking" && lastLive.text.trim() !== "") return undefined;
+
+  if (cli?.phase) {
+    switch (cli.phase) {
+      case "thinking":
+        return `${botName} is thinking…`;
+      case "responding":
+        return `${botName} is responding…`;
+      case "tool":
+        return cli.tool ? `Running ${cli.tool}…` : "Running tool…";
+      case "waiting_model":
+        return `Waiting for ${botName}…`;
+    }
+  }
+
+  if (lastLive?.kind === "thinking") return `${botName} is thinking…`;
+
+  if (lastLive?.kind === "assistant") return `${botName} is responding…`;
+
+  return `Waiting for ${botName}…`;
+}
+
 export function retryMessage(items: Item[], index: number) {
   const input = items.slice(0, index).findLast(isTurnStart);
 

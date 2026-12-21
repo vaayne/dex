@@ -5,6 +5,7 @@ import {
   mergeHistory,
   retryMessage,
   retryRequest,
+  runningStatusLabel,
 } from "./session-state";
 import type { SessionEvent, Item, MessageInput } from "../api/generated/types.gen";
 import controlOnlyHistory from "./testdata/control-only-history.json";
@@ -529,5 +530,72 @@ describe("session transcript", () => {
     expect(withQueue.pendingQueue.map((item) => item.id)).toEqual(["q1", "q2"]);
     const afterSnap = applySessionEvent(withQueue, { type: "snapshot", running: true, items: [] });
     expect(afterSnap.pendingQueue.map((item) => item.id)).toEqual(["q1", "q2"]);
+  });
+});
+
+describe("runningStatusLabel", () => {
+  const user: Item = { kind: "user", id: "u1", text: "Hi" };
+  const queued: Item = { kind: "user", id: "q1", text: "Next", queued: true };
+
+  const doneTool: Item = {
+    kind: "tool",
+    id: "t1",
+    name: "read",
+    args: {},
+    output: "ok",
+    status: "done",
+  };
+
+  const runningTool: Item = { ...doneTool, status: "running" };
+
+  const pendingCompact: Item = {
+    kind: "boundary",
+    id: "c1",
+    boundary: "compaction",
+    status: "pending",
+  };
+
+  test("maps API streaming state to unified phase copy", () => {
+    expect(runningStatusLabel([user], "Dex")).toBe("Waiting for Dex…");
+    expect(runningStatusLabel([user, doneTool], "Dex")).toBe("Waiting for Dex…");
+    expect(runningStatusLabel([user, { kind: "thinking", id: "th1", text: "" }], "Dex")).toBe(
+      "Dex is thinking…",
+    );
+    expect(runningStatusLabel([user, { kind: "thinking", id: "th1", text: "Plan" }], "Dex")).toBeUndefined();
+    expect(runningStatusLabel([user, { kind: "assistant", id: "a1", text: "" }], "Dex")).toBe(
+      "Dex is responding…",
+    );
+    expect(runningStatusLabel([user, { kind: "assistant", id: "a1", text: "Hello" }], "Dex")).toBeUndefined();
+  });
+
+  test("ignores trailing queued user messages and hides duplicate indicators", () => {
+    expect(
+      runningStatusLabel([user, { kind: "assistant", id: "a1", text: "Hello" }, queued], "Dex"),
+    ).toBeUndefined();
+    expect(
+      runningStatusLabel([user, { kind: "thinking", id: "th1", text: "Plan" }, queued], "Dex"),
+    ).toBeUndefined();
+    expect(runningStatusLabel([user, runningTool], "Dex")).toBeUndefined();
+    expect(runningStatusLabel([user, pendingCompact], "Dex")).toBeUndefined();
+  });
+
+  test("maps OAR cli phases and suppresses duplicate compacting copy", () => {
+    expect(runningStatusLabel([user], "Dex", { running: true, phase: "compacting" })).toBe(
+      "Compacting context…",
+    );
+    expect(
+      runningStatusLabel([user, pendingCompact], "Dex", { running: true, phase: "compacting" }),
+    ).toBeUndefined();
+    expect(runningStatusLabel([user], "Dex", { running: true, phase: "thinking" })).toBe("Dex is thinking…");
+    expect(runningStatusLabel([user], "Dex", { running: true, phase: "responding" })).toBe(
+      "Dex is responding…",
+    );
+    expect(runningStatusLabel([user], "Dex", { running: true, phase: "tool", tool: "bash" })).toBe(
+      "Running bash…",
+    );
+    expect(runningStatusLabel([user], "Dex", { running: true, phase: "tool" })).toBe("Running tool…");
+    expect(runningStatusLabel([user], "Dex", { running: true, phase: "waiting_model" })).toBe(
+      "Waiting for Dex…",
+    );
   });
 });

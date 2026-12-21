@@ -85,8 +85,13 @@ export function SlashMenu({
           )}
         >
           <span className="text-xs text-foreground">
-            <span className="font-mono font-medium">/{command.name}</span>{" "}
-            <span className="font-mono text-muted-foreground">{command.args}</span>
+            <span className="font-mono font-medium">/{command.name}</span>
+            {command.args ? (
+              <>
+                {" "}
+                <span className="font-mono text-muted-foreground">{command.args}</span>
+              </>
+            ) : null}
             {command.aliases?.length ? (
               <span className="text-muted-foreground">
                 {" "}
