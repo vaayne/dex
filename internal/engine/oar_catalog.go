@@ -11,16 +11,21 @@ import (
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
+	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/recally-io/dex/internal/runner"
 )
 
 type oarCapabilities struct {
-	Images     bool              `json:"images"`
-	Transports []string          `json:"mcpTransports"`
-	Refused    map[string]string `json:"refusedSessionOptions"`
+	Images           bool                     `json:"images"`
+	Transports       []string                 `json:"mcpTransports"`
+	Refused          map[string]string        `json:"refusedSessionOptions"`
+	ManualCompaction *dexoar.ManualCompaction `json:"manualCompaction,omitempty"`
 }
 
 func (c oarCapabilities) refuses(key string) bool { _, ok := c.Refused[key]; return ok }
+func (c oarCapabilities) supportsManualCompaction() bool {
+	return c.ManualCompaction != nil && c.ManualCompaction.Kind == "supported"
+}
 
 type oarReport struct {
 	Runtime      string `json:"runtimeId"`

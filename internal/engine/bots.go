@@ -88,6 +88,7 @@ type Bots struct {
 	env                 *toolEnv
 	vault               *vault.Store
 	mu                  sync.Mutex
+	dexoarPool          *dexOARPool
 	resources           map[string]*botResources
 	deleted             map[string]struct{}
 	activity            map[Ref]*activityRecord
@@ -1259,6 +1260,9 @@ func (a *Bots) close(ctx context.Context) {
 		errs = append(errs, resource.harness.Close(ctx))
 	}
 	a.settlements.Wait()
+	a.Catalog.work.Wait()
+	// Close warm dex-oar session handles while dexoarSup is still running.
+	a.closeDexOARPool(ctx)
 	// Harnesses must stop starting model streams before Models.Close waits for them.
 	errs = append(errs, a.Catalog.Close())
 	for _, resource := range resources {
@@ -1562,6 +1566,7 @@ func (a *Bots) reload(ctx context.Context, botID string, automatic bool) (result
 	a.mu.Unlock()
 	if old != nil {
 		cleanup := context.WithoutCancel(openCtx)
+		a.evictDexOARBot(cleanup, botID)
 		if err := errors.Join(old.harness.Close(cleanup), old.closeExtras(cleanup)); err != nil {
 			a.finishOpening(botID, opening)
 			return err
@@ -1635,6 +1640,7 @@ func (a *Bots) ResetBot(ctx context.Context, botID string, reset func(context.Co
 
 	if res != nil {
 		cleanupCtx := context.WithoutCancel(ctx)
+		a.evictDexOARBot(cleanupCtx, botID)
 		if err := errors.Join(res.harness.Close(cleanupCtx), res.closeExtras(cleanupCtx)); err != nil {
 			return err
 		}

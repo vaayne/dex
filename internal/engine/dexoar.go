@@ -24,8 +24,33 @@ const (
 	defaultDexOARIdleLimit = 5 * time.Minute
 )
 
-func usesDexOAR(command string) bool {
+// UsesDexOAR reports whether command selects the embedded dex-oar daemon.
+func UsesDexOAR(command string) bool {
 	return command == dexOARCommand
+}
+
+func usesDexOAR(command string) bool {
+	return UsesDexOAR(command)
+}
+
+// SetDexOARConfig overrides the dex-oar daemon launch configuration on the catalog.
+func (c *Catalog) SetDexOARConfig(cfg dexoar.Config) {
+	c.mu.Lock()
+	c.dexoarCfg = cfg
+	c.mu.Unlock()
+}
+
+// CachedOARSupportsCompact reports whether a dex-oar provider's cached capability
+// declaration advertises manual compaction support.
+func (c *Catalog) CachedOARSupportsCompact(providerID string) bool {
+	c.mu.Lock()
+	r := c.custom[providerID]
+	c.mu.Unlock()
+	if r == nil || r.settings.API != "oar" || !UsesDexOAR(r.settings.Command) {
+		return false
+	}
+	caps := r.oar.Load()
+	return caps != nil && caps.supportsManualCompaction()
 }
 
 func (c *Catalog) dexOARSupervisor() *dexoar.Supervisor {
@@ -61,22 +86,27 @@ func (c *Catalog) dexOARSupervisor() *dexoar.Supervisor {
 	return c.dexoarSup
 }
 
-func (c *Catalog) dexOARAPI(ctx context.Context, runnerID string) (*dexoar.API, error) {
+func (c *Catalog) dexOARConn(ctx context.Context, runnerID string) (*dexoar.API, any, error) {
 	if runnerID != "" && runnerID != runner.LocalID {
 		client, err := c.remoteCLILauncher(ctx, runnerID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !client.Info().HasCapability(outbound.CapDexOAR) {
-			return nil, outbound.ErrDexOARUnsupported
+			return nil, nil, outbound.ErrDexOARUnsupported
 		}
-		return client.DexOAR(), nil
+		return client.DexOAR(), client, nil
 	}
 	client, err := c.dexOARSupervisor().Client(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return client.API(), nil
+	return client.API(), client, nil
+}
+
+func (c *Catalog) dexOARAPI(ctx context.Context, runnerID string) (*dexoar.API, error) {
+	api, _, err := c.dexOARConn(ctx, runnerID)
+	return api, err
 }
 
 func declaredToOARCaps(d *dexoar.DeclaredCapabilities) oarCapabilities {
@@ -84,9 +114,10 @@ func declaredToOARCaps(d *dexoar.DeclaredCapabilities) oarCapabilities {
 		return oarCapabilities{}
 	}
 	return oarCapabilities{
-		Images:     d.Images,
-		Transports: d.MCPTransports,
-		Refused:    d.RefusedSessionOptions,
+		Images:           d.Images,
+		Transports:       d.MCPTransports,
+		Refused:          d.RefusedSessionOptions,
+		ManualCompaction: d.ManualCompaction,
 	}
 }
 
@@ -393,13 +424,13 @@ func (a *Bots) promptDexOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stre
 	if b.project.Remote && mode == "" {
 		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.project.RunnerID)
 	}
-	api, err := a.Catalog.dexOARAPI(ctx, b.RunnerID)
+	api, conn, err := a.Catalog.dexOARConn(ctx, b.RunnerID)
 	if err != nil {
 		return "", dexOARUserError(err, b.remote != nil).Error()
 	}
 	if b.ExternalID != "" {
 		if caps.canResume(b.ExternalID) {
-			answer, failure = a.runDexOAR(ctx, api, b, p, stream, h, caps, mode)
+			answer, failure = a.runDexOAR(ctx, api, conn, b, p, stream, h, caps, mode)
 			if failure != oarResumeRefused {
 				return answer, failure
 			}
@@ -410,16 +441,10 @@ func (a *Bots) promptDexOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stre
 		}
 		b.ExternalID, b.InstructionsHash = "", ""
 	}
-	return a.runDexOAR(ctx, api, b, p, stream, h, caps, mode)
+	return a.runDexOAR(ctx, api, conn, b, p, stream, h, caps, mode)
 }
 
-func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks, caps oarCapabilities, mode oarBridgeMode) (answer, failure string) {
-	dir, cleanup, err := cliTempDir(ctx, b.remote, "dex-oar-")
-	if err != nil {
-		return "", "Could not create the OAR temporary directory."
-	}
-	defer cleanup()
-
+func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks, caps oarCapabilities, mode oarBridgeMode) (answer, failure string) {
 	write := func(name string, data []byte) error {
 		if b.remote == nil {
 			return os.WriteFile(name, data, 0o600)
@@ -436,38 +461,6 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, b CLIBinding, p C
 		}
 	}
 
-	openParams := dexoar.OpenParams{
-		RuntimeID: b.Runtime,
-		Cwd:       b.Cwd,
-		Model:     target.Model.ModelID,
-		Effort:    effort,
-		Resume:    b.ExternalID,
-	}
-
-	if mode != "" {
-		bridge := b.bridge
-		server := map[string]any{"name": "dex"}
-		switch mode {
-		case oarStdio:
-			server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge}
-			server["env"] = map[string]string{"DEX_MCP_URL": bridge.url, "DEX_MCP_TOKEN": bridge.token}
-		case oarTokenFile:
-			tokenPath := path.Join(dir, "token")
-			if err := write(tokenPath, []byte(bridge.token)); err != nil {
-				return "", "Could not prepare OAR MCP credentials."
-			}
-			server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge, "--url", bridge.url, "--token-file", tokenPath}
-		case oarHTTP:
-			server["type"], server["url"] = "http", bridge.url
-			server["headers"] = map[string]string{"Authorization": "Bearer " + bridge.token}
-		}
-		raw, err := json.Marshal([]map[string]any{server})
-		if err != nil {
-			return "", "Could not prepare OAR MCP configuration."
-		}
-		openParams.MCPServers = jsontext.Value(raw)
-	}
-
 	if mode == "" {
 		p.Request.Text += p.OfflineSuffix
 	} else {
@@ -481,8 +474,9 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, b CLIBinding, p C
 	instructions := b.cliInstructions(target.Instructions, mode != "")
 	nextHash := cliInstructionsHash(instructions)
 	var hash string
+	var fpInstructionsHash string
 	if !caps.refuses("appendSystemPrompt") {
-		openParams.AppendSystemPrompt = instructions
+		fpInstructionsHash = nextHash
 		if nextHash != b.InstructionsHash {
 			hash = nextHash
 		}
@@ -498,14 +492,36 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, b CLIBinding, p C
 		hash = nextHash
 	}
 
+	fp := dexOARFingerprint{
+		runnerID:         cmp.Or(b.RunnerID, runner.LocalID),
+		runtime:          b.Runtime,
+		cwd:              b.Cwd,
+		externalID:       b.ExternalID,
+		instructionsHash: fpInstructionsHash,
+		bridgeMode:       mode,
+	}
+	if mode != "" && b.bridge != nil {
+		fp.bridgeCommand = b.bridge.command
+		fp.bridgeURL = b.bridge.url
+		fp.bridgeToken = b.bridge.token
+	}
+
 	text, rawImages := a.cliPromptContent(text, p.Request, caps.Images)
-	images := make([]dexoar.InputImage, 0, len(rawImages))
-	for i, img := range rawImages {
-		file := path.Join(dir, fmt.Sprintf("image-%d.%s", i+1, strings.TrimPrefix(img.MimeType, "image/")))
-		if err := write(file, img.Data); err != nil {
-			return "", "Could not prepare OAR input images."
+	var images []dexoar.InputImage
+	if len(rawImages) > 0 {
+		imgDir, imgCleanup, err := cliTempDir(ctx, b.remote, "dex-oar-img-")
+		if err != nil {
+			return "", "Could not create the OAR temporary directory."
 		}
-		images = append(images, dexoar.InputImage{Path: file, MediaType: img.MimeType})
+		defer imgCleanup()
+		images = make([]dexoar.InputImage, 0, len(rawImages))
+		for i, img := range rawImages {
+			file := path.Join(imgDir, fmt.Sprintf("image-%d.%s", i+1, strings.TrimPrefix(img.MimeType, "image/")))
+			if err := write(file, img.Data); err != nil {
+				return "", "Could not prepare OAR input images."
+			}
+			images = append(images, dexoar.InputImage{Path: file, MediaType: img.MimeType})
+		}
 	}
 
 	fresh := b.ExternalID == ""
@@ -531,44 +547,167 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, b CLIBinding, p C
 	idle := time.AfterFunc(limit, func() { cancel(errCLIIdleLimit) })
 	defer idle.Stop()
 
-	res, err := api.OpenSession(ctx, openParams, func(ev dexoar.SessionEvent) {
+	sink := func(ev dexoar.SessionEvent) {
 		idle.Reset(limit)
 		select {
 		case events <- ev.Event:
 		case <-doneCh:
 		}
-	})
-	if err != nil {
-		if !fresh && isDexOARResumeRefused(err) {
-			return "", oarResumeRefused
-		}
-		if errors.Is(context.Cause(ctx), errCLIIdleLimit) {
-			return "", cliIdleLimitMessage
-		}
-		if ctx.Err() != nil {
-			return "", CLIUnknownOutcome
-		}
-		return "", oarError("OAR run failed", err.Error(), b)
 	}
+
+	var pool *dexOARPool
+	var handle *dexOARHandle
+	var reused bool
+	if p.Request.Ref.ID != 0 {
+		pool = a.dexOARPool()
+		handle, reused = pool.acquireForTurn(ctx, p.Request.Ref, conn, fp)
+	}
+	if reused && (target.Model.ModelID != handle.model || effort != handle.effort) {
+		if handle.openedCaps.Methods.Configure && (effort != "" || handle.effort == "") {
+			cfgParams := dexoar.ConfigureParams{HandleID: handle.handleID}
+			if target.Model.ModelID != handle.model {
+				cfgParams.Model = target.Model.ModelID
+			}
+			if effort != handle.effort {
+				cfgParams.Effort = effort
+			}
+			out, err := api.Configure(ctx, cfgParams)
+			if err == nil && out.Kind == "accepted" {
+				handle.model = target.Model.ModelID
+				handle.effort = effort
+			} else {
+				pool.evict(p.Request.Ref, handle)
+				handle.close(ctx)
+				handle, reused = nil, false
+			}
+		} else {
+			pool.evict(p.Request.Ref, handle)
+			handle.close(ctx)
+			handle, reused = nil, false
+		}
+	}
+
+	if !reused {
+		openParams := dexoar.OpenParams{
+			RuntimeID: b.Runtime,
+			Cwd:       b.Cwd,
+			Model:     target.Model.ModelID,
+			Effort:    effort,
+			Resume:    b.ExternalID,
+		}
+		if !caps.refuses("appendSystemPrompt") {
+			openParams.AppendSystemPrompt = instructions
+		}
+		var sessionCleanup func()
+		if mode != "" {
+			bridge := b.bridge
+			server := map[string]any{"name": "dex"}
+			switch mode {
+			case oarStdio:
+				server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge}
+				server["env"] = map[string]string{"DEX_MCP_URL": bridge.url, "DEX_MCP_TOKEN": bridge.token}
+			case oarTokenFile:
+				sessionDir, cleanup, err := cliTempDir(ctx, b.remote, "dex-oar-")
+				if err != nil {
+					return "", "Could not create the OAR temporary directory."
+				}
+				sessionCleanup = cleanup
+				tokenPath := path.Join(sessionDir, "token")
+				if err := write(tokenPath, []byte(bridge.token)); err != nil {
+					sessionCleanup()
+					return "", "Could not prepare OAR MCP credentials."
+				}
+				server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge, "--url", bridge.url, "--token-file", tokenPath}
+			case oarHTTP:
+				server["type"], server["url"] = "http", bridge.url
+				server["headers"] = map[string]string{"Authorization": "Bearer " + bridge.token}
+			}
+			raw, err := json.Marshal([]map[string]any{server})
+			if err != nil {
+				if sessionCleanup != nil {
+					sessionCleanup()
+				}
+				return "", "Could not prepare OAR MCP configuration."
+			}
+			openParams.MCPServers = jsontext.Value(raw)
+		}
+
+		handle = &dexOARHandle{
+			api:     api,
+			conn:    conn,
+			fp:      fp,
+			model:   target.Model.ModelID,
+			effort:  effort,
+			cleanup: sessionCleanup,
+		}
+		handle.setEventSink(sink)
+
+		res, err := api.OpenSession(ctx, openParams, handle.dispatchEvent)
+		if err != nil {
+			close(doneCh)
+			handle.setEventSink(nil)
+			if sessionCleanup != nil {
+				sessionCleanup()
+			}
+			if !fresh && isDexOARResumeRefused(err) {
+				return "", oarResumeRefused
+			}
+			if errors.Is(context.Cause(ctx), errCLIIdleLimit) {
+				return "", cliIdleLimitMessage
+			}
+			if ctx.Err() != nil {
+				return "", CLIUnknownOutcome
+			}
+			return "", oarError("OAR run failed", err.Error(), b)
+		}
+		handle.handleID = res.HandleID
+		handle.sessionID = res.SessionID
+		handle.openedCaps = res.Capabilities
+		if res.SessionID != "" {
+			handle.fp.externalID = res.SessionID
+		}
+		if pool != nil {
+			if !pool.registerActive(ctx, p.Request.Ref, handle) {
+				close(doneCh)
+				handle.setEventSink(nil)
+				handle.close(ctx)
+				return "", CLIUnknownOutcome
+			}
+		}
+	} else {
+		handle.setEventSink(sink)
+	}
+
 	defer func() {
 		close(doneCh)
-		clean, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer closeCancel()
-		_ = api.CloseSession(clean, res.HandleID)
+		handle.setEventSink(nil)
+		if failure == "" && run.failed == "" && run.finished && pool != nil {
+			pool.releaseIdle(ctx, p.Request.Ref, handle)
+			return
+		}
+		if ctx.Err() != nil {
+			abortCtx, abortCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			_, _ = api.Abort(abortCtx, handle.handleID)
+			abortCancel()
+		}
+		if pool != nil {
+			pool.evict(p.Request.Ref, handle)
+		}
+		handle.close(ctx)
 	}()
 
-	if fresh && res.SessionID != "" {
-		if err := h.SetExternalID(ctx, res.SessionID); err != nil {
+	if fresh && handle.sessionID != "" {
+		if err := h.SetExternalID(ctx, handle.sessionID); err != nil {
 			return "", "Could not save the OAR session. Check the project before retrying"
 		}
 	}
-	run.rootSession = res.SessionID
+	run.rootSession = handle.sessionID
 	if hash != "" && h.OnInstructions != nil {
 		h.OnInstructions(hash)
 	}
 
 	outcome, err := api.Input(ctx, dexoar.InputParams{
-		HandleID: res.HandleID,
+		HandleID: handle.handleID,
 		Text:     text,
 		Mode:     "input",
 		Images:   images,
