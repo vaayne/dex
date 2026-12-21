@@ -298,11 +298,12 @@ export function Composer({
           files.add([...e.dataTransfer.files]);
         }}
         className={cn(
-          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-2xl border border-border bg-card px-2 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5 @lg/composer:grid-cols-[auto_minmax(0,1fr)_auto] @lg/composer:gap-x-2 @lg/composer:gap-y-2.5 @lg/composer:bg-sidebar @lg/composer:p-3 dark:@lg/composer:bg-background",
+          "relative isolate grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1 overflow-hidden rounded-2xl border border-border bg-card px-2 py-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 @max-[21rem]/composer:pointer-coarse:px-1.5",
           controls &&
             (expandedSettings
               ? "grid-cols-[auto_auto_minmax(0,1fr)_auto]"
               : "grid-cols-[auto_minmax(0,1fr)_auto_auto]"),
+          "@lg/composer:grid-cols-[auto_minmax(0,1fr)_auto] @lg/composer:gap-x-2 @lg/composer:gap-y-2.5 @lg/composer:bg-sidebar @lg/composer:p-3 dark:@lg/composer:bg-background",
           dropping && "border-primary focus-within:border-primary",
         )}
       >
@@ -467,7 +468,7 @@ export function Composer({
               keepMounted
               ref={settingsRegion}
               className={cn(
-                "min-w-0 min-h-11 flex-wrap items-center gap-1 @lg/composer:order-3 @lg/composer:col-start-2 @lg/composer:flex! @lg/composer:min-h-8 @lg/composer:self-center",
+                "dex-composer-controls min-w-0 min-h-11 flex-wrap items-center gap-1 @lg/composer:order-3 @lg/composer:col-start-2 @lg/composer:flex @lg/composer:min-h-8 @lg/composer:self-center",
                 expandedSettings ? "order-5 col-start-3 flex" : "hidden",
               )}
             >

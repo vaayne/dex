@@ -632,3 +632,10 @@ p:has(+ .stream-caret) {
     }
   }
 }
+
+/* Override Base UI's [hidden] on wide composer cards so session controls stay inline without duplicating DOM refs. */
+@container composer (width >= 32rem) {
+  .dex-composer-controls[hidden] {
+    display: flex !important;
+  }
+}
