@@ -7,11 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [v0.30.0] - 2026-12-20
+## [v0.30.0] - 2026-12-21
 
 ### Upgrade notes
 
-- **Native apps require v0.21.0 or later.** This server supports only the embedded workspace. Versions v0.1.0 through v0.20.0 (including release candidates) and v0.21.0-rc.1 through v0.21.0-rc.9 use the old protocol. These apps show an update notice when they connect. Update the app to continue. Browser access is unchanged.
+- **Native apps require v0.21.0 or later.** This server supports only the embedded workspace (#765). Versions v0.1.0 through v0.20.0 (including release candidates) and v0.21.0-rc.1 through v0.21.0-rc.9 use the old protocol. These apps show an update notice when they connect. Update the app to continue. Browser access is unchanged.
+- **OAR CLI providers now use the bundled `dex-oar` daemon (#776, #778, #783, #786, #792).** Install **Node.js 24 or newer** for the account running Dex or `dex-agent` on the selected Runner; a global `@botiverse/oar-cli` installation is no longer required. Update `dex-agent` on Outbound Machines to a build that exposes the `dex-oar` RPC bridge. Legacy external OAR CLI subprocess configuration is removed.
+
+### Added
+
+- **Bundled `dex-oar` runtime and `pi` support (#776, #778, #783–#786, #789, #791, #792)**: Bundle the TypeScript `dex-oar` daemon inside Dex and `dex-agent`, supporting warm CLI sessions, mid-turn steering, live configuration, compaction, runtime inspection, task stopping, native session forking, multi-queue handling, and the `pi` runtime.
+- **Artifact preview and iOS media picker (#752, `ca2d5d1f`)**: Serve PDF artifacts inline for in-place preview while keeping CSP sandboxing, and offer both the system photo library and file picker for attachments on iPhone and iPad.
+
+### Changed
+
+- **Stitch visual overhaul across Web and native clients (#774, #779–#781, #787, #788, #793)**: Align the Web shell, mobile drawer, loading skeletons, Bots, composer (including inline desktop controls and collapsed session settings below the draft, #746, #752), trace, sessions, board, task detail, integrations, settings, and iPhone/iPad/macOS/Android native shells with the updated Stitch design system and contracts.
+- **Cross-platform navigation and embedded host boundaries (#750, #751, #753, #754, #761–#763, #766–#770)**: Share the Web navigation model and geometry capabilities across native shells, dock the 320px touch-tablet sidebar with Sessions, give iPhone a single-title navigation stack with Sessions in the phone drawer and Chat actions in reach, adapt Android navigation to phones and tablets, and unify the Runner desktop entry as an icon-only top-right action (`19654515`, `d23f2527`).
+- **Running phase indicator and OAR compact hint (#790)**: Unify the running phase indicator and surface OAR compaction hints in Web chat.
+
+### Removed
+
+- **Non-embedded native workspace protocol (#765)** and **legacy external OAR CLI subprocess stack (#792)**.
 
 ## [v0.29.0] - 2026-12-19
 
