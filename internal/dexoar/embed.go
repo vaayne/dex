@@ -3,6 +3,7 @@
 package dexoar
 
 import (
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	_ "embed"
@@ -60,7 +61,7 @@ func Extract(cacheDir string) (string, error) {
 		_ = tmp.Close()
 		return "", fmt.Errorf("chmod dex-oar temp file: %w", err)
 	}
-	gz, err := gzip.NewReader(newBytesReader(bundleGZ))
+	gz, err := gzip.NewReader(bytes.NewReader(bundleGZ))
 	if err != nil {
 		_ = tmp.Close()
 		return "", fmt.Errorf("open embedded dex-oar bundle: %w", err)
@@ -79,20 +80,4 @@ func Extract(cacheDir string) (string, error) {
 	}
 	cleanup = false
 	return target, nil
-}
-
-type bytesReader struct {
-	data []byte
-	pos  int
-}
-
-func newBytesReader(data []byte) *bytesReader { return &bytesReader{data: data} }
-
-func (r *bytesReader) Read(p []byte) (int, error) {
-	if r.pos >= len(r.data) {
-		return 0, io.EOF
-	}
-	n := copy(p, r.data[r.pos:])
-	r.pos += n
-	return n, nil
 }

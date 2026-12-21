@@ -32,7 +32,7 @@ func TestUserConfiguresOARRuntime(t *testing.T) {
 	// Given a static model, saving needs no CLI installation.
 	p := Provider{ID: "test-oar", API: "oar", Args: "demo", Models: []string{"fixed"}}
 	saved, err := service.SetProvider(ctx, p)
-	if err != nil || saved.Command != "oar" || saved.Args != "demo" || saved.ModelCount != 1 || saved.Error != "" {
+	if err != nil || saved.Command != "dex-oar" || saved.Args != "demo" || saved.ModelCount != 1 || saved.Error != "" {
 		t.Fatalf("save OAR provider: %+v, %v", saved, err)
 	}
 

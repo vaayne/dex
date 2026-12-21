@@ -64,13 +64,13 @@ Run `mise tasks` for the full list. The main tasks:
 
 | Task              | What it does                                                                                          |
 | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `install`         | Installs project dependencies (`install [all\|web\|go\|hooks\|skills]`)                               |
+| `install`         | Installs project dependencies (`install [all\|web\|dexoar\|go\|hooks\|skills]`)                       |
 | `format`          | Formats Go, Web, Markdown, and config files                                                           |
 | `generate`        | Generates or drift-checks artifacts (`generate [--check] [db\|api\|theme\|genui\|plugins\|diagrams]`) |
 | `check`           | Fast local gate (< 60 s) and pre-push check; also supports `pr`, `web`, `go`, `native`, and `apple`   |
 | `check:full`      | Full checks (tests and cross-builds); Full Check CI runs them in parallel jobs                        |
 | `e2e`             | Browser end-to-end tests in `apps/web/tests/` using `e2e` and the faux provider                       |
-| `build`           | Builds `bin/dex` (`build [server\|web\|apple\|android]`)                                              |
+| `build`           | Builds `bin/dex` (`build [server\|web\|dexoar\|apple\|android]`)                                      |
 | `dev:server`      | Runs dex locally on port 18787 with data in `~/.dex-dev`                                              |
 | `dev:web`         | Starts the Web UI Vite dev server with the local API proxy                                            |
 | `dev:screenshots` | Seeded UI screenshots: `mise run dev:screenshots -- [--design] <out-dir> [<before-dir>]`              |

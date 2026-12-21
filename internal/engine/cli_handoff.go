@@ -217,6 +217,17 @@ func (h CLIHistory) lines(firstOnly bool) []handoffLine {
 	var lines []handoffLine
 	turn := 0
 	for i, entry := range h.view.Entries {
+		if entry.Kind == cliSteerKind {
+			if h.missed {
+				continue
+			}
+			m := metadata(entry.Data)
+			if m.Content != "" {
+				turn++
+				lines = append(lines, handoffLine{text: cliInputLabel(entry.Kind, m.Origin) + m.Content, turn: turn, user: true})
+			}
+			continue
+		}
 		for _, message := range h.view.Contributions[i] {
 			switch msg := message.(type) {
 			case ai.UserMessage:

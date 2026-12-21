@@ -8,6 +8,9 @@ cd "$root"
 if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
   mise run build web
 fi
+if [[ "${DEX_SKIP_DEXOAR_BUILD:-0}" != 1 ]]; then
+  mise run build dexoar
+fi
 
 cd "$root/apps/native"
 # Run the full client suite headless, then run the WebKit tests in a macOS host.

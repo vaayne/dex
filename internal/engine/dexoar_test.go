@@ -162,9 +162,9 @@ rl.on("close", () => process.exit(0));
 		t.Fatalf("quota = (%+v, %v)", quota, err)
 	}
 
-	runtimes, err := a.Catalog.dexOARRuntimes(t.Context(), "local")
+	runtimes, err := a.Catalog.OARRuntimes(t.Context(), "local")
 	if err != nil {
-		t.Fatalf("dexOARRuntimes: %v", err)
+		t.Fatalf("OARRuntimes: %v", err)
 	}
 	wantRT := OARRuntime{ID: "codex", Installation: "available", Version: "1.0", Command: "/bin/codex", Status: "logged_out"}
 	if !slices.Contains(runtimes, wantRT) {
@@ -176,10 +176,10 @@ rl.on("close", () => process.exit(0));
 		events = append(events, ev)
 		return nil
 	}
-	if err := a.Catalog.setupDexOAR(t.Context(), "local", "install", "opencode", "v2", emit); err != nil {
+	if err := a.Catalog.SetupOAR(t.Context(), "local", "install", "opencode", "v2", emit); err != nil {
 		t.Fatalf("setup install: %v", err)
 	}
-	if err := a.Catalog.setupDexOAR(t.Context(), "local", "login", "codex", "", emit); err != nil {
+	if err := a.Catalog.SetupOAR(t.Context(), "local", "login", "codex", "", emit); err != nil {
 		t.Fatalf("setup login: %v", err)
 	}
 	wantEvents := []OAREvent{

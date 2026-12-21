@@ -140,7 +140,8 @@ func TestClientPingAndProbeRealBundle(t *testing.T) {
 		}
 	}()
 
-	ping, err := client.Ping(ctx)
+	api := client.API()
+	ping, err := api.Ping(ctx)
 	if err != nil {
 		t.Fatalf("Ping: %v", err)
 	}
@@ -155,7 +156,7 @@ func TestClientPingAndProbeRealBundle(t *testing.T) {
 		t.Fatalf("Ping NodeVersion = %q (err=%v), want >= %d", ping.NodeVersion, err, MinNodeMajor)
 	}
 
-	reports, err := client.Installation(ctx, "codex", 15*time.Second)
+	reports, err := api.Installation(ctx, "codex", 15*time.Second)
 	if err != nil {
 		t.Fatalf("Installation(codex): %v", err)
 	}
@@ -163,7 +164,7 @@ func TestClientPingAndProbeRealBundle(t *testing.T) {
 		t.Fatalf("unexpected codex report: %+v", reports)
 	}
 
-	_, err = client.Installation(ctx, "nonexistent-runtime", 5*time.Second)
+	_, err = api.Installation(ctx, "nonexistent-runtime", 5*time.Second)
 	rpcErr, ok := errors.AsType[*RPCError](err)
 	if !ok {
 		t.Fatalf("expected *RPCError for unknown runtime, got %T: %v", err, err)
@@ -175,7 +176,7 @@ func TestClientPingAndProbeRealBundle(t *testing.T) {
 	if err := client.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if _, err := client.Ping(ctx); !errors.Is(err, ErrClosed) {
+	if _, err := api.Ping(ctx); !errors.Is(err, ErrClosed) {
 		t.Fatalf("Ping after Close error = %v, want ErrClosed", err)
 	}
 }
@@ -329,7 +330,8 @@ rl.on("close", () => process.exit(0));
 	}
 
 	// Verify typed session control methods including images.
-	inRes, err := client.Input(ctx, InputParams{
+	api := client.API()
+	inRes, err := api.Input(ctx, InputParams{
 		HandleID: openRes.HandleID,
 		Text:     "hello",
 		Mode:     "input",
@@ -342,19 +344,19 @@ rl.on("close", () => process.exit(0));
 	if !strings.Contains(string(inRes.Request), "/tmp/a.png") {
 		t.Fatalf("Input request did not preserve images: %s", inRes.Request)
 	}
-	if comp, err := client.Compact(ctx, CompactParams{HandleID: openRes.HandleID, TimeoutMS: 1000}); err != nil || comp.Kind != "completed" {
+	if comp, err := api.Compact(ctx, CompactParams{HandleID: openRes.HandleID, TimeoutMS: 1000}); err != nil || comp.Kind != "completed" {
 		t.Fatalf("Compact = (%+v, %v), want completed", comp, err)
 	}
-	if cfgRes, err := client.Configure(ctx, ConfigureParams{HandleID: openRes.HandleID, Model: "m1", Effort: "high"}); err != nil || cfgRes.Kind != "accepted" {
+	if cfgRes, err := api.Configure(ctx, ConfigureParams{HandleID: openRes.HandleID, Model: "m1", Effort: "high"}); err != nil || cfgRes.Kind != "accepted" {
 		t.Fatalf("Configure = (%+v, %v), want accepted", cfgRes, err)
 	}
-	if wdRes, err := client.Withdraw(ctx, WithdrawParams{HandleID: openRes.HandleID, InputID: "in-1"}); err != nil || wdRes.Kind != "accepted" {
+	if wdRes, err := api.Withdraw(ctx, WithdrawParams{HandleID: openRes.HandleID, InputID: "in-1"}); err != nil || wdRes.Kind != "accepted" {
 		t.Fatalf("Withdraw = (%+v, %v), want accepted", wdRes, err)
 	}
-	if stRes, err := client.StopTask(ctx, StopTaskParams{HandleID: openRes.HandleID, TaskID: "t-1"}); err != nil || stRes.Kind != "accepted" {
+	if stRes, err := api.StopTask(ctx, StopTaskParams{HandleID: openRes.HandleID, TaskID: "t-1"}); err != nil || stRes.Kind != "accepted" {
 		t.Fatalf("StopTask = (%+v, %v), want accepted", stRes, err)
 	}
-	if abRes, err := client.Abort(ctx, openRes.HandleID); err != nil || abRes.Kind != "accepted" {
+	if abRes, err := api.Abort(ctx, openRes.HandleID); err != nil || abRes.Kind != "accepted" {
 		t.Fatalf("Abort = (%+v, %v), want accepted", abRes, err)
 	}
 	if err := client.CloseSession(ctx, openRes.HandleID); err != nil {

@@ -7,7 +7,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 
+	"github.com/recally-io/dex/internal/change"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
 	"github.com/recally-io/dex/internal/engine"
@@ -130,6 +132,12 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 		}
 		return fmt.Errorf("OAR compaction %s: %s", outcome.Kind, cmp.Or(outcome.Reason, outcome.Code, "did not complete"))
 	}
+	if err := s.engine.RecordCLICompaction(ctx, ref, requestID); err != nil {
+		slog.WarnContext(ctx, "record CLI compaction", "session", sessionID, "reason", err.Error())
+	}
+	s.writeMu.Lock()
+	_, _ = s.q.SetCliUsage(ctx, sqlc.SetCliUsageParams{SessionID: conv.ID, UsageJson: ""})
+	s.writeMu.Unlock()
 	if requestID != "" {
 		result, err := json.Marshal(compactResult{Instructions: instructions})
 		if err != nil {
@@ -153,6 +161,7 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 			}
 		}
 	}
+	s.Changes.Publish(change.TopicSessions)
 	s.signal(sessionID)
 	return nil
 }

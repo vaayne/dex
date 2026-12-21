@@ -124,7 +124,7 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-  # Engine and session race tests do not embed the web UI, so they only download Go modules.
+  # Engine and session race tests do not embed the web UI, so they only install Go and dex-oar deps.
   engine:
     name: Engine race tests
     runs-on: ubuntu-24.04
@@ -147,6 +147,7 @@ jobs:
             go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: go mod download
+      - run: mise run install dexoar
       - run: .mise/scripts/check-go-shard ./internal/engine 0 1
       - if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -183,6 +184,7 @@ jobs:
             go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: go mod download
+      - run: mise run install dexoar
       - run: .mise/scripts/check-go-shard ./internal/session ${{ strategy.job-index }} ${{ strategy.job-total }}
       - if: always()
         uses: actions/upload-artifact@v7.0.2

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -71,4 +72,22 @@ func ResolveNode(ctx context.Context, nodePath string, dirs []string) (program, 
 		return "", "", fmt.Errorf("%w: found %s", ErrNodeUnsupported, version)
 	}
 	return program, version, nil
+}
+
+// DefaultEnv builds the minimal environment passed to the dex-oar daemon.
+func DefaultEnv(dirs []string, home string) []string {
+	envList := []string{"PATH=" + strings.Join(dirs, string(os.PathListSeparator))}
+	for _, key := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
+		var value string
+		var ok bool
+		if key == "HOME" && home != "" {
+			value, ok = home, true
+		} else {
+			value, ok = os.LookupEnv(key)
+		}
+		if ok {
+			envList = append(envList, key+"="+value)
+		}
+	}
+	return envList
 }

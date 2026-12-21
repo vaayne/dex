@@ -17,7 +17,7 @@ import { IconButton } from "./icon-button";
 import { Input } from "./form";
 
 export const cliSetupHint =
-  "Make sure the OAR CLI is installed on the selected Runner. Check the command and runtime login.";
+  "Make sure Node.js 24 or newer is installed on the selected Runner, then check the command and runtime login.";
 
 export function cliPresetProviderId(runtimeId: string, runnerName: string, reserved: string[]): string {
   if (!reserved.includes(runtimeId)) return runtimeId;

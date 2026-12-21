@@ -1692,6 +1692,21 @@ export type ProviderQuotaWindow = {
     resetsAt?: string;
 };
 
+export type CliCapabilities = {
+    /**
+     * True when this OAR provider supports manual session compaction.
+     */
+    compact: boolean;
+    /**
+     * Why this OAR runtime does not support manual compaction, when known.
+     */
+    compactReason?: string;
+    /**
+     * True when this OAR provider supports mid-turn steering.
+     */
+    steer: boolean;
+};
+
 export type Provider = {
     id: string;
     /**
@@ -1716,6 +1731,7 @@ export type Provider = {
      * Runner that lists models and runs this CLI. Empty selects Local.
      */
     runnerId?: string;
+    cliCapabilities?: CliCapabilities;
     keySet: boolean;
     /**
      * The enabled model IDs; empty enables all models that the endpoint lists.

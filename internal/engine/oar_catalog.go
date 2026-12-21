@@ -16,37 +16,21 @@ import (
 )
 
 type oarCapabilities struct {
-	Images           bool                     `json:"images"`
-	Transports       []string                 `json:"mcpTransports"`
-	Refused          map[string]string        `json:"refusedSessionOptions"`
-	ManualCompaction *dexoar.ManualCompaction `json:"manualCompaction,omitempty"`
+	dexoar.DeclaredCapabilities
 }
 
-func (c oarCapabilities) refuses(key string) bool { _, ok := c.Refused[key]; return ok }
+func (c oarCapabilities) refuses(key string) bool { _, ok := c.RefusedSessionOptions[key]; return ok }
 func (c oarCapabilities) supportsManualCompaction() bool {
 	return c.ManualCompaction != nil && c.ManualCompaction.Kind == "supported"
 }
 
 type oarReport struct {
-	Runtime      string `json:"runtimeId"`
-	Error        string `json:"error"`
-	Installation *struct {
-		Kind   string `json:"kind"`
-		Reason string `json:"reason"`
-	} `json:"installation"`
-	Capabilities oarCapabilities `json:"capabilities"`
-	Models       struct {
-		Kind   string `json:"kind"`
-		Reason string `json:"reason"`
-		Models []struct {
-			ID       string    `json:"id"`
-			Name     string    `json:"displayName"`
-			Default  bool      `json:"default"`
-			Disabled *struct{} `json:"disabled"`
-			Levels   []string  `json:"effortLevels"`
-		} `json:"models"`
-	} `json:"models"`
-	Usage oarAccount `json:"accountUsage"`
+	Runtime      string               `json:"runtimeId"`
+	Error        string               `json:"error"`
+	Installation *dexoar.Installation `json:"installation"`
+	Capabilities oarCapabilities      `json:"capabilities"`
+	Models       dexoar.ModelsResult  `json:"models"`
+	Usage        oarAccount           `json:"accountUsage"`
 }
 
 func oarProbe(ctx context.Context, b CLIBinding, args ...string) (oarReport, error) {
@@ -116,14 +100,62 @@ func (c *Catalog) oarCapabilities(ctx context.Context, b CLIBinding, providerID 
 			return *caps, nil
 		}
 	}
-	if usesDexOAR(b.Command) {
+	if UsesDexOAR(b.Command) {
 		return c.dexOARInstallation(ctx, b, r)
 	}
 	return oarInstallation(ctx, b, r)
 }
 
+func buildOARModels(p ProviderSettings, caps oarCapabilities, res *dexoar.ModelsResult, b CLIBinding) ([]*ai.Model, error) {
+	if res == nil {
+		return nil, errors.New("invalid OAR models report")
+	}
+	switch res.Kind {
+	case "ok":
+	case "unauthenticated":
+		return nil, errors.New(cliLoginMessage(b.remote != nil))
+	default:
+		return nil, errors.New(oarError("OAR cannot list models", res.Reason, b))
+	}
+	models := make([]*ai.Model, 0, len(res.Models))
+	for _, item := range res.Models {
+		if (len(item.Disabled) > 0 && string(item.Disabled) != "null") || item.ID == "" {
+			continue
+		}
+		m := cliBaseModel(p, item.ID)
+		m.DisplayName = cmp.Or(item.DisplayName, item.ID)
+		if caps.Images {
+			m.Input = append(m.Input, ai.ModelInputImage)
+			m.Capabilities.SupportsImages = true
+		}
+		if len(item.EffortLevels) > 0 {
+			levels := ai.ThinkingLevelMap{
+				ai.ThinkingOff: nil, ai.ThinkingMinimal: nil, ai.ThinkingLow: nil,
+				ai.ThinkingMedium: nil, ai.ThinkingHigh: nil, ai.ThinkingXHigh: nil, ai.ThinkingMax: nil,
+			}
+			for _, level := range item.EffortLevels {
+				key := ai.ModelThinkingLevel(level)
+				if _, ok := levels[key]; ok {
+					levels[key] = new(level)
+					m.ProviderMeta.Reasoning = true
+					m.ThinkingLevelMap = levels
+				}
+			}
+		}
+		if item.Default {
+			models = slices.Insert(models, 0, m)
+		} else {
+			models = append(models, m)
+		}
+	}
+	if len(models) == 0 {
+		return nil, fmt.Errorf("OAR reported no enabled models for %s", p.Args)
+	}
+	return models, nil
+}
+
 func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *providerRegistration) ([]*ai.Model, error) {
-	if usesDexOAR(p.Command) {
+	if UsesDexOAR(p.Command) {
 		return c.fetchDexOARModels(ctx, p, r)
 	}
 	var models []*ai.Model
@@ -136,44 +168,8 @@ func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *pro
 		if err != nil {
 			return err
 		}
-		switch row.Models.Kind {
-		case "ok":
-		case "unauthenticated":
-			return errors.New(cliLoginMessage(b.remote != nil))
-		default:
-			return errors.New(oarError("OAR cannot list models", row.Models.Reason, b))
-		}
-		for _, item := range row.Models.Models {
-			if item.Disabled != nil || item.ID == "" {
-				continue
-			}
-			m := cliBaseModel(p, item.ID)
-			m.DisplayName = cmp.Or(item.Name, item.ID)
-			if caps.Images {
-				m.Input = append(m.Input, ai.ModelInputImage)
-				m.Capabilities.SupportsImages = true
-			}
-			if len(item.Levels) > 0 {
-				levels := ai.ThinkingLevelMap{ai.ThinkingOff: nil, ai.ThinkingMinimal: nil, ai.ThinkingLow: nil, ai.ThinkingMedium: nil, ai.ThinkingHigh: nil, ai.ThinkingXHigh: nil, ai.ThinkingMax: nil}
-				for _, level := range item.Levels {
-					key := ai.ModelThinkingLevel(level)
-					if _, ok := levels[key]; ok {
-						levels[key] = new(level)
-						m.ProviderMeta.Reasoning = true
-						m.ThinkingLevelMap = levels
-					}
-				}
-			}
-			if item.Default {
-				models = slices.Insert(models, 0, m)
-			} else {
-				models = append(models, m)
-			}
-		}
-		if len(models) == 0 {
-			return fmt.Errorf("OAR reported no enabled models for %s", p.Args)
-		}
-		return nil
+		models, err = buildOARModels(p, caps, &row.Models, b)
+		return err
 	})
 	return models, err
 }

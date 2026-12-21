@@ -61,18 +61,19 @@ var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh"
 // Provider is a provider that the user added. API is empty for a pi-ai built-in provider. The API
 // key is write-only: requests send it, responses report only whether one is saved.
 type Provider struct {
-	Generation   string                        `json:"generation,omitempty"`
-	ID           string                        `json:"id"`
-	Name         string                        `json:"name"`
-	API          string                        `json:"api"`
-	BaseURL      string                        `json:"baseUrl"`
-	APIKey       string                        `json:"-"`
-	Command      string                        `json:"command,omitempty"`
-	Args         string                        `json:"args,omitempty"`
-	RunnerID     string                        `json:"runnerId,omitempty"`
-	KeySet       bool                          `json:"keySet"`
-	Models       []string                      `json:"models"`
-	ModelConfigs map[string]engine.ModelConfig `json:"modelConfigs,omitempty"`
+	Generation      string                        `json:"generation,omitempty"`
+	ID              string                        `json:"id"`
+	Name            string                        `json:"name"`
+	API             string                        `json:"api"`
+	BaseURL         string                        `json:"baseUrl"`
+	APIKey          string                        `json:"-"`
+	Command         string                        `json:"command,omitempty"`
+	Args            string                        `json:"args,omitempty"`
+	RunnerID        string                        `json:"runnerId,omitempty"`
+	CLICapabilities *engine.CLICapabilities       `json:"cliCapabilities,omitempty"`
+	KeySet          bool                          `json:"keySet"`
+	Models          []string                      `json:"models"`
+	ModelConfigs    map[string]engine.ModelConfig `json:"modelConfigs,omitempty"`
 	// ModelCount is the number of models that the runtime has for the provider.
 	ModelCount int `json:"modelCount"`
 	// Error is why the runtime could not list the provider's models, or empty.
@@ -167,13 +168,17 @@ func (s *Service) provider(r sqlc.Provider, models []engine.ModelInfo) Provider 
 			available = append(available, m)
 		}
 	}
-	return Provider{
+	p := Provider{
 		Generation: s.catalog.QuotaGeneration(r.ID),
 		ID:         r.ID, Name: r.Name, API: r.Api, BaseURL: r.BaseUrl, KeySet: r.ApiKey != "", Models: splitModels(r.Models),
 		ModelConfigs: parseModelConfigs(r.ModelConfigs),
 		Command:      r.Command, Args: r.Args, RunnerID: r.RunnerID,
 		ModelCount: len(available), Error: msg, availableModels: available,
 	}
+	if caps, ok := s.catalog.CachedOARCapabilities(r.ID); ok {
+		p.CLICapabilities = &caps
+	}
+	return p
 }
 
 // Models returns the configured native model catalog.
@@ -479,7 +484,7 @@ func (s *Service) checkCLI(ctx context.Context, p *Provider) error {
 		}
 		p.RunnerID = res.ID
 	}
-	p.Command = cmp.Or(strings.TrimSpace(p.Command), "oar")
+	p.Command = cmp.Or(strings.TrimSpace(p.Command), "dex-oar")
 	if p.Args == "" || strings.HasPrefix(p.Args, "-") || strings.ContainsFunc(p.Args, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return fmt.Errorf("%w: enter one OAR runtime name without spaces or a leading dash", ErrInvalid)
 	}

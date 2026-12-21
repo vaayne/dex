@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"
@@ -25,12 +24,9 @@ const (
 )
 
 // UsesDexOAR reports whether command selects the embedded dex-oar daemon.
+// Empty and legacy "oar" commands cut over transparently to dex-oar.
 func UsesDexOAR(command string) bool {
-	return command == dexOARCommand
-}
-
-func usesDexOAR(command string) bool {
-	return UsesDexOAR(command)
+	return command == "" || command == "oar" || command == dexOARCommand
 }
 
 // SetDexOARConfig overrides the dex-oar daemon launch configuration on the catalog.
@@ -40,20 +36,59 @@ func (c *Catalog) SetDexOARConfig(cfg dexoar.Config) {
 	c.mu.Unlock()
 }
 
-// CachedOARSupportsCompact reports whether a dex-oar provider's cached capability
-// declaration advertises manual compaction support.
-func (c *Catalog) CachedOARSupportsCompact(providerID string) bool {
+// CLICapabilities summarizes runtime controls supported by a probed OAR provider.
+type CLICapabilities struct {
+	Compact       bool   `json:"compact"`
+	CompactReason string `json:"compactReason,omitempty"`
+	Steer         bool   `json:"steer"`
+}
+
+// CachedOARCapabilities reports the probed compact and steer capabilities of a
+// dex-oar provider, or false when the provider is not a probed dex-oar provider.
+func (c *Catalog) CachedOARCapabilities(providerID string) (CLICapabilities, bool) {
 	c.mu.Lock()
 	r := c.custom[providerID]
 	c.mu.Unlock()
 	if r == nil || r.settings.API != "oar" || !UsesDexOAR(r.settings.Command) {
-		return false
+		return CLICapabilities{}, false
 	}
 	caps := r.oar.Load()
-	return caps != nil && caps.supportsManualCompaction()
+	if caps == nil {
+		return CLICapabilities{}, false
+	}
+	out := CLICapabilities{
+		Compact: caps.supportsManualCompaction(),
+		Steer:   caps.Steer,
+	}
+	if !out.Compact && caps.ManualCompaction != nil {
+		out.CompactReason = caps.ManualCompaction.Reason
+	}
+	return out, true
 }
 
-func (c *Catalog) dexOARSupervisor() *dexoar.Supervisor {
+// CachedOARSupportsCompact reports whether a dex-oar provider's cached capability
+// declaration advertises manual compaction support.
+func (c *Catalog) CachedOARSupportsCompact(providerID string) bool {
+	caps, ok := c.CachedOARCapabilities(providerID)
+	return ok && caps.Compact
+}
+
+func (c *Catalog) dexOARSupervisor(ctx context.Context) *dexoar.Supervisor {
+	c.mu.Lock()
+	if c.dexoarSup != nil {
+		sup := c.dexoarSup
+		c.mu.Unlock()
+		return sup
+	}
+	needDirs := len(c.dexoarCfg.SearchDirs) == 0
+	c.mu.Unlock()
+
+	// Load LoginEnv PATH outside c.mu so slow shell startup cannot block catalog readers.
+	var loadedDirs []string
+	if needDirs {
+		loadedDirs = c.localCLIPath(ctx)
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.dexoarSup != nil {
@@ -64,23 +99,14 @@ func (c *Catalog) dexOARSupervisor() *dexoar.Supervisor {
 		cfg.IdleTimeout = defaultDexOARIdleLimit
 	}
 	if len(cfg.SearchDirs) == 0 {
-		cfg.SearchDirs = c.cliPath("")
+		cfg.SearchDirs = loadedDirs
 	}
 	if len(cfg.Env) == 0 {
-		envList := []string{"PATH=" + strings.Join(cfg.SearchDirs, string(os.PathListSeparator))}
-		for _, key := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
-			var value string
-			var ok bool
-			if key == "HOME" && c.hostEnv != nil && c.hostEnv.home != "" {
-				value, ok = c.hostEnv.home, true
-			} else {
-				value, ok = os.LookupEnv(key)
-			}
-			if ok {
-				envList = append(envList, key+"="+value)
-			}
+		var home string
+		if c.hostEnv != nil {
+			home = c.hostEnv.home
 		}
-		cfg.Env = envList
+		cfg.Env = dexoar.DefaultEnv(cfg.SearchDirs, home)
 	}
 	c.dexoarSup = dexoar.NewSupervisor(cfg)
 	return c.dexoarSup
@@ -97,7 +123,7 @@ func (c *Catalog) dexOARConn(ctx context.Context, runnerID string) (*dexoar.API,
 		}
 		return client.DexOAR(), client, nil
 	}
-	client, err := c.dexOARSupervisor().Client(ctx)
+	client, err := c.dexOARSupervisor(ctx).Client(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -109,18 +135,6 @@ func (c *Catalog) dexOARAPI(ctx context.Context, runnerID string) (*dexoar.API, 
 	return api, err
 }
 
-func declaredToOARCaps(d *dexoar.DeclaredCapabilities) oarCapabilities {
-	if d == nil {
-		return oarCapabilities{}
-	}
-	return oarCapabilities{
-		Images:           d.Images,
-		Transports:       d.MCPTransports,
-		Refused:          d.RefusedSessionOptions,
-		ManualCompaction: d.ManualCompaction,
-	}
-}
-
 func (c *Catalog) dexOARInstallation(ctx context.Context, b CLIBinding, r *providerRegistration) (oarCapabilities, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -130,6 +144,9 @@ func (c *Catalog) dexOARInstallation(ctx context.Context, b CLIBinding, r *provi
 	}
 	rows, err := api.Installation(ctx, b.Runtime, 15*time.Second)
 	if err != nil {
+		if ok, userErr := dexOARSetupError(err, b.remote != nil); ok {
+			return oarCapabilities{}, userErr
+		}
 		return oarCapabilities{}, errors.New(oarError("OAR installation failed", err.Error(), b))
 	}
 	if len(rows) != 1 || rows[0].RuntimeID != b.Runtime {
@@ -145,26 +162,41 @@ func (c *Catalog) dexOARInstallation(ctx context.Context, b CLIBinding, r *provi
 	if row.Installation.Kind != "available" {
 		return oarCapabilities{}, errors.New(oarError("OAR installation "+row.Installation.Kind, row.Installation.Reason, b))
 	}
-	caps := declaredToOARCaps(row.Capabilities)
+	var caps oarCapabilities
+	if row.Capabilities != nil {
+		caps.DeclaredCapabilities = *row.Capabilities
+	}
 	if r != nil {
-		r.oar.Store(&caps)
+		prev := r.oar.Swap(&caps)
+		if prev == nil && c.onDiscoveryDone != nil {
+			c.onDiscoveryDone()
+		}
 	}
 	return caps, nil
 }
 
-func dexOARUserError(err error, remote bool) error {
+func dexOARSetupError(err error, remote bool) (bool, error) {
 	host := "the Dex host"
 	if remote {
 		host = "the Runner"
 	}
 	switch {
 	case errors.Is(err, dexoar.ErrNodeNotFound):
-		return &privateError{message: "Node.js 24 or newer is required on " + host + ".", cause: err}
+		return true, &privateError{message: "Node.js 24 or newer is required on " + host + ".", cause: err}
 	case errors.Is(err, dexoar.ErrNodeUnsupported):
-		return &privateError{message: "Upgrade Node.js to version 24 or newer on " + host + ".", cause: err}
+		return true, &privateError{message: "Upgrade Node.js to version 24 or newer on " + host + ".", cause: err}
+	case errors.Is(err, outbound.ErrDexOARUnsupported):
+		return true, &privateError{message: "Update dex-agent on the Runner to use OAR.", cause: err}
 	default:
-		return err
+		return false, nil
 	}
+}
+
+func dexOARUserError(err error, remote bool) error {
+	if ok, userErr := dexOARSetupError(err, remote); ok {
+		return userErr
+	}
+	return err
 }
 
 func (c *Catalog) fetchDexOARModels(ctx context.Context, p ProviderSettings, r *providerRegistration) ([]*ai.Model, error) {
@@ -197,66 +229,28 @@ func (c *Catalog) fetchDexOARModels(ctx context.Context, p ProviderSettings, r *
 	}
 	report, err := api.Models(ctx, b.Runtime, b.Cwd, 30*time.Second)
 	if err != nil {
+		if ok, userErr := dexOARSetupError(err, b.remote != nil); ok {
+			return nil, userErr
+		}
 		return nil, errors.New(oarError("OAR models failed", err.Error(), b))
 	}
-	if report.Models == nil {
-		return nil, errors.New("invalid OAR models report")
-	}
-	switch report.Models.Kind {
-	case "ok":
-	case "unauthenticated":
-		return nil, errors.New(cliLoginMessage(b.remote != nil))
-	default:
-		return nil, errors.New(oarError("OAR cannot list models", report.Models.Reason, b))
-	}
-	models := make([]*ai.Model, 0, len(report.Models.Models))
-	for _, item := range report.Models.Models {
-		if len(item.Disabled) > 0 && string(item.Disabled) != "null" || item.ID == "" {
-			continue
-		}
-		m := cliBaseModel(p, item.ID)
-		m.DisplayName = cmp.Or(item.DisplayName, item.ID)
-		if caps.Images {
-			m.Input = append(m.Input, ai.ModelInputImage)
-			m.Capabilities.SupportsImages = true
-		}
-		if len(item.EffortLevels) > 0 {
-			levels := ai.ThinkingLevelMap{
-				ai.ThinkingOff: nil, ai.ThinkingMinimal: nil, ai.ThinkingLow: nil,
-				ai.ThinkingMedium: nil, ai.ThinkingHigh: nil, ai.ThinkingXHigh: nil, ai.ThinkingMax: nil,
-			}
-			for _, level := range item.EffortLevels {
-				key := ai.ModelThinkingLevel(level)
-				if _, ok := levels[key]; ok {
-					levels[key] = new(level)
-					m.ProviderMeta.Reasoning = true
-					m.ThinkingLevelMap = levels
-				}
-			}
-		}
-		if item.Default {
-			models = append([]*ai.Model{m}, models...)
-		} else {
-			models = append(models, m)
-		}
-	}
-	if len(models) == 0 {
-		return nil, fmt.Errorf("OAR reported no enabled models for %s", p.Args)
-	}
-	return models, nil
+	return buildOARModels(p, caps, report.Models, b)
 }
 
 func (c *Catalog) probeDexOARQuota(ctx context.Context, r *providerRegistration) (CLIQuota, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	runnerID := cmp.Or(r.settings.RunnerID, runner.LocalID)
+	if r.oar.Load() == nil {
+		_, _ = c.dexOARInstallation(ctx, CLIBinding{Command: r.settings.Command, Runtime: r.settings.Args, RunnerID: runnerID}, r)
+	}
 	api, err := c.dexOARAPI(ctx, runnerID)
 	if err != nil {
 		return CLIQuota{}, dexOARUserError(err, r.settings.remoteCLI())
 	}
 	report, err := api.AccountUsage(ctx, r.settings.Args, 15*time.Second)
 	if err != nil {
-		return CLIQuota{}, err
+		return CLIQuota{}, dexOARUserError(err, r.settings.remoteCLI())
 	}
 	var u oarAccount
 	if len(report.AccountUsage) > 0 {
@@ -264,235 +258,15 @@ func (c *Catalog) probeDexOARQuota(ctx context.Context, r *providerRegistration)
 			return CLIQuota{}, errors.New("OAR returned an invalid account usage report")
 		}
 	}
-	quota := CLIQuota{Windows: []CLIQuotaWindow{}}
-	switch u.Kind {
-	case "unsupported":
-		return quota, nil
-	case "reauth_required":
-		return CLIQuota{}, errors.New(cliLoginMessage(r.settings.remoteCLI()))
-	case "available":
-		quota.Supported, quota.Plan, quota.RateLimited = true, u.Plan, u.Limited
-		for _, w := range u.Windows {
-			quota.Windows = append(quota.Windows, CLIQuotaWindow{
-				Label: cmp.Or(w.Label, w.ID), UsedPercent: w.Ratio * 100,
-				DurationMs: max(0, w.Duration), ResetsAt: w.Reset,
-			})
-		}
-		return quota, nil
-	default:
-		return CLIQuota{}, errors.New("OAR could not read account usage")
-	}
-}
-
-// dexOARRuntimes lists runtime installations and best-effort login status via dex-oar.
-func (c *Catalog) dexOARRuntimes(ctx context.Context, runnerID string) ([]OARRuntime, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	api, err := c.dexOARAPI(ctx, runnerID)
-	if err != nil {
-		return nil, dexOARUserError(err, runnerID != "" && runnerID != runner.LocalID)
-	}
-	installs, err := api.Installation(ctx, "", 15*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	if len(installs) == 0 {
-		return nil, errors.New("OAR could not list runtime installations")
-	}
-	accounts := make(map[string]string)
-	accountCtx, accountCancel := context.WithTimeout(ctx, 10*time.Second)
-	defer accountCancel()
-	if statuses, err := api.AccountStatus(accountCtx, "", 10*time.Second); err == nil {
-		for _, row := range statuses {
-			if row.Error == "" && row.Status != nil && (row.Status.Kind == "logged_in" || row.Status.Kind == "logged_out") {
-				accounts[row.RuntimeID] = row.Status.Kind
-			}
-		}
-	}
-	runtimes := make([]OARRuntime, 0, len(installs))
-	for _, row := range installs {
-		if !validOARRuntimeID(row.RuntimeID) {
-			continue
-		}
-		rt := OARRuntime{ID: row.RuntimeID, Installation: "unknown", Status: "unknown"}
-		if row.Installation != nil {
-			switch row.Installation.Kind {
-			case "available", "not_found", "unsupported":
-				rt.Installation = row.Installation.Kind
-				rt.Version = cmp.Or(row.Installation.Version, row.Installation.InstalledVersion)
-				rt.Command = row.Installation.Command
-			}
-		}
-		if status := accounts[row.RuntimeID]; status != "" && rt.Installation == "available" {
-			rt.Status = status
-		}
-		runtimes = append(runtimes, rt)
-	}
-	return runtimes, nil
-}
-
-// setupDexOAR runs runtime install or login through dex-oar.
-func (c *Catalog) setupDexOAR(ctx context.Context, runnerID, action, runtimeID, line string, emit func(OAREvent) error) error {
-	switch {
-	case !validOARRuntimeID(runtimeID):
-		return errors.Join(ErrInvalidInput, errors.New("choose one OAR runtime"))
-	case action != "install" && action != "login":
-		return errors.Join(ErrInvalidInput, errors.New("choose install or sign in"))
-	case line != "" && (action != "install" || runtimeID != "opencode" || (line != "v1" && line != "v2")):
-		return errors.Join(ErrInvalidInput, errors.New("choose a valid OpenCode release line"))
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	api, err := c.dexOARAPI(ctx, runnerID)
-	if err != nil {
-		return dexOARUserError(err, runnerID != "" && runnerID != runner.LocalID)
-	}
-	if action == "install" {
-		report, err := api.Install(ctx, dexoar.InstallParams{
-			RuntimeID: runtimeID, Line: line, TimeoutMS: (10 * time.Minute).Milliseconds(),
-		})
-		if err != nil {
-			return err
-		}
-		switch report.Result.Kind {
-		case "installed", "already_installed":
-			return nil
-		case "unsupported":
-			return emit(OAREvent{Kind: "manual"})
-		default:
-			return errors.New("OAR could not install this runtime")
-		}
-	}
-
-	var emitErr error
-	report, err := api.Login(ctx, dexoar.LoginParams{
-		RuntimeID: runtimeID, OpenBrowser: false, TimeoutMS: (10 * time.Minute).Milliseconds(),
-	}, func(ev dexoar.SessionEvent) {
-		if emitErr != nil {
-			return
-		}
-		var wrapper struct {
-			Kind  string `json:"kind"`
-			Event struct {
-				Kind string `json:"kind"`
-				URL  string `json:"url"`
-				URI  string `json:"verificationUri"`
-				Code string `json:"userCode"`
-			} `json:"event"`
-		}
-		if json.Unmarshal(ev.Event, &wrapper) != nil || wrapper.Kind != "login_event" {
-			return
-		}
-		switch event := wrapper.Event; {
-		case event.Kind == "auth_url" && validOARAuthURL(event.URL):
-			emitErr = emit(OAREvent{Kind: "auth_url", URL: event.URL})
-		case event.Kind == "device_code" && validOARAuthURL(event.URI) && oarDeviceCode.MatchString(event.Code):
-			emitErr = emit(OAREvent{Kind: "device_code", URL: event.URI, Code: event.Code})
-		}
-	})
-	if emitErr != nil {
-		return emitErr
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
-		}
-		return err
-	}
-	switch report.Result.Kind {
-	case "logged_in":
-		return nil
-	case "manual", "unsupported":
-		return emit(OAREvent{Kind: "manual"})
-	default:
-		return errors.New("OAR could not complete sign-in")
-	}
-}
-
-func (a *Bots) promptDexOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
-	caps, err := a.Catalog.oarCapabilities(ctx, b, p.Request.Target.Model.Provider)
-	if err != nil {
-		return "", err.Error()
-	}
-	mode := caps.bridgeMode(b)
-	if mode == oarTokenFile && b.remote != nil && !b.remote.Info().HasCapability(outbound.CapCLIMCPFile) {
-		if b.project.Remote {
-			return "", fmt.Sprintf("Update dex-agent on the CLI Runner to use the Dex MCP bridge for Runner %s.", b.project.RunnerID)
-		}
-		mode = ""
-	}
-	if b.project.Remote && mode == "" {
-		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.project.RunnerID)
-	}
-	api, conn, err := a.Catalog.dexOARConn(ctx, b.RunnerID)
-	if err != nil {
-		return "", dexOARUserError(err, b.remote != nil).Error()
-	}
-	if b.ExternalID != "" {
-		if caps.canResume(b.ExternalID) {
-			answer, failure = a.runDexOAR(ctx, api, conn, b, p, stream, h, caps, mode)
-			if failure != oarResumeRefused {
-				return answer, failure
-			}
-			b.ProcessGroup = 0
-		}
-		if err := h.ReplaceSession(ctx, b.ExternalID); err != nil {
-			return "", "Could not reset the OAR session."
-		}
-		b.ExternalID, b.InstructionsHash = "", ""
-	}
-	return a.runDexOAR(ctx, api, conn, b, p, stream, h, caps, mode)
+	return parseOARQuota(u, r.settings.remoteCLI())
 }
 
 func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks, caps oarCapabilities, mode oarBridgeMode) (answer, failure string) {
-	write := func(name string, data []byte) error {
-		if b.remote == nil {
-			return os.WriteFile(name, data, 0o600)
-		}
-		return b.remote.Call(ctx, outbound.MethodWrite, &outbound.WriteParams{Path: name, Data: data, Private: true}, nil)
-	}
-
-	target := p.Request.Target
-	effort := target.ThinkingLevel
-	if effort == "off" {
-		model := a.Catalog.Models.GetModel(target.Model.Provider, target.Model.ModelID)
-		if model == nil || model.ThinkingLevelMap[ai.ThinkingOff] == nil {
-			effort = ""
-		}
-	}
-
-	if mode == "" {
-		p.Request.Text += p.OfflineSuffix
-	} else {
-		p.Request.Text += p.ToolSuffix
-	}
-	history := p.History
-	if b.ExternalID != "" {
-		history = p.Missed
-	}
-	text := history.Prompt(p.Request)
-	instructions := b.cliInstructions(target.Instructions, mode != "")
-	nextHash := cliInstructionsHash(instructions)
-	var hash string
-	var fpInstructionsHash string
-	if !caps.refuses("appendSystemPrompt") {
-		fpInstructionsHash = nextHash
-		if nextHash != b.InstructionsHash {
-			hash = nextHash
-		}
-	} else if nextHash != b.InstructionsHash && !p.Request.slashCommand() {
-		header := "[Bot Instructions]"
-		if b.InstructionsHash != "" {
-			header = "[Updated Bot Instructions]"
-		}
-		if text == p.Request.Text {
-			text = p.Request.inputHeader() + text
-		}
-		text = header + "\n" + instructions + "\n" + text
-		hash = nextHash
-	}
+	effort := a.oarEffort(p.Request.Target)
+	text, instructions, hash, fpInstructionsHash := prepareOARPrompt(b, p, caps, mode)
 
 	fp := dexOARFingerprint{
+		providerID:       p.Request.Target.Model.Provider,
 		runnerID:         cmp.Or(b.RunnerID, runner.LocalID),
 		runtime:          b.Runtime,
 		cwd:              b.Cwd,
@@ -517,7 +291,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		images = make([]dexoar.InputImage, 0, len(rawImages))
 		for i, img := range rawImages {
 			file := path.Join(imgDir, fmt.Sprintf("image-%d.%s", i+1, strings.TrimPrefix(img.MimeType, "image/")))
-			if err := write(file, img.Data); err != nil {
+			if err := writeCLIFile(ctx, b.remote, file, img.Data); err != nil {
 				return "", "Could not prepare OAR input images."
 			}
 			images = append(images, dexoar.InputImage{Path: file, MediaType: img.MimeType})
@@ -528,18 +302,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	run := oarRun{stream: stream, hooks: h, inputs: map[string]string{}}
 	events := make(chan jsontext.Value, 256)
 	doneCh := make(chan struct{})
-	defer func() {
-		if failure == "" || failure == oarResumeRefused {
-			return
-		}
-		if id := cmp.Or(b.ExternalID, run.rootSession); id != "" {
-			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer cancel()
-			if err := h.ReplaceSession(clean, id); err != nil {
-				failure += " Could not reset the OAR session."
-			}
-		}
-	}()
+	defer func() { replaceOARSessionOnFailure(ctx, h, b, run.rootSession, &failure) }()
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -562,6 +325,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		pool = a.dexOARPool()
 		handle, reused = pool.acquireForTurn(ctx, p.Request.Ref, conn, fp)
 	}
+	target := p.Request.Target
 	if reused && (target.Model.ModelID != handle.model || effort != handle.effort) {
 		if handle.openedCaps.Methods.Configure && (effort != "" || handle.effort == "") {
 			cfgParams := dexoar.ConfigureParams{HandleID: handle.handleID}
@@ -600,32 +364,23 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 		}
 		var sessionCleanup func()
 		if mode != "" {
-			bridge := b.bridge
-			server := map[string]any{"name": "dex"}
-			switch mode {
-			case oarStdio:
-				server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge}
-				server["env"] = map[string]string{"DEX_MCP_URL": bridge.url, "DEX_MCP_TOKEN": bridge.token}
-			case oarTokenFile:
-				sessionDir, cleanup, err := cliTempDir(ctx, b.remote, "dex-oar-")
+			var sessionDir string
+			if mode == oarTokenFile {
+				var cleanup func()
+				var err error
+				sessionDir, cleanup, err = cliTempDir(ctx, b.remote, "dex-oar-")
 				if err != nil {
 					return "", "Could not create the OAR temporary directory."
 				}
 				sessionCleanup = cleanup
-				tokenPath := path.Join(sessionDir, "token")
-				if err := write(tokenPath, []byte(bridge.token)); err != nil {
-					sessionCleanup()
-					return "", "Could not prepare OAR MCP credentials."
-				}
-				server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge, "--url", bridge.url, "--token-file", tokenPath}
-			case oarHTTP:
-				server["type"], server["url"] = "http", bridge.url
-				server["headers"] = map[string]string{"Authorization": "Bearer " + bridge.token}
 			}
-			raw, err := json.Marshal([]map[string]any{server})
+			raw, err := marshalOARMCPServers(ctx, b, mode, sessionDir)
 			if err != nil {
 				if sessionCleanup != nil {
 					sessionCleanup()
+				}
+				if mode == oarTokenFile {
+					return "", "Could not prepare OAR MCP credentials."
 				}
 				return "", "Could not prepare OAR MCP configuration."
 			}
@@ -658,6 +413,9 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			if ctx.Err() != nil {
 				return "", CLIUnknownOutcome
 			}
+			if ok, userErr := dexOARSetupError(err, b.remote != nil); ok {
+				return "", userErr.Error()
+			}
 			return "", oarError("OAR run failed", err.Error(), b)
 		}
 		handle.handleID = res.HandleID
@@ -681,6 +439,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	defer func() {
 		close(doneCh)
 		handle.setEventSink(nil)
+		handle.runTurnCleanups()
 		if failure == "" && run.failed == "" && run.finished && pool != nil {
 			pool.releaseIdle(ctx, p.Request.Ref, handle)
 			return
@@ -728,18 +487,23 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	for !run.finished && run.failed == "" {
 		select {
 		case raw := <-events:
-			var kind struct {
-				Kind string `json:"kind"`
+			var ev struct {
+				Kind      string   `json:"kind"`
+				SessionID string   `json:"sessionId"`
+				AgentPath []string `json:"agentPath"`
 			}
-			if err := json.Unmarshal(raw, &kind); err != nil {
+			if err := json.Unmarshal(raw, &ev); err != nil {
 				failure = "invalid OAR event"
 				return "", failure
 			}
-			if err := run.event(kind.Kind, raw); err != nil {
-				failure = "invalid OAR " + kind.Kind + " event"
+			if len(ev.AgentPath) > 0 || (ev.SessionID != "" && run.rootSession != "" && ev.SessionID != run.rootSession) {
+				continue
+			}
+			if err := run.event(ev.Kind, raw); err != nil {
+				failure = "invalid OAR " + ev.Kind + " event"
 				return "", failure
 			}
-			if kind.Kind == "turn_ended" {
+			if ev.Kind == "turn_ended" {
 				run.finished = run.failed == ""
 			}
 		case <-ctx.Done():

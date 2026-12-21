@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/runner/outbound"
 	"github.com/recally-io/dex/internal/settings"
 )
 
@@ -113,8 +115,12 @@ func (s oarSetupStream) VisitSetupOarResponse(w http.ResponseWriter) error {
 
 func oarFailure(err error, fallback string) (int, string) {
 	switch {
-	case errors.Is(err, engine.ErrOARNotFound):
-		return http.StatusBadGateway, "OAR executable not found on the selected Runner."
+	case errors.Is(err, dexoar.ErrNodeNotFound):
+		return http.StatusBadGateway, "Node.js 24 or newer is required on the selected Runner."
+	case errors.Is(err, dexoar.ErrNodeUnsupported):
+		return http.StatusBadGateway, "Upgrade Node.js to version 24 or newer on the selected Runner."
+	case errors.Is(err, outbound.ErrDexOARUnsupported):
+		return http.StatusBadGateway, "Update dex-agent on the selected Runner to use OAR."
 	case errors.Is(err, runner.ErrNotFound), errors.Is(err, settings.ErrNotFound):
 		return http.StatusNotFound, "Runner not found."
 	case errors.Is(err, runner.ErrUnavailable):

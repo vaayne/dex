@@ -48,87 +48,52 @@ func (c oarCapabilities) bridgeMode(b CLIBinding) oarBridgeMode {
 	if b.bridge == nil || c.refuses("mcpServers") {
 		return ""
 	}
-	if slices.Contains(c.Transports, "stdio") {
+	if slices.Contains(c.MCPTransports, "stdio") {
 		if c.refuses("mcpServerCredentials") {
 			return oarTokenFile
 		}
 		return oarStdio
 	}
-	if !c.refuses("mcpServerCredentials") && slices.Contains(c.Transports, "http") {
+	if !c.refuses("mcpServerCredentials") && slices.Contains(c.MCPTransports, "http") {
 		return oarHTTP
 	}
 	return ""
 }
 
-func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapabilities, mode oarBridgeMode, dir string) (args []string, hash string, err error) {
-	write := func(name string, data []byte) error {
-		if b.remote == nil {
-			return os.WriteFile(name, data, 0600)
-		}
-		return b.remote.Call(ctx, outbound.MethodWrite, &outbound.WriteParams{Path: name, Data: data, Private: true}, nil)
+func writeCLIFile(ctx context.Context, remote *outbound.Client, name string, data []byte) error {
+	if remote == nil {
+		return os.WriteFile(name, data, 0o600)
 	}
-	args = []string{"run", "--json"}
-	target := p.Request.Target
-	if target.Model.ModelID != "" {
-		args = append(args, "--model", target.Model.ModelID)
-	}
+	return remote.Call(ctx, outbound.MethodWrite, &outbound.WriteParams{Path: name, Data: data, Private: true}, nil)
+}
+
+func (a *Bots) oarEffort(target *CLITarget) string {
 	effort := target.ThinkingLevel
 	if effort == "off" {
 		model := a.Catalog.Models.GetModel(target.Model.Provider, target.Model.ModelID)
 		if model == nil || model.ThinkingLevelMap[ai.ThinkingOff] == nil {
-			effort = ""
+			return ""
 		}
 	}
-	if effort != "" {
-		args = append(args, "--effort", effort)
-	}
-	history := p.History
-	if b.ExternalID != "" {
-		args = append(args, "--resume", b.ExternalID)
-		history = p.Missed
-	}
-	if mode != "" {
-		bridge := b.bridge
-		server := map[string]any{"name": "dex"}
-		switch mode {
-		case oarStdio:
-			server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge}
-			server["env"] = map[string]string{"DEX_MCP_URL": bridge.url, "DEX_MCP_TOKEN": bridge.token}
-		case oarTokenFile:
-			tokenPath := path.Join(dir, "token")
-			if err := write(tokenPath, []byte(bridge.token)); err != nil {
-				return nil, "", err
-			}
-			server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge, "--url", bridge.url, "--token-file", tokenPath}
-		case oarHTTP:
-			server["type"], server["url"] = "http", bridge.url
-			server["headers"] = map[string]string{"Authorization": "Bearer " + bridge.token}
-		}
-		data, err := json.Marshal([]map[string]any{server})
-		if err != nil {
-			return nil, "", err
-		}
-		file := path.Join(dir, "mcp.json")
-		if err := write(file, data); err != nil {
-			return nil, "", err
-		}
-		args = append(args, "--mcp-config", file)
-	}
+	return effort
+}
+
+func prepareOARPrompt(b CLIBinding, p CLIPrompt, caps oarCapabilities, mode oarBridgeMode) (text, instructions, hash, fpInstructionsHash string) {
 	if mode == "" {
 		p.Request.Text += p.OfflineSuffix
 	} else {
 		p.Request.Text += p.ToolSuffix
 	}
-	text := history.Prompt(p.Request)
-	instructions := b.cliInstructions(target.Instructions, mode != "")
+	history := p.History
+	if b.ExternalID != "" {
+		history = p.Missed
+	}
+	text = history.Prompt(p.Request)
+	instructions = b.cliInstructions(p.Request.Target.Instructions, mode != "")
 	// The instructions always include either bridge routing or the no-tools note.
 	next := cliInstructionsHash(instructions)
-	if !c.refuses("appendSystemPrompt") {
-		file := path.Join(dir, "instructions.txt")
-		if err := write(file, []byte(instructions)); err != nil {
-			return nil, "", err
-		}
-		args = append(args, "--append-system-prompt-file", file)
+	if !caps.refuses("appendSystemPrompt") {
+		fpInstructionsHash = next
 		if next != b.InstructionsHash {
 			hash = next
 		}
@@ -143,13 +108,81 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 		text = header + "\n" + instructions + "\n" + text
 		hash = next
 	}
+	return text, instructions, hash, fpInstructionsHash
+}
+
+func marshalOARMCPServers(ctx context.Context, b CLIBinding, mode oarBridgeMode, tokenDir string) ([]byte, error) {
+	bridge := b.bridge
+	server := map[string]any{"name": "dex"}
+	switch mode {
+	case oarStdio:
+		server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge}
+		server["env"] = map[string]string{"DEX_MCP_URL": bridge.url, "DEX_MCP_TOKEN": bridge.token}
+	case oarTokenFile:
+		tokenPath := path.Join(tokenDir, "token")
+		if err := writeCLIFile(ctx, b.remote, tokenPath, []byte(bridge.token)); err != nil {
+			return nil, err
+		}
+		server["command"], server["args"] = bridge.command, []string{cliproc.CLIMCPBridge, "--url", bridge.url, "--token-file", tokenPath}
+	case oarHTTP:
+		server["type"], server["url"] = "http", bridge.url
+		server["headers"] = map[string]string{"Authorization": "Bearer " + bridge.token}
+	}
+	return json.Marshal([]map[string]any{server})
+}
+
+func replaceOARSessionOnFailure(ctx context.Context, h CLITurnHooks, b CLIBinding, rootSession string, failure *string) {
+	if *failure == "" || *failure == oarResumeRefused {
+		return
+	}
+	// Invalidate a possibly modified session, even on cancellation.
+	if id := cmp.Or(b.ExternalID, rootSession); id != "" {
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		if err := h.ReplaceSession(clean, id); err != nil {
+			*failure += " Could not reset the OAR session."
+		}
+	}
+}
+
+func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapabilities, mode oarBridgeMode, dir string) (args []string, hash string, err error) {
+	args = []string{"run", "--json"}
+	target := p.Request.Target
+	if target.Model.ModelID != "" {
+		args = append(args, "--model", target.Model.ModelID)
+	}
+	if effort := a.oarEffort(target); effort != "" {
+		args = append(args, "--effort", effort)
+	}
+	if b.ExternalID != "" {
+		args = append(args, "--resume", b.ExternalID)
+	}
+	if mode != "" {
+		data, err := marshalOARMCPServers(ctx, b, mode, dir)
+		if err != nil {
+			return nil, "", err
+		}
+		file := path.Join(dir, "mcp.json")
+		if err := writeCLIFile(ctx, b.remote, file, data); err != nil {
+			return nil, "", err
+		}
+		args = append(args, "--mcp-config", file)
+	}
+	text, instructions, hash, _ := prepareOARPrompt(b, p, c, mode)
+	if !c.refuses("appendSystemPrompt") {
+		file := path.Join(dir, "instructions.txt")
+		if err := writeCLIFile(ctx, b.remote, file, []byte(instructions)); err != nil {
+			return nil, "", err
+		}
+		args = append(args, "--append-system-prompt-file", file)
+	}
 	text, images := a.cliPromptContent(text, p.Request, c.Images)
 	if len(images) > 0 {
 		args = append(args, "--image")
 	}
 	for i, image := range images {
 		file := path.Join(dir, fmt.Sprintf("image-%d.%s", i+1, strings.TrimPrefix(image.MimeType, "image/")))
-		if err := write(file, image.Data); err != nil {
+		if err := writeCLIFile(ctx, b.remote, file, image.Data); err != nil {
 			return nil, "", err
 		}
 		args = append(args, file)
@@ -158,9 +191,6 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 }
 
 func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
-	if usesDexOAR(b.Command) {
-		return a.promptDexOAR(ctx, b, p, stream, h)
-	}
 	caps, err := a.Catalog.oarCapabilities(ctx, b, p.Request.Target.Model.Provider)
 	if err != nil {
 		return "", err.Error()
@@ -175,9 +205,21 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 	if b.project.Remote && mode == "" {
 		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.project.RunnerID)
 	}
+	run := func(b CLIBinding) (string, string) {
+		return a.runOAR(ctx, b, p, stream, h, caps, mode)
+	}
+	if UsesDexOAR(b.Command) {
+		api, conn, err := a.Catalog.dexOARConn(ctx, b.RunnerID)
+		if err != nil {
+			return "", dexOARUserError(err, b.remote != nil).Error()
+		}
+		run = func(b CLIBinding) (string, string) {
+			return a.runDexOAR(ctx, api, conn, b, p, stream, h, caps, mode)
+		}
+	}
 	if b.ExternalID != "" {
 		if caps.canResume(b.ExternalID) {
-			answer, failure = a.runOAR(ctx, b, p, stream, h, caps, mode)
+			answer, failure = run(b)
 			if failure != oarResumeRefused {
 				return answer, failure
 			}
@@ -188,7 +230,7 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 		}
 		b.ExternalID, b.InstructionsHash = "", ""
 	}
-	return a.runOAR(ctx, b, p, stream, h, caps, mode)
+	return run(b)
 }
 
 // OAR rejects blank, flag-like and NUL-containing session IDs.
@@ -210,19 +252,7 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 	}
 	fresh := b.ExternalID == ""
 	run := oarRun{stream: stream, hooks: h, inputs: map[string]string{}}
-	defer func() {
-		if failure == "" || failure == oarResumeRefused {
-			return
-		}
-		// Invalidate a possibly modified session, even on cancellation.
-		if id := cmp.Or(b.ExternalID, run.rootSession); id != "" {
-			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer cancel()
-			if err := h.ReplaceSession(clean, id); err != nil {
-				failure += " Could not reset the OAR session."
-			}
-		}
-	}()
+	defer func() { replaceOARSessionOnFailure(ctx, h, b, run.rootSession, &failure) }()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	limit := cmp.Or(a.config.CLITimeout, cliDefaultTimeout)

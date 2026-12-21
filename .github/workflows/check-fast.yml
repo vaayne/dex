@@ -79,7 +79,7 @@ jobs:
           install: true
           cache: true
       - if: steps.paths.outputs.ui == 'true'
-        run: mise run install web
+        run: mise run install web dexoar
       - if: steps.paths.outputs.ui == 'true'
         name: Design contract browser tests
         run: .mise/tasks/e2e tests/design-contract.e2e.ts

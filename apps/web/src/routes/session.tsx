@@ -386,6 +386,8 @@ function Session({
   const cliProvider = settings.providers.find((p) => p.id === effectiveModelProvider && p.api === "oar");
 
   const isCli = Boolean(cliProvider);
+  const canCompact = !isCli || Boolean(cliProvider?.cliCapabilities?.compact);
+  const canSteer = !isCli || Boolean(cliProvider?.cliCapabilities?.steer);
 
   const effectiveRunner = session.data
     ? effectiveSessionRunner(session.data, settings.bot)
@@ -440,9 +442,22 @@ function Session({
     wasRunning.current = state.running;
   }, [state.running, refetchSession, queryClient, botId, sessionId]);
 
+  const compact = useMutation(compactSessionMutation());
+  const failedCompact = useRef<{ sessionId: number; instructions: string; id: string } | null>(null);
+
   const items = [
     ...state.items,
     ...queued.filter((item) => !state.items.some((remote) => remote.id === item.id)),
+    ...(isCli && compact.isPending
+      ? [
+          {
+            kind: "boundary" as const,
+            id: "cli-compact-pending",
+            boundary: "compaction" as const,
+            status: "pending" as const,
+          },
+        ]
+      : []),
   ];
 
   const chatPane = useRef<HTMLDivElement>(null);
@@ -514,8 +529,6 @@ function Session({
     onSuccess: () => void refreshSessions(botId),
   });
 
-  const compact = useMutation(compactSessionMutation());
-  const failedCompact = useRef<{ sessionId: number; instructions: string; id: string } | null>(null);
   const pending = send.isPending || abort.isPending || continueRun.isPending || compact.isPending;
   const navigate = useNavigate();
   const fork = useMutation(forkSessionMutation());
@@ -603,6 +616,14 @@ function Session({
     },
   };
 
+  const compactUnavailable = !canCompact
+    ? cliProvider?.cliCapabilities
+      ? (cliProvider.cliCapabilities.compactReason ?? "This runtime does not support manual compaction.")
+      : "Use /clear or switch to an API model."
+    : isCli && state.running
+      ? "Wait for the reply to finish before compacting."
+      : undefined;
+
   const commands: SlashCommand[] = [
     {
       name: "clear",
@@ -612,7 +633,7 @@ function Session({
       unavailable: empty ? "The context is already empty." : undefined,
       run: (handoff) => clear.submit(handoff),
     },
-    isCli ? { ...compactCommand, unavailable: "Use /clear or switch to an API model." } : compactCommand,
+    compactUnavailable ? { ...compactCommand, unavailable: compactUnavailable } : compactCommand,
   ];
 
   const contextUsage = resolveContextUsage(
@@ -831,7 +852,7 @@ function Session({
                   <ContextRing
                     usage={contextUsage}
                     onCompact={
-                      !isCli && !empty && !running && !pending
+                      canCompact && !empty && !running && !pending
                         ? () => void compactCommand.run("").catch(() => {})
                         : undefined
                     }
@@ -874,7 +895,7 @@ function Session({
           }
           files={files}
           running={running}
-          queueOnly={isCli}
+          queueOnly={!canSteer}
           stoppable={stoppable}
           pending={pending}
           disabledReason={reason}

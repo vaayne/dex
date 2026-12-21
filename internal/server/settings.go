@@ -100,6 +100,13 @@ func providerView(p settings.Provider) api.Provider {
 		Id:         p.ID, Name: p.Name, Api: p.API, BaseUrl: p.BaseURL, KeySet: p.KeySet, Models: p.Models,
 		Command: optional(p.Command), Args: optional(p.Args), RunnerId: optional(p.RunnerID), ModelCount: &p.ModelCount, Error: optional(p.Error),
 	}
+	if p.CLICapabilities != nil {
+		out.CliCapabilities = &api.CLICapabilities{
+			Compact:       p.CLICapabilities.Compact,
+			CompactReason: optional(p.CLICapabilities.CompactReason),
+			Steer:         p.CLICapabilities.Steer,
+		}
+	}
 	if len(p.ModelConfigs) > 0 {
 		cfgs := make(map[string]api.ModelConfig, len(p.ModelConfigs))
 		for id, cfg := range p.ModelConfigs {

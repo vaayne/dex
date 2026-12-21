@@ -33,9 +33,11 @@ location /machine/ {
 A machine session carries a token in a header. Do not publish Dex over plain HTTP: anyone who
 can read the traffic can read that token.
 
-Update Dex and `dex-agent` together for OAR. Model discovery, quota checks,
-and turns require the `spawn-once` capability. An older agent can still
-serve other Runner operations.
+Update Dex and `dex-agent` together for OAR. `dex-agent` exposes the
+embedded `dex-oar` RPC bridge for model discovery, quota checks, setup, and
+sessions, and requires Node.js 24 or newer on the Machine. Custom executable
+paths still use `spawn-once`. An older agent can still serve other Runner
+operations.
 A CLI on a Machine can call [Dex tools](dev/sessions.md#oar-cli-providers)
 during its turn. The `dex-agent` bridge sends POST requests to `/machine/{id}/mcp`
 on the install origin. Keep the `Authorization` header for this route, and do
