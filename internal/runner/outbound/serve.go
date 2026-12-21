@@ -7,10 +7,12 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/coder/websocket"
 	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/sourcegraph/jsonrpc2"
 )
 
@@ -24,12 +26,29 @@ func Serve(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv) 
 	return ServeWithInfo(ctx, socket, local, Ready{CLIHostKey: key}, "")
 }
 
+const defaultDexOARIdleTimeout = 5 * time.Minute
+
 // ServeWithInfo serves a connection with the host key and login PATH from before dial.
 func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string) error {
+	return serveWithConfig(ctx, socket, local, meta, loginPath, dexoar.Config{IdleTimeout: defaultDexOARIdleTimeout})
+}
+
+func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.ExecutionEnv, meta Ready, loginPath string, oarCfg dexoar.Config) error {
 	ctx, cancel := context.WithCancel(ctx)
 	home, _ := os.UserHomeDir()
-	m := &machine{local: local, home: home, path: cmp.Or(loginPath, os.Getenv("PATH")), active: make(map[uint64]context.CancelFunc)}
+	path := cmp.Or(loginPath, os.Getenv("PATH"))
+	m := &machine{
+		local:           local,
+		home:            home,
+		path:            path,
+		active:          make(map[uint64]context.CancelFunc),
+		dexoarEvents:    make(chan DexOAREventParams, maxDexOAREvents),
+		dexoarEventDone: make(chan struct{}),
+	}
+	m.dexoar = dexoar.NewSupervisor(m.buildDexOARConfig(oarCfg))
 	conn := jsonrpc2.NewConn(ctx, NewStream(ctx, socket), m)
+	m.conn = conn
+	go m.pumpDexOAREvents(ctx, conn)
 	defer func() {
 		cancel()
 		_ = conn.Close()
@@ -38,6 +57,9 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		m.draining = true
 		m.mu.Unlock()
 		m.calls.Wait()
+		_ = m.dexoar.Close()
+		m.closeDexOAREvents()
+		<-m.dexoarEventDone
 		_ = local.Cleanup(context.WithoutCancel(ctx))
 	}()
 	ready, readyCancel := context.WithTimeout(ctx, messageTimeout)
@@ -50,7 +72,7 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     append([]string{MethodSpawn, CapDesktopStatus}, meta.Capabilities...),
+		Capabilities:     append([]string{MethodSpawn, CapDesktopStatus, CapDexOAR}, meta.Capabilities...),
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -65,13 +87,19 @@ func ServeWithInfo(ctx context.Context, socket *websocket.Conn, local env.Execut
 
 // machine answers the calls of one session.
 type machine struct {
-	local    env.ExecutionEnv
-	home     string
-	path     string
-	mu       sync.Mutex
-	active   map[uint64]context.CancelFunc
-	calls    sync.WaitGroup
-	draining bool
+	local           env.ExecutionEnv
+	home            string
+	path            string
+	conn            *jsonrpc2.Conn
+	dexoar          *dexoar.Supervisor
+	oarEventMu      sync.Mutex
+	oarEventClosed  bool
+	dexoarEvents    chan DexOAREventParams
+	dexoarEventDone chan struct{}
+	mu              sync.Mutex
+	active          map[uint64]context.CancelFunc
+	calls           sync.WaitGroup
+	draining        bool
 }
 
 func (m *machine) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
@@ -160,6 +188,12 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 			return nil, err
 		}
 		return m.spawn(ctx, conn, params)
+	case MethodDexOARCall:
+		var params DexOARCallParams
+		if err := decode(req.Params, &params); err != nil {
+			return nil, err
+		}
+		return m.dexOARCall(ctx, params)
 	case MethodExec:
 		var params ExecParams
 		if err := decode(req.Params, &params); err != nil {

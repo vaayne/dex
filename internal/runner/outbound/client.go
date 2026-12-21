@@ -34,22 +34,29 @@ var (
 
 // Client owns one admitted session. It never reconnects or replays a call.
 type Client struct {
-	conn        *jsonrpc2.Conn
-	info        Ready
-	environment string
-	done        chan struct{}
-	stop        context.CancelFunc
-	once        sync.Once
-	gate        chan struct{}
-	nextID      atomic.Uint64
-	mu          sync.Mutex
-	calls       map[uint64]*clientCall
+	conn         *jsonrpc2.Conn
+	info         Ready
+	environment  string
+	done         chan struct{}
+	stop         context.CancelFunc
+	once         sync.Once
+	gate         chan struct{}
+	nextID       atomic.Uint64
+	mu           sync.Mutex
+	calls        map[uint64]*clientCall
+	oarMu        sync.Mutex
+	oarListeners map[string]*oarSessionStream
 }
 
 // Connect takes ownership of socket and waits for the machine to report ready.
 func Connect(ctx context.Context, socket *websocket.Conn, environment string) (*Client, error) {
 	ready := make(chan Ready, 1)
-	c := &Client{environment: environment, done: make(chan struct{}), calls: make(map[uint64]*clientCall)}
+	c := &Client{
+		environment:  environment,
+		done:         make(chan struct{}),
+		calls:        make(map[uint64]*clientCall),
+		oarListeners: make(map[string]*oarSessionStream),
+	}
 	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
 	c.stop = stop
 	// The handler runs in the read loop, so output arrives before the reply that ends its call.
@@ -80,6 +87,7 @@ func Connect(ctx context.Context, socket *websocket.Conn, environment string) (*
 func (c *Client) Close() {
 	c.once.Do(func() {
 		close(c.done)
+		c.closeAllDexOARStreams()
 		c.stop()
 		_ = c.conn.Close()
 	})
@@ -347,6 +355,8 @@ func (h *clientHandler) Handle(ctx context.Context, _ *jsonrpc2.Conn, req *jsonr
 		}
 	case MethodSpawned, MethodStdout:
 		h.client.handleProcess(req)
+	case MethodDexOAREvent:
+		h.client.handleDexOAREvent(req)
 	case MethodOutput:
 		var output OutputParams
 		if req.Params == nil || decode(req.Params, &output) != nil {
