@@ -65,14 +65,23 @@ export function BotsPage() {
             aria-label="Search bots and sessions"
             aria-haspopup="dialog"
             onClick={openSearch}
-            className="size-10 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            className="hidden size-10 sm:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           >
             <Search aria-hidden />
           </Button>
           <Button
+            variant="ghost"
+            size="icon"
+            aria-label="New bot"
+            onClick={() => setCreating(true)}
+            className="size-11 rounded-lg sm:hidden"
+          >
+            <Plus aria-hidden />
+          </Button>
+          <Button
             variant="secondary"
             onClick={() => setCreating(true)}
-            className="h-10 max-sm:min-h-11 pointer-coarse:min-h-11"
+            className="hidden h-10 sm:inline-flex pointer-coarse:min-h-11"
           >
             <Plus aria-hidden /> New bot
           </Button>
@@ -96,7 +105,7 @@ export function BotsPage() {
               placeholder="Search bots"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              className="h-10 pr-3 pl-8 max-sm:min-h-11 pointer-coarse:min-h-11"
+              className="h-10 rounded-xl border-border bg-card pr-3 pl-[calc(2rem_+_4px)] sm:bg-sidebar dark:sm:bg-background max-sm:min-h-11 pointer-coarse:min-h-11"
             />
           </div>
           {visible.length ? (
@@ -111,9 +120,12 @@ export function BotsPage() {
                         to="/b/$botId"
                         params={{ botId: bot.id! }}
                         onClick={() => playHaptic("selection")}
-                        className="flex min-h-14 items-center gap-3 rounded-md px-3 py-2 hover:bg-accent active:bg-accent dex-touch:min-h-dex-row"
+                        className="flex min-h-14 items-center gap-3 px-3.5 py-2.5 hover:bg-accent active:bg-accent dex-touch:min-h-dex-row"
                       >
-                        <BotAvatar bot={bot} className="size-6 shrink-0 text-xs dex-touch:size-10" />
+                        <BotAvatar
+                          bot={bot}
+                          className="size-8 shrink-0 text-xs max-sm:size-10 dex-touch:size-10"
+                        />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium">{bot.name}</span>
                           <BotStatusLine status={status} bot={bot} />
@@ -121,7 +133,7 @@ export function BotsPage() {
                         {status === "working" ? (
                           <span
                             role="status"
-                            className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                            className="flex shrink-0 items-center gap-1.5 rounded-full bg-green-tint px-2 py-0.5 text-xs font-medium text-green"
                           >
                             <span
                               aria-hidden
@@ -129,7 +141,19 @@ export function BotsPage() {
                             />
                             Running
                           </span>
-                        ) : null}
+                        ) : status === "needs" ? (
+                          <span
+                            role="status"
+                            className="flex shrink-0 items-center gap-1.5 rounded-full bg-orange-tint px-2 py-0.5 text-xs font-medium text-orange"
+                          >
+                            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
+                            Needs you
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                            Idle
+                          </span>
+                        )}
                         <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
                       </Link>
                     </li>
