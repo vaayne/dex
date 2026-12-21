@@ -210,7 +210,11 @@ export function Sidebar({
     />
   );
 
-  const settings = <Footer area={area} compact={compact} mobileDrawer={mobileDrawer} />;
+  const settings = (
+    <Footer area={area} compact={compact} mobileDrawer={mobileDrawer}>
+      {mobileDrawer ? <WorkspaceSwitcher compact={compact} className="shrink-0" /> : null}
+    </Footer>
+  );
 
   const section = mobileDrawer
     ? "text-xs font-semibold uppercase text-muted-foreground"
@@ -280,7 +284,6 @@ export function Sidebar({
           <>
             <h2 className={cn(section, "px-2 pt-1 pb-2")}>Workspace</h2>
             {workspace}
-            {settings}
           </>
         ) : null}
         <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
@@ -342,16 +345,22 @@ export function Sidebar({
         />
       </div>
       <AllSessionsLink compact={compact} mobileDrawer={mobileDrawer} onNavigate={onNavigate} />
-      {mobileDrawer ? null : settings}
-      <WorkspaceSwitcher
-        compact={compact}
-        className={cn(
-          "shrink-0",
-          compact
-            ? "flex flex-col items-center py-2 before:mb-2 before:block before:h-px before:w-5 before:bg-border"
-            : "border-t border-border p-2",
-        )}
-      />
+      {mobileDrawer ? (
+        <div className="shrink-0 border-t border-border bg-card p-2">{settings}</div>
+      ) : (
+        <>
+          {settings}
+          <WorkspaceSwitcher
+            compact={compact}
+            className={cn(
+              "shrink-0",
+              compact
+                ? "flex flex-col items-center py-2 before:mb-2 before:block before:h-px before:w-5 before:bg-border"
+                : "border-t border-border p-2",
+            )}
+          />
+        </>
+      )}
       {resize ? (
         <div
           role="separator"
@@ -908,10 +917,12 @@ function Footer({
   area,
   compact,
   mobileDrawer,
+  children,
 }: {
   area: string | undefined;
   compact: boolean;
   mobileDrawer?: boolean;
+  children?: ReactNode;
 }) {
   const { errors } = useNavigation();
   const label = `${errors} ${errors === 1 ? "provider needs" : "providers need"} attention`;
@@ -939,6 +950,7 @@ function Footer({
       )}
     >
       <QuotaButton compact={compact} />
+      {children}
       <Link
         to="/settings"
         aria-current={area === "settings" ? "page" : undefined}

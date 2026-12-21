@@ -86,7 +86,7 @@ export function PluginsCatalog({ heading }: { heading?: RefObject<HTMLHeadingEle
       <h2 ref={heading} tabIndex={-1} className="sr-only">
         Plugins
       </h2>
-      {query.isPending ? <Loading /> : null}
+      {query.isPending ? <Loading rows={2} /> : null}
       {query.isError ? <Failure title="Could not load plugins" error={query.error} /> : null}
       {plugins && !plugins.available ? (
         <Note tone="warn">The plugin host is not available on this platform.</Note>
@@ -138,7 +138,7 @@ export function PluginsCatalog({ heading }: { heading?: RefObject<HTMLHeadingEle
                   />
                 )}
               </Field>
-              {preview.isPending ? <Loading /> : null}
+              {preview.isPending ? <Loading bare rows={2} /> : null}
               {preview.isError ? (
                 <Failure title="Could not read the plugin ZIP" error={preview.error} />
               ) : null}
@@ -279,7 +279,7 @@ function PluginCard({ plugin }: { plugin: InstalledPlugin }) {
           Create Source
         </Button>
       </div>
-      {sources.isPending ? <Loading /> : null}
+      {sources.isPending ? <Loading bare rows={1} /> : null}
       {sources.isError ? <Failure title="Could not load Sources" error={sources.error} /> : null}
       {sources.data?.length === 0 ? <Note>No Sources.</Note> : null}
       {sources.data?.map((source) => (

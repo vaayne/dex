@@ -105,7 +105,7 @@ export function Vault({ target }: { target: VaultTarget }) {
         {query.isError ? (
           <Failure error={query.error} retry={() => void query.refetch()} />
         ) : query.isPending ? (
-          <Loading />
+          <Loading bare rows={2} className="border-t border-border" />
         ) : entries.length ? (
           <ul className="divide-y divide-border border-t border-border">
             {entries.map((entry) => (

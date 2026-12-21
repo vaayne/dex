@@ -53,7 +53,7 @@ function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode 
   const { activity } = useContext(ShellContext);
 
   return (
-    <header className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4">
+    <header className="dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4">
       <MenuButton />
       <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none">
         {title}
