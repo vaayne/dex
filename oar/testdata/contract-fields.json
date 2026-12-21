@@ -1,0 +1,1339 @@
+{
+  "fields": {
+    "AccountLimitReset": [
+      "description",
+      "expiresAt",
+      "grantedAt",
+      "id",
+      "status",
+      "title"
+    ],
+    "AccountLimitResets": [
+      "available",
+      "resets"
+    ],
+    "AccountUsageReadOptions": [
+      "env",
+      "limitResetDetails",
+      "timeoutMs"
+    ],
+    "AccountUsageSnapshot": [
+      "credits",
+      "displayName",
+      "email",
+      "installedVersion",
+      "kind",
+      "lastAccount",
+      "limitResets",
+      "plan",
+      "rateLimited",
+      "reason",
+      "requiredVersion",
+      "windows"
+    ],
+    "AccountUsageWindow": [
+      "durationMs",
+      "id",
+      "label",
+      "resetsAt",
+      "scope",
+      "usedRatio"
+    ],
+    "AccountUsageWindowScope": [
+      "kind",
+      "name"
+    ],
+    "AdapterSession": [
+      "capabilities",
+      "goal",
+      "id"
+    ],
+    "AgentStatus": [
+      "activity",
+      "compaction",
+      "inputId",
+      "kind",
+      "lastEventAt",
+      "lastTurnOutcome",
+      "pendingPrompt",
+      "phase",
+      "released",
+      "requestId",
+      "sinceSeq",
+      "stop"
+    ],
+    "AnswerApprovalOutcome": [
+      "code",
+      "kind",
+      "reason",
+      "requestId",
+      "response",
+      "seq"
+    ],
+    "AnswerQuestionOutcome": [
+      "code",
+      "kind",
+      "reason",
+      "requestId",
+      "response",
+      "seq"
+    ],
+    "ApprovalAction": [
+      "input",
+      "kind",
+      "title",
+      "toolCallId",
+      "toolName"
+    ],
+    "ApprovalDecision": [
+      "kind",
+      "optionId",
+      "reason"
+    ],
+    "ApprovalOption": [
+      "kind",
+      "label",
+      "optionId"
+    ],
+    "ApprovalPrompt": [
+      "action",
+      "options"
+    ],
+    "AuthStatus": [
+      "account",
+      "code",
+      "configured",
+      "detail",
+      "installedVersion",
+      "kind",
+      "lastAccount",
+      "requiredVersion",
+      "source"
+    ],
+    "AuthStatusOptions": [
+      "env",
+      "timeoutMs"
+    ],
+    "AuthStatusReader": [
+      "localOnly"
+    ],
+    "BundledInstallation": [
+      "kind",
+      "via"
+    ],
+    "CacheWriteByTtl": [
+      "1h",
+      "5m"
+    ],
+    "CommandEntry": [
+      "aliases",
+      "argumentHint",
+      "description",
+      "name",
+      "source"
+    ],
+    "CompactionEvents": [
+      "ended",
+      "started"
+    ],
+    "CompactionOptions": [
+      "signal",
+      "timeoutMs"
+    ],
+    "CompactionOutcome": [
+      "code",
+      "frame",
+      "kind",
+      "reason",
+      "response"
+    ],
+    "ContextBreakdown": [
+      "categories",
+      "contextWindow",
+      "tokens"
+    ],
+    "ContextCategory": [
+      "items",
+      "kind",
+      "name",
+      "tokens"
+    ],
+    "ContextItem": [
+      "name",
+      "tokens"
+    ],
+    "ContextUsage": [
+      "contextWindow",
+      "percent",
+      "tokens"
+    ],
+    "ContextUsageCapability": [
+      "contextWindow",
+      "tokens"
+    ],
+    "ControlEventBody": [
+      "action",
+      "code",
+      "input",
+      "inputId",
+      "kind",
+      "reason",
+      "requestId",
+      "type"
+    ],
+    "ControlOutcome": [
+      "code",
+      "failure",
+      "kind",
+      "reason",
+      "requestId",
+      "seq"
+    ],
+    "ControlResult": [
+      "request",
+      "response"
+    ],
+    "CredentialInterpolation": [
+      "syntax",
+      "target"
+    ],
+    "CredentialStore": [
+      "defaultDirectory",
+      "directoryEnv",
+      "fallbackDirectoryEnvs",
+      "kind",
+      "overridesEnv",
+      "path",
+      "relativeTo",
+      "service"
+    ],
+    "CredentialVariable": [
+      "field",
+      "name",
+      "provider",
+      "purpose",
+      "secret"
+    ],
+    "Cursor": [
+      "afterSeq",
+      "sessionId"
+    ],
+    "Customization": [
+      "commands",
+      "mcpServers",
+      "skills",
+      "tools"
+    ],
+    "DefinedRuntime": [
+      "sessionCapabilities"
+    ],
+    "DeliverMergeInput": [
+      "images",
+      "input",
+      "inputId",
+      "origin"
+    ],
+    "DeliverMergeResult": [
+      "images",
+      "input"
+    ],
+    "DeliverOptions": [
+      "maxWaitMs",
+      "merge",
+      "when"
+    ],
+    "DeliverResult": [
+      "code",
+      "failure",
+      "inputId",
+      "landed",
+      "mergedInputIds",
+      "reason",
+      "result",
+      "undeliveredInputIds"
+    ],
+    "Dictation": [
+      "sources",
+      "transcribe"
+    ],
+    "DictationCatalog": [
+      "kind",
+      "maxAudioBytes",
+      "maxDurationSeconds",
+      "sources"
+    ],
+    "DictationOptions": [
+      "cwd",
+      "env",
+      "signal",
+      "timeoutMs"
+    ],
+    "DictationResult": [
+      "code",
+      "kind",
+      "text"
+    ],
+    "DictationSource": [
+      "displayName",
+      "id",
+      "location",
+      "state"
+    ],
+    "Event": [
+      "elided"
+    ],
+    "EventsOptions": [
+      "coalesceText",
+      "cursor"
+    ],
+    "ExecutableInstallation": [
+      "command",
+      "kind",
+      "shadowed",
+      "version",
+      "via"
+    ],
+    "FailedTurn": [
+      "credential",
+      "failure",
+      "kind",
+      "rateLimitType",
+      "reason",
+      "resetsAt",
+      "status"
+    ],
+    "FileChange": [
+      "kind",
+      "moveTo",
+      "path"
+    ],
+    "Frame": [
+      "agentPath",
+      "body",
+      "kind",
+      "receivedAt",
+      "seq",
+      "sessionId",
+      "spanId"
+    ],
+    "FrameBody": [
+      "elided",
+      "events",
+      "native",
+      "responseTo",
+      "type"
+    ],
+    "GoalSetOptions": [
+      "objective",
+      "status",
+      "tokenBudget"
+    ],
+    "GoalSnapshot": [
+      "createdAt",
+      "objective",
+      "status",
+      "timeUsedSeconds",
+      "tokenBudget",
+      "tokensUsed",
+      "updatedAt"
+    ],
+    "HostUnsupportedInstallation": [
+      "code",
+      "installedVersion",
+      "kind",
+      "reason",
+      "requiredVersion"
+    ],
+    "InputImage": [
+      "mediaType",
+      "path"
+    ],
+    "InputOptions": [
+      "images",
+      "inputId",
+      "origin"
+    ],
+    "InputOrigin": [
+      "kind",
+      "source"
+    ],
+    "InputReference": [
+      "inputId",
+      "requestId"
+    ],
+    "InstallLine": [
+      "description",
+      "line"
+    ],
+    "InstallOptions": [
+      "line",
+      "onProgress",
+      "timeoutMs"
+    ],
+    "InstallPlan": [
+      "kind",
+      "network",
+      "privileges",
+      "source",
+      "steps"
+    ],
+    "InstallProgress": [
+      "completed",
+      "message",
+      "phase",
+      "stageIndex",
+      "step",
+      "total",
+      "totalStages",
+      "unit"
+    ],
+    "InstallResult": [
+      "exitCode",
+      "installation",
+      "kind",
+      "line",
+      "output",
+      "probeCode",
+      "reason"
+    ],
+    "InstallStep": [
+      "command",
+      "display",
+      "label",
+      "reason",
+      "stage"
+    ],
+    "InstallUnsupported": [
+      "detail",
+      "kind",
+      "reason",
+      "source",
+      "steps"
+    ],
+    "InstallationProbeOptions": [
+      "env",
+      "timeoutMs"
+    ],
+    "InstallationSnapshot": [
+      "kind"
+    ],
+    "InventoryOptions": [
+      "cwd",
+      "env",
+      "timeoutMs"
+    ],
+    "InventoryResult": [
+      "code",
+      "installedVersion",
+      "items",
+      "kind",
+      "observedAt",
+      "partial",
+      "reason",
+      "requiredVersion",
+      "scope",
+      "view"
+    ],
+    "InventoryScope": [
+      "cwd",
+      "kind"
+    ],
+    "LastAccount": [
+      "displayName",
+      "email"
+    ],
+    "LimitResetInspectOptions": [
+      "env",
+      "fiveHourLimitConsent",
+      "includeFiveHour",
+      "timeoutMs"
+    ],
+    "LimitResetInspection": [
+      "fiveHourSpent",
+      "kind",
+      "onboardingCompleted",
+      "program",
+      "reason",
+      "resets",
+      "version"
+    ],
+    "LimitResetKindStatus": [
+      "expiresText",
+      "id",
+      "resetsLeft",
+      "state"
+    ],
+    "LimitResetOptions": [
+      "env",
+      "fiveHourLimitConsent",
+      "idempotencyKey",
+      "resetId",
+      "timeoutMs"
+    ],
+    "LimitResetResult": [
+      "fiveHourSpent",
+      "kind",
+      "onboardingCompleted",
+      "reason"
+    ],
+    "LimitResetStartupDiagnostic": [
+      "screen",
+      "version"
+    ],
+    "LimitResetStartupFailed": [
+      "kind",
+      "reason",
+      "startup"
+    ],
+    "ListModelsOptions": [
+      "cwd",
+      "env",
+      "timeoutMs"
+    ],
+    "ListModelsResult": [
+      "code",
+      "detail",
+      "installedVersion",
+      "kind",
+      "models",
+      "reason",
+      "requiredVersion"
+    ],
+    "LoginAccount": [
+      "accountId",
+      "credential",
+      "email",
+      "expiresAt",
+      "metering",
+      "method",
+      "plan",
+      "trainingOptIn"
+    ],
+    "LoginOptions": [
+      "env",
+      "openBrowser",
+      "timeoutMs"
+    ],
+    "LoginProvider": [
+      "methods",
+      "name",
+      "providerId"
+    ],
+    "LoginProviderMethod": [
+      "ambient",
+      "loginLabel",
+      "method",
+      "name",
+      "subscription"
+    ],
+    "LoginResult": [
+      "account",
+      "detail",
+      "kind",
+      "reason"
+    ],
+    "LogoutOptions": [
+      "env",
+      "timeoutMs"
+    ],
+    "LogoutResult": [
+      "detail",
+      "kind",
+      "reason"
+    ],
+    "ManualCompaction": [
+      "activeTurn",
+      "kind",
+      "reason"
+    ],
+    "McpServer": [
+      "args",
+      "command",
+      "env",
+      "headers",
+      "name",
+      "origin",
+      "type",
+      "url"
+    ],
+    "McpServerEntry": [
+      "authStatus",
+      "enabled",
+      "error",
+      "id",
+      "name",
+      "source",
+      "status",
+      "toolCount"
+    ],
+    "ModelEntry": [
+      "default",
+      "defaultEffort",
+      "defaultServiceTier",
+      "disabled",
+      "displayName",
+      "effortDetails",
+      "effortLevels",
+      "effortUnavailableReason",
+      "id",
+      "provider",
+      "resolvedId",
+      "serviceTierDetails",
+      "serviceTiers"
+    ],
+    "ModelOptionDetail": [
+      "description",
+      "displayName",
+      "id"
+    ],
+    "ModelRequest": [
+      "at",
+      "body",
+      "format",
+      "model",
+      "provider",
+      "withheld"
+    ],
+    "OpenStep": [
+      "confirmationMs",
+      "count",
+      "durationMs",
+      "errorClass",
+      "hasNextCursor",
+      "method",
+      "outcome",
+      "page",
+      "rpcMs",
+      "seq",
+      "timeoutMs"
+    ],
+    "OrientOptions": [
+      "depth",
+      "env",
+      "include",
+      "runtimes",
+      "signal",
+      "timeoutMs"
+    ],
+    "Orientation": [
+      "depth",
+      "observedAt",
+      "runtimes"
+    ],
+    "Probe": [
+      "because",
+      "kind",
+      "observedAt",
+      "reason",
+      "value"
+    ],
+    "PromptOptions": [
+      "carries",
+      "images",
+      "inputId",
+      "origin"
+    ],
+    "ProviderAuthReadOptions": [
+      "env",
+      "resolve",
+      "timeoutMs"
+    ],
+    "ProviderAuthStatus": [
+      "configured",
+      "label",
+      "method",
+      "providerId",
+      "subscription"
+    ],
+    "ProviderLoginEvent": [
+      "expiresInSeconds",
+      "instructions",
+      "intervalSeconds",
+      "kind",
+      "message",
+      "url",
+      "userCode",
+      "verificationUri"
+    ],
+    "ProviderLoginInteraction": [
+      "signal"
+    ],
+    "ProviderLoginOptions": [
+      "agentName",
+      "getDeviceId"
+    ],
+    "ProviderLoginPrompt": [
+      "kind",
+      "message",
+      "options",
+      "placeholder",
+      "signal"
+    ],
+    "QueryResult": [
+      "seq",
+      "value"
+    ],
+    "ReadinessFailedInstallation": [
+      "code",
+      "command",
+      "kind",
+      "reason",
+      "via"
+    ],
+    "ReasoningContent": [
+      "kind",
+      "text"
+    ],
+    "RecordEnvelope": [
+      "agentPath",
+      "receivedAt",
+      "seq",
+      "sessionId",
+      "spanId"
+    ],
+    "RequestBody": [
+      "admission",
+      "carries",
+      "configuration",
+      "images",
+      "input",
+      "inputId",
+      "kind",
+      "native",
+      "options",
+      "origin",
+      "placement",
+      "settledBy",
+      "taskId",
+      "type"
+    ],
+    "RequestRecord": [
+      "agentPath",
+      "body",
+      "direction",
+      "id",
+      "kind",
+      "receivedAt",
+      "seq",
+      "sessionId",
+      "spanId"
+    ],
+    "ResponseBody": [
+      "code",
+      "failure",
+      "kind",
+      "native",
+      "placement",
+      "queued",
+      "reason",
+      "result"
+    ],
+    "ResponseRecord": [
+      "agentPath",
+      "body",
+      "kind",
+      "receivedAt",
+      "requestId",
+      "seq",
+      "sessionId",
+      "spanId"
+    ],
+    "ResumeCwdReason": [
+      "reason",
+      "requestedCwd",
+      "savedCwd",
+      "sessionId"
+    ],
+    "ResumeOptionSemantics": [
+      "omitted",
+      "provided"
+    ],
+    "RunningPhase": [
+      "callId",
+      "inputId",
+      "requestId",
+      "sinceSeq",
+      "stop",
+      "tool",
+      "writing"
+    ],
+    "Runtime": [
+      "accountUsage",
+      "authStatus",
+      "brand",
+      "checkUpdate",
+      "commands",
+      "credentials",
+      "dictation",
+      "execution",
+      "id",
+      "inspectLimitResets",
+      "install",
+      "installLines",
+      "installPlan",
+      "installation",
+      "listModels",
+      "login",
+      "logout",
+      "manualCompaction",
+      "mcpServers",
+      "mcpToolsListChanged",
+      "minVersion",
+      "placement",
+      "providers",
+      "redeemLimitReset",
+      "refusedSessionOptions",
+      "resumedSessionOptions",
+      "session",
+      "sessionCapabilities",
+      "sideQuestion",
+      "skills",
+      "tools",
+      "upgrade",
+      "verifiedPlatforms"
+    ],
+    "RuntimeBrand": [
+      "icon",
+      "icons",
+      "name"
+    ],
+    "RuntimeCredentials": [
+      "env",
+      "interpolation",
+      "management",
+      "scope",
+      "signInPaste",
+      "stores",
+      "usageDirectoryEnv"
+    ],
+    "RuntimeDefinition": [
+      "brand"
+    ],
+    "RuntimeEventBody": [
+      "attempt",
+      "callId",
+      "child",
+      "compactionId",
+      "content",
+      "delayMs",
+      "delta",
+      "effort",
+      "exitCode",
+      "failure",
+      "fileChanges",
+      "forkAnchor",
+      "goal",
+      "input",
+      "inputId",
+      "inputIds",
+      "kind",
+      "maxAttempts",
+      "message",
+      "messageId",
+      "model",
+      "outcome",
+      "parent",
+      "phase",
+      "reason",
+      "requestId",
+      "result",
+      "server",
+      "serviceTier",
+      "status",
+      "text",
+      "tool",
+      "toolName",
+      "trigger",
+      "usage",
+      "via"
+    ],
+    "RuntimeInventories": [
+      "commands",
+      "mcpServers",
+      "skills",
+      "tools"
+    ],
+    "RuntimeOrientation": [
+      "accountUsage",
+      "auth",
+      "brand",
+      "credentials",
+      "customization",
+      "id",
+      "installation",
+      "models",
+      "providers",
+      "sessionCapabilities",
+      "verifiedPlatforms"
+    ],
+    "RuntimePlacementOptions": [
+      "execution",
+      "shared"
+    ],
+    "Session": [
+      "capabilities",
+      "goal",
+      "id",
+      "placement"
+    ],
+    "SessionCapabilities": [
+      "attribution",
+      "images",
+      "nativeMemory",
+      "queue"
+    ],
+    "SessionCapabilityDeclaration": [
+      "compactionEvents",
+      "contextUsage",
+      "fileChanges",
+      "images",
+      "manualCompaction",
+      "mcpStartup",
+      "mcpTransports",
+      "nativeSessionFile",
+      "refusedSessionOptions",
+      "sideQuestion",
+      "steer",
+      "stopTask",
+      "subagentResults",
+      "taskEventTypes"
+    ],
+    "SessionCleanup": [
+      "foreign",
+      "kind",
+      "reason",
+      "signalled"
+    ],
+    "SessionConfiguration": [
+      "effort",
+      "model"
+    ],
+    "SessionEdge": [
+      "child",
+      "parent",
+      "via"
+    ],
+    "SessionFork": [
+      "through"
+    ],
+    "SessionGraph": [
+      "edges",
+      "nodes"
+    ],
+    "SessionNode": [
+      "id"
+    ],
+    "SessionOpenContext": [
+      "openStartedAt",
+      "placement",
+      "requested"
+    ],
+    "SessionOptions": [
+      "additionalDirectories",
+      "appendSystemPrompt",
+      "approvals",
+      "cwd",
+      "disallowedTools",
+      "effort",
+      "effortFallback",
+      "endTurnProcessesOnAbort",
+      "env",
+      "ephemeral",
+      "fork",
+      "goals",
+      "launchArgs",
+      "maxTokens",
+      "mcpServers",
+      "model",
+      "modelRequests",
+      "name",
+      "nativeMemoryDefault",
+      "nativePermissions",
+      "outputSchema",
+      "resume",
+      "resumeCwdPageTimeoutMs",
+      "retainedBytes",
+      "serviceTier",
+      "serviceTierFallback",
+      "sessionLogUpload",
+      "systemPrompt",
+      "telemetry",
+      "userConfiguration",
+      "userQuestions"
+    ],
+    "SessionRelease": [
+      "kind",
+      "nativeTurnMayContinue",
+      "reason",
+      "workStartedAfterCleanupMayContinue"
+    ],
+    "SessionResources": [
+      "processes",
+      "rss",
+      "scope"
+    ],
+    "SessionUsage": [
+      "byAgent",
+      "total",
+      "unattributed",
+      "withChildren"
+    ],
+    "SideQuestionOptions": [
+      "cwd",
+      "env",
+      "model",
+      "question",
+      "sessionId",
+      "signal",
+      "timeoutMs"
+    ],
+    "SideQuestionResult": [
+      "answer",
+      "kind",
+      "reason",
+      "usage"
+    ],
+    "SkillEntry": [
+      "description",
+      "disableModelInvocation",
+      "enabled",
+      "name",
+      "path",
+      "plugin",
+      "scope",
+      "source",
+      "userInvocable"
+    ],
+    "SteerOrQueueResult": [
+      "code",
+      "failure",
+      "landed",
+      "reason",
+      "result"
+    ],
+    "TaskEventBody": [
+      "ambient",
+      "background",
+      "childSessionId",
+      "description",
+      "error",
+      "kind",
+      "model",
+      "nativeType",
+      "output",
+      "outputFile",
+      "status",
+      "summary",
+      "taskId",
+      "taskType",
+      "toolCallId"
+    ],
+    "TokenTotals": [
+      "cacheRead",
+      "cacheWrite",
+      "input",
+      "output",
+      "reasoning"
+    ],
+    "ToolCallProgress": [
+      "callId",
+      "kind",
+      "output",
+      "outputDelta"
+    ],
+    "ToolEntry": [
+      "active",
+      "description",
+      "enabled",
+      "inputSchema",
+      "loaded",
+      "mcpServerId",
+      "name",
+      "source"
+    ],
+    "ToolOutputPart": [
+      "data",
+      "mediaType",
+      "text",
+      "type",
+      "value"
+    ],
+    "TranscribeOptions": [
+      "cwd",
+      "env",
+      "signal",
+      "source",
+      "timeoutMs",
+      "wav"
+    ],
+    "TurnOutcome": [
+      "kind",
+      "structuredOutput"
+    ],
+    "UnrecognizedExecutableInstallation": [
+      "code",
+      "command",
+      "kind",
+      "reason",
+      "via"
+    ],
+    "UpdateCheck": [
+      "channel",
+      "detail",
+      "installed",
+      "kind",
+      "latest",
+      "reason",
+      "source",
+      "updateAvailable"
+    ],
+    "UpdateCheckOptions": [
+      "timeoutMs"
+    ],
+    "UpgradeOptions": [
+      "timeoutMs"
+    ],
+    "UpgradeResult": [
+      "check",
+      "detail",
+      "exitCode",
+      "from",
+      "kind",
+      "output",
+      "reason",
+      "to",
+      "version"
+    ],
+    "UsageReport": [
+      "cacheWriteByTtl",
+      "context",
+      "tokens",
+      "total"
+    ],
+    "UserMessage": [
+      "evidence",
+      "input",
+      "inputId",
+      "kind",
+      "nativeMessageId",
+      "turnId"
+    ],
+    "UserQuestionAnswer": [
+      "answers",
+      "kind",
+      "reason"
+    ],
+    "UserQuestionItem": [
+      "allowOther",
+      "header",
+      "id",
+      "multiSelect",
+      "options",
+      "question",
+      "secret"
+    ],
+    "UserQuestionPrompt": [
+      "questions"
+    ],
+    "UserShellEnvironment": [
+      "changedVariables",
+      "env"
+    ],
+    "UserShellEnvironmentOptions": [
+      "args",
+      "command",
+      "signal",
+      "timeoutMs"
+    ],
+    "VersionUnsupportedInstallation": [
+      "code",
+      "command",
+      "installedVersion",
+      "kind",
+      "reason",
+      "requiredVersion",
+      "via"
+    ]
+  },
+  "enums": {
+    "AccountUsageUnavailableReason": [
+      "access_token_expired"
+    ],
+    "LimitResetStartupScreen": [
+      "blank",
+      "exited",
+      "onboarding",
+      "trust_unrecognised",
+      "dialog",
+      "prompt_with_text",
+      "no_banner",
+      "unsettled",
+      "unknown"
+    ],
+    "AnswerApprovalRejectionCode": [
+      "unknown_request",
+      "already_resolved",
+      "unsupported",
+      "runtime_exited",
+      "disposed",
+      "error"
+    ],
+    "DeliverWhen": [
+      "now",
+      "after_turn",
+      "when_idle",
+      "interrupt"
+    ],
+    "CredentialProblem": [
+      "missing",
+      "rejected"
+    ],
+    "KnownGoalStatus": [
+      "active",
+      "paused",
+      "blocked",
+      "usageLimited",
+      "budgetLimited",
+      "complete"
+    ],
+    "InstallProgressUnit": [
+      "bytes",
+      "packages",
+      "percent"
+    ],
+    "InstallProgressPhase": [
+      "started",
+      "progress",
+      "completed",
+      "failed"
+    ],
+    "OrientationDepth": [
+      "local",
+      "account",
+      "models"
+    ],
+    "PlacementRequest": [
+      "auto",
+      "shared",
+      "isolated"
+    ],
+    "SessionPlacement": [
+      "shared",
+      "isolated",
+      "in_process"
+    ],
+    "ProviderLoginMethod": [
+      "oauth",
+      "api_key"
+    ],
+    "RecordKind": [
+      "frame",
+      "request",
+      "response"
+    ],
+    "RequestDirection": [
+      "toRuntime",
+      "toApp"
+    ],
+    "ControlAction": [
+      "prompt",
+      "steer",
+      "queue",
+      "withdraw",
+      "stop_task",
+      "abort",
+      "dispose",
+      "compact",
+      "goal_set",
+      "goal_read",
+      "goal_clear",
+      "configure"
+    ],
+    "RuntimeFailureCode": [
+      "project_packages_blocked",
+      "runtime_outdated",
+      "runtime_config_invalid"
+    ],
+    "RefusableSessionOption": [
+      "systemPrompt",
+      "appendSystemPrompt",
+      "env",
+      "mcpServers",
+      "mcpServerCredentials",
+      "disallowedTools",
+      "launchArgs",
+      "effortFallback",
+      "serviceTier",
+      "serviceTierFallback",
+      "additionalDirectories",
+      "outputSchema",
+      "name",
+      "userConfiguration",
+      "partialUserConfiguration",
+      "ephemeral",
+      "goals",
+      "endTurnProcessesOnAbort",
+      "fork",
+      "nativeMemoryDefault",
+      "sessionLogUpload",
+      "nativePermissions",
+      "modelRequests",
+      "userQuestions",
+      "approvals",
+      "maxTokens",
+      "resumeCwdPageTimeoutMs"
+    ],
+    "RuntimePlatform": [
+      "linux",
+      "darwin",
+      "win32"
+    ],
+    "McpToolsListChanged": [
+      "full",
+      "additions",
+      "none"
+    ],
+    "UserConfigurationCategory": [
+      "settings",
+      "mcp",
+      "instructions"
+    ],
+    "McpTransport": [
+      "stdio",
+      "http"
+    ],
+    "SessionUnavailableReason": [
+      "archived",
+      "in_use"
+    ],
+    "AttributionTier": [
+      "none",
+      "opaque",
+      "attributed",
+      "nested"
+    ],
+    "TaskType": [
+      "shell",
+      "agent",
+      "tool",
+      "workflow",
+      "other"
+    ],
+    "TaskStatus": [
+      "pending",
+      "running",
+      "paused",
+      "completed",
+      "failed",
+      "stopped"
+    ],
+    "AnswerQuestionRejectionCode": [
+      "unknown_request",
+      "already_resolved",
+      "unsupported",
+      "runtime_exited",
+      "disposed",
+      "error"
+    ]
+  }
+}

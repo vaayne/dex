@@ -2,7 +2,6 @@ package oar
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -95,20 +94,27 @@ exit 1
 	}
 }
 
-func TestStartCLIRejectsCodexRunWithoutCodex(t *testing.T) {
+func TestStartCLIFallsBackToConfiguredProgramWithoutCodex(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	marker := filepath.Join(t.TempDir(), "node-run")
-	oarPath := writeCLITestExecutable(t, dir, "oar", "#!/bin/sh\necho ran >> \""+marker+"\"\nexit 0\n")
-	_, err := StartCLI(t.Context(), CLISpec{
+	oarPath := writeCLITestExecutable(t, dir, "oar", `#!/bin/sh
+printf '%s\n' '{"kind":"frame","sessionId":"node-1","body":{"events":[{"kind":"text_delta","text":"node reply"}]}}'
+printf '%s\n' '{"outcome":{"kind":"completed"}}'
+`)
+	proc, err := StartCLI(t.Context(), CLISpec{
 		Program: oarPath, Args: []string{"run", "--json", "--", "codex", "hello"},
 		CWD: dir, Env: []string{"PATH=" + dir},
 	})
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("StartCLI error = %v, want ErrNotFound", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
-		t.Fatal("configured Node OAR program was executed")
+	out, err := io.ReadAll(proc.Stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := proc.Stop(true)
+	if !result.GroupGone || result.ExitCode != 0 || !strings.Contains(string(out), "node reply") {
+		t.Fatalf("result = %+v output=%s", result, out)
 	}
 }
 
@@ -155,5 +161,31 @@ done
 	result := proc.Stop(false)
 	if !result.GroupGone || GroupExists(proc.PGID) {
 		t.Fatalf("result = %+v; group %d still exists", result, proc.PGID)
+	}
+}
+
+func TestAgyProcessLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	agy := writeCLITestExecutable(t, dir, "agy", "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"message\",\"result\":\"OK\"}'\nprintf '%s\\n' 'agy diagnostic' >&2\n")
+	t.Setenv("PATH", dir)
+	proc, err := StartProcess(t.Context(), CommandSpec{Runtime: "agy", Command: agy, Args: []string{"--output-format", "stream-json"}, CWD: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, readErr := io.ReadAll(proc.Stdout)
+	errOut, errRead := io.ReadAll(proc.Stderr)
+	exitCode, waitErr := proc.Wait()
+	if readErr != nil || errRead != nil || waitErr != nil || exitCode != 0 {
+		t.Fatalf("agy process: stdout=%q stderr=%q exit=%d wait=%v read=%v/%v", out, errOut, exitCode, waitErr, readErr, errRead)
+	}
+	if !strings.Contains(string(out), "OK") || !strings.Contains(string(errOut), "agy diagnostic") {
+		t.Fatalf("agy output=%q stderr=%q", out, errOut)
+	}
+	var transcript strings.Builder
+	if err := Relay(t.Context(), "agy", dir, "agy-session", strings.NewReader(string(out)), &transcript); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(transcript.String(), `"sessionId":"agy-session"`) {
+		t.Fatalf("transcript=%s", transcript.String())
 	}
 }

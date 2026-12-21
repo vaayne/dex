@@ -481,14 +481,18 @@ func (c *codexAppClient) handleNotification(method string, params json.RawMessag
 	}
 	c.emitFrame(c.sessionID(), body)
 	if method == "turn/completed" {
+		outcome := ""
 		for _, event := range body.Events {
-			if event.Kind != "turn_ended" {
-				continue
+			if event.Kind == "turn_ended" {
+				outcome = eventOutcomeString(event.Outcome)
+				var turn TurnOutcome
+				if json.Unmarshal(event.Outcome, &turn) == nil && turn.Reason != "" && outcome != "completed" {
+					c.turnFail = turn.Reason
+				}
 			}
-			var turn TurnOutcome
-			if json.Unmarshal(event.Outcome, &turn) == nil && turn.Kind != "completed" {
-				c.turnFail = cmpOr(turn.Reason, turn.Kind)
-			}
+		}
+		if outcome != "completed" && c.turnFail == "" && outcome != "" {
+			c.turnFail = outcome
 		}
 		c.turnOnce.Do(func() { close(c.turnDone) })
 	}
@@ -502,7 +506,7 @@ func (c *codexAppClient) sessionID() string {
 
 func (c *codexAppClient) emitFrame(sessionID string, body FrameBody) {
 	if body.Events == nil {
-		body.Events = []EventBody{}
+		body.Events = []RuntimeEventBody{}
 	}
 	row := map[string]any{
 		"kind":      "frame",
@@ -575,7 +579,7 @@ func (c *codexAppClient) runTurn(ctx context.Context, spec RunSpec, cwd string, 
 	c.state.RootThreadID = openReply.Thread.ID
 	c.mu.Unlock()
 	// Emit a session frame before the turn starts so the engine saves the external id.
-	c.emitFrame(c.threadID, FrameBody{Type: "thread/opened", Native: opened, Events: []EventBody{}})
+	c.emitFrame(c.threadID, FrameBody{Type: "thread/opened", Native: opened, Events: []RuntimeEventBody{}})
 
 	input := make([]map[string]any, 0, len(spec.Images)+1)
 	if spec.Prompt != "" {
