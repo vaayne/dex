@@ -280,6 +280,11 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 	if !result.GroupGone {
 		return "", CLIPreviousProcess
 	}
+	// A Codex thread/resume error happens before Dex submits the prompt, so the
+	// caller can retry it in a fresh thread with the effective history.
+	if !fresh && run.rootSession == "" && strings.HasPrefix(run.failed, oar.CodexResumeRefused) {
+		return "", oarResumeRefused
+	}
 	// OAR emits this diagnostic before runOpenedSession submits the prompt.
 	// Never replay on a generic exit, a dropped stream or any protocol output.
 	if !fresh && !output && cleared && result.ExitCode == 1 && refusedOAROpen(b.Runtime, result.Stderr) {

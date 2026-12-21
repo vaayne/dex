@@ -110,12 +110,12 @@ func (c *Catalog) OARRuntimes(ctx context.Context, runnerID string) ([]OARRuntim
 // SetupOAR invokes the fixed OAR executable on the selected Runner.
 func (c *Catalog) SetupOAR(ctx context.Context, runnerID, action, runtimeID, line string, emit func(OAREvent) error) error {
 	switch {
-	case !validOARRuntimeID(runtimeID):
-		return errors.Join(ErrInvalidInput, errors.New("choose one OAR runtime"))
+	case runtimeID != "codex" || !validOARRuntimeID(runtimeID):
+		return errors.Join(ErrInvalidInput, errors.New("only the Codex CLI runtime is supported"))
 	case action != "install" && action != "login":
 		return errors.Join(ErrInvalidInput, errors.New("choose install or sign in"))
-	case line != "" && (action != "install" || runtimeID != "opencode" || (line != "v1" && line != "v2")):
-		return errors.Join(ErrInvalidInput, errors.New("choose a valid OpenCode release line"))
+	case line != "":
+		return errors.Join(ErrInvalidInput, errors.New("Codex has no selectable release line"))
 	}
 
 	settings := ProviderSettings{API: "oar", Command: "oar", RunnerID: runnerID}

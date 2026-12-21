@@ -57,13 +57,18 @@ func ResolveProgram(command string, dirs []string, lookup func(string) (string, 
 	if err != nil {
 		return "", nil, err
 	}
+	return program, Environment(dirs, lookup), nil
+}
+
+// Environment is the filtered process environment for a resolved CLI host.
+func Environment(dirs []string, lookup func(string) (string, bool)) []string {
 	env := []string{"PATH=" + strings.Join(dirs, string(os.PathListSeparator))}
 	for _, key := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
 		if value, ok := lookup(key); ok {
 			env = append(env, key+"="+value)
 		}
 	}
-	return program, env, nil
+	return env
 }
 
 func ExecutablePath(path, cwd string) []string {

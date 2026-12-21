@@ -24,14 +24,26 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	if err != nil {
 		return SpawnResult{}, err
 	}
-	program, environment, err := cliproc.ResolveProgram(params.Command, cliproc.ExecutablePath(m.path, cwd), func(key string) (string, bool) {
+	command := params.Command
+	if command == "" && len(params.Args) > 0 && params.Args[0] == "run" {
+		command = "oar"
+	}
+	dirs := cliproc.ExecutablePath(m.path, cwd)
+	lookup := func(key string) (string, bool) {
 		if key == "HOME" {
 			return m.home, true
 		}
 		return os.LookupEnv(key)
-	})
-	if err != nil {
-		return SpawnResult{}, fmt.Errorf("cannot find the CLI executable: %w", err)
+	}
+	var program string
+	var environment []string
+	if oar.IsCLIProgram(command) {
+		program, environment = command, cliproc.Environment(dirs, lookup)
+	} else {
+		program, environment, err = cliproc.ResolveProgram(command, dirs, lookup)
+		if err != nil {
+			return SpawnResult{}, fmt.Errorf("cannot find the CLI executable: %w", err)
+		}
 	}
 	proc, err := oar.StartCLI(ctx, oar.CLISpec{Program: program, Args: params.Args, CWD: cwd, Env: environment})
 	if err != nil {

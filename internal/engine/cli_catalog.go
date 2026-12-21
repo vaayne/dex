@@ -78,7 +78,7 @@ func (c *Catalog) withCLICommand(ctx context.Context, settings ProviderSettings,
 	}
 
 	path := c.localCLIPath(ctx)
-	program, env, err := cliproc.ResolveProgram(settings.Command, path, func(key string) (string, bool) {
+	program, env, err := resolveCLIProgram(settings.Command, path, func(key string) (string, bool) {
 		if key == "HOME" && c.hostEnv != nil && c.hostEnv.home != "" {
 			return c.hostEnv.home, true
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/MichaelKinsy/PiG/durable/env/node"
 	"github.com/coder/websocket"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/cliproc"
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
@@ -107,11 +108,16 @@ func (m *machine) connect(d *dex) {
 	go func(done chan struct{}) {
 		defer close(done)
 		env := node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: filepath.Join(m.state, "workspace")})
-		if m.loginPath != "" {
-			_ = outbound.ServeWithInfo(m.t.Context(), ws, env, outbound.Ready{CLIHostKey: "test-machine"}, m.loginPath)
-			return
+		path := m.loginPath
+		if path == "" {
+			path = os.Getenv("PATH")
+			if fakeCodexBin != "" {
+				path = fakeCodexBin + string(os.PathListSeparator) + path
+			}
 		}
-		_ = outbound.Serve(m.t.Context(), ws, env)
+		home, _ := os.UserHomeDir()
+		key, _ := cliproc.HostKey(home)
+		_ = outbound.ServeWithInfo(m.t.Context(), ws, env, outbound.Ready{CLIHostKey: key}, path)
 	}(m.done)
 	m.waitOnline(d, true)
 }

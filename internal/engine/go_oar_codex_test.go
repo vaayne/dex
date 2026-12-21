@@ -32,6 +32,11 @@ echo '[]'
 	}
 	codexPath := filepath.Join(dir, "codex")
 	codexScript := `#!/bin/sh
+case "$*" in
+  "--version") echo "codex-cli 0.179.0"; exit 0;;
+  "app-server --help") echo "Usage: codex app-server [OPTIONS]"; exit 0;;
+  "login status") echo "Logged in using ChatGPT"; exit 0;;
+esac
 log="` + logPath + `"
 printf 'codex-args:%s\n' "$*" >> "$log"
 while IFS= read -r line; do
@@ -142,6 +147,11 @@ func TestGoCodexOARProcessCancelsOnContext(t *testing.T) {
 	}
 	codex := filepath.Join(dir, "codex")
 	script := `#!/bin/sh
+case "$*" in
+  "--version") echo "codex-cli 0.179.0"; exit 0;;
+  "app-server --help") echo "Usage: codex app-server [OPTIONS]"; exit 0;;
+  "login status") echo "Logged in using ChatGPT"; exit 0;;
+esac
 while IFS= read -r line; do
   case "$line" in
     *'"method":"initialize"'*) echo '{"id":1,"result":{}}';;

@@ -15,6 +15,10 @@ import (
 	"syscall"
 )
 
+// CodexResumeRefused prefixes a thread/resume failure. The prompt was not
+// submitted, so the caller can retry the turn in a fresh thread with history.
+const CodexResumeRefused = "codex resume refused"
+
 // RunSpec is the parsed OAR CLI `run` request used by the Go adaptors.
 type RunSpec struct {
 	Runtime          string
@@ -564,6 +568,9 @@ func (c *codexAppClient) runTurn(ctx context.Context, spec RunSpec, cwd string, 
 	}
 	opened, err := c.request(ctx, openMethod, params)
 	if err != nil {
+		if spec.Resume != "" {
+			return fmt.Errorf("%s: %w", CodexResumeRefused, err)
+		}
 		return err
 	}
 	var openReply struct {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,38 +14,14 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/testutil/fakecodex"
 )
 
 func TestUserNeedsOwnerAccessToSetUpOAR(t *testing.T) {
 	t.Parallel()
-	// Given a workspace protected by an access token and an OAR CLI that waits for consent.
+	// Given a workspace protected by an access token.
 	const token = "test-access-token-for-oar-settings"
-	dir := t.TempDir()
-	const script = `#!/bin/sh
-set -eu
-case "$*" in
-"installation --json")
-  echo '[{"runtimeId":"codex","installation":{"kind":"available","version":"1.0","command":"/bin/codex"}}]';;
-"account status --json")
-  echo '[{"runtimeId":"codex","status":{"kind":"logged_out"}}]';;
-"account login codex --json")
-  printf '%s' "$HOME" > "${0%/*}/oar-home"
-  echo '{"event":{"kind":"device_code","verificationUri":"https://example.test/device","userCode":"A1-B2"}}'
-  while [ ! -f "${0%/*}/oar-consent" ]; do sleep 0.02; done
-  echo '{"result":{"runtimeId":"codex","result":{"kind":"logged_in","account":{"email":"private-email"}}}}';;
-*) exit 7;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(dir, "oar"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	d := startDexHome(t, app.Config{
-		DataDir: t.TempDir(), Token: token,
-		LoginEnv: func(_ context.Context, base map[string]string) (map[string]string, error) {
-			base["PATH"] = dir + string(os.PathListSeparator) + base["PATH"]
-			return base, nil
-		},
-	}, dir)
+	d := startDexWith(t, app.Config{DataDir: t.TempDir(), Token: token})
 
 	// When callers try to discover or set up CLI runtimes.
 	const list = "/api/settings/oar-runtimes"
@@ -92,8 +67,8 @@ esac
 		t.Fatal(err)
 	}
 	if len(runtimes.Runtimes) != 1 || runtimes.Runtimes[0].Id != "codex" || runtimes.Runtimes[0].Installation != "available" ||
-		runtimes.Runtimes[0].Status == nil || *runtimes.Runtimes[0].Status != "logged_out" {
-		t.Fatalf("Owner's local runtimes = %+v", runtimes)
+		runtimes.Runtimes[0].Status == nil || *runtimes.Runtimes[0].Status != "logged_in" {
+		t.Fatalf("Owner's local runtimes = %+v", runtimes.Runtimes)
 	}
 
 	// Then the owner sees the device code before login finishes, and only the result kind after consent.
@@ -110,12 +85,6 @@ esac
 	if event.Kind != api.OarEventKindDeviceCode || event.Code == nil || *event.Code != "A1-B2" || event.Url == nil || *event.Url != "https://example.test/device" {
 		t.Fatalf("setup event = %+v", event)
 	}
-	if home, err := os.ReadFile(filepath.Join(dir, "oar-home")); err != nil || string(home) != dir {
-		t.Errorf("OAR HOME = %q, want %q (%v)", home, dir, err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "oar-consent"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	if err := json.UnmarshalDecode(dec, &event); err != nil || event.Kind != api.OarEventKindDone {
 		t.Fatalf("setup completion = %+v, %v", event, err)
 	}
@@ -126,46 +95,29 @@ esac
 
 func TestUserInstallsOARRuntimeOnTheSelectedMachine(t *testing.T) {
 	t.Parallel()
-	// Given an enrolled machine with its own executable search path.
-	localBin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(localBin, "oar"), []byte("#!/bin/sh\nexit 7\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	d := startDexWith(t, app.Config{
-		DataDir: t.TempDir(),
-		LoginEnv: func(_ context.Context, base map[string]string) (map[string]string, error) {
-			base["PATH"] = localBin
-			return base, nil
-		},
-	})
+	// Given an enrolled machine with Codex on its executable search path.
+	d := startDexWith(t, app.Config{DataDir: t.TempDir()})
 	m := enrollMachine(t, d)
 	m.loginPath = t.TempDir()
-	m.connect(d)
-
-	// When OAR is missing on the machine, then the owner sees which executable to install.
-	status, body := d.call(t, http.MethodPost, "/api/settings/oar-runtimes", map[string]string{"runnerId": m.envID})
-	if status != http.StatusBadGateway || !strings.Contains(body, "executable not found") {
-		t.Fatalf("missing OAR on machine: status %d, body %s", status, body)
-	}
-
-	// When the machine has OAR, then install runs with the selected release line on that machine.
-	const cli = `#!/bin/sh
-set -eu
-[ "$*" = "install opencode --line v2 --json" ]
-printf '%s' "$*" > "${0%/*}/installed"
-echo '{"runtimeId":"opencode","install":{"kind":"installed"}}'
-`
-	if err := os.WriteFile(filepath.Join(m.loginPath, "oar"), []byte(cli), 0o700); err != nil {
+	if _, err := fakecodex.WriteWrapper(m.loginPath, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	m.connect(d)
+
+	status, body := d.call(t, http.MethodPost, "/api/settings/oar-runtimes", map[string]string{"runnerId": m.envID})
+	var runtimes api.ListOarRuntimes200JSONResponse
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &runtimes) != nil || len(runtimes.Runtimes) != 1 ||
+		runtimes.Runtimes[0].Id != "codex" || runtimes.Runtimes[0].Installation != "available" ||
+		runtimes.Runtimes[0].Command == nil || *runtimes.Runtimes[0].Command != filepath.Join(m.loginPath, "codex") {
+		t.Fatalf("Codex on machine: status %d, body %s", status, body)
+	}
+
+	// Installing when Codex is available is a no-op and the setup stream completes.
 	status, body = d.call(t, http.MethodPost, "/api/settings/oar-setup", map[string]string{
-		"runnerId": m.envID, "action": "install", "runtimeId": "opencode", "line": "v2",
+		"runnerId": m.envID, "action": "install", "runtimeId": "codex",
 	})
 	var event api.OarEvent
 	if err := json.Unmarshal([]byte(body), &event); status != http.StatusOK || err != nil || event.Kind != api.OarEventKindDone {
 		t.Fatalf("remote install: status %d, body %s, error %v", status, body, err)
-	}
-	if data, err := os.ReadFile(filepath.Join(m.loginPath, "installed")); err != nil || string(data) != "install opencode --line v2 --json" {
-		t.Fatalf("installation marker on machine: %q, %v", data, err)
 	}
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/mcptest"
 	"github.com/vaayne/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/internal/testutil/fakecodex"
 	"github.com/vaayne/dex/plugins/builtin"
 )
 
@@ -39,7 +40,21 @@ type dex struct {
 	srv      *httptest.Server
 }
 
+var fakeCodexBin string
+
+func fakeCodexArgs() []string {
+	for i, arg := range os.Args {
+		if arg == "--" {
+			return os.Args[i+1:]
+		}
+	}
+	return nil
+}
+
 func TestMain(m *testing.M) {
+	if os.Getenv("DEX_FAKE_CODEX") == "1" {
+		os.Exit(fakecodex.Run(fakeCodexArgs()))
+	}
 	runnertest.DispatchHelperMain()
 	if len(os.Args) >= 2 && os.Args[1] == cliproc.CLIMCPBridge {
 		if err := cliproc.RunCLIMCPCommand(context.Background(), os.Stdin, os.Stdout, os.Args[2:]); err != nil {
@@ -57,7 +72,18 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	dir, err := os.MkdirTemp("", "dex-fake-codex-")
+	if err != nil {
+		panic(err)
+	}
+	if _, err := fakecodex.WriteWrapper(dir, ""); err != nil {
+		_ = os.RemoveAll(dir)
+		panic(err)
+	}
+	fakeCodexBin = dir
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 // startDex starts dex with its own data directory and serves its handler. telegramURL is the Bot
@@ -77,7 +103,11 @@ func startDexWith(t *testing.T, cfg app.Config) *dex {
 func startDexHome(t *testing.T, cfg app.Config, home string) *dex {
 	t.Helper()
 	cfg.Home = home
-	cfg.ToolEnv = map[string]string{"PATH": os.Getenv("PATH"), "HOME": home, "DEX_DATA_DIR": cfg.DataDir}
+	path := os.Getenv("PATH")
+	if fakeCodexBin != "" {
+		path = fakeCodexBin + string(os.PathListSeparator) + path
+	}
+	cfg.ToolEnv = map[string]string{"PATH": path, "HOME": home, "DEX_DATA_DIR": cfg.DataDir}
 	cfg.FakeModel = true
 	if cfg.BuiltinPlugins == nil {
 		// As in cmd/dex.

@@ -18,11 +18,7 @@ const cliSettingsPath = "/api/settings/providers/" + cliProviderID
 
 func machineCLIInput(t *testing.T, m *machine) map[string]string {
 	t.Helper()
-	program := filepath.Join(m.state, "fixture-cli")
-	if err := os.WriteFile(program, []byte(oarFixtureScript), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return map[string]string{"api": "oar", "command": program, "args": "demo", "runnerId": m.envID}
+	return map[string]string{"api": "oar", "args": "codex", "runnerId": m.envID}
 }
 
 func saveMachineCLI(t *testing.T, d *dex, m *machine, input map[string]string) {
@@ -30,7 +26,11 @@ func saveMachineCLI(t *testing.T, d *dex, m *machine, input map[string]string) {
 	var saved api.Provider
 	d.must(t, http.MethodPut, cliSettingsPath, input, &saved)
 	if saved.Error != nil || saved.RunnerId == nil || *saved.RunnerId != m.envID || !slices.Contains(d.models(t), cliProviderID+"/model-a") {
-		t.Fatalf("Machine provider: %+v, error: %v", saved, saved.Error)
+		msg := ""
+		if saved.Error != nil {
+			msg = *saved.Error
+		}
+		t.Fatalf("Machine provider: runner=%v models=%v error=%q", saved.RunnerId, d.models(t), msg)
 	}
 }
 
@@ -163,7 +163,11 @@ func TestUserNeedsAnOnlineWorkdirForLocalCLI(t *testing.T) {
 	d.watch(t, id).until(t, "reply from local CLI", answered("new: first"))
 	d.waitSettled(t, id)
 	cwd := readCLIBinding(t, d, id).Cwd
-	if filepath.Dir(cwd) != filepath.Join(dir, "agents", "default", "cli-sessions", fmt.Sprint(id)) {
+	dataDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(cwd) != filepath.Join(dataDir, "agents", "default", "cli-sessions", fmt.Sprint(id)) {
 		t.Fatalf("local CLI directory: %q", cwd)
 	}
 	// A tool called from the local CLI must reach the selected workdir Runner.

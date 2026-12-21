@@ -19,88 +19,6 @@ import (
 	"github.com/vaayne/dex/internal/session"
 )
 
-func TestUserReadsSeparateProjectsWithPrivateCLITokenFiles(t *testing.T) {
-	t.Parallel()
-	if os.Geteuid() == 0 {
-		t.Skip("dex-agent cannot run as root")
-	}
-	// Given a Machine CLI that accepts stdio but cannot store credentials.
-	d := startDex(t, t.TempDir(), "")
-	m := enrollMachine(t, d)
-	exe := startCLIDexAgent(t, m, d.srv.URL)
-	m.waitOnline(d, true)
-	input := machineCLIInput(t, m)
-	script := strings.Replace(oarFixtureScript, `"mcpTransports":["stdio"]`, `"mcpTransports":["stdio"],"refusedSessionOptions":{"mcpServerCredentials":"unsupported"}`, 1)
-	// Keep the fixture's coordination files separate from the target workdirs.
-	script = strings.Replace(script, "text=$3", `text=$3
-cd "$(dirname "$0")/$text"`, 1)
-	writeFile(t, input["command"], script)
-	saveMachineCLI(t, d, m, input)
-	type turn struct {
-		id            int64
-		request, path string
-		release       *os.File
-		grant         cliMCPCredentials
-	}
-	var turns []turn
-	// When two turns overlap, only one project is on the CLI Machine.
-	runners := []string{"local", m.envID}
-	for _, runner := range runners {
-		project := t.TempDir()
-		writeFile(t, filepath.Join(project, "marker"), runner)
-		capture := filepath.Join(m.state, runner)
-		if err := os.Mkdir(capture, 0700); err != nil {
-			t.Fatal(err)
-		}
-		release := holdCLIMCP(t, capture)
-		id := newMachineCLISession(t, d, runner, project)
-		request := d.send(t, id, runner)
-		var entries []struct {
-			Command string   `json:"command"`
-			Args    []string `json:"args"`
-		}
-		eventually(t, "file bridge", func() (bool, any) {
-			data, err := os.ReadFile(filepath.Join(capture, "cli-mcp"))
-			return err == nil && json.Unmarshal(data, &entries) == nil, err
-		})
-		if len(entries) != 1 || entries[0].Command != exe || len(entries[0].Args) != 5 {
-			t.Fatal("missing Machine bridge")
-		}
-		args := entries[0].Args
-		path := args[4]
-		if info, err := os.Stat(path); err != nil || !filepath.IsAbs(path) || info.Mode().Perm() != 0600 {
-			t.Fatal("expected a private token file", err)
-		}
-		token, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		grant := cliMCPCredentials{Command: exe, Args: args, URL: args[2], Token: string(token)}
-		turns = append(turns, turn{id, request, path, release, grant})
-	}
-	// Then each bridge reads its own project without an explicit runnerId.
-	if turns[0].path == turns[1].path || turns[0].grant.Token == turns[1].grant.Token {
-		t.Fatal("shared credentials")
-	}
-	for i, tr := range turns {
-		client := connectCLIMCP(t, tr.grant)
-		got := requireCLIDirectText(t, client, "runner_read", map[string]any{"path": "marker"})
-		if !strings.Contains(got, runners[i]) {
-			t.Fatal("wrong project")
-		}
-		if i == 0 {
-			d.must(t, http.MethodPost, sessionPath(tr.id, "abort"), nil, nil)
-		} else {
-			finishCLIMCP(t, tr.release, d, tr.request)
-		}
-		eventually(t, "remove private directory", func() (bool, any) {
-			_, err := os.Stat(filepath.Dir(tr.path))
-			return os.IsNotExist(err), err
-		})
-		tr.grant.requireUnauthorized(t, tr.grant.URL, http.MethodPost)
-	}
-}
-
 func TestUserCallsDexToolsFromCLIOnAMachine(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {
@@ -189,17 +107,7 @@ func TestUserSyncsSkillsAndArtifactsToThePinnedCLIMachine(t *testing.T) {
 	m := enrollMachine(t, d)
 	exe := startCLIDexAgent(t, m, d.srv.URL)
 	m.waitOnline(d, true)
-	input := machineCLIInput(t, m)
-	// The CLI can read a path immediately, before it finishes the prompt.
-	fixture := strings.Replace(oarFixtureScript, `if [ -f cli-capture-mcp ] && [ -p cli-release ]; then read -r release < cli-release; fi`, `
-      if [ -p cli-release ]; then
-        while IFS= read -r file; do
-          [ "$file" != release ] || break
-          if [ -f "$file" ]; then cat "$file" > cli-skill-proof; else printf missing > cli-skill-proof; fi
-        done < cli-release
-      fi`, 1)
-	writeFile(t, input["command"], fixture)
-	saveMachineCLI(t, d, m, input)
+	saveMachineCLI(t, d, m, machineCLIInput(t, m))
 	workspace := m.botWorkspace("default")
 	t.Cleanup(func() {
 		mirror := filepath.Join(workspace, ".dex", "skills")
@@ -340,6 +248,17 @@ func startCLIDexAgent(t *testing.T, m *machine, origin string) string {
 	}
 	cmd := exec.CommandContext(t.Context(), exe, "run", "-state", m.state, "-no-auto-update")
 	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	if fakeCodexBin != "" {
+		path := fakeCodexBin
+		if existing := os.Getenv("PATH"); existing != "" {
+			path += string(os.PathListSeparator) + existing
+		}
+		cmd.Env = append(cmd.Env, "PATH="+path)
+	}
+	shell := filepath.Join(t.TempDir(), "login-shell")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\nshift 3\nexec /bin/sh -c \"$1\"\n"), 0o700); err == nil {
+		cmd.Env = append(cmd.Env, "SHELL="+shell)
+	}
 	cmd.Stderr = os.Stderr
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 5 * time.Second

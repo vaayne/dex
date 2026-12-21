@@ -10,13 +10,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/vaayne/dex/internal/change"
@@ -36,7 +34,7 @@ var APIs = map[string]string{
 	"openai-completions": "OpenAI Session Completions",
 	"openai-responses":   "OpenAI Responses",
 	"anthropic-messages": "Anthropic Messages",
-	"oar":                "OAR CLI",
+	"oar":                "Codex CLI",
 }
 
 // A custom provider ID becomes a pi-ai provider ID and the first part of a model reference.
@@ -410,7 +408,20 @@ func (s *Service) DeleteProvider(ctx context.Context, id string) error {
 }
 
 // RegisterStartupProviders applies saved providers without waiting for discovery.
+// Older CLI providers selected runtimes that Dex no longer supports. They are
+// removed so only the in-process Go OAR Codex provider remains.
 func (s *Service) RegisterStartupProviders(ctx context.Context) (*engine.Discovery, error) {
+	rows, err := s.q.ListProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if r.Api == "oar" && r.Args != "codex" {
+			if err := s.q.DeleteProvider(ctx, r.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return s.registerProviders(ctx, true)
 }
 
@@ -479,13 +490,12 @@ func (s *Service) checkCLI(ctx context.Context, p *Provider) error {
 		}
 		p.RunnerID = res.ID
 	}
-	p.Command = cmp.Or(strings.TrimSpace(p.Command), "oar")
-	if p.Args == "" || strings.HasPrefix(p.Args, "-") || strings.ContainsFunc(p.Args, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return fmt.Errorf("%w: enter one OAR runtime name without spaces or a leading dash", ErrInvalid)
+	p.Command = "oar"
+	if p.Args == "" {
+		p.Args = "codex"
 	}
-	if strings.ContainsFunc(p.Command, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||
-		strings.ContainsRune(p.Command, filepath.Separator) && !filepath.IsAbs(p.Command) {
-		return fmt.Errorf("%w: enter a CLI command name or an absolute executable path without spaces or arguments", ErrInvalid)
+	if p.Args != "codex" {
+		return fmt.Errorf("%w: only the Codex CLI runtime is supported", ErrInvalid)
 	}
 	return nil
 }

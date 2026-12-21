@@ -55,7 +55,7 @@ func (binding CLIBinding) start(ctx context.Context, args []string) (cliProcess,
 }
 
 func (a *Bots) localCLILauncher(binding CLIBinding) (localCLILauncher, error) {
-	program, env, err := cliproc.ResolveProgram(binding.Command, a.Catalog.cliPath(binding.Cwd), func(key string) (string, bool) {
+	program, env, err := resolveCLIProgram(binding.Command, a.Catalog.cliPath(binding.Cwd), func(key string) (string, bool) {
 		if key == "HOME" {
 			return a.config.Home, true
 		}
@@ -66,6 +66,20 @@ func (a *Bots) localCLILauncher(binding CLIBinding) (localCLILauncher, error) {
 		return localCLILauncher{}, err
 	}
 	return localCLILauncher{program: program, env: env}, nil
+}
+
+// resolveCLIProgram resolves the OAR command surface in process. Other
+// programs keep the normal host lookup used by generic Runner spawn calls.
+func resolveCLIProgram(command string, dirs []string, lookup func(string) (string, bool)) (string, []string, error) {
+	command = cmp.Or(command, "oar")
+	if oar.IsCLIProgram(command) {
+		return command, cliproc.Environment(dirs, lookup), nil
+	}
+	program, env, err := cliproc.ResolveProgram(command, dirs, lookup)
+	if err != nil {
+		return "", nil, err
+	}
+	return program, env, nil
 }
 
 func (a *Bots) pinLocalCLIDir(ctx context.Context, botID, dir string) (CLIBinding, error) {

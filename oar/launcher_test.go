@@ -2,6 +2,7 @@ package oar
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -94,27 +95,23 @@ exit 1
 	}
 }
 
-func TestStartCLIFallsBackToConfiguredProgramWithoutCodex(t *testing.T) {
+func TestStartCLIRejectsCodexRunWithoutCodex(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	logPath := filepath.Join(t.TempDir(), "node.log")
 	oarPath := writeCLITestExecutable(t, dir, "oar", `#!/bin/sh
-printf '%s\n' '{"kind":"frame","sessionId":"node-1","body":{"events":[{"kind":"text_delta","text":"node reply"}]}}'
+echo node-run >> "`+logPath+`"
 printf '%s\n' '{"outcome":{"kind":"completed"}}'
 `)
-	proc, err := StartCLI(t.Context(), CLISpec{
+	_, err := StartCLI(t.Context(), CLISpec{
 		Program: oarPath, Args: []string{"run", "--json", "--", "codex", "hello"},
 		CWD: dir, Env: []string{"PATH=" + dir},
 	})
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("error = %v, want ErrNotFound", err)
 	}
-	out, err := io.ReadAll(proc.Stdout)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result := proc.Stop(true)
-	if !result.GroupGone || result.ExitCode != 0 || !strings.Contains(string(out), "node reply") {
-		t.Fatalf("result = %+v output=%s", result, out)
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatal("Node OAR program was executed")
 	}
 }
 

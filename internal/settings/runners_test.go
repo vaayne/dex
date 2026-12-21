@@ -65,13 +65,13 @@ func TestRunnerSlugIDsAndProviderResolution(t *testing.T) {
 	}
 
 	// CLI provider resolves Runner by unique name and normalizes to canonical ID.
-	saved, err := svc.SetProvider(ctx, Provider{ID: "remote-cli", API: "oar", Command: "oar", Args: "demo", RunnerID: " prod mac ", Models: []string{"m1"}})
+	saved, err := svc.SetProvider(ctx, Provider{ID: "remote-cli", API: "oar", Command: "oar", Args: "codex", RunnerID: " prod mac ", Models: []string{"m1"}})
 	if err != nil || saved.RunnerID != custom.ID {
 		t.Fatalf("SetProvider by name = %+v, %v", saved, err)
 	}
 
 	// A referenced Runner cannot be removed or changed for an OAR provider.
-	p := Provider{ID: "remote-oar", API: "oar", Args: "demo", RunnerID: r1.ID, Models: []string{"m1"}}
+	p := Provider{ID: "remote-oar", API: "oar", Args: "codex", RunnerID: r1.ID, Models: []string{"m1"}}
 	if _, err := svc.SetProvider(ctx, p); err != nil {
 		t.Fatal(err)
 	}
