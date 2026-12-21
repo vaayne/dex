@@ -7,7 +7,7 @@ import { Failure, Loading } from "../components/feedback";
 import { ModelSettings } from "../components/model-settings";
 import { Panel, Section, SettingRow } from "../components/page";
 import { SettingsPage } from "../components/settings-switcher";
-import { ThemeSelect } from "../components/theme";
+import { AppearanceSegments } from "../components/theme";
 import { WorkspaceSettings } from "../components/workspace-settings";
 import { Switch } from "../components/ui/switch";
 
@@ -21,15 +21,16 @@ export function GeneralSettingsPage() {
     <SettingsPage page="/settings/general" title="General">
       {phoneQuota ? <QuotaButton /> : null}
       <Section title="Appearance">
-        <Panel>
-          <SettingRow
-            first
-            label="Theme"
-            htmlFor="theme"
-            hint="Follow the system, or always use light or dark."
-          >
-            <ThemeSelect id="theme" className="w-full rounded-md sm:w-[220px]" />
-          </SettingRow>
+        <Panel className="rounded-xl">
+          <div className="flex flex-col gap-3 p-4">
+            <div>
+              <p className="text-sm font-medium text-foreground">Theme</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Follow the system, or always use light or dark.
+              </p>
+            </div>
+            <AppearanceSegments />
+          </div>
           <div className="hidden lg:block">
             <SettingRow
               label="Wide reading width"

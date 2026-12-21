@@ -34,7 +34,8 @@ function useCatalogSearch() {
   return { text, setText, q, settled: trimmed === q };
 }
 
-const directoryGrid = "dex-directory dex-group grid grid-cols-1 gap-x-10 gap-y-4 md:grid-cols-2";
+const directoryGrid =
+  "dex-directory dex-group grid grid-cols-1 gap-x-10 gap-y-4 rounded-2xl border border-border bg-card p-4 sm:bg-sidebar dark:sm:bg-background md:grid-cols-2";
 
 const iconTile =
   "flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-foreground";
@@ -91,7 +92,7 @@ function CatalogSearch({
         value={search.text}
         maxLength={200}
         placeholder={placeholder}
-        className="h-10 rounded-lg border-transparent bg-muted/60 pl-8 focus-visible:ring-1 focus-visible:ring-ring"
+        className="h-10 rounded-xl border-border bg-card pl-[calc(2rem_+_4px)] sm:bg-sidebar dark:sm:bg-background max-sm:min-h-11 pointer-coarse:min-h-11 focus-visible:ring-1 focus-visible:ring-ring"
         onChange={(event) => search.setText(event.target.value)}
       />
     </div>
@@ -254,6 +255,8 @@ export function McpCatalog({
 }) {
   const search = useCatalogSearch();
   const [filter, setFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState<"all" | "connected" | "attention">("all");
+  const [showPresets, setShowPresets] = useState(false);
 
   const query = useInfiniteQuery({
     queryKey: ["mcpCatalog", search.q],
@@ -271,6 +274,24 @@ export function McpCatalog({
     getNextPageParam: (page) => page.nextCursor,
   });
 
+  const configured = servers ?? [];
+
+  const isAttention = (server: McpServer) =>
+    server.state === "failed" || server.oauth === "reauthorize" || server.oauth === "authorize";
+
+  const connectedServers = configured.filter(
+    (server) => server.state === "connected" || (server.state === "idle" && !isAttention(server)),
+  );
+
+  const attentionServers = configured.filter(isAttention);
+
+  const visibleServers =
+    statusFilter === "connected"
+      ? connectedServers
+      : statusFilter === "attention"
+        ? attentionServers
+        : configured;
+
   const entries = query.data?.pages.flatMap((page) => page.servers) ?? [];
   const terms = search.text.trim().toLowerCase();
   const preview = filter === "All" && !terms;
@@ -283,47 +304,140 @@ export function McpCatalog({
     return matches.length ? [{ group, matches }] : [];
   });
 
+  const presetCount = mcpPresets.reduce((sum, group) => sum + group.servers.length, 0);
+  const presetsExpanded = showPresets || !!terms || (filter !== "All" && filter !== "Configured");
+
   return (
-    <div className="space-y-6 pb-24 dex-touch:pb-[calc(6rem+env(safe-area-inset-bottom))]">
+    <div className="space-y-5 pb-24 dex-touch:pb-[calc(6rem+env(safe-area-inset-bottom))]">
       <h2 ref={heading} tabIndex={-1} className="sr-only">
         MCP
       </h2>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="sm:w-72 sm:shrink-0">
-          <CatalogSearch
-            id="mcp-catalog-search"
-            label="Search MCP Registry"
-            placeholder="Search presets and registry"
-            search={search}
-          />
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="sm:w-72 sm:shrink-0">
+            <CatalogSearch
+              id="mcp-catalog-search"
+              label="Search MCP Registry"
+              placeholder="Search integrations & MCPs…"
+              search={search}
+            />
+          </div>
+          {presetsExpanded ? (
+            <Select
+              aria-label="MCP category"
+              className="h-10 max-sm:min-h-11 pointer-coarse:min-h-11 rounded-xl border-border bg-card sm:bg-sidebar dark:sm:bg-background sm:w-52"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            >
+              {mcpFilters.map((category) => (
+                <option key={category} value={category}>
+                  {category === "All" ? "All categories" : category}
+                  {category === "Configured" && configured.length ? ` (${configured.length})` : ""}
+                </option>
+              ))}
+            </Select>
+          ) : null}
         </div>
-        {/* One menu instead of a chip strip, so no category is cut off at the window edge. */}
-        <Select
-          aria-label="MCP category"
-          className="h-10 max-sm:min-h-11 pointer-coarse:min-h-11 rounded-lg border-transparent bg-muted/60 sm:w-52"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-        >
-          {mcpFilters.map((category) => (
-            <option key={category} value={category}>
-              {category === "All" ? "All categories" : category}
-              {category === "Configured" && servers?.length ? ` (${servers.length})` : ""}
-            </option>
+        <div role="group" aria-label="Filter integrations by status" className="flex flex-wrap gap-2">
+          {(
+            [
+              { id: "all", label: `All (${configured.length})` },
+              { id: "connected", label: `Connected (${connectedServers.length})` },
+              { id: "attention", label: `Needs attention (${attentionServers.length})` },
+            ] as const
+          ).map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              aria-pressed={statusFilter === pill.id}
+              onClick={() => setStatusFilter(pill.id)}
+              className="min-h-8 max-sm:min-h-11 pointer-coarse:min-h-11 rounded-full border border-border bg-card px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:bg-sidebar dark:sm:bg-background aria-pressed:border-transparent aria-pressed:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground"
+            >
+              {pill.label}
+            </button>
           ))}
-        </Select>
+        </div>
       </div>
+
+      {attentionServers.length > 0 && statusFilter !== "connected" ? (
+        <section
+          aria-label="Integrations needing attention"
+          className="rounded-xl border border-border bg-red-tint p-3.5"
+        >
+          <div className="flex items-center gap-2">
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-red-solid" />
+            <p className="text-sm font-medium text-red">
+              {attentionServers.length === 1
+                ? `${attentionServers[0]!.name} needs attention`
+                : `${attentionServers.length} integrations need attention`}
+            </p>
+          </div>
+          <p className="mt-1 text-xs text-foreground/80">
+            Reconnect or re-authorize affected MCP servers below so Bots can continue using their tools.
+          </p>
+        </section>
+      ) : null}
+
       {filter === "All" || filter === "Configured" ? (
-        servers?.length ? (
-          <ul role="list" className={directoryGrid}>
-            {servers.map((server) => (
-              <ServerRow key={server.name} server={server} className="p-0" />
+        visibleServers.length ? (
+          <ul role="list" className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {visibleServers.map((server) => (
+              <ServerRow
+                key={server.name}
+                server={server}
+                className="rounded-xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background"
+              />
             ))}
           </ul>
-        ) : filter === "Configured" && servers ? (
-          <p className="text-sm text-muted-foreground">No shared MCP yet.</p>
+        ) : servers ? (
+          <section className="rounded-xl border border-border bg-card p-4 sm:bg-sidebar dark:sm:bg-background">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-medium text-foreground">
+                  {statusFilter === "attention"
+                    ? "No integrations need attention"
+                    : statusFilter === "connected"
+                      ? "No connected MCP servers"
+                      : "Shared MCP servers"}
+                </h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {statusFilter === "all"
+                    ? "No shared MCP servers are configured yet. Add a server or browse official presets."
+                    : "Try switching the status filter above to view other integrations."}
+                </p>
+              </div>
+              {statusFilter === "all" ? (
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
+                  0 connected
+                </span>
+              ) : null}
+            </div>
+          </section>
         ) : null
       ) : null}
-      {groups.length ? (
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+        <div>
+          <h3 className="text-sm font-medium text-foreground">Official presets &amp; registry</h3>
+          <p className="text-xs text-muted-foreground">
+            {presetCount} preconfigured MCP servers available to add.
+          </p>
+        </div>
+        {!terms && filter === "All" ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-expanded={presetsExpanded}
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            onClick={() => setShowPresets((open) => !open)}
+          >
+            {presetsExpanded ? "Hide presets" : `Browse official presets (${presetCount})`}
+          </Button>
+        ) : null}
+      </div>
+
+      {presetsExpanded && groups.length ? (
         <section className="space-y-5" aria-label="Official presets">
           {terms ? <DirectoryHeading title="Official presets" /> : null}
           {groups.map(({ group, matches }) => (

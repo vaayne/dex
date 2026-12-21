@@ -2,7 +2,6 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { postNativeHost } from "../lib/native-host";
-import { Select } from "./form";
 
 // This browser preference is independent of dex settings. `system` follows the OS until a choice is made.
 const key = "dex-theme";
@@ -101,15 +100,16 @@ const themeOptions = [
   { value: "dark", label: "Dark", icon: Moon },
 ] as const;
 
+export function useThemeChoiceLabel() {
+  const selected = useThemeChoice();
+  return themeOptions.find((option) => option.value === selected)?.label ?? "System";
+}
+
 export function AppearanceSegments() {
   const selected = useThemeChoice();
 
   return (
-    <div
-      role="group"
-      aria-label="Appearance"
-      className="grid w-full grid-cols-3 gap-0.5 rounded-md bg-accent dex-touch:bg-muted p-0.5 sm:inline-grid sm:w-auto"
-    >
+    <div role="group" aria-label="Appearance" className="grid w-full grid-cols-3 gap-2.5">
       {themeOptions.map(({ value, label, icon: Icon }) => (
         <button
           key={value}
@@ -117,38 +117,13 @@ export function AppearanceSegments() {
           aria-label={`${label} mode`}
           aria-pressed={selected === value}
           onClick={() => setThemeChoice(value)}
-          className="flex min-h-10 dex-touch:min-h-dex-target dex-touch:text-dex-detail items-center justify-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border"
+          className="flex min-h-10 max-sm:min-h-11 dex-touch:min-h-dex-target dex-touch:text-dex-detail items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 text-sm text-muted-foreground transition-colors hover:text-foreground aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:ring-2 aria-pressed:ring-foreground"
         >
           <Icon className="size-3.5" aria-hidden />
           {label}
         </button>
       ))}
     </div>
-  );
-}
-
-/** The theme as one Select, for settings forms that use one control style. */
-export function ThemeSelect({ id, className }: { id?: string; className?: string }) {
-  const selected = useThemeChoice();
-
-  return (
-    <Select
-      id={id}
-      aria-label="Theme"
-      className={className}
-      value={selected}
-      onChange={(event) => {
-        const next = themeOptions.find(({ value }) => value === event.target.value);
-
-        if (next) setThemeChoice(next.value);
-      }}
-    >
-      {themeOptions.map(({ value, label }) => (
-        <option key={value} value={value}>
-          {label}
-        </option>
-      ))}
-    </Select>
   );
 }
 

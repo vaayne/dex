@@ -192,17 +192,35 @@ const board = createRoute({
   getParentRoute: () => root,
   path: "/board",
   // The router parses the query string before it checks the Board search fields.
-  validateSearch: (search: { bot?: unknown }) => {
+  validateSearch: (search: { bot?: unknown; task?: unknown }) => {
     // eslint-disable-next-line anti-slop/no-runtime-typeof
-    if (typeof search.bot === "string" && search.bot) return { bot: search.bot };
+    const bot = typeof search.bot === "string" && search.bot ? search.bot : undefined;
+
+    // eslint-disable-next-line anti-slop/no-runtime-typeof
+    const task = typeof search.task === "string" && search.task ? search.task : undefined;
+
+    if (bot && task) return { bot, task };
+
+    if (bot) return { bot };
+
+    if (task) return { task };
 
     return {};
   },
   component: () => {
-    const { bot } = board.useSearch();
+    const { bot, task } = board.useSearch();
     const navigate = board.useNavigate();
 
-    return <BoardPage bot={bot} onBotChange={(id) => void navigate({ search: { bot: id } })} />;
+    return (
+      <BoardPage
+        bot={bot}
+        task={task}
+        onBotChange={(id) => void navigate({ search: (prev) => ({ ...prev, bot: id }) })}
+        onTaskChange={(taskKey) =>
+          void navigate({ search: (prev) => ({ ...prev, task: taskKey }), replace: true })
+        }
+      />
+    );
   },
 });
 
@@ -327,7 +345,11 @@ const defaultSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
   beforeLoad: () => {
-    if (!isEmbeddedNativeMobile()) throw redirect({ to: "/settings/general", replace: true });
+    const isMobileViewport = typeof window !== "undefined" && window.matchMedia("(width < 48rem)").matches;
+
+    if (!isEmbeddedNativeMobile() && !isMobileViewport) {
+      throw redirect({ to: "/settings/general", replace: true });
+    }
   },
   component: SettingsIndexPage,
 });

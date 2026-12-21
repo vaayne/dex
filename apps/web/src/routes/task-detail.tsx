@@ -54,7 +54,7 @@ import {
   statusLabel,
 } from "../lib/tasks";
 import { errorText, refreshSessions } from "../lib/queries";
-import { newId } from "../lib/utils";
+import { cn, newId } from "../lib/utils";
 
 class TaskConflict extends Error {}
 
@@ -63,11 +63,19 @@ type ActiveDialog = "rename" | null;
 type TaskPrimaryStatus = { status: StatusBadgeStatus; label: string };
 
 export function TaskDetailPage({ taskKey }: { taskKey: string }) {
+  return <TaskDetailPane taskKey={taskKey} />;
+}
+
+export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
   const detail = useQuery(getTaskOptions({ path: { taskKey } }));
   const bots = useQuery(listBotsOptions()).data?.bots ?? [];
 
   if (detail.isPending) {
-    return (
+    return embedded ? (
+      <div className="p-2">
+        <Loading />
+      </div>
+    ) : (
       <FramedPage
         breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
@@ -78,7 +86,9 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   }
 
   if (detail.isError || !detail.data) {
-    return (
+    return embedded ? (
+      <Failure title="Could not load task" error={detail.error} retry={() => void detail.refetch()} />
+    ) : (
       <FramedPage
         breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
@@ -88,10 +98,18 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
     );
   }
 
-  return <TaskWorkspace detail={detail.data} bots={bots} />;
+  return <TaskWorkspace detail={detail.data} bots={bots} embedded={embedded} />;
 }
 
-function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
+function TaskWorkspace({
+  detail,
+  bots,
+  embedded = false,
+}: {
+  detail: TaskDetail;
+  bots: Bot[];
+  embedded?: boolean;
+}) {
   const { task } = detail;
   const open = !isClosed(task.status);
   const client = useQueryClient();
@@ -109,6 +127,13 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
 
   const assignee = botOf(task.assigneeBotId);
   const deliverables = taskDeliverables(detail.entries);
+  const latestSession = latestTaskSession(detail.sessions);
+
+  const sessionTarget = task.responsibleSessionId
+    ? { botId: task.assigneeBotId, sessionId: String(task.responsibleSessionId) }
+    : latestSession
+      ? { botId: latestSession.botId, sessionId: String(latestSession.sessionId) }
+      : undefined;
 
   const hasContext = detail.sessions.length > 0 || detail.links.length > 0 || deliverables.length > 0;
 
@@ -130,6 +155,43 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
     onSuccess: () => invalidateTasks(client),
   });
 
+  const actionsMenu = (
+    <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Task actions"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11 max-sm:min-w-11 pointer-coarse:min-w-11"
+          >
+            <MoreHorizontal className="size-4" />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuItem onClick={() => setDialog("rename")}>Rename task</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {open ? (
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={patchTask.isPending}
+            onClick={() => patchTask.mutate({ status: "cancelled" })}
+          >
+            Cancel task
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem
+            disabled={patchTask.isPending}
+            onClick={() => patchTask.mutate({ status: "in_progress" })}
+          >
+            Reopen task
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   const mainColumn = (
     <div className="min-w-0 space-y-6">
       <BlockerActionCard detail={detail} />
@@ -140,76 +202,46 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
     </div>
   );
 
-  return (
-    <FramedPage
-      wide={hasContext}
-      breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
-      title={task.title}
-      badge={
-        <Badge variant="outline" className="font-mono text-xs font-normal">
-          {task.key}
-        </Badge>
-      }
-      actions={
-        <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Task actions"
-                className="max-sm:min-h-11 pointer-coarse:min-h-11 max-sm:min-w-11 pointer-coarse:min-w-11"
-              >
-                <MoreHorizontal className="size-4" />
-              </Button>
-            }
-          />
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={() => setDialog("rename")}>Rename task</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {open ? (
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={patchTask.isPending}
-                onClick={() => patchTask.mutate({ status: "cancelled" })}
-              >
-                Cancel task
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem
-                disabled={patchTask.isPending}
-                onClick={() => patchTask.mutate({ status: "in_progress" })}
-              >
-                Reopen task
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      }
-    >
-      <div className="space-y-6">
-        <TaskPropertyStrip
-          task={task}
-          assignee={assignee}
-          bots={bots}
-          latestSession={latestTaskSession(detail.sessions)}
-          pending={patchTask.isPending}
-          onPatch={(changes) => patchTask.mutate(changes)}
-        />
+  const body = (
+    <div className="space-y-6">
+      <TaskPropertyStrip
+        task={task}
+        assignee={assignee}
+        bots={bots}
+        latestSession={latestSession}
+        pending={patchTask.isPending}
+        onPatch={(changes) => patchTask.mutate(changes)}
+      />
 
-        {patchTask.error ? <Failure title="Could not update task" error={patchTask.error} /> : null}
+      {patchTask.error ? <Failure title="Could not update task" error={patchTask.error} /> : null}
 
-        {hasContext ? (
-          <div className="space-y-6 xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0">
-            {mainColumn}
-            <aside aria-label="Task context" className="min-w-0 space-y-3">
-              <TaskContextCards detail={detail} deliverables={deliverables} />
-            </aside>
-          </div>
-        ) : (
-          mainColumn
-        )}
-      </div>
+      {hasContext ? (
+        <div
+          className={cn(
+            "space-y-6",
+            !embedded && "xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0",
+          )}
+        >
+          {mainColumn}
+          <aside aria-label="Task context" className="min-w-0 space-y-3">
+            <TaskContextCards detail={detail} deliverables={deliverables} />
+          </aside>
+        </div>
+      ) : (
+        mainColumn
+      )}
+
+      {!embedded && sessionTarget ? (
+        <div className="sticky bottom-0 -mx-4 border-t border-border bg-sidebar px-4 py-3 sm:hidden">
+          <Link
+            to="/b/$botId/s/$sessionId"
+            params={sessionTarget}
+            className="flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground"
+          >
+            Open session
+          </Link>
+        </div>
+      ) : null}
 
       {dialog === "rename" ? (
         <RenameDialog
@@ -222,6 +254,57 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           }}
         />
       ) : null}
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="mx-auto w-full max-w-[760px] space-y-5">
+        <header className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="font-mono text-xs font-normal">
+                {task.key}
+              </Badge>
+              <span className="text-xs text-muted-foreground">
+                Updated {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
+              </span>
+            </div>
+            <h2 className="text-2xl leading-tight font-dex-display tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">
+              {task.title}
+            </h2>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {sessionTarget ? (
+              <Link
+                to="/b/$botId/s/$sessionId"
+                params={sessionTarget}
+                className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                Open session
+              </Link>
+            ) : null}
+            {actionsMenu}
+          </div>
+        </header>
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <FramedPage
+      wide={hasContext}
+      breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
+      title={task.title}
+      badge={
+        <Badge variant="outline" className="font-mono text-xs font-normal">
+          {task.key}
+        </Badge>
+      }
+      actions={actionsMenu}
+    >
+      {body}
     </FramedPage>
   );
 }
@@ -285,7 +368,7 @@ function TaskPropertyStrip({
     "inline-flex h-8 max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
 
   return (
-    <div className="dex-group space-y-2.5 rounded-2xl border border-border bg-card p-3.5 dex-touch:rounded-dex-group">
+    <div className="dex-group space-y-2.5 rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group">
       <div className="flex flex-wrap items-center gap-2">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Status">
@@ -441,7 +524,7 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
   return (
     <section
       aria-label="Brief"
-      className="dex-group rounded-2xl border border-border bg-card p-3.5 dex-touch:rounded-dex-group"
+      className="dex-group rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
     >
       <dl
         className={
@@ -604,7 +687,7 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
       {hasRuns ? (
         <section
           aria-label="Sessions"
-          className="dex-group rounded-2xl border border-border bg-card p-3.5 dex-touch:rounded-dex-group"
+          className="dex-group rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
         >
           <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <MessageSquare className="size-3.5" aria-hidden />
@@ -648,7 +731,7 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
       {deliverables.length > 0 ? (
         <section
           aria-label="Deliverables"
-          className="dex-group rounded-2xl border border-border bg-card p-3.5 text-sm dex-touch:rounded-dex-group"
+          className="dex-group rounded-2xl border border-border bg-card p-3.5 text-sm sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
         >
           <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <FileText className="size-3.5" aria-hidden />
@@ -664,7 +747,7 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
       {hasLinks ? (
         <section
           aria-label="Links"
-          className="dex-group rounded-2xl border border-border bg-card p-3.5 text-sm dex-touch:rounded-dex-group"
+          className="dex-group rounded-2xl border border-border bg-card p-3.5 text-sm sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -795,7 +878,7 @@ function TaskTimeline({
                       : "absolute top-3.5 -left-5 size-2 rounded-full bg-foreground/75"
                   }
                 />
-                <div className="dex-group overflow-hidden rounded-2xl border border-border bg-card dex-touch:rounded-dex-group">
+                <div className="dex-group overflow-hidden rounded-2xl border border-border bg-card sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3.5 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {bot ? <BotAvatar bot={bot} className="size-5 text-xs" /> : null}
@@ -909,7 +992,7 @@ export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assi
   return (
     <div className="space-y-2">
       <form
-        className="dex-group space-y-2.5 rounded-2xl border border-border bg-card p-3.5 transition-shadow focus-within:ring-1 focus-within:ring-ring dex-touch:rounded-dex-group"
+        className="dex-group space-y-2.5 rounded-2xl border border-border bg-card p-3.5 transition-shadow focus-within:ring-1 focus-within:ring-ring sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
         onSubmit={(event) => {
           event.preventDefault();
           submit();

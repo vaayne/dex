@@ -1,7 +1,7 @@
-import { type ComponentProps } from "react";
+import { useContext, type ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 import { Info, Plug, Server, SlidersHorizontal } from "lucide-react";
-import { FramedPage } from "./page";
+import { FramedPage, HeaderBreadcrumb, ShellContext } from "./page";
 
 /** The pages that belong to the whole Dex installation rather than to one Bot. */
 export const globalPages = [
@@ -37,14 +37,21 @@ export function SettingsPage({
   page: active,
   ...props
 }: ComponentProps<typeof FramedPage> & { page: GlobalPage }) {
+  const { phone } = useContext(ShellContext);
+
   return (
     <FramedPage
       headerTitle="Settings"
+      breadcrumb={
+        phone ? (
+          <HeaderBreadcrumb items={[{ label: "Settings", to: "/settings" }]} current={props.title} />
+        ) : undefined
+      }
       {...props}
       sideNavigation={
         <nav
           aria-label="Settings pages"
-          className="flex shrink-0 flex-wrap gap-1 border-b border-border px-4 py-2 md:block md:w-52 md:space-y-1 md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-5"
+          className="hidden shrink-0 flex-wrap gap-1 border-b border-border px-4 py-2 sm:flex md:block md:w-52 md:space-y-1 md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-5 lg:hidden"
         >
           {globalPages.map(({ to, label, icon: Icon }) => (
             <Link
