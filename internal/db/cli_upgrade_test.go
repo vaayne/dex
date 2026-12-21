@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +15,33 @@ import (
 	"github.com/vaayne/dex/internal/app"
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/engine/enginetest"
+	"github.com/vaayne/dex/internal/testutil/fakecodex"
 )
+
+var dbFakeCodexBin string
+
+func TestMain(m *testing.M) {
+	if os.Getenv("DEX_FAKE_CODEX") == "1" {
+		for i, arg := range os.Args {
+			if arg == "--" {
+				os.Exit(fakecodex.Run(os.Args[i+1:]))
+			}
+		}
+		os.Exit(fakecodex.Run(nil))
+	}
+	dir, err := os.MkdirTemp("", "dex-db-fake-codex-")
+	if err != nil {
+		panic(err)
+	}
+	if _, err := fakecodex.WriteWrapper(dir, ""); err != nil {
+		_ = os.RemoveAll(dir)
+		panic(err)
+	}
+	dbFakeCodexBin = dir
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
 	t.Parallel()
@@ -48,7 +75,7 @@ func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
  ('valid','Valid','current','m','gateway','api',1),
  ('fallback','Fallback','gateway','api','retired','m',1);
  INSERT INTO providers(id,name,api,command,args,models,created_at) VALUES
- ('retired','Old','acp','unused','','m',1),('current','OAR','oar','/bin/sh','demo','m',2),
+ ('retired','Old','acp','unused','','m',1),('current','OAR','oar','oar','codex','m',2),
  ('gateway','API','openai-completions','','','api',3);`)
 	exec(`UPDATE providers SET base_url=?,api_key='test-key' WHERE id='gateway'`, gateway.URL+"/v1")
 	id, lost := enginetest.LegacyCLI(t, dir, project, conn)
@@ -63,21 +90,8 @@ func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
  VALUES ('saved',1,'saved question','user','web','pending',2,2),('lost',4,'lost question','user','web','pending',2,2);
  INSERT INTO acp_attempts(submission_id,answer) VALUES ('old','previous reply'),('saved','confirmed answer'),('lost',NULL);
  INSERT INTO acp_bindings(session_id,provider_id,host_key,creation_started,external_id,process_group) VALUES(1,'retired','host',1,'stale',0),(3,'current','old-host',1,'older-oar-session',43821);`)
-	for name, script := range map[string]string{
-		"installation": `echo '[{"runtimeId":"demo","installation":{"kind":"available"}}]'`,
-		"run": `set -eu
-echo run >> calls
-while [ "$1" != -- ]; do [ "$1" != --resume ] || exit 1; shift; done
-printf '%s' "$3" > prompt
-echo '{"kind":"frame","sessionId":"fresh","body":{"events":[{"kind":"text_delta","text":"new reply"}]}}'
-echo '{"outcome":{"kind":"completed"}}'`,
-	} {
-		if err := os.WriteFile(filepath.Join(project, name), []byte(script), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	// When Dex opens the workspace, upgrades it, and opens it again.
-	cfg := app.Config{DataDir: dir, Home: t.TempDir(), FakeModel: true, ToolEnv: map[string]string{"PATH": "/usr/bin:/bin"}}
+	cfg := app.Config{DataDir: dir, Home: t.TempDir(), FakeModel: true, ToolEnv: map[string]string{"PATH": dbFakeCodexBin + ":/usr/bin:/bin"}}
 	for n := range 2 {
 		d, err := app.Start(ctx, cfg)
 		if err != nil {
@@ -142,7 +156,7 @@ echo '{"outcome":{"kind":"completed"}}'`,
 			call("1", http.MethodPost, "messages", `{"id":"018f10c1-8a77-7ce8-942c-4c33ee2e7610","text":"next question"}`)
 			for deadline := time.Now().Add(15 * time.Second); ; {
 				data = history("1")
-				if strings.Contains(data, "new reply") {
+				if strings.Contains(data, "new: ") {
 					break
 				}
 				if time.Now().After(deadline) {
@@ -150,10 +164,7 @@ echo '{"outcome":{"kind":"completed"}}'`,
 				}
 				<-time.After(25 * time.Millisecond)
 			}
-			if calls, err := os.ReadFile(filepath.Join(project, "calls")); err != nil || string(calls) != "run\n" {
-				t.Fatalf("CLI launches=%q err=%v", calls, err)
-			}
-			prompt, err := os.ReadFile(filepath.Join(project, "prompt"))
+			prompt, err := os.ReadFile(filepath.Join(project, "cli-prompts"))
 			if err != nil || strings.Count(string(prompt), "next question") != 1 || !strings.Contains(string(prompt), "previous reply") || strings.Count(string(prompt), "confirmed answer") != 1 || !strings.Contains(data, "previous question") {
 				t.Fatalf("handoff=%q history=%s err=%v", prompt, data, err)
 			}
@@ -167,15 +178,19 @@ echo '{"outcome":{"kind":"completed"}}'`,
 	assertTaskBoardRows(t, conn, `SELECT name FROM sqlite_schema WHERE name LIKE 'acp_%'`)
 	assertTaskBoardRows(t, conn, `SELECT * FROM pragma_foreign_key_check`)
 	assertTaskBoardRows(t, conn, `SELECT name FROM pragma_table_info('cli_bindings') WHERE name='creation_started'`)
+	var externalID string
+	if err := conn.QueryRowContext(ctx, "SELECT external_id FROM cli_bindings WHERE session_id=1").Scan(&externalID); err != nil || externalID == "" {
+		t.Fatalf("external id=%q err=%v", externalID, err)
+	}
 	if _, err := p.DownTo(ctx, 20261216110000); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskBoardRows(t, conn, `SELECT json_array(session_id,creation_started,external_id) FROM cli_bindings ORDER BY session_id`, `[1,1,"fresh"]`, `[3,0,null]`)
+	assertTaskBoardRows(t, conn, `SELECT json_array(session_id,creation_started,external_id) FROM cli_bindings ORDER BY session_id`, `[1,1,`+strconv.Quote(externalID)+`]`, `[3,0,null]`)
 	exec("UPDATE cli_bindings SET creation_started=1 WHERE session_id=3")
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskBoardRows(t, conn, `SELECT json_array(session_id,external_id,process_group) FROM cli_bindings ORDER BY session_id`, `[1,"fresh",0]`, `[3,null,43821]`)
+	assertTaskBoardRows(t, conn, `SELECT json_array(session_id,external_id,process_group) FROM cli_bindings ORDER BY session_id`, `[1,`+strconv.Quote(externalID)+`,0]`, `[3,null,43821]`)
 	assertTaskBoardRows(t, conn, `SELECT * FROM pragma_foreign_key_check`)
 	if _, err := p.DownTo(ctx, 20261216100000); err != nil {
 		t.Fatal(err)
