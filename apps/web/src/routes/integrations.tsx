@@ -30,6 +30,7 @@ import {
   type McpDraft,
   type McpHeaderDraft,
 } from "../lib/mcp-declaration";
+import { isEmbeddedNativeMobile } from "../lib/native-host";
 import { errorText, refreshSessions } from "../lib/queries";
 import {
   buildSkillInstallPrompt,
@@ -115,7 +116,7 @@ export function IntegrationsPage({
       wide
       toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
       actions={
-        mode === "mcp" ? (
+        mode === "mcp" && !isEmbeddedNativeMobile() ? (
           <Button
             size="sm"
 

@@ -1255,7 +1255,7 @@ func TestUserOpensQuotaOnActiveCanvas(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return webCommand(app, "dex-native-quota-visible", `"phone"`) })
 }
 
-func TestUserNavigatesFromIPhoneChatThroughMoreAndSessions(t *testing.T) {
+func TestUserNavigatesFromIPhoneChatThroughSessions(t *testing.T) {
 	t.Parallel()
 	if nsgotest.Target() != "" {
 		t.Skip("uses the headless iPhone shell")
@@ -1290,17 +1290,17 @@ func TestUserNavigatesFromIPhoneChatThroughMoreAndSessions(t *testing.T) {
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"A very long workshop name that must truncate inside the iPhone header","main":false,"channel":"web","parentId":1,"parentBotId":"default","parentTitle":"Parent run","parentMain":true,"taskKey":"T-57","taskTitle":"ACL cleanup"}`)
 	app.WaitFor("id:route-header >> text:A very long workshop name that must truncate inside the iPhone header", 10*time.Second)
-	// Then the Bot and Session share a title switcher, with no drawer toggle.
-	if app.Exists("id:open-drawer") || !app.Exists("id:bot-header-menu >> text:Dex") {
-		t.Fatal("expected the Bot in the Session title and no drawer toggle")
+	// Then the Bot breadcrumb keeps the parent and task metadata visible.
+	if !app.Exists("id:chat-parent-link") || !app.Exists("id:chat-task-badge") {
+		t.Fatal("iPhone child header lost parent/task metadata")
 	}
-	if app.Exists("id:chat-parent-link") || app.Exists("id:chat-task-badge") {
-		t.Fatal("iPhone child header shows parent/task badges beside the title")
-	}
-	// And the title switcher, Back, and trailing actions keep 44pt targets inside the window.
+	// And the title switcher, Back, and Stitch actions keep 44pt targets inside the window.
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedDesktop","route":"/b/default/s/42","available":true,"runnerName":"Netcup"}`)
 	var right core.Points
-	for _, id := range []string{"id:mobile-back", "id:bot-header-menu", "id:open-artifacts", "id:toggle-runner-desktop", "id:chat-more"} {
+	if app.Exists("id:toggle-runner-desktop") {
+		t.Fatal("iPhone Stitch header must not show Remote desktop")
+	}
+	for _, id := range []string{"id:mobile-back", "id:bot-header-menu", "id:new-isolated-session", "id:open-artifacts"} {
 		frame := app.Find(id).WindowFrame()
 		if frame.Size.Width < 44 || frame.Size.Height < 44 {
 			t.Fatalf("%s target = %+v, want at least 44x44", id, frame.Size)
@@ -1313,57 +1313,22 @@ func TestUserNavigatesFromIPhoneChatThroughMoreAndSessions(t *testing.T) {
 	if frame := app.Find("id:route-header").WindowFrame(); frame.Origin.Y < 59 {
 		t.Fatalf("header top = %v, overlaps the top safe area 59", frame.Origin.Y)
 	}
-	// More opens Bot settings through Web. Back returns to this child Session.
-	app.Press("id:chat-more")
-	press := app.Touch("id:bot-menu-settings", core.Point{X: 24, Y: 16})
-	sendNavigation(t, app, sampleNavigation(t))
-	press.Lift()
-	if !webCommand(app, "dex-native-action", `{"action":"openBotSettings","botId":"default"}`) {
-		t.Fatal("More did not request Bot settings")
-	}
-	embeddedRoute(app, "/b/default/bot")
-	embeddedRoute(app, "/b/default/integrations")
+	// Back returns to this child Session.
+	before := webCommandCount(app, "dex-native-navigate", `"/b/default"`)
 	app.Press("id:mobile-back")
-	app.WaitUntil(time.Second, func() bool { return webCommand(app, "dex-native-navigate", `"/b/default/bot"`) })
-	embeddedRoute(app, "/b/default/bot")
-	before := webCommandCount(app, "dex-native-navigate", `"/b/default/s/42"`)
-	app.Press("id:mobile-back")
-	app.WaitUntil(time.Second, func() bool { return webCommandCount(app, "dex-native-navigate", `"/b/default/s/42"`) > before })
-	embeddedRoute(app, "/b/default/s/42")
-	app.SelectTab("id:tab-bar", 1)
-	embeddedRoute(app, "/board")
-	embeddedRoute(app, "/board/T-1")
-	app.Back()
-	app.WaitFor("id:route-header >> text:Board", time.Second)
-	embeddedRoute(app, "/board")
-	app.Back()
-	app.WaitFor("id:bot-header-menu", time.Second)
-	embeddedRoute(app, "/b/default/s/42")
-	app.Press("id:bot-header-menu")
-	app.WaitFor("id:sessions-sheet >> text:Review", time.Second)
-	app.WaitFor("id:sessions-sheet >> id:new-isolated-session", time.Second)
-	app.Type("id:sheet-search", "main")
-	app.WaitForGone("id:sessions-sheet >> text:Review", time.Second)
-	app.Press("id:sessions-sheet >> text:Main Chat")
+	app.WaitUntil(time.Second, func() bool { return webCommandCount(app, "dex-native-navigate", `"/b/default"`) > before })
 	embeddedRoute(app, "/b/default")
-	app.WaitFor("id:route-header >> text:Dex", 10*time.Second)
+	embeddedRoute(app, "/b/default/s/42")
 	app.Press("id:bot-header-menu")
-	app.Press("id:sessions-sheet >> text:Review")
-	if !webCommand(app, "dex-native-action", `{"action":"openSession","botId":"default","sessionId":2}`) {
-		t.Fatal("Sheet did not request the selected Session")
-	}
-	embeddedRoute(app, "/b/default/s/2")
-	app.WaitFor("id:bot-header-menu >> text:Review", time.Second)
-	// At accessibility sizes the sheet action must still fit on the screen.
+	app.WaitFor("id:bot-menu-settings", time.Second)
+	app.Back()
+	// At accessibility sizes the dropdown actions must still fit on the screen.
 	env.FontScale = 2.3
 	app.SetEnvironment(env)
-	app.Press("id:bot-header-menu")
 	if frame := app.Find("id:new-isolated-session").WindowFrame(); frame.Origin.X+frame.Size.Width > 393 || frame.Size.Width < 44 {
 		t.Fatalf("new Session action at large text size = %+v", frame)
 	}
-	app.Back()
 	app.Press("id:mobile-back")
-	embeddedRoute(app, "/b/default")
 	app.Press("id:mobile-back")
 	app.WaitFor("id:bot-default", 10*time.Second)
 }

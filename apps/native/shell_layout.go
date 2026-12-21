@@ -812,10 +812,10 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		Sidebar:       []core.Node{searchRow, dockedSide},
 		SidebarFooter: sidebarFooter("sidebar", false),
 		Header: []core.Node{core.Dynamic(func(menuCx *core.Scope) core.Node {
-			// Phone shows the drawer toggle except on the Bots tab. On Pad the toggle
-			// is the first item of the rail itself (see padRail), so it aligns with
-			// the rail column instead of floating in the title bar.
-			showToggle := tabs() && active().kind != routeBots
+			// Non-iPhone phones show the drawer toggle except on the Bots tab. On Pad
+			// the toggle is the first item of the rail itself (see padRail), so it
+			// aligns with the rail column instead of floating in the title bar.
+			showToggle := tabs() && active().kind != routeBots && !iphoneNav(cx)
 			if !showToggle {
 				return nil
 			}
@@ -883,7 +883,7 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 							Style:     core.Style{Width: core.Pt(1), Height: core.Pt(16), Margin: core.Symmetric(0, 2), FlexShrink: core.NoShrink},
 							StyleFunc: func() core.Style { return core.Style{Background: cx.Palette().Border} },
 						}
-						if tabs() {
+						if tabs() && !iphoneNav(cx) {
 							controls = append(controls, divider)
 						}
 						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: controls}
