@@ -1078,7 +1078,7 @@ function Session({
   return (
     <section
       data-chat-width={chatWidth}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background dex-touch:bg-sidebar"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card dex-touch:bg-sidebar"
     >
       <ThreadContext.Provider value={threads}>
         <div className="relative flex min-h-0 flex-1">
@@ -1128,7 +1128,8 @@ function Session({
             {hasSession ? (
               <div
                 className={cn(
-                  "shrink-0 px-4 pb-3 sm:px-6 sm:pb-5",
+                  "shrink-0 px-4 pb-3 pt-2 sm:px-6 sm:pb-5 sm:pt-3",
+                  !blank && "border-t border-border/60 bg-sidebar sm:bg-card",
                   openQuestion && "flex max-h-full flex-col overflow-y-auto",
                   blank && "flex min-h-0 flex-1 items-center",
                 )}

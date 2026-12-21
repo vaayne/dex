@@ -28,22 +28,22 @@ test("the card includes session controls and their toggle only when available", 
   expect(render({})).not.toContain('aria-label="Session settings"');
 });
 
-test("session settings follow the draft, start collapsed, and name their region", () => {
+test("session settings follow the draft, collapse on narrow panes, and show inline on wide panes", () => {
   // Given a draft and session controls.
   const controls = createElement("button", { type: "button" }, "Session location");
   const markup = render({ controls });
 
-  // Then the toggle reports its collapsed state and the settings panel starts hidden.
+  // Then the toggle reports its collapsed state on narrow panes and the settings panel starts hidden there.
   expect(markup).toContain('aria-expanded="false"');
   const region = /<div[^>]*data-slot="collapsible-content"[^>]*>/.exec(markup)?.[0] ?? "";
   expect(region).toContain(" hidden");
 
-  // And the settings follow the text box in reading order at every width: no
-  // narrow-screen jump above the draft and no wide-screen forced display.
+  // And the settings follow the text box in reading order, stay behind the toggle on narrow panes,
+  // and render inline on wide desktop composer cards (Stitch layout).
   expect(markup.indexOf("<textarea")).toBeLessThan(markup.indexOf("Session location"));
   expect(markup).not.toContain("order-first");
-  expect(markup).not.toContain("@lg/composer:hidden");
-  expect(markup).not.toContain("@lg/composer:flex");
+  expect(markup).toContain("@lg/composer:hidden");
+  expect(markup).toContain("@lg/composer:flex");
 });
 
 test.each([

@@ -624,7 +624,10 @@ export function Steps({
     const windowedTail = !!rolling && visible.length === 1 && visible[0] === tail;
 
     const trace = (
-      <Trace key={anchor} className={windowedTail ? "dex-running-step" : undefined}>
+      <Trace
+        key={anchor}
+        className={windowedTail ? "dex-running-step rounded-xl border border-border bg-card" : undefined}
+      >
         {traceEntries(visible)}
       </Trace>
     );
@@ -869,13 +872,13 @@ function UserText({ text, queued }: { text: string; queued?: boolean }) {
     <div
       data-user-message
       className={cn(
-        "max-w-full rounded-2xl dex-touch:rounded-dex-group dex-touch:text-dex-body bg-foreground px-3 py-2 text-sm leading-normal text-background [overflow-wrap:anywhere] [&_a]:text-background [&_code]:bg-background/15 [&_code]:text-background",
+        "max-w-[min(540px,84%)] rounded-2xl dex-touch:rounded-dex-group dex-touch:text-dex-body bg-muted px-4 py-2.5 text-sm leading-normal text-foreground [overflow-wrap:anywhere] [&_a]:text-foreground [&_code]:bg-background/60 [&_code]:text-foreground",
         queued && "opacity-70",
       )}
     >
       <div id={id} className={cn(!expanded && "max-h-[15lh] overflow-hidden", clipped && "dex-message-fade")}>
         <div ref={ref} className="flow-root">
-          {answer ? <span className="block text-xs text-background/70">{answer.question}</span> : null}
+          {answer ? <span className="block text-xs text-muted-foreground">{answer.question}</span> : null}
           <Markdown text={answer?.answer ?? text} clipped={clipped} user />
         </div>
       </div>

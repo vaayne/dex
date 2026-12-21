@@ -632,3 +632,12 @@ p:has(+ .stream-caret) {
     }
   }
 }
+
+/* Override Tailwind Preflight's @layer base [hidden] !important on wide composer cards. */
+@layer base {
+  @container composer (width >= 32rem) {
+    .dex-composer-controls[hidden] {
+      display: flex !important;
+    }
+  }
+}
