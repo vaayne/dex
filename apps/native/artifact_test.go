@@ -94,7 +94,7 @@ func TestUserOpensSessionArtifactsPopoverAndNavigatesToAllArtifacts(t *testing.T
 	if !webCommand(app, "dex-native-action", `{"action":"openArtifacts","botId":"default"}`) {
 		t.Fatal("missing artifacts action")
 	}
-	app.Press("id:bot-header-menu")
+	app.Press("id:chat-more")
 	app.Press("id:bot-menu-new-session")
 	if !webCommand(app, "dex-native-action", `{"action":"newSession","botId":"default"}`) {
 		t.Fatal("missing new session action")

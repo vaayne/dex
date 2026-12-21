@@ -112,10 +112,13 @@ not UI state. Quick Ask and the native store use the same workspace client.
   or keyboard is open.
   Board shows the attention count, capped at `99+`. Tap Bots again to scroll
   to the top. Pull to refresh or hold a Bot row to open its menu. On phones,
-  the Chat title opens the Sessions sheet. On Android the sheet also
-  contains the parent Session and Task links when available. More opens
-  Bot Settings. At large text sizes, the child Session title uses one line.
-  On iPhone the Bots header has an Artifacts icon beside Create Bot.
+  the two-line Chat title opens the Sessions sheet, which has a grab handle,
+  New session, search, and All sessions / Needs you / Running filters. On
+  Android the sheet also contains the parent Session and Task links when
+  available. On iPhone More holds New session, Artifacts, Bot settings, and
+  Remote desktop when available. On Android Phone More holds New session and
+  Bot settings. At large text sizes, header titles wrap instead of clipping.
+  On iPhone the Bots header has only Create Bot.
 - **Back:** Close native dialogs and Activity first. Then send
   `dex-native-back` for a Web overlay. Otherwise open the parent page.
   In the tab layout, Main Chat returns to Bots and task detail returns to

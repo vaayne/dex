@@ -14,6 +14,50 @@ import (
 	"github.com/recally-io/dex/internal/api"
 )
 
+func botsLoadingSkeleton(cx *core.Scope) core.Node {
+	sizes := shellSizes(cx)
+	colors := ui.ColorsOf(cx)
+	fill := func() core.Style {
+		return core.Style{Background: ui.Alpha(colors.Text(), 0.08)}
+	}
+	bar := func(width, height, radius core.Points) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(width), Height: core.Pt(height), CornerRadius: radius}, StyleFunc: fill}
+	}
+	nameWidths := []core.Points{96, 128, 112, 80}
+	detailWidths := []core.Points{192, 160, 176, 144}
+	var rows []core.Node
+	for i := range nameWidths {
+		rows = append(rows, core.View{
+			TestID: "bots-skeleton-row",
+			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(12, 16), MinHeight: core.Pt(sizes.RowMin)},
+			Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pt(sizes.Avatar), Height: core.Pt(sizes.Avatar), CornerRadius: sizes.RadiusField, FlexShrink: core.NoShrink}, StyleFunc: fill},
+				core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 8}, Children: []core.Node{
+					bar(nameWidths[i], 12, sizes.RadiusPill),
+					bar(detailWidths[i], 8, sizes.RadiusPill),
+				}},
+				core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink}, StyleFunc: fill},
+			},
+		})
+	}
+	return core.View{
+		TestID: "navigation-loading",
+		Label:  locales.Loading(cx),
+		Style:  core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 16},
+		Children: []core.Node{
+			core.View{TestID: "bots-skeleton-search", Style: core.Style{Height: core.Pt(sizes.FieldHeight), CornerRadius: sizes.RadiusField}, StyleFunc: fill},
+			core.View{
+				TestID: "bots-skeleton",
+				Style:  core.Style{CornerRadius: sizes.RadiusGroup, BorderWidth: 1, Overflow: core.Hidden},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface(), BorderColor: cx.Palette().Border}
+				},
+				Children: rows,
+			},
+		},
+	}
+}
+
 func (s *workspaceShell) bots(cx *core.Scope) core.Node {
 	sizes := shellSizes(cx)
 	colors := ui.ColorsOf(cx)
