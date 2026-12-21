@@ -685,32 +685,90 @@ test.describe("design contracts", () => {
     await expect(listLinks).toHaveCount(initialCount);
   });
 
-  test("composer shell and primary controls use capsule geometry", async ({ app, browser }) => {
+  test("composer shell uses Stitch two-tier geometry on desktop and 44px controls on mobile", async ({
+    app,
+    browser,
+  }) => {
+    await browser.setViewport({ width: 1280, height: 800 });
     await app.open("/");
     const composer = browser.locator('form:has(textarea[aria-label^="Message"])');
 
     await expect(composer).toBeVisible();
 
-    const radii = await browser.evaluate(() => {
+    const desktop = await browser.evaluate(() => {
       const form = document.querySelector<HTMLFormElement>('form:has(textarea[aria-label^="Message"])');
 
       if (!form) return null;
+      const area = form.querySelector<HTMLElement>("textarea");
       const attach = form.querySelector<HTMLElement>('button[aria-label="Attach files"]');
       const send = form.querySelector<HTMLElement>('button[aria-label^="Send"]');
+      const settingsToggle = form.querySelector<HTMLElement>('button[aria-label="Session settings"]');
 
-      if (!attach || !send) return null;
+      if (!area || !attach || !send) return null;
 
       return {
-        form: parseFloat(getComputedStyle(form).borderRadius),
-        attach: parseFloat(getComputedStyle(attach).borderRadius),
-        send: parseFloat(getComputedStyle(send).borderRadius),
+        radius: parseFloat(getComputedStyle(form).borderRadius),
+        areaBottom: area.getBoundingClientRect().bottom,
+        sendTop: send.getBoundingClientRect().top,
+        attachTop: attach.getBoundingClientRect().top,
+        toggleVisible: settingsToggle ? getComputedStyle(settingsToggle).display !== "none" : false,
       };
     });
 
-    expect(radii, "composer form and attach/send buttons render").not.toBeNull();
-    expect(radii!.form, "composer shell has capsule corners").toBeGreaterThanOrEqual(20);
-    expect(radii!.attach, "attach button is circular").toBeGreaterThanOrEqual(16);
-    expect(radii!.send, "send button is circular").toBeGreaterThanOrEqual(16);
+    expect(desktop, "desktop composer renders textarea, attach, and send controls").not.toBeNull();
+    expect(desktop!.radius, "desktop composer uses rounded card corners").toBeGreaterThanOrEqual(14);
+    expect(desktop!.sendTop, "send button sits on the toolbar row below the textarea").toBeGreaterThanOrEqual(
+      desktop!.areaBottom - 2,
+    );
+    expect(
+      desktop!.attachTop,
+      "attach button sits on the toolbar row below the textarea",
+    ).toBeGreaterThanOrEqual(desktop!.areaBottom - 2);
+    expect(desktop!.toggleVisible, "desktop shows inline controls instead of the collapsed toggle").toBe(
+      false,
+    );
+  });
+
+  test("mobile /settings opens the grouped Settings index and desktop /board uses master-detail", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/settings");
+    await expect(screen.getByRole("heading", { name: "Preferences" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Infrastructure" })).toBeVisible();
+    await expect(screen.getByRole("link", "General")).toBeVisible();
+
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open("/board");
+    await expect(browser.locator('aside[aria-label="Selected task"]')).toBeVisible();
+  });
+
+  test("surface layers stay distinct in both light and dark modes", async ({ app, browser }) => {
+    for (const theme of ["light", "dark"] as const) {
+      // eslint-disable-next-line no-await-in-loop -- themes share one page sequentially
+      await browser.addInitScript((next: string) => {
+        if (location.protocol !== "about:") localStorage.setItem("dex-theme", next);
+      }, theme);
+      // eslint-disable-next-line no-await-in-loop -- themes share one page sequentially
+      await app.open("/settings/general");
+
+      // eslint-disable-next-line no-await-in-loop -- themes share one page sequentially
+      const layers = await browser.evaluate(() => {
+        const bg = (el: Element | null) => (el ? getComputedStyle(el).backgroundColor : "");
+
+        return {
+          sidebar: bg(document.querySelector("#desktop-sidebar")),
+          main: bg(document.querySelector("main")?.firstElementChild ?? null),
+          panel: bg(document.querySelector(".dex-group")),
+        };
+      });
+
+      expect(layers.sidebar, `${theme} sidebar has background`).not.toBe("");
+      expect(layers.main, `${theme} main pane differs from sidebar`).not.toBe(layers.sidebar);
+      expect(layers.panel, `${theme} in-flow panel differs from main pane`).not.toBe(layers.main);
+    }
   });
 
   test("Board quick-add and Bot filter controls meet touch targets on a phone", async ({ app, browser }) => {

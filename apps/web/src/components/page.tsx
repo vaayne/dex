@@ -264,8 +264,8 @@ export function FramedPage(props: PageProps) {
             ) : null}
           </div>
         ) : (
-          <header className="mb-6 flex items-start justify-between gap-4">
-            <div className="min-w-0 flex-1">
+          <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1
                   id="page-title"

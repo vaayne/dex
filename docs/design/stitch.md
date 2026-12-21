@@ -6,7 +6,7 @@
 - 项目名称：`Dex iOS IA T-122`
 - 项目链接：https://stitch.google.com/projects/18294366411382169392
 - 设计系统来源：Dex Radix semantic tokens，源文件为 `apps/web/theme/tokens.json`。Stitch 只负责屏幕构图和审查，不产生第二套颜色。
-- 版本记录：本次仓库固化快照日期为 2026-12-21。项目 `18294366411382169392`（`Dex iOS IA T-122`）的 63 个 screen 已完成 Stitch-first 对齐。代表屏幕的导出资源位于 `.local/stitch-export/screens/`，screen 名用于当前复核。Stitch Canvas 版本由 CLI 返回；下列 `node_*` ID 仅作为历史记录保留。
+- 版本记录：本次仓库固化快照日期为 2026-12-21。项目 `18294366411382169392`（`Dex iOS IA T-122`）的 63 个 screen 已完成 Stitch-first 整体重构（包含 Surface 分层、移动端居中单标题、Chat 浅灰气泡与桌面双层 Composer、Desktop Board Master-Detail 双栏、Sessions 状态分组、connected-first Integrations 与单侧栏/索引式 Settings）。代表屏幕的导出资源位于 `.local/stitch-export/screens/`，screen 名用于当前复核。Stitch Canvas 版本由 CLI 返回；下列 `node_*` ID 仅作为历史记录保留。
 
 历史 node ID：`node_7441259221943713288`、`node_6797773111609694019`、`node_9477524697079097788`、`node_2943721030586104649`、`node_13139201721555802205`、`node_16943506830695326110`、`node_15479536202200038302`、`node_3969907570540730855`、`node_4039682435709817298`。对应 HTML 资源名为 `projects/18294366411382169392/files/{screen-id}`。
 
