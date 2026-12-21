@@ -51,15 +51,22 @@ export function HeaderBreadcrumb({
 
 function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode }) {
   const { activity } = useContext(ShellContext);
+  const hasRight = Boolean(actions || activity);
 
   return (
-    <header className="dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4">
+    <header className="dex-pane-titlebar relative flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border bg-sidebar pr-2 pl-3 sm:bg-card sm:pl-4">
       <MenuButton />
-      <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none">
+      <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none max-sm:justify-center max-sm:text-base max-sm:tracking-tight">
         {title}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
-      {activity}
+      {hasRight ? (
+        <div className="flex shrink-0 items-center gap-2">
+          {actions}
+          {activity}
+        </div>
+      ) : (
+        <span aria-hidden className="w-11 shrink-0 sm:hidden" />
+      )}
     </header>
   );
 }
@@ -137,7 +144,7 @@ export function MainPane({
   }
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card">
       <PageHeader title={headerTitle} actions={headerActions} />
       <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
@@ -173,7 +180,10 @@ type PageProps = {
  * section, and a rule marks where the next one starts.
  */
 export function FramedPage(props: PageProps) {
-  if (useContext(InPaneContext)) return <PanePage {...props} />;
+  const inPane = useContext(InPaneContext);
+  const { phone } = useContext(ShellContext);
+
+  if (inPane) return <PanePage {...props} />;
 
   const {
     title,
@@ -193,32 +203,35 @@ export function FramedPage(props: PageProps) {
   // A breadcrumb names only the parent, so keep the page heading in the content.
   const inTitleBar = !breadcrumb;
 
-  const barTitle = hideHeaderTitle ? (
-    ""
-  ) : inTitleBar ? (
-    <div className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold">
-      {/* The area is visual context. The heading name stays the page title. */}
-      {headerTitle === title ? (
-        // The bar echoes the content heading as chrome; keep it quieter than the heading.
-        <span className="truncate font-medium text-muted-foreground">{title}</span>
-      ) : (
-        <>
-          <span aria-hidden className="truncate">
-            {headerTitle}
+  const barTitle =
+    hideHeaderTitle && !phone ? (
+      ""
+    ) : inTitleBar ? (
+      <div className="flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold max-sm:text-base max-sm:tracking-tight">
+        {/* The area is visual context. The heading name stays the page title. */}
+        {headerTitle === title ? (
+          // On desktop the bar echoes the content heading as quieter chrome; on mobile it is the sole visible title.
+          <span className="truncate font-medium text-muted-foreground max-sm:font-semibold max-sm:text-foreground">
+            {title}
           </span>
-          <span aria-hidden className="font-normal text-muted-foreground">
-            /
-          </span>
-          <span className="truncate font-normal text-muted-foreground">{title}</span>
-        </>
-      )}
-      {badge}
-    </div>
-  ) : hideHeaderTitle ? (
-    (breadcrumb ?? "")
-  ) : (
-    (breadcrumb ?? headerTitle)
-  );
+        ) : (
+          <>
+            <span aria-hidden className="truncate max-sm:hidden">
+              {headerTitle}
+            </span>
+            <span aria-hidden className="font-normal text-muted-foreground max-sm:hidden">
+              /
+            </span>
+            <span className="truncate font-normal text-muted-foreground max-sm:font-semibold max-sm:text-foreground">
+              {title}
+            </span>
+          </>
+        )}
+        {badge}
+      </div>
+    ) : (
+      (breadcrumb ?? headerTitle)
+    );
 
   return (
     <MainPane
@@ -230,22 +243,22 @@ export function FramedPage(props: PageProps) {
         className={cn(
           "w-full px-4 py-5 sm:px-6",
           sideNavigation ? "mr-auto sm:px-8" : "mx-auto",
-          inTitleBar ? "sm:py-6" : "sm:py-8",
+          inTitleBar ? "sm:py-6 max-sm:pt-3" : "sm:py-8",
           wide ? "max-w-[1120px]" : "max-w-[816px]",
           contentClassName,
         )}
       >
         {inTitleBar ? (
-          <div className="mb-6">
+          <div className={cn("mb-6", description ? "max-sm:mb-4" : "max-sm:sr-only max-sm:mb-0")}>
             <h1
               id="page-title"
               tabIndex={-1}
-              className="text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere]"
+              className="text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
             >
               {title}
             </h1>
             {description ? (
-              <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground">
+              <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-muted-foreground max-sm:mt-0">
                 {description}
               </p>
             ) : null}
@@ -381,7 +394,12 @@ export function Section({
 /** The white hairline card that holds the content of a section. */
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className={cn("dex-group overflow-hidden rounded-2xl border border-border bg-card", className)}>
+    <div
+      className={cn(
+        "dex-group overflow-hidden rounded-2xl border border-border bg-card sm:bg-sidebar dark:sm:bg-background",
+        className,
+      )}
+    >
       {children}
     </div>
   );
