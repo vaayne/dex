@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const entry = path.join(dir, "src/index.ts");
-const outFile = process.argv[2] ?? path.join(dir, "dist/oar-daemon.mjs");
+const outFile = process.argv[2] ?? path.join(dir, "dist/dex-oar.mjs");
 const compile = process.argv.includes("--compile");
 
 const optionalStubPlugin = {
@@ -18,7 +18,7 @@ const optionalStubPlugin = {
       namespace: "oar-optional-stub",
     }));
     build.onLoad({ filter: /.*/, namespace: "oar-optional-stub" }, (args) => {
-      const msg = JSON.stringify(`Optional dependency ${args.path} is not bundled in dex oar-daemon`);
+      const msg = JSON.stringify(`Optional dependency ${args.path} is not bundled in dex-oar`);
       return {
         contents: `
           const fail = () => { throw new Error(${msg}); };

@@ -77,7 +77,7 @@ function notify(method: string, params: Record<string, unknown>): void {
 }
 
 function log(msg: string): void {
-  process.stderr.write(`[oar-daemon] ${msg}\n`);
+  process.stderr.write(`[dex-oar] ${msg}\n`);
 }
 
 function safeJson(value: unknown): unknown {

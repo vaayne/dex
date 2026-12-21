@@ -1,5 +1,5 @@
 {
-  "name": "dex-oar-sidecar",
+  "name": "dex-oar",
   "private": true,
   "type": "module",
   "dependencies": {
