@@ -119,7 +119,7 @@ export function ProviderDialog({
   // No change event covers Machine state, so read it fresh each time the form opens.
   const runners = useQuery({ ...listRunnersOptions(), enabled: isCli, staleTime: 0 });
   const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
-  const submittedCommand = command.trim() || "oar";
+  const submittedCommand = command.trim() || "dex-oar";
   const invalidRuntime = kind === "oar" && (!args || /^-|[\p{White_Space}\p{Cc}]/u.test(args));
   const cliError = commandError(submittedCommand);
 
@@ -214,7 +214,7 @@ export function ProviderDialog({
     if (kind === "builtin") return null;
 
     if (kind === "oar") {
-      const executable = command.trim() || "oar";
+      const executable = command.trim() || "dex-oar";
 
       return commandError(executable) || invalidRuntime
         ? null
@@ -331,7 +331,7 @@ export function ProviderDialog({
                 if (save.isPending) return;
 
                 if (value !== kind && (value === "oar" || kind === "oar")) {
-                  setCommand(value === "oar" ? "oar" : "");
+                  setCommand(value === "oar" ? "dex-oar" : "");
                   setArgs("");
                 }
 
@@ -448,7 +448,7 @@ export function ProviderDialog({
               <>
                 <Field
                   label="CLI command"
-                  hint="Install the OAR CLI (@botiverse/oar-cli) on the selected Runner. Enter oar or its absolute path."
+                  hint="Use dex-oar for the built-in OAR runtime (requires Node.js 24+), or enter an absolute path to a custom OAR executable."
                   error={show("command")}
                 >
                   {({ id: field, describedBy, invalid }) => (
@@ -457,7 +457,7 @@ export function ProviderDialog({
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
                       className="font-mono"
-                      placeholder="oar"
+                      placeholder="dex-oar"
                       spellCheck={false}
                       value={command}
                       onChange={(e) => setCommand(e.target.value)}

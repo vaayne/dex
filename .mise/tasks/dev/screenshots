@@ -3,6 +3,7 @@
 set -euo pipefail
 
 mise run build web
+mise run build dexoar
 
 root="$(pwd)"
 mode=()

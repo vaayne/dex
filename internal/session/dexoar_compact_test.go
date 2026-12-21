@@ -100,7 +100,7 @@ rl.on("close", () => process.exit(0));
 	})
 
 	providers := []engine.ProviderSettings{
-		{ID: "legacy-oar", API: "oar", Command: "oar", Args: "supported", Models: []string{"m"}},
+		{ID: "custom-oar", API: "oar", Command: "/usr/local/bin/custom-oar", Args: "supported", Models: []string{"m"}},
 		{ID: "dexoar-unsup", API: "oar", Command: "dex-oar", Args: "unsupported", Models: []string{"m"}},
 		{ID: "dexoar-sup", API: "oar", Command: "dex-oar", Args: "supported", Models: []string{"m"}},
 	}
@@ -154,11 +154,11 @@ rl.on("close", () => process.exit(0));
 		}
 	}
 
-	// Legacy CLI provider always returns ErrCLICompact.
-	setModel("legacy-oar")
-	bindSession(providers[0], "legacy-ext")
-	if err := r.service.Compact(t.Context(), "bot", main.ID, "keep", "req-legacy"); !errors.Is(err, ErrCLICompact) {
-		t.Fatalf("legacy compact err = %v, want ErrCLICompact", err)
+	// Custom external CLI provider always returns ErrCLICompact.
+	setModel("custom-oar")
+	bindSession(providers[0], "custom-ext")
+	if err := r.service.Compact(t.Context(), "bot", main.ID, "keep", "req-custom"); !errors.Is(err, ErrCLICompact) {
+		t.Fatalf("custom CLI compact err = %v, want ErrCLICompact", err)
 	}
 
 	// Unsupported dex-oar runtime returns ErrCLICompact.

@@ -479,7 +479,7 @@ func (s *Service) checkCLI(ctx context.Context, p *Provider) error {
 		}
 		p.RunnerID = res.ID
 	}
-	p.Command = cmp.Or(strings.TrimSpace(p.Command), "oar")
+	p.Command = cmp.Or(strings.TrimSpace(p.Command), "dex-oar")
 	if p.Args == "" || strings.HasPrefix(p.Args, "-") || strings.ContainsFunc(p.Args, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return fmt.Errorf("%w: enter one OAR runtime name without spaces or a leading dash", ErrInvalid)
 	}

@@ -399,6 +399,9 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 			outcome, err := api.Compact(ctx, dexoar.CompactParams{HandleID: h.handleID, TimeoutMS: timeoutMS})
 			if err != nil {
 				keep = false
+				if isDexOARSetupError(err) {
+					return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
+				}
 				return dexoar.CompactOutcome{}, err
 			}
 			return outcome, nil
@@ -424,7 +427,10 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 		Resume:    b.ExternalID,
 	}, nil)
 	if err != nil {
-		return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
+		if isDexOARSetupError(err) {
+			return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
+		}
+		return dexoar.CompactOutcome{}, err
 	}
 	defer func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -434,5 +440,9 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 	if !res.Capabilities.Methods.Compact {
 		return dexoar.CompactOutcome{}, ErrDexOARUnsupportedControl
 	}
-	return api.Compact(ctx, dexoar.CompactParams{HandleID: res.HandleID, TimeoutMS: timeoutMS})
+	outcome, err := api.Compact(ctx, dexoar.CompactParams{HandleID: res.HandleID, TimeoutMS: timeoutMS})
+	if err != nil && isDexOARSetupError(err) {
+		return dexoar.CompactOutcome{}, dexOARUserError(err, remote)
+	}
+	return outcome, err
 }

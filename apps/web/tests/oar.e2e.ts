@@ -22,7 +22,7 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   const presets = screen.getByRole("dialog", "Add CLI provider");
   await presets.getByRole("button", "Manual setup", { exact: true }).tap();
   const cli = dialog.getByLabel("CLI command", { exact: true });
-  await expect(cli).toHaveValue("oar");
+  await expect(cli).toHaveValue("dex-oar");
   await dialog.getByLabel("Runtime", { exact: true }).fill("claude");
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("Provider ID", { exact: true }).fill(providerId);

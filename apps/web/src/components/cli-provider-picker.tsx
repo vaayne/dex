@@ -203,7 +203,7 @@ export function CliProviderPicker({
 
   const visible = groups.flatMap(({ runtimes }) => runtimes);
   const runtime = visible.find(({ id }) => id === selectedId) ?? visible[0];
-  const missing = catalog.isError && errorText(catalog.error).includes("executable not found");
+  const missingNode = catalog.isError && errorText(catalog.error).includes("Node.js");
   const searchRef = useRef<HTMLInputElement>(null);
   const returnRef = useRef<HTMLButtonElement>(null);
 
@@ -224,7 +224,7 @@ export function CliProviderPicker({
 
     save.mutate({
       path: { providerId: cliPresetProviderId(id, runnerName, reserved) },
-      body: { api: "oar", command: "oar", args: id, name, runnerId, models: [] },
+      body: { api: "oar", command: "dex-oar", args: id, name, runnerId, models: [] },
     });
   }
 
@@ -298,17 +298,17 @@ export function CliProviderPicker({
               className={cn(
                 "text-xs text-muted-foreground",
                 catalog.isSuccess && !offline && !catalog.isFetching && "text-green",
-                (missing || offline) && "text-orange",
+                (missingNode || offline) && "text-orange",
               )}
             >
               {offline
                 ? "Offline"
                 : catalog.isFetching
                   ? "Checking Runner…"
-                  : missing
-                    ? "OAR missing"
+                  : missingNode
+                    ? "Node.js 24+ required"
                     : catalog.isSuccess
-                      ? "OAR connected"
+                      ? "OAR ready"
                       : null}
             </span>
             <IconButton
@@ -326,15 +326,17 @@ export function CliProviderPicker({
             <Failure title="Could not load Runners" error={runners.error} />
           </div>
         ) : null}
-        {offline || missing ? (
+        {offline || missingNode ? (
           <div className="mx-auto flex max-w-lg flex-col gap-3 p-5 sm:p-8">
-            <h3 className="font-semibold">{offline ? "Runner offline" : `Install OAR on ${runnerName}`}</h3>
+            <h3 className="font-semibold">
+              {offline ? "Runner offline" : `Install Node.js 24+ on ${runnerName}`}
+            </h3>
             <p className="text-sm text-muted-foreground">
               {offline
                 ? `Reconnect ${runnerName} and check the Runner again.`
-                : "Use Node.js 24 or later. Run this command as the user who runs Dex or dex-agent, then check the Runner again."}
+                : "Dex bundles the dex-oar runtime daemon and requires Node.js 24 or newer for the user who runs Dex or dex-agent. Install or upgrade Node.js, then check the Runner again."}
             </p>
-            {missing ? <CommandText text="npm install -g @botiverse/oar-cli" /> : null}
+            {missingNode ? <CommandText text="node --version" /> : null}
           </div>
         ) : catalog.isError ? (
           <div className="p-4">
@@ -505,7 +507,7 @@ function CliRuntimeDetail({
     queryKey: ["oar-models", runnerId, runtime.id, checkedAt],
     queryFn: async ({ signal }) => {
       const { data } = await listProviderModels({
-        body: { api: "oar", command: "oar", args: runtime.id, runnerId },
+        body: { api: "oar", command: "dex-oar", args: runtime.id, runnerId },
         signal,
         throwOnError: true,
       });
@@ -520,9 +522,9 @@ function CliRuntimeDetail({
     gcTime: 0,
   });
 
-  const loginCommand = `oar account login ${runtime.id}`;
+  const loginCommand = `npx -y @botiverse/oar-cli account login ${runtime.id}`;
   const release = runtime.id === "opencode" ? line : undefined;
-  const installCommand = `oar install ${runtime.id}${release ? ` --line ${release}` : ""}`;
+  const installCommand = `npx -y @botiverse/oar-cli install ${runtime.id}${release ? ` --line ${release}` : ""}`;
   const busy = checking || action !== null || saving;
 
   function stopSetup() {
@@ -702,10 +704,10 @@ function CliRuntimeDetail({
           </h4>
           <p className="text-sm text-muted-foreground">
             {runtime.id === "cursor"
-              ? "Install OAR with the optional @cursor/sdk package, then check the Runner again."
+              ? "Install the Cursor CLI or @cursor/sdk on this Runner, then check the Runner again."
               : "Check the runtime in a terminal on this Runner."}
           </p>
-          <CommandText text={`oar installation ${runtime.id} --json`} />
+          <CommandText text={`npx -y @botiverse/oar-cli installation ${runtime.id} --json`} />
           <Button variant="outline" disabled={busy} onClick={onCheck}>
             Check installation
           </Button>

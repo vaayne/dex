@@ -145,7 +145,7 @@ jobs:
             build=$(bash .mise/scripts/release-mac-assets build-number)
           fi
           echo "number=$build" >> "$GITHUB_OUTPUT"
-      - run: DEX_SKIP_WEB_BUILD=1 .mise/scripts/release-mac-app "$RELEASE_TAG"
+      - run: DEX_SKIP_WEB_BUILD=1 DEX_SKIP_DEXOAR_BUILD=1 .mise/scripts/release-mac-app "$RELEASE_TAG"
         env:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
           DEX_MAC_BUILD_NUMBER: ${{ steps.mac-build.outputs.number }}

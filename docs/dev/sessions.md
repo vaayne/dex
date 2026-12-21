@@ -167,17 +167,21 @@ Channel, Automation, and Dream inputs use `followUp`.
 
 ## OAR CLI providers
 
-[Set up OAR](../oar.md) on Local or an Outbound Machine. The provider Runner
-starts the process. The Session Runner owns the workdir. If they differ, Dex
-starts the CLI in a separate directory and requires the Dex MCP bridge.
-An offline workdir Runner or a missing bridge blocks the turn.
+[Set up OAR](../oar.md) on Local or an Outbound Machine. Dex and `dex-agent`
+bundle the `dex-oar` daemon (built on `@botiverse/oar`), which requires
+Node.js 24 or newer on the provider Runner. The provider Runner starts the
+runtime. The Session Runner owns the workdir. If they differ, Dex starts the
+CLI in a separate directory and requires the Dex MCP bridge. An offline workdir
+Runner or a missing bridge blocks the turn.
 
-In **Settings > Providers**, select **Add provider > CLI**. Dex runs
-`oar installation` and `oar account status` on the selected Runner. Only
-the Install and Sign in actions start `oar install <runtime>` and
-`oar account login <runtime>`. If OAR needs terminal input, run the command
-on that Runner and refresh the list. Use **Manual setup** to specify an
-absolute path or customize the provider.
+In **Settings > Providers**, select **Add provider > CLI**. Dex probes
+runtime installations and account status through `dex-oar` on the selected
+Runner. Only the Install and Sign in actions run vendor installation or login.
+If a runtime needs terminal input, run the `npx -y @botiverse/oar-cli` command
+shown in the UI on that Runner and refresh the list. Providers saved with
+`dex-oar`, `oar`, or an empty command all use the embedded `dex-oar` daemon.
+Use **Manual setup** only to point **CLI command** to an absolute path for a
+custom executable.
 
 The engine uses the PiG transcript for all providers. It keeps the stored
 extension name `dex-local-acp` and reads the old `acp` input and message tags.
@@ -190,10 +194,14 @@ do not identify the model.
 Dex claims the request ID before it launches OAR. Recovery reads the claim
 even when the provider is gone. It returns a saved answer or failure. A claim
 without a result has an unknown outcome. Dex does not replay the prompt.
-The next turn waits for process cleanup and uses a new session if necessary.
-Stop cancels the process and revokes its grant. Follow-ups queue until the
-current turn ends. Clear and Fork use the same context boundaries as API
-models. Continue and Compact require an API model.
+The next turn waits for cleanup and uses a new session if necessary.
+For `dex-oar` providers, Dex reuses warm session handles across turns (with a
+five-minute idle timeout), applies model and reasoning effort changes in place
+via `session.configure` when supported, and supports mid-turn steering,
+withdrawal, and task stop when advertised by the runtime. Manual compaction
+runs through `session.compact` when the runtime declares `manualCompaction.kind == "supported"`; otherwise compaction returns `ErrCLICompact`. Stop aborts
+the active turn, evicts the handle, and revokes its grant. Clear and Fork use
+the same context boundaries as API models. Continue requires an API model.
 
 Dex resumes only when the provider, runtime, executable, model, Runner, host,
 project and active context anchor still match. If resume is unavailable, Dex

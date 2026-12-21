@@ -6,6 +6,7 @@ root="${MISE_PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
 
 mise run build web
+mise run build dexoar
 "$root/.mise/scripts/dev-machine-release"
 
 # Later flags win: `mise run dev:server -- --data-dir <dir>` uses other data.

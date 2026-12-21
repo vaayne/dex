@@ -1,18 +1,25 @@
-# Install the OAR CLI
+# Set up OAR CLI providers
 
-Use Node.js 24 or later on the selected Runner. Install the
-[official OAR CLI](https://github.com/botiverse/oar/tree/main/packages/cli)
-as the user who runs Dex or `dex-agent`.
+Dex and `dex-agent` bundle the `dex-oar` runtime daemon (built on
+[`@botiverse/oar`](https://github.com/botiverse/oar)). You do not need to
+install `@botiverse/oar-cli` globally.
+
+Install **Node.js 24 or newer** for the user account that runs Dex or
+`dex-agent` on the selected Runner, then verify the version:
 
 ```sh
-npm install -g @botiverse/oar-cli
-oar --version
+node --version
 ```
 
-In Dex, set **CLI command** to `oar` or its absolute path.
+In Dex, **Settings → Providers → Add provider → CLI** uses `dex-oar` by
+default. Existing providers configured with `oar` or an empty command also
+use `dex-oar` automatically. Use **Manual setup** only if you need to point
+**CLI command** to an absolute path for a custom executable.
 
-To try OAR in a terminal without a global installation, use `npx`.
+To run vendor commands or troubleshoot in a terminal on a Runner without a
+global installation, use `npx`:
 
 ```sh
-npx @botiverse/oar-cli --version
+npx -y @botiverse/oar-cli installation codex --json
+npx -y @botiverse/oar-cli account login codex
 ```

@@ -12,12 +12,14 @@ count="${3:?Pass the shard count}"
 case "$package" in
   ./internal/session|./internal/engine)
     race=(-race)
+    mise run build dexoar
     # Warm the shared fresh SQLite test template without -race overhead (~0.5s vs ~15s under -race).
     go test ./internal/db -run '^TestOpenFreshTemplateMatchesMigratedSchemaAndHandlesConcurrency$' >/dev/null
     ;;
   ./internal/app)
     race=()
     mise run build web
+    mise run build dexoar
     ;;
   *) echo "Expected ./internal/session, ./internal/engine, or ./internal/app." >&2; exit 2 ;;
 esac

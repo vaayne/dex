@@ -194,17 +194,19 @@ acquisitions that can open a Harness, without closing existing subscriptions.
 
 Startup registers saved provider credentials and static models before HTTP
 starts. Dynamic model discovery runs in the background. Dex reads models
-from OAR on the provider Runner. The Session Runner owns the
-workdir. A Session inherits its Bot workdir unless it selects a Runner or
-project. The model and its optional thinking level are independent of this
-location. If the provider uses a different Runner, the CLI starts in a
-separate directory and uses the Dex MCP bridge to access the workdir through
-`runner_*` tools. Dex starts a new CLI process for each turn and adds its reply to the native transcript.
-On a Machine, Dex checks the host key, project path, and `spawn-once` capability
-before launch. The CLI gets its prompt in the arguments and no stdin stream.
-The agent streams stdout and returns the exit code and stderr tail. Dex records the process
-group and the native ID from the first OAR event. The next turn waits for
-cleanup. See [OAR CLI providers](sessions.md#oar-cli-providers).
+from OAR on the provider Runner through the embedded `dex-oar` daemon. The
+Session Runner owns the workdir. A Session inherits its Bot workdir unless it
+selects a Runner or project. The model and its optional thinking level are
+independent of this location. If the provider uses a different Runner, the CLI
+starts in a separate directory and uses the Dex MCP bridge to access the
+workdir through `runner_*` tools. For default OAR providers (`dex-oar`, `oar`,
+or empty command), Dex and `dex-agent` supervise an embedded stdio JSON-RPC 2.0
+daemon built on `@botiverse/oar` (requiring Node.js 24+), reuse warm session
+handles across turns, and add replies to the native transcript. On a Machine,
+Dex checks the host key, project path, and `dex-oar` capability (or
+`spawn-once` for custom executable paths). Dex records the native ID from the
+first OAR event. The next turn waits for cleanup. See
+[OAR CLI providers](sessions.md#oar-cli-providers).
 `GET /api/health` exposes
 readiness as `runtimeReady`. Health and Settings remain available during
 discovery. A cold Bot cannot open during discovery, so its receipts can stay
@@ -232,9 +234,10 @@ Artifact changes appear on the next query fetch.
 
 ## Security
 
-The Local Runner, control-host stdio MCP servers, and local OAR commands
+The Local Runner, control-host stdio MCP servers, and local OAR runtimes
 run as the Dex user. They can read files that user can read. On a Machine,
-`dex-agent` uses `spawn-once` to start the OAR CLI with the Machine account's
+`dex-agent` exposes the `dex-oar` RPC bridge for embedded OAR (and keeps
+`spawn-once` for custom executable paths), running with the Machine account's
 permissions and login. Dex does not pass its own environment or user MCP
 servers to that CLI. A CLI on Local or on a Machine can call the
 [Dex MCP tools](sessions.md#oar-cli-providers) selected for its turn.

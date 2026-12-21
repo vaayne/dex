@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -25,8 +26,9 @@ const (
 )
 
 // UsesDexOAR reports whether command selects the embedded dex-oar daemon.
+// Empty and legacy "oar" commands cut over transparently to dex-oar.
 func UsesDexOAR(command string) bool {
-	return command == dexOARCommand
+	return command == "" || command == "oar" || command == dexOARCommand
 }
 
 func usesDexOAR(command string) bool {
@@ -53,7 +55,22 @@ func (c *Catalog) CachedOARSupportsCompact(providerID string) bool {
 	return caps != nil && caps.supportsManualCompaction()
 }
 
-func (c *Catalog) dexOARSupervisor() *dexoar.Supervisor {
+func (c *Catalog) dexOARSupervisor(ctx context.Context) *dexoar.Supervisor {
+	c.mu.Lock()
+	if c.dexoarSup != nil {
+		sup := c.dexoarSup
+		c.mu.Unlock()
+		return sup
+	}
+	needDirs := len(c.dexoarCfg.SearchDirs) == 0
+	c.mu.Unlock()
+
+	// Load LoginEnv PATH outside c.mu so slow shell startup cannot block catalog readers.
+	var loadedDirs []string
+	if needDirs {
+		loadedDirs = c.localCLIPath(ctx)
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.dexoarSup != nil {
@@ -64,7 +81,7 @@ func (c *Catalog) dexOARSupervisor() *dexoar.Supervisor {
 		cfg.IdleTimeout = defaultDexOARIdleLimit
 	}
 	if len(cfg.SearchDirs) == 0 {
-		cfg.SearchDirs = c.cliPath("")
+		cfg.SearchDirs = loadedDirs
 	}
 	if len(cfg.Env) == 0 {
 		envList := []string{"PATH=" + strings.Join(cfg.SearchDirs, string(os.PathListSeparator))}
@@ -97,7 +114,7 @@ func (c *Catalog) dexOARConn(ctx context.Context, runnerID string) (*dexoar.API,
 		}
 		return client.DexOAR(), client, nil
 	}
-	client, err := c.dexOARSupervisor().Client(ctx)
+	client, err := c.dexOARSupervisor(ctx).Client(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -130,6 +147,9 @@ func (c *Catalog) dexOARInstallation(ctx context.Context, b CLIBinding, r *provi
 	}
 	rows, err := api.Installation(ctx, b.Runtime, 15*time.Second)
 	if err != nil {
+		if isDexOARSetupError(err) {
+			return oarCapabilities{}, dexOARUserError(err, b.remote != nil)
+		}
 		return oarCapabilities{}, errors.New(oarError("OAR installation failed", err.Error(), b))
 	}
 	if len(rows) != 1 || rows[0].RuntimeID != b.Runtime {
@@ -152,6 +172,12 @@ func (c *Catalog) dexOARInstallation(ctx context.Context, b CLIBinding, r *provi
 	return caps, nil
 }
 
+func isDexOARSetupError(err error) bool {
+	return errors.Is(err, dexoar.ErrNodeNotFound) ||
+		errors.Is(err, dexoar.ErrNodeUnsupported) ||
+		errors.Is(err, outbound.ErrDexOARUnsupported)
+}
+
 func dexOARUserError(err error, remote bool) error {
 	host := "the Dex host"
 	if remote {
@@ -162,6 +188,8 @@ func dexOARUserError(err error, remote bool) error {
 		return &privateError{message: "Node.js 24 or newer is required on " + host + ".", cause: err}
 	case errors.Is(err, dexoar.ErrNodeUnsupported):
 		return &privateError{message: "Upgrade Node.js to version 24 or newer on " + host + ".", cause: err}
+	case errors.Is(err, outbound.ErrDexOARUnsupported):
+		return &privateError{message: "Update dex-agent on the Runner to use OAR.", cause: err}
 	default:
 		return err
 	}
@@ -197,6 +225,9 @@ func (c *Catalog) fetchDexOARModels(ctx context.Context, p ProviderSettings, r *
 	}
 	report, err := api.Models(ctx, b.Runtime, b.Cwd, 30*time.Second)
 	if err != nil {
+		if isDexOARSetupError(err) {
+			return nil, dexOARUserError(err, b.remote != nil)
+		}
 		return nil, errors.New(oarError("OAR models failed", err.Error(), b))
 	}
 	if report.Models == nil {
@@ -256,6 +287,9 @@ func (c *Catalog) probeDexOARQuota(ctx context.Context, r *providerRegistration)
 	}
 	report, err := api.AccountUsage(ctx, r.settings.Args, 15*time.Second)
 	if err != nil {
+		if isDexOARSetupError(err) {
+			return CLIQuota{}, dexOARUserError(err, r.settings.remoteCLI())
+		}
 		return CLIQuota{}, err
 	}
 	var u oarAccount
@@ -294,6 +328,12 @@ func (c *Catalog) dexOARRuntimes(ctx context.Context, runnerID string) ([]OARRun
 	}
 	installs, err := api.Installation(ctx, "", 15*time.Second)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
+		if isDexOARSetupError(err) {
+			return nil, dexOARUserError(err, runnerID != "" && runnerID != runner.LocalID)
+		}
 		return nil, err
 	}
 	if len(installs) == 0 {
@@ -328,6 +368,9 @@ func (c *Catalog) dexOARRuntimes(ctx context.Context, runnerID string) ([]OARRun
 		}
 		runtimes = append(runtimes, rt)
 	}
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
+	}
 	return runtimes, nil
 }
 
@@ -343,16 +386,23 @@ func (c *Catalog) setupDexOAR(ctx context.Context, runnerID, action, runtimeID, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
+	remote := runnerID != "" && runnerID != runner.LocalID
 	api, err := c.dexOARAPI(ctx, runnerID)
 	if err != nil {
-		return dexOARUserError(err, runnerID != "" && runnerID != runner.LocalID)
+		return dexOARUserError(err, remote)
 	}
 	if action == "install" {
 		report, err := api.Install(ctx, dexoar.InstallParams{
 			RuntimeID: runtimeID, Line: line, TimeoutMS: (10 * time.Minute).Milliseconds(),
 		})
 		if err != nil {
-			return err
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			if isDexOARSetupError(err) {
+				return dexOARUserError(err, remote)
+			}
+			return &privateError{message: "OAR could not install this runtime", cause: err}
 		}
 		switch report.Result.Kind {
 		case "installed", "already_installed":
@@ -364,10 +414,15 @@ func (c *Catalog) setupDexOAR(ctx context.Context, runnerID, action, runtimeID, 
 		}
 	}
 
+	loginCtx, loginCancel := context.WithCancel(ctx)
+	defer loginCancel()
+	var emitMu sync.Mutex
 	var emitErr error
-	report, err := api.Login(ctx, dexoar.LoginParams{
+	report, err := api.Login(loginCtx, dexoar.LoginParams{
 		RuntimeID: runtimeID, OpenBrowser: false, TimeoutMS: (10 * time.Minute).Milliseconds(),
 	}, func(ev dexoar.SessionEvent) {
+		emitMu.Lock()
+		defer emitMu.Unlock()
 		if emitErr != nil {
 			return
 		}
@@ -389,15 +444,27 @@ func (c *Catalog) setupDexOAR(ctx context.Context, runnerID, action, runtimeID, 
 		case event.Kind == "device_code" && validOARAuthURL(event.URI) && oarDeviceCode.MatchString(event.Code):
 			emitErr = emit(OAREvent{Kind: "device_code", URL: event.URI, Code: event.Code})
 		}
+		if emitErr != nil {
+			loginCancel()
+		}
 	})
-	if emitErr != nil {
-		return emitErr
+	emitMu.Lock()
+	cbErr := emitErr
+	emitMu.Unlock()
+	if cbErr != nil {
+		return cbErr
 	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
-		return err
+		if isDexOARSetupError(err) {
+			return dexOARUserError(err, remote)
+		}
+		return &privateError{message: "OAR could not complete sign-in", cause: err}
+	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 	switch report.Result.Kind {
 	case "logged_in":
@@ -657,6 +724,9 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 			}
 			if ctx.Err() != nil {
 				return "", CLIUnknownOutcome
+			}
+			if isDexOARSetupError(err) {
+				return "", dexOARUserError(err, b.remote != nil).Error()
 			}
 			return "", oarError("OAR run failed", err.Error(), b)
 		}

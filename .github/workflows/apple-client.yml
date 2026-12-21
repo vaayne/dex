@@ -24,5 +24,5 @@ jobs:
           install: false
       - run: mise run install
       - run: mise run check apple
-      # check apple already ran build web, the only prerequisite of build apple.
-      - run: DEX_SKIP_WEB_BUILD=1 mise run build apple
+      # check apple already ran build web and build dexoar, the prerequisites of build apple.
+      - run: DEX_SKIP_WEB_BUILD=1 DEX_SKIP_DEXOAR_BUILD=1 mise run build apple
