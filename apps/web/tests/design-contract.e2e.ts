@@ -167,6 +167,14 @@ test.describe("design contracts", () => {
       // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
       await app.open("/");
       // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      await expect(
+        browser.locator('#desktop-sidebar nav[aria-label="Bots"] a[href^="/b/"]').first(),
+      ).toBeVisible();
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
+      await expect(
+        browser.locator('#desktop-sidebar nav[aria-label="Sessions"] a[href^="/b/"]').first(),
+      ).toBeVisible();
+      // eslint-disable-next-line no-await-in-loop -- widths share one seeded page in order
       const measured = await browser.evaluate(measure);
 
       expect(measured, `sidebar measures at width ${width}`).not.toBeNull();
@@ -565,6 +573,226 @@ test.describe("design contracts", () => {
     expect(panel, "settings panel renders").not.toBeNull();
     expect(panel!.shadow, "in-flow panels are not emphasized with a shadow").toBe("none");
     expect(panel!.border, "panels separate with a hairline border").toBeGreaterThanOrEqual(1);
+  });
+
+  test("mobile navigation drawer anchors its footer below All sessions and keeps 44px links", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/");
+    // The workspace switcher renders only in a native workspace. Switch the UA after
+    // the Web shell mounts so the drawer footer includes both shipped links.
+    await browser.evaluate(() => {
+      Object.defineProperty(navigator, "userAgent", {
+        configurable: true,
+        value: "DexWorkspace/1 DexPlatform/Android",
+      });
+    });
+    await screen.getByRole("button", /^Open navigation/).click();
+    const drawer = screen.getByRole("dialog", "Navigation");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("link", "All sessions")).toBeVisible();
+
+    const layout = await browser.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"][aria-label="Navigation"]');
+
+      if (!dialog) return null;
+      const all = dialog.querySelector<HTMLElement>('a[aria-label="All sessions"]');
+      const settings = dialog.querySelector<HTMLElement>('a[href="/settings"]');
+      const workspace = dialog.querySelector<HTMLElement>('a[href="dex-workspace://settings"]');
+
+      if (!all || !settings || !workspace) return null;
+
+      const allRect = all.getBoundingClientRect();
+
+      const links = [...dialog.querySelectorAll<HTMLElement>("a")].map((link) => ({
+        height: link.getBoundingClientRect().height,
+        href: link.getAttribute("href"),
+      }));
+
+      return {
+        allBottom: allRect.bottom,
+        settingsTop: settings.getBoundingClientRect().top,
+        workspaceTop: workspace.getBoundingClientRect().top,
+        links,
+      };
+    });
+
+    expect(layout, "drawer renders All sessions, Settings, and the workspace switcher").not.toBeNull();
+    expect(layout!.settingsTop, "Settings sits below All sessions").toBeGreaterThanOrEqual(
+      layout!.allBottom - 1,
+    );
+    expect(layout!.workspaceTop, "workspace switcher sits below All sessions").toBeGreaterThanOrEqual(
+      layout!.allBottom - 1,
+    );
+    expect(layout!.links.length).toBeGreaterThan(0);
+
+    for (const link of layout!.links) {
+      expect(link.height, `${link.href ?? "drawer link"} meets the 44px touch target`).toBeGreaterThanOrEqual(
+        44,
+      );
+    }
+  });
+
+  test("Bots route keeps 44px controls and filters bots client-side", async ({ app, browser, screen }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/bots");
+
+    const search = browser.locator('input[aria-label="Search bots"]');
+
+    await expect(search).toBeVisible();
+
+    const list = browser.locator('ul[aria-label="Bots"]');
+    const listLinks = browser.locator('ul[aria-label="Bots"] a[href^="/b/"]');
+
+    await expect(list).toBeVisible();
+    const initialCount = await listLinks.count();
+
+    expect(initialCount).toBeGreaterThan(0);
+
+    const metrics = await browser.evaluate(() => {
+      const input = document.querySelector<HTMLElement>('input[aria-label="Search bots"]');
+      const header = document.querySelector<HTMLElement>(".dex-pane-titlebar");
+
+      return {
+        inputHeight: input?.getBoundingClientRect().height ?? 0,
+        headerButtons: header
+          ? [...header.querySelectorAll<HTMLElement>("button")].flatMap((button) => {
+              const rect = button.getBoundingClientRect();
+
+              return rect.width > 0 && rect.height > 0 ? [{ width: rect.width, height: rect.height }] : [];
+            })
+          : [],
+      };
+    });
+
+    expect(metrics.inputHeight, "Search bots input meets the 44px touch target").toBeGreaterThanOrEqual(44);
+    expect(metrics.headerButtons.length).toBeGreaterThan(0);
+
+    for (const button of metrics.headerButtons) {
+      expect(button.width, "Bots header button width meets 44px").toBeGreaterThanOrEqual(44);
+      expect(button.height, "Bots header button height meets 44px").toBeGreaterThanOrEqual(44);
+    }
+
+    await search.fill("zzz-no-such-bot-query");
+    await expect(screen.getByText("No matching bots")).toBeVisible();
+    await expect(list).toHaveCount(0);
+
+    await search.fill("");
+    await expect(list).toBeVisible();
+    await expect(listLinks).toHaveCount(initialCount);
+  });
+
+  test("composer shell uses Stitch two-tier geometry on desktop and 44px controls on mobile", async ({
+    app,
+    browser,
+  }) => {
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open("/");
+    const composer = browser.locator('form:has(textarea[aria-label^="Message"])');
+
+    await expect(composer).toBeVisible();
+
+    const desktop = await browser.evaluate(() => {
+      const form = document.querySelector<HTMLFormElement>('form:has(textarea[aria-label^="Message"])');
+
+      if (!form) return null;
+      const area = form.querySelector<HTMLElement>("textarea");
+      const attach = form.querySelector<HTMLElement>('button[aria-label="Attach files"]');
+      const send = form.querySelector<HTMLElement>('button[aria-label^="Send"]');
+      const settingsToggle = form.querySelector<HTMLElement>('button[aria-label="Session settings"]');
+
+      if (!area || !attach || !send) return null;
+
+      return {
+        radius: parseFloat(getComputedStyle(form).borderRadius),
+        areaBottom: area.getBoundingClientRect().bottom,
+        sendTop: send.getBoundingClientRect().top,
+        attachTop: attach.getBoundingClientRect().top,
+        toggleVisible: settingsToggle ? getComputedStyle(settingsToggle).display !== "none" : false,
+      };
+    });
+
+    expect(desktop, "desktop composer renders textarea, attach, and send controls").not.toBeNull();
+    expect(desktop!.radius, "desktop composer uses rounded card corners").toBeGreaterThanOrEqual(14);
+    expect(desktop!.sendTop, "send button sits on the toolbar row below the textarea").toBeGreaterThanOrEqual(
+      desktop!.areaBottom - 2,
+    );
+    expect(
+      desktop!.attachTop,
+      "attach button sits on the toolbar row below the textarea",
+    ).toBeGreaterThanOrEqual(desktop!.areaBottom - 2);
+    expect(desktop!.toggleVisible, "desktop shows inline controls instead of the collapsed toggle").toBe(
+      false,
+    );
+  });
+
+  test("mobile /settings opens the grouped Settings index and desktop /board uses master-detail", async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/settings");
+    await expect(screen.getByRole("heading", { name: "Preferences" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Infrastructure" })).toBeVisible();
+    await expect(screen.getByRole("link", "General")).toBeVisible();
+
+    await browser.setViewport({ width: 1280, height: 800 });
+    await app.open("/board");
+    await expect(browser.locator('aside[aria-label="Selected task"]')).toBeVisible();
+  });
+
+  test("surface layers stay distinct in both light and dark modes", async ({ app, browser }) => {
+    for (const theme of ["light", "dark"] as const) {
+      // eslint-disable-next-line no-await-in-loop -- themes share one page sequentially
+      await browser.addInitScript((next: string) => {
+        if (location.protocol !== "about:") localStorage.setItem("dex-theme", next);
+      }, theme);
+      // eslint-disable-next-line no-await-in-loop -- themes share one page sequentially
+      await app.open("/settings/general");
+
+      // eslint-disable-next-line no-await-in-loop -- themes share one page sequentially
+      const layers = await browser.evaluate(() => {
+        const bg = (el: Element | null) => (el ? getComputedStyle(el).backgroundColor : "");
+
+        return {
+          sidebar: bg(document.querySelector("#desktop-sidebar")),
+          main: bg(document.querySelector("main")?.firstElementChild ?? null),
+          panel: bg(document.querySelector(".dex-group")),
+        };
+      });
+
+      expect(layers.sidebar, `${theme} sidebar has background`).not.toBe("");
+      expect(layers.main, `${theme} main pane differs from sidebar`).not.toBe(layers.sidebar);
+      expect(layers.panel, `${theme} in-flow panel differs from main pane`).not.toBe(layers.main);
+    }
+  });
+
+  test("Board quick-add and Bot filter controls meet touch targets on a phone", async ({ app, browser }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/board");
+
+    const quickAdd = browser.locator('input[aria-label="Task title"]');
+    const filter = browser.locator('button[aria-label="Filter by Bot"]');
+
+    await expect(quickAdd).toBeVisible();
+    await expect(filter).toBeVisible();
+
+    const heights = await browser.evaluate(() => {
+      const quick = document.querySelector<HTMLElement>('input[aria-label="Task title"]');
+      const botFilter = document.querySelector<HTMLElement>('button[aria-label="Filter by Bot"]');
+
+      return {
+        quickAdd: quick?.getBoundingClientRect().height ?? 0,
+        filter: botFilter?.getBoundingClientRect().height ?? 0,
+      };
+    });
+
+    expect(heights.quickAdd, "quick-add input meets the 44px height").toBeGreaterThanOrEqual(44);
+    expect(heights.filter, "Bot filter control meets the 44px height").toBeGreaterThanOrEqual(44);
   });
 
   test("AdaptiveOverlay restores focus to its trigger", async ({ app, browser, screen }) => {

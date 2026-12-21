@@ -56,29 +56,32 @@ metadata ink. The native shell keeps platform faces for its own chrome
 (see §5 dual-track).
 
 **Surfaces and layering.** Separate hierarchy with three conceptual surface
-roles mapped to shipped tokens: **canvas** (`bg-sidebar` behind everything,
-`bg-background` as the page field), **surface** (`bg-card`), and **elevated**
-(`bg-popover`). Light stacks canvas deepest (`background` gray.4, `sidebar`
-gray.2, `card`/`popover` gray.1); Dark rises (`sidebar` gray.1, `background`
-gray.3, `card` gray.4, `popover` gray.5). Panels use large radii (16px groups,
-24px composer) with a hairline border so layers read even where two steps
-are close. Shadows are reserved for floating surfaces (overlays, the
-composer-adjacent activity island, listboxes); in-flow containers separate
-by background step, border, or spacing, so only one group on a page reads
-as emphasized. Every screen
+roles mapped to shipped tokens: **sidebar** (`bg-sidebar` behind `body`,
+desktop left navigation, and Mobile Web page canvas), **card** (`bg-card` as
+the desktop main pane and Mobile Web elevated cards; in-flow desktop panels
+step to `bg-sidebar` in Light and `bg-background` in Dark), and **elevated**
+(`bg-popover`). Panels use large radii (16px groups, 16px–20px composer) with
+a hairline border so layers read clearly in both Light and Dark. Shadows are
+reserved for floating surfaces (overlays, the composer-adjacent activity
+island, listboxes); in-flow containers separate by background step, border,
+or spacing, so only one group on a page reads as emphasized. Every screen
 names itself with a desktop content title of at least 24px at display weight
 (560 or heavier) and shows at least two distinguishable background layers;
-flat single-step screens fail the design contract check.
+flat single-step screens fail the design contract check. On Mobile Web
+(`< 640px`), the 56px header holds the single centered page title and the
+content `<h1>` stays visually hidden (`sr-only`) to avoid duplicate headings.
 
 **Actions and selection.** The primary action is a near-black pill
 (`primary` = `gray.12`, foreground `gray.1`; Dark inverts through the dark
 scale). One primary action per screen or modal context. Selected rows and
 hover wells use the neutral accent tint (`accent`/`sidebar-accent` = gray.3
 Light, gray.4 Dark, ink `gray.12`), so selection is a step change, not a brand
-color. The composer is a rounded pill shell; its send action is the Chat
-screen's primary action, and the running stop action uses the same primary
-fill. User messages are inverted bubbles (`bg-foreground` / `text-background`):
-near-black with light text in Light, near-white with dark text in Dark.
+color. The desktop composer is a two-tier rounded card (`rounded-2xl`): a
+full-width multiline textarea sits above a toolbar with attach, inline
+session controls, and the solid `primary` Send action. On narrow mobile
+panes, it collapses to a compact single-row bar with 44×44 touch targets and
+a settings toggle. User messages use muted neutral bubbles (`bg-muted` /
+`text-foreground`) in both Light and Dark, avoiding heavy inverted blocks.
 
 **State and avatars.** Status color is spent only on state: solid step-9 dots
 and step-3 tint surfaces (`green`, `amber`, `red` families), plus the shared
@@ -535,20 +538,39 @@ sets the order of the shell and workspace changes.
 - **Unified responsive shell:** Web and native (`apps/native`) use the same
   three size tiers across macOS, iOS, iPadOS, and Android:
   - **Mobile** (`width < 640` or `height < 500`): iOS and Android show bottom
-    tabs for Bots, Board, Integrations, and Settings on root pages. On
-    iPhone the header is a navigation stack (Back, one Bot/Session title,
-    trailing icons) with no sidebar drawer. Web keeps the top-left toggle;
-    below `sm` it opens a full-screen navigation sheet instead of a drawer.
-    Other platforms keep their existing drawer path.
-  - **Pad** (`640 <= width < 1024` and `height >= 500`): touch hosts (iOS and
-    Android tablets, coarse-pointer Web) dock a fixed 320-360pt/px sidebar on
-    the left beside the page, with no icon rail and no covering drawer.
-    Pointer hosts keep a docked 56pt/px icon rail; only Web and macOS also
-    have a drawer there.
-  - **Desktop** (`width >= 1024` and `height >= 500`): a docked sidebar.
-    On iOS and Android it stays open, clamped to the same 320-360pt/px band
-    as Pad. On macOS, let NSGo own the title bar, menus, and window material.
-    Keep the main pane and narrow drawer opaque.
+    tabs for Bots, Board, Integrations, and Settings on root pages. Web keeps
+    the top-left toggle; below `sm` it opens a full-screen navigation sheet.
+  - **Pad** (`640 <= width < 1024` and `height >= 500`): iPad and
+    coarse-pointer Web dock a fixed 340pt/px sidebar on the left beside the
+    page. Other platforms keep a docked or covering navigation path.
+  - **Desktop** (`width >= 1024` and `height >= 500`): a docked sidebar. On
+    macOS, let NSGo own the title bar, menus, and window material. Keep the
+    main pane and narrow drawer opaque.
+- **Mobile / iPhone:** Show `< Bots` back on both Main and child Chat. The
+  centered two-line Chat header trigger (`Bot name` plus `Main chat` or the
+  session title) opens the Sessions bottom sheet: grab handle, `<Bot> sessions`
+  title, primary `New session`, `Search sessions`, and `All sessions` /
+  `Needs you` / `Running` filter chips. Show one trailing `More (...)` menu with
+  shipped actions only (`New session`, `Artifacts`, `Bot settings`, and
+  `Remote desktop` when available). Show one `+` (`Create Bot`) on the Bots root
+  header. The mobile Web drawer keeps an anchored footer (CLI quota, workspace
+  switcher, Settings) below `All sessions`. Mobile headers use 56px (`h-14`).
+- **Pad / iPad:** Use a 340pt touch sidebar at the minimum and default width,
+  inside the 320-360pt band. Collapse it in landscape and persist the portrait
+  state without rebuilding the embedded WebView. Show Workspace roots (`Bots`,
+  `Board`, `Integrations`, `Settings`). On Settings routes, show inline
+  `General` / `Providers` / `Runners` / `About` sub-navigation inside the
+  sidebar.
+- **Desktop / macOS:** Collapse the sidebar into a 64pt Icon Rail with an
+  expand toggle, four workspace roots, Bot avatars, and a bottom quick switcher.
+  Use a 288pt narrow drawer and show `⌘1`-`⌘4` shortcut hints on the workspace
+  roots.
+- **Android Phone & Tablet:** Android Phone uses 48dp targets
+  (`shellSizes(cx).Target`), no orphan header divider, and parent/task metadata
+  inside the Sessions sheet. Use real Chat actions: `Artifacts`, `Runner` when
+  available, and a `⋮` More menu with `New session` and `Bot settings`. Android
+  Tablet uses an 84pt labelled Material 3 rail with an active pill and an
+  unclipped badge, plus a `collapse-drawer` / `open-drawer` toggle at 1280px.
 - **Workspace:** On iOS and Android, restore the last route per workspace.
   On first launch, open Bots in the Mobile tier. Otherwise, open Main Chat. Keep one warm
   `DexEmbedded/1` canvas per workspace for Chat, Board, Task Detail,
@@ -563,6 +585,11 @@ sets the order of the shell and workspace changes.
   mascot or uploaded image the Bot chose in its settings, else the mascot its
   ID hashes to, with the Dex teapot for the default Bot. Show the avatar beside
   Bot names in the sidebar, Bots list, Chat header, Board rows, and Task Detail.
+- **Bots.** Use 40px touch avatars, 52px touch rows, and an inline client-side
+  `Search bots` filter over `name`, `modelId`, and `provider`. Show the real
+  `bot.activity` summary with a `Running` pulse badge, 44px header buttons, and
+  row-shaped loading skeletons. Keep one `+` (`Create Bot`) on the Bots root
+  header.
 - **Sidebar and drawer.** Put Search at the top of the sidebar above the four
   global views: Board, Automations (`/automations`, with `?bot=$botId` filter),
   Artifacts, and Integrations. Put Create Bot in the Bots section title. Keep
@@ -608,9 +635,8 @@ sets the order of the shell and workspace changes.
   footer is an independent status area below a rule: CLI quota first, then the
   connected server/workspace row (with its connection dot) and Settings.
 - **Session navigation.** Use the left sidebar and drawer for session
-  navigation on every platform. There is no separate header Sessions button
-  or sheet; on native phones the sidebar toggle carries an orange badge
-  while anything Needs you.
+  navigation on Web and non-phone shells. Native phones use the Sessions
+  bottom sheet (not a drawer) for session navigation.
 - **Chat.** Use one left-aligned shell header where the Bot title is a
   `[BotAvatar + Bot name + ChevronDown]` dropdown menu across Main Chat, child
   Sessions, Task Sessions, Automation runs, and Bot sub-pages (`Main chat`,
@@ -631,13 +657,14 @@ sets the order of the shell and workspace changes.
   or errors), and exclusive focus cards for bot
   questions with a toggle to reveal the composer and a Stop
   action when stoppable. Inside the card, let the input grow with the draft.
-  Keep Session settings collapsed by default at every container width behind
-  the sliders button. When collapsed, place attachments (`+`), the input, the
-  sliders button, and the primary action on one row, aligned with the bottom of
-  the input. When expanded, give the input its own full-width row above every
-  button, and place attachments (`+`), the sliders button, the model and
-  thinking picker, Location, the 16px Context ring, and the primary action in
-  the row below it; settings wrap within that row on narrow widths.
+  Keep Session settings collapsed behind the sliders button on narrow panes
+  (`@max-lg/composer`) and visible inline on wide desktop composer cards
+  (`@lg/composer`). On wide desktop cards, place the full-width multiline
+  textarea above a toolbar row with attachments (`+`), inline model/location/
+  context controls, and the solid `primary` Send action. On narrow panes, keep
+  attachments (`+`), input, sliders toggle, and primary action on one compact
+  row with 44×44 touch targets; when expanded, move the input onto its own
+  full-width row above the controls.
   Location opens an `AdaptiveOverlay` for Runner selection and project browsing.
   Show the Context ring only when usage is available. The ring opens usage
   details. A single line without attachments takes about 54px with settings
@@ -660,7 +687,11 @@ sets the order of the shell and workspace changes.
   blocking errors, and their corrective actions visible. Make each primary
   touch target at least 44px wide and 44px high. Center Jump to latest on the
   transcript reading column above the composer. Use the same Web transcript and
-  composer in the browser and the canvas.
+  composer in the browser and the canvas. The composer uses a `rounded-2xl`
+  two-tier card on desktop (`@lg/composer`) and a compact `rounded-2xl` bar with
+  44×44 controls on narrow panes. Trace uses a muted pill collapsible trigger
+  (`bg-muted/70`, `rounded-xl`) and a bordered live running step card
+  (`rounded-xl border bg-card`).
 - **Artifacts.** Put the global `/artifacts` directory between Automations and
   Integrations. Use a collapsible list beside the preview on desktop and
   list-to-detail navigation with a Back control on phones. Keep standard
@@ -673,40 +704,41 @@ sets the order of the shell and workspace changes.
   scripts. See
   [the Artifact contract](docs/dev/files.md#artifacts-and-file-delivery).
 - **Settings.** Keep Global Settings focused on four system areas (`General`,
-  `Providers`, `Runners`, and `About`). On Web and desktop, open Settings
-  directly at General with Settings sub-navigation beside the page. On iOS and
-  Android, open `/settings` as a grouped navigation list, then push General,
-  Providers, Runners, or About as a child page with a Settings back control.
-  Keep Appearance, a compact native Workspace row when embedded, and Bot
-  defaults.
+  `Providers`, `Runners`, and `About`). On desktop Web, open Settings directly
+  at General and show the `Preferences` sub-navigation inside the main left
+  sidebar (no nested second sidebar). On Mobile Web (`< 48rem`), iOS, and
+  Android, open `/settings` as a grouped navigation list (`Preferences`,
+  `Infrastructure`, `About`), then push General, Providers, Runners, or About
+  with a Settings back control. Render `AppearanceSegments` as a 3-column
+  card selector (`System` / `Light` / `Dark`). Use 44px touch targets on
+  Settings pages and 52px touch rows on the Bot Profile `CapabilitiesSection`.
+  Keep a compact native Workspace row when embedded, and Bot defaults.
 - **Integrations.** Put `MCP`, `Skills`, `Plugins`, and `Secrets` in the
   top-level `Integrations` directory and in each Bot's `Integrations` page as
   four tabs (`MCP | Skills | Plugins | Secrets`) so all capability extensions
   and secret configuration live in one place. Keep `/settings/secrets` and
-  `/b/$botId/secrets` as redirects to the Secrets tab.
+  `/b/$botId/secrets` as redirects to the Secrets tab. Lead the MCP view with
+  search, status pills (`All`, `Connected`, `Needs attention`), an attention
+  banner when any server fails or needs OAuth, and connected server cards;
+  collapse official presets behind an explicit toggle unless searching or
+  filtering by category. Use 44px touch targets and an icon-only `+` button on
+  narrow viewports; hide that button on embedded native mobile.
 - **Bot Profile.** Render Bot settings (`/b/$botId/bot`) as a single-column
   profile page with no top sub-navigation bar: Profile & Model, Instructions,
   inline Channels (drilling into per-channel setup), one Capabilities row
   (drilling into Bot Integrations, which stays inside the Bot and shows
   inherited shared entries alongside Bot overrides), and Delete. Show clickable
   `Bot / Settings / Page` breadcrumbs on both Web and native shells.
-- **Board.** Use a wide page (`max-w-[1120px]`) with one quick-add bar and a
-  3-layer "ball in whose court" layout:
-  1. Full-width **Needs you** at the top (the amber focal surface — the shared needs-you state token,
-     hidden when empty): owns every `in_review` task, open `needs_attention`
-     tasks, `ask_user` questions, unconfigured
-     Automations, and held events, with an accurate non-duplicated count.
-  2. Spacious 2-column open work below (**In Progress** on the left for active
-     `in_progress` tasks; **Up Next** on the right for `ready` tasks). Hide
-     empty columns so a single active column fills the width and two columns
-     share a 50/50 split. Do not render a standalone `Blocked` strip; pin
-     `blocked` tasks to the top of their own column with an urgent status
-     badge. Map the derived `workState` values into 4 Board labels (**In
-     progress**, **Blocked**, **In review**, **Needs attention**). Use scannable
-     task cards (key, relative update time, title, optional one-line goal
-     preview, assignee avatar and name, and status badge).
-  3. **Updates** (when present) and **Completed** (`done` and `cancelled`,
-     collapsed by default using compact single-line rows) at the bottom.
+- **Board.** On desktop (`lg:`), render a Stitch master-detail split: a
+  `380px` left task list column (with `QuickAddTask`, `Needs you`,
+  `In Progress`, `Up Next`, `Updates`, and collapsed `Completed` groups) beside
+  a right-hand `TaskDetailPane` driven by `?task=<key>`. On narrow viewports,
+  show the single-column list and navigate directly to `/board/$taskKey` (with
+  a sticky bottom `Open session` primary action). Keep one visible `Board`
+  heading on desktop (`#page-title` in the list column, empty pane title bar)
+  and a centered `Board` header on Mobile Web. Add a `Filter by Bot` dropdown
+  (`?bot=<id>`), a mobile 2-column bulk action bar, a 44px quick-add input, and
+  the `ReasonTag` dot marker.
 - **Task Detail.** Place a compact Status & Action Bar at the top (Status,
   Assignee Bot, Board state pill, Delivery session, Stop delivery, Updated time,
   and short attention/next-check facts). Place the Blocker banner at the top of
@@ -719,6 +751,9 @@ sets the order of the shell and workspace changes.
   Show **In Review** as the current status only after the Task Session submits
   its result. Omit it from the list of transitions. Use the question card for
   explicit answers. **Send** in the Timeline leaves open questions unchanged.
+  Group sections in `dex-group` cards (`rounded-2xl` /
+  `dex-touch:rounded-dex-group`), show one deduplicated primary `StatusBadge`,
+  and keep 44px touch targets.
 
 ## 7. Motion and verification
 
@@ -759,7 +794,7 @@ Run token generation and token/contrast/layout lint first. Download Stitch HTML 
 
 The four Stitch color roles are `dark.background`, `dark.card`, `orange-solid`, and `orange-tint`. They must resolve through `apps/web/theme/tokens.json` and generated Web CSS and Native Go files. A mismatch blocks approval until the screen is regenerated or its HTML is corrected.
 
-## 6. Shared kernel and platform Shell contract
+## 9. Shared kernel and platform Shell contract
 
 The shared product kernel owns product state and stable Action IDs. The platform Shell owns OS chrome, Back dispatch, overlays, and host capabilities. Business components consume capabilities and contracts. They do not branch on platform names.
 
