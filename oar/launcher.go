@@ -50,38 +50,39 @@ func (p *CLIProcess) Stop(graceful bool) CLIResult {
 	return p.stop(graceful)
 }
 
-// StartCLI starts one OAR CLI invocation. Supported Codex runs use the Go OAR
-// app-server adaptor when codex is available in the launch environment; all
-// other invocations run the configured OAR executable.
+// StartCLI starts one OAR CLI invocation. A Codex run request for an OAR
+// executable always uses the Go OAR app-server adaptor. Other invocations run
+// the configured OAR executable.
 func StartCLI(ctx context.Context, spec CLISpec) (*CLIProcess, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if run, codexPath, ok := goCodexRun(spec); ok {
-		proc, err := startGoCodexCLI(ctx, spec, run, codexPath)
-		if err == nil {
-			return proc, nil
+	run, ok, err := goCodexRun(spec)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		codexPath, err := lookupExecutable("codex", spec.Env)
+		if err != nil {
+			return nil, fmt.Errorf("oar: codex executable unavailable: %w", ErrNotFound)
 		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
+		return startGoCodexCLI(ctx, spec, run, codexPath)
 	}
 	return startProgramCLI(ctx, spec)
 }
 
-func goCodexRun(spec CLISpec) (RunSpec, string, bool) {
+func goCodexRun(spec CLISpec) (RunSpec, bool, error) {
 	if filepath.Base(spec.Program) != "oar" || len(spec.Args) == 0 || spec.Args[0] != "run" {
-		return RunSpec{}, "", false
+		return RunSpec{}, false, nil
 	}
 	run, err := ParseRunArgs(spec.Args)
-	if err != nil || run.Runtime != "codex" {
-		return RunSpec{}, "", false
-	}
-	codexPath, err := lookupExecutable("codex", spec.Env)
 	if err != nil {
-		return RunSpec{}, "", false
+		return RunSpec{}, false, err
 	}
-	return run, codexPath, true
+	if run.Runtime != "codex" {
+		return RunSpec{}, false, nil
+	}
+	return run, true, nil
 }
 
 func startGoCodexCLI(ctx context.Context, spec CLISpec, runSpec RunSpec, codexPath string) (*CLIProcess, error) {
