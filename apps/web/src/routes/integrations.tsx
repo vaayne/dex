@@ -117,15 +117,26 @@ export function IntegrationsPage({
       toolbar={<IntegrationTabs mode={mode} onSectionChange={onSectionChange} />}
       actions={
         mode === "mcp" && !isEmbeddedNativeMobile() ? (
-          <Button
-            size="sm"
-
-            aria-label="Add MCP server"
-            className="max-sm:px-2 max-sm:text-xs dex-touch:h-10 dex-touch:rounded-lg"
-            onClick={(event) => openMcp(event.currentTarget)}
-          >
-            <Plus aria-hidden /> Add MCP server
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Add MCP server"
+              className="size-11 rounded-lg sm:hidden"
+              onClick={(event) => openMcp(event.currentTarget)}
+            >
+              <Plus aria-hidden />
+            </Button>
+            <Button
+              size="sm"
+              aria-label="Add MCP server"
+              className="hidden sm:inline-flex pointer-coarse:min-h-11"
+              onClick={(event) => openMcp(event.currentTarget)}
+            >
+              <Plus aria-hidden />
+              <span>Add MCP server</span>
+            </Button>
+          </>
         ) : undefined
       }
     >

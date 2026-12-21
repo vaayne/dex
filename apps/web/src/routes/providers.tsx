@@ -266,13 +266,19 @@ function ProviderCard({
             </Badge>
           ) : null}
         </div>
-        <Button size="xs" variant="ghost" onClick={onEdit} aria-label={`Edit ${p.name}`}>
+        <Button
+          size="xs"
+          variant="ghost"
+          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+          onClick={onEdit}
+          aria-label={`Edit ${p.name}`}
+        >
           Edit
         </Button>
         <Button
           size="xs"
           variant="ghost"
-          className="text-red"
+          className="max-sm:min-h-11 pointer-coarse:min-h-11 text-red"
           onClick={onRemove}
           aria-label={`Remove ${p.name}`}
         >
@@ -288,6 +294,7 @@ function ProviderCard({
               <Button
                 size="xs"
                 variant="secondary"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
                 disabled={retry.isPending}
                 onClick={() =>
                   retry.mutate({

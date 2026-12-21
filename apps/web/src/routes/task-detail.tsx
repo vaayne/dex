@@ -54,18 +54,28 @@ import {
   statusLabel,
 } from "../lib/tasks";
 import { errorText, refreshSessions } from "../lib/queries";
-import { newId } from "../lib/utils";
+import { cn, newId } from "../lib/utils";
 
 class TaskConflict extends Error {}
 
 type ActiveDialog = "rename" | null;
 
+type TaskPrimaryStatus = { status: StatusBadgeStatus; label: string };
+
 export function TaskDetailPage({ taskKey }: { taskKey: string }) {
+  return <TaskDetailPane taskKey={taskKey} />;
+}
+
+export function TaskDetailPane({ taskKey, embedded = false }: { taskKey: string; embedded?: boolean }) {
   const detail = useQuery(getTaskOptions({ path: { taskKey } }));
   const bots = useQuery(listBotsOptions()).data?.bots ?? [];
 
   if (detail.isPending) {
-    return (
+    return embedded ? (
+      <div className="p-2">
+        <Loading />
+      </div>
+    ) : (
       <FramedPage
         breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
@@ -76,7 +86,9 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
   }
 
   if (detail.isError || !detail.data) {
-    return (
+    return embedded ? (
+      <Failure title="Could not load task" error={detail.error} retry={() => void detail.refetch()} />
+    ) : (
       <FramedPage
         breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={taskKey} />}
         title={taskKey}
@@ -86,10 +98,18 @@ export function TaskDetailPage({ taskKey }: { taskKey: string }) {
     );
   }
 
-  return <TaskWorkspace detail={detail.data} bots={bots} />;
+  return <TaskWorkspace detail={detail.data} bots={bots} embedded={embedded} />;
 }
 
-function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
+function TaskWorkspace({
+  detail,
+  bots,
+  embedded = false,
+}: {
+  detail: TaskDetail;
+  bots: Bot[];
+  embedded?: boolean;
+}) {
   const { task } = detail;
   const open = !isClosed(task.status);
   const client = useQueryClient();
@@ -107,6 +127,13 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
 
   const assignee = botOf(task.assigneeBotId);
   const deliverables = taskDeliverables(detail.entries);
+  const latestSession = latestTaskSession(detail.sessions);
+
+  const sessionTarget = task.responsibleSessionId
+    ? { botId: task.assigneeBotId, sessionId: String(task.responsibleSessionId) }
+    : latestSession
+      ? { botId: latestSession.botId, sessionId: String(latestSession.sessionId) }
+      : undefined;
 
   const hasContext = detail.sessions.length > 0 || detail.links.length > 0 || deliverables.length > 0;
 
@@ -128,6 +155,43 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
     onSuccess: () => invalidateTasks(client),
   });
 
+  const actionsMenu = (
+    <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Task actions"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11 max-sm:min-w-11 pointer-coarse:min-w-11"
+          >
+            <MoreHorizontal className="size-4" />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuItem onClick={() => setDialog("rename")}>Rename task</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {open ? (
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={patchTask.isPending}
+            onClick={() => patchTask.mutate({ status: "cancelled" })}
+          >
+            Cancel task
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem
+            disabled={patchTask.isPending}
+            onClick={() => patchTask.mutate({ status: "in_progress" })}
+          >
+            Reopen task
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   const mainColumn = (
     <div className="min-w-0 space-y-6">
       <BlockerActionCard detail={detail} />
@@ -138,71 +202,46 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
     </div>
   );
 
-  return (
-    <FramedPage
-      wide={hasContext}
-      breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
-      title={task.title}
-      badge={
-        <Badge variant="outline" className="font-mono text-xs font-normal">
-          {task.key}
-        </Badge>
-      }
-      actions={
-        <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
-          <DropdownMenuTrigger
-            render={
-              <Button variant="ghost" size="icon-sm" aria-label="Task actions">
-                <MoreHorizontal className="size-4" />
-              </Button>
-            }
-          />
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={() => setDialog("rename")}>Rename task</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {open ? (
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={patchTask.isPending}
-                onClick={() => patchTask.mutate({ status: "cancelled" })}
-              >
-                Cancel task
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem
-                disabled={patchTask.isPending}
-                onClick={() => patchTask.mutate({ status: "in_progress" })}
-              >
-                Reopen task
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      }
-    >
-      <div className="space-y-6">
-        <TaskPropertyStrip
-          task={task}
-          assignee={assignee}
-          bots={bots}
-          latestSession={latestTaskSession(detail.sessions)}
-          pending={patchTask.isPending}
-          onPatch={(changes) => patchTask.mutate(changes)}
-        />
+  const body = (
+    <div className="space-y-6">
+      <TaskPropertyStrip
+        task={task}
+        assignee={assignee}
+        bots={bots}
+        latestSession={latestSession}
+        pending={patchTask.isPending}
+        onPatch={(changes) => patchTask.mutate(changes)}
+      />
 
-        {patchTask.error ? <Failure title="Could not update task" error={patchTask.error} /> : null}
+      {patchTask.error ? <Failure title="Could not update task" error={patchTask.error} /> : null}
 
-        {hasContext ? (
-          <div className="space-y-6 xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0">
-            {mainColumn}
-            <aside aria-label="Task context" className="min-w-0 space-y-3">
-              <TaskContextCards detail={detail} deliverables={deliverables} />
-            </aside>
-          </div>
-        ) : (
-          mainColumn
-        )}
-      </div>
+      {hasContext ? (
+        <div
+          className={cn(
+            "space-y-6",
+            !embedded && "xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-6 xl:space-y-0",
+          )}
+        >
+          {mainColumn}
+          <aside aria-label="Task context" className="min-w-0 space-y-3">
+            <TaskContextCards detail={detail} deliverables={deliverables} />
+          </aside>
+        </div>
+      ) : (
+        mainColumn
+      )}
+
+      {!embedded && sessionTarget ? (
+        <div className="sticky bottom-0 -mx-4 border-t border-border bg-sidebar px-4 py-3 sm:hidden">
+          <Link
+            to="/b/$botId/s/$sessionId"
+            params={sessionTarget}
+            className="flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground"
+          >
+            Open session
+          </Link>
+        </div>
+      ) : null}
 
       {dialog === "rename" ? (
         <RenameDialog
@@ -215,6 +254,57 @@ function TaskWorkspace({ detail, bots }: { detail: TaskDetail; bots: Bot[] }) {
           }}
         />
       ) : null}
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="mx-auto w-full max-w-[760px] space-y-5">
+        <header className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="font-mono text-xs font-normal">
+                {task.key}
+              </Badge>
+              <span className="text-xs text-muted-foreground">
+                Updated {formatDistanceToNow(task.updatedAt, { addSuffix: true })}
+              </span>
+            </div>
+            <h2 className="text-2xl leading-tight font-dex-display tracking-[-0.02em] text-foreground [overflow-wrap:anywhere]">
+              {task.title}
+            </h2>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {sessionTarget ? (
+              <Link
+                to="/b/$botId/s/$sessionId"
+                params={sessionTarget}
+                className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                Open session
+              </Link>
+            ) : null}
+            {actionsMenu}
+          </div>
+        </header>
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <FramedPage
+      wide={hasContext}
+      breadcrumb={<HeaderBreadcrumb items={[{ label: "Board", to: "/board" }]} current={task.key} />}
+      title={task.title}
+      badge={
+        <Badge variant="outline" className="font-mono text-xs font-normal">
+          {task.key}
+        </Badge>
+      }
+      actions={actionsMenu}
+    >
+      {body}
     </FramedPage>
   );
 }
@@ -227,6 +317,27 @@ function statusDotClass(status: TaskStatus) {
   if (status === "ready") return "size-2 shrink-0 rounded-full border-[1.5px] border-foreground/65";
 
   return "size-2 shrink-0 rounded-full bg-muted-foreground/40";
+}
+
+function taskPrimaryStatus(task: TaskSummary): TaskPrimaryStatus {
+  // Closed states win over live work states, and blocked work becomes the primary status tone.
+  if (isClosed(task.status)) return { status: task.status, label: statusLabel[task.status] };
+
+  if (task.blocked) return { status: "blocked", label: "Blocked" };
+
+  if (task.workState) {
+    const label = boardState(task.workState);
+
+    if (label === "In progress") return { status: "in_progress", label };
+
+    if (label === "In review") return { status: "in_review", label };
+
+    if (label === "Blocked") return { status: "blocked", label };
+
+    return { status: "needs_attention", label };
+  }
+
+  return { status: task.status, label: statusLabel[task.status] };
 }
 
 function TaskPropertyStrip({
@@ -251,17 +362,17 @@ function TaskPropertyStrip({
   useNativeBackOverlay(assigneeOpen, () => setAssigneeOpen(false));
   const validNext = nextStatuses(task.status);
   const statusOptions: TaskStatus[] = [task.status, ...validNext];
-  const stateLabel = task.workState ? boardState(task.workState) : null;
+  const primaryStatus = taskPrimaryStatus(task);
 
   const pillClass =
     "inline-flex h-8 max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
 
   return (
-    <div className="space-y-2.5 rounded-lg border border-border bg-muted/25 p-3">
+    <div className="dex-group space-y-2.5 rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group">
       <div className="flex flex-wrap items-center gap-2">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Status">
-            <StatusBadge status={task.status} size="sm" />
+            <StatusBadge status={primaryStatus.status} label={primaryStatus.label} size="sm" />
             <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-44 p-1">
@@ -282,7 +393,7 @@ function TaskPropertyStrip({
 
                   if (option !== task.status && option !== "in_review") onPatch({ status: option });
                 }}
-                className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+                className="flex w-full max-sm:min-h-11 pointer-coarse:min-h-11 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
                 <span className="inline-flex items-center gap-2">
                   <span aria-hidden className={statusDotClass(option)} />
@@ -310,7 +421,7 @@ function TaskPropertyStrip({
 
                   if (bot.id !== task.assigneeBotId) onPatch({ assigneeBotId: bot.id });
                 }}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+                className="flex w-full max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               >
                 <BotAvatar bot={bot} className="size-5 text-xs" />
                 <span className="min-w-0 flex-1 truncate">{bot.name}</span>
@@ -319,23 +430,6 @@ function TaskPropertyStrip({
             ))}
           </PopoverContent>
         </Popover>
-
-        {stateLabel && stateLabel !== statusLabel[task.status] ? (
-          <StatusBadge
-            status={
-              (stateLabel === "In progress"
-                ? "in_progress"
-                : stateLabel === "In review"
-                  ? "in_review"
-                  : stateLabel === "Blocked"
-                    ? "blocked"
-                    : "needs_attention") satisfies StatusBadgeStatus
-            }
-            label={stateLabel}
-          />
-        ) : task.blocked ? (
-          <StatusBadge status="blocked" />
-        ) : null}
 
         {task.responsibleSessionId ? (
           <Link
@@ -387,6 +481,7 @@ function TaskPropertyStrip({
             <Button
               size="xs"
               variant="destructive"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
               disabled={pending}
               onClick={() => {
                 setConfirmForceClose(false);
@@ -395,7 +490,12 @@ function TaskPropertyStrip({
             >
               Force close
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => setConfirmForceClose(false)}>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              onClick={() => setConfirmForceClose(false)}
+            >
               Cancel
             </Button>
           </div>
@@ -422,7 +522,10 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
   const collapsible = isLongBrief([task.acceptanceResult, task.goal, task.acceptanceCriteria]);
 
   return (
-    <section aria-label="Brief" className="rounded-lg border border-border bg-card p-3.5">
+    <section
+      aria-label="Brief"
+      className="dex-group rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
+    >
       <dl
         className={
           collapsible && !expanded ? "max-h-28 space-y-3 overflow-hidden text-sm" : "space-y-3 text-sm"
@@ -519,7 +622,7 @@ function BlockerActionCard({ detail }: { detail: TaskDetail }) {
   return (
     <section
       aria-label={detail.task.blocked ? "Blocked" : "Questions"}
-      className="space-y-3 rounded-lg border border-orange/30 bg-orange-tint/40 p-4"
+      className="dex-group space-y-3 rounded-2xl border border-orange/30 bg-orange-tint/40 p-4 dex-touch:rounded-dex-group"
     >
       {waits.map((wait) => {
         const monitorId = wait.monitorId;
@@ -582,52 +685,54 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
   return (
     <div className="space-y-3">
       {hasRuns ? (
-        <div className="rounded-lg border border-border bg-card">
-          {detail.sessions.length > 0 ? (
-            <section aria-label="Sessions" className="p-3.5">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <MessageSquare className="size-3.5" aria-hidden />
-                <span>Sessions</span>
-                <span className="font-mono">{detail.sessions.length}</span>
-              </div>
-              <ul className="divide-y divide-border/70">
-                {detail.sessions.map((session) => (
-                  <li
-                    key={session.sessionId}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0"
+        <section
+          aria-label="Sessions"
+          className="dex-group rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
+        >
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <MessageSquare className="size-3.5" aria-hidden />
+            <span>Sessions</span>
+            <span className="font-mono">{detail.sessions.length}</span>
+          </div>
+          <ul className="divide-y divide-border/70">
+            {detail.sessions.map((session) => (
+              <li
+                key={session.sessionId}
+                className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden
+                    className={
+                      session.state === "running"
+                        ? "size-2 shrink-0 rounded-full bg-green-solid"
+                        : "size-2 shrink-0 rounded-full bg-muted-foreground/35"
+                    }
+                  />
+                  <Link
+                    to="/b/$botId/s/$sessionId"
+                    params={{ botId: session.botId, sessionId: String(session.sessionId) }}
+                    className="truncate font-medium text-foreground hover:underline"
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        aria-hidden
-                        className={
-                          session.state === "running"
-                            ? "size-2 shrink-0 rounded-full bg-green-solid"
-                            : "size-2 shrink-0 rounded-full bg-muted-foreground/35"
-                        }
-                      />
-                      <Link
-                        to="/b/$botId/s/$sessionId"
-                        params={{ botId: session.botId, sessionId: String(session.sessionId) }}
-                        className="truncate font-medium text-foreground hover:underline"
-                      >
-                        {session.title || "Untitled session"}
-                      </Link>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                      <span>{session.botName}</span>
-                      <span aria-hidden>·</span>
-                      <span className="capitalize">{session.state}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </div>
+                    {session.title || "Untitled session"}
+                  </Link>
+                </div>
+                <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                  <span>{session.botName}</span>
+                  <span aria-hidden>·</span>
+                  <span className="capitalize">{session.state}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       {deliverables.length > 0 ? (
-        <section aria-label="Deliverables" className="rounded-lg border border-border bg-card p-3.5 text-sm">
+        <section
+          aria-label="Deliverables"
+          className="dex-group rounded-2xl border border-border bg-card p-3.5 text-sm sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
+        >
           <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <FileText className="size-3.5" aria-hidden />
             <span>Deliverables</span>
@@ -640,7 +745,10 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
       ) : null}
 
       {hasLinks ? (
-        <section aria-label="Links" className="rounded-lg border border-border bg-card p-3.5 text-sm">
+        <section
+          aria-label="Links"
+          className="dex-group rounded-2xl border border-border bg-card p-3.5 text-sm sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
+        >
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               <Link2 className="size-3.5" aria-hidden />
@@ -770,7 +878,7 @@ function TaskTimeline({
                       : "absolute top-3.5 -left-5 size-2 rounded-full bg-foreground/75"
                   }
                 />
-                <div className="overflow-hidden rounded-lg border border-border bg-card">
+                <div className="dex-group overflow-hidden rounded-2xl border border-border bg-card sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3.5 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {bot ? <BotAvatar bot={bot} className="size-5 text-xs" /> : null}
@@ -884,7 +992,7 @@ export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assi
   return (
     <div className="space-y-2">
       <form
-        className="space-y-2.5 rounded-lg border border-border bg-card p-3.5 transition-shadow focus-within:ring-1 focus-within:ring-ring"
+        className="dex-group space-y-2.5 rounded-2xl border border-border bg-card p-3.5 transition-shadow focus-within:ring-1 focus-within:ring-ring sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -943,10 +1051,16 @@ function RenameDialog({
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" disabled={pending} onClick={onClose}>
+          <Button
+            variant="ghost"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            disabled={pending}
+            onClick={onClose}
+          >
             Cancel
           </Button>
           <Button
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={!title.trim() || title.trim() === task.title || pending}
             onClick={() => void onSave(title.trim())}
           >

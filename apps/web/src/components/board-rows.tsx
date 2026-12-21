@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import type { TaskSummary } from "../api/generated/types.gen";
 import { type attentionItems, compactAgo } from "../lib/board-attention";
@@ -14,11 +15,15 @@ export function NeedsYouRows({
   groups,
   botOf,
   onNavigate,
+  selectedTaskKey,
+  onSelectTask,
 }: {
   items: ReturnType<typeof attentionItems>;
   groups: ReturnType<typeof partitionBoardTasks>;
   botOf: (id: string) => RowBotIdentity;
   onNavigate?: () => void;
+  selectedTaskKey?: string;
+  onSelectTask?: (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const { questions, setup, held: heldEvents } = items;
 
@@ -38,6 +43,8 @@ export function NeedsYouRows({
       {groups.inReview.map((task) => (
         <NeedsYouTaskRow
           onNavigate={onNavigate}
+          selected={selectedTaskKey === task.key}
+          onSelectTask={onSelectTask}
           key={task.id}
           task={task}
           bot={botOf(task.assigneeBotId)}
@@ -47,6 +54,8 @@ export function NeedsYouRows({
       {groups.needsAttention.map((task) => (
         <NeedsYouTaskRow
           onNavigate={onNavigate}
+          selected={selectedTaskKey === task.key}
+          onSelectTask={onSelectTask}
           key={task.id}
           task={task}
           bot={botOf(task.assigneeBotId)}
@@ -97,12 +106,15 @@ export const rowLinkClass = cn(
 export function ReasonTag({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
   return (
     <span
-      className={
-        muted
-          ? "shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-          : "shrink-0 rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
-      }
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-xs",
+        muted ? "bg-muted text-muted-foreground" : "bg-orange-tint font-medium text-orange",
+      )}
     >
+      <span
+        aria-hidden
+        className={cn("size-1.5 shrink-0 rounded-full", muted ? "bg-muted-foreground" : "bg-orange-solid")}
+      />
       {children}
     </span>
   );
@@ -132,10 +144,14 @@ function NeedsYouTaskRow({
   bot,
   kind,
   onNavigate,
+  selected = false,
+  onSelectTask,
 }: {
   task: TaskSummary;
   bot: RowBotIdentity;
   onNavigate?: () => void;
+  selected?: boolean;
+  onSelectTask?: (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => void;
   kind: "review" | "attention";
 }) {
   const reason =
@@ -151,28 +167,64 @@ function NeedsYouTaskRow({
       <Link
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
-        onClick={onNavigate}
+        aria-current={selected ? "page" : undefined}
+        onClick={(event) => {
+          onNavigate?.();
+          onSelectTask?.(task.key, event);
+        }}
         data-activity-row={onNavigate ? "" : undefined}
         data-board-row={!onNavigate || undefined}
-        className={onNavigate ? panelRow : rowLinkClass}
+        className={
+          onNavigate
+            ? panelRow
+            : cn(
+                rowLinkClass,
+                "max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 lg:flex-wrap lg:gap-x-2 lg:gap-y-1 lg:py-2.5",
+                selected && "lg:bg-card lg:ring-1 lg:ring-border",
+              )
+        }
       >
         {!onNavigate && (
           <>
-            <span aria-hidden className="size-2 shrink-0" />
-            <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>
+            <span aria-hidden className="size-2 shrink-0 max-sm:order-2 lg:order-2" />
+            <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground max-sm:order-2 lg:order-2">
+              {task.key}
+            </span>
           </>
         )}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-foreground">{task.title}</span>
+        <span
+          className={
+            onNavigate
+              ? "min-w-0 flex-1"
+              : "min-w-0 flex-1 max-sm:order-1 max-sm:basis-full lg:order-1 lg:basis-full"
+          }
+        >
+          <span
+            className={
+              onNavigate
+                ? "block truncate text-sm font-medium text-foreground"
+                : "block truncate text-sm font-medium text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal lg:line-clamp-2 lg:whitespace-normal"
+            }
+          >
+            {task.title}
+          </span>
           {onNavigate && <BotMeta bot={bot} suffix={task.key} />}
         </span>
-        <ReasonTag>{tag}</ReasonTag>
-        {!onNavigate && (
-          <>
-            <RowBot bot={bot} />
-            <RowTime at={task.updatedAt} />
-          </>
-        )}
+        <span
+          className={
+            onNavigate
+              ? "shrink-0"
+              : "flex shrink-0 items-center gap-2 max-sm:order-3 max-sm:ml-auto lg:order-3 lg:ml-auto"
+          }
+        >
+          <ReasonTag>{tag}</ReasonTag>
+          {!onNavigate && (
+            <>
+              <RowBot bot={bot} />
+              <RowTime at={task.updatedAt} />
+            </>
+          )}
+        </span>
       </Link>
     </li>
   );

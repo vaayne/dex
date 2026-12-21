@@ -1,16 +1,25 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useContext, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ListFilter, Plus, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
-import type { RowBotIdentity } from "../components/bot-avatar";
+import { BotAvatar, type RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Spinner } from "../components/feedback";
-import { FramedPage } from "../components/page";
+import { MainPane, ShellContext } from "../components/page";
+import { TaskDetailPane } from "./task-detail";
 import { Button } from "../components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
@@ -20,7 +29,18 @@ import { cn } from "../lib/utils";
 import { boardState, isClosed, partitionBoardTasks, statusLabel } from "../lib/tasks";
 
 // Add a Bot filter control here when active tasks routinely exceed 30.
-export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bot?: string) => void }) {
+export function BoardPage({
+  bot,
+  task,
+  onBotChange,
+  onTaskChange,
+}: {
+  bot?: string;
+  task?: string;
+  onBotChange: (bot?: string) => void;
+  onTaskChange?: (taskKey?: string) => void;
+}) {
+  const { phone } = useContext(ShellContext);
   const [selectionActive, setSelectionActive] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
 
@@ -92,6 +112,36 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
   const upNextCount = upNextPrimary.length;
   const openColumnCount = (groups.inProgress.length > 0 ? 1 : 0) + (upNextCount > 0 ? 1 : 0);
 
+  const allTasks = tasks.data?.tasks ?? [];
+
+  const defaultTaskKey =
+    groups.inReview[0]?.key ??
+    groups.needsAttention[0]?.key ??
+    groups.inProgress[0]?.key ??
+    upNextPrimary[0]?.key ??
+    groups.completed[0]?.key;
+
+  const selectedTaskKey = task && allTasks.some((item) => item.key === task) ? task : defaultTaskKey;
+
+  const selectTaskOnDesktop = (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      !onTaskChange ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    if (typeof window !== "undefined" && window.matchMedia("(width >= 64rem)").matches) {
+      event.preventDefault();
+      onTaskChange(taskKey);
+    }
+  };
+
   const hasAnyContent =
     boardNeedsYouCount > 0 ||
     results.length > 0 ||
@@ -101,134 +151,227 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
 
   const loadingAttention = summary.isPending || held.isPending;
 
-  return (
-    <FramedPage
-      tabRoot
-      wide
-      hideHeaderTitle
-      title="Board"
-      actions={
-        <div className="flex items-center gap-2">
-          <span className="hidden font-mono text-xs text-muted-foreground lg:inline">
-            J/K navigate · N new
-          </span>
-          {bot ? (
-            <Button variant="secondary" size="sm" onClick={() => onBotChange(undefined)}>
-              <span>{botOf(bot).name}</span>
-              <X className="size-3.5" aria-hidden />
+  const headerActions = (
+    <div className="flex items-center gap-2">
+      <span className="hidden font-mono text-xs text-muted-foreground xl:inline">J/K navigate · N new</span>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Filter by Bot"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11 max-sm:min-w-11 pointer-coarse:min-w-11"
+            >
+              <ListFilter className="size-4" aria-hidden />
             </Button>
-          ) : null}
-        </div>
-      }
-    >
-      <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} selectionActive={selectionActive} />
-
-      {tasks.isError ? (
-        <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
-      ) : null}
-      {summary.isError ? (
-        <Failure
-          title="Could not load attention items"
-          error={summary.error}
-          retry={() => void summary.refetch()}
+          }
         />
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={bot ?? ""}
+            onValueChange={(value) => onBotChange(value || undefined)}
+          >
+            <DropdownMenuRadioItem value="">All Bots</DropdownMenuRadioItem>
+            {bots.map((item) => (
+              <DropdownMenuRadioItem key={item.id} value={item.id}>
+                <BotAvatar bot={item} className="size-5 text-xs" />
+                <span className="min-w-0 flex-1 truncate">{item.name}</span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {bot ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+          onClick={() => onBotChange(undefined)}
+        >
+          <span>{botOf(bot).name}</span>
+          <X className="size-3.5" aria-hidden />
+        </Button>
       ) : null}
-      {held.isError ? (
-        <Failure title="Could not load held events" error={held.error} retry={() => void held.refetch()} />
-      ) : null}
+    </div>
+  );
 
-      <div className="mt-6 space-y-6">
-        {loadingAttention ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner /> Loading attention items…
-          </p>
-        ) : null}
-        {boardNeedsYouCount > 0 ? (
-          <BoardSection title="Needs you" count={boardNeedsYouCount} emphasis="needs">
-            <ul className={groupClass}>
-              <NeedsYouRows items={items} groups={groups} botOf={botOf} />
-            </ul>
-          </BoardSection>
-        ) : null}
+  return (
+    <MainPane
+      headerTitle={
+        phone ? <span className="truncate text-base font-semibold text-foreground">Board</span> : ""
+      }
+      headerActions={headerActions}
+    >
+      <div className="flex h-full min-h-0 flex-1 overflow-hidden">
+        <div className="w-full overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-6 lg:w-[380px] lg:shrink-0 lg:border-r lg:border-border lg:bg-sidebar lg:p-4">
+          <h1
+            id="page-title"
+            tabIndex={-1}
+            className="mb-4 text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none max-sm:sr-only max-sm:mb-0 lg:text-2xl"
+          >
+            Board
+          </h1>
 
-        {tasks.isPending ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner /> Loading tasks…
-          </p>
-        ) : null}
+          <QuickAddTask key={bot ?? "all"} bot={bot} bots={bots} selectionActive={selectionActive} />
 
-        {openColumnCount > 0 ? (
-          <div className={openColumnCount === 1 ? openLaneGridClass[1] : openLaneGridClass[2]}>
-            {groups.inProgress.length > 0 ? (
-              <BoardSection
-                title="In Progress"
-                count={groups.inProgress.length}
-                dotClass="size-2 shrink-0 rounded-full bg-green-solid"
-              >
+          {tasks.isError ? (
+            <div className="mt-4">
+              <Failure title="Could not load tasks" error={tasks.error} retry={() => void tasks.refetch()} />
+            </div>
+          ) : null}
+          {summary.isError ? (
+            <div className="mt-4">
+              <Failure
+                title="Could not load attention items"
+                error={summary.error}
+                retry={() => void summary.refetch()}
+              />
+            </div>
+          ) : null}
+          {held.isError ? (
+            <div className="mt-4">
+              <Failure
+                title="Could not load held events"
+                error={held.error}
+                retry={() => void held.refetch()}
+              />
+            </div>
+          ) : null}
+
+          <div className="mt-5 space-y-5">
+            {loadingAttention ? (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner /> Loading attention items…
+              </p>
+            ) : null}
+            {boardNeedsYouCount > 0 ? (
+              <BoardSection title="Needs you" count={boardNeedsYouCount} emphasis="needs">
                 <ul className={groupClass}>
-                  {groups.inProgress.map((task) => (
-                    <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
-                  ))}
+                  <NeedsYouRows
+                    items={items}
+                    groups={groups}
+                    botOf={botOf}
+                    selectedTaskKey={selectedTaskKey}
+                    onSelectTask={selectTaskOnDesktop}
+                  />
                 </ul>
               </BoardSection>
             ) : null}
 
-            {upNextCount > 0 ? (
-              <BoardSection
-                title="Up Next"
-                count={upNextCount}
-                dotClass="size-2 shrink-0 rounded-full border-[1.5px] border-foreground/60"
-              >
-                {upNextPrimary.length > 0 ? (
-                  <ul className={groupClass}>
-                    {upNextPrimary.map((task) => (
-                      <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} />
+            {tasks.isPending ? (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner /> Loading tasks…
+              </p>
+            ) : null}
+
+            {openColumnCount > 0 ? (
+              <div className={openLaneGridClass}>
+                {groups.inProgress.length > 0 ? (
+                  <BoardSection
+                    title="In Progress"
+                    count={groups.inProgress.length}
+                    dotClass="size-2 shrink-0 rounded-full bg-green-solid"
+                  >
+                    <ul className={groupClass}>
+                      {groups.inProgress.map((item) => (
+                        <TaskRow
+                          key={item.id}
+                          task={item}
+                          bot={botOf(item.assigneeBotId)}
+                          selected={selectedTaskKey === item.key}
+                          onSelectTask={selectTaskOnDesktop}
+                        />
+                      ))}
+                    </ul>
+                  </BoardSection>
+                ) : null}
+
+                {upNextCount > 0 ? (
+                  <BoardSection
+                    title="Up Next"
+                    count={upNextCount}
+                    dotClass="size-2 shrink-0 rounded-full border-[1.5px] border-foreground/60"
+                  >
+                    {upNextPrimary.length > 0 ? (
+                      <ul className={groupClass}>
+                        {upNextPrimary.map((item) => (
+                          <TaskRow
+                            key={item.id}
+                            task={item}
+                            bot={botOf(item.assigneeBotId)}
+                            selected={selectedTaskKey === item.key}
+                            onSelectTask={selectTaskOnDesktop}
+                          />
+                        ))}
+                      </ul>
+                    ) : null}
+                  </BoardSection>
+                ) : null}
+              </div>
+            ) : null}
+
+            <BoardUpdates
+              key={bot ?? "all"}
+              results={results}
+              botOf={botOf}
+              onSelectionActiveChange={setSelectionActive}
+            />
+
+            {tasks.isSuccess && summary.isSuccess && held.isSuccess && !hasAnyContent ? (
+              <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
+            ) : null}
+
+            {groups.completed.length > 0 ? (
+              <section aria-label="Completed">
+                <button
+                  type="button"
+                  aria-expanded={showCompleted}
+                  onClick={() => setShowCompleted(!showCompleted)}
+                  className="flex max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {showCompleted ? (
+                    <ChevronDown className="size-4" aria-hidden />
+                  ) : (
+                    <ChevronRight className="size-4" aria-hidden />
+                  )}
+                  <span>Completed</span>
+                  <span className="font-mono text-xs">{groups.completed.length}</span>
+                </button>
+                {showCompleted ? (
+                  <ul className={cn(groupClass, "mt-1")}>
+                    {groups.completed.map((item) => (
+                      <TaskRow
+                        key={item.id}
+                        task={item}
+                        bot={botOf(item.assigneeBotId)}
+                        muted
+                        selected={selectedTaskKey === item.key}
+                        onSelectTask={selectTaskOnDesktop}
+                      />
                     ))}
                   </ul>
                 ) : null}
-              </BoardSection>
+              </section>
             ) : null}
           </div>
-        ) : null}
+        </div>
 
-        <BoardUpdates
-          key={bot ?? "all"}
-          results={results}
-          botOf={botOf}
-          onSelectionActiveChange={setSelectionActive}
-        />
-
-        {tasks.isSuccess && summary.isSuccess && held.isSuccess && !hasAnyContent ? (
-          <p className="py-4 text-sm text-muted-foreground">All caught up.</p>
-        ) : null}
-
-        {groups.completed.length > 0 ? (
-          <section aria-label="Completed">
-            <button
-              type="button"
-              aria-expanded={showCompleted}
-              onClick={() => setShowCompleted(!showCompleted)}
-              className="flex items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {showCompleted ? (
-                <ChevronDown className="size-4" aria-hidden />
-              ) : (
-                <ChevronRight className="size-4" aria-hidden />
-              )}
-              <span>Completed</span>
-              <span className="font-mono text-xs">{groups.completed.length}</span>
-            </button>
-            {showCompleted ? (
-              <ul className={cn(groupClass, "mt-1")}>
-                {groups.completed.map((task) => (
-                  <TaskRow key={task.id} task={task} bot={botOf(task.assigneeBotId)} muted />
-                ))}
-              </ul>
-            ) : null}
-          </section>
-        ) : null}
+        <aside
+          aria-label="Selected task"
+          className="hidden min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-card p-6 lg:block"
+        >
+          {selectedTaskKey ? (
+            <TaskDetailPane key={selectedTaskKey} taskKey={selectedTaskKey} embedded />
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+              Select a task to view its details.
+            </div>
+          )}
+        </aside>
       </div>
-    </FramedPage>
+    </MainPane>
   );
 }
 
@@ -299,13 +442,28 @@ function BoardUpdates({
     >
       {selected.size ? (
         <div
-          className="flex flex-wrap items-center gap-2 border-b border-border py-2"
+          className="grid grid-cols-2 gap-2 border-b border-border py-2 sm:flex sm:flex-wrap sm:items-center"
           role="group"
           aria-label="Selected updates"
         >
-          <span className="mr-auto text-xs font-medium tabular-nums" role="status">
-            {selected.size} selected
-          </span>
+          <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
+            <span className="text-xs font-medium tabular-nums sm:mr-auto" role="status">
+              {selected.size} selected
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              disabled={pending}
+              onClick={(event) => {
+                returnKeyboardFocus(event);
+                batch.reset();
+                setSelection(new Set());
+              }}
+            >
+              Clear selection
+            </Button>
+          </div>
           <Button
             size="sm"
             variant="secondary"
@@ -317,25 +475,11 @@ function BoardUpdates({
           </Button>
           <Button
             size="sm"
-
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
             onClick={(event) => void apply("done", event)}
           >
             Mark selected done
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={pending}
-            onClick={(event) => {
-              returnKeyboardFocus(event);
-              batch.reset();
-              setSelection(new Set());
-            }}
-          >
-            Clear selection
           </Button>
         </div>
       ) : null}
@@ -362,10 +506,7 @@ function BoardUpdates({
   );
 }
 
-const openLaneGridClass = {
-  1: "grid grid-cols-1 gap-6",
-  2: "grid grid-cols-1 gap-6 md:grid-cols-2",
-} as const;
+const openLaneGridClass = "grid grid-cols-1 gap-5";
 
 function BoardSection({
   title,
@@ -449,7 +590,7 @@ function QuickAddTask({
           maxLength={160}
           disabled={create.isPending}
           onChange={(event) => setTitle(event.target.value)}
-          className="h-8 dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
+          className="h-8 max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
         />
         {bots.length > 0 ? (
           <select
@@ -457,7 +598,7 @@ function QuickAddTask({
             value={assigneeBotId}
             disabled={create.isPending}
             onChange={(event) => setSelected(event.target.value)}
-            className="h-8 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="h-8 max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {bots.map((choice) => (
               <option key={choice.id} value={choice.id}>
@@ -471,6 +612,7 @@ function QuickAddTask({
             type="submit"
             size="xs"
             variant={selectionActive ? "default" : "accent"}
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={!canSubmit}
           >
             Add
@@ -484,9 +626,21 @@ function QuickAddTask({
 
 /** Every Board row shares this shape: status, key, title, tag, Bot, time, then hover actions. */
 const groupClass =
-  "dex-group divide-y divide-border rounded-2xl border border-border bg-card px-2 dex-touch:px-3";
+  "dex-group divide-y divide-border rounded-2xl border border-border bg-card px-2 dex-touch:px-3 dark:lg:bg-background";
 
-function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotIdentity; muted?: boolean }) {
+function TaskRow({
+  task,
+  bot,
+  muted = false,
+  selected = false,
+  onSelectTask,
+}: {
+  task: TaskSummary;
+  bot: RowBotIdentity;
+  muted?: boolean;
+  selected?: boolean;
+  onSelectTask?: (taskKey: string, event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
   const hint = taskStatusHint(task);
 
   return (
@@ -494,28 +648,41 @@ function TaskRow({ task, bot, muted = false }: { task: TaskSummary; bot: RowBotI
       <Link
         to="/board/$taskKey"
         params={{ taskKey: task.key }}
+        aria-current={selected ? "page" : undefined}
+        onClick={(event) => onSelectTask?.(task.key, event)}
         data-board-row
-        className={`${rowLinkClass} dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1`}
+        className={cn(
+          rowLinkClass,
+          "max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1 max-sm:py-2.5 dex-touch:flex-wrap dex-touch:gap-x-2 dex-touch:gap-y-1 lg:flex-wrap lg:gap-x-2 lg:gap-y-1 lg:py-2.5",
+          selected && "lg:bg-card lg:ring-1 lg:ring-border dark:lg:bg-accent",
+        )}
       >
-        <span aria-hidden className={`${taskStatusDotClass(task)} dex-touch:order-2`} />
-        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground dex-touch:order-2">
+        <span
+          aria-hidden
+          className={cn(taskStatusDotClass(task), "max-sm:order-2 dex-touch:order-2 lg:order-2")}
+        />
+        <span className="w-10 shrink-0 font-mono text-xs text-muted-foreground max-sm:order-2 dex-touch:order-2 lg:order-2">
           {task.key}
         </span>
         <span
           className={
             muted
-              ? "min-w-0 flex-1 truncate text-sm text-muted-foreground dex-touch:order-1 dex-touch:basis-full dex-touch:whitespace-normal dex-touch:line-clamp-2"
-              : "min-w-0 flex-1 truncate text-sm font-medium text-foreground dex-touch:order-1 dex-touch:basis-full dex-touch:whitespace-normal dex-touch:line-clamp-2"
+              ? "min-w-0 flex-1 truncate text-sm text-muted-foreground max-sm:order-1 max-sm:basis-full max-sm:line-clamp-2 max-sm:whitespace-normal dex-touch:order-1 dex-touch:basis-full dex-touch:whitespace-normal dex-touch:line-clamp-2 lg:order-1 lg:basis-full lg:line-clamp-2 lg:whitespace-normal"
+              : "min-w-0 flex-1 truncate text-sm font-medium text-foreground max-sm:order-1 max-sm:basis-full max-sm:line-clamp-2 max-sm:whitespace-normal dex-touch:order-1 dex-touch:basis-full dex-touch:whitespace-normal dex-touch:line-clamp-2 lg:order-1 lg:basis-full lg:line-clamp-2 lg:whitespace-normal"
           }
         >
           {task.title}
         </span>
         {/* The section already names the normal state. Show only what differs from it. */}
         {hint.urgent || isClosed(task.status) ? (
-          <StatusBadge status={hint.status} label={hint.label} size="sm" />
+          <span className="max-sm:order-2 dex-touch:order-2 lg:order-2">
+            <StatusBadge status={hint.status} label={hint.label} size="sm" />
+          </span>
         ) : null}
-        <RowBot bot={bot} />
-        <RowTime at={task.updatedAt} />
+        <span className="flex shrink-0 items-center gap-2 max-sm:order-3 max-sm:ml-auto dex-touch:order-3 lg:order-3 lg:ml-auto">
+          <RowBot bot={bot} />
+          <RowTime at={task.updatedAt} />
+        </span>
       </Link>
     </li>
   );

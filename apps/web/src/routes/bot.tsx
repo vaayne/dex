@@ -138,7 +138,7 @@ function CapabilitiesSection() {
         <Link
           to="/b/$botId/integrations"
           params={{ botId }}
-          className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-accent/50"
+          className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-accent/50 dex-touch:min-h-dex-row"
         >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
             <Blocks size={16} aria-hidden />
