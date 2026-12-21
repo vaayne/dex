@@ -1,4 +1,4 @@
-package oar
+package codex
 
 import (
 	"bufio"
@@ -11,6 +11,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/vaayne/dex/oar/cli"
+	"github.com/vaayne/dex/oar/runtime"
 )
 
 type codexRPCError struct {
@@ -82,7 +85,7 @@ func startCodexRPC(ctx context.Context, codexPath, cwd string, env []string, con
 		_ = stdin.Close()
 		_ = stdout.Close()
 		if errors.Is(err, exec.ErrNotFound) {
-			return nil, ErrNotFound
+			return nil, runtime.ErrNotFound
 		}
 		return nil, err
 	}
@@ -336,6 +339,6 @@ func (s *codexRPCSession) shutdown(graceful bool) {
 		<-s.done
 	}
 	if s.cmd != nil && s.cmd.Process != nil {
-		waitGroupExit(s.cmd.Process.Pid)
+		cli.WaitGroupExit(s.cmd.Process.Pid)
 	}
 }

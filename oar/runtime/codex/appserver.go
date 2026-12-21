@@ -1,4 +1,4 @@
-package oar
+package codex
 
 import (
 	"bufio"
@@ -13,11 +13,16 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/vaayne/dex/oar/cli"
+	"github.com/vaayne/dex/oar/contract"
+	"github.com/vaayne/dex/oar/internal/jsonx"
+	"github.com/vaayne/dex/oar/runtime"
 )
 
-// CodexResumeRefused prefixes a thread/resume failure. The prompt was not
+// ResumeRefused prefixes a thread/resume failure. The prompt was not
 // submitted, so the caller can retry the turn in a fresh thread with history.
-const CodexResumeRefused = "codex resume refused"
+const ResumeRefused = "codex resume refused"
 
 // RunSpec is the parsed OAR CLI `run` request used by the Go adaptors.
 type RunSpec struct {
@@ -110,19 +115,19 @@ func mcpServersConfig(list []map[string]any) (map[string]any, error) {
 	}
 	out := map[string]any{}
 	for _, server := range list {
-		name := asString(server["name"])
+		name := jsonx.String(server["name"])
 		if name == "" || strings.ContainsAny(name, " \t\x00") {
 			return nil, fmt.Errorf("oar: codex MCP server name %q is invalid", name)
 		}
-		if transport := asString(server["type"]); transport == "http" {
-			entry := map[string]any{"url": asString(server["url"]), "enabled": true}
+		if transport := jsonx.String(server["type"]); transport == "http" {
+			entry := map[string]any{"url": jsonx.String(server["url"]), "enabled": true}
 			if headers := server["headers"]; headers != nil {
 				entry["http_headers"] = headers
 			}
 			out[name] = entry
 			continue
 		}
-		entry := map[string]any{"command": asString(server["command"]), "enabled": true}
+		entry := map[string]any{"command": jsonx.String(server["command"]), "enabled": true}
 		if args, ok := server["args"]; ok && args != nil {
 			entry["args"] = args
 		} else {
@@ -175,26 +180,26 @@ func (s RunSpec) instructions() (string, error) {
 	return string(data), nil
 }
 
-// CodexRunResult reports the provider process outcome.
-type CodexRunResult struct {
+// RunResult reports the provider process outcome.
+type RunResult struct {
 	ExitCode int
 	Stderr   string
 	Err      error
 }
 
-// CodexAppRun is one running Go-driven `codex app-server` turn.
-type CodexAppRun struct {
+// AppRun is one running Go-driven `codex app-server` turn.
+type AppRun struct {
 	cmd       *exec.Cmd
 	cancel    context.CancelFunc
 	stderr    *lockedBuffer
 	finished  chan struct{}
 	mu        sync.Mutex
-	result    CodexRunResult
+	result    RunResult
 	hasResult bool
 }
 
 // PID returns the app-server process id.
-func (r *CodexAppRun) PID() int {
+func (r *AppRun) PID() int {
 	if r.cmd == nil || r.cmd.Process == nil {
 		return 0
 	}
@@ -202,12 +207,12 @@ func (r *CodexAppRun) PID() int {
 }
 
 // Kill terminates the app-server process group.
-func (r *CodexAppRun) Kill() {
+func (r *AppRun) Kill() {
 	r.killGroup()
 	r.cancel()
 }
 
-func (r *CodexAppRun) killGroup() {
+func (r *AppRun) killGroup() {
 	select {
 	case <-r.finished:
 		return
@@ -222,7 +227,7 @@ func (r *CodexAppRun) killGroup() {
 }
 
 // Wait waits for the run to finish or the wait context to expire.
-func (r *CodexAppRun) Wait(ctx context.Context) CodexRunResult {
+func (r *AppRun) Wait(ctx context.Context) RunResult {
 	select {
 	case <-r.finished:
 		r.mu.Lock()
@@ -230,15 +235,15 @@ func (r *CodexAppRun) Wait(ctx context.Context) CodexRunResult {
 		return r.result
 	case <-ctx.Done():
 		r.Kill()
-		return CodexRunResult{ExitCode: 1, Stderr: r.stderr.String(), Err: ctx.Err()}
+		return RunResult{ExitCode: 1, Stderr: r.stderr.String(), Err: ctx.Err()}
 	}
 }
 
 // Finished closes when the app-server run has recorded its result.
-func (r *CodexAppRun) Finished() <-chan struct{} { return r.finished }
+func (r *AppRun) Finished() <-chan struct{} { return r.finished }
 
 // Result returns the recorded run result (valid after Finished).
-func (r *CodexAppRun) Result() CodexRunResult {
+func (r *AppRun) Result() RunResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.result
@@ -267,7 +272,7 @@ type codexAppClient struct {
 	writer   *bufio.Writer
 	out      io.Writer
 	stderr   *lockedBuffer
-	state    *CodexProjectionState
+	state    *ProjectionState
 	threadID string
 	mu       sync.Mutex
 	pending  map[int]chan json.RawMessage
@@ -283,18 +288,18 @@ type codexAppClient struct {
 // StartCodexAppServer launches `codex app-server` for one turn and relays its
 // events as engine-compatible OAR JSONL into out. The returned run owns the
 // process; callers Wait or Kill it.
-func StartCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []string, out io.Writer) (*CodexAppRun, error) {
+func StartCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []string, out io.Writer) (*AppRun, error) {
 	if spec.Runtime != "codex" {
 		return nil, fmt.Errorf("oar: codex app-server cannot run runtime %q", spec.Runtime)
 	}
-	codexPath, err := lookupExecutable("codex", env)
+	codexPath, err := cli.LookupExecutable("codex", env)
 	if err != nil {
-		return nil, fmt.Errorf("oar: codex executable unavailable: %w", ErrNotFound)
+		return nil, fmt.Errorf("oar: codex executable unavailable: %w", runtime.ErrNotFound)
 	}
 	return startCodexAppServer(ctx, spec, cwd, env, out, codexPath)
 }
 
-func startCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []string, out io.Writer, codexPath string) (*CodexAppRun, error) {
+func startCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []string, out io.Writer, codexPath string) (*AppRun, error) {
 	config, err := spec.threadConfig()
 	if err != nil {
 		return nil, err
@@ -328,17 +333,17 @@ func startCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []st
 	if err := cmd.Start(); err != nil {
 		cancel()
 		if errors.Is(err, exec.ErrNotFound) {
-			return nil, ErrNotFound
+			return nil, runtime.ErrNotFound
 		}
 		return nil, err
 	}
 	client := &codexAppClient{
 		cmd: cmd, stdin: stdin, writer: bufio.NewWriter(stdin), out: out, stderr: stderr,
-		state: InitialCodexProjection(""), pending: map[int]chan json.RawMessage{},
+		state: InitialProjection(""), pending: map[int]chan json.RawMessage{},
 		turnDone: make(chan struct{}), readDone: make(chan struct{}),
 	}
 	go client.readLoop(stdout)
-	run := &CodexAppRun{cmd: cmd, cancel: cancel, stderr: stderr, finished: make(chan struct{})}
+	run := &AppRun{cmd: cmd, cancel: cancel, stderr: stderr, finished: make(chan struct{})}
 	stopKill := context.AfterFunc(runCtx, run.killGroup)
 	go func() {
 		turnErr := client.runTurn(runCtx, spec, cwd, config, instructions)
@@ -359,7 +364,7 @@ func startCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []st
 		}
 		cancel()
 		run.mu.Lock()
-		run.result = CodexRunResult{ExitCode: exitCode, Stderr: stderr.String(), Err: turnErr}
+		run.result = RunResult{ExitCode: exitCode, Stderr: stderr.String(), Err: turnErr}
 		run.hasResult = true
 		run.mu.Unlock()
 		close(run.finished)
@@ -475,7 +480,7 @@ func (c *codexAppClient) readLoop(stdout io.Reader) {
 func (c *codexAppClient) handleNotification(method string, params json.RawMessage) {
 	body := c.state.FoldNotification(method, params)
 	// thread/started carries the thread id when notification params name it.
-	if id := asString(decodeParams(params)["threadId"]); id != "" && c.threadID == "" {
+	if id := jsonx.String(jsonx.DecodeParams(params)["threadId"]); id != "" && c.threadID == "" {
 		c.mu.Lock()
 		if c.threadID == "" {
 			c.threadID = id
@@ -488,8 +493,8 @@ func (c *codexAppClient) handleNotification(method string, params json.RawMessag
 		outcome := ""
 		for _, event := range body.Events {
 			if event.Kind == "turn_ended" {
-				outcome = eventOutcomeString(event.Outcome)
-				var turn TurnOutcome
+				outcome = contract.OutcomeString(event.Outcome)
+				var turn contract.TurnOutcome
 				if json.Unmarshal(event.Outcome, &turn) == nil && turn.Reason != "" && outcome != "completed" {
 					c.turnFail = turn.Reason
 				}
@@ -508,9 +513,9 @@ func (c *codexAppClient) sessionID() string {
 	return c.threadID
 }
 
-func (c *codexAppClient) emitFrame(sessionID string, body FrameBody) {
+func (c *codexAppClient) emitFrame(sessionID string, body contract.FrameBody) {
 	if body.Events == nil {
-		body.Events = []RuntimeEventBody{}
+		body.Events = []contract.RuntimeEventBody{}
 	}
 	row := map[string]any{
 		"kind":      "frame",
@@ -569,7 +574,7 @@ func (c *codexAppClient) runTurn(ctx context.Context, spec RunSpec, cwd string, 
 	opened, err := c.request(ctx, openMethod, params)
 	if err != nil {
 		if spec.Resume != "" {
-			return fmt.Errorf("%s: %w", CodexResumeRefused, err)
+			return fmt.Errorf("%s: %w", ResumeRefused, err)
 		}
 		return err
 	}
@@ -586,7 +591,7 @@ func (c *codexAppClient) runTurn(ctx context.Context, spec RunSpec, cwd string, 
 	c.state.RootThreadID = openReply.Thread.ID
 	c.mu.Unlock()
 	// Emit a session frame before the turn starts so the engine saves the external id.
-	c.emitFrame(c.threadID, FrameBody{Type: "thread/opened", Native: opened, Events: []RuntimeEventBody{}})
+	c.emitFrame(c.threadID, contract.FrameBody{Type: "thread/opened", Native: opened, Events: []contract.RuntimeEventBody{}})
 
 	input := make([]map[string]any, 0, len(spec.Images)+1)
 	if spec.Prompt != "" {

@@ -20,6 +20,41 @@ func writeCLITestExecutable(t *testing.T, dir, name, script string) string {
 	return path
 }
 
+func writeFakeCodex(t *testing.T, dir string, logPath string) {
+	t.Helper()
+	script := `#!/bin/sh
+log="` + logPath + `"
+printf 'args:%s\n' "$*" >> "$log"
+while IFS= read -r line; do
+  case "$line" in
+    *'"method":"initialize"'*)
+      echo '{"id":1,"result":{}}'
+      ;;
+    *'"method":"initialized"'*)
+      ;;
+    *'"method":"thread/start"'*)
+      printf 'thread/start:%s\n' "$line" >> "$log"
+      echo '{"id":2,"result":{"thread":{"id":"thread-go-1"}}}'
+      ;;
+    *'"method":"thread/resume"'*)
+      printf 'thread/resume:%s\n' "$line" >> "$log"
+      echo '{"id":2,"result":{"thread":{"id":"thread-go-1"}}}'
+      ;;
+    *'"method":"turn/start"'*)
+      printf 'turn/start:%s\n' "$line" >> "$log"
+      echo '{"id":3,"result":{"turn":{"id":"turn-1"}}}'
+      printf '%s\n' '{"method":"turn/started","params":{"threadId":"thread-go-1","turn":{"id":"turn-1"}}}'
+      printf '%s\n' '{"method":"item/agentMessage/delta","params":{"threadId":"thread-go-1","turnId":"turn-1","itemId":"m1","delta":"gocodex reply"}}'
+      printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-go-1","turn":{"id":"turn-1","status":"completed"}}}'
+      ;;
+  esac
+done
+`
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUserStopsGracefulCLI(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -158,31 +193,5 @@ done
 	result := proc.Stop(false)
 	if !result.GroupGone || GroupExists(proc.PGID) {
 		t.Fatalf("result = %+v; group %d still exists", result, proc.PGID)
-	}
-}
-
-func TestAgyProcessLifecycle(t *testing.T) {
-	dir := t.TempDir()
-	agy := writeCLITestExecutable(t, dir, "agy", "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"message\",\"result\":\"OK\"}'\nprintf '%s\\n' 'agy diagnostic' >&2\n")
-	t.Setenv("PATH", dir)
-	proc, err := StartProcess(t.Context(), CommandSpec{Runtime: "agy", Command: agy, Args: []string{"--output-format", "stream-json"}, CWD: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, readErr := io.ReadAll(proc.Stdout)
-	errOut, errRead := io.ReadAll(proc.Stderr)
-	exitCode, waitErr := proc.Wait()
-	if readErr != nil || errRead != nil || waitErr != nil || exitCode != 0 {
-		t.Fatalf("agy process: stdout=%q stderr=%q exit=%d wait=%v read=%v/%v", out, errOut, exitCode, waitErr, readErr, errRead)
-	}
-	if !strings.Contains(string(out), "OK") || !strings.Contains(string(errOut), "agy diagnostic") {
-		t.Fatalf("agy output=%q stderr=%q", out, errOut)
-	}
-	var transcript strings.Builder
-	if err := Relay(t.Context(), "agy", dir, "agy-session", strings.NewReader(string(out)), &transcript); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(transcript.String(), `"sessionId":"agy-session"`) {
-		t.Fatalf("transcript=%s", transcript.String())
 	}
 }

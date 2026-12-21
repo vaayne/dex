@@ -1,4 +1,5 @@
-package oar
+// Package cli owns OAR CLI process lifecycle and runtime dispatch.
+package cli
 
 import (
 	"context"
@@ -18,15 +19,15 @@ import (
 // StderrLimit bounds the retained stderr tail in bytes.
 const StderrLimit = 8 << 10
 
-// CLIResult reports the final state of one OAR CLI process.
-type CLIResult struct {
+// Result reports the final state of one OAR CLI process.
+type Result struct {
 	GroupGone bool
 	ExitCode  int
 	Stderr    string
 }
 
-// CLISpec describes one resolved OAR CLI process invocation.
-type CLISpec struct {
+// Spec describes one resolved OAR CLI process invocation.
+type Spec struct {
 	Program string
 	Args    []string
 	CWD     string
@@ -35,91 +36,31 @@ type CLISpec struct {
 	NewSession bool
 }
 
-// CLIProcess is one running OAR CLI invocation.
-type CLIProcess struct {
+// Process is one running OAR CLI invocation.
+type Process struct {
 	Stdout io.Reader
 	PGID   int
-	stop   func(bool) CLIResult
+	stop   func(bool) Result
+}
+
+// NewProcess wraps a process implementation for a runtime handler.
+func NewProcess(stdout io.Reader, pgid int, stop func(bool) Result) *Process {
+	return &Process{Stdout: stdout, PGID: pgid, stop: stop}
 }
 
 // Stop waits for the process and reports its final state. Stdout closes after completion.
-func (p *CLIProcess) Stop(graceful bool) CLIResult {
+func (p *Process) Stop(graceful bool) Result {
 	if p == nil || p.stop == nil {
-		return CLIResult{}
+		return Result{}
 	}
 	return p.stop(graceful)
 }
 
-// StartCLI starts one OAR CLI invocation. The `oar` command surface is
-// implemented in Go: Codex turns use the app-server client, while probes,
-// account operations and installation run the native Codex executable. Other
-// programs are passed through for generic Runner spawn calls.
-func StartCLI(ctx context.Context, spec CLISpec) (*CLIProcess, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if IsCLIProgram(spec.Program) || len(spec.Args) > 0 && spec.Args[0] == "run" {
-		return startOARCLI(ctx, spec)
-	}
-	return startProgramCLI(ctx, spec)
-}
-
-func startGoCodexCLI(ctx context.Context, spec CLISpec, runSpec RunSpec, codexPath string) (*CLIProcess, error) {
-	reader, writer := io.Pipe()
-	run, err := startCodexAppServer(ctx, runSpec, spec.CWD, spec.Env, writer, codexPath)
-	if err != nil {
-		_ = writer.Close()
-		_ = reader.Close()
-		return nil, err
-	}
-	go func() {
-		<-run.finished
-		result := run.Result()
-		WriteCodexOutcome(writer, result.Err, result.Stderr)
-		_ = writer.Close()
-	}()
-	pgid := run.PID()
-	return &CLIProcess{Stdout: reader, PGID: pgid, stop: func(graceful bool) CLIResult {
-		return stopGoCodexCLI(ctx, run, reader, graceful)
-	}}, nil
-}
-
-func stopGoCodexCLI(ctx context.Context, run *CodexAppRun, reader *io.PipeReader, graceful bool) CLIResult {
-	if !graceful || ctx.Err() != nil {
-		_ = reader.Close()
-		run.Kill()
-	}
-	wait := time.NewTimer(3 * time.Second)
-	defer wait.Stop()
-	var result CodexRunResult
-	select {
-	case <-run.finished:
-		result = run.Result()
-	case <-wait.C:
-		_ = reader.Close()
-		run.Kill()
-		settle := time.NewTimer(2 * time.Second)
-		defer settle.Stop()
-		select {
-		case <-run.finished:
-			result = run.Result()
-		case <-settle.C:
-			result = CodexRunResult{ExitCode: 1, Stderr: run.stderr.String(), Err: context.DeadlineExceeded}
-		}
-	}
-	exitCode := result.ExitCode
-	if result.Err != nil && exitCode == 0 {
-		exitCode = 1
-	}
-	pgid := run.PID()
-	return CLIResult{GroupGone: pgid > 0 && waitGroupExit(pgid), ExitCode: exitCode, Stderr: result.Stderr}
-}
-
-func lookupExecutable(name string, env []string) (string, error) {
+func LookupExecutable(name string, env []string) (string, error) {
 	if env == nil {
 		return exec.LookPath(name)
 	}
-	path, ok := envValue(env, "PATH")
+	path, ok := EnvValue(env, "PATH")
 	if !ok {
 		return "", exec.ErrNotFound
 	}
@@ -136,7 +77,7 @@ func lookupExecutable(name string, env []string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
-func envValue(env []string, key string) (string, bool) {
+func EnvValue(env []string, key string) (string, bool) {
 	prefix := key + "="
 	for _, entry := range slices.Backward(env) {
 		if value, ok := strings.CutPrefix(entry, prefix); ok {
@@ -154,7 +95,7 @@ type programProcess struct {
 	stderr *stderrTail
 }
 
-func startProgramCLI(ctx context.Context, spec CLISpec) (*CLIProcess, error) {
+func startProgram(ctx context.Context, spec Spec) (*Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -180,9 +121,9 @@ func startProgramCLI(ctx context.Context, spec CLISpec) (*CLIProcess, error) {
 		signal = syscall.SIGINT
 	}
 	p.watchTerm(ctx, stdout, signal)
-	return &CLIProcess{Stdout: stdout, PGID: p.pgid, stop: func(graceful bool) CLIResult {
+	return &Process{Stdout: stdout, PGID: p.pgid, stop: func(graceful bool) Result {
 		gone := p.Stop(graceful)
-		return CLIResult{GroupGone: gone, ExitCode: p.ExitCode(), Stderr: p.stderr.String()}
+		return Result{GroupGone: gone, ExitCode: p.ExitCode(), Stderr: p.stderr.String()}
 	}}, nil
 }
 
@@ -194,7 +135,7 @@ func (p *programProcess) Stop(graceful bool) bool { return p.stop(graceful) }
 func (p *programProcess) ExitCode() int { return p.cmd.ProcessState.ExitCode() }
 
 // waitGroupExit lets the new parent reap children without signaling the group again.
-func waitGroupExit(group int) bool {
+func WaitGroupExit(group int) bool {
 	if !GroupExists(group) {
 		return true
 	}
@@ -237,7 +178,7 @@ func (p *programProcess) watchTerm(ctx context.Context, stdout *os.File, signal 
 				<-done
 			}
 		}
-		return waitGroupExit(p.pgid)
+		return WaitGroupExit(p.pgid)
 	})
 	unwatch := context.AfterFunc(ctx, func() { stop() })
 	p.stop = func(graceful bool) bool {

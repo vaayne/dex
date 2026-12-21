@@ -1,4 +1,4 @@
-package oar
+package contract
 
 import "encoding/json"
 

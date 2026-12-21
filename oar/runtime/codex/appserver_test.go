@@ -1,4 +1,4 @@
-package oar
+package codex
 
 import (
 	"bytes"
@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vaayne/dex/oar/contract"
 )
 
 func TestParseRunArgs(t *testing.T) {
@@ -114,8 +116,8 @@ func TestCodexAppServerRunRelaysOARFramesAndResume(t *testing.T) {
 					Kind      string `json:"kind"`
 					SessionID string `json:"sessionId"`
 					Body      struct {
-						Type   string      `json:"type"`
-						Events []EventBody `json:"events"`
+						Type   string               `json:"type"`
+						Events []contract.EventBody `json:"events"`
 					} `json:"body"`
 					Outcome *struct {
 						Kind string `json:"kind"`

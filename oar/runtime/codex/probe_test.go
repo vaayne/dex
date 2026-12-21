@@ -1,4 +1,4 @@
-package oar
+package codex
 
 import (
 	"context"
@@ -10,7 +10,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vaayne/dex/oar/cli"
 )
+
+func startCLI(ctx context.Context, spec cli.Spec) (*cli.Process, error) {
+	return cli.Start(ctx, spec, CLIHandler{})
+}
 
 func writeCodexProbeScript(t *testing.T, dir, body string) string {
 	t.Helper()
@@ -33,11 +39,11 @@ done
 	return dir
 }
 
-func runVirtualOAR(t *testing.T, dir string, args ...string) (string, CLIResult) {
+func runVirtualOAR(t *testing.T, dir string, args ...string) (string, cli.Result) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	proc, err := StartCLI(ctx, CLISpec{
+	proc, err := startCLI(ctx, cli.Spec{
 		Program: "oar", Args: args, CWD: dir,
 		Env: []string{"PATH=" + dir, "HOME=" + dir},
 	})
@@ -51,7 +57,7 @@ func runVirtualOAR(t *testing.T, dir string, args ...string) (string, CLIResult)
 	return string(out), proc.Stop(true)
 }
 
-func TestCodexInstallationAndAuthProbe(t *testing.T) {
+func TestInstallationAndAuthProbe(t *testing.T) {
 	t.Parallel()
 	dir := writeCodexProbeScript(t, t.TempDir(), "")
 	out, result := runVirtualOAR(t, dir, "installation", "--json")
@@ -62,12 +68,12 @@ func TestCodexInstallationAndAuthProbe(t *testing.T) {
 	if result.ExitCode != 0 || !strings.Contains(out, `"status":{"kind":"logged_in"}`) {
 		t.Fatalf("account status: %+v %s", result, out)
 	}
-	if _, err := StartCLI(t.Context(), CLISpec{Program: "oar", Args: []string{"models", "agy"}, CWD: dir, Env: []string{"PATH=" + dir}}); err == nil {
+	if _, err := startCLI(t.Context(), cli.Spec{Program: "oar", Args: []string{"models", "agy"}, CWD: dir, Env: []string{"PATH=" + dir}}); err == nil {
 		t.Fatal("non-codex runtime was accepted")
 	}
 }
 
-func TestCodexModelsAndQuotaProbe(t *testing.T) {
+func TestModelsAndQuotaProbe(t *testing.T) {
 	t.Parallel()
 	modelsDir := writeCodexProbeScript(t, t.TempDir(), `
     *'"method":"initialize"'*) echo '{"id":1,"result":{}}';;
@@ -122,7 +128,7 @@ func TestCodexLoginProbeEmitsDeviceCodeAndResult(t *testing.T) {
 `)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	proc, err := StartCLI(ctx, CLISpec{Program: "oar", Args: []string{"account", "login", "codex", "--json"}, CWD: dir, Env: []string{"PATH=" + dir, "HOME=" + dir}})
+	proc, err := startCLI(ctx, cli.Spec{Program: "oar", Args: []string{"account", "login", "codex", "--json"}, CWD: dir, Env: []string{"PATH=" + dir, "HOME=" + dir}})
 	if err != nil {
 		t.Fatal(err)
 	}

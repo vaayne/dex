@@ -1,4 +1,4 @@
-package oar
+package contract
 
 import (
 	"encoding/json"
@@ -8,6 +8,10 @@ import (
 	"strings"
 	"testing"
 )
+
+// hostContractPlaceholder stands in for host-owned Session and Runtime types
+// whose wire fields are explicitly skipped by fieldSkipTypes.
+type hostContractPlaceholder struct{}
 
 // coreExports maps every original contract export that seq54 items 1-5 require
 // to a Go zero value carrying its wire shape. The inventory test below asserts
@@ -44,13 +48,13 @@ var coreExports = map[string]any{
 	"CompactionOutcome": CompactionOutcome{},
 	"ManualCompaction":  ManualCompaction{},
 	// session.ts
-	"AdapterSession":      &Session{},
+	"AdapterSession":      &hostContractPlaceholder{},
 	"AttributionTier":     AttributionTier(""),
 	"EventsOptions":       EventsOptions{},
 	"InputOptions":        InputOptions{},
 	"PromptOptions":       PromptOptions{},
 	"QueryResult":         QueryResult[string]{},
-	"Session":             &Session{},
+	"Session":             &hostContractPlaceholder{},
 	"SessionCapabilities": SessionCapabilities{},
 	"SessionResources":    SessionResources{},
 	"SessionUsage":        SessionUsage{},
@@ -68,7 +72,7 @@ var coreExports = map[string]any{
 	"RefusedSessionOptions":        RefusedSessionOptions{},
 	"ResumeOptionSemantics":        ResumeOptionSemantics{},
 	"ResumedSessionOptions":        ResumedSessionOptions{},
-	"Runtime":                      Runtime{},
+	"Runtime":                      hostContractPlaceholder{},
 	"RuntimePlatform":              RuntimePlatform(""),
 	"SessionCapabilityDeclaration": SessionCapabilityDeclaration{},
 	// failure.ts, turn-outcome.ts, goal.ts, configure.ts
@@ -119,14 +123,14 @@ var coreExports = map[string]any{
 	"AnswerApprovalOutcome":       AnswerApprovalOutcome{},
 	"AnswerApprovalRejectionCode": AnswerApprovalRejectionCode(""),
 	"ApprovalAction":              ApprovalAction{},
-	"ApprovalControl":             &Session{},
+	"ApprovalControl":             &hostContractPlaceholder{},
 	"ApprovalDecision":            ApprovalDecision{},
 	"ApprovalOption":              ApprovalOption{},
 	"ApprovalPrompt":              ApprovalPrompt{},
 	"AnswerQuestionOutcome":       AnswerQuestionOutcome{},
 	"AnswerQuestionRejectionCode": AnswerQuestionRejectionCode(""),
 	"UserQuestionAnswer":          UserQuestionAnswer{},
-	"UserQuestionControl":         &Session{},
+	"UserQuestionControl":         &hostContractPlaceholder{},
 	"UserQuestionItem":            UserQuestionItem{},
 	"UserQuestionPrompt":          UserQuestionPrompt{},
 	// errors.ts, runtime-failure-error.ts
@@ -212,7 +216,7 @@ type contractFieldsFile struct {
 func loadContractJSON(t *testing.T) (contractExportsFile, contractFieldsFile) {
 	t.Helper()
 	var exports contractExportsFile
-	data, err := os.ReadFile(filepath.Join("testdata", "contract-exports.json"))
+	data, err := os.ReadFile(filepath.Join("..", "testdata", "contract-exports.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +224,7 @@ func loadContractJSON(t *testing.T) (contractExportsFile, contractFieldsFile) {
 		t.Fatal(err)
 	}
 	var fields contractFieldsFile
-	data, err = os.ReadFile(filepath.Join("testdata", "contract-fields.json"))
+	data, err = os.ReadFile(filepath.Join("..", "testdata", "contract-fields.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

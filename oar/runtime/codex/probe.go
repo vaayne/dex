@@ -1,4 +1,4 @@
-package oar
+package codex
 
 import (
 	"context"
@@ -15,29 +15,23 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
-)
 
-const codexRuntimeID = "codex"
+	"github.com/vaayne/dex/oar/cli"
+	"github.com/vaayne/dex/oar/internal/jsonx"
+	oruntime "github.com/vaayne/dex/oar/runtime"
+)
 
 const codexInstallURL = "https://chatgpt.com/codex/install.sh"
 
-// CodexInstallation reports one probed Codex installation.
-type CodexInstallation struct {
+// Installation reports one probed Codex installation.
+type Installation struct {
 	Kind    string `json:"kind"`
 	Via     string `json:"via,omitempty"`
 	Command string `json:"command,omitempty"`
 	Version string `json:"version,omitempty"`
 	Reason  string `json:"reason,omitempty"`
-}
-
-// IsCLIProgram reports whether program names the in-process Go OAR command
-// surface. Dex never executes a Node OAR executable for this name.
-func IsCLIProgram(program string) bool {
-	base := filepath.Base(program)
-	return base == "oar" || base == "oar.exe"
 }
 
 type codexVirtualCommand struct {
@@ -112,90 +106,13 @@ func parseCodexVirtualCommand(args []string) (codexVirtualCommand, error) {
 			return command, fmt.Errorf("oar: %s accepts at most one runtime", command.name)
 		}
 	}
-	if len(command.args) == 1 && command.args[0] != codexRuntimeID {
+	if len(command.args) == 1 && command.args[0] != RuntimeID {
 		return command, fmt.Errorf("oar: runtime %q is not supported; only codex is supported", command.args[0])
 	}
 	return command, nil
 }
 
-func startVirtualCLI(ctx context.Context, run func(context.Context, io.Writer, io.Writer) int) (*CLIProcess, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	cmdCtx, cancel := context.WithCancel(ctx)
-	reader, writer := io.Pipe()
-	stderr := new(stderrTail)
-	done := make(chan struct{})
-	var mu sync.Mutex
-	exitCode := 0
-	finished := false
-	go func() {
-		defer close(done)
-		code := run(cmdCtx, writer, stderr)
-		mu.Lock()
-		exitCode, finished = code, true
-		mu.Unlock()
-		_ = writer.Close()
-	}()
-	var once sync.Once
-	var result CLIResult
-	stop := func(graceful bool) CLIResult {
-		once.Do(func() {
-			if graceful {
-				select {
-				case <-done:
-				case <-time.After(2 * time.Second):
-					cancel()
-					_ = reader.Close()
-					select {
-					case <-done:
-					case <-time.After(6 * time.Second):
-					}
-				}
-			} else {
-				cancel()
-				_ = reader.Close()
-				select {
-				case <-done:
-				case <-time.After(8 * time.Second):
-				}
-			}
-			cancel()
-			mu.Lock()
-			code, ok := exitCode, finished
-			mu.Unlock()
-			result = CLIResult{GroupGone: ok, ExitCode: code, Stderr: stderr.String()}
-		})
-		return result
-	}
-	return &CLIProcess{Stdout: reader, PGID: os.Getpid(), stop: stop}, nil
-}
-
-func startOARCLI(ctx context.Context, spec CLISpec) (*CLIProcess, error) {
-	if len(spec.Args) > 0 && spec.Args[0] == "run" {
-		run, err := ParseRunArgs(spec.Args)
-		if err != nil {
-			return nil, err
-		}
-		if run.Runtime != codexRuntimeID {
-			return nil, fmt.Errorf("oar: runtime %q is not supported; only codex is supported", run.Runtime)
-		}
-		codexPath, err := findCodexExecutable(spec.Env)
-		if err != nil {
-			return nil, fmt.Errorf("oar: codex executable unavailable: %w", err)
-		}
-		return startGoCodexCLI(ctx, spec, run, codexPath)
-	}
-	command, err := parseCodexVirtualCommand(spec.Args)
-	if err != nil {
-		return nil, err
-	}
-	return startVirtualCLI(ctx, func(ctx context.Context, out, errOut io.Writer) int {
-		return runCodexVirtualCommand(ctx, spec, command, out, errOut)
-	})
-}
-
-func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirtualCommand, out, errOut io.Writer) int {
+func runCodexVirtualCommand(ctx context.Context, spec cli.Spec, command codexVirtualCommand, out, errOut io.Writer) int {
 	env := spec.Env
 	cwd := command.cwd
 	if cwd == "" {
@@ -210,8 +127,8 @@ func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirt
 	switch command.name {
 	case "installation":
 		installs := []map[string]any{}
-		if len(command.args) == 0 || command.args[0] == codexRuntimeID {
-			install := detectCodexInstallation(ctx, env)
+		if len(command.args) == 0 || command.args[0] == RuntimeID {
+			install := detectInstallation(ctx, env)
 			row := installationRow(install)
 			if install.Kind == "available" {
 				row["capabilities"] = codexCapabilities()
@@ -223,7 +140,7 @@ func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirt
 		}
 		return 0
 	case "models":
-		install := detectCodexInstallation(ctx, env)
+		install := detectInstallation(ctx, env)
 		if install.Kind != "available" {
 			row := installationRow(install)
 			row["models"] = nil
@@ -236,7 +153,7 @@ func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirt
 		if err != nil {
 			if codexAuthFailure(err) {
 				row := map[string]any{
-					"runtimeId": codexRuntimeID, "installation": installationObject(install),
+					"runtimeId": RuntimeID, "installation": installationObject(install),
 					"models": map[string]any{"kind": "unauthenticated", "detail": trimErrorDetail(err.Error())},
 				}
 				if writeErr := writeJSONValue(out, []map[string]any{row}); writeErr == nil {
@@ -260,7 +177,7 @@ func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirt
 			items = append(items, item)
 		}
 		row := map[string]any{
-			"runtimeId": codexRuntimeID, "installation": installationObject(install),
+			"runtimeId": RuntimeID, "installation": installationObject(install),
 			"models": map[string]any{"kind": "ok", "models": items},
 		}
 		if err := writeJSONValue(out, []map[string]any{row}); err != nil {
@@ -268,7 +185,7 @@ func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirt
 		}
 		return 0
 	case "account status":
-		install := detectCodexInstallation(ctx, env)
+		install := detectInstallation(ctx, env)
 		if install.Kind != "available" {
 			if err := writeJSONValue(out, []map[string]any{installationRow(install)}); err != nil {
 				return fail(err)
@@ -280,13 +197,13 @@ func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirt
 		if status.Detail != "" {
 			statusRow["detail"] = status.Detail
 		}
-		row := map[string]any{"runtimeId": codexRuntimeID, "status": statusRow}
+		row := map[string]any{"runtimeId": RuntimeID, "status": statusRow}
 		if err := writeJSONValue(out, []map[string]any{row}); err != nil {
 			return fail(err)
 		}
 		return 0
 	case "account usage":
-		install := detectCodexInstallation(ctx, env)
+		install := detectInstallation(ctx, env)
 		if install.Kind != "available" {
 			if err := writeJSONValue(out, []map[string]any{installationRow(install)}); err != nil {
 				return fail(err)
@@ -320,7 +237,7 @@ func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirt
 			}
 			payload["windows"] = windows
 		}
-		row := map[string]any{"runtimeId": codexRuntimeID, "accountUsage": payload}
+		row := map[string]any{"runtimeId": RuntimeID, "accountUsage": payload}
 		if err := writeJSONValue(out, []map[string]any{row}); err != nil {
 			return fail(err)
 		}
@@ -333,7 +250,7 @@ func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirt
 	return fail(fmt.Errorf("oar: unsupported command %q", command.name))
 }
 
-func installationObject(install CodexInstallation) map[string]any {
+func installationObject(install Installation) map[string]any {
 	out := map[string]any{"kind": install.Kind}
 	if install.Via != "" {
 		out["via"] = install.Via
@@ -350,8 +267,8 @@ func installationObject(install CodexInstallation) map[string]any {
 	return out
 }
 
-func installationRow(install CodexInstallation) map[string]any {
-	return map[string]any{"runtimeId": codexRuntimeID, "installation": installationObject(install)}
+func installationRow(install Installation) map[string]any {
+	return map[string]any{"runtimeId": RuntimeID, "installation": installationObject(install)}
 }
 
 func codexCapabilities() map[string]any {
@@ -381,11 +298,11 @@ func findCodexExecutable(env []string) (string, error) {
 		names = []string{"codex.exe", "codex"}
 	}
 	for _, name := range names {
-		if path, err := lookupExecutable(name, env); err == nil {
+		if path, err := cli.LookupExecutable(name, env); err == nil {
 			return path, nil
 		}
 	}
-	home, _ := envValue(env, "HOME")
+	home, _ := cli.EnvValue(env, "HOME")
 	var candidates []string
 	if home != "" {
 		candidates = append(candidates, filepath.Join(home, ".local", "bin", "codex"))
@@ -402,7 +319,7 @@ func findCodexExecutable(env []string) (string, error) {
 			"/Applications/Codex.app/Contents/Resources/codex",
 		)
 	}
-	if dir, ok := envValue(env, "CODEX_INSTALL_DIR"); ok && dir != "" {
+	if dir, ok := cli.EnvValue(env, "CODEX_INSTALL_DIR"); ok && dir != "" {
 		candidates = append(candidates, filepath.Join(dir, "codex"))
 	}
 	for _, candidate := range candidates {
@@ -410,7 +327,7 @@ func findCodexExecutable(env []string) (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", ErrNotFound
+	return "", oruntime.ErrNotFound
 }
 
 func isExecutableFile(path string) bool {
@@ -418,31 +335,31 @@ func isExecutableFile(path string) bool {
 	return err == nil && !info.IsDir() && info.Mode().IsRegular() && info.Mode()&0o111 != 0
 }
 
-func detectCodexInstallation(ctx context.Context, env []string) CodexInstallation {
+func detectInstallation(ctx context.Context, env []string) Installation {
 	path, err := findCodexExecutable(env)
 	if err != nil {
-		return CodexInstallation{Kind: "not_found"}
+		return Installation{Kind: "not_found"}
 	}
 	versionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	versionOut, _, err := runCodexCommand(versionCtx, path, env, "", "--version")
 	if err != nil || ctx.Err() != nil {
 		if errors.Is(context.Cause(versionCtx), context.DeadlineExceeded) || context.Cause(versionCtx) != nil {
-			return CodexInstallation{Kind: "unsupported", Command: path, Reason: "codex version probe failed"}
+			return Installation{Kind: "unsupported", Command: path, Reason: "codex version probe failed"}
 		}
-		return CodexInstallation{Kind: "unsupported", Command: path, Reason: "codex is not executable"}
+		return Installation{Kind: "unsupported", Command: path, Reason: "codex is not executable"}
 	}
-	version := VersionNumber(versionOut)
+	version := oruntime.VersionNumber(versionOut)
 	if version == "" {
-		return CodexInstallation{Kind: "unsupported", Command: path, Reason: "unrecognized codex executable"}
+		return Installation{Kind: "unsupported", Command: path, Reason: "unrecognized codex executable"}
 	}
 	helpCtx, helpCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer helpCancel()
 	helpOut, exit, err := runCodexCommand(helpCtx, path, env, "", "app-server", "--help")
 	if err != nil || exit != 0 || !strings.Contains(helpOut, "app-server") {
-		return CodexInstallation{Kind: "unsupported", Command: path, Version: version, Reason: "codex app-server is unavailable"}
+		return Installation{Kind: "unsupported", Command: path, Version: version, Reason: "codex app-server is unavailable"}
 	}
-	return CodexInstallation{Kind: "available", Via: "executable", Command: path, Version: version}
+	return Installation{Kind: "available", Via: "executable", Command: path, Version: version}
 }
 
 func runCodexCommand(ctx context.Context, path string, env []string, cwd string, args ...string) (string, int, error) {
@@ -508,8 +425,8 @@ func codexAuthFailure(err error) bool {
 		strings.Contains(text, "unauthorized")
 }
 
-// CodexModel is one model entry returned by the Codex app-server.
-type CodexModel struct {
+// Model is one model entry returned by the Codex app-server.
+type Model struct {
 	ID            string   `json:"id"`
 	DisplayName   string   `json:"displayName,omitempty"`
 	Default       bool     `json:"default,omitempty"`
@@ -517,7 +434,7 @@ type CodexModel struct {
 	DefaultEffort string   `json:"defaultEffort,omitempty"`
 }
 
-func codexListModels(ctx context.Context, codexPath, cwd string, env []string, timeout time.Duration) ([]CodexModel, error) {
+func codexListModels(ctx context.Context, codexPath, cwd string, env []string, timeout time.Duration) ([]Model, error) {
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
@@ -532,7 +449,7 @@ func codexListModels(ctx context.Context, codexPath, cwd string, env []string, t
 	if err := session.initialize(runCtx, "oar-models"); err != nil {
 		return nil, err
 	}
-	models := []CodexModel{}
+	models := []Model{}
 	modelIndex := map[string]int{}
 	cursors := map[string]bool{}
 	cursor := ""
@@ -566,7 +483,7 @@ func codexListModels(ctx context.Context, codexPath, cwd string, env []string, t
 			if id == "" || item.Hidden {
 				continue
 			}
-			entry := CodexModel{
+			entry := Model{
 				ID: id, DisplayName: strings.TrimSpace(item.DisplayName), Default: item.IsDefault,
 				DefaultEffort: strings.TrimSpace(item.DefaultReasoningEffort),
 			}
@@ -649,8 +566,8 @@ func codexNumber(value any) (float64, bool) {
 	return 0, false
 }
 
-// CodexQuotaWindow is one account usage window.
-type CodexQuotaWindow struct {
+// QuotaWindow is one account usage window.
+type QuotaWindow struct {
 	Label      string  `json:"label"`
 	ID         string  `json:"id,omitempty"`
 	UsedRatio  float64 `json:"usedRatio"`
@@ -658,16 +575,16 @@ type CodexQuotaWindow struct {
 	DurationMs int64   `json:"durationMs,omitempty"`
 }
 
-// CodexQuota is the account usage report read from the Codex app-server.
-type CodexQuota struct {
+// Quota is the account usage report read from the Codex app-server.
+type Quota struct {
 	Kind        string
 	Reason      string
 	Plan        string
 	RateLimited bool
-	Windows     []CodexQuotaWindow
+	Windows     []QuotaWindow
 }
 
-func codexAccountUsage(ctx context.Context, codexPath string, env []string, timeout time.Duration) (CodexQuota, error) {
+func codexAccountUsage(ctx context.Context, codexPath string, env []string, timeout time.Duration) (Quota, error) {
 	if timeout <= 0 {
 		timeout = 20 * time.Second
 	}
@@ -675,18 +592,18 @@ func codexAccountUsage(ctx context.Context, codexPath string, env []string, time
 	defer cancel()
 	session, err := startCodexRPC(runCtx, codexPath, "", env, nil)
 	if err != nil {
-		return CodexQuota{}, err
+		return Quota{}, err
 	}
 	graceful := false
 	defer func() { session.shutdown(graceful) }()
 	if err := session.initialize(runCtx, "oar"); err != nil {
-		return CodexQuota{}, err
+		return Quota{}, err
 	}
 	accountRaw, accountErr := session.request(runCtx, "account/read", map[string]any{})
 	if accountErr == nil {
 		if codexNonSubscriptionAccount(accountRaw) {
 			graceful = true
-			return CodexQuota{Kind: "unsupported", Reason: "unsupported_auth_mode"}, nil
+			return Quota{Kind: "unsupported", Reason: "unsupported_auth_mode"}, nil
 		}
 	}
 	raw, err := session.request(runCtx, "account/rateLimits/read", map[string]any{})
@@ -696,11 +613,11 @@ func codexAccountUsage(ctx context.Context, codexPath string, env []string, time
 			graceful = true
 			return quota, nil
 		}
-		return CodexQuota{}, fmt.Errorf("failed to read Codex account usage: %w", err)
+		return Quota{}, fmt.Errorf("failed to read Codex account usage: %w", err)
 	}
 	quota, err := projectCodexUsage(raw)
 	if err != nil {
-		return CodexQuota{}, err
+		return Quota{}, err
 	}
 	graceful = true
 	return quota, nil
@@ -711,8 +628,8 @@ func codexNonSubscriptionAccount(raw json.RawMessage) bool {
 	if json.Unmarshal(raw, &root) != nil {
 		return false
 	}
-	account := asMap(root["account"])
-	if kind := asString(account["type"]); kind == "apiKey" || kind == "amazonBedrock" {
+	account := jsonx.Map(root["account"])
+	if kind := jsonx.String(account["type"]); kind == "apiKey" || kind == "amazonBedrock" {
 		return true
 	}
 	if requires, ok := root["requiresOpenaiAuth"].(bool); ok && !requires {
@@ -721,39 +638,39 @@ func codexNonSubscriptionAccount(raw json.RawMessage) bool {
 	return false
 }
 
-func classifyCodexUsageError(err error) (CodexQuota, bool) {
+func classifyCodexUsageError(err error) (Quota, bool) {
 	var rpc *codexRPCError
 	if !errors.As(err, &rpc) {
-		return CodexQuota{}, false
+		return Quota{}, false
 	}
 	message := rpc.Message
 	lower := strings.ToLower(message)
 	switch {
 	case strings.Contains(lower, "chatgpt authentication required for rate limit reset"):
-		return CodexQuota{Kind: "unsupported", Reason: "unsupported_auth_mode"}, true
+		return Quota{Kind: "unsupported", Reason: "unsupported_auth_mode"}, true
 	case strings.Contains(lower, "authentication required"):
-		return CodexQuota{Kind: "reauth_required", Reason: "not_authenticated"}, true
+		return Quota{Kind: "reauth_required", Reason: "not_authenticated"}, true
 	case rpc.Code == -32601 || strings.Contains(lower, "method not found") ||
 		strings.Contains(message, "unknown variant `account/rateLimits/read`"):
-		return CodexQuota{Kind: "unsupported", Reason: "endpoint_unavailable"}, true
+		return Quota{Kind: "unsupported", Reason: "endpoint_unavailable"}, true
 	}
-	return CodexQuota{}, false
+	return Quota{}, false
 }
 
-func projectCodexUsage(raw json.RawMessage) (CodexQuota, error) {
+func projectCodexUsage(raw json.RawMessage) (Quota, error) {
 	var root map[string]any
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return CodexQuota{}, err
+		return Quota{}, err
 	}
-	historical := asMap(root["rateLimits"])
-	indexed := asMap(root["rateLimitsByLimitId"])
+	historical := jsonx.Map(root["rateLimits"])
+	indexed := jsonx.Map(root["rateLimitsByLimitId"])
 	buckets := []map[string]any{}
 	if historical != nil {
 		buckets = append(buckets, historical)
 	}
 	primaryID := codexString(historical["limitId"])
 	for _, key := range slices.Sorted(maps.Keys(indexed)) {
-		bucket := asMap(indexed[key])
+		bucket := jsonx.Map(indexed[key])
 		if bucket == nil {
 			continue
 		}
@@ -774,9 +691,9 @@ func projectCodexUsage(raw json.RawMessage) (CodexQuota, error) {
 		accountBucket = historical
 	}
 	if accountBucket == nil {
-		accountBucket = asMap(indexed["codex"])
+		accountBucket = jsonx.Map(indexed["codex"])
 	}
-	credits := asMap(accountBucket["credits"])
+	credits := jsonx.Map(accountBucket["credits"])
 	creditsAvailable := false
 	if credits != nil {
 		hasCredits, _ := credits["hasCredits"].(bool)
@@ -785,7 +702,7 @@ func projectCodexUsage(raw json.RawMessage) (CodexQuota, error) {
 	}
 	rateLimited := accountBucket != nil && accountBucket["rateLimitReachedType"] != nil &&
 		!creditsAvailable
-	quota := CodexQuota{Kind: "available", RateLimited: rateLimited, Windows: []CodexQuotaWindow{}}
+	quota := Quota{Kind: "available", RateLimited: rateLimited, Windows: []QuotaWindow{}}
 	for _, bucket := range buckets {
 		sourceLabel := codexLabelText(bucket["limitName"])
 		if sourceLabel == "" {
@@ -800,7 +717,7 @@ func projectCodexUsage(raw json.RawMessage) (CodexQuota, error) {
 		}
 		limitID := codexLabelText(bucket["limitId"])
 		for _, kind := range []string{"primary", "secondary"} {
-			candidate := asMap(bucket[kind])
+			candidate := jsonx.Map(bucket[kind])
 			if candidate == nil {
 				continue
 			}
@@ -814,7 +731,7 @@ func projectCodexUsage(raw json.RawMessage) (CodexQuota, error) {
 			if sourceLabel != "" {
 				label = sourceLabel + " · " + durationLabel
 			}
-			window := CodexQuotaWindow{Label: label, UsedRatio: usedPercent / 100}
+			window := QuotaWindow{Label: label, UsedRatio: usedPercent / 100}
 			if limitID != "" {
 				window.ID = limitID + ":" + kind
 			}
@@ -828,7 +745,7 @@ func projectCodexUsage(raw json.RawMessage) (CodexQuota, error) {
 		}
 	}
 	if len(quota.Windows) == 0 {
-		return CodexQuota{}, errors.New("codex returned no usable account usage windows")
+		return Quota{}, errors.New("codex returned no usable account usage windows")
 	}
 	return quota, nil
 }
@@ -871,14 +788,14 @@ func codexWindowLabel(minutes float64, ok bool) string {
 
 var errCodexLoginUnsupported = errors.New("codex device code login is unsupported")
 
-// CodexLoginEvent is one browser action emitted by the Codex device-code login.
-type CodexLoginEvent struct {
+// LoginEvent is one browser action emitted by the Codex device-code login.
+type LoginEvent struct {
 	Kind string
 	URL  string
 	Code string
 }
 
-func codexLogin(ctx context.Context, codexPath string, env []string, cwd string, emit func(CodexLoginEvent) error) error {
+func codexLogin(ctx context.Context, codexPath string, env []string, cwd string, emit func(LoginEvent) error) error {
 	session, err := startCodexRPC(ctx, codexPath, cwd, env, nil)
 	if err != nil {
 		return err
@@ -936,7 +853,7 @@ emitted:
 		}
 		return codexConfirmLogin(ctx, session)
 	}
-	if err := emit(CodexLoginEvent{Kind: "device_code", URL: started.VerificationURL, Code: started.UserCode}); err != nil {
+	if err := emit(LoginEvent{Kind: "device_code", URL: started.VerificationURL, Code: started.UserCode}); err != nil {
 		return err
 	}
 	for {
@@ -1009,20 +926,20 @@ func codexConfirmLogin(ctx context.Context, session *codexRPCSession) error {
 	return nil
 }
 
-func runCodexLoginCommand(ctx context.Context, spec CLISpec, _ codexVirtualCommand, out, errOut io.Writer) int {
-	install := detectCodexInstallation(ctx, spec.Env)
+func runCodexLoginCommand(ctx context.Context, spec cli.Spec, _ codexVirtualCommand, out, errOut io.Writer) int {
+	install := detectInstallation(ctx, spec.Env)
 	if install.Kind != "available" {
 		_, _ = io.WriteString(errOut, "codex is not available on the selected Runner\n")
 		return 1
 	}
-	err := codexLogin(ctx, install.Command, spec.Env, spec.CWD, func(event CodexLoginEvent) error {
+	err := codexLogin(ctx, install.Command, spec.Env, spec.CWD, func(event LoginEvent) error {
 		return writeJSONLine(out, map[string]any{"event": map[string]any{
 			"kind": event.Kind, "verificationUri": event.URL, "userCode": event.Code,
 		}})
 	})
 	if errors.Is(err, errCodexLoginUnsupported) {
 		_ = writeJSONLine(out, map[string]any{"result": map[string]any{
-			"runtimeId": codexRuntimeID, "unsupported": "codex app-server does not support device code sign-in",
+			"runtimeId": RuntimeID, "unsupported": "codex app-server does not support device code sign-in",
 			"result": map[string]any{"kind": "unsupported"},
 		}})
 		return 1
@@ -1032,25 +949,25 @@ func runCodexLoginCommand(ctx context.Context, spec CLISpec, _ codexVirtualComma
 			return 1
 		}
 		_ = writeJSONLine(out, map[string]any{"result": map[string]any{
-			"runtimeId": codexRuntimeID, "error": trimErrorDetail(err.Error()),
+			"runtimeId": RuntimeID, "error": trimErrorDetail(err.Error()),
 			"result": map[string]any{"kind": "failed", "reason": trimErrorDetail(err.Error())},
 		}})
 		_, _ = io.WriteString(errOut, trimErrorDetail(err.Error())+"\n")
 		return 1
 	}
 	if err := writeJSONLine(out, map[string]any{"result": map[string]any{
-		"runtimeId": codexRuntimeID, "result": map[string]any{"kind": "logged_in"},
+		"runtimeId": RuntimeID, "result": map[string]any{"kind": "logged_in"},
 	}}); err != nil {
 		return 1
 	}
 	return 0
 }
 
-func runCodexInstallCommand(ctx context.Context, spec CLISpec, _ codexVirtualCommand, out, errOut io.Writer) int {
-	install := detectCodexInstallation(ctx, spec.Env)
+func runCodexInstallCommand(ctx context.Context, spec cli.Spec, _ codexVirtualCommand, out, errOut io.Writer) int {
+	install := detectInstallation(ctx, spec.Env)
 	if install.Kind == "available" {
 		if err := writeJSONValue(out, map[string]any{
-			"runtimeId": codexRuntimeID,
+			"runtimeId": RuntimeID,
 			"install":   map[string]any{"kind": "already_installed", "installation": installationObject(install)},
 		}); err != nil {
 			return 1
@@ -1059,17 +976,17 @@ func runCodexInstallCommand(ctx context.Context, spec CLISpec, _ codexVirtualCom
 	}
 	if runtime.GOOS == "windows" {
 		_ = writeJSONValue(out, map[string]any{
-			"runtimeId": codexRuntimeID, "unsupported": "manual",
+			"runtimeId": RuntimeID, "unsupported": "manual",
 			"install": map[string]any{"kind": "unsupported", "reason": "manual"},
 		})
 		return 0
 	}
 	script := "curl -fsSL " + codexInstallURL + " | CODEX_NON_INTERACTIVE=1 sh"
 	output, exit, err := runCodexInstaller(ctx, spec.Env, script)
-	install = detectCodexInstallation(ctx, spec.Env)
+	install = detectInstallation(ctx, spec.Env)
 	if err == nil && exit == 0 && install.Kind == "available" {
 		_ = writeJSONValue(out, map[string]any{
-			"runtimeId": codexRuntimeID,
+			"runtimeId": RuntimeID,
 			"install":   map[string]any{"kind": "installed", "installation": installationObject(install)},
 		})
 		return 0
@@ -1079,7 +996,7 @@ func runCodexInstallCommand(ctx context.Context, spec CLISpec, _ codexVirtualCom
 		reason = trimErrorDetail(err.Error())
 	}
 	_ = writeJSONValue(out, map[string]any{
-		"runtimeId": codexRuntimeID,
+		"runtimeId": RuntimeID,
 		"install":   map[string]any{"kind": "failed", "reason": reason, "output": trimErrorDetail(output)},
 	})
 	_, _ = io.WriteString(errOut, "codex install failed: "+trimErrorDetail(output)+"\n")

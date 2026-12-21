@@ -1,4 +1,4 @@
-package oar
+package codex
 
 import (
 	"encoding/json"
@@ -7,11 +7,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/vaayne/dex/oar/contract"
+	"github.com/vaayne/dex/oar/internal/jsonx"
 )
 
 func readFixtureLines(t *testing.T, name string) []string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", "original", name))
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "original", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,10 +47,10 @@ func codexMethod(t *testing.T, line string) string {
 	return row.Method
 }
 
-func foldCodexFixture(t *testing.T, name string) (*CodexProjectionState, []FrameBody, [][2]string) {
+func foldCodexFixture(t *testing.T, name string) (*ProjectionState, []contract.FrameBody, [][2]string) {
 	t.Helper()
-	state := InitialCodexProjection("thread-root")
-	var frames []FrameBody
+	state := InitialProjection("thread-root")
+	var frames []contract.FrameBody
 	var observables [][2]string
 	for _, line := range readFixtureLines(t, name) {
 		method := codexMethod(t, line)
@@ -55,7 +58,7 @@ func foldCodexFixture(t *testing.T, name string) (*CodexProjectionState, []Frame
 		frames = append(frames, body)
 		for _, event := range body.Events {
 			if event.Kind == "text_delta" || event.Kind == "tool_call_started" {
-				observables = append(observables, [2]string{method, string(marshalRaw(event))})
+				observables = append(observables, [2]string{method, string(jsonx.Marshal(event))})
 			}
 		}
 	}
@@ -74,7 +77,7 @@ func TestCodexOriginalFixtureMetadata(t *testing.T) {
 				Method string          `json:"method"`
 				Event  json.RawMessage `json:"event"`
 			}
-			data, err := os.ReadFile(filepath.Join("testdata", "original", "codex-"+scenario+".metadata.json"))
+			data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "original", "codex-"+scenario+".metadata.json"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +140,7 @@ func TestCodexOriginalToolRoundAndFileChangeFixtures(t *testing.T) {
 	}
 
 	_, changeFrames, _ := foldCodexFixture(t, "codex-file-change.raw.jsonl")
-	var changes []FileChange
+	var changes []contract.FileChange
 	var sawUsage bool
 	for _, frame := range changeFrames {
 		for _, event := range frame.Events {
@@ -172,12 +175,12 @@ func TestCodexOriginalSubagentFixtureGraphAndTasks(t *testing.T) {
 			switch event.Kind {
 			case "task_started":
 				taskStarted++
-				if event.TaskID != "thread-child" || event.TaskType != TaskTypeAgent || event.NativeType != "subAgent" || event.ChildSessionID != "thread-child" {
+				if event.TaskID != "thread-child" || event.TaskType != contract.TaskTypeAgent || event.NativeType != "subAgent" || event.ChildSessionID != "thread-child" {
 					t.Fatalf("task_started = %+v", event)
 				}
 			case "task_ended":
 				taskEnded++
-				if event.TaskID != "thread-child" || event.Status != string(TaskCompleted) {
+				if event.TaskID != "thread-child" || event.Status != string(contract.TaskCompleted) {
 					t.Fatalf("task_ended = %+v", event)
 				}
 			case "turn_ended":
@@ -200,8 +203,8 @@ func TestCodexOriginalSubagentFixtureGraphAndTasks(t *testing.T) {
 }
 
 func TestCodexSyntheticLifecycleAndFailureClassification(t *testing.T) {
-	state := InitialCodexProjection("root")
-	fold := func(method, params string) FrameBody {
+	state := InitialProjection("root")
+	fold := func(method, params string) contract.FrameBody {
 		return state.FoldNotification(method, json.RawMessage(params))
 	}
 	// Retry counter increments per thread until a turn completes.
@@ -218,22 +221,22 @@ func TestCodexSyntheticLifecycleAndFailureClassification(t *testing.T) {
 	if len(quota.Events) != 1 || quota.Events[0].Kind != "turn_ended" {
 		t.Fatalf("quota turn = %+v", quota.Events)
 	}
-	var outcome TurnOutcome
+	var outcome contract.TurnOutcome
 	if err := json.Unmarshal(quota.Events[0].Outcome, &outcome); err != nil {
 		t.Fatal(err)
 	}
-	if outcome.Kind != "failed" || outcome.Failure != FailureQuota || !strings.HasPrefix(outcome.Reason, "failed: ") || quota.Events[0].ForkAnchor != "t1" {
+	if outcome.Kind != "failed" || outcome.Failure != contract.FailureQuota || !strings.HasPrefix(outcome.Reason, "failed: ") || quota.Events[0].ForkAnchor != "t1" {
 		t.Fatalf("quota outcome = %+v", outcome)
 	}
 	// Interrupted turns report aborted without a failure class.
 	interrupted := fold("turn/completed", `{"threadId":"root","turn":{"id":"t2","status":"interrupted"}}`)
-	var aborted TurnOutcome
+	var aborted contract.TurnOutcome
 	if err := json.Unmarshal(interrupted.Events[0].Outcome, &aborted); err != nil || aborted.Kind != "aborted" || aborted.Failure != "" {
 		t.Fatalf("interrupted outcome = %+v %v", aborted, err)
 	}
 	// Transport variants take their class from the HTTP status.
 	transport := fold("turn/completed", `{"threadId":"root","turn":{"id":"t3","status":"failed","error":{"codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":429}}}}}`)
-	if err := json.Unmarshal(transport.Events[0].Outcome, &outcome); err != nil || outcome.Failure != FailureRateLimited || outcome.Status == nil || *outcome.Status != 429 {
+	if err := json.Unmarshal(transport.Events[0].Outcome, &outcome); err != nil || outcome.Failure != contract.FailureRateLimited || outcome.Status == nil || *outcome.Status != 429 {
 		t.Fatalf("transport outcome = %+v %v", outcome, err)
 	}
 	// Goals, MCP startup, settings and reasoning project into typed events.
@@ -280,107 +283,4 @@ func TestCodexSyntheticLifecycleAndFailureClassification(t *testing.T) {
 	if duplicate := fold("thread/compacted", `{"threadId":"root"}`); len(duplicate.Events) != 0 {
 		t.Fatalf("duplicate compaction ended = %+v", duplicate.Events)
 	}
-}
-
-func TestAgyACPProjectionFromOriginalVendorTrace(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("testdata", "original", "opencode-acp-v2-child.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var trace struct {
-		Notifications []struct {
-			SessionID string          `json:"sessionId"`
-			Update    json.RawMessage `json:"update"`
-		} `json:"notifications"`
-	}
-	if err := json.Unmarshal(data, &trace); err != nil {
-		t.Fatal(err)
-	}
-	session := NewAgyAdaptor().Start("conv-trace")
-	state := NewAgyProjectionState()
-	for _, notification := range trace.Notifications {
-		session.FoldSessionUpdate(notification.Update, state)
-	}
-	var text, started, ended, usage int
-	var messages []string
-	for _, event := range session.Events() {
-		switch event.Kind {
-		case "text_delta":
-			text++
-			messages = append(messages, event.Text)
-		case "tool_call_started":
-			started++
-		case "tool_call_ended":
-			ended++
-			if len(event.Content) == 0 {
-				t.Fatalf("tool_call_ended without content: %+v", event)
-			}
-		case "usage":
-			usage++
-			if event.Usage == nil || event.Usage.Context == nil || event.Usage.Context.Tokens == nil || *event.Usage.Context.Tokens != 4161 || *event.Usage.Context.ContextWindow != 200000 || event.Usage.Context.Percent == nil || *event.Usage.Context.Percent != 2 {
-				t.Fatalf("usage event = %+v", event.Usage)
-			}
-		}
-	}
-	if text != 2 || started != 2 || ended != 2 || usage != 1 {
-		t.Fatalf("ACP trace projection counts: text=%d started=%d ended=%d usage=%d", text, started, ended, usage)
-	}
-	if !strings.Contains(strings.Join(messages, ","), "CHILD-OK-7731") {
-		t.Fatalf("trace messages = %v", messages)
-	}
-}
-
-func TestAgyACPProjectionDetailsAndPromptOutcome(t *testing.T) {
-	state := NewAgyProjectionState()
-	updates := []string{
-		`{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"thinking"}}`,
-		`{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":""}}`,
-		`{"sessionUpdate":"agent_thought_chunk","content":{"type":"image","data":"x"}}`,
-		`{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Bash","kind":"execute","status":"pending","rawInput":{"command":"ls"}}`,
-		`{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"in_progress","rawInput":{"command":"ls -la"}}`,
-		`{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"in_progress","rawOutput":{"text":"partial"}}`,
-		`{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"done"}}],"rawOutput":{"exit_code":3}}`,
-		`{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","currentValue":"gemini"},{"category":"thought_level","currentValue":"high"}]}`,
-		`{"sessionUpdate":"available_commands_update"}`,
-	}
-	s := NewAgyAdaptor().Start("conv-1")
-	var all []EventBody
-	for _, raw := range updates {
-		all = append(all, state.ProjectSessionUpdate(decodeParams(json.RawMessage(raw)))...)
-	}
-	var sawReasoning, sawInputUpdate, sawProgress, sawEndExit bool
-	var sawEffortHigh, sawModelGemini bool
-	for _, event := range all {
-		switch event.Kind {
-		case "reasoning":
-			sawReasoning = true
-		case "tool_call_input":
-			sawInputUpdate = event.Input == `{"command":"ls -la"}`
-		case "tool_call_progress":
-			sawProgress = event.Output == "partial"
-		case "tool_call_ended":
-			if string(event.ExitCode) != "3" || event.Result != "ok" || !strings.Contains(string(event.Content), `"text":"done"`) {
-				t.Fatalf("tool end = %+v", event)
-			}
-			sawEndExit = true
-		case "effort":
-			sawEffortHigh = string(event.Effort) == `"high"`
-		case "model":
-			sawModelGemini = event.Model == "gemini"
-		}
-	}
-	if !sawReasoning || !sawInputUpdate || !sawProgress || !sawEndExit || !sawEffortHigh || !sawModelGemini {
-		t.Fatalf("ACP details missing: reasoning=%v input=%v progress=%v end=%v effort=%v model=%v", sawReasoning, sawInputUpdate, sawProgress, sawEndExit, sawEffortHigh, sawModelGemini)
-	}
-	// Prompt outcome mapping per defaultAcpPromptOutcome.
-	if got := AgyPromptOutcome("cancelled"); got.Kind != "aborted" {
-		t.Fatalf("cancelled outcome = %+v", got)
-	}
-	if got := AgyPromptOutcome("refusal"); got.Kind != "failed" || got.Failure != FailureModelRefused || got.Reason != "refusal" {
-		t.Fatalf("refusal outcome = %+v", got)
-	}
-	if got := AgyPromptOutcome("end_turn"); got.Kind != "completed" {
-		t.Fatalf("completed outcome = %+v", got)
-	}
-	_ = s
 }

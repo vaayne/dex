@@ -1,13 +1,17 @@
-package oar
+package agy
 
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/vaayne/dex/oar/contract"
+	"github.com/vaayne/dex/oar/internal/jsonx"
+	"github.com/vaayne/dex/oar/session"
 )
 
-// AgyProjectionState is the ACP session/update projection state used by the
+// ProjectionState is the ACP session/update projection state used by the
 // Antigravity runtime (shared/acp/projection.ts).
-type AgyProjectionState struct {
+type ProjectionState struct {
 	tools map[string]*agyToolState
 }
 
@@ -18,19 +22,19 @@ type agyToolState struct {
 	hasIn  bool
 }
 
-// NewAgyProjectionState creates per-session ACP projection state.
-func NewAgyProjectionState() *AgyProjectionState {
-	return &AgyProjectionState{tools: map[string]*agyToolState{}}
+// NewProjectionState creates per-session ACP projection state.
+func NewProjectionState() *ProjectionState {
+	return &ProjectionState{tools: map[string]*agyToolState{}}
 }
 
 // ACPTextContent reads text out of an ACP ContentBlock / ToolCallContent value.
 func ACPTextContent(value any) (string, bool) {
-	content := asMap(value)
+	content := jsonx.Map(value)
 	if content != nil {
 		if text, ok := content["text"].(string); ok {
 			return text, true
 		}
-		if asString(content["type"]) == "content" {
+		if jsonx.String(content["type"]) == "content" {
 			return ACPTextContent(content["content"])
 		}
 	}
@@ -80,25 +84,25 @@ func acpOutputDetail(value any) string {
 }
 
 func acpToolName(update map[string]any) string {
-	if name := asString(update["name"]); name != "" {
+	if name := jsonx.String(update["name"]); name != "" {
 		return name
 	}
-	if name := asString(update["toolName"]); name != "" {
+	if name := jsonx.String(update["toolName"]); name != "" {
 		return name
 	}
-	if asString(update["sessionUpdate"]) == "tool_call" {
-		if title := asString(update["title"]); title != "" {
+	if jsonx.String(update["sessionUpdate"]) == "tool_call" {
+		if title := jsonx.String(update["title"]); title != "" {
 			return title
 		}
 	}
-	if kind := asString(update["kind"]); kind != "" {
+	if kind := jsonx.String(update["kind"]); kind != "" {
 		return kind
 	}
 	return "tool"
 }
 
 func acpRawOutputExitCode(raw any) (json.RawMessage, bool) {
-	record := asMap(raw)
+	record := jsonx.Map(raw)
 	if record == nil {
 		return nil, false
 	}
@@ -110,52 +114,52 @@ func acpRawOutputExitCode(raw any) (json.RawMessage, bool) {
 		return nil, false
 	}
 	if n, ok := value.(float64); ok {
-		return marshalRaw(int(n)), true
+		return jsonx.Marshal(int(n)), true
 	}
 	return json.RawMessage("null"), true
 }
 
-func acpToolContentParts(value any) []ToolOutputPart {
+func acpToolContentParts(value any) []contract.ToolOutputPart {
 	list, ok := value.([]any)
 	if !ok {
 		return nil
 	}
-	var out []ToolOutputPart
+	var out []contract.ToolOutputPart
 	for _, item := range list {
-		wrapper := asMap(item)
+		wrapper := jsonx.Map(item)
 		content := item
-		if wrapper != nil && asString(wrapper["type"]) == "content" {
+		if wrapper != nil && jsonx.String(wrapper["type"]) == "content" {
 			content = wrapper["content"]
 		}
-		part := asMap(content)
+		part := jsonx.Map(content)
 		if part == nil {
 			continue
 		}
-		switch asString(part["type"]) {
+		switch jsonx.String(part["type"]) {
 		case "text":
-			out = append(out, ToolOutputPart{Type: "text", Text: acpTruncate(asString(part["text"]))})
+			out = append(out, contract.ToolOutputPart{Type: "text", Text: acpTruncate(jsonx.String(part["text"]))})
 		case "image":
-			out = append(out, ToolOutputPart{Type: "image", MediaType: asString(part["mimeType"]), Data: asString(part["data"])})
+			out = append(out, contract.ToolOutputPart{Type: "image", MediaType: jsonx.String(part["mimeType"]), Data: jsonx.String(part["data"])})
 		default:
-			out = append(out, ToolOutputPart{Type: "other", Value: marshalRaw(part)})
+			out = append(out, contract.ToolOutputPart{Type: "other", Value: jsonx.Marshal(part)})
 		}
 	}
 	return out
 }
 
-func (s *AgyProjectionState) projectTool(update map[string]any) []EventBody {
-	callID := asString(update["toolCallId"])
+func (s *ProjectionState) projectTool(update map[string]any) []contract.EventBody {
+	callID := jsonx.String(update["toolCallId"])
 	if callID == "" {
-		return []EventBody{}
+		return []contract.EventBody{}
 	}
-	var events []EventBody
+	var events []contract.EventBody
 	tool := s.tools[callID]
 	opening := tool == nil
 	if tool == nil {
 		input, hasInput := acpInputDetail(update["rawInput"])
 		tool = &agyToolState{callID: callID, input: input, hasIn: hasInput}
 		s.tools[callID] = tool
-		event := EventBody{Kind: "tool_call_started", CallID: callID, Tool: acpToolName(update)}
+		event := contract.EventBody{Kind: "tool_call_started", CallID: callID, Tool: acpToolName(update)}
 		if hasInput {
 			event.Input = input
 		}
@@ -164,25 +168,25 @@ func (s *AgyProjectionState) projectTool(update map[string]any) []EventBody {
 		if input, ok := acpInputDetail(update["rawInput"]); ok && (!tool.hasIn || input != tool.input) {
 			tool.input = input
 			tool.hasIn = true
-			events = append(events, EventBody{Kind: "tool_call_input", CallID: callID, Input: input})
+			events = append(events, contract.EventBody{Kind: "tool_call_input", CallID: callID, Input: input})
 		}
 	}
-	status := asString(update["status"])
+	status := jsonx.String(update["status"])
 	terminal := status == "completed" || status == "failed" || status == "cancelled"
 	if !tool.ended && !terminal && !opening && update["rawOutput"] != nil {
 		if output := acpOutputDetail(update["rawOutput"]); output != "" {
-			events = append(events, EventBody{Kind: "tool_call_progress", CallID: callID, Output: output})
+			events = append(events, contract.EventBody{Kind: "tool_call_progress", CallID: callID, Output: output})
 		}
 	}
 	if !tool.ended && terminal {
 		tool.ended = true
-		event := EventBody{Kind: "tool_call_ended", CallID: callID}
+		event := contract.EventBody{Kind: "tool_call_ended", CallID: callID}
 		content := acpToolContentParts(update["content"])
 		if content == nil {
 			content = acpToolContentParts(update["rawOutput"])
 		}
 		if content != nil {
-			event.Content = marshalRaw(content)
+			event.Content = jsonx.Marshal(content)
 		}
 		switch status {
 		case "completed":
@@ -204,56 +208,56 @@ func acpReportedModel(frame map[string]any) string {
 	}
 	if options, ok := frame["configOptions"].([]any); ok {
 		for _, raw := range options {
-			option := asMap(raw)
-			if asString(option["id"]) == "model" {
-				if value := asString(option["currentValue"]); value != "" {
+			option := jsonx.Map(raw)
+			if jsonx.String(option["id"]) == "model" {
+				if value := jsonx.String(option["currentValue"]); value != "" {
 					return value
 				}
 			}
 		}
 	}
-	if models := asMap(frame["models"]); models != nil {
-		if current := asString(models["currentModelId"]); current != "" {
+	if models := jsonx.Map(frame["models"]); models != nil {
+		if current := jsonx.String(models["currentModelId"]); current != "" {
 			return current
 		}
 	}
-	if meta := asMap(frame["_meta"]); meta != nil {
-		if model := asString(meta["model"]); model != "" {
+	if meta := jsonx.Map(frame["_meta"]); meta != nil {
+		if model := jsonx.String(meta["model"]); model != "" {
 			return model
 		}
 	}
 	return ""
 }
 
-func acpEffortEvents(frame map[string]any) []EventBody {
+func acpEffortEvents(frame map[string]any) []contract.EventBody {
 	if frame == nil {
 		return nil
 	}
 	options, _ := frame["configOptions"].([]any)
 	hasOptions := len(options) > 0
 	for _, raw := range options {
-		option := asMap(raw)
-		if asString(option["category"]) == "thought_level" {
-			if value := asString(option["currentValue"]); value != "" {
-				return []EventBody{{Kind: "effort", Effort: rawJSONString(value)}}
+		option := jsonx.Map(raw)
+		if jsonx.String(option["category"]) == "thought_level" {
+			if value := jsonx.String(option["currentValue"]); value != "" {
+				return []contract.EventBody{{Kind: "effort", Effort: rawJSONString(value)}}
 			}
 		}
 	}
 	if hasOptions {
-		return []EventBody{{Kind: "effort", Effort: json.RawMessage("null")}}
+		return []contract.EventBody{{Kind: "effort", Effort: json.RawMessage("null")}}
 	}
 	return nil
 }
 
 // ProjectSessionUpdate maps one ACP session/update payload to oar events.
-func (s *AgyProjectionState) ProjectSessionUpdate(update map[string]any) []EventBody {
+func (s *ProjectionState) ProjectSessionUpdate(update map[string]any) []contract.EventBody {
 	if update == nil {
-		return []EventBody{}
+		return []contract.EventBody{}
 	}
-	events := []EventBody{}
-	switch asString(update["sessionUpdate"]) {
+	events := []contract.EventBody{}
+	switch jsonx.String(update["sessionUpdate"]) {
 	case "usage_update":
-		context := &ContextUsage{}
+		context := &contract.ContextUsage{}
 		used, hasUsed := update["used"].(float64)
 		size, hasSize := update["size"].(float64)
 		if !hasUsed && !hasSize {
@@ -271,54 +275,50 @@ func (s *AgyProjectionState) ProjectSessionUpdate(update map[string]any) []Event
 			pct := float64(int64(used/size*100 + 0.5))
 			context.Percent = &pct
 		}
-		events = append(events, EventBody{Kind: "usage", Usage: &UsageReport{Context: context}})
+		events = append(events, contract.EventBody{Kind: "usage", Usage: &contract.UsageReport{Context: context}})
 	case "agent_message_chunk":
 		if text, ok := ACPTextContent(update["content"]); ok && text != "" {
-			events = append(events, EventBody{Kind: "text_delta", Text: text})
+			events = append(events, contract.EventBody{Kind: "text_delta", Text: text})
 		}
 	case "agent_thought_chunk":
-		content := ReasoningContent{Kind: "redacted"}
+		content := contract.ReasoningContent{Kind: "redacted"}
 		if text, ok := ACPTextContent(update["content"]); ok {
 			if text == "" {
-				content = ReasoningContent{Kind: "empty"}
+				content = contract.ReasoningContent{Kind: "empty"}
 			} else {
-				content = ReasoningContent{Kind: "text", Text: text}
+				content = contract.ReasoningContent{Kind: "text", Text: text}
 			}
 		}
-		events = append(events, EventBody{Kind: "reasoning", Content: marshalRaw(content)})
+		events = append(events, contract.EventBody{Kind: "reasoning", Content: jsonx.Marshal(content)})
 	case "tool_call", "tool_call_update":
 		events = append(events, s.projectTool(update)...)
 	}
 	if model := acpReportedModel(update); model != "" {
-		events = append(events, EventBody{Kind: "model", Model: model})
+		events = append(events, contract.EventBody{Kind: "model", Model: model})
 	}
 	events = append(events, acpEffortEvents(update)...)
 	return events
 }
 
 // AgyPromptOutcome maps an ACP prompt response stopReason to a TurnOutcome.
-func AgyPromptOutcome(stopReason string) TurnOutcome {
+func rawJSONString(s string) json.RawMessage { return jsonx.Marshal(s) }
+
+func PromptOutcome(stopReason string) contract.TurnOutcome {
 	switch stopReason {
 	case "cancelled":
-		return TurnOutcome{Kind: "aborted"}
+		return contract.TurnOutcome{Kind: "aborted"}
 	case "refusal":
-		return TurnOutcome{Kind: "failed", Failure: FailureModelRefused, Reason: "refusal"}
+		return contract.TurnOutcome{Kind: "failed", Failure: contract.FailureModelRefused, Reason: "refusal"}
 	}
-	return TurnOutcome{Kind: "completed"}
+	return contract.TurnOutcome{Kind: "completed"}
 }
 
 // FoldSessionUpdate records one ACP update as a frame and returns it.
-func (s *Session) FoldSessionUpdate(update json.RawMessage, state *AgyProjectionState) Frame {
-	params := decodeParams(update)
-	typeName := asString(params["sessionUpdate"])
+func FoldSessionUpdate(s *session.Session, update json.RawMessage, state *ProjectionState) contract.Frame {
+	params := jsonx.DecodeParams(update)
+	typeName := jsonx.String(params["sessionUpdate"])
 	if typeName == "" {
 		typeName = "session/update"
 	}
 	return s.AppendFrame("", typeName, update, state.ProjectSessionUpdate(params)...)
-}
-
-// FoldCodexNotification records one Codex app-server notification as a frame.
-func (s *Session) FoldCodexNotification(method string, params json.RawMessage, state *CodexProjectionState) Frame {
-	body := state.FoldNotification(method, params)
-	return s.AppendFrame("", body.Type, body.Native, body.Events...)
 }
