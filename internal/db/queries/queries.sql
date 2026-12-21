@@ -150,6 +150,7 @@ WHERE s.id = ?;
 SELECT
     s.id,
     s.source,
+    s.when_busy,
     s.created_at,
     s.admitted_at,
     s.session_id,

@@ -55,7 +55,7 @@ func historyBoundary(e durable.EntryRecord) bool {
 func turnStart(e durable.EntryRecord) bool {
 	// Withdrawn inputs can appear between a tool call and its result.
 	switch e.Kind {
-	case "pi.user", "pi.reset", "pi.compaction", compactionNoteKind, runnerNoticeKind:
+	case "pi.user", "pi.reset", "pi.compaction", compactionNoteKind, runnerNoticeKind, cliSteerKind:
 		return true
 	}
 	return isDexInputEntry(e.Kind)

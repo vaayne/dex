@@ -4,12 +4,20 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"path"
+	"strings"
 	"sync"
 	"time"
+	"uuid"
 
+	"github.com/MichaelKinsy/PiG/durable"
 	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/recally-io/dex/internal/runner"
+	"github.com/recally-io/dex/internal/runner/outbound"
 )
+
+const cliSteerKind = "dex.cli.steer"
 
 // ErrDexOARNoActiveSession reports that no matching warm or active dex-oar session handle exists.
 var ErrDexOARNoActiveSession = errors.New("no active dex-oar session")
@@ -18,6 +26,7 @@ var ErrDexOARNoActiveSession = errors.New("no active dex-oar session")
 var ErrDexOARUnsupportedControl = errors.New("dex-oar runtime does not support this control")
 
 type dexOARFingerprint struct {
+	providerID       string
 	runnerID         string
 	runtime          string
 	cwd              string
@@ -46,6 +55,28 @@ type dexOARHandle struct {
 
 	eventMu sync.Mutex
 	onEvent func(dexoar.SessionEvent)
+
+	cleanMu      sync.Mutex
+	turnCleanups []func()
+}
+
+func (h *dexOARHandle) addTurnCleanup(fn func()) {
+	if fn == nil {
+		return
+	}
+	h.cleanMu.Lock()
+	h.turnCleanups = append(h.turnCleanups, fn)
+	h.cleanMu.Unlock()
+}
+
+func (h *dexOARHandle) runTurnCleanups() {
+	h.cleanMu.Lock()
+	fns := h.turnCleanups
+	h.turnCleanups = nil
+	h.cleanMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 }
 
 func (h *dexOARHandle) setEventSink(fn func(dexoar.SessionEvent)) {
@@ -73,6 +104,7 @@ func (h *dexOARHandle) close(ctx context.Context) {
 			defer cancel()
 			_ = h.api.CloseSession(clean, h.handleID)
 		}
+		h.runTurnCleanups()
 		if h.cleanup != nil {
 			h.cleanup()
 		}
@@ -309,6 +341,135 @@ func (a *Bots) SteerDexOAR(ctx context.Context, ref Ref, text, inputID string) (
 		Mode:     "steer",
 		InputID:  inputID,
 	})
+}
+
+// SteerDexOARInput stages any attachments and sends a mid-turn steering input
+// to the active dex-oar handle matching input.Model.Provider.
+func (a *Bots) SteerDexOARInput(ctx context.Context, ref Ref, input Input) (dexoar.ControlOutcome, error) {
+	h, active, ok := a.dexOARPool().lookup(ref)
+	if !ok || !active {
+		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
+	}
+	if h.fp.providerID != "" && input.Model.Provider != "" && h.fp.providerID != input.Model.Provider {
+		return dexoar.ControlOutcome{}, ErrDexOARNoActiveSession
+	}
+	if !h.openedCaps.Methods.Steer {
+		return dexoar.ControlOutcome{}, ErrDexOARUnsupportedControl
+	}
+	var text string
+	var images []dexoar.InputImage
+	if len(input.Attachments) == 0 {
+		text = inputText(input, "")
+	} else {
+		envs := a.environments(ref.BotID)
+		if envs == nil {
+			return dexoar.ControlOutcome{}, ErrClosed
+		}
+		target, err := envs.byID(ctx, input.RunnerID)
+		if err == nil && envs.status(ctx, input.RunnerID) == "offline" {
+			err = fmt.Errorf("%w: %w", runner.ErrUnavailable, outbound.ErrOffline)
+		}
+		if err != nil {
+			return dexoar.ControlOutcome{}, err
+		}
+		if err := a.stageAttachments(ctx, ref.BotID, target.Handle, target.Handle.Workspace(), input.Attachments); err != nil {
+			return dexoar.ControlOutcome{}, err
+		}
+		text = inputText(input, target.Handle.Workspace())
+		supportsImages := h.openedCaps.Session.Images || (h.openedCaps.Declared != nil && h.openedCaps.Declared.Images)
+		var rawImages []cliImageContent
+		text, rawImages = a.cliPromptContent(text, CLIRequest{Attachments: input.Attachments}, supportsImages)
+		if len(rawImages) > 0 {
+			remote, _ := h.conn.(*outbound.Client)
+			imgDir, imgCleanup, err := cliTempDir(ctx, remote, "dex-oar-steer-img-")
+			if err != nil {
+				return dexoar.ControlOutcome{}, fmt.Errorf("could not create the OAR temporary directory: %w", err)
+			}
+			images = make([]dexoar.InputImage, 0, len(rawImages))
+			for i, img := range rawImages {
+				file := path.Join(imgDir, fmt.Sprintf("image-%d.%s", i+1, strings.TrimPrefix(img.MimeType, "image/")))
+				if err := writeCLIFile(ctx, remote, file, img.Data); err != nil {
+					imgCleanup()
+					return dexoar.ControlOutcome{}, fmt.Errorf("could not prepare OAR steering images: %w", err)
+				}
+				images = append(images, dexoar.InputImage{Path: file, MediaType: img.MimeType})
+			}
+			h.addTurnCleanup(imgCleanup)
+		}
+	}
+	return h.api.Input(ctx, dexoar.InputParams{
+		HandleID: h.handleID,
+		Text:     text,
+		Mode:     "steer",
+		InputID:  input.RequestID,
+		Images:   images,
+	})
+}
+
+// RecordCLISteer appends a display-only entry for an accepted mid-turn CLI steer so
+// the transcript preserves the user input immediately without queuing a second turn.
+func (a *Bots) RecordCLISteer(ctx context.Context, ref Ref, input Input) error {
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	if err != nil {
+		return err
+	}
+	defer release()
+	meta := inputMetadata{
+		RequestID:   input.RequestID,
+		Content:     input.Content,
+		HasTask:     input.TaskContext != "",
+		HasSuffix:   input.ModelSuffix != "",
+		Kind:        input.Kind,
+		Origin:      input.Origin,
+		Source:      input.Source,
+		Attachments: input.Attachments,
+		Title:       input.Title,
+	}
+	data, err := durable.ToJsonValue(meta)
+	if err != nil {
+		return err
+	}
+	sub, err := conversation.Submit(ctx, durable.SubmissionDraft{
+		Type:      durable.SubmissionTypeWrite,
+		RequestId: &input.RequestID,
+		Entry:     &durable.EntryDraft{Kind: cliSteerKind, Data: data},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = sub.Wait(ctx)
+	return err
+}
+
+// RecordCLICompaction appends a display-only compaction boundary entry after a
+// dex-oar manual compaction completes.
+func (a *Bots) RecordCLICompaction(ctx context.Context, ref Ref, requestID string) error {
+	if ref.ID == 0 {
+		return nil
+	}
+	conversation, release, err := a.acquireConversation(ctx, ref, false)
+	if err != nil {
+		return err
+	}
+	defer release()
+	data, err := durable.ToJsonValue(compactionNote{})
+	if err != nil {
+		return err
+	}
+	reqID := "dex.cli.compaction:" + requestID
+	if requestID == "" {
+		reqID = "dex.cli.compaction:" + uuid.NewV7().String()
+	}
+	sub, err := conversation.Submit(ctx, durable.SubmissionDraft{
+		Type:      durable.SubmissionTypeWrite,
+		RequestId: &reqID,
+		Entry:     &durable.EntryDraft{Kind: compactionNoteKind, Data: data},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = sub.Wait(ctx)
+	return err
 }
 
 // WithdrawDexOAR withdraws a held queued input from an open dex-oar session handle.

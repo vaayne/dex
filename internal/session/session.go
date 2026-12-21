@@ -240,20 +240,22 @@ func (s *Service) reconcileSession(ctx context.Context, id int64, until string) 
 		return err
 	}
 	gate := s.sessionGate(id)
-	if gate.cliBlocked.Load() {
-		return nil
-	}
+	blocked := gate.cliBlocked.Load()
 	pending, err := s.q.ListPendingSubmissions(ctx, id)
 	if err != nil {
 		return err
 	}
 	for _, p := range pending {
+		if blocked && p.WhenBusy != "steer" {
+			continue
+		}
 		if _, ok := s.waiting.Load(p.ID); !ok {
 			if err := s.admit(ctx, p); err != nil {
 				return err
 			}
+			blocked = gate.cliBlocked.Load()
 		}
-		if p.ID == until || gate.cliBlocked.Load() {
+		if p.ID == until {
 			break
 		}
 	}
@@ -995,6 +997,26 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 
 	if input.Child {
 		input.Changed = func() { s.signal(conv.ID) }
+	}
+	if input.CLI && current.WhenBusy == "steer" && !p.AdmittedAt.Valid && !taskWake && (!scoped || source == db.SourceUser) {
+		if err := input.BeforeAdmission(ctx); err != nil {
+			if errors.Is(err, errInputSettled) {
+				return nil
+			}
+			return s.admissionError(ctx, p.ID, err)
+		}
+		outcome, steerErr := s.engine.SteerDexOARInput(ctx, ref, input)
+		if steerErr == nil && outcome.Kind == "accepted" {
+			if err := s.engine.RecordCLISteer(ctx, ref, input); err != nil {
+				slog.WarnContext(ctx, "record CLI steer", "session", conv.ID, "id", p.ID, "reason", err.Error())
+			}
+			if err := s.markAdmitted(ctx, p.ID); err != nil {
+				return err
+			}
+			s.activityChanged()
+			return s.settle(ctx, p.ID, engine.Outcome{Status: "done"})
+		}
+		input.WhenBusy = "followUp"
 	}
 	sub, err := s.engine.Submit(ctx, ref, input)
 	if errors.Is(err, engine.ErrCLIQueueFull) {

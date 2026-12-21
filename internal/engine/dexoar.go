@@ -36,17 +36,41 @@ func (c *Catalog) SetDexOARConfig(cfg dexoar.Config) {
 	c.mu.Unlock()
 }
 
-// CachedOARSupportsCompact reports whether a dex-oar provider's cached capability
-// declaration advertises manual compaction support.
-func (c *Catalog) CachedOARSupportsCompact(providerID string) bool {
+// CLICapabilities summarizes runtime controls supported by a probed OAR provider.
+type CLICapabilities struct {
+	Compact       bool   `json:"compact"`
+	CompactReason string `json:"compactReason,omitempty"`
+	Steer         bool   `json:"steer"`
+}
+
+// CachedOARCapabilities reports the probed compact and steer capabilities of a
+// dex-oar provider, or false when the provider is not a probed dex-oar provider.
+func (c *Catalog) CachedOARCapabilities(providerID string) (CLICapabilities, bool) {
 	c.mu.Lock()
 	r := c.custom[providerID]
 	c.mu.Unlock()
 	if r == nil || r.settings.API != "oar" || !UsesDexOAR(r.settings.Command) {
-		return false
+		return CLICapabilities{}, false
 	}
 	caps := r.oar.Load()
-	return caps != nil && caps.supportsManualCompaction()
+	if caps == nil {
+		return CLICapabilities{}, false
+	}
+	out := CLICapabilities{
+		Compact: caps.supportsManualCompaction(),
+		Steer:   caps.Steer,
+	}
+	if !out.Compact && caps.ManualCompaction != nil {
+		out.CompactReason = caps.ManualCompaction.Reason
+	}
+	return out, true
+}
+
+// CachedOARSupportsCompact reports whether a dex-oar provider's cached capability
+// declaration advertises manual compaction support.
+func (c *Catalog) CachedOARSupportsCompact(providerID string) bool {
+	caps, ok := c.CachedOARCapabilities(providerID)
+	return ok && caps.Compact
 }
 
 func (c *Catalog) dexOARSupervisor(ctx context.Context) *dexoar.Supervisor {
@@ -143,7 +167,10 @@ func (c *Catalog) dexOARInstallation(ctx context.Context, b CLIBinding, r *provi
 		caps.DeclaredCapabilities = *row.Capabilities
 	}
 	if r != nil {
-		r.oar.Store(&caps)
+		prev := r.oar.Swap(&caps)
+		if prev == nil && c.onDiscoveryDone != nil {
+			c.onDiscoveryDone()
+		}
 	}
 	return caps, nil
 }
@@ -214,6 +241,9 @@ func (c *Catalog) probeDexOARQuota(ctx context.Context, r *providerRegistration)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	runnerID := cmp.Or(r.settings.RunnerID, runner.LocalID)
+	if r.oar.Load() == nil {
+		_, _ = c.dexOARInstallation(ctx, CLIBinding{Command: r.settings.Command, Runtime: r.settings.Args, RunnerID: runnerID}, r)
+	}
 	api, err := c.dexOARAPI(ctx, runnerID)
 	if err != nil {
 		return CLIQuota{}, dexOARUserError(err, r.settings.remoteCLI())
@@ -236,6 +266,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	text, instructions, hash, fpInstructionsHash := prepareOARPrompt(b, p, caps, mode)
 
 	fp := dexOARFingerprint{
+		providerID:       p.Request.Target.Model.Provider,
 		runnerID:         cmp.Or(b.RunnerID, runner.LocalID),
 		runtime:          b.Runtime,
 		cwd:              b.Cwd,
@@ -408,6 +439,7 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	defer func() {
 		close(doneCh)
 		handle.setEventSink(nil)
+		handle.runTurnCleanups()
 		if failure == "" && run.failed == "" && run.finished && pool != nil {
 			pool.releaseIdle(ctx, p.Request.Ref, handle)
 			return
@@ -455,18 +487,23 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	for !run.finished && run.failed == "" {
 		select {
 		case raw := <-events:
-			var kind struct {
-				Kind string `json:"kind"`
+			var ev struct {
+				Kind      string   `json:"kind"`
+				SessionID string   `json:"sessionId"`
+				AgentPath []string `json:"agentPath"`
 			}
-			if err := json.Unmarshal(raw, &kind); err != nil {
+			if err := json.Unmarshal(raw, &ev); err != nil {
 				failure = "invalid OAR event"
 				return "", failure
 			}
-			if err := run.event(kind.Kind, raw); err != nil {
-				failure = "invalid OAR " + kind.Kind + " event"
+			if len(ev.AgentPath) > 0 || (ev.SessionID != "" && run.rootSession != "" && ev.SessionID != run.rootSession) {
+				continue
+			}
+			if err := run.event(ev.Kind, raw); err != nil {
+				failure = "invalid OAR " + ev.Kind + " event"
 				return "", failure
 			}
-			if kind.Kind == "turn_ended" {
+			if ev.Kind == "turn_ended" {
 				run.finished = run.failed == ""
 			}
 		case <-ctx.Done():

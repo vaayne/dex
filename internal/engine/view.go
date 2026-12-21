@@ -369,6 +369,9 @@ func (p projection) render() []Item {
 			m.Kind = inputKindForEntry(e.Kind, m)
 			item := inputItem(m, key, 0, m.Content)
 			rendered = []Item{item, {Kind: "error", ID: item.ID + ":error", Reason: "Stopped before the bot read it.", Aborted: true}}
+		case cliSteerKind:
+			m.Kind = inputKindForEntry(e.Kind, m)
+			rendered = []Item{inputItem(m, key, 0, m.Content)}
 		default:
 			if len(e.Model) == 0 {
 				break

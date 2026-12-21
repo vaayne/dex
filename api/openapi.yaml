@@ -5213,6 +5213,20 @@ components:
         }
         resetsAt: { type: string, description: "RFC 3339 time." }
 
+    CLICapabilities:
+      type: object
+      required: [compact, steer]
+      properties:
+        compact:
+          type: boolean
+          description: True when this OAR provider supports manual session compaction.
+        compactReason:
+          type: string
+          description: Why this OAR runtime does not support manual compaction, when known.
+        steer:
+          type: boolean
+          description: True when this OAR provider supports mid-turn steering.
+
     Provider:
       type: object
       required: [id, name, api, baseUrl, keySet, models]
@@ -5234,6 +5248,7 @@ components:
           type: string,
           description: Runner that lists models and runs this CLI. Empty selects Local.,
         }
+        cliCapabilities: { $ref: "#/components/schemas/CLICapabilities" }
         keySet: { type: boolean }
         models:
           type: array

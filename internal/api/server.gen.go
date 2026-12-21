@@ -1719,6 +1719,18 @@ type BoundaryItemKind string
 // BoundaryItemStatus Only on compaction. pending while the summary is made; queued when the summary waits for the run's next boundary (session cancellation drops it); nothing when there was nothing to compact; failed with a reason. Absent on a placed summary.
 type BoundaryItemStatus string
 
+// CLICapabilities defines model for CLICapabilities.
+type CLICapabilities struct {
+	// Compact True when this OAR provider supports manual session compaction.
+	Compact bool `json:"compact"`
+
+	// CompactReason Why this OAR runtime does not support manual compaction, when known.
+	CompactReason *string `json:"compactReason,omitempty"`
+
+	// Steer True when this OAR provider supports mid-turn steering.
+	Steer bool `json:"steer"`
+}
+
 // CLIUsage defines model for CLIUsage.
 type CLIUsage = engine.CLIUsage
 
@@ -2323,8 +2335,9 @@ type Provider struct {
 	Api string `json:"api"`
 
 	// Args OAR runtime ID.
-	Args    *string `json:"args,omitempty"`
-	BaseUrl string  `json:"baseUrl"`
+	Args            *string          `json:"args,omitempty"`
+	BaseUrl         string           `json:"baseUrl"`
+	CliCapabilities *CLICapabilities `json:"cliCapabilities,omitempty"`
 
 	// Command Executable for an OAR provider.
 	Command *string `json:"command,omitempty"`

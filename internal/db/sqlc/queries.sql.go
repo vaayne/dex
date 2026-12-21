@@ -1637,6 +1637,7 @@ const listPendingSubmissions = `-- name: ListPendingSubmissions :many
 SELECT
     s.id,
     s.source,
+    s.when_busy,
     s.created_at,
     s.admitted_at,
     s.session_id,
@@ -1651,6 +1652,7 @@ ORDER BY (s.source = 'task'), s.rowid
 type ListPendingSubmissionsRow struct {
 	ID         string        `json:"id"`
 	Source     string        `json:"source"`
+	WhenBusy   string        `json:"when_busy"`
 	CreatedAt  int64         `json:"created_at"`
 	AdmittedAt sql.NullInt64 `json:"admitted_at"`
 	SessionID  int64         `json:"session_id"`
@@ -1671,6 +1673,7 @@ func (q *Queries) ListPendingSubmissions(ctx context.Context, sessionID int64) (
 		if err := rows.Scan(
 			&i.ID,
 			&i.Source,
+			&i.WhenBusy,
 			&i.CreatedAt,
 			&i.AdmittedAt,
 			&i.SessionID,
