@@ -91,9 +91,7 @@ function BotSecrets() {
               <Failure error={vault.error} retry={() => void vault.refetch()} />
             </div>
           ) : vault.isPending ? (
-            <div className="p-4">
-              <Loading />
-            </div>
+            <Loading bare rows={2} />
           ) : shared.length ? (
             <ul className="divide-y divide-border">
               {shared.map((entry) => {

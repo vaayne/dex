@@ -194,7 +194,7 @@ function BotView() {
     </MainPane>
   ) : settings.isPending ? (
     <MainPane>
-      <Loading />
+      <Loading className="p-4 sm:p-6" />
     </MainPane>
   ) : settings.isError ? (
     <MainPane>
@@ -364,7 +364,7 @@ function BotPane({ settings }: { settings: Settings }) {
     <InPaneContext.Provider value>
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background dex-touch:bg-sidebar">
         {!embedded ? (
-          <header className="dex-pane-titlebar flex h-12 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4">
+          <header className="dex-pane-titlebar flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border pr-2 pl-3 sm:pl-4">
             <MenuButton />
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               {isChat ? (
@@ -559,7 +559,7 @@ function BotHeaderMenu({
               type="button"
               id={onMain ? "page-title" : undefined}
               className={cn(
-                "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:px-2.5",
+                "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:px-2.5 pointer-coarse:min-h-11",
                 onMain
                   ? "font-medium text-foreground"
                   : "shrink-0 text-muted-foreground hover:text-foreground",

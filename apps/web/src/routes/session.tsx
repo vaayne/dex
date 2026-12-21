@@ -79,7 +79,7 @@ export function SessionPage({ sessionId }: { sessionId?: number }) {
 
   return settings.isPending ? (
     <MainPane>
-      <Loading />
+      <Loading className="p-4 sm:p-6" />
     </MainPane>
   ) : settings.isError ? (
     <MainPane>
@@ -104,7 +104,7 @@ export function MainTimeline({ settings, visible = true }: { settings: Settings;
 
   return main.isPending ? (
     <MainPane>
-      <Loading label="Loading the main chat" />
+      <Loading label="Loading the main chat" className="p-4 sm:p-6" />
     </MainPane>
   ) : main.isError ? (
     <MainPane>

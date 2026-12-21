@@ -347,7 +347,7 @@ export function CliProviderPicker({
             />
           </div>
         ) : catalog.isPending ? (
-          <Loading label="Checking Runner" />
+          <Loading label="Checking Runner" bare rows={2} />
         ) : (
           <div className="grid md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <div
@@ -754,7 +754,7 @@ function CliRuntimeDetail({
                   retry={() => void models.refetch()}
                 />
               ) : models.isPending ? (
-                <Loading label="Loading models" />
+                <Loading label="Loading models" bare rows={2} />
               ) : modelList.length ? (
                 <ul
                   aria-label={`${name} models`}

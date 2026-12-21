@@ -647,8 +647,8 @@ export function AboutPage() {
           </div>
           {showLogs ? (
             logs.isPending ? (
-              <div className="border-t border-border p-4">
-                <Loading />
+              <div className="border-t border-border">
+                <Loading bare rows={2} />
               </div>
             ) : logs.isError ? (
               <div className="border-t border-border p-4">

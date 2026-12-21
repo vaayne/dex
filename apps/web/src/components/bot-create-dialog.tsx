@@ -25,7 +25,7 @@ export function BotCreateDialog({ onClose }: { onClose: () => void }) {
     <CreateForm defaults={template.data} models={models.data?.models} onClose={onClose} />
   ) : (
     <AdaptiveOverlay title="Create bot" onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
-      {template.error ? <Failure error={template.error} /> : <Loading />}
+      {template.error ? <Failure error={template.error} /> : <Loading rows={2} />}
     </AdaptiveOverlay>
   );
 }
