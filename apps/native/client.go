@@ -26,7 +26,8 @@ import (
 )
 
 const (
-	workspaceRequestTimeout  = 4 * time.Second
+	workspaceProbeTimeout    = 4 * time.Second
+	workspaceRequestTimeout  = 10 * time.Second
 	workspaceTransferTimeout = 2 * time.Minute
 )
 

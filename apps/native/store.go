@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -11,8 +12,10 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/recally-io/dex/apps/native/locales"
 	"github.com/recally-io/dex/internal/api"
+	"github.com/recally-io/dex/internal/engine"
 )
 
 // The notification feed stays live when the OS suspends the Web pane.
@@ -88,19 +91,100 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 		}
 	}, expire, func() { post(func() { s.connected.Set(false) }) })
 
+	type mainStream struct {
+		sessionID int64
+		cancel    context.CancelFunc
+	}
+	mainTranscripts := core.NewSignalFunc(cx, map[string]mainTranscriptSummary{}, maps.Equal)
+	mainStreams := map[string]mainStream{}
+	syncMainStreams := func(attention *api.BoardAttention) {
+		wantRunning := map[string]int64{}
+		presentMain := map[string]bool{}
+		if widget.ActivitiesEnabled() && client != nil && attention != nil {
+			for _, session := range attention.Sessions {
+				if !session.Main || session.BotId == "" || session.Id <= 0 {
+					continue
+				}
+				presentMain[session.BotId] = true
+				if session.State == api.BoardAttentionSessionStateRunning || session.Busy {
+					wantRunning[session.BotId] = session.Id
+				}
+			}
+		}
+		for botID, stream := range mainStreams {
+			if id, ok := wantRunning[botID]; !ok || id != stream.sessionID {
+				stream.cancel()
+				delete(mainStreams, botID)
+			}
+		}
+		// Keep a bot's last transcript summary (for example, a failure reason)
+		// until its Main session leaves the attention feed.
+		if cur := mainTranscripts.GetUntracked(); len(cur) > 0 {
+			prune := false
+			for botID := range cur {
+				if !presentMain[botID] {
+					prune = true
+					break
+				}
+			}
+			if prune {
+				next := make(map[string]mainTranscriptSummary, len(cur))
+				for botID, summary := range cur {
+					if presentMain[botID] {
+						next[botID] = summary
+					}
+				}
+				mainTranscripts.Set(next)
+			}
+		}
+		for botID, sessionID := range wantRunning {
+			if _, ok := mainStreams[botID]; ok {
+				continue
+			}
+			subCtx, subCancel := context.WithCancel(ctx)
+			mainStreams[botID] = mainStream{sessionID: sessionID, cancel: subCancel}
+			go streamMainTranscript(subCtx, client, botID, sessionID, func(summary mainTranscriptSummary) {
+				post(func() {
+					if subCtx.Err() != nil {
+						return
+					}
+					cur := mainTranscripts.GetUntracked()
+					if prev, ok := cur[botID]; ok && prev == summary {
+						return
+					}
+					next := make(map[string]mainTranscriptSummary, len(cur)+1)
+					maps.Copy(next, cur)
+					next[botID] = summary
+					mainTranscripts.Set(next)
+				})
+			}, expire)
+		}
+	}
+	unregisterAction := setWidgetActionHandler(func(press widget.ActivityPress) {
+		host.status.handleAction(ctx, client, press, board)
+	})
+
 	var seenQuestions map[string]bool
 	var lastStatus *workspaceStatus
 	cx.Effect(func() {
 		attention, held := s.attention.Get(), s.held.Get()
+		transcripts := mainTranscripts.Get()
+		var bots []navigationBot
+		if s.avatarBots != nil {
+			bots = s.avatarBots()
+		}
 		if attention == nil {
+			syncMainStreams(nil)
 			return
 		}
 		next := workspaceStatusOf(attention, held)
 		if lastStatus == nil || *lastStatus != next {
 			host.setBadge(cx, notices, next.Attention)
-			host.status.update(host.target, next)
+			host.status.updateWidget(host.target, next)
 			lastStatus = &next
 		}
+		syncMainStreams(attention)
+		host.status.syncMainActivities(host.target, mainActivityInputs(attention, bots, transcripts), time.Now())
 		seed := seenQuestions == nil
 		if seed {
 			seenQuestions = make(map[string]bool)
@@ -117,18 +201,110 @@ func startWorkspaceStore(cx *core.Scope, client *workspaceClient, host *workspac
 					BotID:      session.BotId,
 					SessionSeg: sessionSegment(session),
 					ItemID:     question.Id,
-					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, s.avatarBots()),
+					Title:      questionNotificationTitle(locales.QuestionNotification(cx), session, bots),
 					Body:       question.Text,
 				})
 			}
 		}
 	})
 	cx.Cleanup(func() {
+		unregisterAction()
+		for _, stream := range mainStreams {
+			stream.cancel()
+		}
+		clear(mainStreams)
 		cancel()
 		host.setBadge(cx, notices, 0)
 		host.status.reset()
 	})
 	return s
+}
+
+func streamMainTranscript(ctx context.Context, client *workspaceClient, botID string, sessionID int64, onSummary func(mainTranscriptSummary), expire func()) {
+	const retryDelay = 2 * time.Second
+	path := sessionPath(botID, sessionID)
+	var (
+		hasPrev bool
+		prev    mainTranscriptSummary
+	)
+	for ctx.Err() == nil {
+		var state transcriptState
+		var lastRetry *engine.Retry
+		err := client.readTranscript(ctx, path, func(e transcriptEvent) {
+			state.apply(e)
+			switch e.Type {
+			case "snapshot", "run":
+				lastRetry = e.Retry
+			}
+			summary := summarizeMainTranscript(state, lastRetry)
+			if !hasPrev || summary != prev {
+				hasPrev = true
+				prev = summary
+				onSummary(summary)
+			}
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		if errors.Is(err, errDexAuthRequired) {
+			expire()
+			return
+		}
+		timer := time.NewTimer(retryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+func mainActivityInputs(attention *api.BoardAttention, bots []navigationBot, transcripts map[string]mainTranscriptSummary) []mainActivityInput {
+	if attention == nil {
+		return nil
+	}
+	botNames := make(map[string]string, len(bots))
+	for _, bot := range bots {
+		if name := strings.TrimSpace(bot.Name); name != "" {
+			botNames[bot.ID] = name
+		}
+	}
+	var out []mainActivityInput
+	for _, session := range attention.Sessions {
+		if !session.Main {
+			continue
+		}
+		in := mainActivityInput{
+			BotID:      session.BotId,
+			BotName:    cmp.Or(botNames[session.BotId], session.BotId),
+			SessionID:  session.Id,
+			State:      session.State,
+			Busy:       session.Busy,
+			Question:   session.Question,
+			Transcript: transcripts[session.BotId],
+		}
+		if session.Since != nil {
+			in.Since = *session.Since
+		}
+		if session.StalledAt != nil {
+			in.StalledAt = *session.StalledAt
+		}
+		if session.ToolStartedAt != nil {
+			in.ToolStartedAt = *session.ToolStartedAt
+		}
+		if session.ActiveMonitors != nil {
+			in.ActiveMonitors = *session.ActiveMonitors
+		}
+		if session.TaskKey != nil {
+			in.TaskKey = *session.TaskKey
+		}
+		if session.TaskTitle != nil {
+			in.TaskTitle = *session.TaskTitle
+		}
+		out = append(out, in)
+	}
+	return out
 }
 
 // A replacement upload keeps the same avatar name. Refresh it on a Bots

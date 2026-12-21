@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Stitch visual overhaul across Web and native clients (#774, #779–#781, #787, #788, #793)**: Align the Web shell, mobile drawer, loading skeletons, Bots, composer (including inline desktop controls and collapsed session settings below the draft, #746, #752), trace, sessions, board, task detail, integrations, settings, and iPhone/iPad/macOS/Android native shells with the updated Stitch design system and contracts.
 - **Cross-platform navigation and embedded host boundaries (#750, #751, #753, #754, #761–#763, #766–#770)**: Share the Web navigation model and geometry capabilities across native shells, dock the 320px touch-tablet sidebar with Sessions, give iPhone a single-title navigation stack with Sessions in the phone drawer and Chat actions in reach, adapt Android navigation to phones and tablets, and unify the Runner desktop entry as an icon-only top-right action (`19654515`, `d23f2527`).
+- **Bot Main session Live Activities**: Scope iOS Live Activities and Android Live Updates to active Bot Main sessions (one per active Bot) with live phase, tool progress, elapsed timer, stalled state, and Lock Screen / Dynamic Island actions to stop a run or answer an open question.
 - **Running phase indicator and OAR compact hint (#790)**: Unify the running phase indicator and surface OAR compaction hints in Web chat.
 
 ### Removed

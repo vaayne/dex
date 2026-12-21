@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/recally-io/dex/apps/native/internal/webview"
 	"github.com/recally-io/dex/apps/native/locales"
 	"github.com/recally-io/dex/internal/cliproc"
@@ -45,6 +46,7 @@ func main() {
 		}
 		return
 	}
+	widget.OnAction(dispatchWidgetAction)
 	nsgo.Run(root, append([]nsgo.Option{
 		nsgo.WindowSize(1120, 760),
 		nsgo.WindowConstraints(core.WindowConstraints{MinWidth: 760, MinHeight: 520}),

@@ -111,7 +111,7 @@ func probeDex(ctx context.Context, origin string, mac bool, transport http.Round
 }
 
 func healthStatus(ctx context.Context, client *workspaceClient) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, workspaceRequestTimeout)
+	ctx, cancel := context.WithTimeout(ctx, workspaceProbeTimeout)
 	defer cancel()
 	req, err := client.request(ctx, http.MethodGet, "/api/health", nil)
 	if err != nil {
