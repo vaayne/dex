@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "@e2e-dev/web";
+import { sand, sandDark } from "@radix-ui/colors";
 import { expect } from "e2e";
 import { createClient } from "../src/api/generated/client";
 import {
@@ -273,8 +274,8 @@ test("matches the browser theme color to the effective appearance", async ({ app
       };
     });
 
-  const light = { scheme: "light", canvas: "#fcfcfc", themeColorMatches: true };
-  const dark = { scheme: "dark", canvas: "#111111", themeColorMatches: true };
+  const light = { scheme: "light", canvas: sand.sand2, themeColorMatches: true };
+  const dark = { scheme: "dark", canvas: sandDark.sand1, themeColorMatches: true };
 
   await expect.poll(appearance).toEqual(dark);
   await screen.getByRole("button", "Light mode", { exact: true }).tap();

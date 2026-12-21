@@ -460,40 +460,113 @@ p:has(+ .stream-caret) {
 
 /* ── dex ─────────────────────────────────────────────── */
 
-@keyframes dex-shimmer {
-  0% {
-    background-position: 200% 0;
+@layer components {
+  .dex-button-primary {
+    background-color: var(--primary);
+    background-image:
+      linear-gradient(var(--primary-highlight), var(--primary-highlight)),
+      linear-gradient(to bottom, color-mix(in oklab, var(--primary-foreground) 7%, transparent), transparent);
+    background-size:
+      100% 1px,
+      100% 100%;
+    background-repeat: no-repeat;
   }
-  100% {
-    background-position: -200% 0;
+
+  @media (hover: hover) {
+    .dex-button-primary:hover {
+      background-color: color-mix(in oklab, var(--primary) 94%, var(--primary-foreground));
+    }
+  }
+
+  .dex-button-primary:active {
+    background-color: color-mix(in oklab, var(--primary) 90%, var(--primary-foreground));
   }
 }
 
-.dex-shimmer,
+.dex-button-primary {
+  scale: 1;
+  transition-property: background-color, border-color, color, box-shadow, scale;
+}
+
+.dex-button-primary:active:not(:disabled, [aria-disabled="true"], [aria-haspopup]) {
+  translate: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dex-button-primary:active:not(:disabled, [aria-disabled="true"], [aria-haspopup]) {
+    scale: 0.98;
+  }
+}
+
+/* Keep opacity on the paint layers so each blur can sample the scroll region. */
+.dex-scroll-fade > div {
+  position: absolute;
+  inset: 0 0 auto;
+  opacity: 0;
+  transition: opacity var(--dex-duration-200) ease-out;
+}
+
+.dex-scroll-fade[data-visible] > div {
+  opacity: 1;
+}
+
+.dex-scroll-fade > [data-scroll-fade-layer] {
+  mask-image: linear-gradient(currentColor, transparent);
+}
+
+.dex-question-exit {
+  animation: dex-question-collapse var(--dex-duration-240) ease-out var(--dex-duration-700) both;
+}
+
+@keyframes dex-question-collapse {
+  from {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+.dex-mobile .dex-group.dex-board-list {
+  border-width: 1px;
+  box-shadow: var(--dex-shadow-sm);
+}
+
+@keyframes dex-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+
 [data-slot="trace-line"][data-status="running"] [data-slot="trace-title"] {
   background-image: linear-gradient(
     90deg,
     var(--muted-foreground) 0%,
-    var(--muted-foreground) 35%,
-    var(--foreground) 50%,
-    var(--muted-foreground) 65%,
+    var(--muted-foreground) 42%,
+    color-mix(in oklab, var(--muted-foreground) 72%, var(--foreground)) 50%,
+    var(--muted-foreground) 58%,
     var(--muted-foreground) 100%
   );
-  background-size: 200% 100%;
+  background-size: 300% 100%;
+  background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: dex-shimmer var(--dex-duration-2000) linear infinite;
+  animation: dex-shimmer var(--dex-duration-2000) ease-in-out infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .dex-shimmer,
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
   [data-slot="trace-line"][data-status="running"] [data-slot="trace-title"] {
     animation: none;
     background: none;
-    color: var(--foreground);
-    -webkit-text-fill-color: var(--foreground);
+    color: inherit;
+    -webkit-text-fill-color: currentColor;
   }
 }
 

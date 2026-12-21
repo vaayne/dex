@@ -324,12 +324,12 @@ export function BoardPage({
             ) : null}
 
             {groups.completed.length > 0 ? (
-              <section aria-label="Completed">
+              <section aria-label="Completed" className={trayClass}>
                 <button
                   type="button"
                   aria-expanded={showCompleted}
                   onClick={() => setShowCompleted(!showCompleted)}
-                  className="flex max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  className="flex max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 px-1 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
                   {showCompleted ? (
                     <ChevronDown className="size-4" aria-hidden />
@@ -340,7 +340,7 @@ export function BoardPage({
                   <span className="font-mono text-xs">{groups.completed.length}</span>
                 </button>
                 {showCompleted ? (
-                  <ul className={cn(groupClass, "mt-1")}>
+                  <ul className={groupClass}>
                     {groups.completed.map((item) => (
                       <TaskRow
                         key={item.id}
@@ -426,70 +426,74 @@ function BoardUpdates({
     <BoardSection
       title="Updates"
       count={results.length}
-      action={
-        results.length > 1 && !selected.size ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={pending}
-            onClick={() => dismissAll.mutate(results.map((run) => run.runId))}
-          >
-            Mark all done
-          </Button>
-        ) : null
+      footer={
+        <>
+          {selected.size ? (
+            <div
+              className="grid grid-cols-2 gap-2 py-1 sm:flex sm:flex-wrap sm:items-center"
+              role="group"
+              aria-label="Selected updates"
+            >
+              <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
+                <span className="text-xs font-medium tabular-nums sm:mr-auto" role="status">
+                  {selected.size} selected
+                </span>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                  disabled={pending}
+                  onClick={(event) => {
+                    returnKeyboardFocus(event);
+                    batch.reset();
+                    setSelection(new Set());
+                  }}
+                >
+                  Clear selection
+                </Button>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                disabled={pending}
+                onClick={(event) => void apply("read", event)}
+              >
+                Mark selected read
+              </Button>
+              <Button
+                size="sm"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                disabled={pending}
+                onClick={(event) => void apply("done", event)}
+              >
+                Mark selected done
+              </Button>
+            </div>
+          ) : null}
+          {batch.error ? (
+            <Failure
+              title={`Could not mark ${failed} ${failed === 1 ? "update" : "updates"} ${failedAction}`}
+              error={batch.error}
+            />
+          ) : null}
+          {dismissAll.error ? <Failure title="Could not clear updates" error={dismissAll.error} /> : null}
+          {results.length > 1 && !selected.size ? (
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                size="xs"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target"
+                disabled={pending}
+                onClick={() => dismissAll.mutate(results.map((run) => run.runId))}
+              >
+                Mark all done
+              </Button>
+            </div>
+          ) : null}
+        </>
       }
     >
-      {selected.size ? (
-        <div
-          className="grid grid-cols-2 gap-2 border-b border-border py-2 sm:flex sm:flex-wrap sm:items-center"
-          role="group"
-          aria-label="Selected updates"
-        >
-          <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
-            <span className="text-xs font-medium tabular-nums sm:mr-auto" role="status">
-              {selected.size} selected
-            </span>
-            <Button
-              size="xs"
-              variant="ghost"
-              className="max-sm:min-h-11 pointer-coarse:min-h-11"
-              disabled={pending}
-              onClick={(event) => {
-                returnKeyboardFocus(event);
-                batch.reset();
-                setSelection(new Set());
-              }}
-            >
-              Clear selection
-            </Button>
-          </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={pending}
-            onClick={(event) => void apply("read", event)}
-          >
-            Mark selected read
-          </Button>
-          <Button
-            size="sm"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={pending}
-            onClick={(event) => void apply("done", event)}
-          >
-            Mark selected done
-          </Button>
-        </div>
-      ) : null}
-      {batch.error ? (
-        <Failure
-          title={`Could not mark ${failed} ${failed === 1 ? "update" : "updates"} ${failedAction}`}
-          error={batch.error}
-        />
-      ) : null}
-      {dismissAll.error ? <Failure title="Could not clear updates" error={dismissAll.error} /> : null}
       <ul className={groupClass}>
         {groupResults(results).map((group) => (
           <ResultGroupRow
@@ -513,22 +517,22 @@ function BoardSection({
   count,
   emphasis,
   dotClass,
-  action,
+  footer,
   children,
 }: {
   title: string;
   count: number;
   emphasis?: "needs";
   dotClass?: string;
-  action?: React.ReactNode;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const isNeeds = emphasis === "needs";
 
   return (
     <section aria-label={title} className="dex-section min-w-0">
-      <div className="mb-2 flex min-h-7 items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <div className={trayClass}>
+        <div className="flex min-h-7 items-center gap-2 px-1">
           {isNeeds ? <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" /> : null}
           {dotClass ? <span aria-hidden className={dotClass} /> : null}
           <h2 className="dex-section-label text-base font-dex-display tracking-[-0.01em] text-foreground">
@@ -536,9 +540,9 @@ function BoardSection({
           </h2>
           <span className="font-mono text-sm text-muted-foreground tabular-nums">{count}</span>
         </div>
-        {action}
+        {children}
+        {footer ? <div className="space-y-2 px-1 empty:hidden">{footer}</div> : null}
       </div>
-      {children}
     </section>
   );
 }
@@ -624,9 +628,11 @@ function QuickAddTask({
   );
 }
 
+const trayClass = "space-y-2 rounded-2xl bg-background p-2 dex-touch:rounded-dex-group";
+
 /** Every Board row shares this shape: status, key, title, tag, Bot, time, then hover actions. */
 const groupClass =
-  "dex-group divide-y divide-border rounded-2xl border border-border bg-card px-2 dex-touch:px-3 dark:lg:bg-background";
+  "dex-group dex-board-list divide-y divide-border rounded-xl border border-border bg-card px-2 shadow-sm dex-touch:rounded-dex-group";
 
 function TaskRow({
   task,

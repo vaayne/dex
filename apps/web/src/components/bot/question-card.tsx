@@ -4,8 +4,6 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "../../lib/utils";
 
-// An open question that the bot asked with ask_user. The page removes the card as soon as control saves
-// the answer; the transcript shows the answer, its queue state, and any decision of control.
 export function QuestionCard({
   question,
   botName = "the bot",
@@ -17,6 +15,7 @@ export function QuestionCard({
   answer,
   onStop,
   onToggleComposer,
+  onClose,
 }: {
   question: SessionQuestion;
   botName?: string;
@@ -28,11 +27,14 @@ export function QuestionCard({
   answer: (text: string) => void;
   onStop?: () => void;
   onToggleComposer?: () => void;
+  onClose?: () => void;
 }) {
   const cardRef = useRef<HTMLElement>(null);
   const [other, setOther] = useState("");
   // The first option of an action question approves the action. Control checks the answer text.
   const action = question.action;
+  const saved = question.status === "answered";
+  const disabled = pending || saved;
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -52,89 +54,105 @@ export function QuestionCard({
         : "Needs you · Question";
 
   return (
-    <section
-      ref={cardRef}
-      tabIndex={-1}
-      aria-label="Question from the bot"
-      className="dex-group shrink-0 overflow-hidden rounded-xl border border-border bg-card outline-none"
+    <div
+      className={cn("grid shrink-0", saved && "dex-question-exit")}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget && saved) onClose?.();
+      }}
     >
-      <div className="flex min-h-9 items-center gap-2.5 border-b border-border px-3.5 py-2">
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
-        <span className="min-w-0 flex-1 text-xs font-semibold text-foreground">{title}</span>
-        {stoppable && onStop ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={stopPending}
-            onClick={onStop}
-            className="shrink-0 text-muted-foreground hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
-          >
-            Stop run
-          </Button>
-        ) : null}
-      </div>
-      <div className="flex flex-col gap-2.5 p-3.5">
-        <p className="text-sm leading-relaxed font-medium text-foreground">{question.text}</p>
-        <div className="flex flex-col gap-1.5">
-          {question.options.map((option, index) => (
-            <button
-              key={option}
-              type="button"
-              disabled={pending}
-              onClick={() => answer(option)}
-              className={cn(
-                "flex items-center gap-2.5 rounded-lg border bg-background px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11",
-                action && index === 0
-                  ? "border-red text-red hover:bg-red-tint"
-                  : "border-border text-foreground",
-              )}
-            >
-              <span className="flex size-5 shrink-0 items-center justify-center rounded-sm border border-border font-mono text-xs text-muted-foreground">
-                {String.fromCharCode(65 + index)}
-              </span>
-              <span className="grow">{option}</span>
-            </button>
-          ))}
-        </div>
-        <form
-          className="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-
-            if (other.trim()) answer(other.trim());
-          }}
+      <div className="min-h-0 overflow-hidden">
+        <section
+          ref={cardRef}
+          tabIndex={-1}
+          aria-label="Question from the bot"
+          className="space-y-2 rounded-2xl bg-background p-2 focus:outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring dex-touch:rounded-dex-group"
         >
-          <Input
-            aria-label="Other answer"
-            placeholder="Pick one, or type another answer"
-            value={other}
-            maxLength={2000}
-            onChange={(event) => setOther(event.target.value)}
-          />
-          <Button
-            type="submit"
+          <div className="flex items-center gap-2 px-1 py-1">
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-orange-solid" />
+            <span className="text-xs font-semibold text-foreground dex-touch:text-dex-section">{title}</span>
+          </div>
+          <div className="space-y-2.5 rounded-xl border border-border bg-card p-3 shadow-sm dex-touch:rounded-dex-group">
+            <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed font-medium text-foreground dex-touch:text-dex-body">
+              {question.text}
+            </p>
+            <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-1.5">
+              {question.options.map((option, index) => (
+                <Button
+                  key={option}
+                  type="button"
+                  variant={action && index === 0 ? "destructive" : "outline"}
+                  disabled={disabled}
+                  onClick={() => answer(option)}
+                  className="h-auto min-h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 py-2 text-left whitespace-normal max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target dex-touch:text-dex-body"
+                >
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-sm border border-border font-mono text-xs text-muted-foreground">
+                    {String.fromCharCode(65 + index)}
+                  </span>
+                  <span className="min-w-0 grow wrap-anywhere">{option}</span>
+                </Button>
+              ))}
+            </fieldset>
+          </div>
+          <div className="flex flex-col gap-2 px-1">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
 
-            disabled={pending || !other.trim()}
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-          >
-            Answer
-          </Button>
-        </form>
+                if (!disabled && other.trim()) answer(other.trim());
+              }}
+            >
+              <fieldset disabled={disabled} className="flex min-w-0 items-center gap-2">
+                <Input
+                  aria-label="Other answer"
+                  placeholder="Pick one, or type another answer"
+                  value={other}
+                  maxLength={2000}
+                  onChange={(event) => setOther(event.target.value)}
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target dex-touch:text-dex-body"
+                />
+                <Button
+                  type="submit"
+                  disabled={disabled || !other.trim()}
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target"
+                >
+                  Answer
+                </Button>
+              </fieldset>
+            </form>
+            <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2">
+              <div role="status" className="text-xs font-medium text-foreground dex-touch:text-dex-detail">
+                {saved ? "Answer saved" : null}
+              </div>
+              <div className="ml-auto flex flex-wrap justify-end gap-x-2">
+                {stoppable && onStop ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    disabled={saved || stopPending}
+                    onClick={onStop}
+                    className="text-muted-foreground max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target"
+                  >
+                    Stop run
+                  </Button>
+                ) : null}
+                {onToggleComposer ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    disabled={saved}
+                    onClick={onToggleComposer}
+                    className="h-auto min-h-6 whitespace-normal text-muted-foreground max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target"
+                  >
+                    {composerRevealed ? "Hide composer" : `Message ${botName} instead`}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
-      {onToggleComposer ? (
-        <div className="flex items-center justify-end border-t border-border px-3.5 py-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={onToggleComposer}
-            className="text-muted-foreground hover:text-foreground max-sm:min-h-11 pointer-coarse:min-h-11"
-          >
-            {composerRevealed ? "Hide composer" : `Message ${botName} instead`}
-          </Button>
-        </div>
-      ) : null}
-    </section>
+    </div>
   );
 }

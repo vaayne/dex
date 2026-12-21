@@ -32,19 +32,14 @@ parity across Desktop and Mobile.
 
 ## 2. Visual direction
 
-Dex is a calm, cold-white and near-black product. The canvas is cool Radix
-gray, panels sit on it as large-radius cards with hairline borders and soft
-shadows, and ink does the talking: near-black text, near-black pill primary
-actions, and a black user bubble. Color is rare by design — it appears only on
-Bot avatars and on state (running, needs-you, success, error). Everything else
-is the gray scale doing hierarchy work through three or more distinguishable
-steps, in both Light and Dark.
+Dex uses the Radix sand scale for warm paper surfaces and charcoal ink.
+Use at least three distinct steps to separate the canvas, panels, and text
+in Light and Dark. Reserve color for Bot avatars and status. Amber calls
+attention to work that needs the Owner. Red identifies errors.
 
-All colors come from Radix Colors references (`gray`, `grayA`, `green`,
-`amber`, `red` and their alpha scales) in `tokens.json`; there are no
-white or black literals and no hex values in theme source. Overlays, shadows,
-and translucent fills use the alpha scales (`grayA`, `blackA`, `whiteA`).
-Settings text and controls must still meet WCAG AA.
+Use Radix step references in `tokens.json`. The neutral scales are `sand` and
+`sandA`. Status roles use green, amber, red, and blue. Use alpha scales for
+overlays, shadows, and translucent fills. Keep all text legible in both modes.
 
 **Type.** Web content uses Geist, with system CJK fallbacks (PingFang SC,
 Hiragino Sans GB, Noto Sans SC); code and IDs use Geist Mono. Desktop type
@@ -61,22 +56,28 @@ desktop left navigation, and Mobile Web page canvas), **card** (`bg-card` as
 the desktop main pane and Mobile Web elevated cards; in-flow desktop panels
 step to `bg-sidebar` in Light and `bg-background` in Dark), and **elevated**
 (`bg-popover`). Panels use large radii (16px groups, 16px–20px composer) with
-a hairline border so layers read clearly in both Light and Dark. Shadows are
-reserved for floating surfaces (overlays, the composer-adjacent activity
-island, listboxes); in-flow containers separate by background step, border,
-or spacing, so only one group on a page reads as emphasized. Every screen
+a hairline border so layers read clearly in both Light and Dark. Reserve
+`shadow-card` for floating surfaces. Separate ordinary panels with spacing,
+a change in background, or a hairline border.
+
+**Tray + Card.** Use a warm neutral tray for Board groups and Chat questions.
+Place the content on a single inset `bg-card` surface with a soft contact
+shadow. Keep group labels and action bars on the tray. Align content edges
+across Board groups. Do not wrap individual rows in more cards.
+
+**Page titles.** Every screen
 names itself with a desktop content title of at least 24px at display weight
 (560 or heavier) and shows at least two distinguishable background layers;
 flat single-step screens fail the design contract check. On Mobile Web
 (`< 640px`), the 56px header holds the single centered page title and the
 content `<h1>` stays visually hidden (`sr-only`) to avoid duplicate headings.
 
-**Actions and selection.** The primary action is a near-black pill
-(`primary` = `gray.12`, foreground `gray.1`; Dark inverts through the dark
-scale). One primary action per screen or modal context. Selected rows and
-hover wells use the neutral accent tint (`accent`/`sidebar-accent` = gray.3
-Light, gray.4 Dark, ink `gray.12`), so selection is a step change, not a brand
-color. The desktop composer is a two-tier rounded card (`rounded-2xl`): a
+**Actions and selection.** Use a charcoal pill for the primary action
+(`primary` = `sand.12`, foreground `sand.1`). Dark uses the inverse scale.
+Only the shared Button primitive adds a subtle vertical gradient and a 1px
+top highlight from the white alpha scale to `accent` and `default` buttons.
+Keep one focal action per screen or modal. Use `accent` and `sidebar-accent`
+for selection and hover. Both use neutral steps. The desktop composer is a two-tier rounded card (`rounded-2xl`): a
 full-width multiline textarea sits above a toolbar with attach, inline
 session controls, and the solid `primary` Send action. On narrow mobile
 panes, it collapses to a compact single-row bar with 44×44 touch targets and
@@ -187,7 +188,7 @@ never repeat a title the native shell already shows.
   `surface` token aliases in `apps/web`.
 - **Do** keep one primary action per screen. Reserve the solid `primary`
   fill for primary actions and human-in-the-loop approvals; keep everything
-  else in the gray steps or a status tint.
+  else in the sand steps or a status tint.
 - **Do** use the shared `Button` primitive for actions. Use `StatusBadge` for
   durable state labels. Status badges include a text label and a shape marker,
   so status remains readable without color.
@@ -235,7 +236,7 @@ behavior, never a second palette.
 - **E1 — One Radix palette for all hosts.** Spectrum/Material provide no
   colors here. Reason: a single `tokens.json` source feeds Web CSS and both
   native shells through one generator, so state and selection cannot drift
-  per platform. Color beyond the gray scale is spent only on Bot avatars and
+  per platform. Color beyond the sand scale is spent only on Bot avatars and
   state.
 - **E2 — Geist on Web, platform faces in the native shell.** The canvas uses
   Geist (system CJK fallbacks); SF Pro/Roboto stay in native chrome. Reason:
@@ -371,7 +372,7 @@ exception above. Nothing derived or exceptional may be cited as Spectrum.
 | T3 | Title style (bold) for need-to-know text: file/task names, cards, panels; Detail is smaller, medium weight, muted                                                                                  | O — [Typography system](https://spectrum.adobe.com/foundations/typography/typography-system#type-styles-1)                                                      | Markdown h1/h2 bold; Board section titles 16px display; metadata/hints Detail-medium                                                                                        | Design-contract title/colour checks; review                                      |
 | L1 | Layout spacing tokens are the geometric set 1...96; smaller = tighter, larger = more independent; fixed 8px-multiple grids are rejected                                                            | O — [Layout spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/layout-spacing) ("Why not a fixed grid?")                              | Paragraph/block rhythm 12px, list items 4px, sections 24px; lint token set                                                                                                  | `check-design-lint` spacing-literal + spacing utilities; self-test fixtures      |
 | C1 | Component-internal spacing uses per-component semantic values; density steps collections/containers by one token                                                                                   | O — [Component spacing](https://spectrum.adobe.com/foundations/layout-and-structure/spacing/component-spacing)                                                  | Pointer/Touch densities (E3); 10/14px inside components only (E9)                                                                                                           | Lint distinguishes literals from utilities; self-test fixtures                   |
-| C2 | Containers separate by background step, border without fill, or spacing (least emphasis); emphasized/shadowed containers sparingly, generally one group per page; padding by size 8/12/16/24/32/40 | O — [Containers](https://spectrum.adobe.com/foundations/layout-and-structure/containers)                                                                        | `Panel` and Board groups: border + background step, no shadow; fields: border ground                                                                                        | Lint `emphasis-shadow`; contract asserts panel shadow is none                    |
+| C2 | Containers separate by background step, border without fill, or spacing (least emphasis); emphasized/shadowed containers sparingly, generally one group per page; padding by size 8/12/16/24/32/40 | O — [Containers](https://spectrum.adobe.com/foundations/layout-and-structure/containers)                                                                        | Flat `Panel` surfaces use a border and background step. Inset Board cards use a contact shadow.                                                                             | Lint `emphasis-shadow`; contract asserts panel shadow is none                    |
 | A1 | High-attention elements sparingly; only one element or group high per page; shadow and high-contrast colour both spend attention                                                                   | O — [Attention hierarchy](https://spectrum.adobe.com/foundations/composition/attention-hierarchy)                                                               | Board "Needs you" demoted to dot + reason tag (no orange title/count/bar stack); sidebar current = well + weight, not colour                                                | Contract: Board card edges align, section titles share ink; review screenshots   |
 | B1 | Button states default/hover/down/keyboard-focus/disabled; focus = hover visual + ring; side padding = half the height; pending only for quick actions                                              | O — [Button](https://spectrum.adobe.com/web/rsp/components/button)                                                                                              | `ui/button` padding per size, `active:` shades; composer shell focus ring                                                                                                   | Lint focus rule; keyboard contract; screenshots                                  |
 | B2 | Text field states default/hover/focus/disabled/error; every field labelled; help text is not placeholder text                                                                                      | O — [Text field](https://spectrum.adobe.com/web/rsp/components/text-field)                                                                                      | `form` fields and model pickers: border ground, hover boundary, focus ring, error ring                                                                                      | Contract tabs to a visible ring; review                                          |
@@ -399,7 +400,7 @@ exception above. Nothing derived or exceptional may be cited as Spectrum.
 
 Every Button must emit `data-slot="button"` and exactly one listed `data-emphasis`. The `accent` variant is the solid primary fill reserved for the one primary action of a screen or modal context; `default` is the regular high-contrast action. Dialog and drawer confirms are the primary action of their modal context; the page behind them is inert.
 
-**Hierarchy floors (bidirectional).** The gray scale must visibly layer every screen: at most one solid primary action, and a display-tier page title (≥24px, weight ≥560) plus two distinguishable background layers on every core screen. Flat, single-step screens fail the design contract check (`apps/web/tests/design-contract.e2e.ts`), just as screens with competing solid primaries do. Color beyond the gray scale is spent only on Bot avatars and state.
+**Hierarchy floors (bidirectional).** The sand scale must visibly layer every screen: at most one solid primary action, and a display-tier page title (≥24px, weight ≥560) plus two distinguishable background layers on every core screen. Flat, single-step screens fail the design contract check (`apps/web/tests/design-contract.e2e.ts`), just as screens with competing solid primaries do. Color beyond the sand scale is spent only on Bot avatars and state.
 
 The needs-you state has one shared token set across Board and Bot avatars: amber tint ground (`orange-tint`), amber.9 solid dot or ring (`orange-solid`), and amber.11 text (`orange`). Board's Needs you section and the session needs-you ring use these tokens; do not introduce a separate orange ramp.
 
@@ -408,7 +409,7 @@ The needs-you state has one shared token set across Board and Bot avatars: amber
 ## 4. Color and surface tokens
 
 [`tokens.json`](apps/web/theme/tokens.json) is the single semantic
-color source. Every value is an official Radix step reference (`gray.4`,
+color source. Every value is an official Radix step reference (`sand.4`,
 `red.11`, `blackA.5`, …; steps 1–12). `blackA`/`whiteA` ship one alpha scale
 for both modes — the generator never invents Dark variants for them. Alpha
 roles (`overlay`, `overlay-soft`) keep real transparency in Web CSS and emit
@@ -426,23 +427,24 @@ not Dex palette values.
 
 | Design role     | Shipped Web token                        | Light step             | Dark step              |
 | :-------------- | :--------------------------------------- | :--------------------- | :--------------------- |
-| Canvas          | `sidebar`                                | `gray.2`               | `gray.1`               |
-| Surface         | `background`                             | `gray.4`               | `gray.3`               |
-| Elevated        | `card` / `popover`                       | `gray.1`               | `gray.4` / `gray.5`    |
-| Subtle          | `secondary` / `muted`                    | `gray.3`               | `gray.5`               |
-| Primary ink     | `foreground`                             | `gray.12`              | `gray.12`              |
-| Metadata ink    | `muted-foreground`                       | `gray.11`              | `gray.11`              |
-| Primary accent  | `primary`                                | `gray.12`              | `gray.12`              |
-| On-primary ink  | `primary-foreground`                     | `gray.1`               | `gray.1`               |
-| Running / Warn  | `orange` / `orange-tint`                 | `amber.11` / `amber.3` | `amber.11` / `amber.3` |
-| Healthy / Done  | `green` / `green-tint`                   | `green.11` / `green.3` | `green.11` / `green.3` |
+| Canvas          | `sidebar`                                | `sand.2`               | `sand.1`               |
+| Surface         | `background`                             | `sand.4`               | `sand.3`               |
+| Elevated        | `card` / `popover`                       | `sand.1`               | `sand.4` / `sand.5`    |
+| Subtle          | `secondary` / `muted`                    | `sand.3`               | `sand.5`               |
+| Primary ink     | `foreground`                             | `sand.12`              | `sand.12`              |
+| Metadata ink    | `muted-foreground`                       | `sand.11`              | `sand.11`              |
+| Primary accent  | `primary`                                | `sand.12`              | `sand.12`              |
+| Top highlight   | `primary-highlight`                      | `whiteA.3`             | `whiteA.3`             |
+| On-primary ink  | `primary-foreground`                     | `sand.1`               | `sand.1`               |
+| Running / Warn  | `orange` / `orange-tint`                 | `amber.12` / `amber.3` | `amber.11` / `amber.3` |
+| Healthy / Done  | `green` / `green-tint`                   | `green.12` / `green.3` | `green.11` / `green.3` |
 | Destructive     | `red` / `red-tint`                       | `red.11` / `red.3`     | `red.11` / `red.3`     |
 | Scrim           | `overlay`                                | `blackA.5`             | `blackA.5`             |
 | Soft scrim      | `overlay-soft`                           | `blackA.1`             | `whiteA.1`             |
 | Strong scrim    | `overlay-strong`                         | `blackA.6`             | `blackA.6`             |
 | Vibrancy chrome | `vibrant-*` (5 roles)                    | `blackA.1`–`blackA.8`  | `whiteA.2`–`whiteA.9`  |
-| On-destructive  | `destructive-foreground`                 | `gray.1`               | `whiteA.12`            |
-| Always-paper    | `paper`                                  | `gray.1`               | `whiteA.12`            |
+| On-destructive  | `destructive-foreground`                 | `sand.1`               | `whiteA.12`            |
+| Always-paper    | `paper`                                  | `sand.1`               | `whiteA.12`            |
 | Unread dot      | `blue-solid` (session status glyph only) | `blue.9`               | `blue.9`               |
 
 On touch hosts, use `sidebar` behind grouped `card` rows. Separate rows with
@@ -477,8 +479,8 @@ shadow/backdrop styles take palette colors (scrims read the generated
 | Native drawer scrim     | `ui.Black(0.4)`                                                                    | `overlay-strong` = `blackA.6` (40%)                      | 0                                                         |
 | Native sheet scrim      | text color at 30% (near-black in light, near-white in dark)                        | `overlay` = `blackA.5` (30%)                             | light ≈0; dark flips light-gray → black, unified with Web |
 | macOS vibrancy chrome   | `rgb(0 0 0 / .06–.62)` light, `rgb(255 255 255 / .09–.68)` dark + 60% sidebar tint | `vibrant-*` = nearest `blackA`/`whiteA` steps, tint kept | ≤2.5pt per step (card tint rounds down)                   |
-| Destructive button text | `text-white`                                                                       | `destructive-foreground` (`gray.1` / `whiteA.12`)        | ≈0                                                        |
-| QR code ground          | `bg-white`                                                                         | `paper` (`gray.1` / `whiteA.12`)                         | ≈0 (stays scannable)                                      |
+| Destructive button text | `text-white`                                                                       | `destructive-foreground` (`sand.1` / `whiteA.12`)        | ≈0                                                        |
+| QR code ground          | `bg-white`                                                                         | `paper` (`sand.1` / `whiteA.12`)                         | ≈0 (stays scannable)                                      |
 
 ### Enforcement
 
@@ -757,10 +759,20 @@ sets the order of the shell and workspace changes.
 
 ## 7. Motion and verification
 
-Status badges use compact motion-free markers. Buttons may show a pressed
-translation and a state transition. Running indicators may animate only when
-motion is allowed. Every state change must remain visible when reduced motion is
-enabled.
+Keep status badges static. On press, scale an enabled primary button to 0.98.
+Restore its size on release. Use a soft sweep from muted ink to foreground
+ink on running Trace titles only. After Dex saves an answer, briefly show
+confirmation and collapse the question. Keep failed answers editable.
+
+**ScrollFade.** When Chat or Sidebar scrolls more than 24px from the top,
+fade in a background gradient and two layers of backdrop blur at the top
+edge. Change opacity on the child layers. Opacity on their parent would
+isolate the backdrop. Keep pointer input and scroll position on the original
+scroll container.
+
+With reduced motion, keep the confirmation text and skip the collapse motion.
+Keep running titles legible
+without a sweep and keep buttons at their normal size.
 
 - Motion must communicate spatial continuity or state change only. Avoid
   decorative entrance animations. Respect `prefers-reduced-motion`.

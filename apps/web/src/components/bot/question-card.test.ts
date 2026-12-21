@@ -21,3 +21,13 @@ test.each([
   expect(html).toContain("Blue");
   expect(html).toContain('aria-label="Other answer"');
 });
+
+test("TestUserSeesConfirmationAfterSavingAnAnswer", () => {
+  // Given a question whose answer control has saved,
+  // when the card shows the receipt before it closes,
+  const html = render({ ...base, status: "answered", answer: "Blue" });
+
+  // then the user sees the receipt and cannot submit the answer again.
+  expect(html).toContain("Answer saved");
+  expect(html).toContain("<fieldset disabled");
+});

@@ -114,7 +114,7 @@ function alphaParts(value) {
 
 function resolve(color, darkMode = false, background = "#ffffff", composite = false) {
   const match =
-    /^(grayA|indigoA|greenA|amberA|redA|blueA|blackA|whiteA|gray|indigo|green|amber|red|blue)\.(\d+)$/.exec(
+    /^(sandA|indigoA|greenA|amberA|redA|blueA|blackA|whiteA|sand|indigo|green|amber|red|blue)\.(\d+)$/.exec(
       color,
     );
 
@@ -180,22 +180,14 @@ const roleRules = {
 
   input: ["input"],
 
-  solid: [
-    "primary",
-    "sidebar-primary",
-    "destructive",
-    "green-solid",
-    "orange-solid",
-    "red-solid",
-    "blue-solid",
-  ],
+  solid: ["destructive", "green-solid", "orange-solid", "red-solid", "blue-solid"],
 
   text: ["foreground", "muted-foreground", "green", "orange", "red"],
 };
 
 function assertSchema(colors, darkMode) {
   const step = (name) => {
-    const m = /^(?:gray|grayA|indigo|green|amber|red|blue|blackA|whiteA)\.(\d+)$/.exec(colors[name]);
+    const m = /^(?:sand|sandA|indigo|green|amber|red|blue|blackA|whiteA)\.(\d+)$/.exec(colors[name]);
 
     return m ? Number(m[1]) : 0;
   };
@@ -211,6 +203,10 @@ function assertSchema(colors, darkMode) {
   if (!/^blackA\.\d+$/.test(colors["overlay-strong"]))
     throw new Error("overlay-strong must use a blackA alpha step in both modes");
 
+  if (colors.primary !== "sand.12") throw new Error("primary must use sand.12");
+
+  if (colors["primary-highlight"] !== "whiteA.3") throw new Error("primary-highlight must use whiteA.3");
+
   for (const role of [
     "vibrant-border",
     "vibrant-muted",
@@ -222,34 +218,27 @@ function assertSchema(colors, darkMode) {
       throw new Error(`${role} must use ${darkMode ? "whiteA" : "blackA"} in ${darkMode ? "dark" : "light"}`);
 
   for (const role of ["destructive-foreground", "paper"])
-    if (colors[role] !== (darkMode ? "whiteA.12" : "gray.1"))
-      throw new Error(`${role} must stay near-white: ${darkMode ? "whiteA.12 in dark" : "gray.1 in light"}`);
+    if (colors[role] !== (darkMode ? "whiteA.12" : "sand.1"))
+      throw new Error(`${role} must stay near-white: ${darkMode ? "whiteA.12 in dark" : "sand.1 in light"}`);
 
   for (const role of roleRules.wells)
-    if (!/^gray\.[2-5]$/.test(colors[role])) throw new Error(`${role} must use a solid gray.2-5 well`);
+    if (!/^sand\.[2-5]$/.test(colors[role])) throw new Error(`${role} must use a solid sand.2-5 well`);
 
   for (const role of roleRules.borders)
-    if (!/^gray(?:A)?\.6$/.test(colors[role])) throw new Error(`${role} must use gray.6 or grayA.6`);
+    if (!/^sand(?:A)?\.6$/.test(colors[role])) throw new Error(`${role} must use sand.6 or sandA.6`);
 
-  if (!/^gray(?:A)?\.7$/.test(colors.input)) throw new Error("input must use gray.7 or grayA.7");
+  if (!/^sand(?:A)?\.7$/.test(colors.input)) throw new Error("input must use sand.7 or sandA.7");
 
-  for (const role of roleRules.solid) {
-    const allowed =
-      role === "primary" || role === "sidebar-primary"
-        ? [9, 10, 12].includes(step(role))
-        : step(role) >= 9 && step(role) <= 10;
+  if (![9, 10, 12].includes(step("sidebar-primary")))
+    throw new Error("sidebar-primary must use step 9, 10, or 12");
 
-    if (!allowed) throw new Error(`${role} must use step 9-10 (gray.12 for near-black/near-white primaries)`);
-  }
-
-  for (const role of ["destructive", "green-solid", "orange-solid", "red-solid", "blue-solid"])
-    if (step(role) !== 9) throw new Error(`${role} must use step 9`);
+  for (const role of roleRules.solid) if (step(role) !== 9) throw new Error(`${role} must use step 9`);
 
   for (const role of roleRules.text)
     if (step(role) < 11 || step(role) > 12) throw new Error(`${role} must use step 11-12`);
 
   for (const role of roleRules.surfaces)
-    if (!/^gray\.[1-5]$/.test(colors[role])) throw new Error(`${role} must use a Radix gray.1-5 step`);
+    if (!/^sand\.[1-5]$/.test(colors[role])) throw new Error(`${role} must use a Radix sand.1-5 step`);
 
   const lum = (role) => {
     const c = resolve(colors[role], darkMode);
@@ -271,7 +260,7 @@ function assertSchema(colors, darkMode) {
       step("background") < step("card") &&
       step("card") <= step("popover")
     ))
-      throw new Error("dark sidebar, background, and card must use three rising gray steps");
+      throw new Error("dark sidebar, background, and card must use three rising sand steps");
 
     if (!(
       lum("sidebar") <= lum("background") &&
@@ -281,7 +270,7 @@ function assertSchema(colors, darkMode) {
       throw new Error("dark surface luminance order is invalid");
   } else {
     if (!(step("background") > step("sidebar") && step("sidebar") > step("card")))
-      throw new Error("light background, sidebar, and card must use three falling gray steps");
+      throw new Error("light background, sidebar, and card must use three falling sand steps");
 
     if (!(lum("card") >= lum("sidebar") && lum("sidebar") >= lum("background")))
       throw new Error("light surface luminance order is invalid");

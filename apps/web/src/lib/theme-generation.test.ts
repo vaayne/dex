@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sand, sandDark, whiteA } from "@radix-ui/colors";
 import { expect, test } from "vite-plus/test";
 
 test("theme drift reports each stale artifact without rewriting it", () => {
@@ -45,7 +46,7 @@ test("theme drift reports each stale artifact without rewriting it", () => {
       write(path, baseline[i]!);
     }
 
-    write(source, theme.replace('"sidebar": "gray.2"', '"sidebar": "gray.3"'));
+    write(source, theme.replace('"sidebar": "sand.2"', '"sidebar": "sand.3"'));
 
     const checked = run("--check");
 
@@ -111,9 +112,9 @@ test("generated light and dark semantic colors meet WCAG AA", () => {
       ["orange", "orange-tint"],
       ["red", "red-tint"],
     ]) {
-      expect(contrast(color(block, fg), color(block, bg)), `${block} ${fg}/${bg}`).toBeGreaterThanOrEqual(
-        fg === "green" || fg === "orange" || fg === "red" ? 4.2 : 4.5,
-      );
+      expect
+        .soft(contrast(color(block, fg), color(block, bg)), `${block} ${fg}/${bg}`)
+        .toBeGreaterThanOrEqual(4.5);
     }
 
     expect(contrast("#ffffff", color(block, "destructive")), `${block} destructive`).toBeGreaterThanOrEqual(
@@ -141,61 +142,73 @@ test("theme schema rejects invalid Radix role assignments", () => {
 
     for (const [name, mutate] of [
       [
-        "surface",
+        "dark sidebar, background, and card must use three rising sand steps",
         (t: any) => {
-          t.cssVars.dark.sidebar = "gray.3";
+          t.cssVars.dark.sidebar = "sand.3";
         },
       ],
       [
-        "solid",
+        "green-solid must use step 9",
         (t: any) => {
-          t.cssVars.light["green-solid"] = "green.12";
+          t.cssVars.light["green-solid"] = "green.10";
         },
       ],
       [
-        "alpha",
+        "accent must use a solid sand.2-5 well",
         (t: any) => {
-          t.cssVars.light.accent = "gray.4";
+          t.cssVars.light.accent = "sandA.4";
         },
       ],
       [
-        "hex literal",
+        "primary must use sand.12",
+        (t: any) => {
+          t.cssVars.light.primary = "sand.9";
+        },
+      ],
+      [
+        "primary-highlight must use whiteA.3",
+        (t: any) => {
+          t.cssVars.dark["primary-highlight"] = "whiteA.2";
+        },
+      ],
+      [
+        "overlay must use a blackA alpha step",
         (t: any) => {
           t.cssVars.light.overlay = "#000000";
         },
       ],
       [
-        "blackA step out of range",
+        "Unsupported Radix color step: blackA.13",
         (t: any) => {
           t.cssVars.light.overlay = "blackA.13";
         },
       ],
       [
-        "overlay must stay alpha",
+        "overlay-soft must use whiteA in dark",
         (t: any) => {
-          t.cssVars.dark["overlay-soft"] = "gray.3";
+          t.cssVars.dark["overlay-soft"] = "sand.3";
         },
       ],
       [
-        "vibrant chrome must stay alpha per mode",
+        "vibrant-border must use blackA in light",
         (t: any) => {
           t.cssVars.light["vibrant-border"] = "whiteA.2";
         },
       ],
       [
-        "overlay-strong must stay blackA",
+        "overlay-strong must use a blackA alpha step",
         (t: any) => {
           t.cssVars.dark["overlay-strong"] = "whiteA.6";
         },
       ],
       [
-        "shadow colors must stay alpha steps from the JSON source",
+        "meta.shadows.raised must configure alpha steps",
         (t: any) => {
-          t.meta.shadows.raised = "gray.2";
+          t.meta.shadows.raised = "sand.2";
         },
       ],
       [
-        "shadow card needs two configured layers",
+        "meta.shadows.card must configure exactly two alpha steps",
         (t: any) => {
           t.meta.shadows.card = ["blackA.1"];
         },
@@ -203,22 +216,23 @@ test("theme schema rejects invalid Radix role assignments", () => {
       [
         "paper must stay near-white",
         (t: any) => {
-          t.cssVars.dark.paper = "gray.12";
+          t.cssVars.dark.paper = "sand.12";
         },
       ],
     ] as const) {
       const copy = structuredClone(theme);
       mutate(copy);
       writeFileSync(join(cwd, source), JSON.stringify(copy));
-      const result = spawnSync(process.execPath, [generator, "--check"], { cwd, encoding: "utf8" });
+      const result = spawnSync(process.execPath, [generator], { cwd, encoding: "utf8" });
       expect(result.status, name).toBe(1);
+      expect(result.stderr, name).toContain(`Error: ${name}`);
     }
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
 
-test("generated overlay roles keep their Radix alpha steps", () => {
+test("generated colors use the expected Radix steps for primary and overlay roles", () => {
   const css = readFileSync(new URL("../../theme/tokens.gen.css", import.meta.url), "utf8");
 
   const value = (block: string, token: string) => {
@@ -231,7 +245,11 @@ test("generated overlay roles keep their Radix alpha steps", () => {
   expect(value(".dark", "overlay")).toBe("rgba(0, 0, 0, 0.3)");
   expect(value(":root", "overlay-soft")).toBe("rgba(0, 0, 0, 0.05)");
   expect(value(".dark", "overlay-soft")).toBe("rgba(255, 255, 255, 0.05)");
-  expect(value(":root", "destructive-foreground")).toBe("#fcfcfc");
+  expect(value(":root", "primary")).toBe(sand.sand12);
+  expect(value(".dark", "primary")).toBe(sandDark.sand12);
+  expect(value(":root", "primary-highlight")).toBe(whiteA.whiteA3);
+  expect(value(".dark", "primary-highlight")).toBe(whiteA.whiteA3);
+  expect(value(":root", "destructive-foreground")).toBe(sand.sand1);
   expect(value(".dark", "destructive-foreground")).toBe("rgba(255, 255, 255, 0.95)");
   expect(value(":root", "overlay-strong")).toBe("rgba(0, 0, 0, 0.4)");
   expect(value(".dark", "vibrant-border")).toBe("rgba(255, 255, 255, 0.1)");

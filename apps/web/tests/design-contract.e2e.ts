@@ -10,6 +10,18 @@ const coreRoutes = ["/", "/board", "/settings"] as const;
 // section 5), so it is held to the background-layer floor only.
 const titledRoutes: readonly string[] = ["/board", "/settings"];
 
+async function enableEcho(url: string) {
+  const baseUrl = new URL(url).origin;
+  const botRes = await fetch(`${baseUrl}/api/bots/default`);
+  const bot = await botRes.json();
+
+  await fetch(`${baseUrl}/api/bots/default`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...bot, provider: "faux", modelId: "echo" }),
+  });
+}
+
 test.describe("design contracts", () => {
   test("core pages keep a display-weight page title and two background layers", async ({ browser }) => {
     for (const route of coreRoutes) {
@@ -342,6 +354,129 @@ test.describe("design contracts", () => {
     expect(probe?.transitionDuration ?? 1).toBeLessThanOrEqual(0.001);
   });
 
+  for (const theme of ["light", "dark"] as const) {
+    test(`the primary action has a lit gradient and gives press feedback in ${theme}`, async ({
+      app,
+      browser,
+      screen,
+    }) => {
+      await browser.setViewport({ width: 1280, height: 800 });
+      await browser.addInitScript((next: string) => {
+        if (location.protocol !== "about:") localStorage.setItem("dex-theme", next);
+      }, theme);
+      await app.open("/");
+      await enableEcho(await browser.url());
+      await app.open("/b/default");
+      await screen.getByRole("textbox", "Message Dex").fill("Primary action probe");
+
+      const sendSelector = 'form [data-emphasis="primary"][aria-label="Send message"]';
+      const send = browser.locator(sendSelector);
+      await expect(send).toBeVisible();
+
+      const appearance = () =>
+        browser.evaluate((selector) => {
+          const button = document.querySelector(selector);
+
+          if (!button) throw new Error("Send button is missing");
+          const style = getComputedStyle(button);
+
+          return { image: style.backgroundImage, fill: style.backgroundColor, scale: style.scale };
+        }, sendSelector);
+
+      const rest = await appearance();
+      expect(rest.image.match(/linear-gradient/g) ?? []).toHaveLength(2);
+      await send.hover();
+      await expect.poll(async () => (await appearance()).fill).not.toBe(rest.fill);
+      await browser.mouse.down();
+
+      try {
+        await expect.poll(async () => Number((await appearance()).scale)).toBeCloseTo(0.98, 3);
+      } finally {
+        // Release outside the button so the probe text stays in the composer.
+        await browser.mouse.move(0, 0);
+        await browser.mouse.up();
+      }
+
+      await expect.poll(async () => Number((await appearance()).scale)).toBe(1);
+    });
+  }
+
+  test("chat and sidebar fade only after scrolling past 24px", async ({ app, browser, screen }) => {
+    await browser.setViewport({ width: 1280, height: 360 });
+    await app.open("/");
+    await enableEcho(await browser.url());
+    await app.open("/b/default");
+    const prompt = "Scroll fade probe. " + "A long message makes the transcript overflow. ".repeat(24).trim();
+    await screen.getByRole("textbox", "Message Dex").fill(prompt);
+    await screen.getByRole("button", "Send message").tap();
+    await expect(screen.getByText(`echo: ${prompt}`, { exact: true })).toBeVisible();
+
+    const chat = "[data-transcript-scroll]";
+    const sidebar = "#desktop-sidebar [data-sidebar-scroll]";
+
+    const scrollTo = (region: string, position: number) =>
+      browser.evaluate(
+        ({ selector, top }) => {
+          const scroller = document.querySelector<HTMLElement>(selector);
+
+          if (!scroller) throw new Error(`Missing scroll region ${selector}`);
+          scroller.scrollTop = top;
+
+          return scroller.scrollTop;
+        },
+        { selector: region, top: position },
+      );
+
+    const findFade = (selector: string) => browser.locator(`${selector} ~ [data-scroll-fade]`);
+    const visibleChatFade = browser.locator(`${chat} ~ [data-scroll-fade][data-visible]`);
+    const visibleSidebarFade = browser.locator(`${sidebar} ~ [data-scroll-fade][data-visible]`);
+
+    await expect(visibleChatFade).toHaveCount(1);
+    await expect(findFade(chat)).toHaveCount(1);
+    await expect(findFade(sidebar)).toHaveCount(1);
+    await expect(visibleSidebarFade).toHaveCount(0);
+
+    expect(await scrollTo(chat, 24)).toBe(24);
+    await expect(visibleChatFade).toHaveCount(0);
+    expect(await scrollTo(chat, 25)).toBe(25);
+    await expect(visibleChatFade).toHaveCount(1);
+
+    const overlay = await browser.evaluate((selector) => {
+      const fade = document.querySelector(selector);
+
+      if (!fade) throw new Error("Missing Chat fade");
+
+      return {
+        opacity: getComputedStyle(fade).opacity,
+        pointerEvents: getComputedStyle(fade).pointerEvents,
+        blurLayers: Array.from(fade.children)
+          .map((layer) => getComputedStyle(layer).backdropFilter)
+          .filter((filter) => filter.startsWith("blur(")).length,
+      };
+    }, `${chat} ~ [data-scroll-fade]`);
+
+    expect(overlay).toEqual({ opacity: "1", pointerEvents: "none", blurLayers: 2 });
+    const jump = screen.getByRole("button", "Jump to latest", { exact: true });
+    await jump.tap();
+    await expect(jump).toHaveCount(0);
+    await expect
+      .poll(async () =>
+        browser.evaluate((selector) => {
+          const scroller = document.querySelector<HTMLElement>(selector);
+
+          if (!scroller) throw new Error("Missing transcript");
+
+          return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+        }, chat),
+      )
+      .toBeLessThanOrEqual(2);
+
+    expect(await scrollTo(sidebar, 25)).toBe(25);
+    await expect(visibleSidebarFade).toHaveCount(1);
+    expect(await scrollTo(sidebar, 0)).toBe(0);
+    await expect(visibleSidebarFade).toHaveCount(0);
+  });
+
   test("design preview is unavailable in the production build", async ({ app, browser, screen }) => {
     await app.open("/design-preview");
     await expect(screen.getByRole("heading", { name: "Page not found" })).toBeVisible();
@@ -356,15 +491,7 @@ test.describe("design contracts", () => {
     screen,
   }) => {
     await app.open("/");
-    const baseUrl = new URL(await browser.url()).origin;
-    const botRes = await fetch(`${baseUrl}/api/bots/default`);
-    const bot = await botRes.json();
-
-    await fetch(`${baseUrl}/api/bots/default`, {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...bot, provider: "faux", modelId: "echo" }),
-    });
+    await enableEcho(await browser.url());
     await app.open("/b/default");
 
     const prompt = `Body rhythm probe ${Date.now()}`;

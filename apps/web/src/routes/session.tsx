@@ -6,7 +6,13 @@ import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useSta
 import { useIsMutating, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDown, Clock, GitBranch, Send } from "lucide-react";
-import type { Attachment, UserItem, MessageInput, Session as SessionInfo } from "../api/generated/types.gen";
+import type {
+  Attachment,
+  UserItem,
+  MessageInput,
+  Session as SessionInfo,
+  SessionQuestion,
+} from "../api/generated/types.gen";
 import {
   getSessionOptions,
   getSessionQueryKey,
@@ -70,6 +76,7 @@ import { ModelPicker } from "../components/model-picker";
 import { Failure, Loading } from "../components/feedback";
 import { MainPane, Note } from "../components/page";
 import { Button, buttonVariants } from "../components/ui/button";
+import { ScrollFade } from "../components/ui/scroll-fade";
 import { Badge } from "../components/ui/badge";
 import { cn, newId } from "../lib/utils";
 
@@ -344,7 +351,10 @@ function Session({
   const scroll = usePinnedScroll();
   const failedMessage = useRef<{ body: MessageInput; attachments: Attachment[] } | null>(null);
   const queryClient = useQueryClient();
+  const sessionKey = getSessionQueryKey({ path: { botId, sessionId } });
   const send = useMutation(sendMessageMutation());
+  const answerInFlight = useRef(false);
+  const [submittedQuestion, setSubmittedQuestion] = useState<SessionQuestion>();
   const models = useQuery(listModelsOptions());
   const files = useAttachments(main);
 
@@ -676,6 +686,17 @@ function Session({
     mode: MessageInput["mode"] = "followUp",
   ) {
     if (runnerBlock || settingsPending) throw new Error(reason ?? "Saving session settings");
+
+    const question = answersQuestionId
+      ? queryClient.getQueryData<SessionInfo>(sessionKey)?.question
+      : undefined;
+
+    if (
+      answersQuestionId &&
+      (answerInFlight.current || question?.id !== answersQuestionId || question.status !== "open")
+    )
+      return;
+
     abort.reset();
     continueRun.reset();
     compact.reset();
@@ -701,21 +722,27 @@ function Session({
       steer: body.mode === "steer",
     };
 
+    if (question) {
+      answerInFlight.current = true;
+      setSubmittedQuestion(question);
+    }
+
     setQueued((previous) => [...previous, local]);
 
     try {
       if (!answersQuestionId) playHaptic("light");
       await send.mutateAsync({ path: { botId, sessionId }, body });
 
-      if (answersQuestionId) {
+      if (question) {
         playHaptic("success");
-        // Control saved the answer, so the card goes away now. It does not wait for the answer to run.
-        // A later refetch shows the question again if control reopens it, for example after a withdrawal.
-        queryClient.setQueryData<SessionInfo>(getSessionQueryKey({ path: { botId, sessionId } }), (current) =>
-          current?.question?.id === answersQuestionId
-            ? { ...current, question: { ...current.question, status: "answered", answer: text } }
-            : current,
+        const saved = { ...question, status: "answered" as const, answer: text };
+
+        // Keep the receipt on screen while the cache and Board reflect the saved answer.
+        setSubmittedQuestion(saved);
+        queryClient.setQueryData<SessionInfo>(sessionKey, (current) =>
+          current?.question?.id === question.id ? { ...current, question: saved } : current,
         );
+        answerInFlight.current = false;
       }
 
       failedMessage.current = null;
@@ -729,7 +756,11 @@ function Session({
       setQueued((previous) => previous.filter((item) => item.id !== body.id));
 
       // A refused answer means the question closed meanwhile.
-      if (answersQuestionId) void refetchSession();
+      if (question) {
+        answerInFlight.current = false;
+        setSubmittedQuestion((current) => (current?.status === "open" ? undefined : current));
+        void refetchSession();
+      }
 
       throw cause;
     }
@@ -757,7 +788,16 @@ function Session({
   }
 
   const running = state.running;
-  const openQuestion = session.data?.question?.status === "open" ? session.data.question : undefined;
+  // Read the current cache when an answer updates it before the query observer renders.
+  const currentQuestion = queryClient.getQueryData<SessionInfo>(sessionKey)?.question;
+  const openQuestion = currentQuestion?.status === "open" ? currentQuestion : undefined;
+  const showSubmitted = visible && (!openQuestion || openQuestion.id === submittedQuestion?.id);
+
+  if (submittedQuestion && (!showSubmitted || (openQuestion && submittedQuestion.status === "answered"))) {
+    setSubmittedQuestion(undefined);
+  }
+
+  const displayedQuestion = openQuestion ?? (showSubmitted ? submittedQuestion : undefined);
   const pendingKey = openQuestion ? `q:${openQuestion.id}` : null;
   const nextRevealedKey = revealedPendingKey === pendingKey ? revealedPendingKey : null;
 
@@ -874,17 +914,18 @@ function Session({
         {session.data ? (
           <SessionMonitors sessionId={session.data.id} visible={visible} ready={connection === "ready"} />
         ) : null}
-        {openQuestion ? (
+        {displayedQuestion ? (
           <QuestionCard
-            key={openQuestion.id}
-            question={openQuestion}
+            key={displayedQuestion.id}
+            question={displayedQuestion}
             botName={settings.bot.name}
             pending={send.isPending || !!runnerBlock || settingsPending}
-            autoFocus={visible}
+            autoFocus={visible && displayedQuestion.status === "open"}
             stoppable={stoppable}
             stopPending={pending}
             composerRevealed={composerRevealed}
-            answer={(text) => void sendText(text, [], openQuestion.id).catch(() => {})}
+            answer={(text) => void sendText(text, [], displayedQuestion.id).catch(() => {})}
+            onClose={() => setSubmittedQuestion(undefined)}
             onStop={handleStop}
             onToggleComposer={toggleComposer}
           />
@@ -1104,6 +1145,7 @@ function Session({
                   {transcript}
                 </div>
               </div>
+              <ScrollFade scroller={scroller} className="text-sidebar sm:text-card dex-touch:text-sidebar" />
               {jump ? (
                 <div
                   className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
@@ -1130,7 +1172,7 @@ function Session({
                 className={cn(
                   "shrink-0 px-4 pb-3 pt-2 sm:px-6 sm:pb-5 sm:pt-3",
                   !blank && "border-t border-border/60 bg-sidebar sm:bg-card",
-                  openQuestion && "flex max-h-full flex-col overflow-y-auto",
+                  displayedQuestion && "flex max-h-full flex-col overflow-y-auto",
                   blank && "flex min-h-0 flex-1 items-center",
                 )}
                 style={gutter ? { marginRight: gutter } : undefined}

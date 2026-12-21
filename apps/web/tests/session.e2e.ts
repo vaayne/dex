@@ -309,8 +309,8 @@ describe("Sessions", () => {
       });
       await screen.getByRole("button", "Stop run").waitFor();
 
-      // When the user picks an answer, then the card goes away while the answer still waits to run.
-      // The page cannot reload the Session meanwhile, so the saved answer alone removes the card.
+      // When the user picks an answer, the card confirms the save and closes while the answer waits to run.
+      // The page cannot reload the Session meanwhile.
       const sessionUrl = `**/api/bots/${bot.id}/sessions/${main.id}`;
 
       await browser.route(sessionUrl, async (route) => {
@@ -318,7 +318,10 @@ describe("Sessions", () => {
 
         return route.continue();
       });
-      await screen.getByRole("button", "A Blue", { exact: true }).tap();
+      const blue = screen.getByRole("button", "A Blue", { exact: true });
+      await blue.tap();
+      await expect(card.getByText("Answer saved", { exact: true })).toBeVisible();
+      await expect(blue).toBeDisabled();
       await expect(card).toHaveCount(0);
       reload.resolve();
       await browser.unroute(sessionUrl);
