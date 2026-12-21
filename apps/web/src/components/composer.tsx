@@ -467,7 +467,7 @@ export function Composer({
               keepMounted
               ref={settingsRegion}
               className={cn(
-                "min-w-0 min-h-11 flex-wrap items-center gap-1 @lg/composer:order-3 @lg/composer:col-start-2 @lg/composer:flex @lg/composer:min-h-8 @lg/composer:self-center",
+                "min-w-0 min-h-11 flex-wrap items-center gap-1 @lg/composer:order-3 @lg/composer:col-start-2 @lg/composer:flex! @lg/composer:min-h-8 @lg/composer:self-center",
                 expandedSettings ? "order-5 col-start-3 flex" : "hidden",
               )}
             >
