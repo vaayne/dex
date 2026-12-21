@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/vaayne/dex/internal/testutil/fakecodex"
@@ -53,19 +52,6 @@ func pathWith(dir string) string {
 	}
 	return dir
 }
-
-func writeFakeCodexProjectBehavior(t *testing.T, cwd string, behavior fakecodex.Behavior) {
-	t.Helper()
-	data, err := json.Marshal(behavior)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cwd, "fake-codex-behavior.json"), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-var _ = strings.TrimSpace
 
 func rewriteFakeCodexBehavior(t *testing.T, state string, behavior fakecodex.Behavior) {
 	t.Helper()

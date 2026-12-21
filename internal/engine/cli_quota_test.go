@@ -18,11 +18,6 @@ import (
 	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
-func newCLIRunner(t *testing.T) *runner.Manager {
-	t.Helper()
-	return newCLIRunnerWithPath(t, "")
-}
-
 func newCLIRunnerWithPath(t *testing.T, loginPath string) *runner.Manager {
 	t.Helper()
 	conn, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "control.sqlite"))

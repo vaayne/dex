@@ -61,7 +61,7 @@ func startCodexRPC(ctx context.Context, codexPath, cwd string, env []string, con
 	args := []string{"app-server"}
 	args = append(args, configArgs...)
 	args = append(args, "--listen", "stdio://")
-	cmd := exec.Command(codexPath, args...) // #nosec G204 -- codexPath is the resolved fixed codex executable.
+	cmd := exec.CommandContext(ctx, codexPath, args...) // #nosec G204 -- codexPath is the resolved fixed codex executable.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Dir = cwd
 	if env != nil {

@@ -4,9 +4,11 @@ package fakecodex
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,7 +37,7 @@ func WriteWrapper(dir, stateDir string) (string, error) {
 	}
 	script += " " + quote(binary) + " -- \"$@\"\n"
 	target := filepath.Join(dir, "codex")
-	if err := os.WriteFile(target, []byte(script), 0o700); err != nil {
+	if err := os.WriteFile(target, []byte(script), 0o700); err != nil { //nolint:gosec // The wrapper must be executable by the test process.
 		return "", err
 	}
 	return target, nil
@@ -85,12 +87,12 @@ type Behavior struct {
 func loadBehavior(stateDir string) Behavior {
 	var behavior Behavior
 	if stateDir != "" {
-		if data, err := os.ReadFile(filepath.Join(stateDir, "behavior.json")); err == nil {
+		if data, err := os.ReadFile(filepath.Join(stateDir, "behavior.json")); err == nil { //nolint:gosec // Behavior path is a test fixture path.
 			_ = json.Unmarshal(data, &behavior)
 		}
 	}
 	if cwd, err := os.Getwd(); err == nil {
-		if data, err := os.ReadFile(filepath.Join(cwd, "fake-codex-behavior.json")); err == nil {
+		if data, err := os.ReadFile(filepath.Join(cwd, "fake-codex-behavior.json")); err == nil { //nolint:gosec // Behavior path is a test fixture path.
 			_ = json.Unmarshal(data, &behavior)
 		}
 	}
@@ -102,7 +104,6 @@ type server struct {
 	stateDir string
 	cwd      string
 
-	mu      sync.Mutex
 	writer  io.Writer
 	writeMu sync.Mutex
 
@@ -221,7 +222,7 @@ func (s *server) logRequest(method string, params json.RawMessage) {
 		}
 	}
 	data, _ := json.Marshal(line)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // Request log path is fixed by test behavior.
 	if err == nil {
 		_, _ = f.Write(append(data, '\n'))
 		_ = f.Close()
@@ -329,11 +330,7 @@ func (s *server) captureThread(params map[string]any) {
 			for name, value := range servers {
 				server, _ := value.(map[string]any)
 				entry := map[string]any{"name": name}
-				if server != nil {
-					for key, item := range server {
-						entry[key] = item
-					}
-				}
+				maps.Copy(entry, server)
 				entries = append(entries, entry)
 			}
 		}
@@ -362,8 +359,8 @@ func (s *server) handleTurn(id json.RawMessage, raw json.RawMessage) {
 			case "localImage":
 				imageIndex++
 				if path := stringFrom(entry["path"]); path != "" {
-					if data, err := os.ReadFile(path); err == nil {
-						_ = os.WriteFile(filepath.Join(s.cwd, fmt.Sprintf("cli-image-%d", imageIndex)), data, 0o600)
+					if data, err := os.ReadFile(path); err == nil { //nolint:gosec // Test fixture image path from Codex input.
+						_ = os.WriteFile(filepath.Join(s.cwd, fmt.Sprintf("cli-image-%d", imageIndex)), data, 0o600) //nolint:gosec // Test fixture output under the working directory.
 					}
 				}
 			}
@@ -425,7 +422,7 @@ func (s *server) waitRelease() {
 	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
 		return
 	}
-	release, err := os.OpenFile(gate, os.O_RDONLY, 0)
+	release, err := os.OpenFile(gate, os.O_RDONLY, 0) //nolint:gosec // Test fixture release path under the working directory.
 	if err != nil {
 		return
 	}
@@ -440,11 +437,11 @@ func (s *server) waitRelease() {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(s.cwd, path)
 		}
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) //nolint:gosec // Test fixture path under the working directory.
 		if err == nil {
-			_ = os.WriteFile(filepath.Join(s.cwd, "cli-skill-proof"), data, 0o600)
+			_ = os.WriteFile(filepath.Join(s.cwd, "cli-skill-proof"), data, 0o600) //nolint:gosec // Test fixture output under the working directory.
 		} else {
-			_ = os.WriteFile(filepath.Join(s.cwd, "cli-skill-proof"), []byte("missing"), 0o600)
+			_ = os.WriteFile(filepath.Join(s.cwd, "cli-skill-proof"), []byte("missing"), 0o600) //nolint:gosec // Test fixture output under the working directory.
 		}
 	}
 }
@@ -515,7 +512,7 @@ func (s *server) handleRateLimits(id json.RawMessage) {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(s.cwd, path)
 		}
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // Request log path is fixed by test behavior.
 		if err == nil {
 			_, _ = f.WriteString("x\n")
 			_ = f.Close()
@@ -584,7 +581,7 @@ func (s *server) handleLoginStart(id json.RawMessage) {
 
 // RunCommand is a small helper for tests that run the fake Codex as a separate process.
 func RunCommand(dir, stateDir string) *exec.Cmd {
-	cmd := exec.Command(filepath.Join(dir, "codex"), "--version")
+	cmd := exec.CommandContext(context.Background(), filepath.Join(dir, "codex"), "--version") //nolint:gosec // Test helper runs its own wrapper.
 	cmd.Env = append(os.Environ(), "DEX_FAKE_CODEX_STATE="+stateDir)
 	return cmd
 }

@@ -115,7 +115,7 @@ func (c *Catalog) SetupOAR(ctx context.Context, runnerID, action, runtimeID, lin
 	case action != "install" && action != "login":
 		return errors.Join(ErrInvalidInput, errors.New("choose install or sign in"))
 	case line != "":
-		return errors.Join(ErrInvalidInput, errors.New("Codex has no selectable release line"))
+		return errors.Join(ErrInvalidInput, errors.New("codex has no selectable release line"))
 	}
 
 	settings := ProviderSettings{API: "oar", Command: "oar", RunnerID: runnerID}

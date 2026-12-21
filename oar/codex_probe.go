@@ -276,10 +276,11 @@ func runCodexVirtualCommand(ctx context.Context, spec CLISpec, command codexVirt
 			return 0
 		}
 		status := codexAuthStatus(ctx, install.Command, env)
-		row := map[string]any{"runtimeId": codexRuntimeID, "status": map[string]any{"kind": status.Kind}}
+		statusRow := map[string]any{"kind": status.Kind}
 		if status.Detail != "" {
-			row["status"].(map[string]any)["detail"] = status.Detail
+			statusRow["detail"] = status.Detail
 		}
+		row := map[string]any{"runtimeId": codexRuntimeID, "status": statusRow}
 		if err := writeJSONValue(out, []map[string]any{row}); err != nil {
 			return fail(err)
 		}
@@ -827,7 +828,7 @@ func projectCodexUsage(raw json.RawMessage) (CodexQuota, error) {
 		}
 	}
 	if len(quota.Windows) == 0 {
-		return CodexQuota{}, errors.New("Codex returned no usable account usage windows")
+		return CodexQuota{}, errors.New("codex returned no usable account usage windows")
 	}
 	return quota, nil
 }
@@ -1008,7 +1009,7 @@ func codexConfirmLogin(ctx context.Context, session *codexRPCSession) error {
 	return nil
 }
 
-func runCodexLoginCommand(ctx context.Context, spec CLISpec, command codexVirtualCommand, out, errOut io.Writer) int {
+func runCodexLoginCommand(ctx context.Context, spec CLISpec, _ codexVirtualCommand, out, errOut io.Writer) int {
 	install := detectCodexInstallation(ctx, spec.Env)
 	if install.Kind != "available" {
 		_, _ = io.WriteString(errOut, "codex is not available on the selected Runner\n")
@@ -1045,7 +1046,7 @@ func runCodexLoginCommand(ctx context.Context, spec CLISpec, command codexVirtua
 	return 0
 }
 
-func runCodexInstallCommand(ctx context.Context, spec CLISpec, command codexVirtualCommand, out, errOut io.Writer) int {
+func runCodexInstallCommand(ctx context.Context, spec CLISpec, _ codexVirtualCommand, out, errOut io.Writer) int {
 	install := detectCodexInstallation(ctx, spec.Env)
 	if install.Kind == "available" {
 		if err := writeJSONValue(out, map[string]any{
@@ -1086,7 +1087,7 @@ func runCodexInstallCommand(ctx context.Context, spec CLISpec, command codexVirt
 }
 
 func runCodexInstaller(ctx context.Context, env []string, script string) (string, int, error) {
-	cmd := exec.Command("sh", "-c", script) // #nosec G204 -- the installer script is fixed.
+	cmd := exec.CommandContext(ctx, "sh", "-c", script) // #nosec G204 -- the installer script is fixed.
 	if env != nil {
 		cmd.Env = append(append([]string(nil), env...), "CODEX_NON_INTERACTIVE=1")
 	}
