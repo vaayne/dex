@@ -82,13 +82,13 @@ stored `.html`, `.htm`, and `.svg` inline with the policy above. Other files
 download.
 
 **Artifacts** in workspace navigation opens `/artifacts`. The old Bot route
-redirects there and keeps the selection and filters. The Chat header popover
-lists only Artifacts from the current Session. Its **All artifacts** action opens
-the global directory. Use its search, Bot filters, and type filters to find a
-file. The selected Version controls the preview, download, source Chat, and
-Continue editing. A Session link with no explicit Version selects the latest
-Version from that Session when one exists. The control stream refreshes the
-list after changes.
+redirects there and keeps the selection and filters. The Chat header has no
+Session artifacts popover: the unified `More` menu opens the global directory
+filtered to the current Bot (`/artifacts?bot=<botId>`). Use its search, Bot
+filters, and type filters to find a file. The selected Version controls the
+preview, download, source Chat, and Continue editing. A Session link with no
+explicit Version selects the latest Version from that Session when one exists.
+The control stream refreshes the list after changes.
 
 The transcript shows a compact card for each fixed Version. Visible Chat
 previews HTML up to 512 KiB. Hidden Main, its thread, and Board do not load

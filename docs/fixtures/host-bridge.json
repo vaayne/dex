@@ -86,6 +86,9 @@
             "name": "Dex",
             "avatar": "blue",
             "unread": 1,
+            "status": "working",
+            "automationFailed": true,
+            "draftDirty": true,
             "actions": [
               "openSession",
               "openAllSessions",
@@ -129,7 +132,11 @@
                 "actions": ["fork", "compact"],
                 "kind": "Session",
                 "state": "attention",
-                "unread": true
+                "unread": true,
+                "parentId": 1,
+                "parentBotId": "default",
+                "taskKey": "T-9",
+                "updatedAt": 1700000000000
               }
             ]
           }

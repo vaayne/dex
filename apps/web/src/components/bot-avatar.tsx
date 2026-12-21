@@ -1,4 +1,4 @@
-import { Clock, LoaderCircle } from "lucide-react";
+import { CircleCheck, Clock, LoaderCircle } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { cn } from "../lib/utils";
 
@@ -86,17 +86,25 @@ export function SessionStatusGlyph({
   ring,
   dot,
   dim = false,
+  done = false,
 }: {
   ring?: "running" | "needs";
   dot?: "unread" | "failed";
   dim?: boolean;
+  done?: boolean;
 }) {
   return (
     <span aria-hidden className="relative flex size-5 shrink-0 items-center justify-center">
       {dim ? <Clock className="size-4 text-muted-foreground" /> : null}
+      {done ? <CircleCheck className="size-4 text-green" /> : null}
       {ring === "needs" ? <span className="size-4 rounded-full border-2 border-orange-solid" /> : null}
       {ring === "running" ? <LoaderCircle className="size-4 text-primary motion-safe:animate-spin" /> : null}
-      {!ring && !dim && dot === "unread" ? <span className="size-2 rounded-full bg-blue-solid" /> : null}
+      {!ring && !dim && !done && dot === "unread" ? (
+        <span className="size-2 rounded-full bg-blue-solid" />
+      ) : null}
+      {done && dot === "unread" ? (
+        <span className="absolute right-0 bottom-0 size-2 rounded-full bg-blue-solid" />
+      ) : null}
       {dot === "failed" ? (
         <span className="absolute right-0 bottom-0 size-2 rounded-full bg-red-solid" />
       ) : null}

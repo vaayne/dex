@@ -40,15 +40,21 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
 
   try {
     await page.goto(`${origin}/b/${bot.id}`);
-    const toggle = page.getByTitle("Remote desktop: Local", { exact: true });
-    await toggle.waitFor();
+    await page.getByRole("button", { name: "More", exact: true }).waitFor();
+
+    const openDesktop = async (target: Page) => {
+      await target.getByRole("button", { name: "More", exact: true }).click();
+      await target.getByRole("menuitem", { name: "Remote desktop: Local", exact: true }).click();
+    };
 
     // Given the desktop entry, when it is opened, then the Tailnet address
     // (the default route) opens directly with no intermediate click.
-    [tailnetPopup] = await Promise.all([page.waitForEvent("popup", { timeout: 15000 }), toggle.click()]);
+    [tailnetPopup] = await Promise.all([page.waitForEvent("popup", { timeout: 15000 }), openDesktop(page)]);
     await expect.poll(() => sawRequest(tailnetURL), { timeout: 15000 }).toBe(true);
     await tailnetPopup.close();
-    await expect.poll(() => toggle.getAttribute("aria-pressed"), { timeout: 15000 }).toBe("false");
+    await expect
+      .poll(() => page.locator('aside[aria-label="Remote desktop of Local"]').count(), { timeout: 15000 })
+      .toBe(0);
 
     // Given a browser that blocks the automatic tab, when the entry is
     // opened, then the panel stays with the address choice and the manual
@@ -56,7 +62,7 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
     await page.evaluate(() => {
       window.open = () => null;
     });
-    await toggle.click();
+    await openDesktop(page);
     const panel = page.locator('aside[aria-label="Remote desktop of Local"]');
     await panel.waitFor();
     await page.getByRole("button", { name: "Open TailRemote Viewer", exact: true }).waitFor();
@@ -74,11 +80,10 @@ test("the desktop entry opens the chosen TailRemote address directly", async ({ 
     // address opens directly.
     const rememberedPage = await context.newPage();
     await rememberedPage.goto(`${origin}/b/${bot.id}`);
-    const rememberedToggle = rememberedPage.getByTitle("Remote desktop: Local", { exact: true });
-    await rememberedToggle.waitFor();
+    await rememberedPage.getByRole("button", { name: "More", exact: true }).waitFor();
     [directPopup] = await Promise.all([
       rememberedPage.waitForEvent("popup", { timeout: 15000 }),
-      rememberedToggle.click(),
+      openDesktop(rememberedPage),
     ]);
     await expect.poll(() => sawRequest(directURL), { timeout: 15000 }).toBe(true);
     await directPopup.close();

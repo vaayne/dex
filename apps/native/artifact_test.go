@@ -54,50 +54,58 @@ func TestUserSavesAnArtifactFromAnAuthenticatedRemoteWorkspace(t *testing.T) {
 	}
 }
 
-func TestUserSeesBothArtifactsImmediatelyAfterBackFromAllSessions(t *testing.T) {
+func TestUserSeesArtifactsMenuAfterBackFromAllSessions(t *testing.T) {
 	t.Parallel()
 	env := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}
 	app := nsgotest.Start(t, root, nsgotest.Size(1120, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
 	readyNavigation(t, app)
-	// All sessions hides Chat. Back does not navigate or deliver a new model.
-	app.Press("id:sidebar-all-sessions")
-	expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
+	embeddedRoute(app, "/b/default")
+	// The switcher footer opens All sessions with the selected Bot.
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:session-switcher", time.Second)
+	app.Press("id:sheet-all-sessions")
+	expectNativeRoute(t, app, `{"action":"openAllSessions","botId":"default"}`, "/sessions?bot=default")
 	app.Find("id:sessions-view")
 	app.Back()
-	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
-	app.Find("id:artifacts-popover >> text:Notes")
-	app.Find("id:artifacts-popover >> text:Report")
-}
-
-func TestUserOpensSessionArtifactsPopoverAndNavigatesToAllArtifacts(t *testing.T) {
-	t.Parallel()
-	app := desktopTestWorkspace(t, startNativeTestHTTP(t))
-	embeddedRoute(app, "/b/default")
-	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
-	app.WaitFor("id:artifacts-popover >> text:Notes", time.Second)
-	if app.Exists("id:artifacts-popover >> text:from Session #1") {
-		t.Fatal("Main artifact showed a child source")
-	}
-	app.Find("id:artifacts-popover >> text:from Session #2")
-	app.Find("id:artifacts-popover >> text:v3")
-	app.AccessibilityAction("id:artifacts-popover >> role:button Report", core.ActionActivate)
-	if !webCommand(app, "dex-native-navigate", `"/artifacts?artifact=html&session=2"`) {
-		t.Fatal("child session source lost")
-	}
-	embeddedRoute(app, "/artifacts?artifact=html&session=2")
-	embeddedRoute(app, "/b/default/s/3")
-	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
-	if app.Exists("id:artifacts-popover >> text:Report") {
-		t.Fatal("old rows on new session")
-	}
-	app.AccessibilityAction("id:all-artifacts", core.ActionActivate)
+	app.WaitFor("id:route-header", time.Second)
+	// The unified ••• menu owns Artifacts instead of a separate header icon.
+	app.Press("id:chat-more")
+	app.WaitFor("id:bot-menu-artifacts", time.Second)
+	app.Press("id:bot-menu-artifacts")
 	if !webCommand(app, "dex-native-action", `{"action":"openArtifacts","botId":"default"}`) {
 		t.Fatal("missing artifacts action")
 	}
+}
+
+func TestUnifiedSessionMenuShowsOnlyToolsAndBotManagement(t *testing.T) {
+	t.Parallel()
+	app := desktopTestWorkspace(t, startNativeTestHTTP(t))
+	embeddedRoute(app, "/b/default")
+	model := sampleNavigation(t)
+	model.Bots[0].AutomationFailed = true
+	model.Bots[0].DraftDirty = true
+	sendNavigation(t, app, model)
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedDesktop","route":"/b/default","available":true,"open":false,"runnerName":"Netcup"}`)
 	app.Press("id:chat-more")
-	app.Press("id:bot-menu-new-session")
-	if !webCommand(app, "dex-native-action", `{"action":"newSession","botId":"default"}`) {
-		t.Fatal("missing new session action")
+	for _, id := range []string{"bot-menu-artifacts", "bot-menu-runner", "bot-menu-automations", "bot-menu-settings"} {
+		app.WaitFor("id:"+id, time.Second)
+	}
+	for _, id := range []string{"bot-menu-new-session", "bot-menu-main-chat", "bot-menu-all-sessions"} {
+		if app.Exists("id:" + id) {
+			t.Fatalf("unified menu still mixes session navigation: %s", id)
+		}
+	}
+	app.Press("id:bot-menu-runner")
+	app.WaitUntil(time.Second, func() bool { return webCommand(app, "dex-native-desktop-toggle", "true") })
+	app.Press("id:chat-more")
+	app.Press("id:bot-menu-automations")
+	if !webCommand(app, "dex-native-action", `{"action":"openAutomations","botId":"default"}`) {
+		t.Fatal("missing automations action")
+	}
+	app.Press("id:chat-more")
+	app.Press("id:bot-menu-settings")
+	if !webCommand(app, "dex-native-action", `{"action":"openBotSettings","botId":"default"}`) {
+		t.Fatal("missing bot settings action")
 	}
 }
 

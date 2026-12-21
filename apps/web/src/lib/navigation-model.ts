@@ -10,7 +10,9 @@ import {
 } from "../api/generated/@tanstack/react-query.gen";
 import type { Bot, Artifact, Session, BoardAttention } from "../api/generated/types.gen";
 import { activity } from "./activity";
-import { attentionItems, boardAttentionOptions, heldEventsOptions } from "./board-attention";
+import { attentionItems, boardAttentionOptions, botStatus, heldEventsOptions } from "./board-attention";
+import { useInstructionDrafts, type InstructionDraft } from "./app-state";
+import { instructionsDirty } from "./instructions";
 import { useNow } from "./clock";
 import { sessionActions, type NavigationModel } from "./native-host";
 import { sessionKey, useRecentSessions, type RecentSession } from "./recent-sessions";
@@ -23,8 +25,12 @@ import {
   refreshRunningSessions,
 } from "./sessions";
 
+type ModelBot = Pick<Bot, "id" | "name" | "avatar" | "activity"> &
+  Partial<Pick<Bot, "instructions" | "mainInstructions" | "workInstructions">>;
+
 export function buildNavigationModel(input: {
-  bots: Pick<Bot, "id" | "name" | "avatar">[];
+  bots: ModelBot[];
+  drafts?: Record<string, InstructionDraft | null>;
   board?: BoardAttention;
   visits: RecentSession[];
   now: number;
@@ -35,7 +41,7 @@ export function buildNavigationModel(input: {
   artifacts?: Pick<Artifact, "id" | "name" | "version" | "botId" | "sessionId">[];
   lists?: Session[][];
 }) {
-  const { bots, board, visits, now, attention, errors, currentBotId, sessionId, lists } = input;
+  const { bots, drafts, board, visits, now, attention, errors, currentBotId, sessionId, lists } = input;
   const currentKey = sessionId ? currentBotId + ":" + sessionId : undefined;
   const groups = activity(board, now, visits, currentKey);
   const sessionGroups: NavigationModel["sessionGroups"] = [];
@@ -67,7 +73,7 @@ export function buildNavigationModel(input: {
 
     if (markRead) actions.push("markRead");
 
-    return {
+    const modelRow: Row = {
       botId: row.botId,
       id: row.id,
       title: sessionDisplayTitle(session ?? row),
@@ -77,6 +83,16 @@ export function buildNavigationModel(input: {
       kind: session ? sessionKind(session) : row.main ? "Main" : "Session",
       actions,
     };
+
+    if (session?.parentId !== undefined) modelRow.parentId = session.parentId;
+
+    if (session?.parentBotId) modelRow.parentBotId = session.parentBotId;
+
+    if (session?.taskKey) modelRow.taskKey = session.taskKey;
+
+    if (session) modelRow.updatedAt = session.updatedAt;
+
+    return modelRow;
   };
 
   for (const [id, label] of [
@@ -117,14 +133,27 @@ export function buildNavigationModel(input: {
       { id: "settings", badge: errors },
       { id: "sessions" },
     ],
-    bots: bots.map((bot) => ({
-      id: bot.id!,
-      name: bot.name,
-      avatar: bot.avatar,
-      unread: groups.status.filter((row) => row.botId === bot.id && (row.unread || row.state === "attention"))
-        .length,
-      actions: sessionActions,
-    })),
+    bots: bots.map((bot) => {
+      const status = botStatus(bot.id!, board, now);
+
+      const entry: NavigationModel["bots"][number] = {
+        id: bot.id!,
+        name: bot.name,
+        avatar: bot.avatar,
+        unread: groups.status.filter(
+          (row) => row.botId === bot.id && (row.unread || row.state === "attention"),
+        ).length,
+        actions: sessionActions,
+      };
+
+      if (status) entry.status = status;
+
+      if (bot.activity?.automationFailed) entry.automationFailed = true;
+
+      if (instructionsDirty(drafts?.[bot.id!] ?? null, bot)) entry.draftDirty = true;
+
+      return entry;
+    }),
     currentBotId,
     currentSessionId: sessionId,
     sessionGroups,
@@ -184,6 +213,7 @@ export function useNavigationModel(embedded: boolean) {
 
   const now = useNow();
   const visits = useRecentSessions();
+  const drafts = useInstructionDrafts();
   const { count: attention } = attentionItems(board.data, held.data);
   const errors = settings.data?.providers.filter((p) => p.error).length ?? 0;
 
@@ -191,6 +221,7 @@ export function useNavigationModel(embedded: boolean) {
     () =>
       buildNavigationModel({
         bots: bots.data?.bots ?? [],
+        drafts,
         board: board.data,
         visits,
         now,
@@ -203,6 +234,7 @@ export function useNavigationModel(embedded: boolean) {
       }),
     [
       bots.data,
+      drafts,
       board.data,
       visits,
       now,

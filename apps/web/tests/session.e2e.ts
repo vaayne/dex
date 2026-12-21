@@ -201,23 +201,29 @@ describe("Sessions", () => {
   });
 
   test("opens, forks, clears, and revisits a Session", async ({ screen, browser }) => {
-    const openAllSessions = async () => {
-      const sessions = browser.locator('.dex-pane-titlebar [aria-label^="Sessions"]');
-      await sessions.waitFor();
+    const openSwitcher = async () => {
+      const trigger = browser.locator('.dex-pane-titlebar [aria-label^="Switch session:"]');
+      await trigger.waitFor();
+      await trigger.tap();
+    };
 
-      if ((await sessions.getAttribute("aria-pressed")) !== "true") await sessions.tap();
+    const openAllSessions = async () => {
+      await openSwitcher();
       await screen.getByRole("link", "All sessions", { exact: true }).tap();
     };
 
     await openAllSessions();
-    await expect(browser).toHaveURL("/sessions");
+    await expect(browser).toHaveURL("/sessions?bot=default");
     await screen.getByRole("heading", "All sessions", { level: 1 }).waitFor();
     await browser.back();
 
-    await screen.getByRole("button", "New isolated session", { exact: true }).tap();
+    await openSwitcher();
+    await screen.getByRole("button", { name: "New session", exact: true }).tap();
 
     await expect(browser).toHaveURL(/\/b\/default\/s\/\d+$/);
-    await expect(screen.getByRole("heading", "New session", { exact: true })).toBeVisible();
+    await expect(
+      screen.getByRole("button", { name: "Switch session: Dex, New session", exact: true }),
+    ).toBeVisible();
     const source = new URL(await browser.url()).pathname;
 
     const composer = screen.getByRole("textbox", "Message Dex", { exact: true });

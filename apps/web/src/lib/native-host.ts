@@ -27,7 +27,16 @@ type SessionKind = ReturnType<typeof import("./sessions").sessionKind>;
 export type NavigationModel = {
   currentSessionId?: number;
   items: { id: NavigationItem; badge?: number }[];
-  bots: { id: string; name: string; avatar?: string; unread?: number; actions: readonly SessionAction[] }[];
+  bots: {
+    id: string;
+    name: string;
+    avatar?: string;
+    unread?: number;
+    status?: "needs" | "working";
+    automationFailed?: boolean;
+    draftDirty?: boolean;
+    actions: readonly SessionAction[];
+  }[];
   currentBotId?: string;
   artifacts: { id: string; name: string; version: number; botId: string; sessionId: number }[];
   sessionGroups: {
@@ -43,6 +52,10 @@ export type NavigationModel = {
       title: string;
       state: SessionState;
       unread: boolean;
+      parentId?: number;
+      parentBotId?: string;
+      taskKey?: string;
+      updatedAt?: number;
     }[];
   }[];
 };

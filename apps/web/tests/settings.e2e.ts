@@ -45,12 +45,12 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
   await expect(screen.getByRole("heading", "General", { exact: true })).toBeVisible();
   expect(new URL(await browser.url()).pathname).toBe("/settings/general");
 
-  const pages = screen.getByRole("navigation", "Settings pages", { exact: true });
+  const pages = screen.getByRole("navigation", "Preferences", { exact: true });
   await expect(pages.getByRole("link")).toHaveCount(4);
   await expect(pages.getByRole("link", "General", { exact: true })).toHaveAttribute("aria-current", "page");
   expect(
     await browser.evaluate(() => {
-      const nav = document.querySelector('nav[aria-label="Settings pages"]')!.getBoundingClientRect();
+      const nav = document.querySelector('nav[aria-label="Preferences"]')!.getBoundingClientRect();
       const heading = [...document.querySelectorAll("h2")].find((item) => item.textContent === "Appearance")!;
       const title = heading.getBoundingClientRect();
 

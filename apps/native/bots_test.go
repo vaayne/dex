@@ -154,9 +154,11 @@ func TestAllSessionsFiltersDelegatedWorkAndForksOnTheOwner(t *testing.T) {
 		{ID: main.Id, BotID: "default", Kind: "Main", Title: "Main", State: "idle", Actions: []string{"fork", "compact", "clear"}},
 	}}}
 	sendNavigation(t, app, model)
-	app.Press("id:sidebar-all-sessions")
-	expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
-	app.Find("id:sessions-view >> text:Main Chat")
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:session-switcher", time.Second)
+	app.Press("id:sheet-all-sessions")
+	expectNativeRoute(t, app, `{"action":"openAllSessions","botId":"default"}`, "/sessions?bot=default")
+	app.Find("id:sessions-view >> text:Main chat")
 	app.Press(fmt.Sprintf("id:session-actions-%d", main.Id))
 	app.Press("text:Clear Main")
 	app.Answer(0)
@@ -167,7 +169,7 @@ func TestAllSessionsFiltersDelegatedWorkAndForksOnTheOwner(t *testing.T) {
 	app.Press("role:menuitem Parent")
 	expectNativeRoute(t, app, `{"action":"openAllSessions","botId":"parent"}`, "/sessions?bot=parent")
 	app.Find("id:sessions-view >> text:Delegated work")
-	if app.Exists("id:sessions-view >> text:Main Chat") {
+	if app.Exists("id:sessions-view >> text:Main chat") {
 		t.Fatal("unrelated Main matched delegator")
 	}
 	for _, kind := range []string{"Automation", "Session"} {
@@ -231,7 +233,9 @@ func TestSidebarMarksAllUnreadResultsSeen(t *testing.T) {
 	model := sampleNavigation(t)
 	model.SessionGroups = []navigationGroup{group}
 	sendNavigation(t, app, model)
-	app.Press("id:sidebar-mark-all-read")
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:session-switcher", time.Second)
+	app.Press("id:sheet-mark-all-read")
 	app.WaitUntil(10*time.Second, func() bool {
 		return count() == 0 && webCommand(app, "dex-native-action", `{"action":"refreshNavigation"}`)
 	})

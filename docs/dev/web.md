@@ -18,6 +18,22 @@ and history.
 
 ## Session controls
 
+The unified Session Header and Session Switcher own session navigation. On Chat
+routes the desktop header shows `Bot / Session title` as a Popover trigger
+(`⌘J` / `Ctrl+J`); phones show the same identity as a centered two-line trigger
+that opens a Bottom Sheet. Both render `SessionSwitcherPanel`: the only
+`+ New session` action, title/Task-key search, Bot avatar pills, a pinned Main
+chat row, the complete parent/child Session tree ordered by latest activity,
+live statuses that update in place, per-row and bulk mark-read actions, and an
+`All sessions` link to `/sessions?bot=<botId>`. The sidebar and drawer contain
+no Sessions list.
+
+The header's unified `More` menu is identical on Web and native: `Artifacts`,
+`Remote desktop: <Runner>` when available, `Automations`, and `Bot settings`.
+Artifacts opens `/artifacts?bot=<current Bot>`; there is no Session artifacts
+popover. On Bot sub-pages the header shows a breadcrumb instead of the
+switcher trigger and omits chat-only actions.
+
 Select a model and its thinking level in one operation. Default clears the
 level override. Use default clears both Session overrides.
 
