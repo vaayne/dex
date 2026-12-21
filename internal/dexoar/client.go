@@ -413,6 +413,18 @@ func (c *Client) Models(ctx context.Context, runtimeID, cwd string, timeout time
 	return c.API().Models(ctx, runtimeID, cwd, timeout)
 }
 
+// Subscribe registers an event listener for handleID and returns a function that removes it.
+func (c *Client) Subscribe(handleID string, onEvent func(SessionEvent)) func() {
+	c.listenersMu.Lock()
+	c.listeners[handleID] = onEvent
+	c.listenersMu.Unlock()
+	return func() {
+		c.listenersMu.Lock()
+		delete(c.listeners, handleID)
+		c.listenersMu.Unlock()
+	}
+}
+
 // OpenSession opens a runtime session. If onEvent is non-nil, it is registered under
 // the pre-assigned HandleID before sending session.open so early events are not missed.
 func (c *Client) OpenSession(ctx context.Context, params OpenParams, onEvent func(SessionEvent)) (OpenResult, error) {

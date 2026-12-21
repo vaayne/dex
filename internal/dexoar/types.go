@@ -250,3 +250,44 @@ type SessionEvent struct {
 	SessionID string         `json:"sessionId"`
 	Event     jsontext.Value `json:"event"`
 }
+
+// InstallParams configures a runtime.install request.
+type InstallParams struct {
+	RuntimeID string `json:"runtimeId"`
+	Line      string `json:"line,omitempty"`
+	TimeoutMS int64  `json:"timeoutMs,omitzero"`
+}
+
+// InstallResult is the outcome of runtime.install.
+type InstallResult struct {
+	Kind   string `json:"kind"`
+	Reason string `json:"reason,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// InstallReport is returned by runtime.install.
+type InstallReport struct {
+	RuntimeID string        `json:"runtimeId"`
+	Result    InstallResult `json:"result"`
+}
+
+// LoginParams configures a runtime.login request.
+type LoginParams struct {
+	RuntimeID   string `json:"runtimeId"`
+	HandleID    string `json:"handleId,omitempty"`
+	OpenBrowser bool   `json:"openBrowser,omitzero"`
+	TimeoutMS   int64  `json:"timeoutMs,omitzero"`
+}
+
+// LoginResult is the outcome of runtime.login.
+type LoginResult struct {
+	Kind   string `json:"kind"`
+	Reason string `json:"reason,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// LoginReport is returned by runtime.login.
+type LoginReport struct {
+	RuntimeID string      `json:"runtimeId"`
+	Result    LoginResult `json:"result"`
+}

@@ -3,6 +3,7 @@ package dexoar
 import (
 	"context"
 	"time"
+	"uuid"
 )
 
 // Transport executes JSON-RPC 2.0 calls and manages session event subscriptions
@@ -11,6 +12,7 @@ type Transport interface {
 	Call(ctx context.Context, method string, params, out any) error
 	OpenSession(ctx context.Context, params OpenParams, onEvent func(SessionEvent)) (OpenResult, error)
 	CloseSession(ctx context.Context, handleID string) error
+	Subscribe(handleID string, onEvent func(SessionEvent)) func()
 }
 
 // API provides typed access to dex-oar over any Transport.
@@ -90,6 +92,38 @@ func (a *API) Models(ctx context.Context, runtimeID, cwd string, timeout time.Du
 	}
 	var res ModelsReport
 	err := a.t.Call(ctx, "runtime.models", params, &res)
+	return res, err
+}
+
+// Install installs one runtime using OAR's non-interactive installer.
+func (a *API) Install(ctx context.Context, params InstallParams) (InstallReport, error) {
+	var res InstallReport
+	err := a.t.Call(ctx, "runtime.install", params, &res)
+	return res, err
+}
+
+// Login runs a runtime's non-interactive login flow and delivers progress events to onEvent.
+// Canceling ctx sends runtime.login.cancel so the daemon stops the login flow promptly.
+func (a *API) Login(ctx context.Context, params LoginParams, onEvent func(SessionEvent)) (LoginReport, error) {
+	if params.HandleID == "" {
+		params.HandleID = uuid.NewV4().String()
+	}
+	handleID := params.HandleID
+	if onEvent != nil {
+		unsubscribe := a.t.Subscribe(handleID, onEvent)
+		defer unsubscribe()
+	}
+	stopCancel := context.AfterFunc(ctx, func() {
+		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_ = a.t.Call(cancelCtx, "runtime.login.cancel", struct {
+			HandleID string `json:"handleId"`
+		}{HandleID: handleID}, nil)
+	})
+	defer stopCancel()
+
+	var res LoginReport
+	err := a.t.Call(ctx, "runtime.login", params, &res)
 	return res, err
 }
 

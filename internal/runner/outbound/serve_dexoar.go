@@ -97,6 +97,24 @@ func (m *machine) dexOARCall(ctx context.Context, params DexOARCallParams) (DexO
 		}
 		return DexOARCallResult{Result: jsonv1.RawMessage(`{"ok":true}`)}, nil
 
+	case "runtime.login":
+		var loginParams dexoar.LoginParams
+		if len(params.Params) > 0 {
+			if err := json.Unmarshal(params.Params, &loginParams); err != nil {
+				return DexOARCallResult{}, err
+			}
+		}
+		var unsub func()
+		if loginParams.HandleID != "" {
+			unsub = client.Subscribe(loginParams.HandleID, m.enqueueDexOAREvent)
+			defer unsub()
+		}
+		var rawResult jsontext.Value
+		if err := client.Call(ctx, params.Method, loginParams, &rawResult); err != nil {
+			return dexOARErrorResult(err)
+		}
+		return DexOARCallResult{Result: rawResult}, nil
+
 	default:
 		var paramArg any
 		if len(params.Params) > 0 {
