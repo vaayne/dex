@@ -85,7 +85,7 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	}
 
 	app.Press("id:bot-header-menu")
-	app.Press("id:sessions-sheet >> text:All sessions")
+	app.Press("id:sessions-sheet >> id:sheet-all-sessions")
 	expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.WaitForGone(workspaceView, 10*time.Second)
@@ -108,7 +108,7 @@ func TestUserKeepsTheMobileCanvasAcrossNativePagesAndSessions(t *testing.T) {
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"Workshop notes","main":false}`)
 	app.WaitFor("id:route-header >> text:Workshop notes", 10*time.Second)
 	app.Press("id:bot-header-menu")
-	app.Press("id:sessions-sheet >> text:All sessions")
+	app.Press("id:sessions-sheet >> id:sheet-all-sessions")
 	expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
 	app.WaitFor("id:sessions-view", 10*time.Second)
 	app.Back()
@@ -281,7 +281,7 @@ func TestUserSeesOneAndroidDestinationForAllSessions(t *testing.T) {
 			checkSelection("Chat", "bots")
 			// When All sessions opens the global list and the user filters by Bot.
 			app.Press(entry)
-			app.Press("id:sessions-sheet >> text:All sessions")
+			app.Press("id:sessions-sheet >> id:sheet-all-sessions")
 			expectNativeRoute(t, app, `{"action":"sessions"}`, "/sessions")
 			app.Find("id:sessions-view")
 			checkSelection("All sessions", "sessions")
@@ -863,7 +863,7 @@ func TestUserOpensSessionsOnBoardAndChatAtPhoneAndDesktopWidths(t *testing.T) {
 				t.Fatal("phone has an Activity button outside the drawer")
 			}
 			app.Press("id:bot-header-menu")
-			app.WaitFor("id:sessions-sheet >> text:All sessions", 10*time.Second)
+			app.WaitFor("id:sessions-sheet >> id:sheet-all-sessions", 10*time.Second)
 			app.Back()
 			app.WaitForGone("id:sessions-sheet", 10*time.Second)
 		} else {
@@ -1072,8 +1072,8 @@ func TestUserSwipesFromChatToBots(t *testing.T) {
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
 	embeddedRoute(app, "/b/default/s/42")
-	if app.Exists("id:mobile-back >> text:Bots") {
-		t.Fatal("child session must keep its parent Back")
+	if !app.Exists("id:mobile-back >> text:Bots") {
+		t.Fatal("child session has no Bots back label")
 	}
 	const content = "id:mobile-content"
 	edge := core.Point{X: 8, Y: 220}
@@ -1269,66 +1269,103 @@ func TestUserNavigatesFromIPhoneChatThroughSessions(t *testing.T) {
 	if app.Exists("id:sidebar-drawer") || len(app.QueryMounted("id:sidebar-drawer")) != 0 {
 		t.Fatal("iPhone mounts the desktop sidebar drawer")
 	}
-	// And Artifacts is reachable from the Bots root header at a 44pt target.
-	app.WaitFor("id:bots-artifacts", 10*time.Second)
-	if frame := app.Find("id:bots-artifacts").Frame.Size; frame.Width < 44 || frame.Height < 44 {
-		t.Fatalf("Bots Artifacts target = %+v, want at least 44x44", frame)
+	// The Bots root header has one primary Create Bot action and no extra Artifacts icon.
+	if app.Exists("id:bots-artifacts") {
+		t.Fatal("Bots root still renders an extra Artifacts icon")
 	}
-	app.AccessibilityAction("id:bots-artifacts", core.ActionActivate)
-	embeddedRoute(app, "/artifacts")
-	app.WaitFor("id:route-header >> text:Artifacts", 10*time.Second)
-	app.Back()
-	app.WaitFor("id:bot-default", 10*time.Second)
+	if frame := app.Find("id:create-bot").Frame.Size; frame.Width < 44 || frame.Height < 44 {
+		t.Fatalf("Create Bot target = %+v, want at least 44x44", frame)
+	}
 
-	// When a long-named child session opens on iPhone.
+	// When Main Chat opens, Back is labelled Bots and the centred title opens Sessions.
 	app.Press("id:bot-default")
 	expectNativeRoute(t, app, `{"action":"openSession","botId":"default"}`, "/b/default")
 	app.WaitFor(workspaceView, 15*time.Second)
 	embeddedReady(app)
 	embeddedRoute(app, "/b/default")
 	app.WaitFor("id:bot-header-menu", 10*time.Second)
+	if !app.Exists("id:mobile-back >> text:Bots") {
+		t.Fatal("Main chat has no Bots back label")
+	}
+	if !app.Exists("id:bot-header-menu >> text:Dex") || !app.Exists("id:bot-header-menu >> text:Main chat") {
+		t.Fatal("Main chat trigger is not the two-line Bot and Main chat control")
+	}
+	if app.Exists("id:open-drawer") {
+		t.Fatal("iPhone chat header has a drawer toggle")
+	}
+
+	// When a long-named child session opens on iPhone.
 	embeddedRoute(app, "/b/default/s/42")
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/42","title":"A very long workshop name that must truncate inside the iPhone header","main":false,"channel":"web","parentId":1,"parentBotId":"default","parentTitle":"Parent run","parentMain":true,"taskKey":"T-57","taskTitle":"ACL cleanup"}`)
 	app.WaitFor("id:route-header >> text:A very long workshop name that must truncate inside the iPhone header", 10*time.Second)
-	// Then the Bot breadcrumb keeps the parent and task metadata visible.
+	if !app.Exists("id:mobile-back >> text:Bots") {
+		t.Fatal("child session has no Bots back label")
+	}
 	if !app.Exists("id:chat-parent-link") || !app.Exists("id:chat-task-badge") {
 		t.Fatal("iPhone child header lost parent/task metadata")
 	}
-	// And the title switcher, Back, and Stitch actions keep 44pt targets inside the window.
+	// Trailing actions are a single More button with a 44pt target inside the window.
 	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedDesktop","route":"/b/default/s/42","available":true,"runnerName":"Netcup"}`)
-	var right core.Points
-	if app.Exists("id:toggle-runner-desktop") {
-		t.Fatal("iPhone Stitch header must not show Remote desktop")
+	if app.Exists("id:new-isolated-session") || app.Exists("id:open-artifacts") || app.Exists("id:toggle-runner-desktop") {
+		t.Fatal("iPhone Stitch header must keep chat actions behind More")
 	}
-	for _, id := range []string{"id:mobile-back", "id:bot-header-menu", "id:new-isolated-session", "id:open-artifacts"} {
-		frame := app.Find(id).WindowFrame()
-		if frame.Size.Width < 44 || frame.Size.Height < 44 {
-			t.Fatalf("%s target = %+v, want at least 44x44", id, frame.Size)
-		}
-		if frame.Origin.X < right || frame.Origin.X+frame.Size.Width > 393 {
-			t.Fatalf("%s frame %+v overlaps or overflows the iPhone window", id, frame)
-		}
-		right = frame.Origin.X + frame.Size.Width
+	if frame := app.Find("id:chat-more").WindowFrame(); frame.Size.Width < 44 || frame.Size.Height < 44 || frame.Origin.X < 0 || frame.Origin.X+frame.Size.Width > 393 {
+		t.Fatalf("More target = %+v, want at least 44x44 inside the iPhone window", frame)
 	}
 	if frame := app.Find("id:route-header").WindowFrame(); frame.Origin.Y < 59 {
 		t.Fatalf("header top = %v, overlaps the top safe area 59", frame.Origin.Y)
 	}
-	// Back returns to this child Session.
+	// More contains the shipped chat actions, never unshipped placeholders.
+	for _, item := range []struct{ id, want string }{
+		{"id:bot-menu-new-session", `{"action":"newSession","botId":"default"}`},
+		{"id:bot-menu-artifacts", `{"action":"openArtifacts","botId":"default"}`},
+		{"id:bot-menu-settings", `{"action":"openBotSettings","botId":"default"}`},
+	} {
+		app.Press("id:chat-more")
+		app.Press(item.id)
+		if !webCommand(app, "dex-native-action", item.want) {
+			t.Fatalf("missing %s action", item.id)
+		}
+	}
+	app.Press("id:chat-more")
+	app.Press("id:bot-menu-runner")
+	app.WaitUntil(time.Second, func() bool { return webCommand(app, "dex-native-desktop-toggle", "true") })
+	app.Press("id:chat-more")
+	for _, fake := range []string{"Share session", "Rename session", "Archive session", "Delete session"} {
+		if app.Exists("id:chat-more >> text:" + fake) {
+			t.Fatalf("More shows unshipped action %q", fake)
+		}
+	}
+	app.Back()
+
+	// The centred title opens the Sessions sheet with its handle, search and filter chips.
+	app.Press("id:bot-header-menu")
+	app.WaitFor("id:sessions-sheet", 10*time.Second)
+	app.Find("id:sessions-sheet-grabber")
+	app.Find("id:sessions-sheet-title")
+	app.Find("id:sheet-search")
+	for _, chip := range []string{"all", "needs", "running"} {
+		app.Find("id:sessions-filter-" + chip)
+	}
+	app.Back()
+	app.WaitForGone("id:sessions-sheet", 10*time.Second)
+
+	// Back returns to Main Chat.
 	before := webCommandCount(app, "dex-native-navigate", `"/b/default"`)
 	app.Press("id:mobile-back")
 	app.WaitUntil(time.Second, func() bool { return webCommandCount(app, "dex-native-navigate", `"/b/default"`) > before })
 	embeddedRoute(app, "/b/default")
-	embeddedRoute(app, "/b/default/s/42")
-	app.Press("id:bot-header-menu")
-	app.WaitFor("id:bot-menu-settings", time.Second)
-	app.Back()
-	// At accessibility sizes the dropdown actions must still fit on the screen.
+	app.WaitFor("id:bot-header-menu", 10*time.Second)
+
+	// At accessibility sizes the header title and More action still fit the window.
 	env.FontScale = 2.3
 	app.SetEnvironment(env)
-	if frame := app.Find("id:new-isolated-session").WindowFrame(); frame.Origin.X+frame.Size.Width > 393 || frame.Size.Width < 44 {
-		t.Fatalf("new Session action at large text size = %+v", frame)
+	if frame := app.Find("id:chat-more").WindowFrame(); frame.Size.Width < 44 || frame.Size.Height < 44 || frame.Origin.X+frame.Size.Width > 393 {
+		t.Fatalf("More action at large text size = %+v", frame)
 	}
-	app.Press("id:mobile-back")
+	if !app.Exists("id:route-header >> text:Dex") {
+		t.Fatal("large text header lost the Bot title")
+	}
 	app.Press("id:mobile-back")
 	app.WaitFor("id:bot-default", 10*time.Second)
 }
@@ -1542,6 +1579,283 @@ func TestUserNavigatesAppleSidebarWithArrowKeys(t *testing.T) {
 			if !app.Find(bot).Props.Selected {
 				t.Fatal("Up did not return to Dex")
 			}
+		})
+	}
+}
+
+func TestSessionsSheetShowsHandleHeaderSearchAndFilters(t *testing.T) {
+	t.Parallel()
+	env := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	readyNavigation(t, app)
+	app.WaitFor("id:bot-default", 15*time.Second)
+	app.Press("id:bot-default")
+	expectNativeRoute(t, app, `{"action":"openSession","botId":"default"}`, "/b/default")
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	app.WaitFor("id:bot-header-menu", 10*time.Second)
+
+	open := func() {
+		t.Helper()
+		app.Press("id:bot-header-menu")
+		app.WaitFor("id:sessions-sheet", 10*time.Second)
+	}
+	closeSheet := func() {
+		t.Helper()
+		app.Back()
+		app.WaitForGone("id:sessions-sheet", 10*time.Second)
+	}
+
+	open()
+	app.Find("id:sessions-sheet-grabber")
+	app.Find("id:sessions-sheet-title")
+	if frame := app.Find("id:new-isolated-session").Frame.Size; frame.Height < 48 {
+		t.Fatalf("New session target height = %v, want at least 48", frame.Height)
+	}
+	app.Find("id:sheet-search")
+	for _, chip := range []string{"all", "needs", "running"} {
+		if frame := app.Find("id:sessions-filter-" + chip).Frame.Size; frame.Height < 48 {
+			t.Fatalf("%s chip height = %v, want at least 48", chip, frame.Height)
+		}
+	}
+	// The Needs you filter keeps the attention row; Running hides it.
+	app.Press("id:sessions-filter-needs")
+	app.WaitFor("id:sheet-sessions >> text:Review", time.Second)
+	app.Press("id:sessions-filter-running")
+	app.WaitForGone("id:sheet-sessions >> text:Review", time.Second)
+	app.Press("id:sessions-filter-all")
+	app.WaitFor("id:sheet-sessions >> text:Review", time.Second)
+	closeSheet()
+
+	// Search filters sessions case-insensitively.
+	open()
+	app.Type("id:sheet-search", "review")
+	app.WaitFor("id:sheet-sessions >> text:Review", time.Second)
+	if app.Exists("id:sheet-sessions >> text:Main Chat") {
+		t.Fatal("search left the non-matching Main row visible")
+	}
+	app.Press("id:sheet-sessions >> text:Review")
+	if !webCommand(app, "dex-native-action", `{"action":"openSession","botId":"default","sessionId":2}`) {
+		t.Fatal("sheet selection did not open the session")
+	}
+	app.WaitForGone("id:sessions-sheet", time.Second)
+}
+
+func TestAndroidPhoneChatHeaderUses48TargetsAndNoDivider(t *testing.T) {
+	t.Parallel()
+	env := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	readyNavigation(t, app)
+	app.WaitFor("id:bot-default", 15*time.Second)
+	app.Press("id:bot-default")
+	expectNativeRoute(t, app, `{"action":"openSession","botId":"default"}`, "/b/default")
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	embeddedRoute(app, "/b/default/s/2")
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedTitle","route":"/b/default/s/2","title":"Review","main":false}`)
+	app.Emit(workspaceView, "hostMessage", `{"op":"embeddedDesktop","route":"/b/default/s/2","available":true,"runnerName":"Netcup"}`)
+	app.WaitFor("id:toggle-runner-desktop", 10*time.Second)
+	for _, id := range []string{"mobile-back", "open-artifacts", "toggle-runner-desktop", "chat-more"} {
+		if frame := app.Find("id:" + id).WindowFrame(); frame.Size.Width < 48 || frame.Size.Height < 48 {
+			t.Fatalf("%s target = %+v, want at least 48x48", id, frame)
+		}
+	}
+	actions := app.Find("id:chat-actions")
+	if len(actions.Children) != 3 {
+		t.Fatalf("Android Phone chat header has %d actions, want Artifacts, Runner, and More with no divider", len(actions.Children))
+	}
+	for i, child := range actions.Children {
+		if child.Frame.Size.Width < 48 || child.Frame.Size.Height < 48 {
+			t.Fatalf("chat action %d frame = %+v, want at least 48x48", i, child.Frame)
+		}
+	}
+	// More is the vertical-ellipsis menu with New session and Bot settings.
+	app.Press("id:chat-more")
+	app.Press("id:bot-menu-settings")
+	if !webCommand(app, "dex-native-action", `{"action":"openBotSettings","botId":"default"}`) {
+		t.Fatal("missing Bot settings action")
+	}
+	app.Press("id:chat-more")
+	app.Press("id:bot-menu-new-session")
+	if !webCommand(app, "dex-native-action", `{"action":"newSession","botId":"default"}`) {
+		t.Fatal("missing new session action")
+	}
+}
+
+func TestIPadSidebarToggleAndSettingsSubnav(t *testing.T) {
+	t.Parallel()
+	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, ReduceMotion: true}
+	storage := map[string]string{savedOriginKey: localWorkspaceTarget}
+	app := nsgotest.Start(t, root, nsgotest.Size(1194, 834), nsgotest.Environment(env), nsgotest.Storage(storage))
+	readyNavigation(t, app)
+	canvas := app.FindMounted(workspaceView).ID
+	app.WaitFor("id:desktop-sidebar", 10*time.Second)
+	if got := app.FindMounted("id:sidebar-slot").Frame.Size.Width; got != 340 {
+		t.Fatalf("iPad sidebar width = %v, want 340", got)
+	}
+	// Landscape opens by default and toggles without replacing the canvas.
+	app.Press("id:toggle-split")
+	app.WaitForGone("id:desktop-sidebar", time.Second)
+	if app.Exists("id:pad-rail") {
+		t.Fatal("iPad collapsed sidebar showed a rail")
+	}
+	app.Press("id:toggle-split")
+	app.WaitFor("id:desktop-sidebar", time.Second)
+
+	// Portrait remembers the toggle state in storage.
+	app.Resize(834, 1194)
+	app.WaitFor("id:desktop-sidebar", time.Second)
+	if got := app.FindMounted("id:sidebar-slot").Frame.Size.Width; got != 340 {
+		t.Fatalf("iPad portrait sidebar width = %v, want 340", got)
+	}
+	app.Press("id:toggle-split")
+	app.WaitForGone("id:desktop-sidebar", time.Second)
+	if saved, _ := app.Storage().GetItem(sidebarOpenKey); saved != "false" {
+		t.Fatalf("saved iPad sidebar state = %q, want false", saved)
+	}
+	// Landscape opens again, and returning to portrait restores the saved collapse.
+	app.Resize(1194, 834)
+	app.WaitFor("id:desktop-sidebar", time.Second)
+	app.Resize(834, 1194)
+	app.WaitForGone("id:desktop-sidebar", time.Second)
+	app.Press("id:toggle-split")
+	app.WaitFor("id:desktop-sidebar", time.Second)
+	if app.FindMounted(workspaceView).ID != canvas {
+		t.Fatal("toggling the iPad sidebar replaced the warm canvas")
+	}
+
+	// Settings routes show inline sub-navigation in the iPad sidebar.
+	embeddedRoute(app, "/settings/general")
+	app.WaitFor("id:sidebar-settings-sections", 10*time.Second)
+	for _, page := range []string{"general", "providers", "runners", "about"} {
+		app.Find("id:settings-" + page)
+	}
+	if !app.Find("id:settings-general").Props.Selected {
+		t.Fatal("General is not selected for /settings/general")
+	}
+	app.Press("id:settings-providers")
+	app.WaitUntil(10*time.Second, func() bool {
+		return webCommandCount(app, "dex-native-navigate", `"/settings/providers"`) > 0
+	})
+}
+
+func TestMacCollapsedRailAndNarrowDrawer(t *testing.T) {
+	t.Parallel()
+	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}), nsgotest.Size(1120, 760))
+	readyNavigation(t, app)
+	canvas := app.FindMounted(workspaceView).ID
+	app.WaitFor("id:desktop-sidebar", 10*time.Second)
+	if app.Exists("id:pad-rail") {
+		t.Fatal("open Mac sidebar showed a rail")
+	}
+	// Collapsing the Mac desktop sidebar shows the 64pt icon rail.
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:pad-rail", 10*time.Second)
+	if frame := app.Find("id:pad-rail").Frame; frame.Size.Width != 64 {
+		t.Fatalf("Mac rail width = %v, want 64", frame.Size.Width)
+	}
+	app.Find("id:open-drawer")
+	app.Find("id:rail-bots")
+	app.Find("id:rail-board")
+	app.Find("id:rail-integrations")
+	app.Find("id:rail-settings")
+	app.Find("id:rail-search")
+	if app.FindMounted(workspaceView).ID != canvas {
+		t.Fatal("collapsing the Mac sidebar replaced the warm canvas")
+	}
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitForGone("id:pad-rail", 10*time.Second)
+
+	// The narrow Mac drawer keeps the 288pt width.
+	app.Resize(393, 852)
+	app.WaitForGone("id:pad-rail", 10*time.Second)
+	app.AccessibilityAction("role:button Toggle Sidebar", core.ActionActivate)
+	app.WaitFor("id:sidebar-drawer", 10*time.Second)
+	if frame := app.Find("id:sidebar-drawer").WindowFrame(); frame.Size.Width != 288 {
+		t.Fatalf("Mac narrow drawer width = %v, want 288", frame.Size.Width)
+	}
+}
+
+func TestAndroidTabletRailIs84LabelledAndCollapsesFromDrawer(t *testing.T) {
+	t.Parallel()
+	env := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomTablet, ReduceMotion: true}
+	app := nsgotest.Start(t, root, nsgotest.Size(800, 1280), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	readyNavigation(t, app)
+	rail := app.WaitFor("id:pad-rail", 10*time.Second)
+	if rail.Frame.Size.Width != 84 {
+		t.Fatalf("Android tablet rail width = %v, want 84", rail.Frame.Size.Width)
+	}
+	for _, id := range []string{"rail-bots", "rail-board", "rail-integrations", "rail-settings", "rail-sessions"} {
+		button := app.Find("id:" + id)
+		if button.Frame.Size.Height < 48 || button.Frame.Size.Width < 48 {
+			t.Fatalf("%s target = %+v, want at least 48x48", id, button.Frame.Size)
+		}
+	}
+	for label, id := range map[string]string{"Bots": "rail-bots", "Board": "rail-board", "Integrations": "rail-integrations", "Settings": "rail-settings"} {
+		app.Find("id:" + id + " >> text:" + label)
+	}
+	// The badge sits inside its destination without clipping.
+	badge := app.Find("id:rail-board >> id:rail-board-badge").WindowFrame()
+	dest := app.Find("id:rail-board").WindowFrame()
+	if badge.Origin.X < dest.Origin.X || badge.Origin.Y < dest.Origin.Y || badge.Origin.X+badge.Size.Width > dest.Origin.X+dest.Size.Width || badge.Origin.Y+badge.Size.Height > dest.Origin.Y+dest.Size.Height {
+		t.Fatalf("rail badge %+v clips outside %+v", badge, dest)
+	}
+
+	// At 1280px the drawer can collapse to the same 84pt rail and expand again.
+	app.Resize(1280, 800)
+	app.WaitForGone("id:pad-rail", 10*time.Second)
+	app.WaitFor("id:desktop-sidebar", 10*time.Second)
+	app.Press("id:collapse-drawer")
+	app.WaitFor("id:pad-rail", 10*time.Second)
+	if frame := app.Find("id:pad-rail").Frame; frame.Size.Width != 84 {
+		t.Fatalf("collapsed Android drawer rail width = %v, want 84", frame.Size.Width)
+	}
+	app.Find("id:rail-sessions")
+	app.Press("id:open-drawer")
+	app.WaitForGone("id:pad-rail", 10*time.Second)
+	app.WaitFor("id:workspace-bots", 10*time.Second)
+}
+
+func TestArtifactsPopoverRowsReachTargetHeight(t *testing.T) {
+	t.Parallel()
+	env := core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}
+	app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+	readyNavigation(t, app)
+	app.WaitFor("id:bot-default", 15*time.Second)
+	app.Press("id:bot-default")
+	expectNativeRoute(t, app, `{"action":"openSession","botId":"default"}`, "/b/default")
+	app.WaitFor(workspaceView, 15*time.Second)
+	embeddedReady(app)
+	embeddedRoute(app, "/b/default")
+	sendNavigation(t, app, sampleNavigation(t))
+	app.WaitFor("id:open-artifacts", 10*time.Second)
+	app.AccessibilityAction("id:open-artifacts", core.ActionActivate)
+	app.WaitFor("id:artifacts-popover >> text:Notes", 10*time.Second)
+	for _, selector := range []string{"id:artifacts-popover >> role:button Notes", "id:artifacts-popover >> role:button Report", "id:all-artifacts"} {
+		view := app.Find(selector)
+		if view.Frame.Size.Height < 48 {
+			t.Fatalf("%s height = %v, want at least the 48dp target", selector, view.Frame.Size.Height)
+		}
+	}
+}
+
+func TestBotsLoadingSkeletonWhileNavigationLoads(t *testing.T) {
+	t.Parallel()
+	for name, os := range map[string]core.OS{"iOS": core.OSIOS, "Android": core.OSAndroid} {
+		t.Run(name, func(t *testing.T) {
+			env := core.Environment{OS: os, Idiom: core.IdiomPhone, ReduceMotion: true}
+			app := nsgotest.Start(t, root, nsgotest.Size(393, 852), nsgotest.Environment(env), nsgotest.Storage(map[string]string{savedOriginKey: localWorkspaceTarget}))
+			app.WaitFor("id:navigation-loading", 15*time.Second)
+			app.Find("id:bots-skeleton")
+			app.Find("id:bots-skeleton-search")
+			if rows := len(app.QueryMounted("id:bots-skeleton-row")); rows != 4 {
+				t.Fatalf("loading skeleton rows = %d, want 4", rows)
+			}
+			readyNavigation(t, app)
+			app.WaitForGone("id:navigation-loading", 10*time.Second)
+			app.WaitFor("id:bots-view", 10*time.Second)
 		})
 	}
 }

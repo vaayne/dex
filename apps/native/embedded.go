@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/recally-io/dex/apps/native/internal/webview"
-	"github.com/recally-io/dex/apps/native/locales"
 )
 
 var navigationItems = []string{"bots", "board", "integrations", "settings", "sessions"}
@@ -488,9 +487,7 @@ func (s *workspaceShell) embedded(cx *core.Scope, active func() nativeRoute, ini
 				ui.Button{Text: "Reload", TestID: "reload-navigation", OnPress: s.reloadPane},
 			}}
 		}},
-		core.Show{When: func() bool { return !warning.Get() && s.navigation.Get() == nil }, Then: func(cx *core.Scope) core.Node {
-			return core.Text{TestID: "navigation-loading", Content: locales.Loading(cx), Style: ui.TypeCaption}
-		}},
+		core.Show{When: func() bool { return !warning.Get() && s.navigation.Get() == nil }, Then: botsLoadingSkeleton},
 		core.View{Style: ui.FillRest, StyleFunc: func() core.Style {
 			// A hidden native view may not be created until it has a frame.
 			if !active().isWeb() && s.navigation.Get() == nil && !warning.Get() {

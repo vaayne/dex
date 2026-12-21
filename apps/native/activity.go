@@ -65,6 +65,17 @@ func (row navigationSession) action() nativeAction {
 	return nativeAction{Action: "openSession", BotID: row.BotID, SessionID: row.ID}
 }
 
+func (m navigationModel) session(botID string, id int64) *navigationSession {
+	for _, group := range m.SessionGroups {
+		for i, row := range group.Sessions {
+			if row.ID == id && row.BotID == botID {
+				return &group.Sessions[i]
+			}
+		}
+	}
+	return nil
+}
+
 func (row navigationSession) glyph(cx *core.Scope) core.Node {
 	size := shellSizes(cx).Avatar
 	switch row.State {
@@ -156,11 +167,18 @@ func (s *workspaceShell) markAllRead(cx *core.Scope, rows []navigationSession) c
 }
 
 func (s *workspaceShell) sessionSections(cx *core.Scope, sheet bool) []ui.SidebarSection {
+	return s.filteredSessionSections(cx, sheet, nil)
+}
+
+func (s *workspaceShell) filteredSessionSections(cx *core.Scope, sheet bool, keep func(navigationSession, navigationGroup) bool) []ui.SidebarSection {
 	var sections []ui.SidebarSection
 	for _, group := range s.model().SessionGroups {
 		section := ui.SidebarSection{TestID: "sessions-" + group.ID, Title: group.Label, Collapsible: true, DefaultClosed: group.CollapsedByDefault && !sheet, Actions: s.markAllRead(cx, group.Sessions)}
 		for _, row := range group.Sessions {
 			if row.Kind == "Main" && (group.ID == "other" || sheet && row.BotID == s.activeRoute().botID) {
+				continue
+			}
+			if keep != nil && !keep(row, group) {
 				continue
 			}
 			item := s.sessionRow(cx, row)
@@ -365,17 +383,120 @@ func finishedAssistantEntry(items []engine.Item) int64 {
 }
 
 func (s *workspaceShell) sessionsSheet(cx *core.Scope) core.Node {
-	return nativeDialog{TestID: "sessions-sheet", Open: s.sessionsOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { s.sessionsOpen.Set(open) }, Label: locales.Sessions(cx),
-		Style: core.Style{Height: core.Pct(80)}, Children: []core.Node{
-			ui.Sidebar{TestID: "sheet-sessions", OnSelect: s.selectAction, SectionsFunc: func() []ui.SidebarSection {
-				id := s.activeRoute().botID
-				sections := s.sessionSections(cx, true)
-				if id != "" {
-					sections = append([]ui.SidebarSection{{Title: s.botName(cx, id), Items: []ui.SidebarItem{{ID: nativeAction{Action: "openSession", BotID: id}.key(), Text: locales.MainChat(cx), Menu: s.botMenu(cx, id, false)}}}}, sections...)
+	if s.sessionsQuery == nil {
+		s.sessionsQuery = core.NewSignal(cx, "")
+	}
+	if s.sessionsFilter == nil {
+		s.sessionsFilter = core.NewSignal(cx, "all")
+	}
+	query, filter := s.sessionsQuery, s.sessionsFilter
+	sizes := shellSizes(cx)
+	colors := ui.ColorsOf(cx)
+	chip := func(id, label string) core.Node {
+		selected := func() bool { return filter.Get() == id }
+		return base.Button{
+			TestID:   "sessions-filter-" + id,
+			Label:    label,
+			Selected: selected,
+			OnPress:  func(core.PressEvent) { filter.Set(id) },
+			Style: core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				MinHeight:      core.Pt(sizes.Target),
+				Padding:        core.Symmetric(0, 12),
+				CornerRadius:   sizes.RadiusPill,
+				FlexShrink:     core.NoShrink,
+				Cursor:         core.CursorDefault,
+			},
+			StyleFunc: func() core.Style {
+				st := core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.06)}, FocusVisible: ui.FocusRing(cx, -2)}
+				if selected() {
+					st.Selected = &core.Style{Background: ui.Alpha(colors.Text(), 0.1)}
 				}
-				return append(sections, ui.SidebarSection{Items: []ui.SidebarItem{{ID: "sessions", Text: locales.AllSessions(cx)}}})
+				return st
+			},
+			Children: []core.Node{core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: sizes.Detail, FontWeight: sizes.WeightName}, StyleFunc: func() core.Style {
+				color := colors.Muted
+				if selected() {
+					color = colors.Text
+				}
+				return core.Style{Color: color()}
+			}}},
+		}
+	}
+	return nativeDialog{
+		TestID: "sessions-sheet", Open: s.sessionsOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { s.sessionsOpen.Set(open) }, Label: locales.Sessions(cx),
+		NoGrabber: true,
+		Style:     core.Style{Height: core.Pct(80)}, Children: []core.Node{
+			core.View{TestID: "sessions-sheet-grabber", Style: core.Style{Width: core.Pt(36), Height: core.Pt(4), CornerRadius: 2, AlignSelf: core.AlignCenter}, StyleFunc: func() core.Style {
+				return core.Style{Background: ui.Alpha(ui.ColorsOf(cx).Text(), 0.2)}
 			}},
-		}}
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
+				core.Dynamic(func(*core.Scope) core.Node {
+					id := s.activeRoute().botID
+					title := locales.Sessions(cx)
+					if id != "" {
+						title = s.botName(cx, id) + " sessions"
+					}
+					return core.Text{TestID: "sessions-sheet-title", Content: title, Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: sizes.Title, FontWeight: sizes.WeightName}, StyleFunc: ui.Colored(colors.Text)}
+				}),
+				core.Dynamic(func(*core.Scope) core.Node {
+					id := s.activeRoute().botID
+					if id == "" {
+						return nil
+					}
+					return ui.Button{TestID: "new-isolated-session", Icon: lucide.Plus, Text: "New session", Variant: ui.ButtonPrimary, Style: core.Style{MinHeight: core.Pt(sizes.Target)}, OnPress: func() {
+						s.action(nativeAction{Action: "newSession", BotID: id})
+					}}
+				}),
+			}},
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				r := s.activeRoute()
+				if !androidPlatform(cx) || !phoneNav(cx) || r.kind != routeChat || r.sessionID == 0 {
+					return nil
+				}
+				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{s.chatMetaBadge(r), s.chatTaskBadge()}}
+			}),
+			ui.Input{TestID: "sheet-search", Label: "Search sessions", Placeholder: "Search sessions", Value: query.Get, OnChange: query.Set, Style: core.Style{MinHeight: core.Pt(sizes.Target)}},
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+				chip("all", locales.AllSessions(cx)),
+				chip("needs", locales.SessionNeedsYou(cx)),
+				chip("running", locales.SessionRunning(cx)),
+			}},
+			ui.Sidebar{TestID: "sheet-sessions", OnSelect: s.selectAction, SectionsFunc: func() []ui.SidebarSection {
+				activeBot := s.activeRoute().botID
+				q := strings.ToLower(strings.TrimSpace(query.Get()))
+				f := filter.Get()
+				keep := func(row navigationSession, group navigationGroup) bool {
+					switch f {
+					case "needs":
+						if row.State != "attention" && row.State != "failed" && row.State != "stalled" {
+							return false
+						}
+					case "running":
+						if row.State != "running" {
+							return false
+						}
+					}
+					if q == "" {
+						return true
+					}
+					hay := strings.ToLower(row.Title + " " + s.botName(cx, row.BotID) + " " + group.Label)
+					return strings.Contains(hay, q)
+				}
+				sections := s.filteredSessionSections(cx, true, keep)
+				if activeBot != "" {
+					mainLabel := locales.MainChat(cx)
+					showMain := f == "all" && (q == "" || strings.Contains(strings.ToLower(s.botName(cx, activeBot)+" "+mainLabel), q))
+					if showMain {
+						sections = append([]ui.SidebarSection{{Title: s.botName(cx, activeBot), Items: []ui.SidebarItem{{ID: nativeAction{Action: "openSession", BotID: activeBot}.key(), Text: mainLabel, Menu: s.botMenu(cx, activeBot, false)}}}}, sections...)
+					}
+				}
+				return append(sections, ui.SidebarSection{Items: []ui.SidebarItem{{ID: "sessions", TestID: "sheet-all-sessions", Text: locales.AllSessions(cx)}}})
+			}},
+		},
+	}
 }
 
 const sessionStalledState api.SessionActivityState = "stalled"
