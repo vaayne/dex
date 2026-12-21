@@ -166,10 +166,6 @@ func (s *workspaceShell) markAllRead(cx *core.Scope, rows []navigationSession) c
 	return ui.IconButton{TestID: "sidebar-mark-all-read", Icon: lucide.CheckCheck, Label: locales.MarkAllSessionsRead(cx), Size: shellSizes(cx).Target, IconSize: 14, OnPress: func() { s.markSessionsSeen(cx, unread) }}
 }
 
-func (s *workspaceShell) sessionSections(cx *core.Scope, sheet bool) []ui.SidebarSection {
-	return s.filteredSessionSections(cx, sheet, nil)
-}
-
 func (s *workspaceShell) filteredSessionSections(cx *core.Scope, sheet bool, keep func(navigationSession, navigationGroup) bool) []ui.SidebarSection {
 	var sections []ui.SidebarSection
 	for _, group := range s.model().SessionGroups {
