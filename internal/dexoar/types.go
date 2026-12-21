@@ -70,12 +70,9 @@ type ManualCompaction struct {
 
 // DeclaredCapabilities represents static and version-specific capabilities reported before session open.
 type DeclaredCapabilities struct {
-	SideQuestion          bool              `json:"sideQuestion,omitzero"`
 	Steer                 bool              `json:"steer,omitzero"`
 	Images                bool              `json:"images,omitzero"`
 	StopTask              bool              `json:"stopTask,omitzero"`
-	FileChanges           bool              `json:"fileChanges,omitzero"`
-	NativeSessionFile     bool              `json:"nativeSessionFile,omitzero"`
 	MCPTransports         []string          `json:"mcpTransports,omitempty"`
 	RefusedSessionOptions map[string]string `json:"refusedSessionOptions,omitempty"`
 	ManualCompaction      *ManualCompaction `json:"manualCompaction,omitempty"`
@@ -137,36 +134,25 @@ type SessionFork struct {
 
 // OpenParams configures a session.open request.
 type OpenParams struct {
-	HandleID           string             `json:"handleId,omitempty"`
-	RuntimeID          string             `json:"runtimeId"`
-	Cwd                string             `json:"cwd"`
-	Model              string             `json:"model,omitempty"`
-	Effort             string             `json:"effort,omitempty"`
-	Resume             string             `json:"resume,omitempty"`
-	Fork               *SessionFork       `json:"fork,omitempty"`
-	AppendSystemPrompt string             `json:"appendSystemPrompt,omitempty"`
-	MCPServers         jsontext.Value     `json:"mcpServers,omitempty"`
-	Env                map[string]*string `json:"env,omitempty"`
-	RetainedRecords    int                `json:"retainedRecords,omitzero"`
-}
-
-// SessionQueueCapabilities describes queue durability for an opened session.
-type SessionQueueCapabilities struct {
-	Durable bool `json:"durable"`
+	HandleID           string         `json:"handleId,omitempty"`
+	RuntimeID          string         `json:"runtimeId"`
+	Cwd                string         `json:"cwd"`
+	Model              string         `json:"model,omitempty"`
+	Effort             string         `json:"effort,omitempty"`
+	Resume             string         `json:"resume,omitempty"`
+	Fork               *SessionFork   `json:"fork,omitempty"`
+	AppendSystemPrompt string         `json:"appendSystemPrompt,omitempty"`
+	MCPServers         jsontext.Value `json:"mcpServers,omitempty"`
 }
 
 // SessionCapabilities describes per-session facts established at open.
 type SessionCapabilities struct {
-	Queue        SessionQueueCapabilities `json:"queue"`
-	Attribution  string                   `json:"attribution,omitempty"`
-	Images       bool                     `json:"images,omitzero"`
-	NativeMemory string                   `json:"nativeMemory,omitempty"`
+	Images bool `json:"images,omitzero"`
 }
 
 // SessionMethodFlags indicates which optional methods exist on an opened session.
 type SessionMethodFlags struct {
 	Steer            bool `json:"steer"`
-	Withdraw         bool `json:"withdraw"`
 	Compact          bool `json:"compact"`
 	Configure        bool `json:"configure"`
 	StopTask         bool `json:"stopTask"`
@@ -187,7 +173,6 @@ type OpenResult struct {
 	SessionID    string             `json:"sessionId"`
 	RuntimeID    string             `json:"runtimeId"`
 	Capabilities OpenedCapabilities `json:"capabilities"`
-	Placement    jsontext.Value     `json:"placement,omitempty"`
 }
 
 // InputImage references an image file on the runtime host.
@@ -205,16 +190,11 @@ type InputParams struct {
 	Images   []InputImage `json:"images,omitempty"`
 }
 
-// ControlOutcome represents the result of prompt, steer, queue, withdraw, configure, stopTask, or abort.
+// ControlOutcome represents the result of prompt, steer, compact, configure, stopTask, or abort.
 type ControlOutcome struct {
-	Kind      string         `json:"kind"`
-	Seq       int64          `json:"seq,omitzero"`
-	RequestID string         `json:"requestId,omitempty"`
-	Code      string         `json:"code,omitempty"`
-	Reason    string         `json:"reason,omitempty"`
-	Failure   jsontext.Value `json:"failure,omitempty"`
-	Request   jsontext.Value `json:"request,omitempty"`
-	Response  jsontext.Value `json:"response,omitempty"`
+	Kind   string `json:"kind"`
+	Code   string `json:"code,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // CompactParams configures a session.compact request.
@@ -223,27 +203,11 @@ type CompactParams struct {
 	TimeoutMS int64  `json:"timeoutMs,omitzero"`
 }
 
-// CompactOutcome represents the result of session.compact.
-type CompactOutcome struct {
-	Kind     string         `json:"kind"`
-	Code     string         `json:"code,omitempty"`
-	Reason   string         `json:"reason,omitempty"`
-	Request  jsontext.Value `json:"request,omitempty"`
-	Response jsontext.Value `json:"response,omitempty"`
-	Frame    jsontext.Value `json:"frame,omitempty"`
-}
-
 // ConfigureParams configures a session.configure request.
 type ConfigureParams struct {
 	HandleID string `json:"handleId"`
 	Model    string `json:"model,omitempty"`
 	Effort   string `json:"effort,omitempty"`
-}
-
-// WithdrawParams configures a session.withdraw request.
-type WithdrawParams struct {
-	HandleID string `json:"handleId"`
-	InputID  string `json:"inputId"`
 }
 
 // StopTaskParams configures a session.stopTask request.
@@ -270,7 +234,6 @@ type InstallParams struct {
 type InstallResult struct {
 	Kind   string `json:"kind"`
 	Reason string `json:"reason,omitempty"`
-	Detail string `json:"detail,omitempty"`
 }
 
 // InstallReport is returned by runtime.install.
@@ -291,7 +254,6 @@ type LoginParams struct {
 type LoginResult struct {
 	Kind   string `json:"kind"`
 	Reason string `json:"reason,omitempty"`
-	Detail string `json:"detail,omitempty"`
 }
 
 // LoginReport is returned by runtime.login.
@@ -330,10 +292,8 @@ type SessionResources struct {
 
 // RunningPhase represents OAR's string | { tool, callId, writing? } union.
 type RunningPhase struct {
-	Kind    string `json:"kind"`
-	Tool    string `json:"tool,omitempty"`
-	CallID  string `json:"callId,omitempty"`
-	Writing bool   `json:"writing,omitzero"`
+	Kind string `json:"kind"`
+	Tool string `json:"tool,omitempty"`
 }
 
 // UnmarshalJSON decodes either a string phase or a tool-phase object.
@@ -351,34 +311,19 @@ func (p *RunningPhase) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	var obj struct {
-		Tool    string `json:"tool"`
-		CallID  string `json:"callId"`
-		Writing bool   `json:"writing"`
+		Tool string `json:"tool"`
 	}
 	if err := json.Unmarshal(data, &obj); err != nil {
 		return err
 	}
-	*p = RunningPhase{Kind: "tool", Tool: obj.Tool, CallID: obj.CallID, Writing: obj.Writing}
+	*p = RunningPhase{Kind: "tool", Tool: obj.Tool}
 	return nil
-}
-
-// MarshalJSON encodes RunningPhase in OAR's wire format.
-func (p RunningPhase) MarshalJSON() ([]byte, error) {
-	if p.Kind == "tool" {
-		return json.Marshal(struct {
-			Tool    string `json:"tool"`
-			CallID  string `json:"callId"`
-			Writing bool   `json:"writing,omitzero"`
-		}{Tool: p.Tool, CallID: p.CallID, Writing: p.Writing})
-	}
-	return json.Marshal(p.Kind)
 }
 
 // AgentStatus describes the root agent's folded state returned by session.status.
 type AgentStatus struct {
-	Kind        string        `json:"kind"`
-	Phase       *RunningPhase `json:"phase,omitempty"`
-	LastEventAt int64         `json:"lastEventAt,omitzero"`
+	Kind  string        `json:"kind"`
+	Phase *RunningPhase `json:"phase,omitempty"`
 }
 
 // StatusResult wraps AgentStatus with the stream sequence it reflects.

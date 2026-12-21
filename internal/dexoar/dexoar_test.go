@@ -246,28 +246,29 @@ rl.on("line", (line) => {
         });
       }, 20);
       break;
-    case "session.input":
+    case "session.input": {
+      const ok = p.images?.[0]?.path === "/tmp/a.png";
       send({
         jsonrpc: "2.0",
         id: req.id,
-        result: { kind: "accepted", seq: 1, requestId: "req-input", request: p },
+        result: ok ? { kind: "accepted" } : { kind: "rejected", reason: "missing image path" },
       });
       break;
+    }
     case "session.compact":
       send({
         jsonrpc: "2.0",
         id: req.id,
-        result: { kind: "completed", request: p },
+        result: { kind: "completed" },
       });
       break;
     case "session.configure":
-    case "session.withdraw":
     case "session.stopTask":
     case "session.abort":
       send({
         jsonrpc: "2.0",
         id: req.id,
-        result: { kind: "accepted", seq: 2, requestId: req.method },
+        result: { kind: "accepted" },
       });
       break;
     case "session.close":
@@ -359,17 +360,11 @@ rl.on("close", () => process.exit(0));
 	if err != nil || inRes.Kind != "accepted" {
 		t.Fatalf("Input = (%+v, %v), want accepted", inRes, err)
 	}
-	if !strings.Contains(string(inRes.Request), "/tmp/a.png") {
-		t.Fatalf("Input request did not preserve images: %s", inRes.Request)
-	}
 	if comp, err := api.Compact(ctx, CompactParams{HandleID: openRes.HandleID, TimeoutMS: 1000}); err != nil || comp.Kind != "completed" {
 		t.Fatalf("Compact = (%+v, %v), want completed", comp, err)
 	}
 	if cfgRes, err := api.Configure(ctx, ConfigureParams{HandleID: openRes.HandleID, Model: "m1", Effort: "high"}); err != nil || cfgRes.Kind != "accepted" {
 		t.Fatalf("Configure = (%+v, %v), want accepted", cfgRes, err)
-	}
-	if wdRes, err := api.Withdraw(ctx, WithdrawParams{HandleID: openRes.HandleID, InputID: "in-1"}); err != nil || wdRes.Kind != "accepted" {
-		t.Fatalf("Withdraw = (%+v, %v), want accepted", wdRes, err)
 	}
 	if stRes, err := api.StopTask(ctx, StopTaskParams{HandleID: openRes.HandleID, TaskID: "t-1"}); err != nil || stRes.Kind != "accepted" {
 		t.Fatalf("StopTask = (%+v, %v), want accepted", stRes, err)
@@ -593,7 +588,7 @@ setInterval(() => {}, 10000);
 	})
 }
 
-func TestRunningPhaseRoundTrip(t *testing.T) {
+func TestRunningPhaseUnmarshal(t *testing.T) {
 	t.Parallel()
 
 	var strPhase RunningPhase
@@ -603,21 +598,21 @@ func TestRunningPhaseRoundTrip(t *testing.T) {
 	if strPhase.Kind != "thinking" || strPhase.Tool != "" {
 		t.Fatalf("got %+v, want thinking", strPhase)
 	}
-	raw, err := json.Marshal(strPhase)
-	if err != nil || string(raw) != `"thinking"` {
-		t.Fatalf("marshal string phase = %q, %v", raw, err)
-	}
 
 	var toolPhase RunningPhase
 	if err := json.Unmarshal([]byte(`{"tool":"bash","callId":"c1","writing":true}`), &toolPhase); err != nil {
 		t.Fatalf("unmarshal tool phase: %v", err)
 	}
-	if toolPhase.Kind != "tool" || toolPhase.Tool != "bash" || toolPhase.CallID != "c1" || !toolPhase.Writing {
-		t.Fatalf("got %+v, want tool bash c1 writing", toolPhase)
+	if toolPhase.Kind != "tool" || toolPhase.Tool != "bash" {
+		t.Fatalf("got %+v, want tool bash", toolPhase)
 	}
-	raw, err = json.Marshal(toolPhase)
-	if err != nil || string(raw) != `{"tool":"bash","callId":"c1","writing":true}` {
-		t.Fatalf("marshal tool phase = %q, %v", raw, err)
+
+	nullPhase := RunningPhase{Kind: "thinking", Tool: "old"}
+	if err := json.Unmarshal([]byte(`null`), &nullPhase); err != nil {
+		t.Fatalf("unmarshal null phase: %v", err)
+	}
+	if nullPhase != (RunningPhase{}) {
+		t.Fatalf("got %+v, want zero RunningPhase", nullPhase)
 	}
 }
 

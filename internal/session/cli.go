@@ -121,11 +121,6 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 			log.WarnContext(ctx, "check CLI tool scope", "err", err)
 		}
 	}
-	hooks.SetGroup = func(ctx context.Context, prior, next int) error {
-		return cliWrite(s.q.SetCliProcessGroup(ctx, sqlc.SetCliProcessGroupParams{
-			SessionID: sessionID, PriorGroup: int64(prior), NextGroup: int64(next),
-		}))
-	}
 	hooks.SetExternalID = func(ctx context.Context, externalID string) error {
 		return cliWrite(s.q.SetCliExternalID(ctx, sqlc.SetCliExternalIDParams{
 			SessionID: sessionID, ExternalID: sql.NullString{String: externalID, Valid: true},
@@ -243,12 +238,9 @@ func (s *Service) claimCLITurn(ctx context.Context, request engine.CLIRequest) (
 		replace = !matchesCLIBinding(binding, target, pin, provider) || !resumable
 		turn.prompt = engine.CLIPrompt{Request: request, History: history, Missed: missed}
 		if !replace {
-			pin.ExternalID, pin.ProcessGroup = binding.ExternalID.String, int(binding.ProcessGroup)
+			pin.ExternalID = binding.ExternalID.String
 			pin.InstructionsHash = binding.InstructionsHash
 		}
-	}
-	if (replace || failure != "") && binding.ProcessGroup != 0 && !s.engine.CLIProcessGone(ctx, binding.RunnerID, binding.HostKey, int(binding.ProcessGroup)) {
-		failure = engine.CLIPreviousProcess
 	}
 	pin.Command, pin.Runtime = provider.Command, provider.Args
 	// Keep machine-readable CLI event bodies intact. Send guidance through the

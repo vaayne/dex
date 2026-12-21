@@ -79,20 +79,17 @@ func (r *remoteDexOAR) Subscribe(handleID string, onEvent func(dexoar.SessionEve
 }
 
 func (r *remoteDexOAR) OpenSession(ctx context.Context, params dexoar.OpenParams, onEvent func(dexoar.SessionEvent)) (dexoar.OpenResult, error) {
-	if !r.client.Info().HasCapability(CapDexOAR) {
-		return dexoar.OpenResult{}, ErrDexOARUnsupported
-	}
 	if params.HandleID == "" {
 		params.HandleID = uuid.NewV4().String()
 	}
-	handleID := params.HandleID
+	var unsub func()
 	if onEvent != nil {
-		r.client.registerDexOARStream(handleID, onEvent)
+		unsub = r.Subscribe(params.HandleID, onEvent)
 	}
 	var res dexoar.OpenResult
 	if err := r.Call(ctx, "session.open", params, &res); err != nil {
-		if onEvent != nil {
-			r.client.removeDexOARStream(handleID)
+		if unsub != nil {
+			unsub()
 		}
 		return dexoar.OpenResult{}, err
 	}

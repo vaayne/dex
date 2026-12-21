@@ -247,19 +247,7 @@ func parseOARQuota(u oarAccount, remote bool) (CLIQuota, error) {
 }
 
 func (c *Catalog) probeQuota(ctx context.Context, r *providerRegistration) (CLIQuota, error) {
-	if UsesDexOAR(r.settings.Command) {
-		return c.probeDexOARQuota(ctx, r)
-	}
-	var quota CLIQuota
-	err := c.withCLIProbe(ctx, r.settings, "quota check", func(ctx context.Context, b CLIBinding) error {
-		row, err := oarProbe(ctx, b, "account", "usage", b.Runtime)
-		if err != nil {
-			return err
-		}
-		quota, err = parseOARQuota(row.Usage, b.remote != nil)
-		return err
-	})
-	return quota, err
+	return c.probeDexOARQuota(ctx, r)
 }
 
 // ResetRunnerQuota invalidates an enrollment even when its Runner ID is reused.

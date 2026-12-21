@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -14,13 +13,6 @@ import (
 
 func fixtureCLIHooks(binding *CLIBinding) CLITurnHooks {
 	return CLITurnHooks{
-		SetGroup: func(_ context.Context, old, next int) error {
-			if binding.ProcessGroup != old {
-				return fmt.Errorf("process group is %d, expected %d", binding.ProcessGroup, old)
-			}
-			binding.ProcessGroup = next
-			return nil
-		},
 		SetExternalID: func(_ context.Context, id string) error {
 			if binding.ExternalID != "" {
 				return errors.New("unexpected session confirmation")
@@ -296,5 +288,56 @@ func TestCLIProjectionThroughBots(t *testing.T) {
 	}
 	if got := coreWait(t, failed); got.Status != "unanswered" || got.Answer != "" {
 		t.Fatalf("CLI failure reached the fallback: %+v", got)
+	}
+}
+
+func TestUserGetsConfirmedAnswerAfterCLIProviderRemoval(t *testing.T) {
+	t.Parallel()
+	// Given a queued input with a confirmed answer when the provider disappears.
+	ctx := t.Context()
+	started, release := make(chan struct{}), make(chan struct{})
+	a := coreEngine(t, Config{CLITurn: func(ctx context.Context, r CLIRequest, _ CLIStream) (string, string) {
+		if r.RequestID == "active" {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return "", "cancelled"
+			}
+		}
+		if r.RequestID == "queued" && r.Target != nil {
+			t.Error("removed provider still executable")
+		}
+		return "saved " + r.RequestID, ""
+	}})
+	if _, err := a.Catalog.ConfigureAsync(ctx, []ProviderSettings{{ID: "saved", API: "oar", Command: "dex-oar", Args: "demo", Models: []string{"m"}}}); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{CLI: true, Model: ModelRef{Provider: "saved", ModelID: "m"}}
+	ref := coreCreate(t, a, "alpha", opts)
+	submit := func(id string) *Submission {
+		s, err := a.Submit(ctx, ref, Input{Options: opts, Kind: "message", RequestID: id, Content: "prompt", Origin: "web"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := submit("active")
+	select {
+	case <-started:
+	case <-time.After(15 * time.Second):
+		t.Fatal("turn never started")
+	}
+	second := submit("queued")
+	// When the next generation starts without its provider.
+	_, err := a.Catalog.ConfigureAsync(ctx, nil)
+	close(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coreWait(t, first)
+	// Then recovery can return the receipt without dispatching to a model.
+	if got := coreWait(t, second); got.Answer != "saved queued" {
+		t.Fatalf("missing confirmed answer: %+v", got)
 	}
 }

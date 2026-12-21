@@ -11,10 +11,9 @@ Install **Node.js 24 or newer** for the user account that runs Dex or
 node --version
 ```
 
-In Dex, **Settings → Providers → Add provider → CLI** uses `dex-oar` by
-default. Existing providers configured with `oar` or an empty command also
-use `dex-oar` automatically. Use **Manual setup** only if you need to point
-**CLI command** to an absolute path for a custom executable.
+In Dex, **Settings → Providers → Add provider → CLI** uses the bundled
+`dex-oar` runtime daemon for all CLI providers. Use **Manual setup** only if
+you need to enter a runtime ID directly.
 
 To run vendor commands or troubleshoot in a terminal on a Runner without a
 global installation, use `npx`:

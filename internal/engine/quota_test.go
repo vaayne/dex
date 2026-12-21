@@ -3,30 +3,76 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/recally-io/dex/internal/dexoar"
 )
+
+func writeQuotaHelper(t *testing.T, body string) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "quota-helper.mjs")
+	src := `
+import fs from "node:fs";
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  const p = req.params ?? {};
+  if (req.method === "runtime.installation") {
+    send({ jsonrpc: "2.0", id: req.id, result: [{ runtimeId: p.runtimeId, installation: { kind: "available" }, capabilities: {} }] });
+    return;
+  }
+  if (req.method === "runtime.accountUsage") {
+` + body + `
+    return;
+  }
+  send({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: "unknown method: " + req.method } });
+});
+rl.on("close", () => process.exit(0));
+`
+	if err := os.WriteFile(script, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+func writeFakeNodeBin(t *testing.T, script string) string {
+	t.Helper()
+	realNode, err := exec.LookPath("node")
+	if err != nil {
+		t.Skipf("node not available: %v", err)
+	}
+	binDir := t.TempDir()
+	quote := func(s string) string {
+		return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+	}
+	wrapper := fmt.Sprintf("#!/bin/sh\nif [ \"${1:-}\" = \"--version\" ]; then\n  echo v24.14.1\n  exit 0\nfi\nexec %s %s\n", quote(realNode), quote(script))
+	if err := os.WriteFile(filepath.Join(binDir, "node"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return binDir
+}
 
 func TestUserSharesQuota(t *testing.T) {
 	t.Parallel()
 	// Given a saved CLI that counts only account reads.
 	c := newCatalog(false)
 	defer c.Close()
-	command := filepath.Join(t.TempDir(), "probe")
-	if err := os.WriteFile(command, []byte(`#!/bin/sh
-if [ "$1 $2" = "account usage" ]; then
- echo x >> "$0.count"
- echo '[{"runtimeId":"demo","accountUsage":{"kind":"available","windows":[{"usedRatio":0.79999}]}}]'
-else
- echo '[]'
-fi
-`), 0700); err != nil {
-		t.Fatal(err)
-	}
-	p := ProviderSettings{ID: "test", Command: command, API: "oar", Args: "demo", Models: []string{"m"}}
+	countFile := filepath.Join(t.TempDir(), "count")
+	script := writeQuotaHelper(t, fmt.Sprintf(`
+    fs.appendFileSync(%q, "x\n");
+    send({ jsonrpc: "2.0", id: req.id, result: { runtimeId: p.runtimeId, accountUsage: { kind: "available", windows: [{ usedRatio: 0.79999 }] } } });
+`, countFile))
+	c.SetDexOARConfig(dexoar.Config{ScriptPath: script})
+	p := ProviderSettings{ID: "test", Command: "dex-oar", API: "oar", Args: "demo", Models: []string{"m"}}
 	if _, err := c.ConfigureAsync(t.Context(), []ProviderSettings{p}); err != nil {
 		t.Fatal(err)
 	}
@@ -40,31 +86,27 @@ fi
 			t.Errorf("79.999%% caused a warning: %v", q)
 		}
 	}
-	// Then the CLI runs once.
-	if b, err := os.ReadFile(command + ".count"); err != nil || string(b) != "x\n" {
+	// Then the probe runs once.
+	if b, err := os.ReadFile(countFile); err != nil || string(b) != "x\n" {
 		t.Fatalf("expected one account read, got %q (%v)", b, err)
 	}
 }
 
 func TestUserQuotaFreshnessAndRetry(t *testing.T) {
 	t.Parallel()
-	// Given a real probe that can require login after a success.
+	// Given a probe that can require login after a success.
 	c := newCatalog(false)
 	defer c.Close()
-	command := filepath.Join(t.TempDir(), "probe")
-	if err := os.WriteFile(command, []byte(`#!/bin/sh
-if [ "$1 $2" = "account usage" ]; then
- echo x >> "$0.count"
- kind=available
- if [ -f "$0.failed" ];then kind=reauth_required;fi
- echo '[{"runtimeId":"demo","accountUsage":{"kind":"'$kind'","rateLimited":true,"windows":[{"usedRatio":0.8}]}}]'
-else
- echo '[]'
-fi
-`), 0700); err != nil {
-		t.Fatal(err)
-	}
-	p := ProviderSettings{ID: "test", Command: command, API: "oar", Args: "demo", Models: []string{"m"}}
+	dir := t.TempDir()
+	countFile := filepath.Join(dir, "count")
+	failFile := filepath.Join(dir, "failed")
+	script := writeQuotaHelper(t, fmt.Sprintf(`
+    fs.appendFileSync(%q, "x\n");
+    const kind = fs.existsSync(%q) ? "reauth_required" : "available";
+    send({ jsonrpc: "2.0", id: req.id, result: { runtimeId: p.runtimeId, accountUsage: { kind, rateLimited: true, windows: [{ usedRatio: 0.8 }] } } });
+`, countFile, failFile))
+	c.SetDexOARConfig(dexoar.Config{ScriptPath: script})
+	p := ProviderSettings{ID: "test", Command: "dex-oar", API: "oar", Args: "demo", Models: []string{"m"}}
 	if _, err := c.ConfigureAsync(t.Context(), []ProviderSettings{p}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,11 +116,10 @@ fi
 		if (err != nil) != failed {
 			t.Fatalf("%s: %v", mode, err)
 		}
-		b, _ := os.ReadFile(command + ".count")
+		b, _ := os.ReadFile(countFile)
 		if len(b) != want*2 {
 			t.Fatalf("%s: %q, want %d", mode, b, want)
 		}
-		t.Logf("%s: %d account usage processes", mode, want)
 		return q
 	}
 	// Set the age of the saved snapshot without waiting for wall time.
@@ -104,7 +145,7 @@ fi
 		t.Fatal(q)
 	}
 	// Then a failed check preserves the last reading and slows automatic retries.
-	if err := os.WriteFile(command+".failed", nil, 0600); err != nil {
+	if err := os.WriteFile(failFile, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for i, minutes := range []int64{10, 20, 40, 60, 60} {
@@ -121,7 +162,7 @@ fi
 		}
 		read("current", 5+i, true)
 	}
-	if err := os.Remove(command + ".failed"); err != nil {
+	if err := os.Remove(failFile); err != nil {
 		t.Fatal(err)
 	}
 	c.mu.Lock()
@@ -134,24 +175,31 @@ fi
 
 func TestUserQueuesQuotaByRunner(t *testing.T) {
 	t.Parallel()
-	// Given two Runners and a CLI that holds a probe until released.
+	// Given two Runners and a daemon that holds a probe until released.
+	dir := t.TempDir()
+	logFile := filepath.Join(dir, "log")
+	goFile := filepath.Join(dir, "go")
+	script := writeQuotaHelper(t, fmt.Sprintf(`
+    fs.appendFileSync(%q, p.runtimeId + "\n");
+    const done = () => send({ jsonrpc: "2.0", id: req.id, result: { runtimeId: p.runtimeId, accountUsage: { kind: "available" } } });
+    if (p.runtimeId === "a" || p.runtimeId === "remote") {
+      const timer = setInterval(() => {
+        if (fs.existsSync(%q)) {
+          clearInterval(timer);
+          done();
+        }
+      }, 20);
+      return;
+    }
+    done();
+`, logFile, goFile))
 	c := newCatalog(false)
-	c.cliRunners = newCLIRunner(t).Runners()
+	c.cliRunners = newCLIRunner(t, writeFakeNodeBin(t, script)).Runners()
 	defer c.Close()
-	command := filepath.Join(t.TempDir(), "probe")
-	if err := os.WriteFile(command, []byte(`#!/bin/sh
-if [ "$1 $2" != "account usage" ]; then echo '[]';exit;fi
-echo "$3" >> "$0.log"
-case "$3" in
-a|remote) while [ ! -f "$0.go" ];do sleep 0.02;done;;
-esac
-echo '[{"runtimeId":"'$3'","accountUsage":{"kind":"available"}}]'
-`), 0700); err != nil {
-		t.Fatal(err)
-	}
+	c.SetDexOARConfig(dexoar.Config{ScriptPath: script})
 	var providers []ProviderSettings
 	for _, id := range []string{"a", "b", "c", "d", "remote"} {
-		p := ProviderSettings{ID: id, Command: command, API: "oar", Args: id, Models: []string{"m"}}
+		p := ProviderSettings{ID: id, Command: "dex-oar", API: "oar", Args: id, Models: []string{"m"}}
 		if id == "remote" {
 			p.RunnerID = id
 		}
@@ -161,12 +209,12 @@ echo '[{"runtimeId":"'$3'","accountUsage":{"kind":"available"}}]'
 		t.Fatal(err)
 	}
 	release := func() {
-		if err := os.WriteFile(command+".go", nil, 0600); err != nil {
+		if err := os.WriteFile(goFile, nil, 0o600); err != nil {
 			t.Error(err)
 		}
 	}
 	defer release()
-	log := func() string { b, _ := os.ReadFile(command + ".log"); return string(b) }
+	log := func() string { b, _ := os.ReadFile(logFile); return string(b) }
 	wait := func(ready func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(12 * time.Second)
@@ -217,5 +265,4 @@ echo '[{"runtimeId":"'$3'","accountUsage":{"kind":"available"}}]'
 	if got := log(); got != "a\nremote\nc\nb\n" {
 		t.Fatal(got)
 	}
-	t.Logf("account usage start order %q", log())
 }

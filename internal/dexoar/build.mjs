@@ -9,6 +9,9 @@ const outFile = process.argv[2] ?? path.join(dir, "dist/dex-oar.mjs");
 
 const piCodingAgentDir = path.resolve(dir, "node_modules/@earendil-works/pi-coding-agent");
 const piAiDir = path.resolve(dir, "node_modules/@earendil-works/pi-ai");
+const oarVersion = JSON.parse(
+  readFileSync(path.resolve(dir, "node_modules/@botiverse/oar/package.json"), "utf8"),
+).version;
 
 const optionalStubPlugin = {
   name: "stub-optional-oar-deps",
@@ -90,6 +93,7 @@ const result = await Bun.build({
   target: "node",
   format: "esm",
   minify: true,
+  define: { __OAR_VERSION__: JSON.stringify(oarVersion) },
   plugins: [optionalStubPlugin],
   outdir: path.dirname(outFile),
   naming: path.basename(outFile),

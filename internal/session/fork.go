@@ -247,7 +247,7 @@ func (s *Service) tryForkDexOAR(ctx context.Context, bot sqlc.Bot, conv sqlc.Ses
 		return nil
 	}
 	provider, err := s.q.GetProvider(ctx, options.Model.Provider)
-	if err != nil || !engine.IsCLIAPI(provider.Api) || !engine.UsesDexOAR(provider.Command) {
+	if err != nil || !engine.IsCLIAPI(provider.Api) {
 		return nil
 	}
 	binding, err := s.q.GetCliBinding(ctx, conv.ID)

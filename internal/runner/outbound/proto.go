@@ -35,12 +35,6 @@ const (
 	CodeDexOARNodeNotFound    = "dexoar-node-not-found"
 	CodeDexOARNodeUnsupported = "dexoar-node-unsupported"
 
-	MethodCLIGroupExists = "cli-group-exists"
-
-	MethodSpawn   = "spawn-once"
-	MethodSpawned = "spawned"
-	MethodStdout  = "stdout"
-
 	CapDesktopStatus    = "tailremote"
 	MethodDesktopStatus = "desktop-status"
 
@@ -137,43 +131,6 @@ type ExecParams struct {
 // ExecResult carries the exit code of a finished command.
 type ExecResult struct {
 	ExitCode int `json:"exitCode,omitzero"`
-}
-
-const maxSpawnChunk = 32 << 10
-
-const CodeProcessRunning = "process-running"
-
-type SpawnParams struct {
-	Identity
-	Command    string   `json:"command"`
-	Cwd        string   `json:"cwd"`
-	BlockGroup int      `json:"blockGroup,omitzero"`
-	Args       []string `json:"args"`
-}
-
-type CLIGroupParams struct {
-	Identity
-	Group int `json:"group"`
-}
-
-type CLIGroupResult struct {
-	Exists bool `json:"exists"`
-}
-
-type SpawnedParams struct {
-	Identity
-	Pgid int `json:"pgid"`
-}
-
-type StdoutParams struct {
-	Identity
-	Data []byte `json:"data"`
-}
-
-type SpawnResult struct {
-	Stderr    string `json:"stderr,omitempty"`
-	GroupGone bool   `json:"groupGone"`
-	ExitCode  int    `json:"exitCode"`
 }
 
 // DexOARError carries a JSON-RPC error returned by the remote dex-oar daemon.

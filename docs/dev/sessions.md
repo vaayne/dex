@@ -178,10 +178,9 @@ In **Settings > Providers**, select **Add provider > CLI**. Dex probes
 runtime installations and account status through `dex-oar` on the selected
 Runner. Only the Install and Sign in actions run vendor installation or login.
 If a runtime needs terminal input, run the `npx -y @botiverse/oar-cli` command
-shown in the UI on that Runner and refresh the list. Providers saved with
-`dex-oar`, `oar`, or an empty command all use the embedded `dex-oar` daemon.
-Use **Manual setup** only to point **CLI command** to an absolute path for a
-custom executable.
+shown in the UI on that Runner and refresh the list. All OAR CLI providers use
+the embedded `dex-oar` daemon. Use **Manual setup** only to enter a runtime ID
+directly.
 
 The engine uses the PiG transcript for all providers. It keeps the stored
 extension name `dex-local-acp` and reads the old `acp` input and message tags.

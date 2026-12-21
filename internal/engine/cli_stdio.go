@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
@@ -39,8 +38,6 @@ type CLIBinding struct {
 	Command, Runtime, HostKey, Cwd, ExternalID string
 	RunnerID                                   string
 	remote                                     *outbound.Client
-	local                                      localCLILauncher
-	ProcessGroup                               int
 	bridge                                     *cliBridge
 	InstructionsHash                           string
 	SystemEventGuidance                        string
@@ -62,9 +59,14 @@ type CLIStream struct {
 	OnTool     func(update CLIToolUpdate)
 }
 
+// CLIUsage is the last reported use and size of the CLI context window.
+type CLIUsage struct {
+	Used int64 `json:"used"`
+	Size int64 `json:"size"`
+}
+
 // CLITurnHooks update the claimed turn's binding and revoke its tool grant.
 type CLITurnHooks struct {
-	SetGroup       func(context.Context, int, int) error
 	SetExternalID  func(context.Context, string) error
 	ReplaceSession func(context.Context, string) error
 	OnContextUsage func(CLIUsage)
@@ -74,8 +76,8 @@ type CLITurnHooks struct {
 	Revoke         func()
 }
 
-// PromptCLI runs one prompt in a new process. The caller claims the turn before
-// calling PromptCLI. Save the process group before reading the session ID.
+// PromptCLI runs one prompt through dex-oar. The caller claims the turn before
+// calling PromptCLI.
 func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIPrompt, stream CLIStream, hooks CLITurnHooks) (answer, failure string) {
 	remote := binding.RunnerID != "" && binding.RunnerID != runner.LocalID
 	if hooks.Revoke != nil {
@@ -89,22 +91,6 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 		pin, err := a.pinCLI(ctx, binding.Cwd)
 		if err != nil || pin.Cwd != binding.Cwd || pin.HostKey != binding.HostKey {
 			return "", "The original local CLI host, home, or project directory is unavailable."
-		}
-		if old := binding.ProcessGroup; old != 0 {
-			if cliproc.GroupExists(old) {
-				return "", CLIPreviousProcess
-			}
-			if err := hooks.SetGroup(ctx, old, 0); err != nil {
-				return "", "Could not clear the previous CLI process record."
-			}
-			binding.ProcessGroup = 0
-		}
-		if !UsesDexOAR(binding.Command) {
-			local, err := a.localCLILauncher(binding)
-			if err != nil {
-				return "", "CLI executable not found. Check the CLI path on the Dex host."
-			}
-			binding.local = local
 		}
 	}
 	return a.promptOAR(ctx, binding, prompt, stream, hooks)

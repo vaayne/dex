@@ -217,9 +217,6 @@ function ProviderCard({
 
   if (isCli) {
     rows.push(["Runner", p.runnerId && p.runnerId !== "local" ? (machine?.name ?? p.runnerId) : "Local"]);
-
-    if (p.command && p.command !== "oar" && p.command !== "dex-oar")
-      rows.push(["CLI command", <Mono key="c">{p.command}</Mono>]);
   } else {
     rows.push(["Connection", p.api ? `${settings.apis[p.api] ?? p.api} · custom` : "Built-in"]);
 

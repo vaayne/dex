@@ -30,6 +30,7 @@ export default {
           env: {
             DEX_FAKE_MODEL: "1",
             DEX_E2E_SSH_STATE_DIR: "apps/web/.e2e/ssh",
+            DEX_E2E_OAR_SCRIPT: "apps/web/tests/fixtures/oar-dexoar.mjs",
             PATH: `${fixtureBin}:${process.env.PATH ?? ""}`,
           },
           startupTimeout: 60000,

@@ -194,25 +194,6 @@ func (q *Queries) SetCliInstructionsHash(ctx context.Context, arg SetCliInstruct
 	return result.RowsAffected()
 }
 
-const setCliProcessGroup = `-- name: SetCliProcessGroup :execrows
-UPDATE cli_bindings SET process_group = ?1
-WHERE session_id = ?2 AND process_group = ?3
-`
-
-type SetCliProcessGroupParams struct {
-	NextGroup  int64 `json:"next_group"`
-	SessionID  int64 `json:"session_id"`
-	PriorGroup int64 `json:"prior_group"`
-}
-
-func (q *Queries) SetCliProcessGroup(ctx context.Context, arg SetCliProcessGroupParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setCliProcessGroup, arg.NextGroup, arg.SessionID, arg.PriorGroup)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const setCliSeenInput = `-- name: SetCliSeenInput :execrows
 UPDATE cli_bindings SET seen_input = ?1 WHERE session_id = ?2
 `

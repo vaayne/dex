@@ -72,7 +72,7 @@ func serveWithConfig(ctx context.Context, socket *websocket.Conn, local env.Exec
 		Version:          meta.Version,
 		CanSelfUpdate:    meta.CanSelfUpdate,
 		SelfUpdateReason: meta.SelfUpdateReason,
-		Capabilities:     append([]string{MethodSpawn, CapDesktopStatus, CapDexOAR}, meta.Capabilities...),
+		Capabilities:     append([]string{CapDesktopStatus, CapDexOAR}, meta.Capabilities...),
 		CLIHostKey:       meta.CLIHostKey,
 		CLIMCPCommand:    meta.CLIMCPCommand,
 		CLIMCPURL:        meta.CLIMCPURL,
@@ -167,27 +167,12 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		return nil, err
 	}
 	switch req.Method {
-	case MethodCLIGroupExists:
-		var params CLIGroupParams
-		if err := decode(req.Params, &params); err != nil {
-			return nil, err
-		}
-		if params.Group <= 0 {
-			return nil, errors.New("expected a positive CLI process group")
-		}
-		return CLIGroupResult{Exists: cliproc.GroupExists(params.Group)}, nil
 	case MethodDesktopStatus:
 		var params PathParams
 		if err := decode(req.Params, &params); err != nil {
 			return nil, err
 		}
 		return DesktopStatus(ctx), nil
-	case MethodSpawn:
-		var params SpawnParams
-		if err := decode(req.Params, &params); err != nil {
-			return nil, err
-		}
-		return m.spawn(ctx, conn, params)
 	case MethodDexOARCall:
 		var params DexOARCallParams
 		if err := decode(req.Params, &params); err != nil {

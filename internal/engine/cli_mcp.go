@@ -332,7 +332,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 		return nil, err
 	}
 	var existingToken string
-	if UsesDexOAR(pin.Command) && source.ConversationID != 0 {
+	if source.ConversationID != 0 {
 		existingToken = b.dexOARBridgeToken(Ref{BotID: source.BotID, ID: source.ConversationID}, command, endpoint)
 	}
 	bridge, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir, existingToken)

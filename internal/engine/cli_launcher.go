@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,53 +18,7 @@ import (
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
-const (
-	CLIPreviousProcess = "The previous CLI process has not exited. Check the project and the original process before sending a new message."
-	cliRunnerOffline   = "Runner is offline"
-)
-
-type cliProcess struct {
-	stdout io.Reader
-	pgid   int
-	stop   func(graceful bool) outbound.SpawnResult
-}
-
-type localCLILauncher struct {
-	program string
-	env     []string
-	probe   bool
-}
-
-func (binding CLIBinding) start(ctx context.Context, args []string) (cliProcess, error) {
-	if binding.remote != nil {
-		return binding.startRemote(ctx, args)
-	}
-	l := binding.local
-	p, err := cliproc.Start(ctx, cliproc.Spec{
-		Program: l.program, Args: args, Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
-	})
-	if err != nil {
-		return cliProcess{}, err
-	}
-	return cliProcess{stdout: p.Stdout, pgid: p.Pgid, stop: func(graceful bool) outbound.SpawnResult {
-		gone := p.Stop(graceful)
-		return outbound.SpawnResult{GroupGone: gone, Stderr: p.Stderr(), ExitCode: p.ExitCode()}
-	}}, nil
-}
-
-func (a *Bots) localCLILauncher(binding CLIBinding) (localCLILauncher, error) {
-	program, env, err := cliproc.ResolveProgram(binding.Command, a.Catalog.cliPath(binding.Cwd), func(key string) (string, bool) {
-		if key == "HOME" {
-			return a.config.Home, true
-		}
-		value := a.config.BaseEnv[key]
-		return value, value != ""
-	})
-	if err != nil {
-		return localCLILauncher{}, err
-	}
-	return localCLILauncher{program: program, env: env}, nil
-}
+const cliRunnerOffline = "Runner is offline"
 
 func (a *Bots) pinLocalCLIDir(ctx context.Context, botID, dir string) (CLIBinding, error) {
 	cwd, err := filepath.Abs(filepath.Join(a.config.DataDir, "agents", botID, dir))
@@ -117,32 +70,14 @@ func (c *Catalog) remoteCLILauncher(ctx context.Context, id string) (*outbound.C
 		return nil, &privateError{message: cliRunnerOffline, cause: err}
 	}
 	info := client.Info()
-	if !info.HasCapability(outbound.MethodSpawn) {
-		name, err := c.cliRunners.Name(ctx, id)
-		return nil, &privateError{message: fmt.Sprintf("Update dex-agent on %s to use CLI", cmp.Or(name, id)), cause: err}
+	if !info.HasCapability(outbound.CapDexOAR) {
+		name, _ := c.cliRunners.Name(ctx, id)
+		return nil, &privateError{message: fmt.Sprintf("Update dex-agent on %s to use OAR", cmp.Or(name, id)), cause: outbound.ErrDexOARUnsupported}
 	}
 	if info.CLIHostKey == "" {
 		return nil, &privateError{message: "The Runner cannot identify its CLI host"}
 	}
 	return client, nil
-}
-
-// CLIProcessGone checks a recorded process on its original host. Failure to reach or
-// identify that host does not prove that the group exited.
-func (a *Bots) CLIProcessGone(ctx context.Context, runnerID, hostKey string, group int) bool {
-	if runnerID == runner.LocalID {
-		key, err := cliproc.HostKey(a.config.Home)
-		return err == nil && key == hostKey && !cliproc.GroupExists(group)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	client, err := a.Catalog.remoteCLILauncher(ctx, runnerID)
-	if err != nil || client.Info().CLIHostKey != hostKey {
-		return false
-	}
-	var result outbound.CLIGroupResult
-	err = client.Call(ctx, outbound.MethodCLIGroupExists, &outbound.CLIGroupParams{Group: group}, &result)
-	return err == nil && !result.Exists
 }
 
 func (a *Bots) cliWorkdir(ctx context.Context, botID, runnerID, cwd string) (string, error) {
@@ -249,43 +184,6 @@ func remoteCLIPathError(err error, message string) error {
 		message = cliRunnerOffline
 	}
 	return &privateError{message: message, cause: err}
-}
-
-func (binding CLIBinding) startRemote(ctx context.Context, args []string) (cliProcess, error) {
-	client := binding.remote
-	p, err := client.Spawn(ctx, outbound.SpawnParams{
-		Command: binding.Command, Args: args, Cwd: binding.Cwd, BlockGroup: binding.ProcessGroup,
-	})
-	if err != nil {
-		return cliProcess{}, err
-	}
-	stop := func(graceful bool) outbound.SpawnResult {
-		if !graceful || ctx.Err() != nil {
-			p.Kill()
-		}
-		result, err := p.Wait()
-		if errors.Is(err, context.Canceled) {
-			// Cancellation discards the spawn reply. Check the original connection before clearing its group.
-			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer cancel()
-			var group outbound.CLIGroupResult
-			result.GroupGone = client.Call(clean, outbound.MethodCLIGroupExists, &outbound.CLIGroupParams{Group: p.Pgid}, &group) == nil && !group.Exists
-		} else if err != nil || ctx.Err() != nil {
-			result.GroupGone = false
-		}
-		return result
-	}
-	return cliProcess{stdout: p.Stdout, pgid: p.Pgid, stop: stop}, nil
-}
-
-func remoteCLIStartFailure(err error) string {
-	if failure, ok := errors.AsType[*privateError](err); ok {
-		return failure.Error()
-	}
-	if failure, ok := errors.AsType[*env.FileError](err); ok && failure.Code == outbound.CodeProcessRunning {
-		return CLIPreviousProcess
-	}
-	return remoteCLIPathError(err, "Could not start the OAR CLI on the Runner. Check the command on the Runner.").Error()
 }
 
 func cliLoginMessage(remote bool) string {

@@ -3,11 +3,8 @@ import { expect } from "e2e";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createClient } from "../src/api/generated/client";
 import { createBot, deleteProvider, setProvider, updateBot } from "../src/api/generated/sdk.gen";
-
-const command = fileURLToPath(new URL("./fixtures/oar-cli", import.meta.url));
 
 test("the owner runs an OAR model in one session", async ({ app, browser, screen }) => {
   const run = Date.now();
@@ -21,18 +18,17 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   await dialog.getByRole("button", "CLI", { exact: true }).tap();
   const presets = screen.getByRole("dialog", "Add CLI provider");
   await presets.getByRole("button", "Manual setup", { exact: true }).tap();
-  const cli = dialog.getByLabel("CLI command", { exact: true });
-  await expect(cli).toHaveValue("dex-oar");
-  await dialog.getByLabel("Runtime", { exact: true }).fill("claude");
+  const runtime = dialog.getByLabel("Runtime", { exact: true });
+  await expect(dialog.getByLabel("CLI command", { exact: true })).toHaveCount(0);
   await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByLabel("Provider ID", { exact: true }).fill(providerId);
   await expect(dialog.getByLabel("Base URL", { exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel("API key", { exact: true })).toHaveCount(0);
-  await cli.fill("./oar-cli");
+  await runtime.fill("-bad");
   const save = dialog.getByRole("button", "Save provider");
   await save.tap();
-  await expect(cli).toHaveAttribute("aria-invalid", "true");
-  await cli.fill(command);
+  await expect(runtime).toHaveAttribute("aria-invalid", "true");
+  await runtime.fill("claude");
   await dialog.getByRole("button", "Load models").tap();
   await expect(dialog.getByText("2 listed", { exact: true })).toBeVisible();
   await save.tap();
@@ -45,7 +41,7 @@ test("the owner runs an OAR model in one session", async ({ app, browser, screen
   await expect(models.getByText("Model B", { exact: true })).toBeVisible();
   await screen.getByRole("button", `Edit ${name}`, { exact: true }).tap();
   const edit = screen.getByRole("dialog", `Edit ${name}`);
-  await expect(edit.getByLabel("CLI command", { exact: true })).toHaveValue(command);
+  await expect(edit.getByLabel("Runtime", { exact: true })).toHaveValue("claude");
   await edit.getByRole("button", "Cancel", { exact: true }).tap();
 
   // Use a separate Bot so another test cannot reuse this empty Session.
@@ -124,7 +120,7 @@ test("an open session can use a CLI model selected on another client", async ({ 
   await setProvider({
     client,
     path: { providerId },
-    body: { api: "oar", command, args: "claude", name: providerId },
+    body: { api: "oar", args: "claude", name: providerId },
     throwOnError: true,
   });
 

@@ -292,13 +292,13 @@ rl.on("close", () => process.exit(0));
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(queued) >= 1 {
+		if slices.ContainsFunc(queued, func(item engine.Item) bool { return item.ID == q2ID }) {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if len(queued) == 0 {
-		t.Fatal("expected at least one pending DB-queued user item while CLI follow-up slot is occupied")
+	if !slices.ContainsFunc(queued, func(item engine.Item) bool { return item.ID == q2ID }) {
+		t.Fatalf("expected pending DB-queued user item %s while CLI follow-up slot is occupied, got %+v", q2ID, queued)
 	}
 
 	// Withdraw q2ID while turn 1 still holds the CLI slot and verify PendingQueuedUserItems drops it.

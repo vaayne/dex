@@ -106,7 +106,6 @@ rl.on("close", () => process.exit(0));
 	})
 
 	providers := []engine.ProviderSettings{
-		{ID: "custom-oar", API: "oar", Command: "/usr/local/bin/custom-oar", Args: "supported", Models: []string{"m"}},
 		{ID: "dexoar-unsup", API: "oar", Command: "dex-oar", Args: "unsupported", Models: []string{"m"}},
 		{ID: "dexoar-sup", API: "oar", Command: "dex-oar", Args: "supported", Models: []string{"m"}},
 	}
@@ -160,16 +159,9 @@ rl.on("close", () => process.exit(0));
 		}
 	}
 
-	// Custom external CLI provider always returns ErrCLICompact.
-	setModel("custom-oar")
-	bindSession(providers[0], "custom-ext")
-	if err := r.service.Compact(t.Context(), "bot", main.ID, "keep", "req-custom"); !errors.Is(err, ErrCLICompact) {
-		t.Fatalf("custom CLI compact err = %v, want ErrCLICompact", err)
-	}
-
 	// Unsupported dex-oar runtime returns ErrCLICompact.
 	setModel("dexoar-unsup")
-	bindSession(providers[1], "unsup-ext")
+	bindSession(providers[0], "unsup-ext")
 	if err := r.service.Compact(t.Context(), "bot", main.ID, "keep", "req-unsup"); !errors.Is(err, ErrCLICompact) {
 		t.Fatalf("unsupported compact err = %v, want ErrCLICompact", err)
 	}
@@ -193,7 +185,7 @@ rl.on("close", () => process.exit(0));
 	if err != nil {
 		t.Fatal(err)
 	}
-	bindSession(providers[2], "sup-ext")
+	bindSession(providers[1], "sup-ext")
 	if _, err := r.q.SetCliUsage(t.Context(), sqlc.SetCliUsageParams{
 		SessionID: main.ID,
 		UsageJson: `{"used":1200,"size":10000}`,
@@ -236,10 +228,6 @@ rl.on("close", () => process.exit(0));
 		t.Fatalf("operation receipt = (%+v, %v)", receipt, err)
 	}
 
-	// Verify CachedOARCapabilities distinguishes probed dex-oar vs external CLI providers.
-	if _, ok := r.bots.Catalog.CachedOARCapabilities("custom-oar"); ok {
-		t.Fatal("CachedOARCapabilities(custom-oar) returned ok=true, want false")
-	}
 	if caps, ok := r.bots.Catalog.CachedOARCapabilities("dexoar-unsup"); !ok || caps.Compact || caps.Steer || caps.CompactReason != "not supported" {
 		t.Fatalf("CachedOARCapabilities(dexoar-unsup) = (%+v, %v), want ({false \"not supported\" false}, true)", caps, ok)
 	}

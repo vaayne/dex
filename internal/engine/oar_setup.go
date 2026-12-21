@@ -105,18 +105,21 @@ func (c *Catalog) SetupOAR(ctx context.Context, runnerID, action, runtimeID, lin
 	if err != nil {
 		return dexOARUserError(err, remote)
 	}
+	setupErr := func(err error, fallback string) error {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		if ok, userErr := dexOARSetupError(err, remote); ok {
+			return userErr
+		}
+		return &privateError{message: fallback, cause: err}
+	}
 	if action == "install" {
 		report, err := api.Install(ctx, dexoar.InstallParams{
 			RuntimeID: runtimeID, Line: line, TimeoutMS: (10 * time.Minute).Milliseconds(),
 		})
 		if err != nil {
-			if ctx.Err() != nil {
-				return context.Cause(ctx)
-			}
-			if ok, userErr := dexOARSetupError(err, remote); ok {
-				return userErr
-			}
-			return &privateError{message: "OAR could not install this runtime", cause: err}
+			return setupErr(err, "OAR could not install this runtime")
 		}
 		switch report.Result.Kind {
 		case "installed", "already_installed":
@@ -169,13 +172,7 @@ func (c *Catalog) SetupOAR(ctx context.Context, runnerID, action, runtimeID, lin
 		return cbErr
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
-		}
-		if ok, userErr := dexOARSetupError(err, remote); ok {
-			return userErr
-		}
-		return &privateError{message: "OAR could not complete sign-in", cause: err}
+		return setupErr(err, "OAR could not complete sign-in")
 	}
 	if ctx.Err() != nil {
 		return context.Cause(ctx)

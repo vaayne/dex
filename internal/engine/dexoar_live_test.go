@@ -104,11 +104,6 @@ rl.on("line", (line) => {
       send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "warm-sess-" + stats.opens, event: { kind: "text_delta", text: "ok:" + stats.inputs.length } } });
       send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "warm-sess-" + stats.opens, event: { kind: "turn_ended", outcome: { kind: "completed" } } } });
       break;
-    case "session.withdraw":
-      stats.withdraws.push(p.inputId);
-      save();
-      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted", seq: 3 } });
-      break;
     case "session.stopTask":
       stats.stopTasks.push(p.taskId);
       save();
@@ -146,7 +141,6 @@ rl.on("close", () => process.exit(0));
 			Text    string `json:"text"`
 			InputID string `json:"inputId"`
 		} `json:"steers"`
-		Withdraws []string `json:"withdraws"`
 		StopTasks []string `json:"stopTasks"`
 		Aborts    int      `json:"aborts"`
 		Closes    int      `json:"closes"`
@@ -171,7 +165,7 @@ rl.on("close", () => process.exit(0));
 		Env:        []string{"PATH=" + os.Getenv("PATH"), "STATS_FILE=" + statsFile},
 	})
 
-	p := ProviderSettings{ID: "dexoar-live", API: "oar", Command: dexOARCommand, Args: "demo", Models: []string{"m1", "m2"}}
+	p := ProviderSettings{ID: "dexoar-live", API: "oar", Command: "dex-oar", Args: "demo", Models: []string{"m1", "m2"}}
 	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{p})
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +178,7 @@ rl.on("close", () => process.exit(0));
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command, b.Runtime = dexOARCommand, "demo"
+	b.Command, b.Runtime = "dex-oar", "demo"
 	ref := Ref{BotID: "bot", ID: 1}
 	hooks := fixtureCLIHooks(&b)
 
@@ -251,21 +245,18 @@ rl.on("close", () => process.exit(0));
 		t.Fatal("turn 4 did not start")
 	}
 
-	if out, err := a.WithdrawDexOAR(t.Context(), ref, "queued-1"); err != nil || out.Kind != "accepted" {
-		t.Fatalf("WithdrawDexOAR = (%+v, %v)", out, err)
-	}
 	if out, err := a.StopDexOARTask(t.Context(), ref, "task-1"); err != nil || out.Kind != "accepted" {
 		t.Fatalf("StopDexOARTask = (%+v, %v)", out, err)
 	}
-	if out, err := a.SteerDexOAR(t.Context(), ref, "focus", "steer-1"); err != nil || out.Kind != "accepted" {
-		t.Fatalf("SteerDexOAR = (%+v, %v)", out, err)
+	if out, err := a.SteerDexOARInput(t.Context(), ref, Input{Content: "focus", RequestID: "steer-1", Model: ModelRef{Provider: p.ID, ModelID: "m2"}}); err != nil || out.Kind != "accepted" {
+		t.Fatalf("SteerDexOARInput = (%+v, %v)", out, err)
 	}
 
 	res4 := <-done
 	if res4.fail != "" || !strings.Contains(res4.ans, "steered:focus") {
 		t.Fatalf("turn 4: %+v", res4)
 	}
-	if s := readStats(); s.Opens != 1 || len(s.Steers) != 1 || len(s.Withdraws) != 1 || len(s.StopTasks) != 1 {
+	if s := readStats(); s.Opens != 1 || len(s.Steers) != 1 || len(s.StopTasks) != 1 {
 		t.Fatalf("after turn 4 stats=%+v", s)
 	}
 
@@ -425,8 +416,8 @@ rl.on("close", () => process.exit(0));
 		Env:        []string{"PATH=" + os.Getenv("PATH"), "STATS_FILE=" + statsFile},
 	})
 
-	pUnsupported := ProviderSettings{ID: "dexoar-unsup", API: "oar", Command: dexOARCommand, Args: "unsupported", Models: []string{"m"}}
-	pSupported := ProviderSettings{ID: "dexoar-sup", API: "oar", Command: dexOARCommand, Args: "supported", Models: []string{"m"}}
+	pUnsupported := ProviderSettings{ID: "dexoar-unsup", API: "oar", Command: "dex-oar", Args: "unsupported", Models: []string{"m"}}
+	pSupported := ProviderSettings{ID: "dexoar-sup", API: "oar", Command: "dex-oar", Args: "supported", Models: []string{"m"}}
 	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{pUnsupported, pSupported})
 	if err != nil {
 		t.Fatal(err)
@@ -439,7 +430,7 @@ rl.on("close", () => process.exit(0));
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command = dexOARCommand
+	b.Command = "dex-oar"
 
 	// Unsupported runtime is rejected before any session.open or session.compact RPC.
 	b.Runtime, b.ExternalID = "unsupported", "sess-u"
@@ -574,8 +565,8 @@ rl.on("close", () => process.exit(0));
 		Env:        []string{"PATH=" + os.Getenv("PATH")},
 	})
 	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{
-		{ID: "dexoar-ok", API: "oar", Command: dexOARCommand, Args: "supported", Models: []string{"m"}},
-		{ID: "dexoar-nofork", API: "oar", Command: dexOARCommand, Args: "nofork", Models: []string{"m"}},
+		{ID: "dexoar-ok", API: "oar", Command: "dex-oar", Args: "supported", Models: []string{"m"}},
+		{ID: "dexoar-nofork", API: "oar", Command: "dex-oar", Args: "nofork", Models: []string{"m"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -588,7 +579,7 @@ rl.on("close", () => process.exit(0));
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command, b.Runtime = dexOARCommand, "supported"
+	b.Command, b.Runtime = "dex-oar", "supported"
 	ref := Ref{BotID: "bot", ID: 7}
 	var gotAnchor string
 	hooks := fixtureCLIHooks(&b)

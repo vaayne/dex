@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -484,13 +483,9 @@ func (s *Service) checkCLI(ctx context.Context, p *Provider) error {
 		}
 		p.RunnerID = res.ID
 	}
-	p.Command = cmp.Or(strings.TrimSpace(p.Command), "dex-oar")
+	p.Command = "dex-oar"
 	if p.Args == "" || strings.HasPrefix(p.Args, "-") || strings.ContainsFunc(p.Args, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return fmt.Errorf("%w: enter one OAR runtime name without spaces or a leading dash", ErrInvalid)
-	}
-	if strings.ContainsFunc(p.Command, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) ||
-		strings.ContainsRune(p.Command, filepath.Separator) && !filepath.IsAbs(p.Command) {
-		return fmt.Errorf("%w: enter a CLI command name or an absolute executable path without spaces or arguments", ErrInvalid)
 	}
 	return nil
 }
