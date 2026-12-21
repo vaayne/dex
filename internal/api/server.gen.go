@@ -169,6 +169,21 @@ func (e BoundaryItemStatus) Valid() bool {
 	}
 }
 
+// Defines values for CLIEventType.
+const (
+	Cli CLIEventType = "cli"
+)
+
+// Valid indicates whether the value is a known member of the CLIEventType enum.
+func (e CLIEventType) Valid() bool {
+	switch e {
+	case Cli:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChildEventState.
 const (
 	ChildEventStateAttention   ChildEventState = "attention"
@@ -622,6 +637,21 @@ func (e PluginHook) Valid() bool {
 	case TaskChanged:
 		return true
 	case ToolBefore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueueEventType.
+const (
+	Queue QueueEventType = "queue"
+)
+
+// Valid indicates whether the value is a known member of the QueueEventType enum.
+func (e QueueEventType) Valid() bool {
+	switch e {
+	case Queue:
 		return true
 	default:
 		return false
@@ -1727,8 +1757,78 @@ type CLICapabilities struct {
 	// CompactReason Why this OAR runtime does not support manual compaction, when known.
 	CompactReason *string `json:"compactReason,omitempty"`
 
+	// Fork True when this OAR provider supports native session forking.
+	Fork *bool `json:"fork,omitempty"`
+
 	// Steer True when this OAR provider supports mid-turn steering.
 	Steer bool `json:"steer"`
+
+	// StopTask True when this OAR provider supports stopping individual native tasks.
+	StopTask *bool `json:"stopTask,omitempty"`
+}
+
+// CLIContextBreakdown defines model for CLIContextBreakdown.
+type CLIContextBreakdown struct {
+	Categories    []CLIContextCategory `json:"categories"`
+	ContextWindow int64                `json:"contextWindow"`
+	Tokens        int64                `json:"tokens"`
+}
+
+// CLIContextCategory defines model for CLIContextCategory.
+type CLIContextCategory struct {
+	Items  *[]CLIContextItem `json:"items,omitempty"`
+	Kind   string            `json:"kind"`
+	Name   string            `json:"name"`
+	Tokens int64             `json:"tokens"`
+}
+
+// CLIContextItem defines model for CLIContextItem.
+type CLIContextItem struct {
+	Name   string `json:"name"`
+	Tokens int64  `json:"tokens"`
+}
+
+// CLIEvent defines model for CLIEvent.
+type CLIEvent struct {
+	CanStopTask *bool        `json:"canStopTask,omitempty"`
+	Phase       *string      `json:"phase,omitempty"`
+	Running     bool         `json:"running"`
+	Tasks       *[]CLITask   `json:"tasks,omitempty"`
+	Tool        *string      `json:"tool,omitempty"`
+	Type        CLIEventType `json:"type"`
+}
+
+// CLIEventType defines model for CLIEvent.Type.
+type CLIEventType string
+
+// CLIResources defines model for CLIResources.
+type CLIResources struct {
+	Processes int     `json:"processes"`
+	Rss       int64   `json:"rss"`
+	Scope     *string `json:"scope,omitempty"`
+}
+
+// CLIRuntime defines model for CLIRuntime.
+type CLIRuntime struct {
+	Active              bool                 `json:"active"`
+	CanContextBreakdown *bool                `json:"canContextBreakdown,omitempty"`
+	CanResources        *bool                `json:"canResources,omitempty"`
+	CanStopTask         *bool                `json:"canStopTask,omitempty"`
+	ContextBreakdown    *CLIContextBreakdown `json:"contextBreakdown,omitempty"`
+	Phase               *string              `json:"phase,omitempty"`
+	Resources           *CLIResources        `json:"resources,omitempty"`
+	Running             bool                 `json:"running"`
+	Tasks               *[]CLITask           `json:"tasks,omitempty"`
+	Tool                *string              `json:"tool,omitempty"`
+}
+
+// CLITask defines model for CLITask.
+type CLITask struct {
+	Background  *bool   `json:"background,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Id          string  `json:"id"`
+	Status      string  `json:"status"`
+	Type        string  `json:"type"`
 }
 
 // CLIUsage defines model for CLIUsage.
@@ -2450,6 +2550,15 @@ type ProviderQuotaWindow struct {
 	ResetsAt    *string `json:"resetsAt,omitempty"`
 	UsedPercent float64 `json:"usedPercent"`
 }
+
+// QueueEvent defines model for QueueEvent.
+type QueueEvent struct {
+	Items []Item         `json:"items"`
+	Type  QueueEventType `json:"type"`
+}
+
+// QueueEventType defines model for QueueEvent.Type.
+type QueueEventType string
 
 // QuietHours A daily window in local time. Set both times to an empty string to turn it off.
 type QuietHours struct {
@@ -4345,6 +4454,74 @@ func (t *SessionEvent) MergeNotificationsEvent(v NotificationsEvent) error {
 	return err
 }
 
+// AsCLIEvent returns the union data inside the SessionEvent as a CLIEvent
+func (t SessionEvent) AsCLIEvent() (CLIEvent, error) {
+	var body CLIEvent
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCLIEvent overwrites any union data inside the SessionEvent as the provided CLIEvent
+func (t *SessionEvent) FromCLIEvent(v CLIEvent) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"cli"}`))
+	t.union = b
+	return err
+}
+
+// MergeCLIEvent performs a merge with any union data inside the SessionEvent, using the provided CLIEvent
+func (t *SessionEvent) MergeCLIEvent(v CLIEvent) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"cli"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsQueueEvent returns the union data inside the SessionEvent as a QueueEvent
+func (t SessionEvent) AsQueueEvent() (QueueEvent, error) {
+	var body QueueEvent
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromQueueEvent overwrites any union data inside the SessionEvent as the provided QueueEvent
+func (t *SessionEvent) FromQueueEvent(v QueueEvent) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"queue"}`))
+	t.union = b
+	return err
+}
+
+// MergeQueueEvent performs a merge with any union data inside the SessionEvent, using the provided QueueEvent
+func (t *SessionEvent) MergeQueueEvent(v QueueEvent) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"queue"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t SessionEvent) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"type"`
@@ -4363,10 +4540,14 @@ func (t SessionEvent) ValueByDiscriminator() (any, error) {
 		return t.AsAppendEvent()
 	case "child":
 		return t.AsChildEvent()
+	case "cli":
+		return t.AsCLIEvent()
 	case "item":
 		return t.AsItemEvent()
 	case "notifications":
 		return t.AsNotificationsEvent()
+	case "queue":
+		return t.AsQueueEvent()
 	case "run":
 		return t.AsRunEvent()
 	case "snapshot":
@@ -4562,6 +4743,12 @@ type ServerInterface interface {
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/clear)
 	ClearContext(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
+	// (GET /api/bots/{botId}/sessions/{sessionId}/cli-runtime)
+	GetSessionCliRuntime(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
+
+	// (POST /api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop)
+	StopSessionCliTask(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, taskId string)
 
 	// (POST /api/bots/{botId}/sessions/{sessionId}/compact)
 	CompactSession(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId)
@@ -6484,6 +6671,85 @@ func (siw *ServerInterfaceWrapper) ClearContext(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClearContext(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSessionCliRuntime operation middleware
+func (siw *ServerInterfaceWrapper) GetSessionCliRuntime(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSessionCliRuntime(w, r, botId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopSessionCliTask operation middleware
+func (siw *ServerInterfaceWrapper) StopSessionCliTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "botId" -------------
+	var botId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "botId", r.PathValue("botId"), &botId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "botId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", r.PathValue("sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "taskId" -------------
+	var taskId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", r.PathValue("taskId"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopSessionCliTask(w, r, botId, sessionId, taskId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9103,6 +9369,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/compact", wrapper.CompactSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/history", wrapper.GetSessionHistory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/items/{itemId}", wrapper.GetSessionItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/cli-runtime", wrapper.GetSessionCliRuntime)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop", wrapper.StopSessionCliTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/abort", wrapper.AbortSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/seen", wrapper.MarkSessionSeen)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bots/{botId}/sessions/{sessionId}/monitors", wrapper.ListSessionMonitors)
@@ -12333,6 +12601,143 @@ type ClearContextdefaultJSONResponse struct {
 }
 
 func (response ClearContextdefaultJSONResponse) VisitClearContextResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionCliRuntimeRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+}
+
+type GetSessionCliRuntimeResponseObject interface {
+	VisitGetSessionCliRuntimeResponse(w http.ResponseWriter) error
+}
+
+type GetSessionCliRuntime200JSONResponse CLIRuntime
+
+func (response GetSessionCliRuntime200JSONResponse) VisitGetSessionCliRuntimeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionCliRuntime404JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSessionCliRuntime404JSONResponse) VisitGetSessionCliRuntimeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSessionCliRuntimedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSessionCliRuntimedefaultJSONResponse) VisitGetSessionCliRuntimeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionCliTaskRequestObject struct {
+	BotId     string    `json:"botId"`
+	SessionId SessionId `json:"sessionId"`
+	TaskId    string    `json:"taskId"`
+}
+
+type StopSessionCliTaskResponseObject interface {
+	VisitStopSessionCliTaskResponse(w http.ResponseWriter) error
+}
+
+type StopSessionCliTask200JSONResponse Ok
+
+func (response StopSessionCliTask200JSONResponse) VisitStopSessionCliTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionCliTask400JSONResponse struct{ ErrorJSONResponse }
+
+func (response StopSessionCliTask400JSONResponse) VisitStopSessionCliTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionCliTask404JSONResponse Error
+
+func (response StopSessionCliTask404JSONResponse) VisitStopSessionCliTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionCliTask409JSONResponse Error
+
+func (response StopSessionCliTask409JSONResponse) VisitStopSessionCliTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopSessionCliTaskdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StopSessionCliTaskdefaultJSONResponse) VisitStopSessionCliTaskResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -17211,6 +17616,12 @@ type StrictServerInterface interface {
 	// (POST /api/bots/{botId}/sessions/{sessionId}/clear)
 	ClearContext(ctx context.Context, request ClearContextRequestObject) (ClearContextResponseObject, error)
 
+	// (GET /api/bots/{botId}/sessions/{sessionId}/cli-runtime)
+	GetSessionCliRuntime(ctx context.Context, request GetSessionCliRuntimeRequestObject) (GetSessionCliRuntimeResponseObject, error)
+
+	// (POST /api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop)
+	StopSessionCliTask(ctx context.Context, request StopSessionCliTaskRequestObject) (StopSessionCliTaskResponseObject, error)
+
 	// (POST /api/bots/{botId}/sessions/{sessionId}/compact)
 	CompactSession(ctx context.Context, request CompactSessionRequestObject) (CompactSessionResponseObject, error)
 
@@ -19140,6 +19551,61 @@ func (sh *strictHandler) ClearContext(w http.ResponseWriter, r *http.Request, bo
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ClearContextResponseObject); ok {
 		if err := validResponse.VisitClearContextResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSessionCliRuntime operation middleware
+func (sh *strictHandler) GetSessionCliRuntime(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId) {
+	var request GetSessionCliRuntimeRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSessionCliRuntime(ctx, request.(GetSessionCliRuntimeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSessionCliRuntime")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSessionCliRuntimeResponseObject); ok {
+		if err := validResponse.VisitGetSessionCliRuntimeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopSessionCliTask operation middleware
+func (sh *strictHandler) StopSessionCliTask(w http.ResponseWriter, r *http.Request, botId string, sessionId SessionId, taskId string) {
+	var request StopSessionCliTaskRequestObject
+
+	request.BotId = botId
+	request.SessionId = sessionId
+	request.TaskId = taskId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StopSessionCliTask(ctx, request.(StopSessionCliTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopSessionCliTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopSessionCliTaskResponseObject); ok {
+		if err := validResponse.VisitStopSessionCliTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

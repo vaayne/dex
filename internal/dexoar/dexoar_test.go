@@ -574,3 +574,130 @@ setInterval(() => {}, 10000);
 		}
 	})
 }
+
+func TestRunningPhaseRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	var strPhase RunningPhase
+	if err := json.Unmarshal([]byte(`"thinking"`), &strPhase); err != nil {
+		t.Fatalf("unmarshal string phase: %v", err)
+	}
+	if strPhase.Kind != "thinking" || strPhase.Tool != "" {
+		t.Fatalf("got %+v, want thinking", strPhase)
+	}
+	raw, err := json.Marshal(strPhase)
+	if err != nil || string(raw) != `"thinking"` {
+		t.Fatalf("marshal string phase = %q, %v", raw, err)
+	}
+
+	var toolPhase RunningPhase
+	if err := json.Unmarshal([]byte(`{"tool":"bash","callId":"c1","writing":true}`), &toolPhase); err != nil {
+		t.Fatalf("unmarshal tool phase: %v", err)
+	}
+	if toolPhase.Kind != "tool" || toolPhase.Tool != "bash" || toolPhase.CallID != "c1" || !toolPhase.Writing {
+		t.Fatalf("got %+v, want tool bash c1 writing", toolPhase)
+	}
+	raw, err = json.Marshal(toolPhase)
+	if err != nil || string(raw) != `{"tool":"bash","callId":"c1","writing":true}` {
+		t.Fatalf("marshal tool phase = %q, %v", raw, err)
+	}
+}
+
+func TestAPIInspectAndFork(t *testing.T) {
+	t.Parallel()
+	script := writeHelperScript(t, "inspect-fork.mjs", `
+import readline from "node:readline";
+let openedFork = null;
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }) + "\n");
+  switch (req.method) {
+    case "session.open":
+      openedFork = req.params.fork ?? null;
+      reply({
+        handleId: req.params.handleId || "h1",
+        sessionId: openedFork ? "forked-id" : "src-id",
+        runtimeId: req.params.runtimeId,
+        capabilities: {
+          session: { queue: { durable: false } },
+          methods: { contextBreakdown: true, resources: true, stopTask: true },
+        },
+      });
+      break;
+    case "session.status":
+      reply({ seq: 7, value: { kind: "running", phase: { tool: "read", callId: "call-1" }, lastEventAt: 1234 } });
+      break;
+    case "session.contextBreakdown":
+      reply({
+        tokens: 1500,
+        contextWindow: 200000,
+        categories: [
+          { name: "System prompt", tokens: 500, kind: "used" },
+          { name: "MCP tools", tokens: 1000, kind: "used", items: [{ name: "dex__search", tokens: 1000 }] },
+        ],
+      });
+      break;
+    case "session.resources":
+      reply({ scope: "shared_process", rss: 104857600, processes: 3 });
+      break;
+    case "session.close":
+      reply({ ok: true, handleId: req.params.handleId });
+      break;
+    default:
+      reply({ ok: true, openedFork });
+  }
+});
+`)
+	client, err := Start(t.Context(), Config{ScriptPath: script})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	api := NewAPI(client)
+	res, err := api.OpenSession(t.Context(), OpenParams{
+		RuntimeID: "claude",
+		Cwd:       t.TempDir(),
+		Resume:    "src-id",
+		Fork:      &SessionFork{Through: "turn-42"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("OpenSession fork: %v", err)
+	}
+	if res.SessionID != "forked-id" || !res.Capabilities.Methods.ContextBreakdown || !res.Capabilities.Methods.Resources {
+		t.Fatalf("unexpected open result: %+v", res)
+	}
+
+	var check struct {
+		OpenedFork *SessionFork `json:"openedFork"`
+	}
+	if err := api.Call(t.Context(), "check", nil, &check); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if check.OpenedFork == nil || check.OpenedFork.Through != "turn-42" {
+		t.Fatalf("openedFork = %+v, want turn-42", check.OpenedFork)
+	}
+
+	status, err := api.Status(t.Context(), res.HandleID)
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if status.Seq != 7 || status.Value.Kind != "running" || status.Value.Phase == nil || status.Value.Phase.Kind != "tool" || status.Value.Phase.Tool != "read" {
+		t.Fatalf("unexpected status: %+v", status)
+	}
+
+	bd, err := api.ContextBreakdown(t.Context(), res.HandleID)
+	if err != nil || bd == nil || bd.Tokens != 1500 || len(bd.Categories) != 2 || len(bd.Categories[1].Items) != 1 {
+		t.Fatalf("unexpected breakdown: %+v, %v", bd, err)
+	}
+
+	rs, err := api.Resources(t.Context(), res.HandleID)
+	if err != nil || rs == nil || rs.RSS != 104857600 || rs.Processes != 3 || rs.Scope != "shared_process" {
+		t.Fatalf("unexpected resources: %+v, %v", rs, err)
+	}
+
+	if err := api.CloseSession(t.Context(), res.HandleID); err != nil {
+		t.Fatalf("CloseSession: %v", err)
+	}
+}

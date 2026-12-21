@@ -105,6 +105,8 @@ func providerView(p settings.Provider) api.Provider {
 			Compact:       p.CLICapabilities.Compact,
 			CompactReason: optional(p.CLICapabilities.CompactReason),
 			Steer:         p.CLICapabilities.Steer,
+			StopTask:      optionalBool(p.CLICapabilities.StopTask),
+			Fork:          optionalBool(p.CLICapabilities.Fork),
 		}
 	}
 	if len(p.ModelConfigs) > 0 {

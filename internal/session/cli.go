@@ -6,6 +6,9 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/recally-io/dex/internal/change"
@@ -138,6 +141,13 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 			log.WarnContext(write, "save CLI usage", "err", err)
 		}
 	}
+	var forkAnchor string
+	hooks.OnForkAnchor = func(anchor string) {
+		forkAnchor = anchor
+	}
+	hooks.OnLiveChange = func() {
+		s.signal(sessionID)
+	}
 	hooks.OnInstructions = func(hash string) {
 		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
@@ -164,6 +174,14 @@ func (s *Service) RunCLITurn(ctx context.Context, request engine.CLIRequest, str
 		return "", engine.CLIUnknownOutcome
 	}
 	if failure == "" {
+		if forkAnchor != "" {
+			if _, err := s.q.SetCliForkAnchor(ctx, sqlc.SetCliForkAnchorParams{
+				SubmissionID: id,
+				ForkAnchor:   forkAnchor,
+			}); err != nil {
+				log.WarnContext(ctx, "save CLI fork anchor", "err", err)
+			}
+		}
 		// Only a durable answer makes the remote context safe to reuse.
 		if err := cliWrite(s.q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{SessionID: sessionID, SeenInput: request.InputID})); err != nil {
 			log.WarnContext(ctx, "save CLI context anchor", "err", err)
@@ -352,4 +370,78 @@ func (s *Service) cliTurnFailure(ctx context.Context, id string) (string, error)
 		return "Dex could not project the confirmed CLI answer.", nil
 	}
 	return cmp.Or(receipt.Failure.String, engine.CLIUnknownOutcome), nil
+}
+
+// CLIRuntime returns on-demand runtime details for an open dex-oar session handle.
+func (s *Service) CLIRuntime(ctx context.Context, botID string, sessionID int64) (engine.CLIRuntimeInfo, error) {
+	conv, err := s.nonDreamSession(ctx, botID, sessionID)
+	if err != nil {
+		return engine.CLIRuntimeInfo{}, err
+	}
+	if !conv.ExecutionID.Valid {
+		return engine.CLIRuntimeInfo{}, nil
+	}
+	return s.engine.InspectDexOAR(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64})
+}
+
+// StopCLITask stops one native background task inside an open dex-oar session handle.
+func (s *Service) StopCLITask(ctx context.Context, botID string, sessionID int64, taskID string) error {
+	if strings.TrimSpace(taskID) == "" {
+		return fmt.Errorf("%w: task ID is required", engine.ErrInvalidInput)
+	}
+	if s.leaseUntil.Load() != 0 {
+		return engine.ErrMaintenance
+	}
+	conv, err := s.nonDreamSession(ctx, botID, sessionID)
+	if err != nil {
+		return err
+	}
+	if !conv.ExecutionID.Valid {
+		return engine.ErrDexOARNoActiveSession
+	}
+	out, err := s.engine.StopDexOARTask(ctx, engine.Ref{BotID: botID, ID: conv.ExecutionID.Int64}, taskID)
+	if err != nil {
+		return err
+	}
+	if out.Kind != "accepted" {
+		return fmt.Errorf("%w: %s", engine.ErrDexOARUnsupportedControl, cmp.Or(out.Reason, out.Code, "task stop rejected"))
+	}
+	s.signal(sessionID)
+	return nil
+}
+
+// PendingQueuedUserItems returns unadmitted pending user submissions for sessionID in receipt order.
+func (s *Service) PendingQueuedUserItems(ctx context.Context, sessionID int64) ([]engine.Item, error) {
+	rows, err := s.q.ListSessionQueuedUserSubmissions(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	items := make([]engine.Item, 0, len(rows))
+	for _, row := range rows {
+		content := row.Content
+		switch question, err := s.q.GetQuestionByAnswer(ctx, sql.NullString{String: row.ID, Valid: true}); {
+		case err == nil:
+			content = strings.TrimPrefix(content, answerPrefix+question.Text+"\n")
+		case !errors.Is(err, sql.ErrNoRows):
+			return nil, err
+		}
+		var attachments []engine.Attachment
+		if err := json.Unmarshal([]byte(row.Attachments), &attachments); err != nil {
+			slog.WarnContext(ctx, "decode queued attachments", "session", sessionID, "id", row.ID, "err", err)
+		}
+		items = append(items, engine.Item{
+			Kind:        "user",
+			ID:          row.ID,
+			At:          row.CreatedAt,
+			Text:        content,
+			Attachments: attachments,
+			Origin:      row.Origin,
+			Queued:      true,
+			Steer:       row.WhenBusy == "steer",
+		})
+	}
+	return items, nil
 }

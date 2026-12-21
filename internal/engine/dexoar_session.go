@@ -3,6 +3,8 @@ package engine
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"path"
@@ -38,6 +40,38 @@ type dexOARFingerprint struct {
 	bridgeToken      string
 }
 
+// CLITask describes an active runtime task reported by dex-oar.
+type CLITask struct {
+	ID          string `json:"id"`
+	Type        string `json:"type"`
+	Status      string `json:"status"`
+	Description string `json:"description,omitempty"`
+	Background  bool   `json:"background,omitzero"`
+}
+
+// CLILiveState summarizes the live execution phase and active tasks of a dex-oar session.
+type CLILiveState struct {
+	Running     bool      `json:"running"`
+	Phase       string    `json:"phase,omitempty"`
+	Tool        string    `json:"tool,omitempty"`
+	Tasks       []CLITask `json:"tasks,omitempty"`
+	CanStopTask bool      `json:"canStopTask,omitzero"`
+}
+
+// CLIRuntimeInfo describes on-demand inspection data for an open dex-oar session handle.
+type CLIRuntimeInfo struct {
+	Active              bool                     `json:"active"`
+	Running             bool                     `json:"running"`
+	Phase               string                   `json:"phase,omitempty"`
+	Tool                string                   `json:"tool,omitempty"`
+	Tasks               []CLITask                `json:"tasks,omitempty"`
+	CanStopTask         bool                     `json:"canStopTask,omitzero"`
+	CanContextBreakdown bool                     `json:"canContextBreakdown,omitzero"`
+	CanResources        bool                     `json:"canResources,omitzero"`
+	ContextBreakdown    *dexoar.ContextBreakdown `json:"contextBreakdown,omitempty"`
+	Resources           *dexoar.SessionResources `json:"resources,omitempty"`
+}
+
 type dexOARHandle struct {
 	handleID   string
 	sessionID  string
@@ -58,6 +92,135 @@ type dexOARHandle struct {
 
 	cleanMu      sync.Mutex
 	turnCleanups []func()
+
+	liveMu    sync.Mutex
+	phase     string
+	phaseTool string
+	tasks     map[string]CLITask
+	taskOrder []string
+}
+
+func (h *dexOARHandle) setPhase(phase, tool string) bool {
+	h.liveMu.Lock()
+	defer h.liveMu.Unlock()
+	if h.phase == phase && h.phaseTool == tool {
+		return false
+	}
+	h.phase = phase
+	h.phaseTool = tool
+	return true
+}
+
+func (h *dexOARHandle) applyTaskEvent(kind string, raw jsontext.Value) bool {
+	var ev struct {
+		TaskID      string `json:"taskId"`
+		TaskType    string `json:"taskType"`
+		Description string `json:"description"`
+		Status      string `json:"status"`
+		Background  *bool  `json:"background"`
+		Ambient     bool   `json:"ambient"`
+	}
+	if err := json.Unmarshal(raw, &ev); err != nil || ev.TaskID == "" {
+		return false
+	}
+	h.liveMu.Lock()
+	defer h.liveMu.Unlock()
+	switch kind {
+	case "task_started":
+		if ev.Ambient {
+			return false
+		}
+		if h.tasks == nil {
+			h.tasks = make(map[string]CLITask)
+		}
+		task := CLITask{
+			ID:          ev.TaskID,
+			Type:        cmp.Or(ev.TaskType, "other"),
+			Status:      "running",
+			Description: ev.Description,
+			Background:  ev.Background != nil && *ev.Background,
+		}
+		if _, exists := h.tasks[ev.TaskID]; !exists {
+			h.taskOrder = append(h.taskOrder, ev.TaskID)
+		}
+		h.tasks[ev.TaskID] = task
+		return true
+	case "task_updated":
+		task, exists := h.tasks[ev.TaskID]
+		if !exists {
+			return false
+		}
+		changed := false
+		if ev.Status != "" && ev.Status != task.Status {
+			task.Status = ev.Status
+			changed = true
+		}
+		if ev.Description != "" && ev.Description != task.Description {
+			task.Description = ev.Description
+			changed = true
+		}
+		if ev.Background != nil && *ev.Background != task.Background {
+			task.Background = *ev.Background
+			changed = true
+		}
+		if !changed {
+			return false
+		}
+		if task.Status == "completed" || task.Status == "failed" || task.Status == "stopped" {
+			delete(h.tasks, ev.TaskID)
+			h.removeTaskOrderLocked(ev.TaskID)
+		} else {
+			h.tasks[ev.TaskID] = task
+		}
+		return true
+	case "task_ended":
+		if _, exists := h.tasks[ev.TaskID]; !exists {
+			return false
+		}
+		delete(h.tasks, ev.TaskID)
+		h.removeTaskOrderLocked(ev.TaskID)
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *dexOARHandle) removeTaskOrderLocked(taskID string) {
+	for i, id := range h.taskOrder {
+		if id == taskID {
+			h.taskOrder = append(h.taskOrder[:i], h.taskOrder[i+1:]...)
+			return
+		}
+	}
+}
+
+func (h *dexOARHandle) clearTurnState() {
+	h.liveMu.Lock()
+	h.phase = ""
+	h.phaseTool = ""
+	h.tasks = nil
+	h.taskOrder = nil
+	h.liveMu.Unlock()
+}
+
+func (h *dexOARHandle) liveSnapshot(running bool) CLILiveState {
+	h.liveMu.Lock()
+	defer h.liveMu.Unlock()
+	state := CLILiveState{
+		Running:     running,
+		Phase:       h.phase,
+		Tool:        h.phaseTool,
+		CanStopTask: h.openedCaps.Methods.StopTask,
+	}
+	if len(h.taskOrder) > 0 {
+		state.Tasks = make([]CLITask, 0, len(h.taskOrder))
+		for _, id := range h.taskOrder {
+			if task, ok := h.tasks[id]; ok {
+				state.Tasks = append(state.Tasks, task)
+			}
+		}
+	}
+	return state
 }
 
 func (h *dexOARHandle) addTurnCleanup(fn func()) {
@@ -579,4 +742,136 @@ func (a *Bots) CompactDexOAR(ctx context.Context, ref Ref, b CLIBinding, provide
 	}
 	outcome, err := api.Compact(ctx, dexoar.CompactParams{HandleID: res.HandleID, TimeoutMS: timeoutMS})
 	return outcome, dexOARUserError(err, remote)
+}
+
+// CLILiveState returns the live phase and active tasks for an active dex-oar session handle,
+// or nil when no warm/active handle exists for ref.
+func (a *Bots) CLILiveState(ref Ref) *CLILiveState {
+	if ref.ID == 0 {
+		return nil
+	}
+	a.mu.Lock()
+	pool := a.dexoarPool
+	a.mu.Unlock()
+	if pool == nil {
+		return nil
+	}
+	h, active, ok := pool.lookup(ref)
+	if !ok {
+		return nil
+	}
+	snap := h.liveSnapshot(active)
+	if !active && len(snap.Tasks) == 0 {
+		return nil
+	}
+	return &snap
+}
+
+// InspectDexOAR queries on-demand runtime details (status, resources, context breakdown)
+// from an open warm or active dex-oar session handle without spawning a new daemon.
+func (a *Bots) InspectDexOAR(ctx context.Context, ref Ref) (CLIRuntimeInfo, error) {
+	if ref.ID == 0 {
+		return CLIRuntimeInfo{}, nil
+	}
+	a.mu.Lock()
+	pool := a.dexoarPool
+	a.mu.Unlock()
+	if pool == nil {
+		return CLIRuntimeInfo{}, nil
+	}
+	h, active, ok := pool.lookup(ref)
+	if !ok {
+		return CLIRuntimeInfo{}, nil
+	}
+	snap := h.liveSnapshot(active)
+	info := CLIRuntimeInfo{
+		Active:              true,
+		Running:             snap.Running,
+		Phase:               snap.Phase,
+		Tool:                snap.Tool,
+		Tasks:               snap.Tasks,
+		CanStopTask:         h.openedCaps.Methods.StopTask,
+		CanContextBreakdown: h.openedCaps.Methods.ContextBreakdown,
+		CanResources:        h.openedCaps.Methods.Resources,
+	}
+
+	statusCtx, statusCancel := context.WithTimeout(ctx, 5*time.Second)
+	if st, err := h.api.Status(statusCtx, h.handleID); err == nil {
+		info.Running = st.Value.Kind == "running"
+		if info.Running && st.Value.Phase != nil {
+			if st.Value.Phase.Kind == "tool" {
+				info.Phase = "tool"
+				if st.Value.Phase.Tool != "" {
+					info.Tool = strings.TrimPrefix(st.Value.Phase.Tool, cliDexToolPrefix)
+				}
+			} else if st.Value.Phase.Kind != "" {
+				info.Phase = st.Value.Phase.Kind
+				info.Tool = ""
+			}
+		}
+	}
+	statusCancel()
+
+	if h.openedCaps.Methods.Resources {
+		resCtx, resCancel := context.WithTimeout(ctx, 5*time.Second)
+		if rs, err := h.api.Resources(resCtx, h.handleID); err == nil {
+			info.Resources = rs
+		}
+		resCancel()
+	}
+
+	if h.openedCaps.Methods.ContextBreakdown {
+		bdCtx, bdCancel := context.WithTimeout(ctx, 10*time.Second)
+		if bd, err := h.api.ContextBreakdown(bdCtx, h.handleID); err == nil {
+			info.ContextBreakdown = bd
+		}
+		bdCancel()
+	}
+
+	return info, nil
+}
+
+// ForkDexOAR creates a native copy of a saved dex-oar session, optionally cut through one turn anchor.
+func (a *Bots) ForkDexOAR(ctx context.Context, b CLIBinding, providerID, through string) (string, error) {
+	caps, err := a.Catalog.oarCapabilities(ctx, b, providerID)
+	if err != nil {
+		return "", err
+	}
+	if caps.refuses("fork") || !caps.canResume(b.ExternalID) {
+		return "", ErrDexOARUnsupportedControl
+	}
+	runnerID := cmp.Or(b.RunnerID, runner.LocalID)
+	remote := runnerID != runner.LocalID
+	if !remote {
+		pin, err := a.pinCLI(ctx, b.Cwd)
+		if err != nil {
+			return "", err
+		}
+		if pin.Cwd != b.Cwd || (b.HostKey != "" && pin.HostKey != b.HostKey) {
+			return "", errors.New("the original local CLI host, home, or project directory is unavailable")
+		}
+	}
+	api, err := a.Catalog.dexOARAPI(ctx, b.RunnerID)
+	if err != nil {
+		return "", dexOARUserError(err, remote)
+	}
+	forkOpt := &dexoar.SessionFork{Through: through}
+	res, err := api.OpenSession(ctx, dexoar.OpenParams{
+		RuntimeID: b.Runtime,
+		Cwd:       b.Cwd,
+		Resume:    b.ExternalID,
+		Fork:      forkOpt,
+	}, nil)
+	if err != nil {
+		return "", dexOARUserError(err, remote)
+	}
+	defer func() {
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = api.CloseSession(clean, res.HandleID)
+	}()
+	if res.SessionID == "" || res.SessionID == b.ExternalID {
+		return "", errors.New("OAR fork did not return a new session ID")
+	}
+	return res.SessionID, nil
 }

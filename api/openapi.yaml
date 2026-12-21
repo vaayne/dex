@@ -2120,6 +2120,54 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /api/bots/{botId}/sessions/{sessionId}/cli-runtime:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      operationId: getSessionCliRuntime
+      description: >
+        Returns on-demand runtime details (phase, active tasks, host resources,
+        and context breakdown) for an open dex-oar session handle.
+      responses:
+        "200":
+          description: Current runtime state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CLIRuntime" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop:
+    parameters:
+      - in: path
+        name: botId
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/SessionId"
+      - in: path
+        name: taskId
+        required: true
+        schema: { type: string }
+    post:
+      operationId: stopSessionCliTask
+      description: >
+        Requests that the active dex-oar session stop one native background task
+        without aborting the entire turn.
+      responses:
+        "200":
+          description: Task stop requested.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /api/bots/{botId}/sessions/{sessionId}/abort:
     parameters:
       - in: path
@@ -4600,6 +4648,8 @@ components:
         - $ref: "#/components/schemas/RunEvent"
         - $ref: "#/components/schemas/ChildEvent"
         - $ref: "#/components/schemas/NotificationsEvent"
+        - $ref: "#/components/schemas/CLIEvent"
+        - $ref: "#/components/schemas/QueueEvent"
       discriminator:
         propertyName: type
         mapping:
@@ -4609,6 +4659,30 @@ components:
           run: "#/components/schemas/RunEvent"
           child: "#/components/schemas/ChildEvent"
           notifications: "#/components/schemas/NotificationsEvent"
+          cli: "#/components/schemas/CLIEvent"
+          queue: "#/components/schemas/QueueEvent"
+
+    CLIEvent:
+      type: object
+      required: [type, running]
+      properties:
+        type: { type: string, enum: [cli] }
+        running: { type: boolean }
+        phase: { type: string }
+        tool: { type: string }
+        tasks:
+          type: array
+          items: { $ref: "#/components/schemas/CLITask" }
+        canStopTask: { type: boolean }
+
+    QueueEvent:
+      type: object
+      required: [type, items]
+      properties:
+        type: { type: string, enum: [queue] }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Item" }
 
     NotificationsEvent:
       type: object
@@ -5226,6 +5300,75 @@ components:
         steer:
           type: boolean
           description: True when this OAR provider supports mid-turn steering.
+        stopTask:
+          type: boolean
+          description: True when this OAR provider supports stopping individual native tasks.
+        fork:
+          type: boolean
+          description: True when this OAR provider supports native session forking.
+
+    CLIContextItem:
+      type: object
+      required: [name, tokens]
+      properties:
+        name: { type: string }
+        tokens: { type: integer, format: int64 }
+
+    CLIContextCategory:
+      type: object
+      required: [name, tokens, kind]
+      properties:
+        name: { type: string }
+        tokens: { type: integer, format: int64 }
+        kind: { type: string }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CLIContextItem" }
+
+    CLIContextBreakdown:
+      type: object
+      required: [tokens, contextWindow, categories]
+      properties:
+        tokens: { type: integer, format: int64 }
+        contextWindow: { type: integer, format: int64 }
+        categories:
+          type: array
+          items: { $ref: "#/components/schemas/CLIContextCategory" }
+
+    CLIResources:
+      type: object
+      required: [rss, processes]
+      properties:
+        scope: { type: string }
+        rss: { type: integer, format: int64 }
+        processes: { type: integer }
+
+    CLITask:
+      type: object
+      required: [id, type, status]
+      properties:
+        id: { type: string }
+        type: { type: string }
+        status: { type: string }
+        description: { type: string }
+        background: { type: boolean }
+
+    CLIRuntime:
+      type: object
+      required: [active, running]
+      properties:
+        active: { type: boolean }
+        running: { type: boolean }
+        phase: { type: string }
+        tool: { type: string }
+        tasks:
+          type: array
+          items: { $ref: "#/components/schemas/CLITask" }
+        canStopTask: { type: boolean }
+        canContextBreakdown: { type: boolean }
+        canResources: { type: boolean }
+        contextBreakdown: { $ref: "#/components/schemas/CLIContextBreakdown" }
+        resources: { $ref: "#/components/schemas/CLIResources" }
 
     Provider:
       type: object

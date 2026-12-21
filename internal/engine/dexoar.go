@@ -41,10 +41,12 @@ type CLICapabilities struct {
 	Compact       bool   `json:"compact"`
 	CompactReason string `json:"compactReason,omitempty"`
 	Steer         bool   `json:"steer"`
+	StopTask      bool   `json:"stopTask,omitzero"`
+	Fork          bool   `json:"fork,omitzero"`
 }
 
-// CachedOARCapabilities reports the probed compact and steer capabilities of a
-// dex-oar provider, or false when the provider is not a probed dex-oar provider.
+// CachedOARCapabilities reports the probed capabilities of a dex-oar provider,
+// or false when the provider is not a probed dex-oar provider.
 func (c *Catalog) CachedOARCapabilities(providerID string) (CLICapabilities, bool) {
 	c.mu.Lock()
 	r := c.custom[providerID]
@@ -57,8 +59,10 @@ func (c *Catalog) CachedOARCapabilities(providerID string) (CLICapabilities, boo
 		return CLICapabilities{}, false
 	}
 	out := CLICapabilities{
-		Compact: caps.supportsManualCompaction(),
-		Steer:   caps.Steer,
+		Compact:  caps.supportsManualCompaction(),
+		Steer:    caps.Steer,
+		StopTask: caps.StopTask,
+		Fork:     !caps.refuses("fork"),
 	}
 	if !out.Compact && caps.ManualCompaction != nil {
 		out.CompactReason = caps.ManualCompaction.Reason
@@ -439,6 +443,10 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	defer func() {
 		close(doneCh)
 		handle.setEventSink(nil)
+		handle.clearTurnState()
+		if h.OnLiveChange != nil {
+			h.OnLiveChange()
+		}
 		handle.runTurnCleanups()
 		if failure == "" && run.failed == "" && run.finished && pool != nil {
 			pool.releaseIdle(ctx, p.Request.Ref, handle)
@@ -483,14 +491,21 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 	if outcome.Kind != "accepted" {
 		return "", oarError("OAR run failed", cmp.Or(outcome.Reason, outcome.Code, "Input rejected."), b)
 	}
+	if handle.setPhase("waiting_model", "") && h.OnLiveChange != nil {
+		h.OnLiveChange()
+	}
 
 	for !run.finished && run.failed == "" {
 		select {
 		case raw := <-events:
 			var ev struct {
-				Kind      string   `json:"kind"`
-				SessionID string   `json:"sessionId"`
-				AgentPath []string `json:"agentPath"`
+				Kind       string   `json:"kind"`
+				SessionID  string   `json:"sessionId"`
+				AgentPath  []string `json:"agentPath"`
+				Tool       string   `json:"tool"`
+				Server     string   `json:"server"`
+				ToolName   string   `json:"toolName"`
+				ForkAnchor string   `json:"forkAnchor"`
 			}
 			if err := json.Unmarshal(raw, &ev); err != nil {
 				failure = "invalid OAR event"
@@ -503,8 +518,34 @@ func (a *Bots) runDexOAR(ctx context.Context, api *dexoar.API, conn any, b CLIBi
 				failure = "invalid OAR " + ev.Kind + " event"
 				return "", failure
 			}
-			if ev.Kind == "turn_ended" {
+			var liveChanged bool
+			switch ev.Kind {
+			case "reasoning":
+				liveChanged = handle.setPhase("thinking", "")
+			case "text_delta":
+				liveChanged = handle.setPhase("responding", "")
+			case "compaction_started":
+				liveChanged = handle.setPhase("compacting", "")
+			case "compaction_ended", "tool_call_ended":
+				liveChanged = handle.setPhase("waiting_model", "")
+			case "tool_call_started":
+				name := ev.Tool
+				if ev.Server == "dex" && ev.ToolName != "" {
+					name = ev.ToolName
+				} else {
+					name = strings.TrimPrefix(name, cliDexToolPrefix)
+				}
+				liveChanged = handle.setPhase("tool", name)
+			case "task_started", "task_updated", "task_ended":
+				liveChanged = handle.applyTaskEvent(ev.Kind, raw)
+			case "turn_ended":
+				if ev.ForkAnchor != "" && h.OnForkAnchor != nil {
+					h.OnForkAnchor(ev.ForkAnchor)
+				}
 				run.finished = run.failed == ""
+			}
+			if liveChanged && h.OnLiveChange != nil {
+				h.OnLiveChange()
 			}
 		case <-ctx.Done():
 			if errors.Is(context.Cause(ctx), errCLIIdleLimit) {

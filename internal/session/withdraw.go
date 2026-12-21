@@ -107,6 +107,7 @@ func (s *Service) Withdraw(ctx context.Context, botID string, sessionID int64, i
 		s.Changes.Publish(change.TopicAutomations)
 	}
 	s.signal(sessionID)
+	s.Wake()
 	return s.withdrawnMessage(ctx, sub)
 }
 

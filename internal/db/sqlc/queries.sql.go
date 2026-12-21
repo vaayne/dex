@@ -1772,6 +1772,62 @@ func (q *Queries) ListRecentProjects(ctx context.Context, botID string) ([]strin
 	return items, nil
 }
 
+const listSessionQueuedUserSubmissions = `-- name: ListSessionQueuedUserSubmissions :many
+SELECT
+    id,
+    content,
+    attachments,
+    origin,
+    when_busy,
+    created_at
+FROM submissions
+WHERE session_id = ?
+  AND source = 'user'
+  AND status = 'pending'
+  AND admitted_at IS NULL
+  AND stop_requested = 0
+ORDER BY received_at, id
+`
+
+type ListSessionQueuedUserSubmissionsRow struct {
+	ID          string `json:"id"`
+	Content     string `json:"content"`
+	Attachments string `json:"attachments"`
+	Origin      string `json:"origin"`
+	WhenBusy    string `json:"when_busy"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+func (q *Queries) ListSessionQueuedUserSubmissions(ctx context.Context, sessionID int64) ([]ListSessionQueuedUserSubmissionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionQueuedUserSubmissions, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionQueuedUserSubmissionsRow{}
+	for rows.Next() {
+		var i ListSessionQueuedUserSubmissionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Content,
+			&i.Attachments,
+			&i.Origin,
+			&i.WhenBusy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessionSummaries = `-- name: ListSessionSummaries :many
 SELECT
     c.id,

@@ -177,6 +177,36 @@ func (a *API) Abort(ctx context.Context, handleID string) (ControlOutcome, error
 	return res, err
 }
 
+// Status returns the folded root agent status for an open session.
+func (a *API) Status(ctx context.Context, handleID string) (StatusResult, error) {
+	params := struct {
+		HandleID string `json:"handleId"`
+	}{HandleID: handleID}
+	var res StatusResult
+	err := a.t.Call(ctx, "session.status", params, &res)
+	return res, err
+}
+
+// ContextBreakdown returns the runtime's current context window breakdown, or nil if unavailable.
+func (a *API) ContextBreakdown(ctx context.Context, handleID string) (*ContextBreakdown, error) {
+	params := struct {
+		HandleID string `json:"handleId"`
+	}{HandleID: handleID}
+	var res *ContextBreakdown
+	err := a.t.Call(ctx, "session.contextBreakdown", params, &res)
+	return res, err
+}
+
+// Resources returns host memory and process count for an open session, or nil if unavailable.
+func (a *API) Resources(ctx context.Context, handleID string) (*SessionResources, error) {
+	params := struct {
+		HandleID string `json:"handleId"`
+	}{HandleID: handleID}
+	var res *SessionResources
+	err := a.t.Call(ctx, "session.resources", params, &res)
+	return res, err
+}
+
 // CloseSession closes an open session and removes its event listener.
 func (a *API) CloseSession(ctx context.Context, handleID string) error {
 	return a.t.CloseSession(ctx, handleID)

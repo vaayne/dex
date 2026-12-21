@@ -18,6 +18,7 @@ import {
   compactSessionMutation,
   forkSessionMutation,
   withdrawMessageMutation,
+  stopSessionCliTaskMutation,
   listModelsOptions,
   listSessionMonitorsOptions,
   listSessionsOptions,
@@ -398,10 +399,14 @@ function Session({
 
   // Withdrawing an answer opens its question again.
   const withdraw = useMutation({ ...withdrawMessageMutation(), onSuccess: () => void refetchSession() });
+  const stopCliTask = useMutation(stopSessionCliTaskMutation());
 
-  // The native queue is the source of the list: only messages that the stream shows as queued can be withdrawn.
+  // The native queue plus any unadmitted DB-pending user submissions can be withdrawn.
   const queuedActions: QueuedActions = {
-    ids: new Set(state.items.flatMap((item) => (item.kind === "user" && item.queued ? [item.id] : []))),
+    ids: new Set([
+      ...state.items.flatMap((item) => (item.kind === "user" && item.queued ? [item.id] : [])),
+      ...state.pendingQueue.map((item) => item.id),
+    ]),
     pending: withdraw.isPending,
     // Edit does not keep the queue position. The text returns to the box and sends again as a new message.
     edit: (id) =>
@@ -415,6 +420,18 @@ function Session({
         },
       ),
     remove: (id) => withdraw.mutate({ path: { botId, sessionId, messageId: id } }),
+    steerNow:
+      canSteer && state.running
+        ? (id) =>
+            withdraw.mutate(
+              { path: { botId, sessionId, messageId: id } },
+              {
+                onSuccess: (message) => {
+                  void sendText(message.text, message.attachments, undefined, "steer").catch(() => {});
+                },
+              },
+            )
+        : undefined,
   };
 
   const abort = useMutation({
@@ -447,7 +464,12 @@ function Session({
 
   const items = [
     ...state.items,
-    ...queued.filter((item) => !state.items.some((remote) => remote.id === item.id)),
+    ...state.pendingQueue.filter((item) => !state.items.some((remote) => remote.id === item.id)),
+    ...queued.filter(
+      (item) =>
+        !state.items.some((remote) => remote.id === item.id) &&
+        !state.pendingQueue.some((pendingItem) => pendingItem.id === item.id),
+    ),
     ...(isCli && compact.isPending
       ? [
           {
@@ -591,7 +613,9 @@ function Session({
     },
   };
 
-  const error = send.error ?? abort.error ?? continueRun.error ?? compact.error ?? fork.error;
+  const error =
+    send.error ?? abort.error ?? continueRun.error ?? compact.error ?? fork.error ?? stopCliTask.error;
+
   const empty = !hasContext(items);
 
   const compactCommand: SlashCommand = {
@@ -815,6 +839,36 @@ function Session({
             The next message starts a new CLI session with this conversation as context.
           </p>
         ) : null}
+        {isCli && state.cli?.tasks?.length ? (
+          <div
+            role="status"
+            aria-label="Active tasks"
+            className="flex flex-col gap-1.5 rounded-lg border bg-card px-3 py-2 text-xs"
+          >
+            {state.cli.tasks.map((task) => (
+              <div key={task.id} className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
+                  <span className="truncate font-medium text-foreground">
+                    {task.description || `${task.type} task`}
+                  </span>
+                  <span className="shrink-0 text-muted-foreground">{task.status}</span>
+                </div>
+                {state.cli?.canStopTask ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    disabled={stopCliTask.isPending}
+                    onClick={() => stopCliTask.mutate({ path: { botId, sessionId, taskId: task.id } })}
+                  >
+                    Stop
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
         {session.data ? (
           <SessionMonitors sessionId={session.data.id} visible={visible} ready={connection === "ready"} />
         ) : null}
@@ -851,6 +905,9 @@ function Session({
                 {contextUsage ? (
                   <ContextRing
                     usage={contextUsage}
+                    botId={botId}
+                    sessionId={sessionId}
+                    isCli={isCli}
                     onCompact={
                       canCompact && !empty && !running && !pending
                         ? () => void compactCommand.run("").catch(() => {})
@@ -1000,12 +1057,25 @@ function Session({
         {state.retry && !isCli ? <RetryNotice retry={state.retry} /> : null}
         {running &&
         !state.retry &&
-        !items.some((item) => item.kind === "tool" && item.status === "running") &&
-        items.at(-1)?.kind !== "assistant" &&
-        items.at(-1)?.kind !== "thinking" ? (
+        (state.cli?.phase === "compacting" ||
+          (!items.some((item) => item.kind === "tool" && item.status === "running") &&
+            items.at(-1)?.kind !== "assistant" &&
+            items.at(-1)?.kind !== "thinking")) ? (
           <div className="flex min-h-6 items-center gap-2 text-sm text-muted-foreground">
             <BotAvatar bot={settings.bot} className="dex-anim-bob" />
-            {`${settings.bot.name} is working…`}
+            {state.cli?.phase === "compacting"
+              ? "Compacting context…"
+              : state.cli?.phase === "thinking"
+                ? `${settings.bot.name} is thinking…`
+                : state.cli?.phase === "responding"
+                  ? `${settings.bot.name} is responding…`
+                  : state.cli?.phase === "tool"
+                    ? state.cli.tool
+                      ? `Running ${state.cli.tool}…`
+                      : "Running tool…"
+                    : state.cli?.phase === "waiting_model"
+                      ? `Waiting for ${settings.bot.name}…`
+                      : `${settings.bot.name} is working…`}
           </div>
         ) : null}
       </>

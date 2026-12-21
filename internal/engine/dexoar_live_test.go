@@ -484,3 +484,138 @@ rl.on("close", () => process.exit(0));
 		t.Fatalf("after cold compact stats=%+v", s)
 	}
 }
+
+func TestEngineDexOARInspectAndFork(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "inspect-fork-helper.mjs")
+	src := `
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+let lastFork = null;
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  const p = req.params ?? {};
+  switch (req.method) {
+    case "runtime.installation":
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: [{
+          runtimeId: p.runtimeId,
+          installation: { kind: "available", version: "1.0" },
+          capabilities: {
+            stopTask: true,
+            refusedSessionOptions: p.runtimeId === "nofork" ? { fork: "not verified" } : {},
+          },
+        }],
+      });
+      break;
+    case "session.open":
+      if (p.fork) {
+        lastFork = p.fork;
+        send({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            handleId: p.handleId,
+            sessionId: "fork-copy-1",
+            runtimeId: p.runtimeId,
+            capabilities: { session: { queue: { durable: false } }, methods: {} },
+          },
+        });
+        return;
+      }
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: {
+          handleId: p.handleId,
+          sessionId: "src-1",
+          runtimeId: p.runtimeId,
+          capabilities: {
+            session: { queue: { durable: false } },
+            methods: { stopTask: true, contextBreakdown: true, resources: true },
+          },
+        },
+      });
+      break;
+    case "session.input":
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted", seq: 1 } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "src-1", event: { kind: "text_delta", text: "ok" } } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "src-1", event: { kind: "turn_ended", outcome: { kind: "completed" }, forkAnchor: "anc-1" } } });
+      break;
+    case "session.status":
+      send({ jsonrpc: "2.0", id: req.id, result: { seq: 1, value: { kind: "idle" } } });
+      break;
+    case "session.contextBreakdown":
+      send({ jsonrpc: "2.0", id: req.id, result: { tokens: 123, contextWindow: 10000, categories: [{ name: "Prompt", tokens: 123, kind: "used" }] } });
+      break;
+    case "session.resources":
+      send({ jsonrpc: "2.0", id: req.id, result: { rss: 4096000, processes: 1 } });
+      break;
+    case "session.close":
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true } });
+      break;
+  }
+});
+rl.on("close", () => process.exit(0));
+`
+	if err := os.WriteFile(script, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := coreEngine(t, Config{
+		CLITimeout: 15 * time.Second,
+		BaseEnv:    map[string]string{"PATH": os.Getenv("PATH")},
+	})
+	a.Catalog.SetDexOARConfig(dexoar.Config{
+		ScriptPath: script,
+		Env:        []string{"PATH=" + os.Getenv("PATH")},
+	})
+	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{
+		{ID: "dexoar-ok", API: "oar", Command: dexOARCommand, Args: "supported", Models: []string{"m"}},
+		{ID: "dexoar-nofork", API: "oar", Command: dexOARCommand, Args: "nofork", Models: []string{"m"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failures, err := op.Wait(t.Context()); err != nil || len(failures) > 0 {
+		t.Fatalf("configure failures=%+v err=%v", failures, err)
+	}
+
+	b, err := a.pinCLI(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Command, b.Runtime = dexOARCommand, "supported"
+	ref := Ref{BotID: "bot", ID: 7}
+	var gotAnchor string
+	hooks := fixtureCLIHooks(&b)
+	hooks.OnForkAnchor = func(anchor string) { gotAnchor = anchor }
+	ans, fail := a.PromptCLI(t.Context(), b, CLIPrompt{
+		Request: CLIRequest{Ref: ref, Target: &CLITarget{Model: ModelRef{Provider: "dexoar-ok", ModelID: "m"}}, EntryKind: "dex.user", Text: "hi"},
+	}, CLIStream{}, hooks)
+	if fail != "" || ans != "ok" || gotAnchor != "anc-1" {
+		t.Fatalf("ans=%q fail=%q anchor=%q", ans, fail, gotAnchor)
+	}
+
+	info, err := a.InspectDexOAR(t.Context(), ref)
+	if err != nil {
+		t.Fatalf("InspectDexOAR: %v", err)
+	}
+	if !info.Active || info.Running || !info.CanStopTask || !info.CanContextBreakdown || !info.CanResources || info.ContextBreakdown == nil || info.ContextBreakdown.Tokens != 123 || info.Resources == nil || info.Resources.Processes != 1 {
+		t.Fatalf("unexpected info: %+v", info)
+	}
+
+	forkID, err := a.ForkDexOAR(t.Context(), b, "dexoar-ok", gotAnchor)
+	if err != nil || forkID != "fork-copy-1" {
+		t.Fatalf("ForkDexOAR = (%q, %v)", forkID, err)
+	}
+
+	bNoFork := b
+	bNoFork.Runtime = "nofork"
+	if _, err := a.ForkDexOAR(t.Context(), bNoFork, "dexoar-nofork", ""); !errors.Is(err, ErrDexOARUnsupportedControl) {
+		t.Fatalf("nofork err = %v, want ErrDexOARUnsupportedControl", err)
+	}
+}
