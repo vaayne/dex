@@ -510,6 +510,11 @@ p:has(+ .stream-caret) {
   opacity: 1;
 }
 
+/* Clear the overlay as soon as keyboard focus enters the scroll region. */
+:has(:focus-visible) + .dex-scroll-fade {
+  visibility: hidden;
+}
+
 .dex-scroll-fade > [data-scroll-fade-layer] {
   mask-image: linear-gradient(currentColor, transparent);
 }

@@ -320,8 +320,9 @@ describe("Sessions", () => {
       });
       const blue = screen.getByRole("button", "A Blue", { exact: true });
       await blue.tap();
-      await expect(card.getByText("Answer saved", { exact: true })).toBeVisible();
-      await expect(blue).toBeDisabled();
+      const receipt = card.getByRole("status").filter({ hasText: "Answer saved" });
+      await expect(receipt).toBeInViewport();
+      await expect(card.getByRole("button")).toHaveCount(0);
       await expect(card).toHaveCount(0);
       reload.resolve();
       await browser.unroute(sessionUrl);

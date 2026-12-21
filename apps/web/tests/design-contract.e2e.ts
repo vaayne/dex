@@ -473,6 +473,28 @@ test.describe("design contracts", () => {
 
     expect(await scrollTo(sidebar, 25)).toBe(25);
     await expect(visibleSidebarFade).toHaveCount(1);
+
+    const allSessions = browser.locator('#desktop-sidebar a[aria-label="All sessions"]');
+
+    const sidebarFadeVisibility = () =>
+      browser.evaluate((selector) => {
+        const fade = document.querySelector(selector);
+
+        if (!fade) throw new Error("Missing Sidebar fade");
+
+        return getComputedStyle(fade).visibility;
+      }, `${sidebar} + [data-scroll-fade]`);
+
+    await allSessions.focus();
+    await browser.keyboard.press("Shift+Tab");
+    await expect(browser.locator(`${sidebar} :focus-visible`)).toHaveCount(1);
+    expect(await scrollTo(sidebar, 25)).toBe(25);
+    await expect(visibleSidebarFade).toHaveCount(1);
+    expect(await sidebarFadeVisibility()).toBe("hidden");
+
+    await browser.keyboard.press("Tab");
+    await expect(allSessions).toBeFocused();
+    expect(await sidebarFadeVisibility()).toBe("visible");
     expect(await scrollTo(sidebar, 0)).toBe(0);
     await expect(visibleSidebarFade).toHaveCount(0);
   });

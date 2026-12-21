@@ -762,17 +762,16 @@ sets the order of the shell and workspace changes.
 Keep status badges static. On press, scale an enabled primary button to 0.98.
 Restore its size on release. Use a soft sweep from muted ink to foreground
 ink on running Trace titles only. After Dex saves an answer, briefly show
-confirmation and collapse the question. Keep failed answers editable.
+a compact receipt in place of the question. Keep failed answers editable.
 
 **ScrollFade.** When Chat or Sidebar scrolls more than 24px from the top,
 fade in a background gradient and two layers of backdrop blur at the top
 edge. Change opacity on the child layers. Opacity on their parent would
 isolate the backdrop. Keep pointer input and scroll position on the original
-scroll container.
+scroll container. Hide the fade while a keyboard focus ring is visible inside it.
 
 With reduced motion, keep the confirmation text and skip the collapse motion.
-Keep running titles legible
-without a sweep and keep buttons at their normal size.
+Keep running titles legible without a sweep. Keep buttons at their normal size.
 
 - Motion must communicate spatial continuity or state change only. Avoid
   decorative entrance animations. Respect `prefers-reduced-motion`.
