@@ -507,7 +507,7 @@ p:has(+ .stream-caret) {
     90deg,
     var(--muted-foreground) 0%,
     var(--muted-foreground) 35%,
-    var(--primary) 50%,
+    var(--sidebar-accent-foreground) 50%,
     var(--muted-foreground) 65%,
     var(--muted-foreground) 100%
   );
@@ -533,8 +533,9 @@ p:has(+ .stream-caret) {
   color: var(--foreground);
 }
 
-.dex-code-highlight [data-token="keyword"] {
-  color: var(--primary);
+.dex-code-highlight [data-token="keyword"],
+.dex-code-highlight [data-token="entity"] {
+  color: var(--sidebar-accent-foreground);
 }
 
 .dex-code-highlight [data-token="comment"],
@@ -552,10 +553,6 @@ p:has(+ .stream-caret) {
   color: var(--orange);
 }
 
-.dex-code-highlight [data-token="entity"] {
-  color: var(--primary);
-}
-
 .dex-code-highlight [data-token="property"] {
   font-weight: var(--dex-weight-name);
 }
@@ -563,10 +560,6 @@ p:has(+ .stream-caret) {
 /* Chart colors have enough contrast for text only on the dark code surface. */
 .dark .dex-code-highlight [data-token="property"] {
   color: var(--chart-3);
-}
-
-.dark .dex-code-highlight [data-token="entity"] {
-  color: var(--chart-4);
 }
 
 .dex-code-highlight [data-syntax~="diff-add"] {
@@ -772,6 +765,33 @@ p:has(+ .stream-caret) {
   }
 }
 
+[data-slot="status-badge"][data-tone="accent"] {
+  background-color: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+}
+
+[data-slot="dropdown-menu-item"][data-variant="destructive"] {
+  color: var(--red);
+
+  & > svg {
+    color: inherit;
+  }
+
+  &:is(:focus, [data-highlighted]) {
+    background-color: var(--red-tint);
+    color: var(--red);
+  }
+}
+
+[data-slot="button"][data-emphasis="negative"]:not(.dex-destructive-solid) {
+  background-color: var(--red-tint);
+  color: var(--red);
+
+  &:hover {
+    border-color: var(--red);
+  }
+}
+
 .dex-destructive-solid {
   background-color: var(--destructive);
   background-image: none;
@@ -806,6 +826,10 @@ p:has(+ .stream-caret) {
 [data-slot="switch"][data-size="default"]::after {
   inset-block: -12px;
   inset-inline: -4px;
+}
+
+[data-slot="switch"][data-size="default"][data-unchecked] {
+  border-color: var(--muted-foreground);
 }
 
 [data-slot="switch"][data-size="default"][data-checked] {

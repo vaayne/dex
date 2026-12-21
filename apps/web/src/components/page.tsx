@@ -434,19 +434,18 @@ export function InsetCard({ className, ...props }: ComponentPropsWithRef<"div">)
   );
 }
 
-export function Panel({ className, children }: { className?: string; children: ReactNode }) {
-  // Existing callers set the space around a panel with margin utilities.
-  const trayClasses: string[] = [];
-  const cardClasses: string[] = [];
-
-  for (const utility of className?.split(/\s+/) ?? []) {
-    const classes = /(?:^|:)-?m[xytrblse]?-/.test(utility) ? trayClasses : cardClasses;
-    classes.push(utility);
-  }
-
+export function Panel({
+  className,
+  trayClassName,
+  children,
+}: {
+  className?: string;
+  trayClassName?: string;
+  children: ReactNode;
+}) {
   return (
-    <Tray className={cn("dex-group", trayClasses)}>
-      <InsetCard className={cn(cardClasses)}>{children}</InsetCard>
+    <Tray className={cn("dex-group", trayClassName)}>
+      <InsetCard className={className}>{children}</InsetCard>
     </Tray>
   );
 }

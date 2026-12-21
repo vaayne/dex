@@ -98,6 +98,7 @@ export function BoardPage({
   const { questions, results, setup, held: heldEvents } = items;
 
   const groups = partitionBoardTasks(tasks.data?.tasks ?? []);
+  const completedDoneCount = groups.completed.filter((item) => item.status === "done").length;
 
   // The same items as attentionItems().count. Tasks come from the full list so each row can show
   // its state; the server counts the same Tasks in taskAttention.
@@ -218,19 +219,19 @@ export function BoardPage({
             <BoardKpi
               name="needs-you"
               label="Needs you"
-              count={boardNeedsYouCount}
+              count={tasks.isSuccess && summary.isSuccess && held.isSuccess ? boardNeedsYouCount : "—"}
               dotClass="bg-orange-solid"
             />
             <BoardKpi
               name="in-progress"
               label="In progress"
-              count={groups.inProgress.length}
+              count={tasks.isSuccess ? groups.inProgress.length : "—"}
               dotClass="bg-green-solid"
             />
             <BoardKpi
               name="completed"
               label="Completed"
-              count={groups.completed.length}
+              count={tasks.isSuccess ? completedDoneCount : "—"}
               dotClass="bg-muted-foreground/50"
             />
           </div>
@@ -515,7 +516,7 @@ function BoardKpi({
 }: {
   name: string;
   label: string;
-  count: number;
+  count: number | "—";
   dotClass: string;
 }) {
   return (

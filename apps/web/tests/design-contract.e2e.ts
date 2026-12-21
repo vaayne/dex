@@ -646,7 +646,7 @@ test.describe("design contracts", () => {
       expect(board.cards.map((card) => card.count)).toEqual([
         board.groups[0]!.count,
         board.groups[1]!.count,
-        board.groups[3]!.count,
+        0, // The Completed group contains only the cancelled task.
       ]);
 
       for (const card of board.cards) {
@@ -1180,8 +1180,178 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+async function renderedContrast({
+  selector,
+  property = "color",
+  text,
+}: {
+  selector: string;
+  property?: "color" | "borderTopColor";
+  text?: string;
+}) {
+  const node = Array.from(document.querySelectorAll(selector)).find(
+    (element) => text === undefined || element.textContent?.trim() === text,
+  );
+
+  if (!node) throw new Error(`Missing contrast target: ${selector} ${text ?? ""}`);
+
+  // Flush pending styles before waiting for the control's color transition.
+  node.getBoundingClientRect();
+  await Promise.all(node.getAnimations().map((animation) => animation.finished));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d", { colorSpace: "srgb" })!;
+  const backgrounds: string[] = [];
+
+  for (let layer = property === "color" ? node : node.parentElement; layer; layer = layer.parentElement) {
+    backgrounds.unshift(getComputedStyle(layer).backgroundColor);
+  }
+
+  const paint = (color: string) => {
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+  };
+
+  const luminance = () => {
+    const [red, green, blue] = Array.from(context.getImageData(0, 0, 1, 1).data, (channel) => {
+      const value = channel / 255;
+
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+
+    return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
+  };
+
+  paint(getComputedStyle(document.documentElement).colorScheme === "dark" ? "black" : "white");
+  backgrounds.forEach(paint);
+  const background = luminance();
+  paint(getComputedStyle(node)[property]);
+  const foreground = luminance();
+
+  return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+}
+
+function expectContrast(ratio: number, label: string, minimum = 4.5) {
+  console.info(`${label}: ${ratio.toFixed(2)}:1`);
+  expect(ratio, label).toBeGreaterThanOrEqual(minimum);
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`Task status and Chat keywords have readable contrast in ${theme}`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.emulateMedia({ colorScheme: theme });
+    await app.open("/");
+    await expect
+      .poll(() => browser.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
+      .toBe(theme);
+
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+    const { data: bot } = await createBot({
+      client,
+      body: { name: "Contrast probe", provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    });
+
+    const { data: task } = await createTask({
+      client,
+      body: { title: "Contrast probe task", status: "in_progress", assigneeBotId: bot.id },
+      throwOnError: true,
+    });
+
+    await app.open(`/board/${task.key}`);
+    const status = '[data-slot="status-badge"][data-tone="accent"]';
+    await expect(browser.locator(status).filter({ hasText: "In progress" })).toBeVisible();
+    const statusRatio = await browser.evaluate(renderedContrast, { selector: status, text: "In progress" });
+
+    await app.open(`/b/${bot.id}`);
+    await screen
+      .getByRole("textbox", `Message ${bot.name}`)
+      .fill("Code sample\n\n```js\nconst answer = 42;\n```");
+    await screen.getByRole("button", "Send message", { exact: true }).tap();
+    const keyword = 'article .dex-code-highlight [data-token="keyword"]';
+    await expect(browser.locator(keyword).filter({ hasText: "const" })).toBeVisible();
+    const codeRatio = await browser.evaluate(renderedContrast, { selector: keyword, text: "const" });
+
+    expectContrast(statusRatio, `${theme} In progress status`);
+    expectContrast(codeRatio, `${theme} const keyword`);
+  });
+
+  test(`Cancel task has readable contrast at rest and with keyboard focus in ${theme}`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await app.open("/");
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+    const { data: task } = await createTask({
+      client,
+      body: { title: "Cancellable contrast probe", status: "ready", assigneeBotId: "default" },
+      throwOnError: true,
+    });
+
+    await app.open(`/board/${task.key}`);
+    const trigger = screen.getByRole("button", "Task actions", { exact: true });
+    await trigger.focus();
+    await browser.keyboard.press("ArrowDown");
+    await expect(screen.getByRole("menuitem", "Rename task")).toBeFocused();
+    const cancel = screen.getByRole("menuitem", "Cancel task");
+    await expect(cancel).toBeVisible();
+    const selector = '[data-slot="dropdown-menu-item"][data-variant="destructive"]';
+    await expect(browser.locator(`${selector}:is(:focus, [data-highlighted])`)).toHaveCount(0);
+    const rest = await browser.evaluate(renderedContrast, { selector, text: "Cancel task" });
+
+    await browser.keyboard.press("ArrowDown");
+    await expect(cancel).toBeFocused();
+    const highlighted = `${selector}:is(:focus, [data-highlighted])`;
+    await expect(browser.locator(highlighted)).toHaveCount(1);
+    const focused = await browser.evaluate(renderedContrast, { selector: highlighted, text: "Cancel task" });
+
+    expectContrast(rest, `${theme} Cancel task at rest`);
+    expectContrast(focused, `${theme} Cancel task focused`);
+  });
+}
+
+test("Board leaves KPI counts unknown until the task request succeeds", async ({ app, browser, screen }) => {
+  const respond = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<void>();
+  await browser.route(/\/api\/tasks\?/, async (route) => {
+    requested.resolve();
+    await respond.promise;
+    await route.abort();
+  });
+
+  const numbers = browser.locator("[data-board-kpi] > span");
+
+  let pending: string[];
+
+  try {
+    await app.open("/board");
+    await requested.promise;
+    await expect(numbers).toHaveCount(3);
+    pending = await numbers.allTextContents();
+  } finally {
+    respond.resolve();
+  }
+
+  await expect(screen.getByText("Could not load tasks", { exact: true })).toBeVisible();
+  expect({ pending, failed: await numbers.allTextContents() }).toEqual({
+    pending: ["—", "—", "—"],
+    failed: ["—", "—", "—"],
+  });
+});
+
 test("the Settings switch keeps its compact track and a 44px hit area", async ({ app, browser }) => {
   await browser.setViewport({ width: 1440, height: 900 });
+  await browser.emulateMedia({ colorScheme: "light" });
   await app.open("/settings/general");
   const selector = '[data-slot="switch"][data-size="default"]';
   const control = browser.locator(selector);
@@ -1233,6 +1403,16 @@ test("the Settings switch keeps its compact track and a 44px hit area", async ({
   await browser.mouse.down();
   await browser.mouse.up();
   await expect(control).toHaveAttribute("aria-checked", initial!);
+
+  if (initial === "true") await control.click();
+  await expect(control).toHaveAttribute("aria-checked", "false");
+  expectContrast(
+    await browser.evaluate(renderedContrast, { selector, property: "borderTopColor" }),
+    "light unchecked switch border",
+    3,
+  );
+
+  if (initial === "true") await control.click();
 });
 
 test("the sidebar top fade follows scroll and clears for keyboard focus", async ({ app, browser }) => {
