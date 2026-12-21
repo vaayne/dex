@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/vaayne/dex/internal/testutil/fakeagy"
 	"github.com/vaayne/dex/internal/testutil/fakecodex"
 )
 
@@ -21,6 +22,9 @@ func fakeCodexArgs() []string {
 func TestMain(m *testing.M) {
 	if os.Getenv("DEX_FAKE_CODEX") == "1" {
 		os.Exit(fakecodex.Run(fakeCodexArgs()))
+	}
+	if os.Getenv("DEX_FAKE_AGY") == "1" {
+		os.Exit(fakeagy.Run(fakeCodexArgs()))
 	}
 	os.Exit(m.Run())
 }

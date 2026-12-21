@@ -10,7 +10,7 @@ import (
 	"github.com/vaayne/dex/oar/contract"
 	"github.com/vaayne/dex/oar/internal/jsonx"
 	"github.com/vaayne/dex/oar/runtime"
-	"github.com/vaayne/dex/oar/runtime/agy"
+	"github.com/vaayne/dex/oar/runtime/antigravity"
 	"github.com/vaayne/dex/oar/runtime/codex"
 	"github.com/vaayne/dex/oar/session"
 	"github.com/vaayne/dex/oar/voyage"
@@ -114,7 +114,7 @@ func TestSessionControlsWriteRequestResponseRecords(t *testing.T) {
 }
 
 func TestAgyRefusesUnsupportedControlsAndDeclaresOriginalOptions(t *testing.T) {
-	decl := agy.Declaration("")
+	decl := antigravity.Declaration("")
 	if decl.ManualCompaction == nil || decl.ManualCompaction.Kind != "unsupported" || decl.ManualCompaction.Reason != "The CLI advertises /compact, but no structured completion and attribution contract has been verified." {
 		t.Fatalf("agy compaction declaration = %+v", decl.ManualCompaction)
 	}
@@ -126,11 +126,11 @@ func TestAgyRefusesUnsupportedControlsAndDeclaresOriginalOptions(t *testing.T) {
 			t.Errorf("agy declaration is missing refusal reason for %s", option)
 		}
 	}
-	caps := agy.NewAdaptor().SessionCapabilities()
+	caps := antigravity.NewAdaptor().SessionCapabilities()
 	if caps.Queue.Durable || caps.Attribution != contract.AttributionOpaque || caps.Images {
 		t.Fatalf("agy session capabilities = %+v", caps)
 	}
-	s := agy.NewAdaptor().Start("conv-1", "")
+	s := antigravity.NewAdaptor().Start("conv-1", "")
 
 	compact := s.Compact(t.Context(), contract.CompactionOptions{})
 	if compact.Kind != "rejected" || compact.Code != string(contract.RejectUnsupported) || compact.Reason != decl.ManualCompaction.Reason {

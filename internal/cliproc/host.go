@@ -63,7 +63,7 @@ func ResolveProgram(command string, dirs []string, lookup func(string) (string, 
 // Environment is the filtered process environment for a resolved CLI host.
 func Environment(dirs []string, lookup func(string) (string, bool)) []string {
 	env := []string{"PATH=" + strings.Join(dirs, string(os.PathListSeparator))}
-	for _, key := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG"} {
+	for _, key := range []string{"HOME", "TMPDIR", "USER", "LOGNAME", "LANG", "GEMINI_HOME", "OAR_ANTIGRAVITY_BIN", "AGY_CLI_DISABLE_AUTO_UPDATE"} {
 		if value, ok := lookup(key); ok {
 			env = append(env, key+"="+value)
 		}

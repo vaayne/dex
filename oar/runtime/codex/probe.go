@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -43,71 +42,16 @@ type codexVirtualCommand struct {
 }
 
 func parseCodexVirtualCommand(args []string) (codexVirtualCommand, error) {
-	if len(args) == 0 || args[0] == "" {
-		return codexVirtualCommand{}, errors.New("oar: command required")
+	parsed, err := cli.ParseVirtualCommand(args)
+	if err != nil {
+		return codexVirtualCommand{}, err
 	}
-	command := codexVirtualCommand{name: args[0], timeout: 15 * time.Second}
-	rest := args[1:]
-	switch command.name {
-	case "run":
-		return command, nil
-	case "installation", "install", "models":
-	case "account":
-		if len(rest) == 0 {
-			return command, errors.New("oar: account needs status, usage or login")
-		}
-		command.name += " " + rest[0]
-		rest = rest[1:]
-		if command.name != "account status" && command.name != "account usage" && command.name != "account login" {
-			return command, fmt.Errorf("oar: unsupported account command %q", rest[0])
-		}
-	default:
-		return command, fmt.Errorf("oar: unsupported command %q", command.name)
+	if parsed.Runtime != "" && parsed.Runtime != RuntimeID {
+		return codexVirtualCommand{}, fmt.Errorf("oar: runtime %q is not supported; only codex is supported", parsed.Runtime)
 	}
-	for i := 0; i < len(rest); i++ {
-		arg := rest[i]
-		switch arg {
-		case "--json":
-			command.json = true
-		case "--cwd":
-			if i+1 >= len(rest) {
-				return command, fmt.Errorf("oar: %s requires a value", arg)
-			}
-			i++
-			command.cwd = rest[i]
-		case "--timeout":
-			if i+1 >= len(rest) {
-				return command, fmt.Errorf("oar: %s requires a value", arg)
-			}
-			i++
-			millis, err := strconv.Atoi(rest[i])
-			if err != nil || millis <= 0 {
-				return command, fmt.Errorf("oar: invalid --timeout value %q", rest[i])
-			}
-			command.timeout = time.Duration(millis) * time.Millisecond
-		default:
-			if strings.HasPrefix(arg, "-") {
-				return command, fmt.Errorf("oar: unknown flag %q", arg)
-			}
-			command.args = append(command.args, arg)
-		}
-	}
-	switch command.name {
-	case "installation":
-		if len(command.args) > 1 {
-			return command, errors.New("oar: installation accepts at most one runtime")
-		}
-	case "install", "models", "account login":
-		if len(command.args) != 1 {
-			return command, fmt.Errorf("oar: %s requires one runtime", command.name)
-		}
-	case "account status", "account usage":
-		if len(command.args) > 1 {
-			return command, fmt.Errorf("oar: %s accepts at most one runtime", command.name)
-		}
-	}
-	if len(command.args) == 1 && command.args[0] != RuntimeID {
-		return command, fmt.Errorf("oar: runtime %q is not supported; only codex is supported", command.args[0])
+	command := codexVirtualCommand{name: parsed.Name, json: parsed.JSON, cwd: parsed.CWD, timeout: parsed.Timeout}
+	if parsed.Runtime != "" {
+		command.args = []string{parsed.Runtime}
 	}
 	return command, nil
 }

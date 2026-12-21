@@ -33,8 +33,10 @@ func TestUserDiscoversAndSetsUpCodex(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := OARRuntime{ID: "codex", Installation: "available", Version: "0.179.0", Command: filepath.Join(bin, "codex"), Status: "logged_in"}
-	if len(runtimes) != 1 || runtimes[0] != want {
-		t.Fatalf("runtimes = %+v, want %+v", runtimes, want)
+	codexIndex := slices.IndexFunc(runtimes, func(runtime OARRuntime) bool { return runtime.ID == "codex" })
+	if codexIndex < 0 || runtimes[codexIndex] != want || len(runtimes) != 2 ||
+		runtimes[1-codexIndex] != (OARRuntime{ID: "antigravity", Installation: "not_found", Status: "unknown"}) {
+		t.Fatalf("runtimes = %+v, want codex=%+v and missing Antigravity", runtimes, want)
 	}
 
 	// Installing when Codex is already present is a no-op.
@@ -77,7 +79,7 @@ func TestUserDiscoversAndSetsUpCodex(t *testing.T) {
 	_ = unsupportedState
 
 	// Other runtimes and release lines are refused.
-	for _, tc := range []struct{ runtime, line string }{{"opencode", ""}, {"pi", ""}, {"antigravity", ""}, {"--help", ""}, {"codex", "v2"}} {
+	for _, tc := range []struct{ runtime, line string }{{"opencode", ""}, {"pi", ""}, {"--help", ""}, {"codex", "v2"}} {
 		if err := catalog.SetupOAR(t.Context(), runnerID, "install", tc.runtime, tc.line, emit); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("setup %q/%q error = %v, want ErrInvalidInput", tc.runtime, tc.line, err)
 		}
@@ -101,7 +103,8 @@ func TestUserDiscoversAndSetsUpCodex(t *testing.T) {
 	empty := t.TempDir()
 	noCodex := &Catalog{hostEnv: newToolEnv(empty, map[string]string{"PATH": empty, "HOME": empty}, nil)}
 	runtimes, err = noCodex.OARRuntimes(t.Context(), runnerID)
-	if err != nil || len(runtimes) != 1 || runtimes[0].ID != "codex" || runtimes[0].Installation != "not_found" || runtimes[0].Status != "unknown" {
+	if err != nil || len(runtimes) != 2 || runtimes[0].ID != "codex" || runtimes[0].Installation != "not_found" || runtimes[0].Status != "unknown" ||
+		runtimes[1].ID != "antigravity" || runtimes[1].Installation != "not_found" || runtimes[1].Status != "unknown" {
 		t.Fatalf("missing codex runtimes = %+v, err=%v", runtimes, err)
 	}
 

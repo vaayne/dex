@@ -45,17 +45,17 @@ func TestDetectReportsVersionsCapabilitiesAndDeclarations(t *testing.T) {
 	if !contains(codex.Capabilities, "compact") || !contains(codex.Capabilities, "goal_set") {
 		t.Fatalf("codex capabilities = %v", codex.Capabilities)
 	}
-	if agy.ID != "agy" || agy.Version != "1.5.32" || agy.SessionCapabilities == nil || agy.SessionCapabilities.Attribution != contract.AttributionOpaque || agy.SessionCapabilities.Queue.Durable {
-		t.Fatalf("agy runtime = %+v", agy)
+	if agy.ID != "antigravity" || agy.Version != "1.5.32" || agy.SessionCapabilities == nil || agy.SessionCapabilities.Attribution != contract.AttributionOpaque || agy.SessionCapabilities.Queue.Durable {
+		t.Fatalf("antigravity runtime = %+v", agy)
 	}
 	if agy.Declaration == nil || agy.Declaration.ManualCompaction == nil || agy.Declaration.ManualCompaction.Kind != "unsupported" || agy.Declaration.ManualCompaction.Reason == "" {
 		t.Fatalf("agy declaration = %+v", agy.Declaration)
 	}
 	if contains(agy.Capabilities, "compact") || contains(agy.Capabilities, "goal_set") || contains(agy.Capabilities, "goal_read") || contains(agy.Capabilities, "goal_clear") || contains(agy.Capabilities, "stop_task") {
-		t.Fatalf("agy capabilities = %v", agy.Capabilities)
+		t.Fatalf("antigravity capabilities = %v", agy.Capabilities)
 	}
 	if !contains(agy.Capabilities, "steer") || !contains(agy.Capabilities, "queue") {
-		t.Fatalf("agy capabilities missing steer/queue: %v", agy.Capabilities)
+		t.Fatalf("antigravity capabilities missing steer/queue: %v", agy.Capabilities)
 	}
 }
 
@@ -139,7 +139,7 @@ func TestAgyProcessLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	agy := writeExecutable(t, dir, "agy", "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"message\",\"result\":\"OK\"}'\nprintf '%s\\n' 'agy diagnostic' >&2\n")
 	t.Setenv("PATH", dir)
-	proc, err := StartProcess(t.Context(), CommandSpec{Runtime: "agy", Command: agy, Args: []string{"--output-format", "stream-json"}, CWD: dir})
+	proc, err := StartProcess(t.Context(), CommandSpec{Runtime: "antigravity", Command: agy, Args: []string{"--output-format", "stream-json"}, CWD: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

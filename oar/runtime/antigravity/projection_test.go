@@ -1,4 +1,4 @@
-package agy
+package antigravity
 
 import (
 	"encoding/json"

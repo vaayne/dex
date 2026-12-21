@@ -409,14 +409,14 @@ func (s *Service) DeleteProvider(ctx context.Context, id string) error {
 
 // RegisterStartupProviders applies saved providers without waiting for discovery.
 // Older CLI providers selected runtimes that Dex no longer supports. They are
-// removed so only the in-process Go OAR Codex provider remains.
+// removed so only the in-process Go OAR Codex and Antigravity providers remain.
 func (s *Service) RegisterStartupProviders(ctx context.Context) (*engine.Discovery, error) {
 	rows, err := s.q.ListProviders(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
-		if r.Api == "oar" && r.Args != "codex" {
+		if r.Api == "oar" && r.Args != "codex" && r.Args != "antigravity" {
 			if err := s.q.DeleteProvider(ctx, r.ID); err != nil {
 				return nil, err
 			}
@@ -494,8 +494,8 @@ func (s *Service) checkCLI(ctx context.Context, p *Provider) error {
 	if p.Args == "" {
 		p.Args = "codex"
 	}
-	if p.Args != "codex" {
-		return fmt.Errorf("%w: only the Codex CLI runtime is supported", ErrInvalid)
+	if p.Args != "codex" && p.Args != "antigravity" {
+		return fmt.Errorf("%w: only the Codex and Antigravity CLI runtimes are supported", ErrInvalid)
 	}
 	return nil
 }

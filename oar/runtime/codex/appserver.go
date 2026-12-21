@@ -25,87 +25,10 @@ import (
 const ResumeRefused = "codex resume refused"
 
 // RunSpec is the parsed OAR CLI `run` request used by the Go adaptors.
-type RunSpec struct {
-	Runtime          string
-	Model            string
-	Effort           string
-	Resume           string
-	MCPConfigPath    string
-	InstructionsFile string
-	Images           []string
-	Prompt           string
-}
+type RunSpec = cli.RunSpec
 
-// ParseRunArgs parses the OAR CLI run argument shape:
-// run --json [--model M] [--effort E] [--resume ID] [--mcp-config FILE]
-// [--append-system-prompt-file FILE] [--image FILE]... -- <runtime> <prompt>.
-func ParseRunArgs(args []string) (RunSpec, error) {
-	var spec RunSpec
-	if len(args) == 0 || args[0] != "run" {
-		return spec, errors.New("oar: run arguments must start with run")
-	}
-	i := 1
-	jsonMode := false
-	for i < len(args) {
-		arg := args[i]
-		if arg == "--" {
-			i++
-			break
-		}
-		value := func(name string) (string, error) {
-			if i+1 >= len(args) {
-				return "", fmt.Errorf("oar: %s requires a value", name)
-			}
-			i++
-			return args[i], nil
-		}
-		var err error
-		switch arg {
-		case "--json":
-			jsonMode = true
-		case "--model":
-			spec.Model, err = value(arg)
-		case "--effort":
-			spec.Effort, err = value(arg)
-		case "--resume":
-			spec.Resume, err = value(arg)
-		case "--mcp-config":
-			spec.MCPConfigPath, err = value(arg)
-		case "--append-system-prompt-file":
-			spec.InstructionsFile, err = value(arg)
-		case "--image":
-			var path string
-			path, err = value(arg)
-			if err == nil {
-				spec.Images = append(spec.Images, path)
-			}
-		default:
-			return spec, fmt.Errorf("oar: unknown run flag %q", arg)
-		}
-		if err != nil {
-			return spec, err
-		}
-		i++
-	}
-	if !jsonMode {
-		return spec, errors.New("oar: only --json run output is supported")
-	}
-	if i >= len(args) {
-		return spec, errors.New("oar: run requires a runtime and prompt after --")
-	}
-	spec.Runtime = args[i]
-	i++
-	if i < len(args) {
-		spec.Prompt = strings.Join(args[i:], " ")
-	}
-	if spec.Runtime == "" {
-		return spec, errors.New("oar: run runtime is required")
-	}
-	if spec.Prompt == "" && len(spec.Images) == 0 {
-		return spec, errors.New("oar: run requires a prompt or images")
-	}
-	return spec, nil
-}
+// ParseRunArgs parses the shared OAR CLI run arguments.
+func ParseRunArgs(args []string) (RunSpec, error) { return cli.ParseRunArgs(args) }
 
 // mcpServersConfig converts the engine's ACP-shaped MCP config list into
 // codex's `mcp_servers` config table (runtimes/codex/open.ts codexMcpServersConfig).
@@ -141,7 +64,7 @@ func mcpServersConfig(list []map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-func (s RunSpec) threadConfig() (map[string]any, error) {
+func threadConfigFor(s RunSpec) (map[string]any, error) {
 	config := map[string]any{}
 	if s.Effort != "" {
 		config["model_reasoning_effort"] = s.Effort
@@ -169,7 +92,7 @@ func (s RunSpec) threadConfig() (map[string]any, error) {
 	return config, nil
 }
 
-func (s RunSpec) instructions() (string, error) {
+func instructionsFor(s RunSpec) (string, error) {
 	if s.InstructionsFile == "" {
 		return "", nil
 	}
@@ -300,11 +223,11 @@ func StartCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []st
 }
 
 func startCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []string, out io.Writer, codexPath string) (*AppRun, error) {
-	config, err := spec.threadConfig()
+	config, err := threadConfigFor(spec)
 	if err != nil {
 		return nil, err
 	}
-	instructions, err := spec.instructions()
+	instructions, err := instructionsFor(spec)
 	if err != nil {
 		return nil, err
 	}

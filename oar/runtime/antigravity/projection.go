@@ -1,4 +1,4 @@
-package agy
+package antigravity
 
 import (
 	"encoding/json"
@@ -200,53 +200,6 @@ func (s *ProjectionState) projectTool(update map[string]any) []contract.EventBod
 		events = append(events, event)
 	}
 	return events
-}
-
-func acpReportedModel(frame map[string]any) string {
-	if frame == nil {
-		return ""
-	}
-	if options, ok := frame["configOptions"].([]any); ok {
-		for _, raw := range options {
-			option := jsonx.Map(raw)
-			if jsonx.String(option["id"]) == "model" {
-				if value := jsonx.String(option["currentValue"]); value != "" {
-					return value
-				}
-			}
-		}
-	}
-	if models := jsonx.Map(frame["models"]); models != nil {
-		if current := jsonx.String(models["currentModelId"]); current != "" {
-			return current
-		}
-	}
-	if meta := jsonx.Map(frame["_meta"]); meta != nil {
-		if model := jsonx.String(meta["model"]); model != "" {
-			return model
-		}
-	}
-	return ""
-}
-
-func acpEffortEvents(frame map[string]any) []contract.EventBody {
-	if frame == nil {
-		return nil
-	}
-	options, _ := frame["configOptions"].([]any)
-	hasOptions := len(options) > 0
-	for _, raw := range options {
-		option := jsonx.Map(raw)
-		if jsonx.String(option["category"]) == "thought_level" {
-			if value := jsonx.String(option["currentValue"]); value != "" {
-				return []contract.EventBody{{Kind: "effort", Effort: rawJSONString(value)}}
-			}
-		}
-	}
-	if hasOptions {
-		return []contract.EventBody{{Kind: "effort", Effort: json.RawMessage("null")}}
-	}
-	return nil
 }
 
 // ProjectSessionUpdate maps one ACP session/update payload to oar events.

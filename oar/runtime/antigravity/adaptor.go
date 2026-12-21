@@ -1,11 +1,14 @@
-package agy
+package antigravity
 
 import (
 	"github.com/vaayne/dex/oar/contract"
 	"github.com/vaayne/dex/oar/session"
 )
 
-const RuntimeID = "agy"
+const RuntimeID = "antigravity"
+
+// Executable is the native Antigravity CLI command name.
+const Executable = "agy"
 
 // SessionCapabilities mirrors the antigravity session declaration.
 func SessionCapabilities() contract.SessionCapabilities {

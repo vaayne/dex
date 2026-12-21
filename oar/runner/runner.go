@@ -12,7 +12,7 @@ import (
 
 	"github.com/vaayne/dex/oar/contract"
 	"github.com/vaayne/dex/oar/runtime"
-	"github.com/vaayne/dex/oar/runtime/agy"
+	"github.com/vaayne/dex/oar/runtime/antigravity"
 	"github.com/vaayne/dex/oar/runtime/codex"
 )
 
@@ -31,14 +31,18 @@ var ErrNotFound = runtime.ErrNotFound
 
 // Detect probes the native executables for the registered OAR runtimes.
 func Detect(ctx context.Context) ([]Runtime, error) {
-	registry := runtime.NewRegistry(codex.NewAdaptor(), agy.NewAdaptor())
+	registry := runtime.NewRegistry(codex.NewAdaptor(), antigravity.NewAdaptor())
 	adapters := registry.Adapters()
 	out := make([]Runtime, 0, len(adapters))
 	for _, adapter := range adapters {
 		id := adapter.ID()
-		path, err := exec.LookPath(id)
+		executable := id
+		if id == antigravity.RuntimeID {
+			executable = antigravity.Executable
+		}
+		path, err := exec.LookPath(executable)
 		if err != nil {
-			out = append(out, Runtime{ID: id, Command: id, Available: false})
+			out = append(out, Runtime{ID: id, Command: executable, Available: false})
 			continue
 		}
 		raw := probeVersion(ctx, path)
@@ -81,10 +85,14 @@ type Process struct {
 }
 
 func fixedProviderCommand(runtime, command string) (string, error) {
-	if runtime != "codex" && runtime != "agy" {
-		return "", errors.New("oar: runtime must be codex or agy")
+	executable := runtime
+	if runtime == antigravity.RuntimeID {
+		executable = antigravity.Executable
 	}
-	fixed, err := exec.LookPath(runtime)
+	if runtime != codex.RuntimeID && runtime != antigravity.RuntimeID {
+		return "", errors.New("oar: runtime must be codex or antigravity")
+	}
+	fixed, err := exec.LookPath(executable)
 	if err != nil {
 		return "", fmt.Errorf("oar: %s executable unavailable: %w", runtime, ErrNotFound)
 	}

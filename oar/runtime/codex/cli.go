@@ -36,6 +36,11 @@ func startCodexRun(ctx context.Context, spec cli.Spec) (*cli.Process, error) {
 	if err != nil {
 		return nil, err
 	}
+	return StartRun(ctx, spec, run)
+}
+
+// StartRun starts one Codex run with parsed arguments.
+func StartRun(ctx context.Context, spec cli.Spec, run RunSpec) (*cli.Process, error) {
 	if run.Runtime != RuntimeID {
 		return nil, fmt.Errorf("oar: runtime %q is not supported; only codex is supported", run.Runtime)
 	}
@@ -44,6 +49,15 @@ func startCodexRun(ctx context.Context, spec cli.Spec) (*cli.Process, error) {
 		return nil, fmt.Errorf("oar: codex executable unavailable: %w", err)
 	}
 	return startCodexProcess(ctx, spec, run, codexPath)
+}
+
+// RunVirtual runs one Codex probe command and writes its output.
+func RunVirtual(ctx context.Context, spec cli.Spec, input cli.VirtualCommand, out, errOut io.Writer) int {
+	command := codexVirtualCommand{name: input.Name, json: input.JSON, cwd: input.CWD, timeout: input.Timeout}
+	if input.Runtime != "" {
+		command.args = []string{input.Runtime}
+	}
+	return runCodexVirtualCommand(ctx, spec, command, out, errOut)
 }
 
 func startCodexProcess(ctx context.Context, spec cli.Spec, runSpec RunSpec, codexPath string) (*cli.Process, error) {

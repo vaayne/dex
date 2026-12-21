@@ -326,15 +326,12 @@ export function CliProviderPicker({
             <Failure title="Could not load Runners" error={runners.error} />
           </div>
         ) : null}
-        {offline || missing ? (
+        {offline ? (
           <div className="mx-auto flex max-w-lg flex-col gap-3 p-5 sm:p-8">
-            <h3 className="font-semibold">{offline ? "Runner offline" : `Install OAR on ${runnerName}`}</h3>
+            <h3 className="font-semibold">Runner offline</h3>
             <p className="text-sm text-muted-foreground">
-              {offline
-                ? `Reconnect ${runnerName} and check the Runner again.`
-                : "Use Node.js 24 or later. Run this command as the user who runs Dex or dex-agent, then check the Runner again."}
+              Reconnect {runnerName} and check the Runner again.
             </p>
-            {missing ? <CommandText text="npm install -g @botiverse/oar-cli" /> : null}
           </div>
         ) : catalog.isError ? (
           <div className="p-4">
@@ -520,9 +517,15 @@ function CliRuntimeDetail({
     gcTime: 0,
   });
 
-  const loginCommand = `oar account login ${runtime.id}`;
+  const loginCommand = runtime.id === "antigravity" ? "agy acp --login" : `oar account login ${runtime.id}`;
+
   const release = runtime.id === "opencode" ? line : undefined;
-  const installCommand = `oar install ${runtime.id}${release ? ` --line ${release}` : ""}`;
+
+  const installCommand =
+    runtime.id === "antigravity"
+      ? "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+      : `oar install ${runtime.id}${release ? ` --line ${release}` : ""}`;
+
   const busy = checking || action !== null || saving;
 
   function stopSetup() {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/vaayne/dex/internal/api"
 	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/testutil/fakeagy"
 	"github.com/vaayne/dex/internal/testutil/fakecodex"
 )
 
@@ -66,8 +67,14 @@ func TestUserNeedsOwnerAccessToSetUpOAR(t *testing.T) {
 	if err := json.UnmarshalRead(res.Body, &runtimes); err != nil {
 		t.Fatal(err)
 	}
-	if len(runtimes.Runtimes) != 1 || runtimes.Runtimes[0].Id != "codex" || runtimes.Runtimes[0].Installation != "available" ||
-		runtimes.Runtimes[0].Status == nil || *runtimes.Runtimes[0].Status != "logged_in" {
+	codex := -1
+	for i, runtime := range runtimes.Runtimes {
+		if runtime.Id == "codex" {
+			codex = i
+		}
+	}
+	if codex < 0 || runtimes.Runtimes[codex].Installation != "available" ||
+		runtimes.Runtimes[codex].Status == nil || *runtimes.Runtimes[codex].Status != "logged_in" {
 		t.Fatalf("Owner's local runtimes = %+v", runtimes.Runtimes)
 	}
 
@@ -106,9 +113,16 @@ func TestUserInstallsOARRuntimeOnTheSelectedMachine(t *testing.T) {
 
 	status, body := d.call(t, http.MethodPost, "/api/settings/oar-runtimes", map[string]string{"runnerId": m.envID})
 	var runtimes api.ListOarRuntimes200JSONResponse
-	if status != http.StatusOK || json.Unmarshal([]byte(body), &runtimes) != nil || len(runtimes.Runtimes) != 1 ||
-		runtimes.Runtimes[0].Id != "codex" || runtimes.Runtimes[0].Installation != "available" ||
-		runtimes.Runtimes[0].Command == nil || *runtimes.Runtimes[0].Command != filepath.Join(m.loginPath, "codex") {
+	codex := -1
+	if status == http.StatusOK && json.Unmarshal([]byte(body), &runtimes) == nil {
+		for i, runtime := range runtimes.Runtimes {
+			if runtime.Id == "codex" {
+				codex = i
+			}
+		}
+	}
+	if codex < 0 || runtimes.Runtimes[codex].Installation != "available" ||
+		runtimes.Runtimes[codex].Command == nil || *runtimes.Runtimes[codex].Command != filepath.Join(m.loginPath, "codex") {
 		t.Fatalf("Codex on machine: status %d, body %s", status, body)
 	}
 
@@ -119,5 +133,61 @@ func TestUserInstallsOARRuntimeOnTheSelectedMachine(t *testing.T) {
 	var event api.OarEvent
 	if err := json.Unmarshal([]byte(body), &event); status != http.StatusOK || err != nil || event.Kind != api.OarEventKindDone {
 		t.Fatalf("remote install: status %d, body %s, error %v", status, body, err)
+	}
+}
+
+func TestUserSetsUpAntigravityOnTheSelectedMachine(t *testing.T) {
+	t.Parallel()
+	d := startDexWith(t, app.Config{DataDir: t.TempDir()})
+	m := enrollMachine(t, d)
+	m.loginPath = t.TempDir()
+	if _, err := fakeagy.WriteWrapper(m.loginPath, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	m.connect(d)
+
+	status, body := d.call(t, http.MethodPost, "/api/settings/oar-runtimes", map[string]string{"runnerId": m.envID})
+	var runtimes api.ListOarRuntimes200JSONResponse
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &runtimes) != nil {
+		t.Fatalf("runtimes: status %d, body %s", status, body)
+	}
+	index := -1
+	for i, runtime := range runtimes.Runtimes {
+		if runtime.Id == "antigravity" {
+			index = i
+		}
+	}
+	if index < 0 || runtimes.Runtimes[index].Installation != "available" ||
+		runtimes.Runtimes[index].Command == nil || *runtimes.Runtimes[index].Command != filepath.Join(m.loginPath, "agy") ||
+		runtimes.Runtimes[index].Version == nil || *runtimes.Runtimes[index].Version != "1.6.0" ||
+		runtimes.Runtimes[index].Status == nil || *runtimes.Runtimes[index].Status != "logged_in" {
+		t.Fatalf("Antigravity on machine = %+v", runtimes.Runtimes)
+	}
+
+	status, body = d.call(t, http.MethodPost, "/api/settings/oar-setup", map[string]string{
+		"runnerId": m.envID, "action": "install", "runtimeId": "antigravity",
+	})
+	var event api.OarEvent
+	if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &event); status != http.StatusOK || err != nil || event.Kind != api.OarEventKindDone {
+		t.Fatalf("remote install: status %d, body %s, error %v", status, body, err)
+	}
+
+	status, body = d.call(t, http.MethodPost, "/api/settings/oar-setup", map[string]string{
+		"runnerId": m.envID, "action": "login", "runtimeId": "antigravity",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("remote login: status %d, body %s", status, body)
+	}
+	lines := strings.Split(strings.TrimSpace(body), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("remote login events = %q", body)
+	}
+	var urlEvent, manualEvent api.OarEvent
+	if err := json.Unmarshal([]byte(lines[0]), &urlEvent); err != nil || urlEvent.Kind != api.OarEventKindAuthUrl ||
+		urlEvent.Url == nil || !strings.HasPrefix(*urlEvent.Url, "https://accounts.google.com/") {
+		t.Fatalf("remote login url = %s (%v)", lines[0], err)
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &manualEvent); err != nil || manualEvent.Kind != api.OarEventKindManual {
+		t.Fatalf("remote login manual = %s (%v)", lines[1], err)
 	}
 }

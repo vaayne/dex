@@ -468,7 +468,7 @@ export function ProviderDialog({
                   label="Runtime"
                   error={show("args")}
                   hint={
-                    "Enter one runtime ID, such as claude, codex or antigravity. Native tools have Full access without confirmation."
+                    "Enter one runtime ID, such as codex or antigravity. Native tools have Full access without confirmation."
                   }
                 >
                   {({ id: field, describedBy, invalid }) => (

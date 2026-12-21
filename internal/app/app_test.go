@@ -25,6 +25,7 @@ import (
 	"github.com/vaayne/dex/internal/engine"
 	"github.com/vaayne/dex/internal/mcptest"
 	"github.com/vaayne/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/internal/testutil/fakeagy"
 	"github.com/vaayne/dex/internal/testutil/fakecodex"
 	"github.com/vaayne/dex/plugins/builtin"
 )
@@ -54,6 +55,9 @@ func fakeCodexArgs() []string {
 func TestMain(m *testing.M) {
 	if os.Getenv("DEX_FAKE_CODEX") == "1" {
 		os.Exit(fakecodex.Run(fakeCodexArgs()))
+	}
+	if os.Getenv("DEX_FAKE_AGY") == "1" {
+		os.Exit(fakeagy.Run(fakeCodexArgs()))
 	}
 	runnertest.DispatchHelperMain()
 	if len(os.Args) >= 2 && os.Args[1] == cliproc.CLIMCPBridge {
