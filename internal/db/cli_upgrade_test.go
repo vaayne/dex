@@ -63,21 +63,87 @@ func TestUserReadsLegacyCLIHistoryAndSelectsOARAfterUpgrade(t *testing.T) {
  VALUES ('saved',1,'saved question','user','web','pending',2,2),('lost',4,'lost question','user','web','pending',2,2);
  INSERT INTO acp_attempts(submission_id,answer) VALUES ('old','previous reply'),('saved','confirmed answer'),('lost',NULL);
  INSERT INTO acp_bindings(session_id,provider_id,host_key,creation_started,external_id,process_group) VALUES(1,'retired','host',1,'stale',0),(3,'current','old-host',1,'older-oar-session',43821);`)
-	for name, script := range map[string]string{
-		"installation": `echo '[{"runtimeId":"demo","installation":{"kind":"available"}}]'`,
-		"run": `set -eu
-echo run >> calls
-while [ "$1" != -- ]; do [ "$1" != --resume ] || exit 1; shift; done
-printf '%s' "$3" > prompt
-echo '{"kind":"frame","sessionId":"fresh","body":{"events":[{"kind":"text_delta","text":"new reply"}]}}'
-echo '{"outcome":{"kind":"completed"}}'`,
-	} {
-		if err := os.WriteFile(filepath.Join(project, name), []byte(script), 0600); err != nil {
-			t.Fatal(err)
-		}
+	script := filepath.Join(t.TempDir(), "dexoar-fixture.mjs")
+	const fixture = `import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+
+const sessions = new Map();
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  const req = JSON.parse(trimmed);
+  const p = req.params ?? {};
+
+  switch (req.method) {
+    case "ping":
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true, nodeVersion: process.version, oarVersion: "fixture", runtimes: ["demo"] } });
+      return;
+    case "runtime.installation":
+      send({ jsonrpc: "2.0", id: req.id, result: [{ runtimeId: p.runtimeId || "demo", installation: { kind: "available" }, capabilities: {} }] });
+      return;
+    case "runtime.models":
+      send({ jsonrpc: "2.0", id: req.id, result: { runtimeId: p.runtimeId || "demo", models: { kind: "ok", models: [{ id: "m" }] } } });
+      return;
+    case "session.open":
+      if (p.resume) {
+        send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "unexpected resume" } });
+        return;
+      }
+      sessions.set(p.handleId, { handleId: p.handleId, sessionId: "fresh", cwd: p.cwd });
+      send({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: { handleId: p.handleId, sessionId: "fresh", runtimeId: p.runtimeId || "demo", capabilities: { session: {}, methods: {} } },
+      });
+      return;
+    case "session.input": {
+      const active = sessions.get(p.handleId);
+      if (!active) {
+        send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "session not found" } });
+        return;
+      }
+      fs.appendFileSync(path.join(active.cwd, "calls"), "run\n");
+      fs.writeFileSync(path.join(active.cwd, "prompt"), String(p.text ?? ""));
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted" } });
+      send({
+        jsonrpc: "2.0",
+        method: "session.event",
+        params: { handleId: active.handleId, sessionId: active.sessionId, event: { kind: "text_delta", text: "new reply" } },
+      });
+      send({
+        jsonrpc: "2.0",
+        method: "session.event",
+        params: { handleId: active.handleId, sessionId: active.sessionId, event: { kind: "turn_ended", outcome: { kind: "completed" } } },
+      });
+      return;
+    }
+    case "session.abort":
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted" } });
+      return;
+    case "session.close":
+      sessions.delete(p.handleId);
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true } });
+      return;
+    default:
+      send({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: "unknown method: " + req.method } });
+  }
+});
+rl.on("close", () => process.exit(0));
+`
+	if err := os.WriteFile(script, []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	// When Dex opens the workspace, upgrades it, and opens it again.
-	cfg := app.Config{DataDir: dir, Home: t.TempDir(), FakeModel: true, ToolEnv: map[string]string{"PATH": "/usr/bin:/bin"}}
+	cfg := app.Config{
+		DataDir:      dir,
+		Home:         t.TempDir(),
+		FakeModel:    true,
+		ToolEnv:      map[string]string{"PATH": os.Getenv("PATH")},
+		DexOARScript: script,
+	}
 	for n := range 2 {
 		d, err := app.Start(ctx, cfg)
 		if err != nil {
