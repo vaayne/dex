@@ -109,7 +109,10 @@ export function Notifications({ channel }: { channel: ChannelId }) {
               <li key={target.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <Mono className="min-w-0 flex-1 [overflow-wrap:anywhere]">{target.peer}</Mono>
                 {targets.data?.primaryId === target.id ? (
-                  <Badge variant="secondary" className="h-5 bg-primary/10 px-2 text-xs text-primary">
+                  <Badge
+                    variant="secondary"
+                    className="h-5 bg-sidebar-accent px-2 text-xs text-sidebar-accent-foreground"
+                  >
                     Primary
                   </Badge>
                 ) : (

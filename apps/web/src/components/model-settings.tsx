@@ -115,7 +115,7 @@ export function ModelSettings({ settings, global = false }: { settings: BotSetti
         <div className="border-t border-border px-4 py-3">
           <Note>
             Add a provider first.{" "}
-            <Link className="font-medium text-primary underline" to="/settings/providers">
+            <Link className="font-medium text-sidebar-accent-foreground underline" to="/settings/providers">
               Go to Providers
             </Link>
           </Note>

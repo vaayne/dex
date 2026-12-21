@@ -74,7 +74,7 @@ const markdown: Components = {
       <a
         href={href}
         tabIndex={clipped ? -1 : undefined}
-        className="font-medium text-primary underline"
+        className="font-medium text-sidebar-accent-foreground underline"
         onClick={(event) => {
           if (!href) return;
 

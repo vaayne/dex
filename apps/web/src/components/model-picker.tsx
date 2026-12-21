@@ -240,7 +240,11 @@ function ModelList({
     return (
       <p className="p-3 text-xs text-muted-foreground">
         No providers yet.{" "}
-        <Link className="font-medium text-primary underline" to="/settings/providers" onClick={onLeave}>
+        <Link
+          className="font-medium text-sidebar-accent-foreground underline"
+          to="/settings/providers"
+          onClick={onLeave}
+        >
           Add a provider
         </Link>{" "}
         to see its models.

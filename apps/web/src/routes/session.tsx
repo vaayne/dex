@@ -979,7 +979,7 @@ function Session({
               runnerBlock && !settingsPending ? (
                 <button
                   type="button"
-                  className="font-medium text-primary underline pointer-coarse:min-h-11"
+                  className="font-medium text-sidebar-accent-foreground underline pointer-coarse:min-h-11"
                   onClick={() => setLocationOpen(true)}
                 >
                   Open Runner settings
@@ -990,7 +990,7 @@ function Session({
                 trigger={
                   <button
                     type="button"
-                    className="font-medium text-primary underline pointer-coarse:min-h-11"
+                    className="font-medium text-sidebar-accent-foreground underline pointer-coarse:min-h-11"
                   >
                     Choose a model
                   </button>
@@ -998,7 +998,7 @@ function Session({
               />
             ) : (
               <Link
-                className="inline-flex items-center font-medium text-primary underline pointer-coarse:min-h-11"
+                className="inline-flex items-center font-medium text-sidebar-accent-foreground underline pointer-coarse:min-h-11"
                 to="/settings/providers"
               >
                 Add a provider
@@ -1061,7 +1061,11 @@ function Session({
           error={session.error}
           retry={() => void session.refetch()}
         />
-        <Link className="text-sm font-medium text-primary underline" to="/b/$botId" params={{ botId }}>
+        <Link
+          className="text-sm font-medium text-sidebar-accent-foreground underline"
+          to="/b/$botId"
+          params={{ botId }}
+        >
           Open timeline
         </Link>
       </div>

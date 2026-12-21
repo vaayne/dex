@@ -1181,10 +1181,12 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 async function renderedContrast({
+  gradientEndpoint,
   selector,
   property = "color",
   text,
 }: {
+  gradientEndpoint?: 0 | 1;
   selector: string;
   property?: "color" | "borderTopColor";
   text?: string;
@@ -1225,8 +1227,21 @@ async function renderedContrast({
 
   paint(getComputedStyle(document.documentElement).colorScheme === "dark" ? "black" : "white");
   backgrounds.forEach(paint);
+  const style = getComputedStyle(node);
+
+  if (gradientEndpoint !== undefined) {
+    const stops = [...style.backgroundImage.matchAll(/([\w-]+\([^()]*\))\s+(?:0|100)%/g)];
+    const color = stops[gradientEndpoint]?.[1];
+
+    if (style.backgroundImage !== "none" && !color) {
+      throw new Error(`Missing gradient endpoint: ${style.backgroundImage}`);
+    }
+
+    if (color) paint(color);
+  }
+
   const background = luminance();
-  paint(getComputedStyle(node)[property]);
+  paint(style[property]);
   const foreground = luminance();
 
   return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
@@ -1238,6 +1253,115 @@ function expectContrast(ratio: number, label: string, minimum = 4.5) {
 }
 
 for (const theme of ["light", "dark"] as const) {
+  test(`the desktop Open session link has readable gradient endpoints in ${theme}`, async ({
+    app,
+    browser,
+  }) => {
+    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.emulateMedia({ colorScheme: theme });
+    await app.open("/board");
+    await expect
+      .poll(() => browser.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
+      .toBe(theme);
+
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+    const { data: task } = await createTask({
+      client,
+      body: { title: "Session link contrast probe", status: "in_progress", assigneeBotId: "default" },
+      throwOnError: true,
+    });
+
+    if (!task.responsibleSessionId) throw new Error("Missing the active task's delivery Session");
+
+    await app.open("/board");
+    await browser.locator(`[data-board-row][href="/board/${task.key}"]`).click();
+
+    const pane = browser.locator('aside[aria-label="Selected task"]');
+    const link = pane.getByRole("link", "Open session", { exact: true });
+    const href = `/b/default/s/${task.responsibleSessionId}`;
+
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", href);
+
+    const selector = `aside[aria-label="Selected task"] header a[href="${href}"]`;
+
+    const measure = (state: ":hover" | ":not(:hover)") =>
+      Promise.all(
+        ([0, 1] as const).map((gradientEndpoint) =>
+          browser.evaluate(renderedContrast, {
+            selector: selector + state,
+            text: "Open session",
+            gradientEndpoint,
+          }),
+        ),
+      );
+
+    const gradient = () =>
+      browser.evaluate((query) => getComputedStyle(document.querySelector(query)!).backgroundImage, selector);
+
+    await browser.mouse.move(0, 0);
+    const rest = await measure(":not(:hover)");
+    const restGradient = await gradient();
+    const box = (await link.boundingBox())!;
+
+    await browser.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const hover = await measure(":hover");
+
+    expectContrast(rest[0]!, `${theme} Open session rest top`);
+    expectContrast(rest[1]!, `${theme} Open session rest bottom`);
+    expectContrast(hover[0]!, `${theme} Open session hover top`);
+    expectContrast(hover[1]!, `${theme} Open session hover bottom`);
+    expect(restGradient).toMatch(/^linear-gradient\(/);
+    expect(await gradient()).toMatch(/^linear-gradient\(/);
+  });
+
+  test(`a Markdown link in a mobile Chat reply is underlined and readable in ${theme}`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.emulateMedia({ colorScheme: theme });
+    await app.open("/");
+    await expect
+      .poll(() => browser.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
+      .toBe(theme);
+
+    const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+    const { data: bot } = await createBot({
+      client,
+      body: { name: "Link contrast probe", provider: "faux", modelId: "echo" },
+      throwOnError: true,
+    });
+
+    await app.open(`/b/${bot.id}`);
+    const href = "https://example.test/guide";
+    const text = "Read the guide";
+
+    await screen.getByRole("textbox", `Message ${bot.name}`).fill(`[${text}](${href})`);
+    await screen.getByRole("button", "Send message", { exact: true }).tap();
+
+    const reply = screen.getByRole("article").filter({ hasText: "echo:" });
+    const link = reply.getByRole("link", text, { exact: true });
+
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", href);
+    const selector = `article a[href="${href}"]`;
+
+    expect(
+      await browser.evaluate(
+        (query) => getComputedStyle(document.querySelector(query)!).textDecorationLine,
+        selector,
+      ),
+    ).toBe("underline");
+    expectContrast(
+      await browser.evaluate(renderedContrast, { selector, text }),
+      `${theme} mobile Chat Markdown link`,
+    );
+  });
+
   test(`Task status and Chat keywords have readable contrast in ${theme}`, async ({
     app,
     browser,

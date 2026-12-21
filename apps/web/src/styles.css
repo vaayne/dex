@@ -765,6 +765,10 @@ p:has(+ .stream-caret) {
   }
 }
 
+[data-slot="button"][data-emphasis="link"] {
+  color: var(--sidebar-accent-foreground);
+}
+
 [data-slot="status-badge"][data-tone="accent"] {
   background-color: var(--sidebar-accent);
   color: var(--sidebar-accent-foreground);

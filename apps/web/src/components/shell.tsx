@@ -116,7 +116,10 @@ export function Shell() {
           This Dex app version is no longer supported. Update to v0.21.0 or later.
         </p>
         {href ? (
-          <a className={buttonVariants({ variant: "accent", size: "lg" })} href={href}>
+          <a
+            className={buttonVariants({ variant: "accent", size: "lg", className: "dex-primary-surface" })}
+            href={href}
+          >
             Update Dex
           </a>
         ) : null}

@@ -236,7 +236,7 @@ function TaskWorkspace({
           <Link
             to="/b/$botId/s/$sessionId"
             params={sessionTarget}
-            className="flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground"
+            className="dex-primary-surface flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-medium"
           >
             Open session
           </Link>
@@ -279,7 +279,7 @@ function TaskWorkspace({
               <Link
                 to="/b/$botId/s/$sessionId"
                 params={sessionTarget}
-                className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                className="dex-primary-surface inline-flex h-8 items-center justify-center rounded-lg px-3 text-xs font-medium"
               >
                 Open session
               </Link>

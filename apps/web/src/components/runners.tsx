@@ -341,7 +341,10 @@ function RunnerCard({
             {runnerKindBadge(env)}
           </Badge>
           {users.length ? (
-            <Badge variant="secondary" className="h-5 max-w-full bg-primary/10 px-2 text-xs text-primary">
+            <Badge
+              variant="secondary"
+              className="h-5 max-w-full bg-sidebar-accent px-2 text-xs text-sidebar-accent-foreground"
+            >
               <span className="truncate">Used by {users.map((bot) => bot.name).join(", ")}</span>
             </Badge>
           ) : null}
