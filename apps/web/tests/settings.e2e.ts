@@ -57,7 +57,10 @@ test("navigates Global Settings and saves an SSH Runner", async ({ app, browser,
       return nav.right <= title.left && nav.bottom > title.top;
     }),
   ).toBe(true);
-  await expect(screen.getByRole("combobox", "Theme")).toHaveValue("system");
+  await expect(screen.getByRole("button", "System mode", { exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await pages.getByRole("link", "Providers", { exact: true }).tap();
   await expect(browser).toHaveURL("/settings/providers");
   await screen.getByRole("heading", "Connections", { exact: true }).waitFor();

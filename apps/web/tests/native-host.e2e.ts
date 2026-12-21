@@ -277,9 +277,9 @@ test("matches the browser theme color to the effective appearance", async ({ app
   const dark = { scheme: "dark", canvas: "#111111", themeColorMatches: true };
 
   await expect.poll(appearance).toEqual(dark);
-  await screen.getByRole("combobox", "Theme").selectOption({ value: "light" });
+  await screen.getByRole("button", "Light mode", { exact: true }).tap();
   await expect.poll(appearance).toEqual(light);
-  await screen.getByRole("combobox", "Theme").selectOption({ value: "system" });
+  await screen.getByRole("button", "System mode", { exact: true }).tap();
   await browser.emulateMedia({ colorScheme: "dark" });
   await expect.poll(appearance).toEqual(dark);
   await browser.emulateMedia({ colorScheme: "light" });
