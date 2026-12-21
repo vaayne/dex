@@ -158,6 +158,9 @@ func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapa
 }
 
 func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
+	if usesDexOAR(b.Command) {
+		return a.promptDexOAR(ctx, b, p, stream, h)
+	}
 	caps, err := a.Catalog.oarCapabilities(ctx, b, p.Request.Target.Model.Provider)
 	if err != nil {
 		return "", err.Error()

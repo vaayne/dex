@@ -56,6 +56,7 @@ interface ActiveSession {
 
 const OAR_VERSION = "0.156.0";
 const sessions = new Map<string, ActiveSession>();
+const activeLogins = new Map<string, AbortController>();
 let shuttingDown = false;
 
 function send(msg: Record<string, unknown>): void {
@@ -214,6 +215,70 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       return safeJson({ runtimeId: rt.id, models });
     }
 
+    case "runtime.install": {
+      const runtimeId = String(params.runtimeId ?? "");
+      const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 600000;
+      const line = typeof params.line === "string" && params.line ? params.line : undefined;
+      const rt = getRuntime(runtimeId);
+      if (!rt.install) {
+        return safeJson({ runtimeId: rt.id, result: { kind: "unsupported", reason: "configuration" } });
+      }
+      const result = await rt.install({ timeoutMs, ...(line ? { line } : {}) });
+      return safeJson({ runtimeId: rt.id, result });
+    }
+
+    case "runtime.login": {
+      const runtimeId = String(params.runtimeId ?? "");
+      const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 600000;
+      const openBrowser = typeof params.openBrowser === "boolean" ? params.openBrowser : false;
+      const loginId = typeof params.handleId === "string" && params.handleId ? params.handleId : crypto.randomUUID();
+      const rt = getRuntime(runtimeId);
+      if (!rt.login) {
+        return safeJson({ runtimeId: rt.id, result: { kind: "unsupported", reason: "unsupported_installation" } });
+      }
+      const inst = await probeAvailable(rt);
+      const controller = new AbortController();
+      activeLogins.set(loginId, controller);
+      let manualRequired = false;
+      try {
+        const result = await rt.login(
+          inst,
+          {
+            signal: controller.signal,
+            onEvent: (event) => {
+              notify("session.event", { handleId: loginId, sessionId: loginId, event: safeJson({ kind: "login_event", event }) });
+            },
+            prompt: () => {
+              manualRequired = true;
+              controller.abort();
+              return Promise.reject(new Error("manual login required"));
+            },
+          },
+          { openBrowser, timeoutMs },
+        );
+        if (manualRequired) {
+          return safeJson({ runtimeId: rt.id, result: { kind: "manual" } });
+        }
+        return safeJson({ runtimeId: rt.id, result });
+      } catch (err) {
+        if (manualRequired) {
+          return safeJson({ runtimeId: rt.id, result: { kind: "manual" } });
+        }
+        throw err;
+      } finally {
+        activeLogins.delete(loginId);
+      }
+    }
+
+    case "runtime.login.cancel": {
+      const handleId = typeof params.handleId === "string" ? params.handleId : "";
+      const controller = activeLogins.get(handleId);
+      if (controller) {
+        controller.abort();
+      }
+      return { ok: true };
+    }
+
     case "session.open": {
       const runtimeId = String(params.runtimeId ?? "");
       const cwd = String(params.cwd ?? "");
@@ -349,6 +414,10 @@ async function shutdown(reason: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   log(`shutting down (${reason}), closing ${sessions.size} active session(s)`);
+  for (const controller of activeLogins.values()) {
+    controller.abort();
+  }
+  activeLogins.clear();
   const all = [...sessions.values()];
   sessions.clear();
   await Promise.allSettled(

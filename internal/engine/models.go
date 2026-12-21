@@ -17,6 +17,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/ai"
 	_ "github.com/MichaelKinsy/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
+	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/recally-io/dex/internal/runner"
 )
 
@@ -56,6 +57,8 @@ type Catalog struct {
 	hostEnv         *toolEnv
 	cliRunners      *runner.Runners
 	modelsDev       *modelsDevStore
+	dexoarCfg       dexoar.Config
+	dexoarSup       *dexoar.Supervisor
 	onDiscoveryDone func()
 	custom          map[string]*providerRegistration
 	closed          bool
@@ -287,6 +290,13 @@ func (c *Catalog) cancelDiscovery() {
 func (c *Catalog) Close() error {
 	c.cancelDiscovery()
 	c.work.Wait()
+	c.mu.Lock()
+	sup := c.dexoarSup
+	c.dexoarSup = nil
+	c.mu.Unlock()
+	if sup != nil {
+		_ = sup.Close()
+	}
 	c.Models.Close()
 	return nil
 }

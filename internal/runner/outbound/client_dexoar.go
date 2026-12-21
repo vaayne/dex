@@ -71,6 +71,13 @@ func (r *remoteDexOAR) Call(ctx context.Context, method string, params, out any)
 	return nil
 }
 
+func (r *remoteDexOAR) Subscribe(handleID string, onEvent func(dexoar.SessionEvent)) func() {
+	r.client.registerDexOARStream(handleID, onEvent)
+	return func() {
+		r.client.removeDexOARStream(handleID)
+	}
+}
+
 func (r *remoteDexOAR) OpenSession(ctx context.Context, params dexoar.OpenParams, onEvent func(dexoar.SessionEvent)) (dexoar.OpenResult, error) {
 	if !r.client.Info().HasCapability(CapDexOAR) {
 		return dexoar.OpenResult{}, ErrDexOARUnsupported

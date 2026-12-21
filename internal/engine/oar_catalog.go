@@ -111,10 +111,16 @@ func (c *Catalog) oarCapabilities(ctx context.Context, b CLIBinding, providerID 
 			return *caps, nil
 		}
 	}
+	if usesDexOAR(b.Command) {
+		return c.dexOARInstallation(ctx, b, r)
+	}
 	return oarInstallation(ctx, b, r)
 }
 
 func (c *Catalog) fetchOARModels(ctx context.Context, p ProviderSettings, r *providerRegistration) ([]*ai.Model, error) {
+	if usesDexOAR(p.Command) {
+		return c.fetchDexOARModels(ctx, p, r)
+	}
 	var models []*ai.Model
 	err := c.withCLIProbe(ctx, p, "model discovery", func(ctx context.Context, b CLIBinding) error {
 		caps, err := oarInstallation(ctx, b, r)

@@ -226,6 +226,9 @@ func (q *quotaCache) record(result CLIQuota, err error, now int64) {
 }
 
 func (c *Catalog) probeQuota(ctx context.Context, r *providerRegistration) (CLIQuota, error) {
+	if usesDexOAR(r.settings.Command) {
+		return c.probeDexOARQuota(ctx, r)
+	}
 	quota := CLIQuota{Windows: []CLIQuotaWindow{}}
 	err := c.withCLIProbe(ctx, r.settings, "quota check", func(ctx context.Context, b CLIBinding) error {
 		row, err := oarProbe(ctx, b, "account", "usage", b.Runtime)

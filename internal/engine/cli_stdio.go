@@ -97,11 +97,13 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 			}
 			binding.ProcessGroup = 0
 		}
-		local, err := a.localCLILauncher(binding)
-		if err != nil {
-			return "", "CLI executable not found. Check the CLI path on the Dex host."
+		if !usesDexOAR(binding.Command) {
+			local, err := a.localCLILauncher(binding)
+			if err != nil {
+				return "", "CLI executable not found. Check the CLI path on the Dex host."
+			}
+			binding.local = local
 		}
-		binding.local = local
 	}
 	return a.promptOAR(ctx, binding, prompt, stream, hooks)
 }
