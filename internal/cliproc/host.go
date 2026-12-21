@@ -1,4 +1,4 @@
-// Package cliproc manages host identity and OAR CLI processes.
+// Package cliproc manages host identity, CLI executable resolution, and the CLI MCP bridge.
 package cliproc
 
 import (

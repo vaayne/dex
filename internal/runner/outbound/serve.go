@@ -11,6 +11,7 @@ import (
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/coder/websocket"
 	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/recally-io/dex/oar"
 	"github.com/sourcegraph/jsonrpc2"
 )
 
@@ -147,7 +148,7 @@ func (m *machine) execute(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc
 		if params.Group <= 0 {
 			return nil, errors.New("expected a positive CLI process group")
 		}
-		return CLIGroupResult{Exists: cliproc.GroupExists(params.Group)}, nil
+		return CLIGroupResult{Exists: oar.GroupExists(params.Group)}, nil
 	case MethodDesktopStatus:
 		var params PathParams
 		if err := decode(req.Params, &params); err != nil {

@@ -234,8 +234,8 @@ Artifact changes appear on the next query fetch.
 
 The Local Runner, control-host stdio MCP servers, and local OAR commands
 run as the Dex user. They can read files that user can read. On a Machine,
-`dex-agent` uses `spawn-once` to start the OAR CLI with the Machine account's
-permissions and login. Dex does not pass its own environment or user MCP
+`dex-agent` uses `spawn-once` to start the OAR CLI or the Go OAR Codex
+adaptor with the Machine account's permissions and login. Dex does not pass its own environment or user MCP
 servers to that CLI. A CLI on Local or on a Machine can call the
 [Dex MCP tools](sessions.md#oar-cli-providers) selected for its turn.
 The stdio bridge runs on the CLI host. Both HTTP routes check the same active

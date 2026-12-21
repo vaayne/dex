@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 // RunSpec is the parsed OAR CLI `run` request used by the Go adaptors.
@@ -26,7 +27,7 @@ type RunSpec struct {
 	Prompt           string
 }
 
-// ParseRunArgs parses the OAR CLI run argument shape built by internal/engine:
+// ParseRunArgs parses the OAR CLI run argument shape:
 // run --json [--model M] [--effort E] [--resume ID] [--mcp-config FILE]
 // [--append-system-prompt-file FILE] [--image FILE]... -- <runtime> <prompt>.
 func ParseRunArgs(args []string) (RunSpec, error) {
@@ -196,12 +197,24 @@ func (r *CodexAppRun) PID() int {
 	return r.cmd.Process.Pid
 }
 
-// Kill terminates the app-server process.
+// Kill terminates the app-server process group.
 func (r *CodexAppRun) Kill() {
-	if r.cmd != nil && r.cmd.Process != nil {
+	r.killGroup()
+	r.cancel()
+}
+
+func (r *CodexAppRun) killGroup() {
+	select {
+	case <-r.finished:
+		return
+	default:
+	}
+	if r.cmd == nil || r.cmd.Process == nil {
+		return
+	}
+	if err := syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL); err != nil {
 		_ = r.cmd.Process.Kill()
 	}
-	r.cancel()
 }
 
 // Wait waits for the run to finish or the wait context to expire.
@@ -270,10 +283,14 @@ func StartCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []st
 	if spec.Runtime != "codex" {
 		return nil, fmt.Errorf("oar: codex app-server cannot run runtime %q", spec.Runtime)
 	}
-	codexPath, err := exec.LookPath("codex")
+	codexPath, err := lookupExecutable("codex", env)
 	if err != nil {
 		return nil, fmt.Errorf("oar: codex executable unavailable: %w", ErrNotFound)
 	}
+	return startCodexAppServer(ctx, spec, cwd, env, out, codexPath)
+}
+
+func startCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []string, out io.Writer, codexPath string) (*CodexAppRun, error) {
 	config, err := spec.threadConfig()
 	if err != nil {
 		return nil, err
@@ -284,7 +301,8 @@ func StartCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []st
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	args := []string{"app-server", "-c", `sandbox_mode="danger-full-access"`, "--listen", "stdio://"}
-	cmd := exec.CommandContext(runCtx, codexPath, args...) // #nosec G204 -- codexPath is the fixed LookPath result for codex
+	cmd := exec.CommandContext(context.WithoutCancel(runCtx), codexPath, args...) // #nosec G204 -- codexPath is the fixed LookPath result for codex
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
@@ -317,10 +335,12 @@ func StartCodexAppServer(ctx context.Context, spec RunSpec, cwd string, env []st
 	}
 	go client.readLoop(stdout)
 	run := &CodexAppRun{cmd: cmd, cancel: cancel, stderr: stderr, finished: make(chan struct{})}
+	stopKill := context.AfterFunc(runCtx, run.killGroup)
 	go func() {
 		turnErr := client.runTurn(runCtx, spec, cwd, config, instructions)
 		_ = stdin.Close()
 		waitErr := cmd.Wait()
+		stopKill()
 		exitCode := 0
 		if waitErr != nil {
 			if ee, ok := errors.AsType[*exec.ExitError](waitErr); ok {

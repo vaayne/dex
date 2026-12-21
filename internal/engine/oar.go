@@ -20,6 +20,7 @@ import (
 	"github.com/MichaelKinsy/PiG/ai"
 	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/recally-io/dex/oar"
 )
 
 func oarError(message, detail string, b CLIBinding) string {
@@ -292,7 +293,7 @@ func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLI
 
 func refusedOAROpen(runtime, stderr string) bool {
 	// A full stderr buffer can be a truncated tail of an unrelated failure.
-	if len(stderr) >= cliproc.StderrLimit {
+	if len(stderr) >= oar.StderrLimit {
 		return false
 	}
 	detail, ok := strings.CutPrefix(strings.TrimSuffix(stderr, "\n"), runtime+" session did not open: ")

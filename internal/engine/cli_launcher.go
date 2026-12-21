@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -42,62 +41,16 @@ func (binding CLIBinding) start(ctx context.Context, args []string) (cliProcess,
 	if binding.remote != nil {
 		return binding.startRemote(ctx, args)
 	}
-	if binding.Runtime == "codex" && len(args) > 0 && args[0] == "run" && filepath.Base(binding.local.program) == "oar" {
-		if _, err := exec.LookPath("codex"); err == nil {
-			if proc, err := startGoCodexOARProcess(ctx, binding, args); err == nil {
-				return proc, nil
-			}
-		}
-	}
 	l := binding.local
-	p, err := cliproc.Start(ctx, cliproc.Spec{
-		Program: l.program, Args: args, Cwd: binding.Cwd, Env: l.env, NewSession: l.probe,
+	p, err := oar.StartCLI(ctx, oar.CLISpec{
+		Program: l.program, Args: args, CWD: binding.Cwd, Env: l.env, NewSession: l.probe,
 	})
 	if err != nil {
 		return cliProcess{}, err
 	}
-	return cliProcess{stdout: p.Stdout, pgid: p.Pgid, stop: func(graceful bool) outbound.SpawnResult {
-		gone := p.Stop(graceful)
-		return outbound.SpawnResult{GroupGone: gone, Stderr: p.Stderr(), ExitCode: p.ExitCode()}
-	}}, nil
-}
-
-// startGoCodexOARProcess runs Codex through the Go OAR app-server adaptor
-// instead of the Node OAR CLI. It parses the OAR CLI run arguments built by
-// oarArgs and relays app-server notifications as engine-compatible OAR JSONL.
-func startGoCodexOARProcess(ctx context.Context, binding CLIBinding, args []string) (cliProcess, error) {
-	spec, err := oar.ParseRunArgs(args)
-	if err != nil {
-		return cliProcess{}, err
-	}
-	if spec.Runtime != "codex" {
-		return cliProcess{}, fmt.Errorf("go oar: unsupported runtime %q", spec.Runtime)
-	}
-	reader, writer := io.Pipe()
-	run, err := oar.StartCodexAppServer(ctx, spec, binding.Cwd, binding.local.env, writer)
-	if err != nil {
-		_ = writer.Close()
-		_ = reader.Close()
-		return cliProcess{}, err
-	}
-	go func() {
-		<-run.Finished()
-		result := run.Result()
-		oar.WriteCodexOutcome(writer, result.Err, result.Stderr)
-		_ = writer.Close()
-	}()
-	return cliProcess{stdout: reader, pgid: run.PID(), stop: func(graceful bool) outbound.SpawnResult {
-		if !graceful {
-			run.Kill()
-		}
-		waitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		result := run.Wait(waitCtx)
-		exitCode := result.ExitCode
-		if result.Err != nil && exitCode == 0 {
-			exitCode = 1
-		}
-		return outbound.SpawnResult{GroupGone: true, Stderr: result.Stderr, ExitCode: exitCode}
+	return cliProcess{stdout: p.Stdout, pgid: p.PGID, stop: func(graceful bool) outbound.SpawnResult {
+		result := p.Stop(graceful)
+		return outbound.SpawnResult{GroupGone: result.GroupGone, Stderr: result.Stderr, ExitCode: result.ExitCode}
 	}}, nil
 }
 
@@ -180,7 +133,7 @@ func (c *Catalog) remoteCLILauncher(ctx context.Context, id string) (*outbound.C
 func (a *Bots) CLIProcessGone(ctx context.Context, runnerID, hostKey string, group int) bool {
 	if runnerID == runner.LocalID {
 		key, err := cliproc.HostKey(a.config.Home)
-		return err == nil && key == hostKey && !cliproc.GroupExists(group)
+		return err == nil && key == hostKey && !oar.GroupExists(group)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

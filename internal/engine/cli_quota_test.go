@@ -20,6 +20,11 @@ import (
 
 func newCLIRunner(t *testing.T) *runner.Manager {
 	t.Helper()
+	return newCLIRunnerWithPath(t, "")
+}
+
+func newCLIRunnerWithPath(t *testing.T, loginPath string) *runner.Manager {
+	t.Helper()
 	conn, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "control.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +66,7 @@ func newCLIRunner(t *testing.T) *runner.Manager {
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		_ = outbound.ServeWithInfo(context.WithoutCancel(t.Context()), socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work}), outbound.Ready{CLIHostKey: "remote-host"}, "")
+		_ = outbound.ServeWithInfo(context.WithoutCancel(t.Context()), socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work}), outbound.Ready{CLIHostKey: "remote-host"}, loginPath)
 	}()
 	t.Cleanup(func() {
 		_ = socket.CloseNow()

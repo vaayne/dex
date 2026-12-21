@@ -11,9 +11,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/MichaelKinsy/PiG/ai"
-	"github.com/recally-io/dex/internal/cliproc"
 	"github.com/recally-io/dex/internal/runner"
 	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/recally-io/dex/oar"
 )
 
 // CLIUnknownOutcome warns that a sent prompt may have changed the project.
@@ -89,7 +89,7 @@ func (a *Bots) PromptCLI(ctx context.Context, binding CLIBinding, prompt CLIProm
 			return "", "The original local CLI host, home, or project directory is unavailable."
 		}
 		if old := binding.ProcessGroup; old != 0 {
-			if cliproc.GroupExists(old) {
+			if oar.GroupExists(old) {
 				return "", CLIPreviousProcess
 			}
 			if err := hooks.SetGroup(ctx, old, 0); err != nil {

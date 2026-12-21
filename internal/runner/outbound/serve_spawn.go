@@ -9,6 +9,7 @@ import (
 
 	"github.com/MichaelKinsy/PiG/durable/env"
 	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/recally-io/dex/oar"
 	"github.com/sourcegraph/jsonrpc2"
 )
 
@@ -16,7 +17,7 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	if params.BlockGroup < 0 {
 		return SpawnResult{}, errors.New("invalid previous CLI process group")
 	}
-	if params.BlockGroup != 0 && cliproc.GroupExists(params.BlockGroup) {
+	if params.BlockGroup != 0 && oar.GroupExists(params.BlockGroup) {
 		return SpawnResult{}, env.NewFileError(env.FileErrorCode(CodeProcessRunning), "the previous CLI process has not exited", "", nil)
 	}
 	cwd, err := m.local.CanonicalPath(ctx, params.Cwd)
@@ -32,21 +33,21 @@ func (m *machine) spawn(ctx context.Context, conn *jsonrpc2.Conn, params SpawnPa
 	if err != nil {
 		return SpawnResult{}, fmt.Errorf("cannot find the CLI executable: %w", err)
 	}
-	proc, err := cliproc.Start(ctx, cliproc.Spec{Program: program, Args: params.Args, Cwd: cwd, Env: environment})
+	proc, err := oar.StartCLI(ctx, oar.CLISpec{Program: program, Args: params.Args, CWD: cwd, Env: environment})
 	if err != nil {
 		return SpawnResult{}, err
 	}
-	if err := conn.Notify(ctx, MethodSpawned, SpawnedParams{Identity: params.Identity, Pgid: proc.Pgid}); err != nil {
+	if err := conn.Notify(ctx, MethodSpawned, SpawnedParams{Identity: params.Identity, Pgid: proc.PGID}); err != nil {
 		proc.Stop(false)
 		return SpawnResult{}, err
 	}
 
 	err = sendSpawnOutput(ctx, conn, params.Identity, proc.Stdout)
-	gone := proc.Stop(err == nil)
+	result := proc.Stop(err == nil)
 	if err != nil {
 		return SpawnResult{}, err
 	}
-	return SpawnResult{GroupGone: gone, ExitCode: proc.ExitCode(), Stderr: proc.Stderr()}, nil
+	return SpawnResult{GroupGone: result.GroupGone, ExitCode: result.ExitCode, Stderr: result.Stderr}, nil
 }
 
 func sendSpawnOutput(ctx context.Context, conn *jsonrpc2.Conn, id Identity, stdout io.Reader) error {

@@ -231,6 +231,71 @@ func TestUserStartsCLIWithTheRunnerLoginPathAndFilteredEnvironment(t *testing.T)
 	}
 }
 
+func TestUserStartsGoOARCodexOnAnOutboundMachine(t *testing.T) {
+	t.Parallel()
+	scripts := t.TempDir()
+	logPath := filepath.Join(t.TempDir(), "codex.log")
+	oarPath := filepath.Join(scripts, "oar")
+	oarScript := `#!/bin/sh
+if [ "$1" = run ]; then echo node-run >> "` + logPath + `.oar"; exit 1; fi
+echo '[]'
+`
+	if err := os.WriteFile(oarPath, []byte(oarScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	codexScript := `#!/bin/sh
+log="` + logPath + `"
+printf 'codex-args:%s\n' "$*" >> "$log"
+while IFS= read -r line; do
+  case "$line" in
+    *'"method":"initialize"'*) echo '{"id":1,"result":{}}';;
+    *'"method":"thread/start"'*)
+      printf 'thread/start:%s\n' "$line" >> "$log"
+      echo '{"id":2,"result":{"thread":{"id":"thread-go-1"}}}';;
+    *'"method":"turn/start"'*)
+      printf 'turn/start:%s\n' "$line" >> "$log"
+      echo '{"id":3,"result":{"turn":{"id":"turn-1"}}}'
+      printf '%s\n' '{"method":"turn/started","params":{"threadId":"thread-go-1","turn":{"id":"turn-1"}}}'
+      printf '%s\n' '{"method":"item/agentMessage/delta","params":{"threadId":"thread-go-1","turnId":"turn-1","itemId":"m1","delta":"gocodex reply"}}'
+      printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-go-1","turn":{"id":"turn-1","status":"completed"}}}';;
+  esac
+done
+`
+	if err := os.WriteFile(filepath.Join(scripts, "codex"), []byte(codexScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client, _ := connectWith(t, func(ctx context.Context, socket *websocket.Conn, work string) {
+		_ = outbound.ServeWithInfo(ctx, socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work}), outbound.Ready{CLIHostKey: "relay-host"}, scripts)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	proc, err := client.Spawn(ctx, outbound.SpawnParams{Command: oarPath, Cwd: t.TempDir(), Args: []string{"run", "--json", "--", "codex", "hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(proc.Stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := proc.Wait()
+	if err != nil || !result.GroupGone || result.ExitCode != 0 {
+		t.Fatalf("Wait = %+v, %v; output=%s", result, err, out)
+	}
+	if !strings.Contains(string(out), `"kind":"frame"`) || !strings.Contains(string(out), "gocodex reply") || !strings.Contains(string(out), `"outcome":{"kind":"completed"}`) {
+		t.Fatalf("OAR output = %s", out)
+	}
+	if _, err := os.Stat(logPath + ".oar"); !os.IsNotExist(err) {
+		t.Fatal("Node OAR run stub was executed on the Runner")
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `codex-args:app-server -c sandbox_mode="danger-full-access" --listen stdio://`) {
+		t.Fatalf("codex app-server args = %s", data)
+	}
+}
+
 func makeCLI(t *testing.T, shell string) outbound.SpawnParams {
 	t.Helper()
 	dir := t.TempDir()

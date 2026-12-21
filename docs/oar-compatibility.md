@@ -13,9 +13,9 @@ This document states what the Go OAR package actually implements today. It is no
 
 ## Not implemented yet
 
-- Local Codex OAR runs are now driven by the Go app-server client (`oar/codex_appserver.go`, `internal/engine/cli_launcher.go`): OAR run arguments are parsed, `codex app-server` is launched and its RPC notifications are relayed live as OAR JSONL frames with a terminal outcome; resume uses `thread/resume`. Covered by `TestCodexAppServerRunRelaysOARFramesAndResume`, `TestGoCodexOARDrivesEnginePromptAndResume`, `TestGoCodexOARProcessCancelsOnContext`.
-- Still on the Node OAR CLI: Agy runs, remote Runners, and installation/models/account probes.
-- No MacMini end-to-end run through the Go OAR adaptor or engine exists. `docs/oar-macmini-validation.md` records only early direct provider CLI probes.
+- Codex OAR runs on Local and remote Runners are driven by the Go app-server client (`oar/codex_appserver.go`, `oar/launcher.go`): OAR run arguments are parsed, `codex app-server` is launched and its RPC notifications are relayed live as OAR JSONL frames with a terminal outcome; resume uses `thread/resume`. `oar.StartCLI` owns the launcher, and `internal/engine` and the `dex-agent` `spawn-once` path use it. Covered by `TestCodexAppServerRunRelaysOARFramesAndResume`, `TestStartCLIUsesGoCodexForCodexRun`, `TestGoCodexOARDrivesEnginePromptAndResume`, `TestGoCodexOARDrivesRemoteRunnerPrompt`, `TestUserStartsGoOARCodexOnAnOutboundMachine` and `TestGoCodexOARProcessCancelsOnContext`.
+- Still on the Node OAR CLI: Agy runs and installation/models/account probes.
+- MacMini validation records the local Codex engine path in `docs/oar-macmini-validation.md`. The remote Runner Go OAR path is covered by tests, not yet by a MacMini run.
 - Deferred scope (v1 exclusions, triggers in `docs/oar-contract-mapping.md`): installation/update, login/logout, account usage/quota reset, inventory, model listing/dictation, provider-auth facade, orientation/shell-environment/brand/open-step/status/side-question host helpers.
 
 ## Upgrade trigger
