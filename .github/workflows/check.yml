@@ -31,6 +31,7 @@ jobs:
       - run: prek validate-config prek.toml
       - run: dprint check
       - run: .mise/scripts/check-testpolicy
+      - run: node --test .mise/scripts/go-affected-packages.test.mjs
       - run: mise run generate --check
       - run: git diff --check
 

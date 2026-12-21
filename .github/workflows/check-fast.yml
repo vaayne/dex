@@ -28,6 +28,7 @@ jobs:
       - run: prek validate-config prek.toml
       - run: dprint check
       - run: .mise/scripts/check-testpolicy
+      - run: node --test .mise/scripts/go-affected-packages.test.mjs
       - run: mise run generate --check
       - run: git diff --check
 
@@ -93,11 +94,13 @@ jobs:
       - run: .mise/scripts/check-native-colors
 
   go:
-    name: Go lint and build
+    name: Go lint, build, and tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
       - uses: jdx/mise-action@v5.6.0
         with:
           install: true
@@ -113,4 +116,13 @@ jobs:
             go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-test-${{ runner.os }}-
       - run: mise run install
-      - run: mise run check go static
+      - name: Go lint, build, and incremental tests
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+          else
+            base="${{ github.event.before }}"
+            head="${{ github.sha }}"
+          fi
+          mise run check go changed "$base" "$head"
