@@ -56,7 +56,7 @@ func checkCLIToolCancellation(t *testing.T, code bool) {
 	if err := catalog.compile(); err != nil {
 		t.Fatal(err)
 	}
-	grant, revoke := bridge.grant(t.Context(), map[string]cliMCPTool{tool.name: catalog.tools[registration]}, TaskContext{BotID: "default", SourceRequestID: "active-turn"}, vault.Snapshot{}, "dex", server.URL, t.TempDir())
+	grant, revoke := bridge.grant(t.Context(), map[string]cliMCPTool{tool.name: catalog.tools[registration]}, TaskContext{BotID: "default", SourceRequestID: "active-turn"}, vault.Snapshot{}, "dex", server.URL, t.TempDir(), "")
 	defer revoke()
 	token := grant.token
 
@@ -131,7 +131,7 @@ func TestCLIGrantServesModernAndLegacyMCPClients(t *testing.T) {
 	if err := catalog.compile(); err != nil {
 		t.Fatal(err)
 	}
-	grant, revoke := bridge.grant(t.Context(), map[string]cliMCPTool{tool.name: catalog.tools[registration]}, TaskContext{BotID: "default", SourceRequestID: "active-turn"}, vault.Snapshot{}, "dex", server.URL, t.TempDir())
+	grant, revoke := bridge.grant(t.Context(), map[string]cliMCPTool{tool.name: catalog.tools[registration]}, TaskContext{BotID: "default", SourceRequestID: "active-turn"}, vault.Snapshot{}, "dex", server.URL, t.TempDir(), "")
 	defer revoke()
 	token := grant.token
 

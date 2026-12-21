@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -43,9 +44,117 @@ func (s *Service) Compact(ctx context.Context, botID string, sessionID int64, in
 		return err
 	}
 	if options.CLI {
-		return ErrCLICompact
+		return s.compactCLI(ctx, botID, sessionID, instructions, requestID)
 	}
 	return s.runAction(ctx, botID, sessionID, requestID, &instructions)
+}
+
+func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64, instructions, requestID string) error {
+	unlock, err := s.lockSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if s.leaseUntil.Load() != 0 {
+		return engine.ErrMaintenance
+	}
+	conv, err := s.nonDreamSession(ctx, botID, sessionID)
+	if err != nil {
+		return err
+	}
+	if conv.AbortPending != 0 {
+		return ErrSessionBusy
+	}
+	bot, err := s.q.GetBot(ctx, botID)
+	if err != nil {
+		return err
+	}
+	options, err := s.admissionOptions(ctx, s.q, bot, conv)
+	if err != nil {
+		return err
+	}
+	if !options.CLI {
+		return ErrSessionBusy
+	}
+	provider, err := s.q.GetProvider(ctx, options.Model.Provider)
+	if err != nil || !engine.UsesDexOAR(provider.Command) {
+		return ErrCLICompact
+	}
+	binding, err := s.q.GetCliBinding(ctx, conv.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNothingToCompact
+	}
+	if err != nil {
+		return err
+	}
+	if !binding.ExternalID.Valid || binding.ExternalID.String == "" ||
+		binding.ProviderID != provider.ID || binding.Command != provider.Command ||
+		binding.Runtime != provider.Args || binding.RunnerID != cliRunnerID(provider) {
+		return ErrNothingToCompact
+	}
+	if requestID != "" {
+		receipt, err := s.q.GetOperation(ctx, requestID)
+		if err == nil {
+			var prior compactResult
+			if receipt.Action != "compact" || receipt.SessionID != sessionID ||
+				json.Unmarshal([]byte(receipt.Result), &prior) != nil || prior.Instructions != instructions {
+				return ErrOperationID
+			}
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	cliBinding := engine.CLIBinding{
+		Command:    provider.Command,
+		Runtime:    provider.Args,
+		RunnerID:   binding.RunnerID,
+		HostKey:    binding.HostKey,
+		Cwd:        binding.Cwd,
+		ExternalID: binding.ExternalID.String,
+	}
+	ref := engine.Ref{BotID: botID}
+	if conv.ExecutionID.Valid {
+		ref.ID = conv.ExecutionID.Int64
+	}
+	outcome, err := s.engine.CompactDexOAR(ctx, ref, cliBinding, provider.ID)
+	if errors.Is(err, engine.ErrDexOARUnsupportedControl) {
+		return ErrCLICompact
+	}
+	if err != nil {
+		return err
+	}
+	if outcome.Kind != "completed" {
+		if outcome.Kind == "rejected" && outcome.Code == "busy" {
+			return engine.ErrBusy
+		}
+		return fmt.Errorf("OAR compaction %s: %s", outcome.Kind, cmp.Or(outcome.Reason, outcome.Code, "did not complete"))
+	}
+	if requestID != "" {
+		result, err := json.Marshal(compactResult{Instructions: instructions})
+		if err != nil {
+			return err
+		}
+		s.writeMu.Lock()
+		created, err := s.q.CreateOperation(ctx, sqlc.CreateOperationParams{Key: requestID, BotID: botID, SessionID: sessionID, Action: "compact", Result: string(result)})
+		s.writeMu.Unlock()
+		if err != nil {
+			return err
+		}
+		if created == 0 {
+			receipt, err := s.q.GetOperation(ctx, requestID)
+			if err != nil {
+				return err
+			}
+			var prior compactResult
+			if receipt.Action != "compact" || receipt.SessionID != sessionID ||
+				json.Unmarshal([]byte(receipt.Result), &prior) != nil || prior.Instructions != instructions {
+				return ErrOperationID
+			}
+		}
+	}
+	s.signal(sessionID)
+	return nil
 }
 
 // runAction executes Continue or Compact on a writable native session.

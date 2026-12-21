@@ -331,7 +331,11 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	if err != nil {
 		return nil, err
 	}
-	bridge, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir)
+	var existingToken string
+	if UsesDexOAR(pin.Command) && source.ConversationID != 0 {
+		existingToken = b.dexOARBridgeToken(Ref{BotID: source.BotID, ID: source.ConversationID}, command, endpoint)
+	}
+	bridge, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir, existingToken)
 	if bridge != nil {
 		pin.bridge = bridge
 		bridge.prompt, bridge.routing = prompt, cliToolRouting(tools)
@@ -348,7 +352,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	return revoke, nil
 }
 
-func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source TaskContext, secrets vault.Snapshot, command, endpoint, dataDir string) (*cliBridge, func()) {
+func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source TaskContext, secrets vault.Snapshot, command, endpoint, dataDir, existingToken string) (*cliBridge, func()) {
 	if a.lifetime.Err() != nil {
 		return nil, nil
 	}
@@ -364,15 +368,19 @@ func (a *CLIMCP) grant(ctx context.Context, tools map[string]cliMCPTool, source 
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
 	cliMetaTools{tools: tools, source: source, secrets: secrets, gate: a.gate, dataDir: dataDir}.register(ctx, server)
-	random := make([]byte, 32)
-	_, _ = rand.Read(random)
-	token := cliproc.CLIMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
+	token := existingToken
+	if token == "" {
+		random := make([]byte, 32)
+		_, _ = rand.Read(random)
+		token = cliproc.CLIMCPTokenPrefix + base64.RawURLEncoding.EncodeToString(random)
+	}
 	hash := sha256.Sum256([]byte(token))
-	a.grants.Store(hash, cliMCPGrant{ctx: ctx, server: server})
+	grant := &cliMCPGrant{ctx: ctx, server: server}
+	a.grants.Store(hash, grant)
 	return &cliBridge{command: command, url: endpoint, token: token}, func() {
 		stop()
 		cancel()
-		a.grants.Delete(hash)
+		a.grants.CompareAndDelete(hash, grant)
 	}
 }
 
@@ -380,8 +388,8 @@ func (a *CLIMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	value, found := a.grants.Load(sha256.Sum256([]byte(token)))
-	grant, _ := value.(cliMCPGrant)
-	if !bearer || !found || grant.ctx.Err() != nil || a.lifetime.Err() != nil {
+	grant, _ := value.(*cliMCPGrant)
+	if !bearer || !found || grant == nil || grant.ctx.Err() != nil || a.lifetime.Err() != nil {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		http.Error(w, "An active CLI turn token is required.", http.StatusUnauthorized)
 		return
