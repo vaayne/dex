@@ -383,69 +383,34 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 	}
 }
 
+// API returns a typed API wrapper backed by this client.
+func (c *Client) API() *API {
+	return NewAPI(c)
+}
+
 // Ping verifies daemon health and returns runtime metadata.
 func (c *Client) Ping(ctx context.Context) (PingResult, error) {
-	var res PingResult
-	err := c.Call(ctx, "ping", nil, &res)
-	return res, err
+	return c.API().Ping(ctx)
 }
 
 // Installation probes runtime installation status and declared capabilities.
 func (c *Client) Installation(ctx context.Context, runtimeID string, timeout time.Duration) ([]InstallationReport, error) {
-	params := struct {
-		RuntimeID string `json:"runtimeId,omitempty"`
-		TimeoutMS int64  `json:"timeoutMs,omitzero"`
-	}{
-		RuntimeID: runtimeID,
-		TimeoutMS: timeout.Milliseconds(),
-	}
-	var res []InstallationReport
-	err := c.Call(ctx, "runtime.installation", params, &res)
-	return res, err
+	return c.API().Installation(ctx, runtimeID, timeout)
 }
 
 // AccountStatus probes authentication status for one or all runtimes.
 func (c *Client) AccountStatus(ctx context.Context, runtimeID string, timeout time.Duration) ([]AccountStatusReport, error) {
-	params := struct {
-		RuntimeID string `json:"runtimeId,omitempty"`
-		TimeoutMS int64  `json:"timeoutMs,omitzero"`
-	}{
-		RuntimeID: runtimeID,
-		TimeoutMS: timeout.Milliseconds(),
-	}
-	var res []AccountStatusReport
-	err := c.Call(ctx, "runtime.accountStatus", params, &res)
-	return res, err
+	return c.API().AccountStatus(ctx, runtimeID, timeout)
 }
 
 // AccountUsage fetches account usage details for one runtime.
 func (c *Client) AccountUsage(ctx context.Context, runtimeID string, timeout time.Duration) (AccountUsageReport, error) {
-	params := struct {
-		RuntimeID string `json:"runtimeId"`
-		TimeoutMS int64  `json:"timeoutMs,omitzero"`
-	}{
-		RuntimeID: runtimeID,
-		TimeoutMS: timeout.Milliseconds(),
-	}
-	var res AccountUsageReport
-	err := c.Call(ctx, "runtime.accountUsage", params, &res)
-	return res, err
+	return c.API().AccountUsage(ctx, runtimeID, timeout)
 }
 
 // Models lists available models for one runtime in cwd.
 func (c *Client) Models(ctx context.Context, runtimeID, cwd string, timeout time.Duration) (ModelsReport, error) {
-	params := struct {
-		RuntimeID string `json:"runtimeId"`
-		Cwd       string `json:"cwd,omitempty"`
-		TimeoutMS int64  `json:"timeoutMs,omitzero"`
-	}{
-		RuntimeID: runtimeID,
-		Cwd:       cwd,
-		TimeoutMS: timeout.Milliseconds(),
-	}
-	var res ModelsReport
-	err := c.Call(ctx, "runtime.models", params, &res)
-	return res, err
+	return c.API().Models(ctx, runtimeID, cwd, timeout)
 }
 
 // OpenSession opens a runtime session. If onEvent is non-nil, it is registered under
@@ -477,47 +442,32 @@ func (c *Client) OpenSession(ctx context.Context, params OpenParams, onEvent fun
 
 // Input sends prompt, steer, or queue input to an open session.
 func (c *Client) Input(ctx context.Context, params InputParams) (ControlOutcome, error) {
-	var res ControlOutcome
-	err := c.Call(ctx, "session.input", params, &res)
-	return res, err
+	return c.API().Input(ctx, params)
 }
 
 // Compact triggers native manual compaction on an open session.
 func (c *Client) Compact(ctx context.Context, params CompactParams) (CompactOutcome, error) {
-	var res CompactOutcome
-	err := c.Call(ctx, "session.compact", params, &res)
-	return res, err
+	return c.API().Compact(ctx, params)
 }
 
 // Configure updates model or reasoning effort between turns on an open session.
 func (c *Client) Configure(ctx context.Context, params ConfigureParams) (ControlOutcome, error) {
-	var res ControlOutcome
-	err := c.Call(ctx, "session.configure", params, &res)
-	return res, err
+	return c.API().Configure(ctx, params)
 }
 
 // Withdraw removes a held queued input from an open session.
 func (c *Client) Withdraw(ctx context.Context, params WithdrawParams) (ControlOutcome, error) {
-	var res ControlOutcome
-	err := c.Call(ctx, "session.withdraw", params, &res)
-	return res, err
+	return c.API().Withdraw(ctx, params)
 }
 
 // StopTask stops one native background task within an open session.
 func (c *Client) StopTask(ctx context.Context, params StopTaskParams) (ControlOutcome, error) {
-	var res ControlOutcome
-	err := c.Call(ctx, "session.stopTask", params, &res)
-	return res, err
+	return c.API().StopTask(ctx, params)
 }
 
 // Abort interrupts the active turn on an open session.
 func (c *Client) Abort(ctx context.Context, handleID string) (ControlOutcome, error) {
-	params := struct {
-		HandleID string `json:"handleId"`
-	}{HandleID: handleID}
-	var res ControlOutcome
-	err := c.Call(ctx, "session.abort", params, &res)
-	return res, err
+	return c.API().Abort(ctx, handleID)
 }
 
 // CloseSession closes an open session and removes its event listener.

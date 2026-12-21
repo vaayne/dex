@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"context"
+	jsonv1 "encoding/json"
 	json "encoding/json/v2"
 	"errors"
 	"slices"
@@ -27,6 +28,12 @@ const (
 	MethodCancel = "cancel"
 
 	CapCLIMCPFile = "cli-mcp-file"
+
+	CapDexOAR                 = "dex-oar"
+	MethodDexOARCall          = "dexoar-call"
+	MethodDexOAREvent         = "dexoar-event"
+	CodeDexOARNodeNotFound    = "dexoar-node-not-found"
+	CodeDexOARNodeUnsupported = "dexoar-node-unsupported"
 
 	MethodCLIGroupExists = "cli-group-exists"
 
@@ -167,6 +174,33 @@ type SpawnResult struct {
 	Stderr    string `json:"stderr,omitempty"`
 	GroupGone bool   `json:"groupGone"`
 	ExitCode  int    `json:"exitCode"`
+}
+
+// DexOARError carries a JSON-RPC error returned by the remote dex-oar daemon.
+type DexOARError struct {
+	Code    int               `json:"code"`
+	Message string            `json:"message"`
+	Data    jsonv1.RawMessage `json:"data,omitempty"`
+}
+
+// DexOARCallParams forwards one dex-oar JSON-RPC 2.0 request to the machine.
+type DexOARCallParams struct {
+	Identity
+	Method string            `json:"method"`
+	Params jsonv1.RawMessage `json:"params,omitempty"`
+}
+
+// DexOARCallResult carries either the raw JSON-RPC result or error from dex-oar.
+type DexOARCallResult struct {
+	Result jsonv1.RawMessage `json:"result,omitempty"`
+	Error  *DexOARError      `json:"error,omitempty"`
+}
+
+// DexOAREventParams carries one session.event notification from the remote dex-oar daemon.
+type DexOAREventParams struct {
+	HandleID  string            `json:"handleId"`
+	SessionID string            `json:"sessionId"`
+	Event     jsonv1.RawMessage `json:"event"`
 }
 
 // OutputParams carries command output. Stream is stdout or stderr.
