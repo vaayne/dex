@@ -23,7 +23,10 @@ if git grep -nF '@base-ui/react' -- 'src/*.ts' 'src/*.tsx' 'src/*.css' ':!src/co
   exit 1
 fi
 # OAR uses --line with a space before its argument. CSS declarations and var() references use punctuation.
-if git grep -nE -- '--line(-|[[:space:]]*[:,)]|\b[^[:space:]]|$)|--(ink|surface|canvas|page|inset|hover|field|stripe|dex-accent)(-|:|\b)|\b(text|bg|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-((ink|line|surface|canvas|page|inset|hover|field|stripe|dex-accent)(-|\b))|shadow-(hairline|btn|overlay|inset-field)' src; then
+# Match the full shadow-inset-card name, including in its CSS aliases.
+# Filter by match so legacy tokens on the same line still fail.
+legacy_tokens=$(git grep --no-color --line-number --only-matching -E -- '--line(-|[[:space:]]*[:,)]|\b[^[:space:]]|$)|--(ink|surface|canvas|page|inset|hover|field|stripe|dex-accent)(-|:|\b)|\b(text|bg|border(-[trblxy])?|ring|outline|divide|decoration|fill|stroke|from|to|via|placeholder|caret|accent|shadow)-((ink|line|surface|canvas|page|inset|hover|field|stripe|dex-accent)(-|\b))|\bshadow-inset-card[[:alnum:]_-]*|shadow-(hairline|btn|overlay|inset-field)' src) || [[ $? -eq 1 ]]
+if [[ -n "$legacy_tokens" ]] && grep -vE ':shadow-inset-card$' <<< "$legacy_tokens"; then
   echo 'legacy web token found' >&2
   exit 1
 fi

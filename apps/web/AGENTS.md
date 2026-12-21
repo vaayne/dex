@@ -29,7 +29,14 @@ Compose the stock shadcn components in `src/components/ui/` (including
 `collapsible.tsx`, `trace.tsx`, `button.tsx`, and `status-badge.tsx`) in
 domain components. Use `Button` for actions and `StatusBadge` for task and
 session state labels. Pass a state label when business wording differs from
-the shared default. Keep route logic outside `ui/`. Do not add new primitives,
+the shared default. Keep stock `ui/*.tsx` files unchanged when you change a
+skin. Put shared primitive skins in `src/styles.css` through `[data-slot]`
+and, for Button, `[data-emphasis]`. Use the exact selector
+`[data-slot="switch"][data-size="default"]` for the 38 × 22px optical track.
+Keep its touch target at least 44 × 44px.
+
+Keep `Tray`, `InsetCard`, `ScrollFade`, and route logic in the business
+component layer outside `ui/`. Do not add new primitives,
 direct icon packages, or token aliases. Place pages in `FramedPage` or
 `MainPane` from `src/components/page.tsx`. Use the wrappers in
 `src/components/dialog.tsx`, `confirm.tsx`, `shell.tsx`, and `icon-button.tsx`
@@ -59,6 +66,17 @@ or zero for Tailwind durations and delays. Only Button sets `data-emphasis`.
 Pair `outline-none` with a `focus-visible` treatment on controls. The dev-only
 `/design-preview` route composes the shipped primitives for review and is
 absent from production builds.
+
+Use `font-display` for large page titles, the Chat welcome heading, Board
+group titles and KPI numbers, and Markdown h1–h3. Use the UI sans stack for
+forms, buttons, sidebar rows, body text, and Trace.
+
+Use `shadow-pane` on the standalone desktop browser canvas,
+`shadow-inset-card` on an `InsetCard` inside a `Tray`, and
+`shadow-composer` on the floating composer. Apply `shadow-primary` in the
+shared primary and accent Button skin. Reserve `shadow-card` for the
+floating surfaces that the design lint permits. Use generated shadow
+variables for CSS shadow declarations.
 
 `src/styles.css` owns shared styles and imports generated semantic colors. Use
 its tokens and the font stacks in [DESIGN.md](../../DESIGN.md). `src/components/theme.tsx` applies the system

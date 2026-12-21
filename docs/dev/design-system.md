@@ -6,10 +6,10 @@ and shows which checks each host can run.
 
 ## Starting point
 
-- [Web foundation](../../apps/web/components.json): shadcn base-luma, Radix gray,
-  Base UI, Tailwind v4, and Lucide. [Page layout](../../apps/web/src/components/page.tsx)
-  uses `FramedPage` and `MainPane`. [Theme JSON](../../apps/web/theme/tokens.json)
-  generates the [Web colors](../../apps/web/theme/tokens.gen.css) and the
+- The [Web foundation](../../apps/web/components.json) uses shadcn base-luma,
+  Base UI, Tailwind v4, and Lucide. The [theme source](../../apps/web/theme/tokens.json)
+  defines the warm Radix palette for the
+  [Web CSS](../../apps/web/theme/tokens.gen.css) and
   [native colors](../../apps/native/internal/theme/tokens_gen.go).
 - [Modal](../../apps/web/src/components/dialog.tsx) checks for a pending
   save and handles native Back. The Automation form uses `AdaptiveOverlay`:
@@ -43,7 +43,11 @@ it does not demonstrate read state or selection.
    upstream skills.
 2. **Theme and host.** Edit `tokens.json` and run `mise run generate theme`
    to update Web CSS and native sRGB tokens. `mise run generate --check theme` checks
-   both artifacts without rewriting them. `styles.css` owns shared layout.
+   both artifacts without rewriting them. [styles.css](../../apps/web/src/styles.css)
+   owns the font stacks, shadow aliases, and shared `[data-slot]` skins.
+   Keep stock `components/ui/*.tsx` files intact. Use `FramedPage` and
+   `MainPane` from [page.tsx](../../apps/web/src/components/page.tsx).
+   Keep `Tray`, `InsetCard`, and `ScrollFade` in the business component layer.
    The [native client contract](native-client.md#phase-2-os-services) defines
    the platform, focus, geometry, and appearance signals.
 3. **Interaction.** Add `AdaptiveOverlay` at `components/dialog.tsx`. Keep
@@ -114,6 +118,16 @@ On Linux, run `mise run dev:screenshots`, `mise run check web`,
 Run `mise run e2e` for Web interaction changes. Netcup has no Apple runner
 or SSH access to one. It also has no Android SDK or device.
 
+For the Atelier review, compare Light and Dark at the same viewport and
+with the same data. Check the floating canvas in a standalone desktop
+browser and the full-bleed canvas on Mobile and embedded hosts. Capture
+the Chat welcome state, transcript, composer, question receipt at
+390 × 450px, Board KPI cards and trays, and the Settings Switch.
+Measure contrast across primary gradients in every state. Check that the
+Switch keeps a 44 × 44px touch target and that ScrollFade clears visible
+keyboard focus. Check reduced motion and forced colors in the browser.
+Use real hosts for macOS vibrancy and mobile keyboard and safe-area behavior.
+
 | Host         | What to verify                                                                                                                                              |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Netcup Linux | Chromium checks layout and behavior in simulated hosts. The native task cross-vets Darwin arm64. A Go cross-vet for Android does not check Java or the APK. |
@@ -136,6 +150,14 @@ and negative fixtures. The native job runs `--self-test-native` without
 Web dependencies. Rendered rules (actual sizes, alignment, focus,
 dynamic type, reduced motion) belong to the browser contracts below, and
 subjective visual judgment to screenshots on real devices.
+
+The Web lint permits named `font-display`, `shadow-pane`,
+`shadow-inset-card`, `shadow-composer`, and `shadow-primary` utilities.
+It limits `shadow-card` to three approved floating surfaces. It checks
+the font scale independently of the font family. Browser checks cover
+display font placement and surface roles. The size exception for
+`[data-slot="switch"][data-size="default"]` applies only to
+`width: 38px` and `height: 22px` in `apps/web/src/styles.css`.
 
 | Rule domain                | Checker / test                                                                   | Platforms                     | Not covered by automation                           |
 | :------------------------- | :------------------------------------------------------------------------------- | :---------------------------- | :-------------------------------------------------- |
