@@ -119,12 +119,12 @@ export function IntegrationsPage({
         mode === "mcp" && !isEmbeddedNativeMobile() ? (
           <Button
             size="sm"
-
             aria-label="Add MCP server"
-            className="max-sm:px-2 max-sm:text-xs dex-touch:h-10 dex-touch:rounded-lg"
+            className="max-sm:size-11 max-sm:px-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             onClick={(event) => openMcp(event.currentTarget)}
           >
-            <Plus aria-hidden /> Add MCP server
+            <Plus aria-hidden />
+            <span className="max-sm:sr-only">Add MCP server</span>
           </Button>
         ) : undefined
       }

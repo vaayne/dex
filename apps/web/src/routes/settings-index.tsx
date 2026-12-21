@@ -17,7 +17,9 @@ export function SettingsIndexPage() {
         </Section>
       ) : null}
       <Section title="Appearance">
-        <AppearanceSegments />
+        <Panel className="p-3">
+          <AppearanceSegments />
+        </Panel>
       </Section>
       <Panel className="divide-y divide-border dex-touch:rounded-dex-group dex-touch:bg-card">
         {globalPages.map(({ to, label, summary, icon: Icon }) => (

@@ -97,12 +97,15 @@ export const rowLinkClass = cn(
 export function ReasonTag({ children, muted = false }: { children: React.ReactNode; muted?: boolean }) {
   return (
     <span
-      className={
-        muted
-          ? "shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-          : "shrink-0 rounded-sm bg-orange-tint px-1.5 py-0.5 text-xs font-medium text-orange"
-      }
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-xs",
+        muted ? "bg-muted text-muted-foreground" : "bg-orange-tint font-medium text-orange",
+      )}
     >
+      <span
+        aria-hidden
+        className={cn("size-1.5 shrink-0 rounded-full", muted ? "bg-muted-foreground" : "bg-orange-solid")}
+      />
       {children}
     </span>
   );

@@ -79,11 +79,20 @@ export function Runners({ desktopRunnerId }: { desktopRunnerId?: string }) {
       action={
         <div className="flex flex-wrap items-center gap-2">
           {sshHosts.length > 0 ? (
-            <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              onClick={() => setImportOpen(true)}
+            >
               Import SSH config
             </Button>
           ) : null}
-          <Button size="sm" onClick={() => setDialog("new")}>
+          <Button
+            size="sm"
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
+            onClick={() => setDialog("new")}
+          >
             Add Runner
           </Button>
         </div>
@@ -354,19 +363,26 @@ function RunnerCard({
         <Button
           size="xs"
           variant="outline"
+          className="max-sm:min-h-11 pointer-coarse:min-h-11"
           disabled={test.isPending || forgetHostKey.isPending}
           onClick={() => test.mutate({ path: { runnerId: env.id } })}
         >
           {test.isPending ? <Spinner /> : null}
           {test.isPending ? "Testing…" : "Test"}
         </Button>
-        <Button size="xs" variant="ghost" onClick={onEdit} aria-label={`Edit ${env.name}`}>
+        <Button
+          size="xs"
+          variant="ghost"
+          className="max-sm:min-h-11 pointer-coarse:min-h-11"
+          onClick={onEdit}
+          aria-label={`Edit ${env.name}`}
+        >
           Edit
         </Button>
         <Button
           size="xs"
           variant="ghost"
-          className="text-red"
+          className="max-sm:min-h-11 pointer-coarse:min-h-11 text-red"
           onClick={onRemove}
           aria-label={`Remove ${env.name}`}
         >
@@ -392,6 +408,7 @@ function RunnerCard({
             <Button
               size="xs"
               variant="ghost"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
               disabled={revoke.isPending}
               onClick={() => setConfirmRevoke(true)}
             >
@@ -403,6 +420,7 @@ function RunnerCard({
               <Button
                 size="xs"
                 variant="destructive"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
                 onClick={() => {
                   revoke.mutate(request);
                   setConfirmRevoke(false);
@@ -410,7 +428,12 @@ function RunnerCard({
               >
                 Disconnect and revoke
               </Button>
-              <Button size="xs" variant="ghost" onClick={() => setConfirmRevoke(false)}>
+              <Button
+                size="xs"
+                variant="ghost"
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                onClick={() => setConfirmRevoke(false)}
+              >
                 Cancel
               </Button>
             </div>

@@ -51,7 +51,7 @@ export function SettingsPage({
               key={to}
               to={to}
               aria-current={active === to ? "page" : undefined}
-              className="flex min-h-8 dex-touch:min-h-dex-target dex-touch:text-dex-detail items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-accent-foreground"
+              className="flex min-h-8 max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target dex-touch:text-dex-detail items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-accent-foreground"
             >
               <Icon className="hidden size-4 md:block" aria-hidden />
               {label}

@@ -8,7 +8,7 @@ import { sendMessage } from "../api/generated/sdk.gen";
 import { playHaptic } from "../lib/native-host";
 import { refreshBoardAttention, refreshSessions } from "../lib/queries";
 import { useContinueResult, useDismissResults, useReadResults } from "../lib/automation-results";
-import { newId } from "../lib/utils";
+import { cn, newId } from "../lib/utils";
 import { BotAvatar, BotMeta, type RowBotIdentity } from "./bot-avatar";
 import { MarkdownBody } from "./markdown-body";
 import { Failure } from "./feedback";
@@ -178,12 +178,12 @@ const resultDate = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
-function ResultTime({ at }: { at: number }) {
+function ResultTime({ at, className }: { at: number; className?: string }) {
   return (
     <time
       dateTime={new Date(at).toISOString()}
       title={shortTime(at)}
-      className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+      className={cn("shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums", className)}
     >
       {resultDate.format(at)}
     </time>
@@ -273,37 +273,40 @@ export function ResultGroupRow({
           className={`flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-2 text-left ${controlSize}`}
         >
           <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <span className="min-w-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
-                  {group.automationName}
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-start gap-2">
+              <span
+                className={cn(
+                  "min-w-0 flex-1 text-sm font-medium text-foreground [overflow-wrap:anywhere]",
+                  !expanded && "line-clamp-2",
+                )}
+              >
+                {group.automationName}
+              </span>
+              {expanded ? (
+                <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+              ) : (
+                <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {group.hasUnread ? <span className="text-xs font-medium text-orange">Unread</span> : null}
+              {group.runs.length > 1 ? (
+                <span className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                  ×{group.runs.length}
                 </span>
-                {group.hasUnread ? <span className="text-xs font-medium text-orange">Unread</span> : null}
-                {group.runs.length > 1 ? (
-                  <span className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-                    ×{group.runs.length}
-                  </span>
-                ) : null}
-                {group.hasFailure ? (
-                  <span className="rounded-sm bg-red-tint px-1.5 py-0.5 text-xs font-medium text-red">
-                    Failed
-                  </span>
-                ) : null}
-              </div>
-              <ResultTime at={latest.createdAt} />
+              ) : null}
+              {group.hasFailure ? (
+                <span className="rounded-sm bg-red-tint px-1.5 py-0.5 text-xs font-medium text-red">
+                  Failed
+                </span>
+              ) : null}
+              <ResultTime at={latest.createdAt} className="ml-auto" />
             </div>
             {!expanded && preview ? (
-              <p className="mt-1 line-clamp-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                {preview}
-              </p>
+              <p className="line-clamp-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{preview}</p>
             ) : null}
           </div>
-          {expanded ? (
-            <ChevronDown className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
-          ) : (
-            <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
-          )}
         </button>
         {!expanded ? (
           <Button

@@ -300,7 +300,7 @@ export function McpCatalog({
         {/* One menu instead of a chip strip, so no category is cut off at the window edge. */}
         <Select
           aria-label="MCP category"
-          className="h-10 rounded-lg border-transparent bg-muted/60 sm:w-52"
+          className="h-10 max-sm:min-h-11 pointer-coarse:min-h-11 rounded-lg border-transparent bg-muted/60 sm:w-52"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         >

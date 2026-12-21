@@ -1,16 +1,24 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ListFilter, Plus, X } from "lucide-react";
 import { listBotsOptions, listTasksOptions } from "../api/generated/@tanstack/react-query.gen";
 import { createTask } from "../api/generated/sdk.gen";
 import type { AutomationResultSummary, Bot, TaskSummary } from "../api/generated/types.gen";
 import { NeedsYouRows, RowBot, RowTime, rowLinkClass } from "../components/board-rows";
-import type { RowBotIdentity } from "../components/bot-avatar";
+import { BotAvatar, type RowBotIdentity } from "../components/bot-avatar";
 import { ResultGroupRow, groupResults } from "../components/board-results";
 import { Failure, Spinner } from "../components/feedback";
 import { FramedPage } from "../components/page";
 import { Button } from "../components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { StatusBadge, type StatusBadgeStatus } from "../components/ui/status-badge";
 import { ResultUpdateError, useBatchResults, useDismissResults } from "../lib/automation-results";
 import { attentionItems, boardAttentionOptions, heldEventsOptions } from "../lib/board-attention";
@@ -112,8 +120,42 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
           <span className="hidden font-mono text-xs text-muted-foreground lg:inline">
             J/K navigate · N new
           </span>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Filter by Bot"
+                  className="max-sm:min-h-11 pointer-coarse:min-h-11 max-sm:min-w-11 pointer-coarse:min-w-11"
+                >
+                  <ListFilter className="size-4" aria-hidden />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel>Filter by Bot</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={bot ?? ""}
+                onValueChange={(value) => onBotChange(value || undefined)}
+              >
+                <DropdownMenuRadioItem value="">All Bots</DropdownMenuRadioItem>
+                {bots.map((item) => (
+                  <DropdownMenuRadioItem key={item.id} value={item.id}>
+                    <BotAvatar bot={item} className="size-5 text-xs" />
+                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {bot ? (
-            <Button variant="secondary" size="sm" onClick={() => onBotChange(undefined)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              onClick={() => onBotChange(undefined)}
+            >
               <span>{botOf(bot).name}</span>
               <X className="size-3.5" aria-hidden />
             </Button>
@@ -208,7 +250,7 @@ export function BoardPage({ bot, onBotChange }: { bot?: string; onBotChange: (bo
               type="button"
               aria-expanded={showCompleted}
               onClick={() => setShowCompleted(!showCompleted)}
-              className="flex items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="flex max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
               {showCompleted ? (
                 <ChevronDown className="size-4" aria-hidden />
@@ -299,13 +341,28 @@ function BoardUpdates({
     >
       {selected.size ? (
         <div
-          className="flex flex-wrap items-center gap-2 border-b border-border py-2"
+          className="grid grid-cols-2 gap-2 border-b border-border py-2 sm:flex sm:flex-wrap sm:items-center"
           role="group"
           aria-label="Selected updates"
         >
-          <span className="mr-auto text-xs font-medium tabular-nums" role="status">
-            {selected.size} selected
-          </span>
+          <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
+            <span className="text-xs font-medium tabular-nums sm:mr-auto" role="status">
+              {selected.size} selected
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="max-sm:min-h-11 pointer-coarse:min-h-11"
+              disabled={pending}
+              onClick={(event) => {
+                returnKeyboardFocus(event);
+                batch.reset();
+                setSelection(new Set());
+              }}
+            >
+              Clear selection
+            </Button>
+          </div>
           <Button
             size="sm"
             variant="secondary"
@@ -317,25 +374,11 @@ function BoardUpdates({
           </Button>
           <Button
             size="sm"
-
             className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={pending}
             onClick={(event) => void apply("done", event)}
           >
             Mark selected done
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={pending}
-            onClick={(event) => {
-              returnKeyboardFocus(event);
-              batch.reset();
-              setSelection(new Set());
-            }}
-          >
-            Clear selection
           </Button>
         </div>
       ) : null}
@@ -449,7 +492,7 @@ function QuickAddTask({
           maxLength={160}
           disabled={create.isPending}
           onChange={(event) => setTitle(event.target.value)}
-          className="h-8 dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
+          className="h-8 max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground"
         />
         {bots.length > 0 ? (
           <select
@@ -457,7 +500,7 @@ function QuickAddTask({
             value={assigneeBotId}
             disabled={create.isPending}
             onChange={(event) => setSelected(event.target.value)}
-            className="h-8 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="h-8 max-sm:min-h-11 pointer-coarse:min-h-11 dex-touch:min-h-dex-target max-w-36 shrink-0 truncate rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors outline-none hover:border-ring/50 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {bots.map((choice) => (
               <option key={choice.id} value={choice.id}>
@@ -471,6 +514,7 @@ function QuickAddTask({
             type="submit"
             size="xs"
             variant={selectionActive ? "default" : "accent"}
+            className="max-sm:min-h-11 pointer-coarse:min-h-11"
             disabled={!canSubmit}
           >
             Add
