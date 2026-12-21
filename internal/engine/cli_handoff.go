@@ -89,6 +89,36 @@ func (h CLIHistory) LastProject() string {
 	return ""
 }
 
+// LastCLIInput returns the newest CLI input entry and its submission request ID in the active context.
+func (h CLIHistory) LastCLIInput() (entryID int64, requestID string, ok bool) {
+	for _, entry := range slices.Backward(h.view.Entries) {
+		if !isDexInputEntry(entry.Kind) {
+			continue
+		}
+		m := metadata(entry.Data)
+		if m.CLI != nil && m.RequestID != "" {
+			return int64(entry.Id), m.RequestID, true
+		}
+	}
+	return 0, "", false
+}
+
+// InputRequestID returns the submission request ID stored on entryID, or "" when absent.
+func (h CLIHistory) InputRequestID(entryID int64) string {
+	if entryID == 0 {
+		return ""
+	}
+	for _, entry := range slices.Backward(h.view.Entries) {
+		if int64(entry.Id) == entryID {
+			if isDexInputEntry(entry.Kind) {
+				return metadata(entry.Data).RequestID
+			}
+			return ""
+		}
+	}
+	return ""
+}
+
 // HasContext reports whether a replacement can carry earlier messages.
 func (h CLIHistory) HasContext() bool {
 	return len(h.lines(true)) != 0

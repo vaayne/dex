@@ -855,6 +855,7 @@ export type QueuedActions = {
   pending: boolean;
   edit: (id: string) => void;
   remove: (id: string) => void;
+  steerNow?: (id: string) => void;
 };
 
 function UserText({ text, queued }: { text: string; queued?: boolean }) {
@@ -1040,6 +1041,17 @@ function TranscriptItem({
               </span>
               {queuedActions?.ids.has(item.id) ? (
                 <>
+                  {!item.steer && queuedActions.steerNow ? (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      disabled={queuedActions.pending}
+                      title="Withdraw and send immediately as a steer"
+                      onClick={() => queuedActions.steerNow?.(item.id)}
+                    >
+                      Send now
+                    </Button>
+                  ) : null}
                   <Button
                     size="xs"
                     variant="secondary"

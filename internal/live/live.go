@@ -8,12 +8,27 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"sync"
 	"time"
 
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/session"
 )
+
+type cliEvent struct {
+	Type        string           `json:"type"`
+	Running     bool             `json:"running"`
+	Phase       string           `json:"phase,omitempty"`
+	Tool        string           `json:"tool,omitempty"`
+	Tasks       []engine.CLITask `json:"tasks,omitempty"`
+	CanStopTask bool             `json:"canStopTask,omitzero"`
+}
+
+type queueEvent struct {
+	Type  string        `json:"type"`
+	Items []engine.Item `json:"items"`
+}
 
 const heartbeat = 15 * time.Second
 
@@ -158,7 +173,58 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 		return nil
 	}
 	var watch *engine.Watch
+	var execID int64
+	var lastCLI *engine.CLILiveState
+	var lastQueue []engine.Item
 	running := false
+	emitCLI := func() error {
+		if execID == 0 {
+			return nil
+		}
+		next := h.bots.CLILiveState(engine.Ref{BotID: botID, ID: execID})
+		if next == nil {
+			if lastCLI == nil {
+				return nil
+			}
+			lastCLI = nil
+			return writeJSONEvent(writer, "cli", cliEvent{Type: "cli", Running: false})
+		}
+		if reflect.DeepEqual(lastCLI, next) {
+			return nil
+		}
+		cp := *next
+		if len(next.Tasks) > 0 {
+			cp.Tasks = append([]engine.CLITask(nil), next.Tasks...)
+		}
+		lastCLI = &cp
+		return writeJSONEvent(writer, "cli", cliEvent{
+			Type:        "cli",
+			Running:     cp.Running,
+			Phase:       cp.Phase,
+			Tool:        cp.Tool,
+			Tasks:       cp.Tasks,
+			CanStopTask: cp.CanStopTask,
+		})
+	}
+	emitQueue := func(initial bool) error {
+		items, err := h.sessions.PendingQueuedUserItems(ctx, c.ID)
+		if err != nil {
+			return err
+		}
+		if initial && len(items) == 0 {
+			lastQueue = nil
+			return nil
+		}
+		if reflect.DeepEqual(lastQueue, items) {
+			return nil
+		}
+		lastQueue = items
+		out := items
+		if out == nil {
+			out = []engine.Item{}
+		}
+		return writeJSONEvent(writer, "queue", queueEvent{Type: "queue", Items: out})
+	}
 	ownState := func() error {
 		var native *bool
 		if watch != nil {
@@ -186,12 +252,16 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 		if latest.ExecutionID == 0 {
 			return nil
 		}
+		execID = latest.ExecutionID
 		watch, err = h.bots.Watch(ctx, engine.Ref{BotID: botID, ID: latest.ExecutionID})
 		if err != nil {
 			return err
 		}
 		running = watch.Snapshot.Running
 		if err := writeEvent(writer, watch.Snapshot); err != nil {
+			return err
+		}
+		if err := emitCLI(); err != nil {
 			return err
 		}
 		return observe(watch.Snapshot)
@@ -204,6 +274,9 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 		if err := writeEvent(writer, engine.Event{Type: "snapshot", Items: []engine.Item{}}); err != nil {
 			return err
 		}
+	}
+	if err := emitQueue(true); err != nil {
+		return err
 	}
 	var noticePosition int64
 	notifications := func(initial bool) error {
@@ -254,6 +327,12 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 					if err := attach(); err != nil {
 						return err
 					}
+					if err := emitCLI(); err != nil {
+						return err
+					}
+					if err := emitQueue(false); err != nil {
+						return err
+					}
 					if err := notifications(false); err != nil {
 						return err
 					}
@@ -282,6 +361,9 @@ func (h *Hub) serve(ctx context.Context, botID string, c session.Session, sub *s
 			}
 			if event.Type == "snapshot" || event.Type == "run" {
 				running = event.Running
+				if err := emitCLI(); err != nil {
+					return err
+				}
 				if err := ownState(); err != nil {
 					return err
 				}

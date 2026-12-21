@@ -1,12 +1,22 @@
 import type {
   SessionEvent,
   ChildEvent,
+  CliTask,
   HistoryPage,
   Item,
   MessageInput,
   Retry,
   TimelineNotification,
+  UserItem,
 } from "../api/generated/types.gen";
+
+export type CliRuntimeState = {
+  running: boolean;
+  phase?: string;
+  tool?: string;
+  tasks?: CliTask[];
+  canStopTask?: boolean;
+};
 
 type SessionState = {
   items: Item[];
@@ -22,9 +32,11 @@ type SessionState = {
     head?: string;
     before?: string;
   };
+  cli?: CliRuntimeState;
+  pendingQueue: UserItem[];
 };
 
-export const emptySessionState: SessionState = { items: [], running: false };
+export const emptySessionState: SessionState = { items: [], running: false, pendingQueue: [] };
 
 export type SystemInput = Extract<Item, { kind: "session_result" | "wake" | "task_wake" }>;
 
@@ -89,6 +101,27 @@ export function applySessionEvent(state: SessionState, event: SessionEvent): Ses
       return { ...state, children };
     }
 
+    case "cli":
+      return {
+        ...state,
+        cli:
+          event.running || event.tasks?.length
+            ? {
+                running: event.running,
+                phase: event.phase,
+                tool: event.tool,
+                tasks: event.tasks,
+                canStopTask: event.canStopTask,
+              }
+            : undefined,
+      };
+
+    case "queue":
+      return {
+        ...state,
+        pendingQueue: event.items.filter((item): item is UserItem => item.kind === "user"),
+      };
+
     case "snapshot": {
       const remote = new Set(event.items.map((item) => item.id));
       const archived = state.items.filter((item) => item.entryId !== undefined && !remote.has(item.id));
@@ -100,6 +133,8 @@ export function applySessionEvent(state: SessionState, event: SessionEvent): Ses
         runTarget: event.running ? event.runTarget : undefined,
         children: state.children,
         notifications: state.notifications,
+        cli: state.cli,
+        pendingQueue: state.pendingQueue,
         retry: event.retry,
         history,
         headBefore: event.historyBefore,

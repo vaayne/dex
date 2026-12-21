@@ -1050,6 +1050,7 @@ func (s *Service) admit(ctx context.Context, p sqlc.ListPendingSubmissionsRow) (
 	if !p.AdmittedAt.Valid {
 		// Queued input runs now.
 		s.activityChanged()
+		s.signal(p.SessionID)
 	}
 	if trace != nil {
 		trace.InfoContext(ctx, "session input", "phase", "admitted", "native_conversation_id", ref.ID, "native_submission_id", sub.ID, "prior_receipt", p.AdmittedAt.Valid)

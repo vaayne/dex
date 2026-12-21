@@ -135,6 +135,8 @@ function serializeCapabilities(rt: Runtime, inst: AvailableInstallation, session
       compact: typeof session.compact === "function",
       configure: typeof session.configure === "function",
       stopTask: typeof session.stopTask === "function",
+      contextBreakdown: typeof session.contextBreakdown === "function",
+      resources: typeof session.resources === "function",
     },
   };
 }
@@ -285,11 +287,21 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       if (!cwd) throw new Error("cwd is required");
       const rt = getRuntime(runtimeId);
       const inst = await probeAvailable(rt);
+      const forkOpt =
+        params.fork === true
+          ? {}
+          : params.fork && typeof params.fork === "object" && !Array.isArray(params.fork)
+            ? (() => {
+                const through = (params.fork as Record<string, unknown>).through;
+                return typeof through === "string" && through ? { through } : {};
+              })()
+            : undefined;
       const opts: SessionOptions = {
         cwd,
         ...(typeof params.model === "string" && params.model ? { model: params.model } : {}),
         ...(typeof params.effort === "string" && params.effort ? { effort: params.effort } : {}),
         ...(typeof params.resume === "string" && params.resume ? { resume: params.resume } : {}),
+        ...(forkOpt ? { fork: forkOpt } : {}),
         ...(typeof params.appendSystemPrompt === "string" && params.appendSystemPrompt
           ? { appendSystemPrompt: params.appendSystemPrompt }
           : {}),
@@ -395,6 +407,27 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     case "session.abort": {
       const active = getSession(params.handleId);
       return safeJson(await active.session.abort());
+    }
+
+    case "session.status": {
+      const active = getSession(params.handleId);
+      return safeJson(active.session.status());
+    }
+
+    case "session.contextBreakdown": {
+      const active = getSession(params.handleId);
+      if (typeof active.session.contextBreakdown !== "function") {
+        throw new Error(`runtime ${active.runtimeId} session does not support contextBreakdown`);
+      }
+      return safeJson(await active.session.contextBreakdown());
+    }
+
+    case "session.resources": {
+      const active = getSession(params.handleId);
+      if (typeof active.session.resources !== "function") {
+        throw new Error(`runtime ${active.runtimeId} session does not support resources`);
+      }
+      return safeJson(await active.session.resources());
     }
 
     case "session.close": {

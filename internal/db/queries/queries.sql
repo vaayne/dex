@@ -161,6 +161,22 @@ JOIN sessions c ON c.id = s.session_id
 WHERE s.status = 'pending' AND (CAST(@session_id AS INTEGER) = 0 OR s.session_id = @session_id)
 ORDER BY (s.source = 'task'), s.rowid;
 
+-- name: ListSessionQueuedUserSubmissions :many
+SELECT
+    id,
+    content,
+    attachments,
+    origin,
+    when_busy,
+    created_at
+FROM submissions
+WHERE session_id = ?
+  AND source = 'user'
+  AND status = 'pending'
+  AND admitted_at IS NULL
+  AND stop_requested = 0
+ORDER BY received_at, id;
+
 -- name: ListSessionSummaries :many
 -- The sessions of one bot, and the children of its sessions that belong to another bot.
 SELECT

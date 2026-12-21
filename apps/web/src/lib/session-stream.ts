@@ -39,7 +39,7 @@ export function useSessionStream(sessionId: number, knownMain = false) {
         setState((previous) => ({ ...previous, children: undefined }));
       };
 
-      const types = ["snapshot", "item", "append", "run", "child", "notifications"];
+      const types = ["snapshot", "item", "append", "run", "child", "notifications", "cli", "queue"];
 
       const receive = (message: MessageEvent<string>) => {
         try {

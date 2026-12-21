@@ -69,6 +69,8 @@ type CLITurnHooks struct {
 	ReplaceSession func(context.Context, string) error
 	OnContextUsage func(CLIUsage)
 	OnInstructions func(string)
+	OnForkAnchor   func(string)
+	OnLiveChange   func()
 	Revoke         func()
 }
 

@@ -123,6 +123,7 @@ type CliAttempt struct {
 	SubmissionID string         `json:"submission_id"`
 	Answer       sql.NullString `json:"answer"`
 	Failure      sql.NullString `json:"failure"`
+	ForkAnchor   string         `json:"fork_anchor"`
 }
 
 type CliBinding struct {

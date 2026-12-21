@@ -435,6 +435,7 @@ describe("session transcript", () => {
       history: [],
       headBefore: undefined,
       historyBefore: undefined,
+      pendingQueue: [],
     });
   });
   test("a run handoff and a reconnect replace the exact Stop target", () => {
@@ -493,5 +494,40 @@ describe("session transcript", () => {
     expect(applySessionEvent(next, { type: "append", id: "unknown", text: "ignored" })).toEqual(next);
     expect(applySessionEvent(next, { type: "append", id: "tool", text: "ignored" })).toEqual(next);
     expect(applySessionEvent(next, { type: "run", running: false }).retry).toBeUndefined();
+  });
+
+  test("applies cli runtime phase/tasks and pending queue events", () => {
+    const withCLI = applySessionEvent(emptySessionState, {
+      type: "cli",
+      running: true,
+      phase: "tool",
+      tool: "bash",
+      canStopTask: true,
+      tasks: [{ id: "t1", type: "shell", status: "running", description: "go test" }],
+    });
+
+    expect(withCLI.cli).toEqual({
+      running: true,
+      phase: "tool",
+      tool: "bash",
+      canStopTask: true,
+      tasks: [{ id: "t1", type: "shell", status: "running", description: "go test" }],
+    });
+
+    const clearedCLI = applySessionEvent(withCLI, { type: "cli", running: false });
+    expect(clearedCLI.cli).toBeUndefined();
+
+    const withQueue = applySessionEvent(emptySessionState, {
+      type: "queue",
+      items: [
+        { kind: "user", id: "q1", text: "Second", queued: true },
+        { kind: "boundary", id: "b1", boundary: "compaction" },
+        { kind: "user", id: "q2", text: "Third", queued: true },
+      ],
+    });
+
+    expect(withQueue.pendingQueue.map((item) => item.id)).toEqual(["q1", "q2"]);
+    const afterSnap = applySessionEvent(withQueue, { type: "snapshot", running: true, items: [] });
+    expect(afterSnap.pendingQueue.map((item) => item.id)).toEqual(["q1", "q2"]);
   });
 });

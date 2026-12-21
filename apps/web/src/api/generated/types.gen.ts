@@ -1212,7 +1212,25 @@ export type SessionEvent = ({
     type: 'child';
 } & ChildEvent) | ({
     type: 'notifications';
-} & NotificationsEvent);
+} & NotificationsEvent) | ({
+    type: 'cli';
+} & CliEvent) | ({
+    type: 'queue';
+} & QueueEvent);
+
+export type CliEvent = {
+    type: 'cli';
+    running: boolean;
+    phase?: string;
+    tool?: string;
+    tasks?: Array<CliTask>;
+    canStopTask?: boolean;
+};
+
+export type QueueEvent = {
+    type: 'queue';
+    items: Array<Item>;
+};
 
 export type NotificationsEvent = {
     type: 'notifications';
@@ -1705,6 +1723,59 @@ export type CliCapabilities = {
      * True when this OAR provider supports mid-turn steering.
      */
     steer: boolean;
+    /**
+     * True when this OAR provider supports stopping individual native tasks.
+     */
+    stopTask?: boolean;
+    /**
+     * True when this OAR provider supports native session forking.
+     */
+    fork?: boolean;
+};
+
+export type CliContextItem = {
+    name: string;
+    tokens: number;
+};
+
+export type CliContextCategory = {
+    name: string;
+    tokens: number;
+    kind: string;
+    items?: Array<CliContextItem>;
+};
+
+export type CliContextBreakdown = {
+    tokens: number;
+    contextWindow: number;
+    categories: Array<CliContextCategory>;
+};
+
+export type CliResources = {
+    scope?: string;
+    rss: number;
+    processes: number;
+};
+
+export type CliTask = {
+    id: string;
+    type: string;
+    status: string;
+    description?: string;
+    background?: boolean;
+};
+
+export type CliRuntime = {
+    active: boolean;
+    running: boolean;
+    phase?: string;
+    tool?: string;
+    tasks?: Array<CliTask>;
+    canStopTask?: boolean;
+    canContextBreakdown?: boolean;
+    canResources?: boolean;
+    contextBreakdown?: CliContextBreakdown;
+    resources?: CliResources;
 };
 
 export type Provider = {
@@ -5739,6 +5810,79 @@ export type GetSessionItemResponses = {
 };
 
 export type GetSessionItemResponse = GetSessionItemResponses[keyof GetSessionItemResponses];
+
+export type GetSessionCliRuntimeData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/cli-runtime';
+};
+
+export type GetSessionCliRuntimeErrors = {
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type GetSessionCliRuntimeError = GetSessionCliRuntimeErrors[keyof GetSessionCliRuntimeErrors];
+
+export type GetSessionCliRuntimeResponses = {
+    /**
+     * Current runtime state.
+     */
+    200: CliRuntime;
+};
+
+export type GetSessionCliRuntimeResponse = GetSessionCliRuntimeResponses[keyof GetSessionCliRuntimeResponses];
+
+export type StopSessionCliTaskData = {
+    body?: never;
+    path: {
+        botId: string;
+        sessionId: number;
+        taskId: string;
+    };
+    query?: never;
+    url: '/api/bots/{botId}/sessions/{sessionId}/cli-tasks/{taskId}/stop';
+};
+
+export type StopSessionCliTaskErrors = {
+    /**
+     * The request failed.
+     */
+    400: Error;
+    /**
+     * The request failed.
+     */
+    404: Error;
+    /**
+     * The request failed.
+     */
+    409: Error;
+    /**
+     * The request failed.
+     */
+    default: Error;
+};
+
+export type StopSessionCliTaskError = StopSessionCliTaskErrors[keyof StopSessionCliTaskErrors];
+
+export type StopSessionCliTaskResponses = {
+    /**
+     * Task stop requested.
+     */
+    200: Ok;
+};
+
+export type StopSessionCliTaskResponse = StopSessionCliTaskResponses[keyof StopSessionCliTaskResponses];
 
 export type AbortSessionData = {
     body?: never;

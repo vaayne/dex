@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"uuid"
 
@@ -153,6 +154,10 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if err != nil {
 		return sqlc.Session{}, err
 	}
+	var forkedCLI *nativeCLIFork
+	if copied && from == to {
+		forkedCLI = s.tryForkDexOAR(ctx, bot, conv, ref)
+	}
 	title := conv.Title
 	if conv.ChannelKey == MainKey {
 		title = "Main"
@@ -190,6 +195,33 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	if err != nil {
 		return fork, err
 	}
+	if forkedCLI != nil {
+		params := forkedCLI.binding
+		params.SessionID = fork.ID
+		if err := q.CreateCliBinding(ctx, params); err != nil {
+			return fork, err
+		}
+		if _, err := q.SetCliExternalID(ctx, sqlc.SetCliExternalIDParams{
+			SessionID:  fork.ID,
+			ExternalID: sql.NullString{String: forkedCLI.externalID, Valid: true},
+		}); err != nil {
+			return fork, err
+		}
+		if _, err := q.SetCliSeenInput(ctx, sqlc.SetCliSeenInputParams{
+			SessionID: fork.ID,
+			SeenInput: forkedCLI.seenInput,
+		}); err != nil {
+			return fork, err
+		}
+		if forkedCLI.instructionsHash != "" {
+			if _, err := q.SetCliInstructionsHash(ctx, sqlc.SetCliInstructionsHashParams{
+				SessionID:        fork.ID,
+				InstructionsHash: forkedCLI.instructionsHash,
+			}); err != nil {
+				return fork, err
+			}
+		}
+	}
 	if store != nil {
 		if err := store(ctx, q, fork); err != nil {
 			return fork, err
@@ -200,6 +232,87 @@ func (s *Service) fork(ctx context.Context, conv sqlc.Session, entryID int64, be
 	}
 	s.Changes.Publish(change.TopicSessions)
 	return fork, nil
+}
+
+type nativeCLIFork struct {
+	binding          sqlc.CreateCliBindingParams
+	externalID       string
+	seenInput        int64
+	instructionsHash string
+}
+
+func (s *Service) tryForkDexOAR(ctx context.Context, bot sqlc.Bot, conv sqlc.Session, forkedRef engine.Ref) *nativeCLIFork {
+	options := sessionOptions(bot, conv)
+	if options.Model.Provider == "" {
+		return nil
+	}
+	provider, err := s.q.GetProvider(ctx, options.Model.Provider)
+	if err != nil || !engine.IsCLIAPI(provider.Api) || !engine.UsesDexOAR(provider.Command) {
+		return nil
+	}
+	binding, err := s.q.GetCliBinding(ctx, conv.ID)
+	if err != nil || !binding.ExternalID.Valid || binding.ExternalID.String == "" {
+		return nil
+	}
+	runnerID := cliRunnerID(provider)
+	if binding.ProviderID != provider.ID || binding.ModelID != options.Model.ModelID ||
+		binding.Command != provider.Command || binding.Runtime != provider.Args || binding.RunnerID != runnerID {
+		return nil
+	}
+	forkedHistory, err := s.engine.CLIHistory(ctx, forkedRef, 0)
+	if err != nil {
+		return nil
+	}
+	lastEntryID, lastReqID, ok := forkedHistory.LastCLIInput()
+	if !ok {
+		return nil
+	}
+	missed, resumable := forkedHistory.Since(lastEntryID)
+	if !resumable || missed.HasContext() {
+		return nil
+	}
+	var through string
+	if attempt, err := s.q.GetCliAttempt(ctx, lastReqID); err == nil {
+		through = attempt.ForkAnchor
+	}
+	if through == "" {
+		if binding.SeenInput == 0 || !conv.ExecutionID.Valid {
+			return nil
+		}
+		srcHistory, err := s.engine.CLIHistory(ctx, engine.Ref{BotID: conv.BotID, ID: conv.ExecutionID.Int64}, 0)
+		if err != nil || lastReqID != srcHistory.InputRequestID(binding.SeenInput) {
+			return nil
+		}
+	}
+	cliBinding := engine.CLIBinding{
+		Command:    provider.Command,
+		Runtime:    provider.Args,
+		RunnerID:   binding.RunnerID,
+		HostKey:    binding.HostKey,
+		Cwd:        binding.Cwd,
+		ExternalID: binding.ExternalID.String,
+	}
+	newExternalID, err := s.engine.ForkDexOAR(ctx, cliBinding, provider.ID, through)
+	if err != nil {
+		if !errors.Is(err, engine.ErrDexOARUnsupportedControl) {
+			slog.WarnContext(ctx, "native CLI fork failed; falling back to handoff", "session", conv.ID, "err", err)
+		}
+		return nil
+	}
+	return &nativeCLIFork{
+		binding: sqlc.CreateCliBindingParams{
+			ProviderID: binding.ProviderID,
+			HostKey:    binding.HostKey,
+			RunnerID:   binding.RunnerID,
+			Cwd:        binding.Cwd,
+			ModelID:    binding.ModelID,
+			Command:    binding.Command,
+			Runtime:    binding.Runtime,
+		},
+		externalID:       newExternalID,
+		seenInput:        lastEntryID,
+		instructionsHash: binding.InstructionsHash,
+	}
 }
 
 // moveNotice tells the user and the bot that a fork runs in environment to instead of from. A

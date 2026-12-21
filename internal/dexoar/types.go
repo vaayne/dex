@@ -130,6 +130,11 @@ type ModelsReport struct {
 	Models    *ModelsResult `json:"models,omitempty"`
 }
 
+// SessionFork requests a native copy of the resumed session, optionally cut through one turn anchor.
+type SessionFork struct {
+	Through string `json:"through,omitempty"`
+}
+
 // OpenParams configures a session.open request.
 type OpenParams struct {
 	HandleID           string             `json:"handleId,omitempty"`
@@ -138,6 +143,7 @@ type OpenParams struct {
 	Model              string             `json:"model,omitempty"`
 	Effort             string             `json:"effort,omitempty"`
 	Resume             string             `json:"resume,omitempty"`
+	Fork               *SessionFork       `json:"fork,omitempty"`
 	AppendSystemPrompt string             `json:"appendSystemPrompt,omitempty"`
 	MCPServers         jsontext.Value     `json:"mcpServers,omitempty"`
 	Env                map[string]*string `json:"env,omitempty"`
@@ -159,11 +165,13 @@ type SessionCapabilities struct {
 
 // SessionMethodFlags indicates which optional methods exist on an opened session.
 type SessionMethodFlags struct {
-	Steer     bool `json:"steer"`
-	Withdraw  bool `json:"withdraw"`
-	Compact   bool `json:"compact"`
-	Configure bool `json:"configure"`
-	StopTask  bool `json:"stopTask"`
+	Steer            bool `json:"steer"`
+	Withdraw         bool `json:"withdraw"`
+	Compact          bool `json:"compact"`
+	Configure        bool `json:"configure"`
+	StopTask         bool `json:"stopTask"`
+	ContextBreakdown bool `json:"contextBreakdown"`
+	Resources        bool `json:"resources"`
 }
 
 // OpenedCapabilities bundles runtime, declared, and method capabilities for an opened session.
@@ -290,4 +298,91 @@ type LoginResult struct {
 type LoginReport struct {
 	RuntimeID string      `json:"runtimeId"`
 	Result    LoginResult `json:"result"`
+}
+
+// ContextItem is one itemized entry inside a context breakdown category.
+type ContextItem struct {
+	Name   string `json:"name"`
+	Tokens int64  `json:"tokens"`
+}
+
+// ContextCategory describes one category reported by session.contextBreakdown.
+type ContextCategory struct {
+	Name   string        `json:"name"`
+	Tokens int64         `json:"tokens"`
+	Kind   string        `json:"kind"`
+	Items  []ContextItem `json:"items,omitempty"`
+}
+
+// ContextBreakdown describes what currently fills a session's context window.
+type ContextBreakdown struct {
+	Tokens        int64             `json:"tokens"`
+	ContextWindow int64             `json:"contextWindow"`
+	Categories    []ContextCategory `json:"categories"`
+}
+
+// SessionResources reports host memory and process count for a runtime session.
+type SessionResources struct {
+	Scope     string `json:"scope,omitempty"`
+	RSS       int64  `json:"rss"`
+	Processes int    `json:"processes"`
+}
+
+// RunningPhase represents OAR's string | { tool, callId, writing? } union.
+type RunningPhase struct {
+	Kind    string `json:"kind"`
+	Tool    string `json:"tool,omitempty"`
+	CallID  string `json:"callId,omitempty"`
+	Writing bool   `json:"writing,omitzero"`
+}
+
+// UnmarshalJSON decodes either a string phase or a tool-phase object.
+func (p *RunningPhase) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || string(data) == "null" {
+		*p = RunningPhase{}
+		return nil
+	}
+	if data[0] == '"' {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		*p = RunningPhase{Kind: s}
+		return nil
+	}
+	var obj struct {
+		Tool    string `json:"tool"`
+		CallID  string `json:"callId"`
+		Writing bool   `json:"writing"`
+	}
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return err
+	}
+	*p = RunningPhase{Kind: "tool", Tool: obj.Tool, CallID: obj.CallID, Writing: obj.Writing}
+	return nil
+}
+
+// MarshalJSON encodes RunningPhase in OAR's wire format.
+func (p RunningPhase) MarshalJSON() ([]byte, error) {
+	if p.Kind == "tool" {
+		return json.Marshal(struct {
+			Tool    string `json:"tool"`
+			CallID  string `json:"callId"`
+			Writing bool   `json:"writing,omitzero"`
+		}{Tool: p.Tool, CallID: p.CallID, Writing: p.Writing})
+	}
+	return json.Marshal(p.Kind)
+}
+
+// AgentStatus describes the root agent's folded state returned by session.status.
+type AgentStatus struct {
+	Kind        string        `json:"kind"`
+	Phase       *RunningPhase `json:"phase,omitempty"`
+	LastEventAt int64         `json:"lastEventAt,omitzero"`
+}
+
+// StatusResult wraps AgentStatus with the stream sequence it reflects.
+type StatusResult struct {
+	Value AgentStatus `json:"value"`
+	Seq   int64       `json:"seq"`
 }

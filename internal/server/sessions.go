@@ -250,6 +250,80 @@ func (h *handler) AbortSession(ctx context.Context, req api.AbortSessionRequestO
 	return api.AbortSession200JSONResponse{Status: api.OkStatusOk}, nil
 }
 
+func (h *handler) GetSessionCliRuntime(ctx context.Context, req api.GetSessionCliRuntimeRequestObject) (api.GetSessionCliRuntimeResponseObject, error) {
+	info, err := h.Sessions.CLIRuntime(ctx, botID(ctx), req.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	out := api.GetSessionCliRuntime200JSONResponse{
+		Active:              info.Active,
+		Running:             info.Running,
+		Phase:               optional(info.Phase),
+		Tool:                optional(info.Tool),
+		CanStopTask:         optionalBool(info.CanStopTask),
+		CanContextBreakdown: optionalBool(info.CanContextBreakdown),
+		CanResources:        optionalBool(info.CanResources),
+	}
+	if len(info.Tasks) > 0 {
+		tasks := make([]api.CLITask, len(info.Tasks))
+		for i, t := range info.Tasks {
+			tasks[i] = api.CLITask{
+				Id:          t.ID,
+				Type:        t.Type,
+				Status:      t.Status,
+				Description: optional(t.Description),
+				Background:  optionalBool(t.Background),
+			}
+		}
+		out.Tasks = &tasks
+	}
+	if info.Resources != nil {
+		out.Resources = &api.CLIResources{
+			Scope:     optional(info.Resources.Scope),
+			Rss:       info.Resources.RSS,
+			Processes: info.Resources.Processes,
+		}
+	}
+	if info.ContextBreakdown != nil {
+		cats := make([]api.CLIContextCategory, len(info.ContextBreakdown.Categories))
+		for i, c := range info.ContextBreakdown.Categories {
+			cat := api.CLIContextCategory{
+				Name:   c.Name,
+				Tokens: c.Tokens,
+				Kind:   c.Kind,
+			}
+			if len(c.Items) > 0 {
+				items := make([]api.CLIContextItem, len(c.Items))
+				for j, item := range c.Items {
+					items[j] = api.CLIContextItem{Name: item.Name, Tokens: item.Tokens}
+				}
+				cat.Items = &items
+			}
+			cats[i] = cat
+		}
+		out.ContextBreakdown = &api.CLIContextBreakdown{
+			Tokens:        info.ContextBreakdown.Tokens,
+			ContextWindow: info.ContextBreakdown.ContextWindow,
+			Categories:    cats,
+		}
+	}
+	return out, nil
+}
+
+func (h *handler) StopSessionCliTask(ctx context.Context, req api.StopSessionCliTaskRequestObject) (api.StopSessionCliTaskResponseObject, error) {
+	if err := h.Sessions.StopCLITask(ctx, botID(ctx), req.SessionId, req.TaskId); err != nil {
+		return nil, err
+	}
+	return api.StopSessionCliTask200JSONResponse{Status: api.OkStatusOk}, nil
+}
+
+func optionalBool(v bool) *bool {
+	if !v {
+		return nil
+	}
+	return &v
+}
+
 func (h *handler) MarkSessionSeen(ctx context.Context, req api.MarkSessionSeenRequestObject) (api.MarkSessionSeenResponseObject, error) {
 	if err := h.Sessions.MarkSeen(ctx, botID(ctx), req.SessionId); err != nil {
 		return nil, err

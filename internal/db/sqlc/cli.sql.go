@@ -82,13 +82,18 @@ func (q *Queries) FinishCliAttempt(ctx context.Context, arg FinishCliAttemptPara
 }
 
 const getCliAttempt = `-- name: GetCliAttempt :one
-SELECT submission_id, answer, failure FROM cli_attempts WHERE submission_id = ?
+SELECT submission_id, answer, failure, fork_anchor FROM cli_attempts WHERE submission_id = ?
 `
 
 func (q *Queries) GetCliAttempt(ctx context.Context, submissionID string) (CliAttempt, error) {
 	row := q.db.QueryRowContext(ctx, getCliAttempt, submissionID)
 	var i CliAttempt
-	err := row.Scan(&i.SubmissionID, &i.Answer, &i.Failure)
+	err := row.Scan(
+		&i.SubmissionID,
+		&i.Answer,
+		&i.Failure,
+		&i.ForkAnchor,
+	)
 	return i, err
 }
 
@@ -148,6 +153,24 @@ type SetCliExternalIDParams struct {
 
 func (q *Queries) SetCliExternalID(ctx context.Context, arg SetCliExternalIDParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setCliExternalID, arg.ExternalID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setCliForkAnchor = `-- name: SetCliForkAnchor :execrows
+UPDATE cli_attempts SET fork_anchor = ?1
+WHERE submission_id = ?2
+`
+
+type SetCliForkAnchorParams struct {
+	ForkAnchor   string `json:"fork_anchor"`
+	SubmissionID string `json:"submission_id"`
+}
+
+func (q *Queries) SetCliForkAnchor(ctx context.Context, arg SetCliForkAnchorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setCliForkAnchor, arg.ForkAnchor, arg.SubmissionID)
 	if err != nil {
 		return 0, err
 	}

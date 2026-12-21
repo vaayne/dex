@@ -5,7 +5,7 @@ import type { BotSettings as Settings } from "../lib/bot-scope";
 import { useBotId } from "../lib/bot-scope";
 import type { CliUsage, Item, Session, SessionSettingsInput } from "../api/generated/types.gen";
 import { patchSessionSettings } from "../api/generated/sdk.gen";
-import { listModelsOptions } from "../api/generated/@tanstack/react-query.gen";
+import { listModelsOptions, getSessionCliRuntimeOptions } from "../api/generated/@tanstack/react-query.gen";
 import { findModel, thinkingNames } from "../lib/bot";
 import { refreshSessions } from "../lib/queries";
 import { useNativeBackOverlay } from "../lib/native-host";
@@ -234,17 +234,35 @@ export function ContextRingIcon({ pct }: { pct: number }) {
 export function ContextRing({
   usage,
   onCompact,
+  botId,
+  sessionId,
+  isCli = false,
 }: {
   usage: NonNullable<ReturnType<typeof resolveContextUsage>>;
   onCompact?: () => void;
+  botId?: string;
+  sessionId?: number;
+  isCli?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
   useNativeBackOverlay(open, () => setOpen(false));
 
+  const runtime = useQuery({
+    ...getSessionCliRuntimeOptions({
+      path: { botId: botId ?? "", sessionId: sessionId ?? 0 },
+    }),
+    enabled: Boolean(isCli && open && botId && sessionId),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+
   const tone = contextTone(usage.pct);
   const count = (n: number) => compactCount.format(n).replace(/K$/, "k");
+  const formatBytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   const summary = `${count(usage.used)} / ${count(usage.size)} tokens`;
+  const breakdown = runtime.data?.contextBreakdown;
+  const resources = runtime.data?.resources;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -267,7 +285,7 @@ export function ContextRing({
         align="end"
         sideOffset={6}
         aria-label="Context usage"
-        className="w-60 gap-2 rounded-xl p-3 shadow-raised"
+        className="w-72 gap-2 rounded-xl p-3 shadow-raised"
       >
         <div className="flex items-baseline justify-between gap-2 text-xs font-medium">
           <span className="text-foreground">Context</span>
@@ -283,6 +301,43 @@ export function ContextRing({
           {summary}
           {usage.estimated ? " · Estimated" : null}
         </p>
+        {isCli && breakdown?.categories?.length ? (
+          <div className="max-h-48 space-y-1 overflow-y-auto border-t border-border pt-2 text-xs">
+            {breakdown.categories.map((cat) =>
+              cat.items?.length ? (
+                <details key={cat.name} className="group">
+                  <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 text-muted-foreground hover:text-foreground">
+                    <span className="truncate">{cat.name}</span>
+                    <span className="shrink-0 tabular-nums">{count(cat.tokens)}</span>
+                  </summary>
+                  <ul className="mt-1 space-y-0.5 pl-2 text-xs text-muted-foreground">
+                    {cat.items.map((item) => (
+                      <li key={item.name} className="flex items-baseline justify-between gap-2">
+                        <span className="truncate">{item.name}</span>
+                        <span className="shrink-0 tabular-nums">{count(item.tokens)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : (
+                <div
+                  key={cat.name}
+                  className="flex items-baseline justify-between gap-2 text-muted-foreground"
+                >
+                  <span className="truncate">{cat.name}</span>
+                  <span className="shrink-0 tabular-nums">{count(cat.tokens)}</span>
+                </div>
+              ),
+            )}
+          </div>
+        ) : null}
+        {isCli && resources ? (
+          <p className="border-t border-border pt-2 text-xs text-muted-foreground tabular-nums">
+            {formatBytes(resources.rss)} RSS · {resources.processes}{" "}
+            {resources.processes === 1 ? "process" : "processes"}
+            {resources.scope === "shared_process" ? " (shared)" : null}
+          </p>
+        ) : null}
         {onCompact ? (
           <div className="border-t border-border pt-2">
             <Button
