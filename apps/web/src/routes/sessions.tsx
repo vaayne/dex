@@ -123,6 +123,7 @@ export function SessionsPage({
                 size="sm"
                 aria-pressed={id === botFilter}
                 onClick={() => onFilter(id)}
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
               >
                 {name}{" "}
                 <span className="text-muted-foreground tabular-nums">
@@ -200,12 +201,14 @@ function SessionRow({
   const state = sessionState(session, now);
 
   return (
-    <li className="flex items-center gap-3 border-t border-border px-4 py-3.5 first:border-t-0">
-      <SessionStatusIcon state={state} className="mt-0.5 self-start" />
+    <li className="flex items-center gap-3 border-t border-border px-4 first:border-t-0">
+      <span className="flex w-7 shrink-0 items-center justify-center">
+        <SessionStatusIcon state={state} />
+      </span>
       <Link
         to="/b/$botId/s/$sessionId"
         params={{ botId: botId, sessionId: String(session.id) }}
-        className="min-w-0 flex-1 hover:underline"
+        className="flex min-w-0 flex-1 flex-col justify-center py-3.5 hover:underline dex-touch:min-h-dex-row"
       >
         <span className="block text-sm font-medium text-foreground [overflow-wrap:anywhere]">
           {session.title || "New session"}

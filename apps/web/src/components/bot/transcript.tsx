@@ -624,7 +624,10 @@ export function Steps({
     const windowedTail = !!rolling && visible.length === 1 && visible[0] === tail;
 
     const trace = (
-      <Trace key={anchor} className={windowedTail ? "dex-running-step" : undefined}>
+      <Trace
+        key={anchor}
+        className={windowedTail ? "dex-running-step rounded-xl border border-border bg-card" : undefined}
+      >
         {traceEntries(visible)}
       </Trace>
     );

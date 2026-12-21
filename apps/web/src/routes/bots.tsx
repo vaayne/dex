@@ -2,20 +2,56 @@ import { useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, Plus, Search } from "lucide-react";
+import type { Bot } from "../api/generated/types.gen";
 import { listBotsOptions } from "../api/generated/@tanstack/react-query.gen";
 import { BotAvatar } from "../components/bot-avatar";
 import { BotCreateDialog } from "../components/bot-create-dialog";
 import { Failure, Loading } from "../components/feedback";
-import { FramedPage, Panel, ShellContext } from "../components/page";
+import { Empty, FramedPage, Panel, ShellContext } from "../components/page";
 import { Button } from "../components/ui/button";
-import { boardAttentionOptions, botStatus } from "../lib/board-attention";
+import { Input } from "../components/ui/input";
+import { boardAttentionOptions, botStatus, type BotStatus } from "../lib/board-attention";
 import { playHaptic } from "../lib/native-host";
+
+function botActivitySummary(bot: Bot) {
+  const active = bot.activity?.activeSessions ?? 0;
+
+  if (active > 0) return `${active} active ${active === 1 ? "session" : "sessions"}`;
+
+  const channels = bot.activity?.runningChannels ?? 0;
+
+  if (channels > 0) return `${channels} running ${channels === 1 ? "channel" : "channels"}`;
+
+  return bot.modelId || undefined;
+}
+
+function BotStatusLine({ status, bot }: { status: BotStatus; bot: Bot }) {
+  if (status === "needs") {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-orange-solid" />
+        Needs attention
+      </span>
+    );
+  }
+
+  const detail = botActivitySummary(bot) ?? (status === "working" ? undefined : "Idle");
+
+  return detail ? <span className="block truncate text-xs text-muted-foreground">{detail}</span> : null;
+}
 
 export function BotsPage() {
   const { openSearch } = useContext(ShellContext);
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
   const bots = useQuery(listBotsOptions());
   const attention = useQuery(boardAttentionOptions());
+
+  const needle = query.trim().toLowerCase();
+
+  const visible = (bots.data?.bots ?? []).filter((bot) =>
+    [bot.name, bot.modelId, bot.provider].some((field) => field.toLowerCase().includes(needle)),
+  );
 
   return (
     <FramedPage
@@ -29,11 +65,15 @@ export function BotsPage() {
             aria-label="Search bots and sessions"
             aria-haspopup="dialog"
             onClick={openSearch}
-            className="size-10"
+            className="size-10 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           >
             <Search aria-hidden />
           </Button>
-          <Button variant="secondary" onClick={() => setCreating(true)} className="h-10">
+          <Button
+            variant="secondary"
+            onClick={() => setCreating(true)}
+            className="h-10 max-sm:min-h-11 pointer-coarse:min-h-11"
+          >
             <Plus aria-hidden /> New bot
           </Button>
         </>
@@ -44,44 +84,67 @@ export function BotsPage() {
       ) : bots.isError ? (
         <Failure title="Could not load bots" error={bots.error} retry={() => void bots.refetch()} />
       ) : (
-        <Panel>
-          <ul aria-label="Bots" className="divide-y divide-border">
-            {bots.data.bots.map((bot) => {
-              const status = botStatus(bot.id!, attention.data);
+        <div className="flex flex-col gap-3">
+          <div className="relative">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              aria-label="Search bots"
+              placeholder="Search bots"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="h-10 pr-3 pl-8 max-sm:min-h-11 pointer-coarse:min-h-11"
+            />
+          </div>
+          {visible.length ? (
+            <Panel>
+              <ul aria-label="Bots" className="divide-y divide-border">
+                {visible.map((bot) => {
+                  const status = botStatus(bot.id!, attention.data);
 
-              return (
-                <li key={bot.id}>
-                  <Link
-                    to="/b/$botId"
-                    params={{ botId: bot.id! }}
-                    onClick={() => playHaptic("selection")}
-                    className="flex min-h-14 items-center gap-3 rounded-md px-3 py-2 hover:bg-accent active:bg-accent"
-                  >
-                    <BotAvatar bot={bot} className="size-6 shrink-0 text-xs" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{bot.name}</span>
-                      {status === "needs" ? (
-                        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <span aria-hidden className="size-1.5 rounded-full bg-orange-solid" />
-                          Needs attention
+                  return (
+                    <li key={bot.id}>
+                      <Link
+                        to="/b/$botId"
+                        params={{ botId: bot.id! }}
+                        onClick={() => playHaptic("selection")}
+                        className="flex min-h-14 items-center gap-3 rounded-md px-3 py-2 hover:bg-accent active:bg-accent dex-touch:min-h-dex-row"
+                      >
+                        <BotAvatar bot={bot} className="size-6 shrink-0 text-xs dex-touch:size-10" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{bot.name}</span>
+                          <BotStatusLine status={status} bot={bot} />
                         </span>
-                      ) : null}
-                    </span>
-                    {status === "working" ? (
-                      <span
-                        role="img"
-                        aria-label="Working"
-                        title="Working"
-                        className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
-                      />
-                    ) : null}
-                    <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </Panel>
+                        {status === "working" ? (
+                          <span
+                            role="status"
+                            className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span
+                              aria-hidden
+                              className="size-1.5 shrink-0 rounded-full bg-green-solid motion-safe:animate-pulse"
+                            />
+                            Running
+                          </span>
+                        ) : null}
+                        <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+          ) : (
+            <Empty title={needle ? "No matching bots" : "No bots yet"}>
+              {needle
+                ? "Try a different Bot name or model."
+                : "Create a Bot to start its own workspace and sessions."}
+            </Empty>
+          )}
+        </div>
       )}
       {creating ? <BotCreateDialog onClose={() => setCreating(false)} /> : null}
     </FramedPage>
