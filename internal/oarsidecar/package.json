@@ -1,0 +1,8 @@
+{
+  "name": "dex-oar-sidecar",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@botiverse/oar": "^0.156.0"
+  }
+}
