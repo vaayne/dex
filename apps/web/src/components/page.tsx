@@ -1,4 +1,11 @@
-import { createContext, useContext, useId, type ReactNode, type Ref } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  type ComponentPropsWithRef,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { Link } from "@tanstack/react-router";
 import { Menu, PanelLeft } from "lucide-react";
 import { cn } from "../lib/utils";
@@ -54,7 +61,7 @@ function PageHeader({ title, actions }: { title: ReactNode; actions?: ReactNode 
   const hasRight = Boolean(actions || activity);
 
   return (
-    <header className="dex-pane-titlebar relative flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border bg-sidebar pr-2 pl-3 sm:bg-card sm:pl-4">
+    <header className="dex-pane-titlebar relative flex h-12 max-sm:h-14 shrink-0 items-center gap-2 border-b border-border/50 bg-sidebar pr-2 pl-3 sm:bg-card sm:pl-4">
       <MenuButton />
       <div className="flex min-w-0 flex-1 items-center truncate font-sans text-sm font-semibold tracking-[-0.01em] text-foreground outline-none max-sm:justify-center max-sm:text-base max-sm:tracking-tight">
         {title}
@@ -144,7 +151,7 @@ export function MainPane({
   }
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card">
+    <section className="dex-main-pane flex min-w-0 flex-1 flex-col overflow-hidden bg-sidebar sm:bg-card">
       <PageHeader title={headerTitle} actions={headerActions} />
       <div className="dex-pane-body flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {sideNavigation}
@@ -255,7 +262,7 @@ export function FramedPage(props: PageProps) {
             <h1
               id="page-title"
               tabIndex={-1}
-              className="text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
+              className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] max-sm:sr-only"
             >
               {title}
             </h1>
@@ -272,7 +279,7 @@ export function FramedPage(props: PageProps) {
                 <h1
                   id="page-title"
                   tabIndex={-1}
-                  className="text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere]"
+                  className="font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere]"
                 >
                   {title}
                 </h1>
@@ -334,7 +341,7 @@ function PanePage({
                 id="page-title"
                 tabIndex={-1}
                 className={cn(
-                  "text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
+                  "font-display text-3xl leading-tight font-semibold tracking-[-0.02em] dex-touch:font-sans text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
                   hideTouchTitle && "dex-touch:hidden",
                 )}
               >
@@ -384,7 +391,7 @@ export function Section({
             id={id}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}
-            className="dex-section-label text-lg font-dex-display tracking-[-0.02em] text-foreground dex-touch:text-muted-foreground"
+            className="dex-section-label font-display text-lg font-semibold tracking-[-0.015em] dex-touch:font-sans text-foreground dex-touch:text-muted-foreground"
           >
             {title}
           </h2>
@@ -401,17 +408,46 @@ export function Section({
   );
 }
 
-/** The white hairline card that holds the content of a section. */
-export function Panel({ className, children }: { className?: string; children: ReactNode }) {
+export function Tray({ className, ...props }: ComponentPropsWithRef<"div">) {
   return (
     <div
+      data-slot="tray"
       className={cn(
-        "dex-group overflow-hidden rounded-2xl border border-border bg-card sm:bg-sidebar dark:sm:bg-background",
+        "dex-tray rounded-2xl border border-border bg-background p-2 dex-touch:rounded-dex-group dex-touch:border-0 dex-touch:bg-card dex-touch:p-0",
         className,
       )}
-    >
-      {children}
-    </div>
+      {...props}
+    />
+  );
+}
+
+export function InsetCard({ className, ...props }: ComponentPropsWithRef<"div">) {
+  return (
+    <div
+      data-dex-inset-card
+      className={cn(
+        "dex-inset-card overflow-hidden rounded-xl border border-border bg-popover shadow-inset-card dex-touch:rounded-dex-group dex-touch:border-0 dex-touch:bg-card dex-touch:shadow-none",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function Panel({ className, children }: { className?: string; children: ReactNode }) {
+  // Existing callers set the space around a panel with margin utilities.
+  const trayClasses: string[] = [];
+  const cardClasses: string[] = [];
+
+  for (const utility of className?.split(/\s+/) ?? []) {
+    const classes = /(?:^|:)-?m[xytrblse]?-/.test(utility) ? trayClasses : cardClasses;
+    classes.push(utility);
+  }
+
+  return (
+    <Tray className={cn("dex-group", trayClasses)}>
+      <InsetCard className={cn(cardClasses)}>{children}</InsetCard>
+    </Tray>
   );
 }
 

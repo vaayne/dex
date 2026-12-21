@@ -133,7 +133,7 @@ export function QuestionRow({
           activeOptions={{ exact: true, includeSearch: false }}
           onClick={onNavigate}
           data-activity-row
-          className="block rounded-md px-2 py-2 hover:bg-accent aria-[current=page]:bg-card aria-[current=page]:ring-1 aria-[current=page]:ring-border"
+          className="block rounded-lg px-2 py-2 transition-colors hover:bg-muted aria-[current=page]:bg-sidebar-accent/70"
         >
           {summary}
         </Link>
@@ -258,7 +258,7 @@ export function ResultGroupRow({
 
   return (
     <li className="px-0.5 py-1">
-      <div className="flex items-start gap-1 rounded-md py-1 hover:bg-accent/50">
+      <div className="flex items-start gap-1 rounded-lg py-1 transition-colors hover:bg-muted">
         <SelectResult
           runId={latest.runId}
           label={`Select latest result for ${group.automationName}`}
@@ -270,7 +270,7 @@ export function ResultGroupRow({
           type="button"
           aria-expanded={expanded}
           onClick={toggle}
-          className={`flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-2 text-left ${controlSize}`}
+          className={`flex min-w-0 flex-1 items-start gap-2 rounded-lg px-1 py-2 text-left ${controlSize}`}
         >
           <BotAvatar bot={bot} className="mt-0.5 size-5 text-xs" />
           <div className="min-w-0 flex-1 space-y-1">
@@ -390,7 +390,7 @@ export function ResultGroupRow({
                       <Link
                         to="/b/$botId/s/$sessionId"
                         params={{ botId: run.botId, sessionId: String(run.sessionId) }}
-                        className={`flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md px-1 py-2 text-sm hover:bg-accent ${controlSize}`}
+                        className={`flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg px-1 py-2 text-sm transition-colors hover:bg-muted ${controlSize}`}
                       >
                         <span className="min-w-0 [overflow-wrap:anywhere]">
                           {firstLine(run.summary) || "Open session"}

@@ -8,6 +8,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/newsreader";
 @import "../theme/tokens.gen.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -59,10 +60,17 @@
   --color-overlay-soft: var(--overlay-soft);
   --color-overlay-strong: var(--overlay-strong);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-primary-highlight: var(--primary-highlight);
   --color-paper: var(--paper);
 
   /* shadows: stacks are composed by the theme generator from Radix blackA
      steps (the dex shadow vars in tokens.gen.css); geometry is unchanged. */
+  --shadow-pane: var(--dex-shadow-pane);
+  --shadow-inset-card: var(--dex-shadow-inset-card);
+  --shadow-composer: var(--dex-shadow-composer);
+  --shadow-primary: var(--dex-shadow-primary);
+  --shadow-secondary: var(--dex-shadow-secondary);
+  --shadow-input: var(--dex-shadow-input);
   --shadow-card: var(--dex-shadow-card);
   --shadow-raised: var(--dex-shadow-raised);
   --shadow-sm: var(--dex-shadow-sm);
@@ -78,6 +86,9 @@
   --font-sans:
     "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
     "Noto Sans SC", "Segoe UI", sans-serif;
+  --font-display:
+    "Newsreader Variable", "New York", "Iowan Old Style", "Palatino Linotype", Georgia, "Songti SC", "STSong",
+    "Noto Serif CJK SC", serif;
   --font-mono: "Geist Mono Variable", "JetBrains Mono Variable", ui-monospace, monospace;
   /* Display weight for page titles: between medium and semibold, paired with tight tracking. */
   --font-weight-dex-display: 560;
@@ -156,6 +167,27 @@ html.dex-native body {
 .dex-mobile body {
   font-size: var(--dex-body);
   background-color: var(--sidebar);
+}
+
+@media (min-width: 1024px) and (pointer: fine) {
+  html:not(.dex-native):not(.dex-mobile):not(.dex-macos-vibrancy) .dex-shell {
+    @apply gap-2.5 p-2.5;
+  }
+
+  html:not(.dex-native):not(.dex-mobile):not(.dex-macos-vibrancy) .dex-main-pane {
+    border-radius: var(--radius-3xl);
+    box-shadow: var(--dex-shadow-pane);
+  }
+
+  html:not(.dex-native):not(.dex-mobile):not(.dex-macos-vibrancy) .dex-sidebar {
+    border-right-width: 0;
+  }
+}
+
+@layer components {
+  .dex-mobile :is(.dex-tray, .dex-inset-card) {
+    @apply border-0 bg-card p-0 shadow-none;
+  }
 }
 
 .dex-mobile .dex-group {
@@ -475,7 +507,7 @@ p:has(+ .stream-caret) {
     90deg,
     var(--muted-foreground) 0%,
     var(--muted-foreground) 35%,
-    var(--foreground) 50%,
+    var(--primary) 50%,
     var(--muted-foreground) 65%,
     var(--muted-foreground) 100%
   );
@@ -588,7 +620,7 @@ p:has(+ .stream-caret) {
     scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent) transparent;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-sidebar text-foreground;
   }
   html {
     @apply font-sans;
@@ -639,5 +671,299 @@ p:has(+ .stream-caret) {
     .dex-composer-controls[hidden] {
       display: flex !important;
     }
+  }
+}
+
+/* ── component skins ──────────────────────────────────── */
+
+[data-slot="button"]:is([data-emphasis="accent"], [data-emphasis="primary"]):not(:disabled):not(
+    [data-stop-run]
+  ),
+.dex-primary-surface {
+  --dex-btn-top: var(--primary);
+  --dex-btn-bottom: color-mix(in oklch, var(--primary) 86%, var(--foreground));
+  background-color: var(--dex-btn-top);
+  background-image: linear-gradient(180deg, var(--dex-btn-top) 0%, var(--dex-btn-bottom) 100%);
+  color: var(--primary-foreground);
+  border-color: color-mix(in oklch, var(--primary) 72%, var(--foreground));
+  box-shadow: var(--dex-shadow-primary);
+  transition:
+    transform var(--dex-duration-150) var(--ease-out-strong),
+    background-color var(--dex-duration-150) ease,
+    border-color var(--dex-duration-150) ease,
+    box-shadow var(--dex-duration-150) ease;
+
+  &:hover {
+    --dex-btn-top: color-mix(in oklch, var(--primary) 92%, var(--foreground));
+    --dex-btn-bottom: color-mix(in oklch, var(--primary) 78%, var(--foreground));
+  }
+
+  &:active {
+    --dex-btn-top: color-mix(in oklch, var(--primary) 84%, var(--foreground));
+    --dex-btn-bottom: color-mix(in oklch, var(--primary) 70%, var(--foreground));
+  }
+
+  &:active:not([aria-haspopup]) {
+    translate: none;
+    transform: scale(0.97);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .dark & {
+    --dex-btn-top: color-mix(in oklch, var(--primary) 90%, var(--foreground));
+    --dex-btn-bottom: var(--primary);
+
+    &:hover {
+      --dex-btn-top: color-mix(in oklch, var(--primary) 82%, var(--foreground));
+      --dex-btn-bottom: color-mix(in oklch, var(--primary) 92%, var(--foreground));
+    }
+
+    &:active {
+      --dex-btn-top: color-mix(in oklch, var(--primary) 92%, var(--foreground));
+      --dex-btn-bottom: color-mix(in oklch, var(--primary) 92%, var(--primary-foreground));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:active:not([aria-haspopup]) {
+      transform: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    background-image: none;
+    border: 1px solid ButtonBorder;
+  }
+}
+
+[data-slot="button"]:is([data-emphasis="secondary"], [data-emphasis="outline"]):not(:disabled) {
+  background-color: var(--popover);
+  border-color: var(--border);
+  color: var(--foreground);
+  box-shadow: var(--dex-shadow-secondary);
+
+  &:hover {
+    background-color: var(--muted);
+    border-color: var(--input);
+  }
+
+  &:active:not([aria-haspopup]) {
+    translate: none;
+    transform: scale(0.98);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:active:not([aria-haspopup]) {
+      transform: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    border: 1px solid ButtonBorder;
+  }
+}
+
+.dex-destructive-solid {
+  background-color: var(--destructive);
+  background-image: none;
+  color: var(--destructive-foreground);
+  border-color: var(--destructive);
+  box-shadow: var(--dex-shadow-secondary);
+
+  &:hover:not(:disabled) {
+    background-color: color-mix(in oklch, var(--destructive) 88%, var(--foreground));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--destructive);
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    border: 1px solid ButtonBorder;
+  }
+}
+
+[data-slot="switch"][data-size="default"] {
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border-width: 1px;
+  border-color: var(--border);
+  background-color: var(--input);
+  box-shadow: var(--dex-shadow-switch-track);
+}
+
+[data-slot="switch"][data-size="default"]::after {
+  inset-block: -12px;
+  inset-inline: -4px;
+}
+
+[data-slot="switch"][data-size="default"][data-checked] {
+  border-color: transparent;
+  background-color: var(--primary);
+  background-image: linear-gradient(
+    180deg,
+    var(--primary) 0%,
+    color-mix(in oklch, var(--primary) 86%, var(--foreground)) 100%
+  );
+  box-shadow: var(--dex-shadow-switch-on);
+}
+
+.dark [data-slot="switch"][data-size="default"][data-checked] {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in oklch, var(--primary) 90%, var(--foreground)) 0%,
+    var(--primary) 100%
+  );
+}
+
+[data-slot="switch"][data-size="default"] [data-slot="switch-thumb"] {
+  width: 16px;
+  height: 16px;
+  background-color: var(--paper);
+  box-shadow: var(--dex-shadow-switch-thumb);
+  translate: none;
+  transform: translateX(0);
+}
+
+[data-slot="switch"][data-size="default"][data-checked] [data-slot="switch-thumb"] {
+  transform: translateX(16px);
+}
+
+[data-slot="switch"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+[data-slot="input"],
+[data-slot="textarea"]:not(.dex-composer-textarea) {
+  background-color: var(--popover);
+  border-color: var(--input);
+  box-shadow: var(--dex-shadow-input);
+
+  &:hover:not(:disabled) {
+    border-color: color-mix(in oklch, var(--ring) 55%, var(--border));
+  }
+
+  &:focus-visible {
+    border-color: var(--ring);
+    outline: 2px solid color-mix(in oklch, var(--ring) 25%, transparent);
+    outline-offset: 0;
+  }
+}
+
+:is([data-slot="dialog-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]):not(
+  .dex-nav-drawer
+) {
+  background-color: var(--popover);
+  border: 1px solid var(--border);
+  box-shadow: var(--dex-shadow-pane);
+}
+
+[data-slot="trace-collapsible-trigger"] {
+  border: 1px solid var(--border);
+  background-color: var(--muted);
+}
+
+.dex-scroll-fade-sidebar {
+  --dex-scroll-fade-bg: var(--sidebar);
+}
+
+.dex-scroll-fade-card {
+  --dex-scroll-fade-bg: var(--card);
+}
+
+.dex-scroll-fade-mask {
+  background-image: linear-gradient(to bottom, var(--dex-scroll-fade-bg, var(--card)), transparent);
+}
+
+[data-scroll-fade-layer] {
+  opacity: 0;
+  transition: opacity var(--dex-duration-180) ease-out;
+}
+
+[data-scroll-fade-layer][data-visible="true"] {
+  opacity: 1;
+}
+
+.dex-scroll-fade-host:has(:focus-visible) [data-scroll-fade-layer] {
+  opacity: 0;
+  transition: none;
+}
+
+.dex-empty-halo {
+  position: relative;
+  isolation: isolate;
+}
+
+.dex-empty-halo::before {
+  content: "";
+  position: absolute;
+  inset: -1rem;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(
+    circle,
+    color-mix(in oklch, var(--primary) 34%, transparent) 0%,
+    color-mix(in oklch, var(--orange-solid) 16%, transparent) 55%,
+    transparent 72%
+  );
+}
+
+.dex-receipt-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows var(--dex-duration-240) var(--ease-out-strong),
+    opacity var(--dex-duration-200) ease-out;
+}
+
+.dex-receipt-collapse > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dex-receipt-collapse[data-collapsed="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-scroll-fade-layer],
+  .dex-receipt-collapse {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-slot="switch"][data-size="default"],
+  .dark [data-slot="switch"][data-size="default"][data-checked],
+  [data-slot="switch"][data-size="default"][data-checked],
+  [data-slot="switch"][data-size="default"] [data-slot="switch-thumb"] {
+    background-image: none;
+    border: 1px solid ButtonBorder;
+  }
+
+  .dex-scroll-fade-mask,
+  .dex-empty-halo::before {
+    background-image: none;
+  }
+
+  .dex-shimmer,
+  [data-slot="trace-line"][data-status="running"] [data-slot="trace-title"] {
+    background-image: none;
+    color: CanvasText;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
   }
 }

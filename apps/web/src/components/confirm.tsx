@@ -37,7 +37,7 @@ export function Confirm({
           </Button>
           <Button
             variant="destructive"
-            className="bg-destructive text-destructive-foreground"
+            className="dex-destructive-solid"
             onClick={onConfirm}
             disabled={pending || disabled}
           >

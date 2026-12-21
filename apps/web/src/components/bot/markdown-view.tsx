@@ -46,9 +46,19 @@ const touchAction = "max-sm:min-h-11 pointer-coarse:min-h-11";
 
 const markdown: Components = {
   p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
-  h1: ({ children }) => <h1 className="mt-6 mb-2 text-lg leading-snug font-bold">{children}</h1>,
-  h2: ({ children }) => <h2 className="mt-6 mb-2 text-base leading-snug font-bold">{children}</h2>,
-  h3: ({ children }) => <h3 className="mt-4 mb-1.5 text-sm leading-snug font-semibold">{children}</h3>,
+  h1: ({ children }) => (
+    <h1 className="mt-6 mb-2 font-display text-xl leading-snug font-semibold tracking-[-0.015em]">
+      {children}
+    </h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="mt-6 mb-2 font-display text-lg leading-snug font-semibold tracking-[-0.01em]">
+      {children}
+    </h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="mt-4 mb-1.5 font-display text-base leading-snug font-semibold">{children}</h3>
+  ),
   ul: ({ children }) => (
     <ul className="my-3 flex list-disc flex-col gap-1 pl-5 marker:text-muted-foreground">{children}</ul>
   ),
@@ -214,8 +224,8 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
   }, [copied]);
 
   return (
-    <figure className="my-3 max-w-full overflow-hidden rounded-md bg-muted">
-      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border pr-1 pl-3 text-xs font-medium text-muted-foreground">
+    <figure className="my-3 max-w-full overflow-hidden rounded-2xl border border-border bg-background shadow-inset-card">
+      <figcaption className="flex min-h-8 items-center justify-between gap-2 border-b border-border bg-sidebar pr-1 pl-3 text-xs font-medium text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5">
           <CodeXml className="size-3.5 shrink-0" />
           <span className="truncate">{language || "Code"}</span>

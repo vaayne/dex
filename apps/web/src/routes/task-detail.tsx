@@ -27,7 +27,7 @@ import { AdaptiveOverlay } from "../components/dialog";
 import { Failure, Loading } from "../components/feedback";
 import { Field } from "../components/form";
 import { MarkdownBody } from "../components/markdown-body";
-import { FramedPage, HeaderBreadcrumb } from "../components/page";
+import { FramedPage, HeaderBreadcrumb, InsetCard, Panel, Tray } from "../components/page";
 import { VersionCard } from "../components/bot/version-card";
 import { taskDeliverables, type VersionRef } from "../lib/tools";
 import { Badge } from "../components/ui/badge";
@@ -368,7 +368,7 @@ function TaskPropertyStrip({
     "inline-flex h-8 max-sm:min-h-11 pointer-coarse:min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-50";
 
   return (
-    <div className="dex-group space-y-2.5 rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group">
+    <Panel className="space-y-2.5 p-3.5">
       <div className="flex flex-wrap items-center gap-2">
         <Popover open={statusOpen} onOpenChange={setStatusOpen}>
           <PopoverTrigger disabled={pending} className={pillClass} aria-label="Status">
@@ -510,7 +510,7 @@ function TaskPropertyStrip({
           ) : null}
         </div>
       ) : null}
-    </div>
+    </Panel>
   );
 }
 
@@ -522,65 +522,64 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
   const collapsible = isLongBrief([task.acceptanceResult, task.goal, task.acceptanceCriteria]);
 
   return (
-    <section
-      aria-label="Brief"
-      className="dex-group rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
-    >
-      <dl className="space-y-3 text-sm">
-        {task.acceptanceResult ? (
-          <div>
-            <dt className="mb-1 text-xs font-medium text-muted-foreground">Result</dt>
-            <dd
-              className={cn(
-                "whitespace-pre-wrap break-words text-foreground",
-                collapsible && !expanded && "line-clamp-4",
-              )}
+    <section aria-label="Brief">
+      <Panel className="p-3.5">
+        <dl className="space-y-3 text-sm">
+          {task.acceptanceResult ? (
+            <div>
+              <dt className="mb-1 text-xs font-medium text-muted-foreground">Result</dt>
+              <dd
+                className={cn(
+                  "whitespace-pre-wrap break-words text-foreground",
+                  collapsible && !expanded && "line-clamp-4",
+                )}
+              >
+                {task.acceptanceResult}
+              </dd>
+            </div>
+          ) : null}
+          {task.goal ? (
+            <div>
+              <dt className="mb-1 text-xs font-medium text-muted-foreground">Goal</dt>
+              <dd
+                className={cn(
+                  "whitespace-pre-wrap break-words text-foreground",
+                  collapsible && !expanded && "line-clamp-4",
+                )}
+              >
+                {task.goal}
+              </dd>
+            </div>
+          ) : null}
+          {task.acceptanceCriteria ? (
+            <div>
+              <dt className="mb-1 text-xs font-medium text-muted-foreground">Acceptance criteria</dt>
+              <dd
+                className={cn(
+                  "whitespace-pre-wrap break-words text-foreground",
+                  collapsible && !expanded && "line-clamp-4",
+                )}
+              >
+                {task.acceptanceCriteria}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+        {collapsible ? (
+          <div className="mt-2 border-t border-border/60 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-expanded={expanded}
+              className="-ml-2 max-sm:min-h-11 pointer-coarse:min-h-11"
+              onClick={() => setExpanded(!expanded)}
             >
-              {task.acceptanceResult}
-            </dd>
+              {expanded ? "Collapse brief" : "Show full brief"}
+            </Button>
           </div>
         ) : null}
-        {task.goal ? (
-          <div>
-            <dt className="mb-1 text-xs font-medium text-muted-foreground">Goal</dt>
-            <dd
-              className={cn(
-                "whitespace-pre-wrap break-words text-foreground",
-                collapsible && !expanded && "line-clamp-4",
-              )}
-            >
-              {task.goal}
-            </dd>
-          </div>
-        ) : null}
-        {task.acceptanceCriteria ? (
-          <div>
-            <dt className="mb-1 text-xs font-medium text-muted-foreground">Acceptance criteria</dt>
-            <dd
-              className={cn(
-                "whitespace-pre-wrap break-words text-foreground",
-                collapsible && !expanded && "line-clamp-4",
-              )}
-            >
-              {task.acceptanceCriteria}
-            </dd>
-          </div>
-        ) : null}
-      </dl>
-      {collapsible ? (
-        <div className="mt-2 border-t border-border/60 pt-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            aria-expanded={expanded}
-            className="-ml-2 max-sm:min-h-11 pointer-coarse:min-h-11"
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? "Collapse brief" : "Show full brief"}
-          </Button>
-        </div>
-      ) : null}
+      </Panel>
     </section>
   );
 }
@@ -702,82 +701,79 @@ function TaskContextCards({ detail, deliverables }: { detail: TaskDetail; delive
   return (
     <div className="space-y-3">
       {hasRuns ? (
-        <section
-          aria-label="Sessions"
-          className="dex-group rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
-        >
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <MessageSquare className="size-3.5" aria-hidden />
-            <span>Sessions</span>
-            <span className="font-mono">{detail.sessions.length}</span>
-          </div>
-          <ul className="divide-y divide-border/70">
-            {detail.sessions.map((session) => (
-              <li
-                key={session.sessionId}
-                className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    aria-hidden
-                    className={
-                      session.state === "running"
-                        ? "size-2 shrink-0 rounded-full bg-green-solid"
-                        : "size-2 shrink-0 rounded-full bg-muted-foreground/35"
-                    }
-                  />
-                  <Link
-                    to="/b/$botId/s/$sessionId"
-                    params={{ botId: session.botId, sessionId: String(session.sessionId) }}
-                    className="truncate font-medium text-foreground hover:underline"
-                  >
-                    {session.title || "Untitled session"}
-                  </Link>
-                </div>
-                <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                  <span>{session.botName}</span>
-                  <span aria-hidden>·</span>
-                  <span className="capitalize">{session.state}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+        <section aria-label="Sessions">
+          <Panel className="p-3.5">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <MessageSquare className="size-3.5" aria-hidden />
+              <span>Sessions</span>
+              <span className="font-mono">{detail.sessions.length}</span>
+            </div>
+            <ul className="divide-y divide-border/70">
+              {detail.sessions.map((session) => (
+                <li
+                  key={session.sessionId}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      aria-hidden
+                      className={
+                        session.state === "running"
+                          ? "size-2 shrink-0 rounded-full bg-green-solid"
+                          : "size-2 shrink-0 rounded-full bg-muted-foreground/35"
+                      }
+                    />
+                    <Link
+                      to="/b/$botId/s/$sessionId"
+                      params={{ botId: session.botId, sessionId: String(session.sessionId) }}
+                      className="truncate font-medium text-foreground hover:underline"
+                    >
+                      {session.title || "Untitled session"}
+                    </Link>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                    <span>{session.botName}</span>
+                    <span aria-hidden>·</span>
+                    <span className="capitalize">{session.state}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Panel>
         </section>
       ) : null}
 
       {deliverables.length > 0 ? (
-        <section
-          aria-label="Deliverables"
-          className="dex-group rounded-2xl border border-border bg-card p-3.5 text-sm sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
-        >
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <FileText className="size-3.5" aria-hidden />
-            <span>Deliverables</span>
-            <span className="font-mono">{deliverables.length}</span>
-          </div>
-          {deliverables.map((deliverable) => (
-            <DeliverableCard key={deliverable.id} deliverable={deliverable} />
-          ))}
+        <section aria-label="Deliverables">
+          <Panel className="p-3.5 text-sm">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <FileText className="size-3.5" aria-hidden />
+              <span>Deliverables</span>
+              <span className="font-mono">{deliverables.length}</span>
+            </div>
+            {deliverables.map((deliverable) => (
+              <DeliverableCard key={deliverable.id} deliverable={deliverable} />
+            ))}
+          </Panel>
         </section>
       ) : null}
 
       {hasLinks ? (
-        <section
-          aria-label="Links"
-          className="dex-group rounded-2xl border border-border bg-card p-3.5 text-sm sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <Link2 className="size-3.5" aria-hidden />
-              <span>Links</span>
-              <span className="font-mono">{detail.links.length}</span>
+        <section aria-label="Links">
+          <Panel className="p-3.5 text-sm">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Link2 className="size-3.5" aria-hidden />
+                <span>Links</span>
+                <span className="font-mono">{detail.links.length}</span>
+              </div>
             </div>
-          </div>
-          <ul className="divide-y divide-border/70">
-            {detail.links.map((link) => (
-              <RelatedLinkItem key={`${link.namespace}:${link.type}:${link.key}`} link={link} />
-            ))}
-          </ul>
+            <ul className="divide-y divide-border/70">
+              {detail.links.map((link) => (
+                <RelatedLinkItem key={`${link.namespace}:${link.type}:${link.key}`} link={link} />
+              ))}
+            </ul>
+          </Panel>
         </section>
       ) : null}
     </div>
@@ -895,7 +891,7 @@ function TaskTimeline({
                       : "absolute top-3.5 -left-5 size-2 rounded-full bg-foreground/75"
                   }
                 />
-                <div className="dex-group overflow-hidden rounded-2xl border border-border bg-card sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group">
+                <Panel>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3.5 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {bot ? <BotAvatar bot={bot} className="size-5 text-xs" /> : null}
@@ -936,7 +932,7 @@ function TaskTimeline({
                       <MarkdownBody content={entry.content} />
                     </div>
                   ) : null}
-                </div>
+                </Panel>
               </li>
             );
           })}
@@ -1008,41 +1004,45 @@ export function ThreadComposer({ task, assigneeName }: { task: TaskSummary; assi
 
   return (
     <div className="space-y-2">
-      <form
-        className="dex-group space-y-2.5 rounded-2xl border border-border bg-card p-3.5 transition-shadow focus-within:ring-1 focus-within:ring-ring sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <Textarea
-          aria-label="Task note"
-          placeholder={active ? `Message ${assigneeName}…` : "Add a note…"}
-          value={text}
-          maxLength={32000}
-          disabled={busy}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      <Tray className="dex-group">
+        <InsetCard className="transition-shadow focus-within:ring-1 focus-within:ring-ring">
+          <form
+            className="space-y-2.5 p-3.5"
+            onSubmit={(event) => {
               event.preventDefault();
               submit();
-            }
-          }}
-          className="min-h-20 border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-          <span className="text-xs text-muted-foreground">⌘↵ to send</span>
-          <Button
-            type="submit"
-            size="sm"
-
-            className="max-sm:min-h-11 pointer-coarse:min-h-11"
-            disabled={!text.trim() || busy}
+            }}
           >
-            Send
-          </Button>
-        </div>
-      </form>
+            <Textarea
+              aria-label="Task note"
+              placeholder={active ? `Message ${assigneeName}…` : "Add a note…"}
+              value={text}
+              maxLength={32000}
+              disabled={busy}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
+              className="dex-composer-textarea min-h-20 rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+              <span className="text-xs text-muted-foreground">⌘↵ to send</span>
+              <Button
+                type="submit"
+                size="sm"
+
+                className="max-sm:min-h-11 pointer-coarse:min-h-11"
+                disabled={!text.trim() || busy}
+              >
+                Send
+              </Button>
+            </div>
+          </form>
+        </InsetCard>
+      </Tray>
       {sendEntry.error ? <Failure title="Could not send note" error={sendEntry.error} /> : null}
     </div>
   );
