@@ -7,8 +7,8 @@ cd "$root"
 
 mode="${1:-all}"
 case "$mode" in
-  all|without-app|without-integration|static) ;;
-  *) echo "Usage: .mise/scripts/check-go [all|without-app|without-integration|static]" >&2; exit 2 ;;
+  all|without-app|without-integration|static|changed) ;;
+  *) echo "Usage: .mise/scripts/check-go [all|without-app|without-integration|static|changed [base [head]]]" >&2; exit 2 ;;
 esac
 
 if [[ "${DEX_SKIP_WEB_BUILD:-0}" != 1 ]]; then
@@ -22,6 +22,40 @@ golangci-lint fmt --diff
 golangci-lint run
 go build ./...
 if [[ "$mode" == static ]]; then
+  exit 0
+fi
+
+if [[ "$mode" == changed ]]; then
+  base="${2:-origin/main}"
+  head="${3:-HEAD}"
+  affected_output="$(node "$root/.mise/scripts/go-affected-packages.mjs" "$base" "$head")"
+  affected=()
+  while IFS= read -r package; do
+    if [[ -n "$package" ]]; then
+      affected+=("$package")
+    fi
+  done <<< "$affected_output"
+  if [[ ${#affected[@]} -eq 0 ]]; then
+    echo "No affected Go test packages."
+    exit 0
+  fi
+  echo "Running incremental Go tests (${#affected[@]} packages):"
+  printf '  %s\n' "${affected[@]}"
+  has_db=0
+  rest=()
+  for package in "${affected[@]}"; do
+    if [[ "$package" == github.com/recally-io/dex/internal/db ]]; then
+      has_db=1
+    else
+      rest+=("$package")
+    fi
+  done
+  if [[ "$has_db" == 1 ]]; then
+    go test ./internal/db
+  fi
+  if [[ ${#rest[@]} -gt 0 ]]; then
+    go test -timeout 10m "${rest[@]}"
+  fi
   exit 0
 fi
 

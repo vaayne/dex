@@ -18,6 +18,7 @@ case "$mode" in
     prek validate-config prek.toml
     dprint check
     "$root/.mise/scripts/check-testpolicy"
+    node --test "$root/.mise/scripts/go-affected-packages.test.mjs"
     "$root/.mise/tasks/generate" --check
     "$root/.mise/scripts/check-web"
     mise run build web

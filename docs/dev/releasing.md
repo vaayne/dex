@@ -17,8 +17,13 @@ status check in the ruleset for `main`.
 
 [Check](../../.github/workflows/check-fast.yml) runs for each pull request and
 push to `main`. It checks lint, generated file drift, and Web types and format.
-It also builds the Go packages on Linux. It does not run tests. To run the Web
-and Go static checks locally, use `mise run check web static` and `mise run check go static`.
+It also builds the Go packages on Linux and runs incremental Go tests via
+`mise run check go changed <base> <head>`, which selects directly changed
+packages and their transitive reverse dependents (including test imports) while
+skipping `internal/app` and only running `internal/engine` or `internal/session`
+when changed directly. `Full Check` keeps the full `-race` suite and sharded
+`internal/app` tests. To run the Web and Go checks locally, use
+`mise run check web static` and `mise run check go changed origin/main HEAD`.
 The Go task builds the embedded Web assets first. The Go job can restore the
 existing Full Check Go cache. It never saves that cache.
 
