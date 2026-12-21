@@ -526,27 +526,44 @@ function TaskBriefCard({ task }: { task: TaskSummary }) {
       aria-label="Brief"
       className="dex-group rounded-2xl border border-border bg-card p-3.5 sm:bg-sidebar dark:sm:bg-background dex-touch:rounded-dex-group"
     >
-      <dl
-        className={
-          collapsible && !expanded ? "max-h-28 space-y-3 overflow-hidden text-sm" : "space-y-3 text-sm"
-        }
-      >
+      <dl className="space-y-3 text-sm">
         {task.acceptanceResult ? (
           <div>
             <dt className="mb-1 text-xs font-medium text-muted-foreground">Result</dt>
-            <dd className="whitespace-pre-wrap break-words text-foreground">{task.acceptanceResult}</dd>
+            <dd
+              className={cn(
+                "whitespace-pre-wrap break-words text-foreground",
+                collapsible && !expanded && "line-clamp-4",
+              )}
+            >
+              {task.acceptanceResult}
+            </dd>
           </div>
         ) : null}
         {task.goal ? (
           <div>
             <dt className="mb-1 text-xs font-medium text-muted-foreground">Goal</dt>
-            <dd className="whitespace-pre-wrap break-words text-foreground">{task.goal}</dd>
+            <dd
+              className={cn(
+                "whitespace-pre-wrap break-words text-foreground",
+                collapsible && !expanded && "line-clamp-4",
+              )}
+            >
+              {task.goal}
+            </dd>
           </div>
         ) : null}
         {task.acceptanceCriteria ? (
           <div>
             <dt className="mb-1 text-xs font-medium text-muted-foreground">Acceptance criteria</dt>
-            <dd className="whitespace-pre-wrap break-words text-foreground">{task.acceptanceCriteria}</dd>
+            <dd
+              className={cn(
+                "whitespace-pre-wrap break-words text-foreground",
+                collapsible && !expanded && "line-clamp-4",
+              )}
+            >
+              {task.acceptanceCriteria}
+            </dd>
           </div>
         ) : null}
       </dl>

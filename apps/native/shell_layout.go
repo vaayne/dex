@@ -1008,21 +1008,40 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 		}
 		r := active()
 		path, _, _ := strings.Cut(r.path(), "?")
-		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings" || path == "/settings/general"
+		return r.kind == routeBots || r.kind == routeBoard || path == "/integrations" || path == "/settings"
 	}
-	heading := func(cx *core.Scope) core.Node {
-		maxLines := 1
-		style := core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle}
-		if cx.Env().FontScale() > 1.2 {
-			maxLines = 0
-			style.TextOverflow = 0
+	stitchPlusButton := func(btnCx *core.Scope, testID, label string, onPress func()) core.Node {
+		circleSize := core.Points(34)
+		return base.Button{
+			TestID:  testID,
+			Label:   label,
+			OnPress: func(core.PressEvent) { onPress() },
+			Style: core.Style{
+				Width:          core.Pt(sizes.Target),
+				Height:         core.Pt(sizes.Target),
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				FlexShrink:     core.NoShrink,
+				Cursor:         core.CursorDefault,
+			},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{
+						Width:          core.Pt(circleSize),
+						Height:         core.Pt(circleSize),
+						CornerRadius:   circleSize / 2,
+						AlignItems:     core.AlignCenter,
+						JustifyContent: core.JustifyCenter,
+					},
+					StyleFunc: func() core.Style { return core.Style{Background: btnCx.Palette().Accent} },
+					Children: []core.Node{
+						ui.Icon(lucide.Plus, 18, func() core.Color { return btnCx.Palette().AccentText }),
+					},
+				},
+			},
 		}
-		return core.View{TestID: "route-header", Style: core.Style{Padding: core.Symmetric(4, 20), FlexShrink: core.NoShrink}, Children: []core.Node{
-			core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, MaxLines: maxLines, Style: style, StyleFunc: ui.Colored(colors.Text)},
-		}}
 	}
 	content := []core.Node{
-		core.Show{When: largeTitle, Then: heading},
 		core.View{
 			Style:    ui.FillRest.Merge(core.Style{Direction: core.Row}),
 			Children: []core.Node{s.routePane(active)},
@@ -1096,16 +1115,40 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 					icon = lucide.ArrowRight
 				}
 			}
-			if r := active(); iphoneNav(cx) && r.kind == routeChat && !activeOverlay() {
-				return base.Button{TestID: "mobile-back", Label: locales.TabBots(cx), OnPress: func(core.PressEvent) { back() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(sizes.Target), MinWidth: core.Pt(sizes.Target)}, Children: []core.Node{
-					ui.Icon(icon, sizes.HeaderIcon, colors.Accent), core.Text{Content: locales.TabBots(cx), Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Accent)},
-				}}
+			if r := active(); iphoneNav(cx) && !activeOverlay() {
+				path, _, _ := strings.Cut(r.path(), "?")
+				var label string
+				switch {
+				case r.kind == routeChat || r.kind == routeSessions:
+					label = locales.TabBots(cx)
+				case r.kind == routeTask || strings.HasPrefix(path, "/board/"):
+					label = locales.TabBoard(cx)
+				case r.kind == routeWeb && strings.HasPrefix(path, "/settings/"):
+					label = locales.TabSettings(cx)
+				}
+				if label != "" {
+					return base.Button{TestID: "mobile-back", Label: label, OnPress: func(core.PressEvent) { back() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(sizes.Target), MinWidth: core.Pt(sizes.Target)}, Children: []core.Node{
+						ui.Icon(icon, sizes.HeaderIcon, colors.Accent), core.Text{Content: label, Style: core.Style{FontSize: sizes.Body}, StyleFunc: ui.Colored(colors.Accent)},
+					}}
+				}
 			}
 			return ui.IconButton{TestID: "mobile-back", Icon: icon, Label: locales.Back(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { back() }}
 		}), core.Dynamic(func(cx *core.Scope) core.Node {
 			r := active()
 			if largeTitle() {
-				return nil
+				maxLines := 1
+				style := core.Style{FontSize: sizes.TitleLg, FontWeight: sizes.WeightTitle, TextOverflow: core.EllipsizeTail}
+				if cx.Env().FontScale() > 1.2 {
+					maxLines = 0
+					style.TextOverflow = 0
+				}
+				return core.View{
+					TestID: "route-header",
+					Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Edges{Left: 4}},
+					Children: []core.Node{
+						core.Text{ContentFunc: func() string { return s.title(cx, active()) }, Role: core.RoleHeader, MaxLines: maxLines, Style: style, StyleFunc: ui.Colored(colors.Text)},
+					},
+				}
 			}
 			return s.chatHeading(cx, r, tabs(), func() string { return s.title(cx, r) })
 		})},
@@ -1113,9 +1156,19 @@ func (s *workspaceShell) workspace(cx *core.Scope, bindToggle func(func()), bind
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				r := active()
 				if tabs() && r.kind == routeBots {
-					return ui.IconButton{TestID: "create-bot", Icon: lucide.Plus, Variant: ui.IconButtonFilled, Label: locales.CreateBot(cx), Size: sizes.Target, IconSize: sizes.HeaderIcon, OnPress: func() { s.createBot.Set(true) }}
+					return stitchPlusButton(cx, "create-bot", locales.CreateBot(cx), func() { s.createBot.Set(true) })
+				}
+				if tabs() && r.kind == routeWeb {
+					if path, _, _ := strings.Cut(r.path(), "?"); path == "/integrations" {
+						return stitchPlusButton(cx, "add-mcp-server", "Add MCP server", func() {
+							s.open(workspaceWebRoute("/integrations?section=mcp&add=mcp"))
+						})
+					}
 				}
 				if r.kind != routeChat {
+					if iphoneNav(cx) && !largeTitle() && s.showBack() {
+						return core.View{Style: core.Style{Width: core.Pt(72), Height: core.Pt(sizes.Target), FlexShrink: core.NoShrink}}
+					}
 					return nil
 				}
 				controls := s.chatActions(cx, r, tier(), tier() == tierDesktop)

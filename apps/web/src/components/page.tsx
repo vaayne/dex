@@ -156,6 +156,8 @@ export function MainPane({
 
 type PageProps = {
   tabRoot?: boolean;
+  /** Suppresses the duplicate touch-phone heading when the native shell shows the subpage title inline. */
+  hideNativeTouchTitle?: boolean;
   headerTitle?: string;
   /** Suppresses the title-bar echo of the page heading (Board keeps one visible title). */
   hideHeaderTitle?: boolean;
@@ -298,6 +300,7 @@ export function FramedPage(props: PageProps) {
  */
 function PanePage({
   tabRoot,
+  hideNativeTouchTitle,
   title,
   description,
   badge,
@@ -308,6 +311,8 @@ function PanePage({
   contentClassName,
   children,
 }: PageProps) {
+  const hideTouchTitle = Boolean((tabRoot || hideNativeTouchTitle) && isEmbeddedNativeWeb());
+
   return (
     <MainPane sideNavigation={sideNavigation}>
       <div
@@ -317,15 +322,20 @@ function PanePage({
           contentClassName,
         )}
       >
-        <header className="dex-page-heading mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
+        <header
+          className={cn(
+            "dex-page-heading mb-6 flex items-start justify-between gap-4",
+            hideTouchTitle && !description && !badge && !actions && "dex-touch:mb-0",
+          )}
+        >
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1
                 id="page-title"
                 tabIndex={-1}
                 className={cn(
                   "text-3xl leading-tight font-dex-display tracking-[-0.03em] text-foreground outline-none [overflow-wrap:anywhere] dex-touch:text-dex-title",
-                  tabRoot && isEmbeddedNativeWeb() && "dex-touch:hidden",
+                  hideTouchTitle && "dex-touch:hidden",
                 )}
               >
                 {title}
