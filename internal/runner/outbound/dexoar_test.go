@@ -277,7 +277,7 @@ func TestRemoteDexOARRejectsOldAgentWithoutCapability(t *testing.T) {
 		_ = conn.Notify(r.Context(), MethodReady, Ready{
 			OS:           "linux",
 			Arch:         "amd64",
-			Capabilities: []string{MethodSpawn},
+			Capabilities: []string{CapDesktopStatus},
 		})
 		<-conn.DisconnectNotify()
 	}))

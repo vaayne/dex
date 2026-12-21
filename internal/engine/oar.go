@@ -1,20 +1,15 @@
 package engine
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/MichaelKinsy/PiG/ai"
@@ -145,51 +140,6 @@ func replaceOARSessionOnFailure(ctx context.Context, h CLITurnHooks, b CLIBindin
 	}
 }
 
-func (a *Bots) oarArgs(ctx context.Context, b CLIBinding, p CLIPrompt, c oarCapabilities, mode oarBridgeMode, dir string) (args []string, hash string, err error) {
-	args = []string{"run", "--json"}
-	target := p.Request.Target
-	if target.Model.ModelID != "" {
-		args = append(args, "--model", target.Model.ModelID)
-	}
-	if effort := a.oarEffort(target); effort != "" {
-		args = append(args, "--effort", effort)
-	}
-	if b.ExternalID != "" {
-		args = append(args, "--resume", b.ExternalID)
-	}
-	if mode != "" {
-		data, err := marshalOARMCPServers(ctx, b, mode, dir)
-		if err != nil {
-			return nil, "", err
-		}
-		file := path.Join(dir, "mcp.json")
-		if err := writeCLIFile(ctx, b.remote, file, data); err != nil {
-			return nil, "", err
-		}
-		args = append(args, "--mcp-config", file)
-	}
-	text, instructions, hash, _ := prepareOARPrompt(b, p, c, mode)
-	if !c.refuses("appendSystemPrompt") {
-		file := path.Join(dir, "instructions.txt")
-		if err := writeCLIFile(ctx, b.remote, file, []byte(instructions)); err != nil {
-			return nil, "", err
-		}
-		args = append(args, "--append-system-prompt-file", file)
-	}
-	text, images := a.cliPromptContent(text, p.Request, c.Images)
-	if len(images) > 0 {
-		args = append(args, "--image")
-	}
-	for i, image := range images {
-		file := path.Join(dir, fmt.Sprintf("image-%d.%s", i+1, strings.TrimPrefix(image.MimeType, "image/")))
-		if err := writeCLIFile(ctx, b.remote, file, image.Data); err != nil {
-			return nil, "", err
-		}
-		args = append(args, file)
-	}
-	return append(args, "--", b.Runtime, text), hash, nil
-}
-
 func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks) (answer, failure string) {
 	caps, err := a.Catalog.oarCapabilities(ctx, b, p.Request.Target.Model.Provider)
 	if err != nil {
@@ -205,32 +155,23 @@ func (a *Bots) promptOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream 
 	if b.project.Remote && mode == "" {
 		return "", fmt.Sprintf("This model needs the Dex MCP bridge to work on Runner %s.", b.project.RunnerID)
 	}
-	run := func(b CLIBinding) (string, string) {
-		return a.runOAR(ctx, b, p, stream, h, caps, mode)
-	}
-	if UsesDexOAR(b.Command) {
-		api, conn, err := a.Catalog.dexOARConn(ctx, b.RunnerID)
-		if err != nil {
-			return "", dexOARUserError(err, b.remote != nil).Error()
-		}
-		run = func(b CLIBinding) (string, string) {
-			return a.runDexOAR(ctx, api, conn, b, p, stream, h, caps, mode)
-		}
+	api, conn, err := a.Catalog.dexOARConn(ctx, b.RunnerID)
+	if err != nil {
+		return "", dexOARUserError(err, b.remote != nil).Error()
 	}
 	if b.ExternalID != "" {
 		if caps.canResume(b.ExternalID) {
-			answer, failure = run(b)
+			answer, failure = a.runDexOAR(ctx, api, conn, b, p, stream, h, caps, mode)
 			if failure != oarResumeRefused {
 				return answer, failure
 			}
-			b.ProcessGroup = 0
 		}
 		if err := h.ReplaceSession(ctx, b.ExternalID); err != nil {
 			return "", "Could not reset the OAR session."
 		}
 		b.ExternalID, b.InstructionsHash = "", ""
 	}
-	return run(b)
+	return a.runDexOAR(ctx, api, conn, b, p, stream, h, caps, mode)
 }
 
 // OAR rejects blank, flag-like and NUL-containing session IDs.
@@ -239,98 +180,6 @@ func (c oarCapabilities) canResume(id string) bool {
 }
 
 const oarResumeRefused = "OAR refused to open the saved session."
-
-func (a *Bots) runOAR(ctx context.Context, b CLIBinding, p CLIPrompt, stream CLIStream, h CLITurnHooks, caps oarCapabilities, mode oarBridgeMode) (answer, failure string) {
-	dir, cleanup, err := cliTempDir(ctx, b.remote, "dex-oar-")
-	if err != nil {
-		return "", "Could not create the OAR temporary directory."
-	}
-	defer cleanup()
-	args, hash, err := a.oarArgs(ctx, b, p, caps, mode, dir)
-	if err != nil {
-		return "", "Could not prepare OAR input files."
-	}
-	fresh := b.ExternalID == ""
-	run := oarRun{stream: stream, hooks: h, inputs: map[string]string{}}
-	defer func() { replaceOARSessionOnFailure(ctx, h, b, run.rootSession, &failure) }()
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	limit := cmp.Or(a.config.CLITimeout, cliDefaultTimeout)
-	idle := time.AfterFunc(limit, func() { cancel(errCLIIdleLimit) })
-	defer idle.Stop()
-	proc, err := b.start(ctx, args)
-	if err != nil {
-		if errors.Is(err, syscall.E2BIG) {
-			return "", "The OAR prompt exceeds the system argument size limit."
-		}
-		if b.remote != nil {
-			return "", remoteCLIStartFailure(err)
-		}
-		return "", "Could not start OAR."
-	}
-	if err := h.SetGroup(ctx, b.ProcessGroup, proc.pgid); err != nil {
-		proc.stop(false)
-		return "", "Could not save the OAR process record. Check the project before retrying."
-	}
-
-	output := false
-	reader := bufio.NewReader(proc.stdout)
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
-			output = true
-			idle.Reset(limit)
-			if err := run.record(ctx, line, fresh, hash); err != nil {
-				failure = err.Error()
-				break
-			}
-		}
-		if readErr != nil {
-			if !errors.Is(readErr, io.EOF) {
-				failure = CLIUnknownOutcome
-			}
-			break
-		}
-	}
-	idle.Stop()
-	result := proc.stop(failure == "")
-	cleared := false
-	if result.GroupGone {
-		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer stop()
-		cleared = h.SetGroup(clean, proc.pgid, 0) == nil
-	}
-	if errors.Is(context.Cause(ctx), errCLIIdleLimit) {
-		return "", cliIdleLimitMessage
-	}
-	if ctx.Err() != nil {
-		return "", CLIUnknownOutcome
-	}
-	if failure != "" {
-		return "", failure
-	}
-	if !result.GroupGone {
-		return "", CLIPreviousProcess
-	}
-	// OAR emits this diagnostic before runOpenedSession submits the prompt.
-	// Never replay on a generic exit, a dropped stream or any protocol output.
-	if !fresh && !output && cleared && result.ExitCode == 1 && refusedOAROpen(b.Runtime, result.Stderr) {
-		return "", oarResumeRefused
-	}
-	if result.ExitCode != 0 || run.rootSession == "" || !run.finished || run.failed != "" {
-		return "", oarError("OAR run failed", cmp.Or(run.failed, result.Stderr, "Missing or invalid OAR outcome."), b)
-	}
-	return run.answer.String(), ""
-}
-
-func refusedOAROpen(runtime, stderr string) bool {
-	// A full stderr buffer can be a truncated tail of an unrelated failure.
-	if len(stderr) >= cliproc.StderrLimit {
-		return false
-	}
-	detail, ok := strings.CutPrefix(strings.TrimSuffix(stderr, "\n"), runtime+" session did not open: ")
-	return ok && detail != "" && !strings.ContainsAny(detail, "\r\n")
-}
 
 type oarOutcome struct {
 	Kind   string `json:"kind"`
@@ -345,58 +194,6 @@ type oarRun struct {
 	failed      string
 	answer      strings.Builder
 	inputs      map[string]string
-}
-
-func (r *oarRun) record(ctx context.Context, line []byte, fresh bool, hash string) error {
-	var row struct {
-		Kind    string   `json:"kind"`
-		Session string   `json:"sessionId"`
-		Path    []string `json:"agentPath"`
-		Body    struct {
-			Events []jsontext.Value `json:"events"`
-		} `json:"body"`
-		Outcome     oarOutcome `json:"outcome"`
-		Disposition oarOutcome `json:"disposition"`
-	}
-	if json.Unmarshal(line, &row) != nil {
-		return errors.New("invalid OAR record")
-	}
-	if row.Kind == "" {
-		r.finished = row.Outcome.Kind == "completed" || row.Disposition.Kind == "handled"
-		if !r.finished {
-			r.failed = cmp.Or(row.Outcome.Reason, row.Outcome.Kind, "Invalid OAR outcome.")
-		}
-		return nil
-	}
-	if len(row.Path) > 0 || row.Session == "" {
-		return nil
-	}
-	if r.rootSession == "" {
-		if fresh {
-			if err := r.hooks.SetExternalID(ctx, row.Session); err != nil {
-				return errors.New("could not save the OAR session. Check the project before retrying")
-			}
-		}
-		r.rootSession = row.Session
-		if hash != "" && r.hooks.OnInstructions != nil {
-			r.hooks.OnInstructions(hash)
-		}
-	}
-	if row.Kind != "frame" || row.Session != r.rootSession {
-		return nil
-	}
-	for _, raw := range row.Body.Events {
-		var event struct {
-			Kind string `json:"kind"`
-		}
-		if json.Unmarshal(raw, &event) != nil {
-			return errors.New("invalid OAR event")
-		}
-		if err := r.event(event.Kind, raw); err != nil {
-			return errors.New("invalid OAR " + event.Kind + " event")
-		}
-	}
-	return nil
 }
 
 func (r *oarRun) event(kind string, raw jsontext.Value) error {

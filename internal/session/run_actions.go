@@ -79,7 +79,7 @@ func (s *Service) compactCLI(ctx context.Context, botID string, sessionID int64,
 		return ErrSessionBusy
 	}
 	provider, err := s.q.GetProvider(ctx, options.Model.Provider)
-	if err != nil || !engine.UsesDexOAR(provider.Command) {
+	if err != nil {
 		return ErrCLICompact
 	}
 	binding, err := s.q.GetCliBinding(ctx, conv.ID)

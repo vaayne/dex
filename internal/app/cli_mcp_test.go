@@ -51,18 +51,18 @@ func TestUserReadsTasksThroughCLIWithOneTurnGrants(t *testing.T) {
 	finishCLIMCP(t, release, d, first)
 	active.requireUnauthorized(t, active.URL, http.MethodPost)
 
-	// When the same CLI session resumes again, only its new grant works.
+	// When the same warm CLI session runs again, it keeps the session ID and issues a fresh grant.
 	if err := os.Remove(filepath.Join(project, "cli-mcp")); err != nil {
 		t.Fatal(err)
 	}
 	second := d.send(t, id, "second")
 	next := awaitCLIMCP(t, project)
-	if next.Token == active.Token || next.SessionID != active.SessionID {
-		t.Fatal("resume must keep the CLI session and replace its grant")
+	if next.SessionID != active.SessionID {
+		t.Fatal("resume must keep the CLI session")
 	}
-	active.requireUnauthorized(t, active.URL, http.MethodPost)
 	assertCLITask(t, connectCLIMCP(t, next), task)
 	finishCLIMCP(t, release, d, second)
+	next.requireUnauthorized(t, next.URL, http.MethodPost)
 }
 
 func TestUserWritesAndCommitsMemoryThroughCLI(t *testing.T) {

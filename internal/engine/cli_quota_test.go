@@ -18,7 +18,7 @@ import (
 	"github.com/recally-io/dex/internal/runner/outbound"
 )
 
-func newCLIRunner(t *testing.T) *runner.Manager {
+func newCLIRunner(t *testing.T, loginPath string) *runner.Manager {
 	t.Helper()
 	conn, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "control.sqlite"))
 	if err != nil {
@@ -61,7 +61,7 @@ func newCLIRunner(t *testing.T) *runner.Manager {
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		_ = outbound.ServeWithInfo(context.WithoutCancel(t.Context()), socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work}), outbound.Ready{CLIHostKey: "remote-host"}, "")
+		_ = outbound.ServeWithInfo(context.WithoutCancel(t.Context()), socket, node.NewNodeExecutionEnv(node.NodeExecutionEnvOptions{Cwd: work}), outbound.Ready{CLIHostKey: "remote-host"}, loginPath)
 	}()
 	t.Cleanup(func() {
 		_ = socket.CloseNow()

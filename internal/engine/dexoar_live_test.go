@@ -165,7 +165,7 @@ rl.on("close", () => process.exit(0));
 		Env:        []string{"PATH=" + os.Getenv("PATH"), "STATS_FILE=" + statsFile},
 	})
 
-	p := ProviderSettings{ID: "dexoar-live", API: "oar", Command: dexOARCommand, Args: "demo", Models: []string{"m1", "m2"}}
+	p := ProviderSettings{ID: "dexoar-live", API: "oar", Command: "dex-oar", Args: "demo", Models: []string{"m1", "m2"}}
 	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{p})
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ rl.on("close", () => process.exit(0));
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command, b.Runtime = dexOARCommand, "demo"
+	b.Command, b.Runtime = "dex-oar", "demo"
 	ref := Ref{BotID: "bot", ID: 1}
 	hooks := fixtureCLIHooks(&b)
 
@@ -416,8 +416,8 @@ rl.on("close", () => process.exit(0));
 		Env:        []string{"PATH=" + os.Getenv("PATH"), "STATS_FILE=" + statsFile},
 	})
 
-	pUnsupported := ProviderSettings{ID: "dexoar-unsup", API: "oar", Command: dexOARCommand, Args: "unsupported", Models: []string{"m"}}
-	pSupported := ProviderSettings{ID: "dexoar-sup", API: "oar", Command: dexOARCommand, Args: "supported", Models: []string{"m"}}
+	pUnsupported := ProviderSettings{ID: "dexoar-unsup", API: "oar", Command: "dex-oar", Args: "unsupported", Models: []string{"m"}}
+	pSupported := ProviderSettings{ID: "dexoar-sup", API: "oar", Command: "dex-oar", Args: "supported", Models: []string{"m"}}
 	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{pUnsupported, pSupported})
 	if err != nil {
 		t.Fatal(err)
@@ -430,7 +430,7 @@ rl.on("close", () => process.exit(0));
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command = dexOARCommand
+	b.Command = "dex-oar"
 
 	// Unsupported runtime is rejected before any session.open or session.compact RPC.
 	b.Runtime, b.ExternalID = "unsupported", "sess-u"
@@ -565,8 +565,8 @@ rl.on("close", () => process.exit(0));
 		Env:        []string{"PATH=" + os.Getenv("PATH")},
 	})
 	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{
-		{ID: "dexoar-ok", API: "oar", Command: dexOARCommand, Args: "supported", Models: []string{"m"}},
-		{ID: "dexoar-nofork", API: "oar", Command: dexOARCommand, Args: "nofork", Models: []string{"m"}},
+		{ID: "dexoar-ok", API: "oar", Command: "dex-oar", Args: "supported", Models: []string{"m"}},
+		{ID: "dexoar-nofork", API: "oar", Command: "dex-oar", Args: "nofork", Models: []string{"m"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -579,7 +579,7 @@ rl.on("close", () => process.exit(0));
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command, b.Runtime = dexOARCommand, "supported"
+	b.Command, b.Runtime = "dex-oar", "supported"
 	ref := Ref{BotID: "bot", ID: 7}
 	var gotAnchor string
 	hooks := fixtureCLIHooks(&b)

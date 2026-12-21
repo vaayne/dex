@@ -2,6 +2,7 @@ package app_test
 
 import (
 	_ "embed"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os"
@@ -17,30 +18,63 @@ import (
 
 const cliProviderID = "fixture-cli"
 
-//go:embed testdata/oar.sh
-var oarFixtureScript string
+//go:embed testdata/dexoar.mjs
+var dexoarFixtureScript string
+
+func writeTestDexOAR(t *testing.T, src string) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "dexoar-helper.mjs")
+	if err := os.WriteFile(script, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
 
 func TestUserRetriesOARAfterSessionCreationFails(t *testing.T) {
 	t.Parallel()
-	// Given a CLI that fails before it reports a session ID.
+	// Given a dex-oar helper that fails session.open until ready exists.
 	d := startDex(t, t.TempDir(), "")
 	project := t.TempDir()
-	for name, script := range map[string]string{
-		"installation": `echo '[{"runtimeId":"demo","installation":{"kind":"available"}}]'`,
-		"run": `if [ ! -f ready ]; then echo offline >&2; exit 1; fi
-echo '{"kind":"frame","sessionId":"new","body":{"events":[{"kind":"text_delta","text":"connected"}]}}'
-echo '{"outcome":{"kind":"completed"}}'`,
-	} {
-		if err := os.WriteFile(filepath.Join(project, name), []byte(script), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	readyJSON, _ := json.Marshal(filepath.Join(project, "ready"))
+	script := writeTestDexOAR(t, `
+import fs from "node:fs";
+import readline from "node:readline";
+const readyFile = `+string(readyJSON)+`;
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  const p = req.params ?? {};
+  switch (req.method) {
+    case "runtime.installation":
+      send({ jsonrpc: "2.0", id: req.id, result: [{ runtimeId: p.runtimeId, installation: { kind: "available" }, capabilities: {} }] });
+      break;
+    case "session.open":
+      if (!fs.existsSync(readyFile)) {
+        send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "offline" } });
+        return;
+      }
+      send({ jsonrpc: "2.0", id: req.id, result: { handleId: p.handleId, sessionId: "new", runtimeId: p.runtimeId, capabilities: { session: {}, methods: {} } } });
+      break;
+    case "session.input":
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted" } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "new", event: { kind: "text_delta", text: "connected" } } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "new", event: { kind: "turn_ended", outcome: { kind: "completed" } } } });
+      break;
+    case "session.close":
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true } });
+      break;
+  }
+});
+rl.on("close", () => process.exit(0));
+`)
+	d.app.SetDexOARScript(script)
 	d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{
-		Api: "oar", Command: new("/bin/sh"), Args: new("demo"), Models: &[]string{"default"},
+		Api: "oar", Args: new("demo"), Models: &[]string{"default"},
 	}, nil)
 	id := newMachineCLISession(t, d, "", project)
-	// When the first turn fails, the user can fix the CLI and try again.
-	waitCLIFailure(t, d, d.send(t, id, "first"), "OAR run failed: offline")
+	// When the first turn fails, the user can fix the runtime and try again.
+	waitCLIFailure(t, d, d.send(t, id, "first"), "OAR run failed: dex-oar rpc error -32000: offline")
 	if err := os.WriteFile(filepath.Join(project, "ready"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +85,12 @@ echo '{"outcome":{"kind":"completed"}}'`,
 
 func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 	t.Parallel()
-	// Given a CLI that records every invocation, including refused opens.
+	// Given a dex-oar helper that records every session open and prompt, including refused opens.
 	for _, scenario := range []string{"resume", "model", "refused", "unknown", "unsupported", "invalid-id", "ambiguous", "automation", "slash", "parent"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
-			d := startDex(t, t.TempDir(), "")
+			dataDir, homeDir := t.TempDir(), t.TempDir()
+			d := startDexHome(t, app.Config{DataDir: dataDir}, homeDir)
 			project := t.TempDir()
 			saved := "saved"
 			if scenario == "invalid-id" {
@@ -72,31 +107,65 @@ func TestUserContinuesOARWithEffectiveHistory(t *testing.T) {
 					current = "/status"
 				}
 			}
-			for name, script := range map[string]string{
-				"installation": `echo '[{"runtimeId":"demo","installation":{"kind":"available"},"capabilities":` + caps + `}]'`,
-				"run": `set -eu
-resume=new
-while [ "$1" != -- ]; do
- if [ "$1" = --resume ]; then resume=$2; fi
- shift
-done
-printf '%s\n' "$resume" >> calls
-printf '%s' "$3" > prompt
-if [ "$resume" = saved ]; then
- case ` + scenario + ` in
- refused) echo 'demo session did not open: missing session' >&2; exit 1;;
- ambiguous) echo "demo session did not open: broken" >&2; echo "additional output" >&2; exit 1;;
- unknown) echo '{"kind":"request","sessionId":"saved"}'; echo disconnected >&2; exit 1;;
- esac
-fi
-echo '{"kind":"frame","sessionId":"` + saved + `","body":{"events":[{"kind":"text_delta","text":"old-answer"}]}}'
-echo '{"outcome":{"kind":"completed"}}'`,
-			} {
-				if err := os.WriteFile(filepath.Join(project, name), []byte(script), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{Api: "oar", Command: new("/bin/sh"), Args: new("demo"), Models: &[]string{"default", "other"}}, nil)
+			callsJSON, _ := json.Marshal(filepath.Join(project, "calls"))
+			promptJSON, _ := json.Marshal(filepath.Join(project, "prompt"))
+			savedJSON, _ := json.Marshal(saved)
+			scenarioJSON, _ := json.Marshal(scenario)
+			script := writeTestDexOAR(t, `
+import fs from "node:fs";
+import readline from "node:readline";
+const caps = `+caps+`;
+const callsFile = `+string(callsJSON)+`;
+const promptFile = `+string(promptJSON)+`;
+const savedId = `+string(savedJSON)+`;
+const scenario = `+string(scenarioJSON)+`;
+const sessions = new Map();
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  const p = req.params ?? {};
+  switch (req.method) {
+    case "runtime.installation":
+      send({ jsonrpc: "2.0", id: req.id, result: [{ runtimeId: p.runtimeId, installation: { kind: "available" }, capabilities: caps }] });
+      break;
+    case "session.open": {
+      const resume = p.resume || "new";
+      fs.appendFileSync(callsFile, resume + "\n");
+      if (resume === "saved" && scenario === "refused") {
+        send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "missing session", data: { name: "SessionNotFoundError" } } });
+        return;
+      }
+      if (resume === "saved" && scenario === "ambiguous") {
+        send({ jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "demo session did not open: broken additional output" } });
+        return;
+      }
+      sessions.set(p.handleId, { sessionId: savedId });
+      send({ jsonrpc: "2.0", id: req.id, result: { handleId: p.handleId, sessionId: savedId, runtimeId: p.runtimeId, capabilities: { session: {}, declared: caps, methods: {} } } });
+      break;
+    }
+    case "session.input": {
+      const s = sessions.get(p.handleId);
+      fs.writeFileSync(promptFile, p.text ?? "");
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted" } });
+      if (scenario === "unknown" && s.sessionId === "saved" && String(p.text ?? "").includes("uncertain")) {
+        send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: s.sessionId, event: { kind: "turn_ended", outcome: { kind: "failed", reason: "disconnected" } } } });
+        return;
+      }
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: s.sessionId, event: { kind: "text_delta", text: "old-answer" } } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: s.sessionId, event: { kind: "turn_ended", outcome: { kind: "completed" } } } });
+      break;
+    }
+    case "session.close":
+      sessions.delete(p.handleId);
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true } });
+      break;
+  }
+});
+rl.on("close", () => process.exit(0));
+`)
+			d.app.SetDexOARScript(script)
+			d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{Api: "oar", Args: new("demo"), Models: &[]string{"default", "other"}}, nil)
 			if scenario == "parent" {
 				parent := newParent(t, d)
 				var child, ref childRef
@@ -133,20 +202,25 @@ echo '{"outcome":{"kind":"completed"}}'`,
 			case "model":
 				d.must(t, http.MethodPatch, fmt.Sprintf("/api/bots/default/sessions/%d/settings", id), map[string]string{"modelId": "other"}, nil)
 			case "ambiguous":
-				waitCLIFailure(t, d, d.send(t, id, "uncertain"), "OAR run failed: demo session did not open: broken additional output")
+				d.stop()
+				d = startDexHome(t, app.Config{DataDir: dataDir, DexOARScript: script}, homeDir)
+				waitCLIFailure(t, d, d.send(t, id, "uncertain"), "OAR run failed: dex-oar rpc error -32000: demo session did not open: broken additional output")
 				want += "saved\n"
 			case "unknown":
+				d.stop()
+				d = startDexHome(t, app.Config{DataDir: dataDir, DexOARScript: script}, homeDir)
 				waitCLIFailure(t, d, d.send(t, id, "uncertain"), "OAR run failed: disconnected")
 				want += "saved\n"
 			case "refused":
+				d.stop()
+				d = startDexHome(t, app.Config{DataDir: dataDir, DexOARScript: script}, homeDir)
 				want += "saved\n"
 			}
 			d.send(t, id, current)
 			d.waitSettled(t, id)
 			// Then a handoff carries the history and each prompt has one current input.
-			if scenario == "resume" {
-				want += "saved\n"
-			} else {
+			// Warm dex-oar handle stays open across compatible turns without reopening.
+			if scenario != "resume" {
 				want += "new\n"
 			}
 			calls, _ := os.ReadFile(filepath.Join(project, "calls"))
@@ -169,10 +243,11 @@ echo '{"outcome":{"kind":"completed"}}'`,
 
 func TestUserRestartsWithoutReplayingOARPrompt(t *testing.T) {
 	t.Parallel()
-	// Given a prompt that reached the CLI but has no final result.
+	// Given a prompt that reached dex-oar but has no final result.
 	dir, home, project := t.TempDir(), t.TempDir(), t.TempDir()
-	d := startDexHome(t, app.Config{DataDir: dir}, home)
-	registerCLIProvider(t, d)
+	script := writeTestDexOAR(t, dexoarFixtureScript)
+	d := startDexHome(t, app.Config{DataDir: dir, DexOARScript: script}, home)
+	d.must(t, http.MethodPut, "/api/settings/providers/"+cliProviderID, map[string]string{"api": "oar", "args": "demo"}, nil)
 	id := newMachineCLISession(t, d, "", project)
 	d.send(t, id, "known answer")
 	d.watch(t, id).until(t, "first answer", answered("new: known answer"))
@@ -186,7 +261,7 @@ func TestUserRestartsWithoutReplayingOARPrompt(t *testing.T) {
 	if err := os.Remove(filepath.Join(project, "cli-capture-mcp")); err != nil {
 		t.Fatal(err)
 	}
-	d = startDexHome(t, app.Config{DataDir: dir}, home)
+	d = startDexHome(t, app.Config{DataDir: dir, DexOARScript: script}, home)
 	q := sqlc.New(sessionDB(t, d))
 	waitCLIFailure(t, d, request, engine.CLIUnknownOutcome)
 	if attempt, err := q.GetCliAttempt(t.Context(), request); err != nil || attempt.Answer.Valid || attempt.Failure.Valid {
@@ -202,7 +277,7 @@ func TestUserRestartsWithoutReplayingOARPrompt(t *testing.T) {
 	d.waitSettled(t, id)
 	r, err := q.GetSubmission(t.Context(), next)
 	current := readCLIBinding(t, d, id)
-	if err != nil || r.Status != "done" || !strings.HasPrefix(r.Answer.String, "new: ") || current.ExternalID == binding.ExternalID || current.ProcessGroup != 0 {
+	if err != nil || r.Status != "done" || !strings.HasPrefix(r.Answer.String, "new: ") || current.ExternalID == binding.ExternalID {
 		t.Fatalf("restart: %+v, %+v, %v", r, current, err)
 	}
 	if log := waitTaskFile(t, filepath.Join(project, "cli-prompts")); strings.Count(log, "known answer") < 2 || strings.Count(log, "after restart") != 1 {
@@ -212,7 +287,7 @@ func TestUserRestartsWithoutReplayingOARPrompt(t *testing.T) {
 
 func TestUserStopsOARAndRevokesTheGrant(t *testing.T) {
 	t.Parallel()
-	// Given a running process with a live Dex tool grant.
+	// Given a running turn with a live Dex tool grant.
 	d := startDex(t, t.TempDir(), "")
 	registerCLIProvider(t, d)
 	project := t.TempDir()
@@ -220,15 +295,16 @@ func TestUserStopsOARAndRevokesTheGrant(t *testing.T) {
 	id := newMachineCLISession(t, d, "", project)
 	d.send(t, id, "in progress")
 	grant := awaitCLIMCP(t, project)
-	if b := readCLIBinding(t, d, id); b.ProcessGroup == 0 {
-		t.Fatal("missing process group")
-	}
-	// When the Owner stops the turn, the group and grant must expire.
-	d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
 	q := sqlc.New(sessionDB(t, d))
+	eventually(t, "OAR external ID", func() (bool, any) {
+		b, err := q.GetCliBinding(t.Context(), id)
+		return err == nil && b.ExternalID.Valid, b
+	})
+	// When the Owner stops the turn, the session binding and grant must clear.
+	d.must(t, http.MethodPost, sessionPath(id, "abort"), nil, nil)
 	eventually(t, "OAR cleanup", func() (bool, any) {
 		b, err := q.GetCliBinding(t.Context(), id)
-		return err == nil && b.ProcessGroup == 0 && !b.ExternalID.Valid && b.SeenInput == 0, b
+		return err == nil && !b.ExternalID.Valid && b.SeenInput == 0, b
 	})
 	grant.requireUnauthorized(t, grant.URL, http.MethodPost)
 }
@@ -250,12 +326,9 @@ func TestUserKeepsMainInstructionsAcrossAutomation(t *testing.T) {
 			} else {
 				caps += `"mcpTransports":[]`
 			}
-			script := strings.Replace(oarFixtureScript, `"mcpTransports":["stdio"]`, caps, 1)
-			program := filepath.Join(t.TempDir(), "oar")
-			if err := os.WriteFile(program, []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
-			d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{Api: "oar", Command: new(program), Args: new("demo"), Models: &[]string{"default"}}, nil)
+			src := strings.Replace(dexoarFixtureScript, `{ mcpTransports: ["stdio"] }`, "{"+caps+"}", 1)
+			d.app.SetDexOARScript(writeTestDexOAR(t, src))
+			d.must(t, http.MethodPut, cliSettingsPath, api.ProviderInput{Api: "oar", Args: new("demo"), Models: &[]string{"default"}}, nil)
 			bot := apiBot{Name: "Dex", Provider: cliProviderID, ModelID: "default", Instructions: "shared-marker", MainInstructions: "main-marker", WorkInstructions: "work-marker"}
 			d.must(t, http.MethodPut, "/api/bots/default", bot, nil)
 			id := d.mainSession(t)

@@ -16,13 +16,18 @@ import (
 
 const cliSettingsPath = "/api/settings/providers/" + cliProviderID
 
-func machineCLIInput(t *testing.T, m *machine) map[string]string {
+func machineCLIInput(m *machine) map[string]string {
+	return map[string]string{"api": "oar", "args": "demo", "runnerId": m.envID}
+}
+
+func configureMachineDexOAR(t *testing.T, m *machine, env map[string]string) {
 	t.Helper()
-	program := filepath.Join(m.state, "fixture-cli")
-	if err := os.WriteFile(program, []byte(oarFixtureScript), 0o700); err != nil {
+	script := filepath.Join(m.state, "dexoar.mjs")
+	if err := os.WriteFile(script, []byte(dexoarFixtureScript), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return map[string]string{"api": "oar", "command": program, "args": "demo", "runnerId": m.envID}
+	binDir := writeDexOARNode(t, script, env)
+	m.loginPath = binDir + string(os.PathListSeparator) + os.Getenv("PATH")
 }
 
 func saveMachineCLI(t *testing.T, d *dex, m *machine, input map[string]string) {
@@ -30,7 +35,11 @@ func saveMachineCLI(t *testing.T, d *dex, m *machine, input map[string]string) {
 	var saved api.Provider
 	d.must(t, http.MethodPut, cliSettingsPath, input, &saved)
 	if saved.Error != nil || saved.RunnerId == nil || *saved.RunnerId != m.envID || !slices.Contains(d.models(t), cliProviderID+"/model-a") {
-		t.Fatalf("Machine provider: %+v, error: %v", saved, saved.Error)
+		var errText string
+		if saved.Error != nil {
+			errText = *saved.Error
+		}
+		t.Fatalf("Machine provider: %+v, error: %q", saved, errText)
 	}
 }
 
@@ -38,8 +47,9 @@ func machineCLI(t *testing.T) *dex {
 	t.Helper()
 	d := startDex(t, t.TempDir(), "")
 	m := enrollMachine(t, d)
+	configureMachineDexOAR(t, m, nil)
 	m.connect(d)
-	saveMachineCLI(t, d, m, machineCLIInput(t, m))
+	saveMachineCLI(t, d, m, machineCLIInput(m))
 	return d
 }
 
@@ -84,6 +94,7 @@ func bridgedCLIMachine(t *testing.T, d *dex) *machine {
 		t.Skip("dex-agent cannot run as root")
 	}
 	m := enrollMachine(t, d)
+	configureMachineDexOAR(t, m, nil)
 	startCLIDexAgent(t, m, d.srv.URL)
 	m.waitOnline(d, true)
 	return m
@@ -95,7 +106,7 @@ func TestUserReceivesTelegramRepliesFromAnotherCLIRunner(t *testing.T) {
 	f := newFakeTelegram(t)
 	d := startTelegram(t, f, t.TempDir(), 42)
 	m := bridgedCLIMachine(t, d)
-	saveMachineCLI(t, d, m, machineCLIInput(t, m))
+	saveMachineCLI(t, d, m, machineCLIInput(m))
 	d.must(t, http.MethodPut, sessionPath(d.mainSession(t), "settings"), map[string]string{"provider": cliProviderID, "modelId": "default"}, nil)
 	// When the user sends two messages, the same CLI session answers both.
 	f.message(1, 42, 7, "first")
@@ -133,7 +144,7 @@ func TestUserCreatesAndMessagesAChildSessionOnAnotherCLIRunner(t *testing.T) {
 	// Given an API Session on Local and a CLI provider on a Machine.
 	d := startDex(t, t.TempDir(), "")
 	m := bridgedCLIMachine(t, d)
-	saveMachineCLI(t, d, m, machineCLIInput(t, m))
+	saveMachineCLI(t, d, m, machineCLIInput(m))
 	d.setModel(t, "echo")
 	parent := newParent(t, d)
 	// When the parent creates a CLI child and sends a follow-up.
@@ -163,7 +174,11 @@ func TestUserNeedsAnOnlineWorkdirForLocalCLI(t *testing.T) {
 	d.watch(t, id).until(t, "reply from local CLI", answered("new: first"))
 	d.waitSettled(t, id)
 	cwd := readCLIBinding(t, d, id).Cwd
-	if filepath.Dir(cwd) != filepath.Join(dir, "agents", "default", "cli-sessions", fmt.Sprint(id)) {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(cwd) != filepath.Join(realDir, "agents", "default", "cli-sessions", fmt.Sprint(id)) {
 		t.Fatalf("local CLI directory: %q", cwd)
 	}
 	// A tool called from the local CLI must reach the selected workdir Runner.

@@ -29,4 +29,11 @@ func configureHostEnv(cfg *app.Config, environ []string) {
 		}
 		cfg.SSHProgram = ssh.SSHProgram
 	}
+	if script := os.Getenv("DEX_E2E_OAR_SCRIPT"); script != "" {
+		abs, err := filepath.Abs(script)
+		if err != nil {
+			panic(err)
+		}
+		cfg.DexOARScript = abs
+	}
 }

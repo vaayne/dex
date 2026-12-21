@@ -206,7 +206,7 @@ export function ProviderModels({
           <span aria-live="polite">
             {!input
               ? isCli
-                ? "Enter the CLI command first"
+                ? "Enter a runtime first"
                 : "Enter the base URL first"
               : pending
                 ? "Listing…"

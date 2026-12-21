@@ -27,15 +27,13 @@ func TestUserReadsSeparateProjectsWithPrivateCLITokenFiles(t *testing.T) {
 	// Given a Machine CLI that accepts stdio but cannot store credentials.
 	d := startDex(t, t.TempDir(), "")
 	m := enrollMachine(t, d)
+	configureMachineDexOAR(t, m, map[string]string{
+		"FIXTURE_CAPS_JSON":    `{"mcpTransports":["stdio"],"refusedSessionOptions":{"mcpServerCredentials":"unsupported"}}`,
+		"FIXTURE_CAPTURE_BASE": m.state,
+	})
 	exe := startCLIDexAgent(t, m, d.srv.URL)
 	m.waitOnline(d, true)
-	input := machineCLIInput(t, m)
-	script := strings.Replace(oarFixtureScript, `"mcpTransports":["stdio"]`, `"mcpTransports":["stdio"],"refusedSessionOptions":{"mcpServerCredentials":"unsupported"}`, 1)
-	// Keep the fixture's coordination files separate from the target workdirs.
-	script = strings.Replace(script, "text=$3", `text=$3
-cd "$(dirname "$0")/$text"`, 1)
-	writeFile(t, input["command"], script)
-	saveMachineCLI(t, d, m, input)
+	saveMachineCLI(t, d, m, machineCLIInput(m))
 	type turn struct {
 		id            int64
 		request, path string
@@ -90,15 +88,21 @@ cd "$(dirname "$0")/$text"`, 1)
 		}
 		if i == 0 {
 			d.must(t, http.MethodPost, sessionPath(tr.id, "abort"), nil, nil)
+			eventually(t, "remove private directory", func() (bool, any) {
+				_, err := os.Stat(filepath.Dir(tr.path))
+				return os.IsNotExist(err), err
+			})
 		} else {
 			finishCLIMCP(t, tr.release, d, tr.request)
 		}
-		eventually(t, "remove private directory", func() (bool, any) {
-			_, err := os.Stat(filepath.Dir(tr.path))
-			return os.IsNotExist(err), err
-		})
 		tr.grant.requireUnauthorized(t, tr.grant.URL, http.MethodPost)
 	}
+	// Closing Dex closes the warm dex-oar handle and removes its private token directory.
+	d.stop()
+	eventually(t, "remove warm private directory", func() (bool, any) {
+		_, err := os.Stat(filepath.Dir(turns[1].path))
+		return os.IsNotExist(err), err
+	})
 }
 
 func TestUserCallsDexToolsFromCLIOnAMachine(t *testing.T) {
@@ -119,9 +123,10 @@ func TestUserCallsDexToolsFromCLIOnAMachine(t *testing.T) {
 		r.Out.Host = "dex.example.test"
 	}})
 	t.Cleanup(proxy.Close)
+	configureMachineDexOAR(t, m, nil)
 	exe := startCLIDexAgent(t, m, proxy.URL)
 	m.waitOnline(d, true)
-	saveMachineCLI(t, d, m, machineCLIInput(t, m))
+	saveMachineCLI(t, d, m, machineCLIInput(m))
 	var task api.TaskSummary
 	d.must(t, http.MethodPost, "/api/tasks", map[string]string{"assigneeBotId": "default", "title": "Machine task fixture"}, &task, http.StatusCreated)
 	workspace := m.botWorkspace("default")
@@ -187,19 +192,10 @@ func TestUserSyncsSkillsAndArtifactsToThePinnedCLIMachine(t *testing.T) {
 	dir := t.TempDir()
 	d := startDex(t, dir, "")
 	m := enrollMachine(t, d)
+	configureMachineDexOAR(t, m, map[string]string{"FIXTURE_SKILL_PROOF": "1"})
 	exe := startCLIDexAgent(t, m, d.srv.URL)
 	m.waitOnline(d, true)
-	input := machineCLIInput(t, m)
-	// The CLI can read a path immediately, before it finishes the prompt.
-	fixture := strings.Replace(oarFixtureScript, `if [ -f cli-capture-mcp ] && [ -p cli-release ]; then read -r release < cli-release; fi`, `
-      if [ -p cli-release ]; then
-        while IFS= read -r file; do
-          [ "$file" != release ] || break
-          if [ -f "$file" ]; then cat "$file" > cli-skill-proof; else printf missing > cli-skill-proof; fi
-        done < cli-release
-      fi`, 1)
-	writeFile(t, input["command"], fixture)
-	saveMachineCLI(t, d, m, input)
+	saveMachineCLI(t, d, m, machineCLIInput(m))
 	workspace := m.botWorkspace("default")
 	t.Cleanup(func() {
 		mirror := filepath.Join(workspace, ".dex", "skills")
@@ -338,8 +334,20 @@ func startCLIDexAgent(t *testing.T, m *machine, origin string) string {
 	if err := os.WriteFile(filepath.Join(m.state, "device.json"), state, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	fakeHome := t.TempDir()
 	cmd := exec.CommandContext(t.Context(), exe, "run", "-state", m.state, "-no-auto-update")
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	env := append(os.Environ(), "HOME="+fakeHome)
+	if m.loginPath != "" {
+		// Ensure dex-agent's login shell resolves the test's fake node wrapper before host PATH.
+		profile := "export PATH='" + strings.ReplaceAll(m.loginPath, "'", "'\\''") + "'\n"
+		for _, name := range []string{".profile", ".bash_profile", ".zprofile"} {
+			if err := os.WriteFile(filepath.Join(fakeHome, name), []byte(profile), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		env = append(env, "PATH="+m.loginPath, "SHELL=/bin/sh")
+	}
+	cmd.Env = env
 	cmd.Stderr = os.Stderr
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 5 * time.Second

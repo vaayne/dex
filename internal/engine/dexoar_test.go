@@ -144,7 +144,7 @@ rl.on("close", () => process.exit(0));
 	})
 	a.Catalog.dexoarCfg = dexoar.Config{ScriptPath: script}
 
-	p := ProviderSettings{ID: "dexoar-demo", API: "oar", Command: dexOARCommand, Args: "demo"}
+	p := ProviderSettings{ID: "dexoar-demo", API: "oar", Command: "dex-oar", Args: "demo"}
 	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{p})
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ rl.on("close", () => process.exit(0));
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command, b.Runtime = dexOARCommand, "demo"
+	b.Command, b.Runtime = "dex-oar", "demo"
 	b.bridge = &cliBridge{command: "dex", url: "http://example.invalid", token: "secret-token", routing: "bridge enabled"}
 	var gotText, gotThinking strings.Builder
 	answer, failure := a.PromptCLI(t.Context(), b, CLIPrompt{
@@ -271,7 +271,7 @@ rl.on("close", () => process.exit(0));
 		BaseEnv:    map[string]string{"PATH": os.Getenv("PATH")},
 	})
 	a.Catalog.dexoarCfg = dexoar.Config{ScriptPath: script}
-	p := ProviderSettings{ID: "dexoar-resume", API: "oar", Command: dexOARCommand, Args: "demo", Models: []string{"m"}}
+	p := ProviderSettings{ID: "dexoar-resume", API: "oar", Command: "dex-oar", Args: "demo", Models: []string{"m"}}
 	op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{p})
 	if err != nil {
 		t.Fatal(err)
@@ -284,11 +284,129 @@ rl.on("close", () => process.exit(0));
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Command, b.Runtime, b.ExternalID = dexOARCommand, "demo", "stale-id"
+	b.Command, b.Runtime, b.ExternalID = "dex-oar", "demo", "stale-id"
 	answer, failure := a.PromptCLI(t.Context(), b, CLIPrompt{
 		Request: CLIRequest{Target: &CLITarget{Model: ModelRef{Provider: p.ID, ModelID: "m"}}, EntryKind: "dex.user", Text: "hi"},
 	}, CLIStream{}, fixtureCLIHooks(&b))
 	if failure != "" || answer != "recovered" || b.ExternalID != "fresh-id" {
 		t.Fatalf("got answer=%q failure=%q externalID=%q", answer, failure, b.ExternalID)
+	}
+}
+
+func TestOARHelpers(t *testing.T) {
+	t.Parallel()
+
+	// oarError redacts bridge URL/token, strips control chars, and bounds length.
+	b := CLIBinding{bridge: &cliBridge{url: "http://example.invalid", token: "secret-tok"}}
+	msg := oarError("OAR run failed", "boom\n"+strings.Repeat("x", 400)+" http://example.invalid secret-tok", b)
+	if strings.Contains(msg, "example.invalid") || strings.Contains(msg, "secret-tok") || strings.ContainsAny(msg, "\r\n") || len(msg) > 360 {
+		t.Fatalf("oarError did not sanitize: %q", msg)
+	}
+
+	// prepareOARPrompt handles refused appendSystemPrompt, slash commands, and system events.
+	refusedCaps := oarCapabilities{dexoar.DeclaredCapabilities{
+		RefusedSessionOptions: map[string]string{"appendSystemPrompt": "unsupported"},
+	}}
+	p := CLIPrompt{Request: CLIRequest{Target: &CLITarget{Instructions: "sys"}, EntryKind: "dex.user", Text: "hello"}}
+	text, _, hash, fpHash := prepareOARPrompt(CLIBinding{}, p, refusedCaps, "")
+	if !strings.Contains(text, "[Bot Instructions]") || hash == "" || fpHash != "" {
+		t.Fatalf("refused instructions mismatch: text=%q hash=%q fpHash=%q", text, hash, fpHash)
+	}
+	slashP := CLIPrompt{Request: CLIRequest{Target: &CLITarget{Instructions: "sys"}, EntryKind: "dex.user", Text: "/status"}}
+	slashText, _, slashHash, _ := prepareOARPrompt(CLIBinding{}, slashP, refusedCaps, "")
+	if strings.Contains(slashText, "Bot Instructions") || slashHash != "" {
+		t.Fatalf("slash command got inline instructions: text=%q hash=%q", slashText, slashHash)
+	}
+	wakeP := CLIPrompt{Request: CLIRequest{Target: &CLITarget{Instructions: "sys"}, EntryKind: "dex.wake", Text: "/monitor\nline2"}}
+	wakeText, _, wakeHash, _ := prepareOARPrompt(CLIBinding{}, wakeP, refusedCaps, "")
+	if !strings.Contains(wakeText, "[Bot Instructions]") || !strings.Contains(wakeText, "Current input:\n/monitor\nline2") || wakeHash == "" {
+		t.Fatalf("wake event mismatch: text=%q hash=%q", wakeText, wakeHash)
+	}
+
+	// buildOARModels and parseOARQuota error/unsupported paths.
+	if _, err := buildOARModels(ProviderSettings{Args: "demo"}, oarCapabilities{}, &dexoar.ModelsResult{Kind: "unauthenticated"}, CLIBinding{}); err == nil || !strings.Contains(err.Error(), "Log in") {
+		t.Fatalf("unauthenticated models err = %v", err)
+	}
+	if _, err := buildOARModels(ProviderSettings{Args: "demo"}, oarCapabilities{}, &dexoar.ModelsResult{Kind: "ok"}, CLIBinding{}); err == nil {
+		t.Fatal("empty models should fail")
+	}
+	if q, err := parseOARQuota(oarAccount{Kind: "unsupported"}, false); err != nil || q.Supported {
+		t.Fatalf("unsupported quota = (%+v, %v)", q, err)
+	}
+	if _, err := parseOARQuota(oarAccount{Kind: "reauth_required"}, true); err == nil || !strings.Contains(err.Error(), "Runner") {
+		t.Fatalf("remote reauth quota err = %v", err)
+	}
+
+	// bridgeMode chooses stdio, token-file, or http according to capabilities.
+	stdioCaps := oarCapabilities{dexoar.DeclaredCapabilities{MCPTransports: []string{"stdio"}}}
+	if got := stdioCaps.bridgeMode(b); got != oarStdio {
+		t.Fatalf("bridgeMode stdio = %q", got)
+	}
+	tokenFileCaps := oarCapabilities{dexoar.DeclaredCapabilities{
+		MCPTransports:         []string{"stdio"},
+		RefusedSessionOptions: map[string]string{"mcpServerCredentials": "unsupported"},
+	}}
+	if got := tokenFileCaps.bridgeMode(b); got != oarTokenFile {
+		t.Fatalf("bridgeMode token-file = %q", got)
+	}
+	httpCaps := oarCapabilities{dexoar.DeclaredCapabilities{MCPTransports: []string{"http"}}}
+	if got := httpCaps.bridgeMode(b); got != oarHTTP {
+		t.Fatalf("bridgeMode http = %q", got)
+	}
+}
+
+func TestEngineDexOARIgnoresChildAgentEvents(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "child-events.mjs")
+	src := `
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+rl.on("line", (line) => {
+  const req = JSON.parse(line);
+  const p = req.params ?? {};
+  switch (req.method) {
+    case "runtime.installation":
+      send({ jsonrpc: "2.0", id: req.id, result: [{ runtimeId: p.runtimeId, installation: { kind: "available" }, capabilities: {} }] });
+      break;
+    case "session.open":
+      send({ jsonrpc: "2.0", id: req.id, result: { handleId: p.handleId, sessionId: "root-1", runtimeId: p.runtimeId, capabilities: { session: {}, methods: {} } } });
+      break;
+    case "session.input":
+      send({ jsonrpc: "2.0", id: req.id, result: { kind: "accepted" } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "root-1", event: { kind: "text_delta", agentPath: ["child"], text: "child-noise" } } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "root-1", event: { kind: "turn_ended", agentPath: ["child"], outcome: { kind: "failed", reason: "child-boom" } } } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "root-1", event: { kind: "text_delta", text: "root-answer" } } });
+      send({ jsonrpc: "2.0", method: "session.event", params: { handleId: p.handleId, sessionId: "root-1", event: { kind: "turn_ended", outcome: { kind: "completed" } } } });
+      break;
+    case "session.close":
+      send({ jsonrpc: "2.0", id: req.id, result: { ok: true } });
+      break;
+  }
+});
+rl.on("close", () => process.exit(0));
+`
+	if err := os.WriteFile(script, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := coreEngine(t, Config{CLITimeout: 15 * time.Second, BaseEnv: map[string]string{"PATH": os.Getenv("PATH")}})
+	a.Catalog.dexoarCfg = dexoar.Config{ScriptPath: script}
+	p := ProviderSettings{ID: "dexoar-child", API: "oar", Command: "dex-oar", Args: "demo", Models: []string{"m"}}
+	if op, err := a.Catalog.ConfigureAsync(t.Context(), []ProviderSettings{p}); err != nil {
+		t.Fatal(err)
+	} else if failures, err := op.Wait(t.Context()); err != nil || len(failures) > 0 {
+		t.Fatalf("configure failures=%+v err=%v", failures, err)
+	}
+	b, err := a.pinCLI(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Command, b.Runtime = "dex-oar", "demo"
+	answer, failure := a.PromptCLI(t.Context(), b, CLIPrompt{
+		Request: CLIRequest{Target: &CLITarget{Model: ModelRef{Provider: p.ID, ModelID: "m"}}, EntryKind: "dex.user", Text: "hi"},
+	}, CLIStream{}, fixtureCLIHooks(&b))
+	if failure != "" || answer != "root-answer" {
+		t.Fatalf("got answer=%q failure=%q, want root-answer", answer, failure)
 	}
 }

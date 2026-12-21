@@ -18,15 +18,6 @@ import { CliProviderPicker } from "./cli-provider-picker";
 // The same rule as customID in internal/settings.
 const providerId = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-function commandError(command: string) {
-  if (!command) return "Enter a CLI command.";
-
-  if (/[\p{White_Space}\p{Cc}]/u.test(command) || (command.includes("/") && !command.startsWith("/")))
-    return "Enter a CLI command name or an absolute executable path without spaces or arguments.";
-
-  return "";
-}
-
 const examples = new Map([
   ["openai-completions", "http://127.0.0.1:1234/v1"],
   ["openai-responses", "https://api.openai.com/v1"],
@@ -102,7 +93,6 @@ export function ProviderDialog({
   const [api, setApi] = useState(initial?.api && initial.api !== "oar" ? initial.api : (apis[0] ?? ""));
 
   const [url, setUrl] = useState(initial?.baseUrl ?? "");
-  const [command, setCommand] = useState(initial?.command ?? "");
   const [args, setArgs] = useState(initial?.args ?? "");
   const [runnerId, setRunnerId] = useState(initial?.runnerId === "local" ? "" : (initial?.runnerId ?? ""));
   const [key, setKey] = useState("");
@@ -119,9 +109,7 @@ export function ProviderDialog({
   // No change event covers Machine state, so read it fresh each time the form opens.
   const runners = useQuery({ ...listRunnersOptions(), enabled: isCli, staleTime: 0 });
   const machines = runners.data?.runners.filter((runner) => runner.kind === "runner") ?? [];
-  const submittedCommand = command.trim() || "dex-oar";
   const invalidRuntime = kind === "oar" && (!args || /^-|[\p{White_Space}\p{Cc}]/u.test(args));
-  const cliError = commandError(submittedCommand);
 
   const save = useMutation({
     ...setProviderMutation(),
@@ -153,7 +141,7 @@ export function ProviderDialog({
     },
   });
 
-  const errors: Partial<Record<"id" | "name" | "url" | "key" | "command" | "args" | "models", string>> = {};
+  const errors: Partial<Record<"id" | "name" | "url" | "key" | "args" | "models", string>> = {};
 
   if (kind === "builtin") {
     if (!builtin) errors.id = "Every built-in provider is already added.";
@@ -172,8 +160,6 @@ export function ProviderDialog({
     if (!name.trim()) errors.name = "Enter a name.";
 
     if (isCli) {
-      if (cliError) errors.command = cliError;
-
       if (invalidRuntime) errors.args = "Enter one runtime name without spaces or a leading dash.";
     } else {
       const problem = urlError(url.trim());
@@ -214,17 +200,13 @@ export function ProviderDialog({
     if (kind === "builtin") return null;
 
     if (kind === "oar") {
-      const executable = command.trim() || "dex-oar";
-
-      return commandError(executable) || invalidRuntime
-        ? null
-        : { api: kind, command: executable, args: args.trim(), runnerId };
+      return invalidRuntime ? null : { api: kind, command: "dex-oar", args: args.trim(), runnerId };
     }
 
     return urlError(url.trim())
       ? null
       : { providerId: existing?.id, api, baseUrl: url.trim(), apiKey: key.trim() || undefined };
-  }, [kind, existing?.id, api, url, key, command, invalidRuntime, args, runnerId]);
+  }, [kind, existing?.id, api, url, key, invalidRuntime, args, runnerId]);
 
   const builtinName = settings.builtins.find((b) => b.id === builtin)?.name ?? builtin;
 
@@ -259,7 +241,7 @@ export function ProviderDialog({
               ...(isCli
                 ? {
                     api: kind,
-                    command: submittedCommand,
+                    command: "dex-oar",
                     args: args.trim(),
                     runnerId,
                   }
@@ -331,7 +313,6 @@ export function ProviderDialog({
                 if (save.isPending) return;
 
                 if (value !== kind && (value === "oar" || kind === "oar")) {
-                  setCommand(value === "oar" ? "dex-oar" : "");
                   setArgs("");
                 }
 
@@ -445,46 +426,26 @@ export function ProviderDialog({
               )}
             </div>
             {isCli ? (
-              <>
-                <Field
-                  label="CLI command"
-                  hint="Use dex-oar for the built-in OAR runtime (requires Node.js 24+), or enter an absolute path to a custom OAR executable."
-                  error={show("command")}
-                >
-                  {({ id: field, describedBy, invalid }) => (
-                    <Input
-                      id={field}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid}
-                      className="font-mono"
-                      placeholder="dex-oar"
-                      spellCheck={false}
-                      value={command}
-                      onChange={(e) => setCommand(e.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field
-                  label="Runtime"
-                  error={show("args")}
-                  hint={
-                    "Enter one runtime ID, such as claude, codex or antigravity. Native tools have Full access without confirmation."
-                  }
-                >
-                  {({ id: field, describedBy, invalid }) => (
-                    <Input
-                      aria-invalid={invalid}
-                      id={field}
-                      aria-describedby={describedBy}
-                      className="font-mono"
-                      spellCheck={false}
-                      value={args}
-                      disabled={kind === "oar" && !!existing}
-                      onChange={(e) => setArgs(e.target.value)}
-                    />
-                  )}
-                </Field>
-              </>
+              <Field
+                label="Runtime"
+                error={show("args")}
+                hint={
+                  "Enter one runtime ID, such as claude, codex or antigravity. Uses the built-in dex-oar runtime (requires Node.js 24+). Native tools have Full access without confirmation."
+                }
+              >
+                {({ id: field, describedBy, invalid }) => (
+                  <Input
+                    aria-invalid={invalid}
+                    id={field}
+                    aria-describedby={describedBy}
+                    className="font-mono"
+                    spellCheck={false}
+                    value={args}
+                    disabled={kind === "oar" && !!existing}
+                    onChange={(e) => setArgs(e.target.value)}
+                  />
+                )}
+              </Field>
             ) : (
               <>
                 <Field label="API" hint={existing ? undefined : notes.get(api)}>

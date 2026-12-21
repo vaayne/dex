@@ -25,10 +25,6 @@ WHERE session_id = @session_id AND external_id = @external_id;
 UPDATE cli_bindings SET external_id = @external_id
 WHERE session_id = @session_id AND external_id IS NULL;
 
--- name: SetCliProcessGroup :execrows
-UPDATE cli_bindings SET process_group = @next_group
-WHERE session_id = @session_id AND process_group = @prior_group;
-
 -- name: GetCliAttempt :one
 SELECT * FROM cli_attempts WHERE submission_id = ?;
 

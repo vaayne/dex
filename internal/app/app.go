@@ -29,6 +29,7 @@ import (
 	"github.com/recally-io/dex/internal/channel/wechat"
 	"github.com/recally-io/dex/internal/db"
 	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/recally-io/dex/internal/dexoar"
 	"github.com/recally-io/dex/internal/dream"
 	"github.com/recally-io/dex/internal/engine"
 	"github.com/recally-io/dex/internal/event"
@@ -63,6 +64,8 @@ type Config struct {
 	CLITimeout time.Duration
 	// CLIMCPURL is the local server endpoint for CLI tools. Leave it empty to disable the bridge.
 	CLIMCPURL string
+	// DexOARScript overrides the embedded dex-oar bundle script path in tests.
+	DexOARScript string
 	// TelegramAPIURL replaces https://api.telegram.org, for example for a local Bot API server.
 	TelegramAPIURL string
 	// SkillCatalogURL, McpRegistryURL, and ModelsDevURL set catalog origins for tests.
@@ -134,6 +137,11 @@ type App struct {
 	wg             sync.WaitGroup
 	deletionMu     sync.Mutex
 	deletionClosed bool
+}
+
+// SetDexOARScript overrides the embedded dex-oar bundle script path for tests.
+func (a *App) SetDexOARScript(path string) {
+	a.engine.Catalog.SetDexOARConfig(dexoar.Config{ScriptPath: path})
 }
 
 // Start restores task cancellation, applies settings, and starts business services.
@@ -344,6 +352,9 @@ func Start(ctx context.Context, cfg Config) (_ *App, err error) {
 		cancel()
 		jobs.Close()
 		return nil, errors.Join(err, envs.Close(context.WithoutCancel(ctx)), conn.Close())
+	}
+	if cfg.DexOARScript != "" {
+		native.Catalog.SetDexOARConfig(dexoar.Config{ScriptPath: cfg.DexOARScript})
 	}
 	artifacts = artifact.New(cfg.DataDir, native.ReadWorkspaceFile)
 	artifacts.Changes = changes

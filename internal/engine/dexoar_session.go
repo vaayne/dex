@@ -59,12 +59,8 @@ type CLILiveState struct {
 
 // CLIRuntimeInfo describes on-demand inspection data for an open dex-oar session handle.
 type CLIRuntimeInfo struct {
-	Active              bool                     `json:"active"`
-	Running             bool                     `json:"running"`
-	Phase               string                   `json:"phase,omitempty"`
-	Tool                string                   `json:"tool,omitempty"`
-	Tasks               []CLITask                `json:"tasks,omitempty"`
-	CanStopTask         bool                     `json:"canStopTask,omitzero"`
+	Active bool `json:"active"`
+	CLILiveState
 	CanContextBreakdown bool                     `json:"canContextBreakdown,omitzero"`
 	CanResources        bool                     `json:"canResources,omitzero"`
 	ContextBreakdown    *dexoar.ContextBreakdown `json:"contextBreakdown,omitempty"`
@@ -348,6 +344,12 @@ func (p *dexOARPool) releaseIdle(ctx context.Context, ref Ref, h *dexOARHandle) 
 	p.mu.Unlock()
 }
 
+func closeHandles(ctx context.Context, handles []*dexOARHandle) {
+	for _, h := range handles {
+		h.close(ctx)
+	}
+}
+
 func (p *dexOARPool) evict(ref Ref, h *dexOARHandle) {
 	p.mu.Lock()
 	if p.handles[ref] == h {
@@ -368,11 +370,14 @@ func (p *dexOARPool) evictIfIdle(ctx context.Context, ref Ref, target *dexOARHan
 	target.close(ctx)
 }
 
-func (p *dexOARPool) evictBot(ctx context.Context, botID string) {
+func (p *dexOARPool) evictMatching(ctx context.Context, match func(Ref, *dexOARHandle) bool, closePool bool) {
 	var stale []*dexOARHandle
 	p.mu.Lock()
+	if closePool {
+		p.closed = true
+	}
 	for ref, h := range p.handles {
-		if ref.BotID != botID || h.active {
+		if !match(ref, h) {
 			continue
 		}
 		h.stopIdleTimer()
@@ -380,24 +385,17 @@ func (p *dexOARPool) evictBot(ctx context.Context, botID string) {
 		stale = append(stale, h)
 	}
 	p.mu.Unlock()
-	for _, h := range stale {
-		h.close(ctx)
-	}
+	closeHandles(ctx, stale)
+}
+
+func (p *dexOARPool) evictBot(ctx context.Context, botID string) {
+	p.evictMatching(ctx, func(ref Ref, h *dexOARHandle) bool {
+		return ref.BotID == botID && !h.active
+	}, false)
 }
 
 func (p *dexOARPool) closeAll(ctx context.Context) {
-	p.mu.Lock()
-	p.closed = true
-	all := make([]*dexOARHandle, 0, len(p.handles))
-	for ref, h := range p.handles {
-		h.stopIdleTimer()
-		delete(p.handles, ref)
-		all = append(all, h)
-	}
-	p.mu.Unlock()
-	for _, h := range all {
-		h.close(ctx)
-	}
+	p.evictMatching(ctx, func(Ref, *dexOARHandle) bool { return true }, true)
 }
 
 func (p *dexOARPool) bridgeToken(ref Ref, command, url string) string {
@@ -722,11 +720,7 @@ func (a *Bots) InspectDexOAR(ctx context.Context, ref Ref) (CLIRuntimeInfo, erro
 	snap := h.liveSnapshot(active)
 	info := CLIRuntimeInfo{
 		Active:              true,
-		Running:             snap.Running,
-		Phase:               snap.Phase,
-		Tool:                snap.Tool,
-		Tasks:               snap.Tasks,
-		CanStopTask:         h.openedCaps.Methods.StopTask,
+		CLILiveState:        snap,
 		CanContextBreakdown: h.openedCaps.Methods.ContextBreakdown,
 		CanResources:        h.openedCaps.Methods.Resources,
 	}

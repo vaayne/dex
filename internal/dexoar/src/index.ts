@@ -86,6 +86,26 @@ function log(msg: string): void {
   process.stderr.write(`[dex-oar] ${msg}\n`);
 }
 
+function strParam(params: Record<string, unknown>, key: string): string | undefined {
+  const value = params[key];
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function timeoutParam(params: Record<string, unknown>, fallback: number): number {
+  return typeof params.timeoutMs === "number" ? params.timeoutMs : fallback;
+}
+
+function requireMethod<K extends keyof Session>(
+  active: ActiveSession,
+  name: K,
+): NonNullable<Session[K]> {
+  const fn = active.session[name];
+  if (typeof fn !== "function") {
+    throw new Error(`runtime ${active.runtimeId} session does not support ${String(name)}`);
+  }
+  return fn as NonNullable<Session[K]>;
+}
+
 function getRuntime(runtimeId: string): Runtime {
   const rt = runtimesRegistry.get(runtimeId);
   if (!rt) {
@@ -151,7 +171,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
       };
 
     case "runtime.installation": {
-      const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 15000;
+      const timeoutMs = timeoutParam(params, 15000);
       const runtimes = targetRuntimes(params.runtimeId);
       const rows = await Promise.all(
         runtimes.map(async (rt) => {
@@ -171,7 +191,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     }
 
     case "runtime.accountStatus": {
-      const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 10000;
+      const timeoutMs = timeoutParam(params, 10000);
       const runtimes = targetRuntimes(params.runtimeId);
       const rows = await Promise.all(
         runtimes.map(async (rt) => {
@@ -191,9 +211,8 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     }
 
     case "runtime.accountUsage": {
-      const runtimeId = String(params.runtimeId ?? "");
-      const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 15000;
-      const rt = getRuntime(runtimeId);
+      const timeoutMs = timeoutParam(params, 15000);
+      const rt = getRuntime(strParam(params, "runtimeId") ?? "");
       if (!rt.accountUsage) {
         return { runtimeId: rt.id, accountUsage: { kind: "unsupported" } };
       }
@@ -203,10 +222,9 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     }
 
     case "runtime.models": {
-      const runtimeId = String(params.runtimeId ?? "");
-      const cwd = String(params.cwd ?? process.cwd());
-      const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 30000;
-      const rt = getRuntime(runtimeId);
+      const cwd = strParam(params, "cwd") ?? process.cwd();
+      const timeoutMs = timeoutParam(params, 30000);
+      const rt = getRuntime(strParam(params, "runtimeId") ?? "");
       if (!rt.listModels) {
         return { runtimeId: rt.id, models: { kind: "unsupported" } };
       }
@@ -216,10 +234,9 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     }
 
     case "runtime.install": {
-      const runtimeId = String(params.runtimeId ?? "");
-      const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 600000;
-      const line = typeof params.line === "string" && params.line ? params.line : undefined;
-      const rt = getRuntime(runtimeId);
+      const timeoutMs = timeoutParam(params, 600000);
+      const line = strParam(params, "line");
+      const rt = getRuntime(strParam(params, "runtimeId") ?? "");
       if (!rt.install) {
         return { runtimeId: rt.id, result: { kind: "unsupported", reason: "configuration" } };
       }
@@ -228,11 +245,10 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     }
 
     case "runtime.login": {
-      const runtimeId = String(params.runtimeId ?? "");
-      const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 600000;
+      const timeoutMs = timeoutParam(params, 600000);
       const openBrowser = typeof params.openBrowser === "boolean" ? params.openBrowser : false;
-      const loginId = typeof params.handleId === "string" && params.handleId ? params.handleId : crypto.randomUUID();
-      const rt = getRuntime(runtimeId);
+      const loginId = strParam(params, "handleId") ?? crypto.randomUUID();
+      const rt = getRuntime(strParam(params, "runtimeId") ?? "");
       if (!rt.login) {
         return { runtimeId: rt.id, result: { kind: "unsupported", reason: "unsupported_installation" } };
       }
@@ -271,8 +287,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     }
 
     case "runtime.login.cancel": {
-      const handleId = typeof params.handleId === "string" ? params.handleId : "";
-      const controller = activeLogins.get(handleId);
+      const controller = activeLogins.get(strParam(params, "handleId") ?? "");
       if (controller) {
         controller.abort();
       }
@@ -280,30 +295,28 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     }
 
     case "session.open": {
-      const runtimeId = String(params.runtimeId ?? "");
-      const cwd = String(params.cwd ?? "");
+      const cwd = strParam(params, "cwd");
       if (!cwd) throw new Error("cwd is required");
-      const rt = getRuntime(runtimeId);
+      const rt = getRuntime(strParam(params, "runtimeId") ?? "");
       const inst = await probeAvailable(rt);
       let forkOpt: { through?: string } | undefined;
       if (params.fork && typeof params.fork === "object" && !Array.isArray(params.fork)) {
-        const through = (params.fork as Record<string, unknown>).through;
-        forkOpt = typeof through === "string" && through ? { through } : {};
+        const through = strParam(params.fork as Record<string, unknown>, "through");
+        forkOpt = through ? { through } : {};
       }
+      const model = strParam(params, "model");
+      const effort = strParam(params, "effort");
+      const resume = strParam(params, "resume");
+      const appendSystemPrompt = strParam(params, "appendSystemPrompt");
       const opts: SessionOptions = {
         cwd,
-        ...(typeof params.model === "string" && params.model ? { model: params.model } : {}),
-        ...(typeof params.effort === "string" && params.effort ? { effort: params.effort } : {}),
-        ...(typeof params.resume === "string" && params.resume ? { resume: params.resume } : {}),
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
+        ...(resume ? { resume } : {}),
         ...(forkOpt ? { fork: forkOpt } : {}),
-        ...(typeof params.appendSystemPrompt === "string" && params.appendSystemPrompt
-          ? { appendSystemPrompt: params.appendSystemPrompt }
-          : {}),
+        ...(appendSystemPrompt ? { appendSystemPrompt } : {}),
         ...(Array.isArray(params.mcpServers) && params.mcpServers.length > 0
           ? { mcpServers: params.mcpServers as SessionOptions["mcpServers"] }
-          : {}),
-        ...(params.env && typeof params.env === "object" && !Array.isArray(params.env)
-          ? { env: params.env as SessionOptions["env"] }
           : {}),
         retainedRecords:
           typeof params.retainedRecords === "number" &&
@@ -313,10 +326,7 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
             : 500,
       };
       const session = await rt.session(inst, opts);
-      const handleId =
-        typeof params.handleId === "string" && params.handleId
-          ? params.handleId
-          : crypto.randomUUID();
+      const handleId = strParam(params, "handleId") ?? crypto.randomUUID();
       if (sessions.has(handleId)) {
         await session.dispose();
         throw new Error(`handleId already active: ${handleId}`);
@@ -330,58 +340,45 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
         sessionId: session.id,
         runtimeId: rt.id,
         capabilities: serializeCapabilities(rt, inst, session),
-        placement: session.placement,
       };
     }
 
     case "session.input": {
       const active = getSession(params.handleId);
       const text = String(params.text ?? "");
-      const mode = typeof params.mode === "string" ? params.mode : "input";
-      const inputId = typeof params.inputId === "string" && params.inputId ? params.inputId : undefined;
+      const mode = strParam(params, "mode") ?? "input";
+      const inputId = strParam(params, "inputId");
       const images =
         Array.isArray(params.images) && params.images.length > 0
           ? (params.images as NonNullable<Parameters<Session["prompt"]>[1]>["images"])
           : undefined;
       const opts = inputId || images ? { ...(inputId ? { inputId } : {}), ...(images ? { images } : {}) } : undefined;
       if (mode === "steer") {
-        if (!active.session.steer) {
-          throw new Error(`runtime ${active.runtimeId} session does not support steer`);
-        }
-        return await active.session.steer(text, opts);
+        return await requireMethod(active, "steer").call(active.session, text, opts);
       }
       return await active.session.prompt(text, opts);
     }
 
     case "session.configure": {
       const active = getSession(params.handleId);
-      if (!active.session.configure) {
-        throw new Error(`runtime ${active.runtimeId} session does not support configure`);
-      }
-      const config = {
-        ...(typeof params.model === "string" && params.model ? { model: params.model } : {}),
-        ...(typeof params.effort === "string" && params.effort ? { effort: params.effort } : {}),
-      };
-      return await active.session.configure(config);
+      const model = strParam(params, "model");
+      const effort = strParam(params, "effort");
+      return await requireMethod(active, "configure").call(active.session, {
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
+      });
     }
 
     case "session.stopTask": {
       const active = getSession(params.handleId);
-      if (!active.session.stopTask) {
-        throw new Error(`runtime ${active.runtimeId} session does not support stopTask`);
-      }
-      const taskId = typeof params.taskId === "string" ? params.taskId : "";
+      const taskId = strParam(params, "taskId");
       if (!taskId) throw new Error("taskId is required");
-      return await active.session.stopTask(taskId);
+      return await requireMethod(active, "stopTask").call(active.session, taskId);
     }
 
     case "session.compact": {
       const active = getSession(params.handleId);
-      if (!active.session.compact) {
-        throw new Error(`runtime ${active.runtimeId} session does not support compact`);
-      }
-      const timeoutMs = typeof params.timeoutMs === "number" ? params.timeoutMs : 60000;
-      return await active.session.compact({ timeoutMs });
+      return await requireMethod(active, "compact").call(active.session, { timeoutMs: timeoutParam(params, 60000) });
     }
 
     case "session.abort": {
@@ -396,18 +393,12 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
 
     case "session.contextBreakdown": {
       const active = getSession(params.handleId);
-      if (typeof active.session.contextBreakdown !== "function") {
-        throw new Error(`runtime ${active.runtimeId} session does not support contextBreakdown`);
-      }
-      return await active.session.contextBreakdown();
+      return await requireMethod(active, "contextBreakdown").call(active.session);
     }
 
     case "session.resources": {
       const active = getSession(params.handleId);
-      if (typeof active.session.resources !== "function") {
-        throw new Error(`runtime ${active.runtimeId} session does not support resources`);
-      }
-      return await active.session.resources();
+      return await requireMethod(active, "resources").call(active.session);
     }
 
     case "session.close": {
