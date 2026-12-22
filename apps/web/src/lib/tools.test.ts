@@ -14,6 +14,7 @@ import {
   toolExitCode,
   toolKind,
   toolRunnerId,
+  toolRetryMatches,
   taskDeliverables,
   versionRef,
   wrappedToolNames,
@@ -597,4 +598,83 @@ test("a turn after a context boundary keeps the process key when the reply start
     { kind: "fold", key: "fold-first" },
     { kind: "item", item: { id: "reply" } },
   ]);
+});
+
+test("the Process Card keeps its key through progress text after one tool", () => {
+  const request: Item = { kind: "user", id: "u", text: "Check the build" };
+  const progress: Item = { kind: "assistant", id: "progress", text: "Checking..." };
+  const next = { ...base, id: "next", status: "running" as const };
+
+  const grouped = (items: Item[], running = true) =>
+    groupActiveTurn(foldTurns(blocks(items), running), running);
+
+  expect(grouped([request, base])).toMatchObject([{ kind: "item" }, { kind: "process", key: "fold-u" }]);
+  expect(grouped([request, base, progress])).toMatchObject([
+    { kind: "item" },
+    { kind: "fold", key: "fold-u", steps: [base] },
+    { kind: "item", item: progress },
+  ]);
+  expect(grouped([request, base, progress, next])).toMatchObject([
+    { kind: "item" },
+    { kind: "process", key: "fold-u", steps: [base, next] },
+  ]);
+  expect(grouped([request, base, progress], false).map(({ kind }) => kind)).toEqual([
+    "item",
+    "steps",
+    "item",
+  ]);
+});
+
+test("recovery requires the same Runner and the same tool target", () => {
+  const failed = { ...base, status: "error" as const };
+
+  const remote = { ...failed, name: "runner_bash", args: { command: "npm test", runnerId: "netcup" } };
+
+  expect(
+    toolRetryMatches(remote, { ...remote, status: "done", args: { ...remote.args, runnerId: "local" } }),
+  ).toBe(false);
+  expect(toolRetryMatches(remote, { ...remote, status: "done" })).toBe(true);
+  expect(
+    toolRetryMatches({ ...failed, args: { path: "one", id: "T-1" } }, { ...base, args: { id: "T-1" } }),
+  ).toBe(false);
+});
+
+test("MCP retries match the same parameters regardless of object key order", () => {
+  const call = (args: ToolItem["args"]): ToolItem => ({
+    ...base,
+    name: "call_mcp_tool",
+    args: { ServerName: "notes", ToolName: "get_message", Arguments: args },
+  });
+
+  const original = {
+    ...call({ messageId: "m1", fields: { body: true, subject: true } }),
+    status: "error" as const,
+  };
+
+  expect(toolRetryMatches(original, call({ messageId: "m2", fields: { body: true, subject: true } }))).toBe(
+    false,
+  );
+  expect(
+    toolRetryMatches(original, call({ fields: { subject: true, body: true }, messageId: "m1", cursor: "" })),
+  ).toBe(true);
+
+  const task = { ...base, name: "task_read", args: { id: "T-1" } };
+
+  expect(toolRetryMatches({ ...task, status: "error" }, task)).toBe(true);
+});
+
+test("only the last standalone exit line can describe the tool result", () => {
+  const command = { ...base, name: "run_command" };
+
+  expect(
+    toolExitCode({
+      ...command,
+      status: "error",
+      output: "Child check exit code: 0\nCommand exited with code 1",
+    }),
+  ).toBe(1);
+  expect(toolExitCode({ ...command, status: "error", output: "exit code: 2\nexit code: 3" })).toBe(3);
+  expect(toolExitCode({ ...command, status: "error", output: "Child check exit code: 0" })).toBeUndefined();
+  expect(toolExitCode({ ...command, status: "error", output: "exit code: 0" })).toBeUndefined();
+  expect(toolExitCode({ ...command, output: "exit code: 1" })).toBeUndefined();
 });

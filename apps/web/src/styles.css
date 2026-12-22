@@ -342,6 +342,11 @@ input[type="radio"] {
     visibility var(--dex-duration-200);
 }
 
+.dex-process-card[data-collapsed="true"] .dex-process-collapse {
+  width: 0;
+  min-width: 100%;
+}
+
 .dex-process-collapse[data-open="true"] {
   grid-template-rows: 1fr;
   visibility: visible;

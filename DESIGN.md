@@ -144,8 +144,11 @@ never repeat a title the native shell already shows.
 - **Do** map task and session states to the shared status vocabulary. Keep
   business components responsible for labels and actions, while primitives own
   tone, spacing, focus, and contrast.
+- **Do** hide reasoning, tool rows, Process Cards, and intermediate messages
+  in Main sessions. Show a quiet waiting indicator, child, Task, and Artifact
+  Version cards, errors, boundaries, and final replies.
 - **Do** show reasoning and tool steps in one Warm Paper Process Card per
-  running turn. Between tool calls, show “Thinking next step…” in the header.
+  running turn in non-Main sessions. Between tool calls, show “Thinking next step…” in the header.
   When the card is closed during thinking or between tools, show a short
   preview of the last thought. Show the most recent unresolved tool error in
   the closed card. After a successful retry of the same action, keep the error

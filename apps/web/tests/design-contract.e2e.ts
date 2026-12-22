@@ -6,6 +6,7 @@ import { chromium } from "playwright-core";
 import { createClient } from "../src/api/generated/client";
 import {
   createBot,
+  createBotSession,
   createTask,
   getMainSession,
   getTask,
@@ -1303,10 +1304,10 @@ for (const theme of ["light", "dark"] as const) {
       throwOnError: true,
     });
 
-    const { data: session } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+    const { data: session } = await createBotSession({ client, path: { botId: bot.id }, throwOnError: true });
     const missing = `missing-${"long-name-".repeat(12)}${randomUUID()}.txt`;
 
-    await app.open(`/b/${bot.id}`);
+    await app.open(`/b/${bot.id}/s/${session.id}`);
     await sendMessage({
       client,
       path: { botId: bot.id, sessionId: session.id },

@@ -90,27 +90,32 @@ export function groupActiveTurn(grouped: (Block | TurnFold)[], running: boolean)
 
   const last = body.at(-1);
 
-  if (
-    !last ||
-    (last.kind === "item" && last.item.kind === "assistant" && last.item.text.trim()) ||
-    body.some((block) => block.kind === "item" && block.item.kind !== "assistant")
-  ) {
-    return grouped;
-  }
+  const answer =
+    last?.kind === "item" && last.item.kind === "assistant" && last.item.text.trim() ? last : undefined;
 
-  const tail = last.kind === "steps" ? last.steps.at(-1) : undefined;
+  const work = answer ? body.slice(0, -1) : body;
 
-  const steps = body.flatMap((block) =>
+  if (work.some((block) => block.kind === "item" && block.item.kind !== "assistant")) return grouped;
+
+  const tail = last?.kind === "steps" ? last.steps.at(-1) : undefined;
+
+  const steps = work.flatMap((block) =>
     block.kind === "steps" ? block.steps.filter((step) => isVisibleProcessStep(step, tail)) : [],
   );
 
   if (!steps.length) return grouped;
 
   const previous = grouped[start - 1];
-  const first = previous?.kind === "item" && isTurnStart(previous.item) ? previous : body[0];
-  const process: ActiveProcess = { kind: "process", key: processKey(first, body), blocks: body, steps };
+  const first = previous?.kind === "item" && isTurnStart(previous.item) ? previous : work[0];
 
-  return [...grouped.slice(0, start), process, ...grouped.slice(end)];
+  const process: ActiveProcess | TurnFold = {
+    kind: answer ? "fold" : "process",
+    key: processKey(first, work),
+    blocks: work,
+    steps,
+  };
+
+  return [...grouped.slice(0, start), process, ...grouped.slice(answer ? end - 1 : end)];
 }
 
 /** Group consecutive non-error read-only exploration runs (>= 2 steps) into a single summary entry. */
@@ -586,7 +591,24 @@ function customToolDescription(
   };
 }
 
+function normalizedRetryArgs(args: ToolItem["args"]) {
+  return JSON.stringify(args, (_key, input) => {
+    const value: unknown = input;
+
+    if (!isPlainObject(value)) return value;
+
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .filter((key) => value[key] !== undefined && value[key] !== null && value[key] !== "")
+        .map((key) => [key, value[key]]),
+    );
+  });
+}
+
 export function toolRetryMatches(failed: ToolItem, retry: ToolItem) {
+  if (toolRunnerId(failed) !== toolRunnerId(retry)) return false;
+
   const first = displayCall(failed);
   const next = displayCall(retry);
   const kind = toolKind(first.tool);
@@ -610,19 +632,27 @@ export function toolRetryMatches(failed: ToolItem, retry: ToolItem) {
   const path = toolPath(first.tool);
   const retriedPath = toolPath(next.tool);
 
-  if (path && retriedPath) return path === retriedPath;
+  if (path || retriedPath) return path === retriedPath;
 
-  const target = describeTool(failed).target;
+  const args = normalizedRetryArgs(first.tool.args);
 
-  return !!target && target === describeTool(retry).target;
+  return args !== "{}" && args === normalizedRetryArgs(next.tool.args);
 }
 
 export function toolExitCode(tool: ToolItem): number | undefined {
   if (toolKind(tool) !== "execute" || tool.status === "running" || !tool.output) return undefined;
 
-  const match = /\b(?:exited with code|exit code|exit status)[: ]+(\d+)\b/i.exec(tool.output);
+  const match = [
+    ...tool.output.matchAll(
+      /^[ \t]*(?:(?:Command|Process)[ \t]+)?(?:exited with code|exit code|exit status)[: \t]+(\d+)[ \t]*$/gim,
+    ),
+  ].at(-1);
 
-  return match ? Number(match[1]) : undefined;
+  if (!match) return undefined;
+
+  const code = Number(match[1]);
+
+  return (tool.status === "done") === (code === 0) ? code : undefined;
 }
 
 /** A short target for the timeline. The full arguments stay in the details. */

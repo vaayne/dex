@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRootRoute, createRouter, createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
-import type { Item, ToolItem } from "../../api/generated/types.gen";
+import type { Item, TimelineNotification, ToolItem } from "../../api/generated/types.gen";
 import { blocks, foldTurns } from "../../lib/tools";
 import { ThoughtDetails, ToolDetails } from "./tool-views";
 import { Markdown, Steps, Transcript } from "./transcript";
@@ -1077,4 +1077,105 @@ test("a system turn with a reply folds its intermediate steps into a single summ
   expect(liveHtml).toContain("Thinking next step…");
   expect(liveHtml.match(/data-slot="process-card"/g)).toHaveLength(1);
   expect(liveHtml).not.toContain("data-tool");
+});
+
+function mainTranscript(items: Item[], running: boolean, notifications: TimelineNotification[] = []) {
+  return render(
+    createElement(Transcript, {
+      sessionId: 1,
+      items,
+      running,
+      retry: () => {},
+      canRetry: false,
+      hideProcess: true,
+      notifications,
+    }),
+  );
+}
+
+test("Main replaces progress text with the final reply and hides every trace", async () => {
+  const request: Item = { kind: "user", id: "request", text: "Check the build" };
+  const progress: Item = { kind: "assistant", id: "progress", text: "Checking build now" };
+  const final: Item = { kind: "assistant", id: "final", text: "Build passed" };
+  const thought: Item = { kind: "thinking", id: "thought", text: "Private reasoning" };
+  const work = [request, thought, progress, tool("tool-1", "done", "private detail")];
+
+  const frames = await Promise.all([
+    mainTranscript([request, progress], true),
+    mainTranscript(work, true),
+    mainTranscript([...work, final], true),
+    mainTranscript([...work, final], false),
+    mainTranscript([request, work[3], final], false),
+  ]);
+
+  expect(frames[0]).toContain("Checking build now");
+  expect(frames[1]).not.toContain("Build passed");
+
+  for (const html of frames.slice(1)) {
+    expect(html).not.toMatch(
+      /process-card|data-tool=|Worked ·|Checking build now|Private reasoning|private detail/,
+    );
+  }
+
+  for (const html of frames.slice(2)) expect(html).toContain("Build passed");
+});
+
+test("Main keeps deliverables and terminal events without empty system turns", async () => {
+  const publish: ToolItem = {
+    ...tool("publish", "done", ""),
+    name: "artifact_publish",
+    output: JSON.stringify({
+      name: "Review notes",
+      url: "/api/artifacts/0197777a-7ac0-7c3e-979b-46c6fe840e17/versions/1",
+    }),
+  };
+
+  const task: ToolItem = {
+    ...publish,
+    id: "task",
+    name: "task_new",
+    output: '{"key":"T-138","title":"Review Task","status":"ready"}',
+  };
+
+  const child: ToolItem = {
+    ...publish,
+    id: "child",
+    name: "session_new",
+    output: '{"id":"7","title":"Review child"}',
+  };
+
+  const html = await mainTranscript(
+    [
+      { kind: "user", id: "request", text: "Review the build" },
+      child,
+      task,
+      publish,
+      { kind: "error", id: "error", reason: "Build stopped" },
+      { kind: "wake", id: "maintenance", title: "Private maintenance" },
+      tool("maintenance-check", "done", "secret trace"),
+      { kind: "wake", id: "deliverable-wake", title: "System delivery" },
+      { ...publish, id: "system-publish", output: publish.output.replace("Review notes", "System notes") },
+      { kind: "boundary", id: "compact", boundary: "compaction" },
+      { kind: "wake", id: "visible-wake", title: "Visible wake", reason: "Work is ready" },
+    ],
+    false,
+    [{ id: "notice", text: "Delivery notice", at: 1 }],
+  );
+
+  for (const label of [
+    'aria-label="Child session: Review child"',
+    'aria-label="Task T-138: Review Task"',
+    'aria-label="Artifact: Review notes"',
+    'aria-label="Artifact: System notes"',
+    'aria-label="Notification"',
+  ])
+    expect(html.split(label)).toHaveLength(2);
+
+  expect(html).toContain("Show error details");
+  expect(html).toContain("Context compacted");
+  expect(html).toContain("Visible wake");
+  expect(html).toContain("Delivery notice");
+  expect(html).not.toMatch(
+    /process-card|data-tool=|Worked ·|internal trace|Private maintenance|secret trace/i,
+  );
 });
