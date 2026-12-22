@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func testCatalogAPI() (string, func()) {

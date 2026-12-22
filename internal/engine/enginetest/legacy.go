@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/vault/vaulttest"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
 // LegacyCLI stops two real PiG turns before they can project their CLI receipts.

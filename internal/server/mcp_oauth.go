@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 const (

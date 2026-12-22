@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func TestUserWithoutStagingBindingCannotAdmitStagedChannelInput(t *testing.T) {

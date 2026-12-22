@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/recally-io/dex/apps/web"
+	"github.com/vaayne/dex/apps/web"
 )
 
 func TestUserSeesTheSameBotMascotInNativeAndWeb(t *testing.T) {

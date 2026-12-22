@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func TestUserBlockedControlReplyDoesNotBlockOwner(t *testing.T) {

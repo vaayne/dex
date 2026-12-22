@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/settings"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/settings"
 )
 
 func (h *handler) ListRunners(ctx context.Context, _ api.ListRunnersRequestObject) (api.ListRunnersResponseObject, error) {

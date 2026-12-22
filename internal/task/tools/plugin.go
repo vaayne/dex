@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // PluginResult is the text that the model gets from one plugin tool call. Dex keeps it as the

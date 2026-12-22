@@ -16,11 +16,11 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/durable"
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	tasksvc "github.com/recally-io/dex/internal/task"
-	tasktools "github.com/recally-io/dex/internal/task/tools"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	tasksvc "github.com/vaayne/dex/internal/task"
+	tasktools "github.com/vaayne/dex/internal/task/tools"
 )
 
 const (

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 var ErrMaintenanceBusy = errors.New("maintenance is busy")

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func TestInputExtensionsStripsPersistedAutomationCheck(t *testing.T) {

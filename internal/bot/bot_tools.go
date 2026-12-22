@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 )
 
 // Patch changes the fields that are not nil.

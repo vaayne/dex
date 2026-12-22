@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/recally-io/dex/internal/artifact"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/notify"
+	"github.com/vaayne/dex/internal/artifact"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/notify"
 )
 
 func (s *Service) artifactSource(ctx context.Context, q *sqlc.Queries, r engine.TaskContext) (sqlc.Session, sqlc.Submission, error) {

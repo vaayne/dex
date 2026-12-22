@@ -12,8 +12,8 @@ import (
 	"github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/Pi-in-Go/PiG/durable/env/node"
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/runner/outbound"
 	"github.com/sourcegraph/jsonrpc2"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 func TestUserGetsOnlyTheirCommandOutputAndCancellation(t *testing.T) {

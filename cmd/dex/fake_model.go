@@ -2,7 +2,7 @@
 
 package main
 
-import "github.com/recally-io/dex/internal/app"
+import "github.com/vaayne/dex/internal/app"
 
 func testFakeModel() bool { return false }
 

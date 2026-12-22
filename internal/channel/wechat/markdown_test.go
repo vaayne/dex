@@ -5,12 +5,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/recally-io/dex/internal/channel/markdown"
+	"github.com/vaayne/dex/internal/channel/markdown"
 	"github.com/yuin/goldmark/ast"
 
 	"testing"
 
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 func TestUserWeChatReadsSpacedBlocksWithOriginalCode(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/session"
-	tasktools "github.com/recally-io/dex/internal/task/tools"
+	"github.com/vaayne/dex/internal/session"
+	tasktools "github.com/vaayne/dex/internal/task/tools"
 )
 
 func TestUserUpdatesSessionOverridesWithinItsScope(t *testing.T) {

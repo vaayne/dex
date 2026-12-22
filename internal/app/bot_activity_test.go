@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/db"
+	"github.com/vaayne/dex/internal/db"
 )
 
 type botActivity struct {

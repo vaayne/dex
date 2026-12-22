@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 // OnePassword is the 1Password view for the web UI. Tokens are write-only: requests send them,

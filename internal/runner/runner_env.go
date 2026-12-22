@@ -12,7 +12,7 @@ import (
 	"time"
 
 	env "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 // runnerBackend opens leases on enrolled Remote hosts.

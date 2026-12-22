@@ -17,8 +17,8 @@ import (
 
 	"github.com/Pi-in-Go/PiG/ai"
 	_ "github.com/Pi-in-Go/PiG/ai/providers/bedrock" // Register the built-in Bedrock API.
-	"github.com/recally-io/dex/internal/dexoar"
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 type ProviderSettings struct {

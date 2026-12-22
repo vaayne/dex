@@ -15,8 +15,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 type isolationResponse struct {

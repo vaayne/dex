@@ -26,12 +26,12 @@ sed -e "s/@TAG@/$tag/g" -e "s/@VERSION@/$version/g" -e "s/@STABLE@/${version%%-*
 | --- | --- |
 | Mac app, Apple silicon, macOS 14 or later | `dex-@STABLE@-macos-arm64.dmg` |
 | Android app, 64-bit ARM, Android 9 or later | `dex-@VERSION@-android-arm64.apk` |
-| Dex server, Linux or macOS | Run `curl -fsSL https://raw.githubusercontent.com/recally-io/dex/main/install.sh \| sh`, or download `dex_@TAG@_<os>_<arch>.tar.gz` |
+| Dex server, Linux or macOS | Run `curl -fsSL https://raw.githubusercontent.com/vaayne/dex/main/install.sh \| sh`, or download `dex_@TAG@_<os>_<arch>.tar.gz` |
 | Machine | Nothing. The Dex server installs `dex-agent` for you. |
 
 Linux ships first. Wait for the Mac disk image and its checksum before you install the app. The Mac update feed can still point to a previous release. Wait for the macOS archives to appear in `checksums.txt` before you install or update a Mac server or Machine. If a download fails, retry later.
 
-The apps connect to an existing Dex server. The Mac app has an ad hoc signature, no Developer ID signature, and no Apple notarization. Both apps update themselves to the next stable release. The release has no iPhone app. To build one, see [Build a signed IPA for a physical iPhone](https://github.com/recally-io/dex/blob/main/apps/native/README.md#build-a-signed-ipa-for-a-physical-iphone). `checksums.txt` holds the SHA-256 of each `dex` and `dex-agent` archive. The `.sha256` file next to each app holds the SHA-256 of that app.
+The apps connect to an existing Dex server. The Mac app has an ad hoc signature, no Developer ID signature, and no Apple notarization. Both apps update themselves to the next stable release. The release has no iPhone app. To build one, see [Build a signed IPA for a physical iPhone](https://github.com/vaayne/dex/blob/main/apps/native/README.md#build-a-signed-ipa-for-a-physical-iphone). `checksums.txt` holds the SHA-256 of each `dex` and `dex-agent` archive. The `.sha256` file next to each app holds the SHA-256 of that app.
 
 EOF
 if [[ $version == *-* ]]; then

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func TestUserReceivesCacheInvalidations(t *testing.T) {

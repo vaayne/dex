@@ -16,9 +16,9 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 // Keep the account ID before the first colon for existing channel identity queries.

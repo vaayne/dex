@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // Status states that the sidebar and the Board show. A Session in no state is idle.

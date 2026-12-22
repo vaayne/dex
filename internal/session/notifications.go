@@ -3,7 +3,7 @@ package session
 import (
 	"context"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // TimelineNotification is a read-only projection, not a delivery receipt.

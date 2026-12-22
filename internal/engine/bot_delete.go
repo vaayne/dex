@@ -10,7 +10,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/durable"
 	storage "github.com/Pi-in-Go/PiG/durable/storage/sqlite/node"
-	"github.com/recally-io/dex/internal/privatepath"
+	"github.com/vaayne/dex/internal/privatepath"
 )
 
 // DeleteLease holds the runtime slot while control commits or aborts a Bot deletion.

@@ -3,8 +3,8 @@ package tools
 import (
 	"context"
 
-	"github.com/recally-io/dex/internal/engine"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/engine"
+	tasksvc "github.com/vaayne/dex/internal/task"
 
 	"github.com/Pi-in-Go/PiG/durable"
 )

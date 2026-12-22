@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/recally-io/dex/internal/dbtest"
+	"github.com/vaayne/dex/internal/dbtest"
 )
 
 func TestUserDeletedBotRejectsClear(t *testing.T) {

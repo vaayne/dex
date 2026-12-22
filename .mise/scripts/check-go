@@ -44,7 +44,7 @@ if [[ "$mode" == changed ]]; then
   has_db=0
   rest=()
   for package in "${affected[@]}"; do
-    if [[ "$package" == github.com/recally-io/dex/internal/db ]]; then
+    if [[ "$package" == github.com/vaayne/dex/internal/db ]]; then
       has_db=1
     else
       rest+=("$package")
@@ -62,11 +62,11 @@ fi
 # Full Check runs integration packages in separate jobs. The default still runs every package.
 packages=()
 while IFS= read -r package; do
-  if [[ "$package" == github.com/recally-io/dex/internal/app ]]; then continue; fi
-  if [[ "$package" == github.com/recally-io/dex/internal/db ]]; then continue; fi
+  if [[ "$package" == github.com/vaayne/dex/internal/app ]]; then continue; fi
+  if [[ "$package" == github.com/vaayne/dex/internal/db ]]; then continue; fi
   if [[ "$mode" == without-integration ]]; then
     case "$package" in
-      github.com/recally-io/dex/internal/session|github.com/recally-io/dex/internal/engine) continue ;;
+      github.com/vaayne/dex/internal/session|github.com/vaayne/dex/internal/engine) continue ;;
     esac
   fi
   packages+=("$package")

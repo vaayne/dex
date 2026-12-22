@@ -16,10 +16,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/host/update"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/host/update"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 	"golang.org/x/mod/semver"
 )
 

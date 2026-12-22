@@ -13,10 +13,10 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/vault"
-	"github.com/recally-io/dex/internal/vault/vaulttest"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/vault"
+	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
 func openDB(t *testing.T, dir string) *sql.DB {

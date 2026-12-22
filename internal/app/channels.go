@@ -8,16 +8,16 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/channel/delivery"
-	"github.com/recally-io/dex/internal/channel/feishu"
-	"github.com/recally-io/dex/internal/channel/pairing"
-	"github.com/recally-io/dex/internal/channel/telegram"
-	telegrampolicy "github.com/recally-io/dex/internal/channel/telegram/policy"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel/delivery"
+	"github.com/vaayne/dex/internal/channel/feishu"
+	"github.com/vaayne/dex/internal/channel/pairing"
+	"github.com/vaayne/dex/internal/channel/telegram"
+	telegrampolicy "github.com/vaayne/dex/internal/channel/telegram/policy"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
 )
 
 func bindSessionChannels(sessions *session.Service) {

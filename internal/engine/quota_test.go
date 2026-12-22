@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/dexoar"
 )
 
 func writeQuotaHelper(t *testing.T, body string) string {

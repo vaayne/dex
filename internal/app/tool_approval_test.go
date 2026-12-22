@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
 )
 
 // The guard policy covers notes_file and bash. Its config mode is the decision, or a failure. A

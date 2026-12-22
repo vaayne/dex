@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/dream"
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/dream"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 // ToolReadDreamMessage reads a page of one record included in the active dream.

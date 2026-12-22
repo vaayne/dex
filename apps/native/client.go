@@ -19,10 +19,10 @@ import (
 	"unicode"
 	"uuid"
 
-	"github.com/recally-io/dex/apps/native/internal/bridge"
-	"github.com/recally-io/dex/apps/native/internal/webview"
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/artifact"
+	"github.com/vaayne/dex/apps/native/internal/bridge"
+	"github.com/vaayne/dex/apps/native/internal/webview"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/artifact"
 )
 
 const (

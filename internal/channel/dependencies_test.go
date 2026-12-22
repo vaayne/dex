@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-const modulePath = "github.com/recally-io/dex"
+const modulePath = "github.com/vaayne/dex"
 const channelPath = modulePath + "/internal/channel"
 const telegramPolicyPath = channelPath + "/telegram/policy"
 

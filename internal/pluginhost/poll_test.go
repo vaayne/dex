@@ -17,13 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/event"
-	"github.com/recally-io/dex/internal/task"
-	"github.com/recally-io/dex/internal/vault/vaulttest"
-	"github.com/recally-io/dex/internal/vmbudget"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/event"
+	"github.com/vaayne/dex/internal/task"
+	"github.com/vaayne/dex/internal/vault/vaulttest"
+	"github.com/vaayne/dex/internal/vmbudget"
 )
 
 // The tests in this file do not call t.Parallel. They share the process-wide VM budget of four

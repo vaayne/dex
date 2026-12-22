@@ -14,11 +14,11 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/automation"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/automation"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 func routineToolJSON(t *testing.T, d *dex, sessionID int64, name string, args any, out any) {

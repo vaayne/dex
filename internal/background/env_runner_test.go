@@ -11,9 +11,9 @@ import (
 	"time"
 
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/recally-io/dex/internal/background"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/internal/background"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/runnertest"
 )
 
 func TestUserRunsBackgroundCommandsInRemoteEnv(t *testing.T) {

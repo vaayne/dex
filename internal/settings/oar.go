@@ -3,7 +3,7 @@ package settings
 import (
 	"context"
 
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 func (s *Service) OARRuntimes(ctx context.Context, runnerID string) ([]engine.OARRuntime, error) {

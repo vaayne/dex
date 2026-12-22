@@ -11,7 +11,7 @@ Install the latest stable release on macOS or Linux, x64 or arm64. The
 installer needs `curl`, `tar`, and `sha256sum` or `shasum`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/recally-io/dex/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/vaayne/dex/main/install.sh | sh
 dex service install
 ```
 
@@ -193,7 +193,7 @@ dex update --version v0.1.0-rc.1
 dex service install --auto-update --channel prerelease
 ```
 
-Updates come from the `recally-io/dex` public GitHub repository. Manual and
+Updates come from the `vaayne/dex` public GitHub repository. Manual and
 Web UI updates (Settings → About) use `GH_TOKEN`, then `GITHUB_TOKEN`, then
 stored `gh auth` credentials when available, and fall back to unauthenticated
 public release downloads otherwise. Automatic scheduled updates require `gh`

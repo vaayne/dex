@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func TestUserUsesVaultHeaderWithoutLeakingValues(t *testing.T) {

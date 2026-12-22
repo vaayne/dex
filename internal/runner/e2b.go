@@ -16,7 +16,7 @@ import (
 	"time"
 
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 const (

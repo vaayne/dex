@@ -18,11 +18,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/speech"
-	"github.com/recally-io/dex/internal/upload"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/speech"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 const channelPrefix = "telegram:"

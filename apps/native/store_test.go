@@ -13,9 +13,9 @@ import (
 	"uuid"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/server"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/server"
 )
 
 func startNativeDex(t *testing.T, token string) *app.App {

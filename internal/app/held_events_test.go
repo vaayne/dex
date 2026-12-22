@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func TestUserAttachesAndDismissesHeldEvents(t *testing.T) {

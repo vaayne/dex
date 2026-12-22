@@ -8,7 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/recally-io/dex/internal/server"
+	"github.com/vaayne/dex/internal/server"
 )
 
 const immutableCache = "public, max-age=31536000, immutable"

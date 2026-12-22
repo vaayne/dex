@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 const toolManifest = `{"apiVersion":1,"name":"notes","version":"1","config":{"schema":{},"secrets":[]},

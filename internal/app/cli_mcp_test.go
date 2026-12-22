@@ -16,7 +16,7 @@ import (
 	"uuid"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/recally-io/dex/internal/api"
+	"github.com/vaayne/dex/internal/api"
 )
 
 func TestUserReadsTasksThroughCLIWithOneTurnGrants(t *testing.T) {

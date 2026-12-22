@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // Mascots are the built-in Bot avatar images, in the order the clients hash Bot IDs with.

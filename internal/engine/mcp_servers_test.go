@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/vault"
-	"github.com/recally-io/dex/internal/vault/vaulttest"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/vault"
+	"github.com/vaayne/dex/internal/vault/vaulttest"
 )
 
 func testControlDB(t *testing.T, data string) *sql.DB {

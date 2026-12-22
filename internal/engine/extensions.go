@@ -19,8 +19,8 @@ import (
 	"github.com/Pi-in-Go/PiG/durable"
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/Pi-in-Go/PiG/mcp"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/vault"
 	"go.yaml.in/yaml/v3"
 )
 

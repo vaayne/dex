@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/mcp/oauth"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 var errMCPAuthorize = errors.New("authorize this MCP connection in Integrations")

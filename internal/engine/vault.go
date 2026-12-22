@@ -8,7 +8,7 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/Pi-in-Go/PiG/durable/harness"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 func (a *Bots) VaultList(ctx context.Context, botID string) ([]vault.Metadata, error) {

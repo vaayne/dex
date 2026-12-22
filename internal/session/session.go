@@ -16,16 +16,16 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/artifact"
-	"github.com/recally-io/dex/internal/background"
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/db"
+	"github.com/vaayne/dex/internal/artifact"
+	"github.com/vaayne/dex/internal/background"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/dream"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/dream"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // Session is one conversation on one channel.

@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/session"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/session"
 )
 
 // Album is a sealed batch ready for the collector to deliver as one input.

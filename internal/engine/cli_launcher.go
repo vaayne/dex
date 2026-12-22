@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/Pi-in-Go/PiG/durable/env"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
 )
 
 const cliRunnerOffline = "Runner is offline"

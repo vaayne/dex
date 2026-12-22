@@ -8,8 +8,8 @@ import (
 
 	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/Pi-in-Go/PiG/durable/tools"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 // bashDefaultTimeout leaves validation and process cancellation to the native bash tool.

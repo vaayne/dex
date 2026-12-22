@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/recally-io/dex/internal/scheduler"
+	"github.com/vaayne/dex/internal/scheduler"
 )
 
 func TestUserDueWorkSurvivesSiblingFailureAndStopsAtCancellation(t *testing.T) {

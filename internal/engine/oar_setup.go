@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/recally-io/dex/internal/dexoar"
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/dexoar"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // OARRuntime describes one CLI runtime on the selected Runner.

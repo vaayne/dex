@@ -15,7 +15,7 @@ import (
 	"unicode"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/engine"
+	"github.com/vaayne/dex/internal/engine"
 )
 
 // MaxSize is the largest file, in bytes.

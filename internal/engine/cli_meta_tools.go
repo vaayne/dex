@@ -18,8 +18,8 @@ import (
 	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/Pi-in-Go/PiG/durable/toolsearch"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/recally-io/dex/internal/vault"
-	"github.com/recally-io/dex/internal/vmbudget"
+	"github.com/vaayne/dex/internal/vault"
+	"github.com/vaayne/dex/internal/vmbudget"
 )
 
 func cliToolError(message string) *mcp.CallToolResult {

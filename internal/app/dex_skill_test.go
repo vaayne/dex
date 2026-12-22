@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/app"
+	"github.com/vaayne/dex/internal/app"
 )
 
 const memoryRef = "builtin/dex/references/memory.md"

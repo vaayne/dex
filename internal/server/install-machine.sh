@@ -28,7 +28,7 @@ main() {
 			*) fail "unknown option: $arg (expected --user or --dedicated)" ;;
 		esac
 	done
-	repo=https://github.com/recally-io/dex
+	repo=https://github.com/vaayne/dex
 
 	case $origin in https://?*) ;; *) fail 'the Dex address must start with https://' ;; esac
 	case $runner in '' | *[!a-zA-Z0-9-]*) fail 'invalid Runner ID' ;; esac

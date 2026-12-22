@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/bot"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/upload"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 func (h *handler) uploads(ctx context.Context) *upload.Store {

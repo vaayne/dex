@@ -1,4 +1,4 @@
-module github.com/recally-io/dex
+module github.com/vaayne/dex
 
 go 1.27.5
 

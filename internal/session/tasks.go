@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // ErrTaskConflict means the selected Task does not match the question.

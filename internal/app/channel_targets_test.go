@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/recally-io/dex/internal/channel/pairing"
+	"github.com/vaayne/dex/internal/channel/pairing"
 )
 
 func TestUserCanSelectOnlyTheirAuthorizedChannelTarget(t *testing.T) {

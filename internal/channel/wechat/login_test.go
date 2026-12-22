@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel/wechat"
+	"github.com/vaayne/dex/internal/channel/wechat"
 )
 
 func TestUserWechatRefreshRemainsUsableAfterFiveMinutes(t *testing.T) {

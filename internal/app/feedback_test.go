@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const feedbackURL = "https://github.com/recally-io/dex/issues/new"
+const feedbackURL = "https://github.com/vaayne/dex/issues/new"
 
 func TestUserPreviewsFeedbackInPairedPrivateChannelsWithoutModel(t *testing.T) {
 	t.Parallel()

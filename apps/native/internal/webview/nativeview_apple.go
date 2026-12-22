@@ -22,8 +22,8 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/recally-io/dex/apps/native/internal/bridge"
-	"github.com/recally-io/dex/internal/artifact"
+	"github.com/vaayne/dex/apps/native/internal/bridge"
+	"github.com/vaayne/dex/internal/artifact"
 )
 
 const (

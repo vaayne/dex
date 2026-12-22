@@ -3,7 +3,7 @@ package session
 import (
 	"testing"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 func TestUserCanReceiveAnEventOnMultiplePairedChannels(t *testing.T) {

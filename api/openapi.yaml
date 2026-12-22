@@ -1614,7 +1614,7 @@ paths:
                 type: object
                 x-go-type: session.DirectoryListing
                 x-go-type-import:
-                  path: github.com/recally-io/dex/internal/session
+                  path: github.com/vaayne/dex/internal/session
                 required: [path, parent, home, entries, truncated]
                 properties:
                   path: { type: string }
@@ -3677,7 +3677,7 @@ components:
             type: object
             x-go-type: engine.RunnerInfo
             x-go-type-import:
-              path: github.com/recally-io/dex/internal/engine
+              path: github.com/vaayne/dex/internal/engine
             required: [id, name, kind, default, status]
             properties:
               id: { type: string }
@@ -3819,7 +3819,7 @@ components:
     SessionSettings:
       x-go-type: session.Settings
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/session
+        path: github.com/vaayne/dex/internal/session
       type: object
       description: >
         The settings that a session overrides. An absent field follows the
@@ -3832,7 +3832,7 @@ components:
     SessionSettingsInput:
       x-go-type: session.SettingsInput
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/session
+        path: github.com/vaayne/dex/internal/session
       type: object
       description: Omitted fields keep their saved values. An empty value clears the override.
       properties:
@@ -4004,7 +4004,7 @@ components:
     Attachment:
       x-go-type: engine.Attachment
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/engine
+        path: github.com/vaayne/dex/internal/engine
       type: object
       required: [id, name, size, mimeType, path]
       properties:
@@ -4027,7 +4027,7 @@ components:
     Schedule:
       x-go-type: automation.Schedule
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/automation
+        path: github.com/vaayne/dex/internal/automation
       type: object
       required: [kind]
       description: >
@@ -4067,7 +4067,7 @@ components:
     NotificationTargets:
       x-go-type: pairing.NotificationTargets
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/pairing
+        path: github.com/vaayne/dex/internal/channel/pairing
       type: object
       required: [targets, primaryId]
       properties:
@@ -4093,7 +4093,7 @@ components:
     AutomationInput:
       x-go-type: automation.Input
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/automation
+        path: github.com/vaayne/dex/internal/automation
       type: object
       required: [name, prompt, schedule, timeZone, session, enabled]
       properties:
@@ -4140,7 +4140,7 @@ components:
     Automation:
       x-go-type: automation.Automation
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/automation
+        path: github.com/vaayne/dex/internal/automation
       allOf:
         - $ref: "#/components/schemas/AutomationInput"
         - type: object
@@ -4311,7 +4311,7 @@ components:
     AutomationResult:
       x-go-type: automation.Result
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/automation
+        path: github.com/vaayne/dex/internal/automation
       allOf:
         - $ref: "#/components/schemas/AutomationResultSummary"
         - type: object
@@ -4323,7 +4323,7 @@ components:
     AutomationRun:
       x-go-type: automation.Run
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/automation
+        path: github.com/vaayne/dex/internal/automation
       type: object
       required: [id, status, createdAt, outcome, summary, duplicate]
       properties:
@@ -5018,7 +5018,7 @@ components:
     Channels:
       x-go-type: pairing.Channels
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/pairing
+        path: github.com/vaayne/dex/internal/channel/pairing
       type: object
       required: [telegram, wechat, feishu]
       properties:
@@ -5029,7 +5029,7 @@ components:
     BotActivity:
       x-go-type: bot.Activity
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/bot
+        path: github.com/vaayne/dex/internal/bot
       type: object
       required: [
         automationFailed,
@@ -5046,7 +5046,7 @@ components:
     Workdir:
       x-go-type: bot.Workdir
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/bot
+        path: github.com/vaayne/dex/internal/bot
       type: object
       required: [runnerId, path]
       properties:
@@ -5062,7 +5062,7 @@ components:
     Bot:
       x-go-type: bot.Bot
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/bot
+        path: github.com/vaayne/dex/internal/bot
       type: object
       required: [
         name,
@@ -5212,7 +5212,7 @@ components:
     CLIUsage:
       x-go-type: engine.CLIUsage
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/engine
+        path: github.com/vaayne/dex/internal/engine
       type: object
       required: [used, size]
       properties:
@@ -5244,7 +5244,7 @@ components:
     ProviderQuota:
       x-go-type: engine.CLIQuota
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/engine
+        path: github.com/vaayne/dex/internal/engine
       description: OAR account usage. An unsupported runtime returns supported=false and no windows.
       type: object
       required: [supported, rateLimited, windows]
@@ -5583,7 +5583,7 @@ components:
     SharedIntegrations:
       x-go-type: engine.SharedIntegrations
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/engine
+        path: github.com/vaayne/dex/internal/engine
       type: object
       required: [skills, servers, errors]
       properties:
@@ -5735,7 +5735,7 @@ components:
     McpServerInput:
       x-go-type: engine.MCPServerInput
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/engine
+        path: github.com/vaayne/dex/internal/engine
       type: object
       description: >
         A remote Streamable HTTP declaration. The server decodes it strictly.
@@ -5801,7 +5801,7 @@ components:
     Wechat:
       x-go-type: wechat.Wechat
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/wechat
+        path: github.com/vaayne/dex/internal/channel/wechat
       type: object
       required: [enabled, status]
       properties:
@@ -5813,7 +5813,7 @@ components:
     WechatLogin:
       x-go-type: wechat.LoginView
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/wechat
+        path: github.com/vaayne/dex/internal/channel/wechat
       type: object
       required: [id, status, qrContent, active]
       properties:
@@ -5837,7 +5837,7 @@ components:
     TelegramManagedSetup:
       x-go-type: telegram.ManagedSetup
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/telegram
+        path: github.com/vaayne/dex/internal/channel/telegram
       type: object
       required: [id, state, expiresAt]
       properties:
@@ -5860,7 +5860,7 @@ components:
     Telegram:
       x-go-type: telegram.Telegram
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/telegram
+        path: github.com/vaayne/dex/internal/channel/telegram
       type: object
       required: [enabled, allowedUsers, status]
       properties:
@@ -5879,7 +5879,7 @@ components:
     ChannelStatus:
       x-go-type: channel.Status
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel
+        path: github.com/vaayne/dex/internal/channel
       type: object
       required: [state]
       properties:
@@ -5908,7 +5908,7 @@ components:
     TelegramWebhookInput:
       x-go-type: telegram.WebhookConfig
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/telegram
+        path: github.com/vaayne/dex/internal/channel/telegram
       type: object
       required: [url, secretToken]
       properties:
@@ -5924,7 +5924,7 @@ components:
     TelegramOptions:
       x-go-type: telegram.Options
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/telegram
+        path: github.com/vaayne/dex/internal/channel/telegram
       type: object
       properties:
         silent: { type: boolean, default: false }
@@ -5968,7 +5968,7 @@ components:
     Feishu:
       x-go-type: feishu.Feishu
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/feishu
+        path: github.com/vaayne/dex/internal/channel/feishu
       type: object
       required: [enabled, appId, brand, paired, status, error]
       properties:
@@ -5986,7 +5986,7 @@ components:
     FeishuSetup:
       x-go-type: feishu.Setup
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/feishu
+        path: github.com/vaayne/dex/internal/channel/feishu
       type: object
       required: [session, qrUrl, interval, expiresIn, status, pairingCode]
       properties:
@@ -6018,7 +6018,7 @@ components:
     FeishuWebhookInput:
       x-go-type: feishu.WebhookConfig
       x-go-type-import:
-        path: github.com/recally-io/dex/internal/channel/feishu
+        path: github.com/vaayne/dex/internal/channel/feishu
       type: object
       required: [verificationToken]
       properties:

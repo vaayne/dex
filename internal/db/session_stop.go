@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // RequestSessionStop runs in the caller's transaction. The caller decides

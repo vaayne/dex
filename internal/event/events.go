@@ -12,9 +12,9 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/change"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/change"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/task"
 )
 
 // ErrInvalid means the Event or batch did not pass validation.

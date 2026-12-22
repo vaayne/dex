@@ -6,8 +6,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // ErrRevision reports a failed HTTP write precondition separately from a stale review.

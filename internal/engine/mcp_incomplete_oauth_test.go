@@ -11,8 +11,8 @@ import (
 	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/Pi-in-Go/PiG/mcp/oauth"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/mcptest"
 )
 
 func TestUserLegacyOAuthIdentityWithoutSettingsIsRefusedUntilReplaced(t *testing.T) {

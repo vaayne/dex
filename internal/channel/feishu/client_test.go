@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/channel"
+	"github.com/vaayne/dex/internal/channel"
 )
 
 func TestUserFeishuRejectsInvalidWebSocketServiceID(t *testing.T) {

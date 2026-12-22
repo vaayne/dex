@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/session"
-	"github.com/recally-io/dex/internal/upload"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/session"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 type inbound interface {

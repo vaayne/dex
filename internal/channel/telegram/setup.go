@@ -12,10 +12,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/recally-io/dex/internal/channel"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/vault"
+	"github.com/vaayne/dex/internal/channel"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/vault"
 )
 
 var (

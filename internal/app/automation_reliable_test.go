@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/db"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/db"
 )
 
 type routineRun struct {

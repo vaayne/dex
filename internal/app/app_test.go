@@ -19,13 +19,13 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/api"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/cliproc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/mcptest"
-	"github.com/recally-io/dex/internal/runner/runnertest"
-	"github.com/recally-io/dex/plugins/builtin"
+	"github.com/vaayne/dex/internal/api"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/mcptest"
+	"github.com/vaayne/dex/internal/runner/runnertest"
+	"github.com/vaayne/dex/plugins/builtin"
 )
 
 // These tests run the native runtime with pi-ai's faux provider: model faux/echo answers

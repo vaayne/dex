@@ -13,12 +13,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/recally-io/dex/apps/native/internal/bridge"
-	"github.com/recally-io/dex/apps/web"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/host/sysops"
-	"github.com/recally-io/dex/plugins/builtin"
+	"github.com/vaayne/dex/apps/native/internal/bridge"
+	"github.com/vaayne/dex/apps/web"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/host/sysops"
+	"github.com/vaayne/dex/plugins/builtin"
 )
 
 // Config selects the workspace data, version, and tool environment.

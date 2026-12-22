@@ -23,10 +23,10 @@ import (
 	durableenv "github.com/Pi-in-Go/PiG/durable/env"
 	"github.com/Pi-in-Go/PiG/durable/harness"
 	storage "github.com/Pi-in-Go/PiG/durable/storage/sqlite/node"
-	"github.com/recally-io/dex/internal/runner"
-	"github.com/recally-io/dex/internal/runner/outbound"
-	"github.com/recally-io/dex/internal/vault"
-	"github.com/recally-io/dex/internal/vmbudget"
+	"github.com/vaayne/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner/outbound"
+	"github.com/vaayne/dex/internal/vault"
+	"github.com/vaayne/dex/internal/vmbudget"
 )
 
 var configureReporter sync.Once

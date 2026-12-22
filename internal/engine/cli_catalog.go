@@ -6,7 +6,7 @@ import (
 	"os"
 
 	"github.com/Pi-in-Go/PiG/ai"
-	"github.com/recally-io/dex/internal/cliproc"
+	"github.com/vaayne/dex/internal/cliproc"
 )
 
 func (c *Catalog) localCLIPath(ctx context.Context) []string {

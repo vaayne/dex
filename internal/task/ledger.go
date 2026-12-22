@@ -9,7 +9,7 @@ import (
 	"html"
 	"uuid"
 
-	"github.com/recally-io/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/db/sqlc"
 )
 
 // Ledger applies Task changes inside an existing write transaction. The caller

@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/recally-io/dex/internal/bot"
-	"github.com/recally-io/dex/internal/channel/pairing"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/engine"
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/bot"
+	"github.com/vaayne/dex/internal/channel/pairing"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/engine"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // startBotDeletion registers cleanup before Close waits. If shutdown has already

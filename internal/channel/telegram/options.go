@@ -4,8 +4,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/recally-io/dex/internal/speech"
-	"github.com/recally-io/dex/internal/upload"
+	"github.com/vaayne/dex/internal/speech"
+	"github.com/vaayne/dex/internal/upload"
 )
 
 // Options are saved channel preferences. Speech requires a separate data-sending consent.

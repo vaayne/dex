@@ -7,7 +7,7 @@ import (
 
 	"github.com/Pi-in-Go/PiG/durable"
 
-	"github.com/recally-io/dex/internal/runner"
+	"github.com/vaayne/dex/internal/runner"
 )
 
 // RunnerChangeIdle checks the native state of botID before its default Runner changes. It reads

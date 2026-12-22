@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/recally-io/dex/internal/app"
-	"github.com/recally-io/dex/internal/dbtest"
+	"github.com/vaayne/dex/internal/app"
+	"github.com/vaayne/dex/internal/dbtest"
 )
 
 type botQuestion struct {

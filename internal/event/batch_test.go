@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/event"
-	"github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/event"
+	"github.com/vaayne/dex/internal/task"
 )
 
 func TestUserBatchRejectsInvalidSecondEventBeforeAnyWrite(t *testing.T) {

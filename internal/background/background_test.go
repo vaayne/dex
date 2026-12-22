@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/recally-io/dex/internal/background"
-	"github.com/recally-io/dex/internal/db"
-	"github.com/recally-io/dex/internal/db/sqlc"
-	"github.com/recally-io/dex/internal/session"
-	tasksvc "github.com/recally-io/dex/internal/task"
+	"github.com/vaayne/dex/internal/background"
+	"github.com/vaayne/dex/internal/db"
+	"github.com/vaayne/dex/internal/db/sqlc"
+	"github.com/vaayne/dex/internal/session"
+	tasksvc "github.com/vaayne/dex/internal/task"
 )
 
 // These tests run real shell processes against a real control.sqlite. They cover the process
