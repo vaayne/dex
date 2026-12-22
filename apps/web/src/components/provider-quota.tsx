@@ -32,7 +32,7 @@ import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
 import { Tray, InsetCard } from "./page";
-import { ProviderLogo, type ProviderKind } from "./provider-logo";
+import { ProviderLogo, providerKind, type ProviderKind } from "./provider-logo";
 
 type Summary = {
   current: boolean;
@@ -81,26 +81,6 @@ export function useCurrentCLI(visible: boolean, id?: string) {
 
     return () => set(undefined);
   }, [visible, id, set]);
-}
-
-function providerKind(provider?: Pick<Provider, "id" | "name" | "args">): ProviderKind {
-  const value = [provider?.id, provider?.name, provider?.args].filter(Boolean).join(" ").toLowerCase();
-
-  if (value.includes("antigravity")) return "antigravity";
-
-  if (value.includes("codex") || value.includes("openai")) return "codex";
-
-  if (value.includes("claude") || value.includes("anthropic")) return "claude";
-
-  if (value.includes("gemini")) return "gemini";
-
-  if (value.includes("deepseek")) return "deepseek";
-
-  if (value.includes("cursor")) return "cursor";
-
-  if (value.includes("opencode")) return "opencode";
-
-  return "unknown";
 }
 
 function hasOlderValues(item: Item) {

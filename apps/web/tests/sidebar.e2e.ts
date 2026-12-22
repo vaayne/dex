@@ -10,10 +10,11 @@ import {
   createBot,
   createBotSession,
   getBoardAttention,
-  getMainSession,
   getSessionHistory,
   listSessions,
+  markSessionSeen,
   sendMessage,
+  setSessionSettings,
 } from "../src/api/generated/sdk.gen";
 
 const separatorSelector = '[aria-label="Resize sidebar"]';
@@ -51,6 +52,29 @@ test("phone Chat keeps Bot settings in More for child Sessions", async ({ app, b
   await expect(browser).toHaveURL("/b/default/bot");
   await browser.evaluate(() => history.back());
   await expect(browser).toHaveURL(session);
+});
+
+test("opens shared Artifacts from the Workspace after visiting Bot Artifacts", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/b/default");
+  const workspace = screen.getByRole("navigation", "Workspace", { exact: true });
+  const links = workspace.getByRole("link");
+  await expect(links).toHaveCount(3);
+  await expect(links.nth(0)).toContainText("Board");
+  await expect(links.nth(1)).toHaveText("Artifacts");
+  await expect(links.nth(2)).toHaveText("Integrations");
+
+  await screen.getByRole("button", "More", { exact: true }).click();
+  await screen.getByRole("menuitem", "Artifacts", { exact: true }).click();
+  await expect(browser).toHaveURL("/artifacts?bot=default");
+  const artifacts = workspace.getByRole("link", "Artifacts", { exact: true });
+  await artifacts.click();
+  await expect(browser).toHaveURL("/artifacts");
+  await expect(artifacts).toHaveAttribute("aria-current", "page");
 });
 
 test("resizes the desktop sidebar and keeps its icon rail on tablet", async ({ app, browser, screen }) => {
@@ -240,6 +264,57 @@ test("docks the 320px sidebar on a touch tablet instead of the drawer", async ({
   }
 });
 
+test("opens every Bot choice even when the current Bot has no child sessions", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.setViewport({ width: 1280, height: 800 });
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+  const prefix = `Switcher fixture ${randomUUID().slice(0, 8)}`;
+
+  const bots = await Promise.all(
+    Array.from({ length: 8 }, (_, index) =>
+      createBot({
+        client,
+        body: { name: `${prefix} ${index}`, provider: "faux", modelId: "echo" },
+        throwOnError: true,
+      }),
+    ),
+  );
+
+  const first = bots[0].data;
+
+  await app.open(`/b/${first.id}`);
+  await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).click();
+  const switcher = browser.locator('[data-testid="session-switcher"]');
+  await expect(switcher.getByRole("link", { name: "All sessions · 0" })).toBeVisible();
+  const disclosure = switcher.getByRole("button", { name: /^Switch Bot:/ });
+  await disclosure.click();
+  const options = screen.getByRole("button", { name: /^Show .+ sessions$/ });
+  await expect(screen.getByRole("button", { name: new RegExp(`^Show ${prefix}`) })).toHaveCount(8);
+  const last = options.last();
+  const name = (await last.getAttribute("aria-label"))!.slice(5, -" sessions".length);
+  await last.click({ timeout: 5000 });
+  await expect(disclosure).toHaveAttribute("aria-label", `Switch Bot: ${name}`);
+  await disclosure.click();
+  await last.press("Escape");
+  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await expect(disclosure).toBeFocused();
+  await expect(switcher).toBeVisible();
+  await browser.keyboard.press("Escape");
+  await expect(switcher).toBeHidden();
+
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open(`/b/${first.id}`);
+  await screen.getByRole("button", { name: `Switch session: ${first.name}, Main chat` }).click();
+  await disclosure.click();
+  await last.click({ timeout: 5000 });
+  await expect(disclosure).toHaveAttribute("aria-label", `Switch Bot: ${name}`);
+  await expect(switcher).toBeVisible();
+});
+
 test("Session Switcher shows statuses, marks unread without navigating, and searches", async ({
   app,
   browser,
@@ -251,7 +326,11 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
 
   const { data: bot } = await createBot({
     client,
-    body: { name: `Switcher ${randomUUID().slice(0, 8)}`, provider: "faux", modelId: "tool" },
+    body: {
+      name: `${"跨会话工作助手".repeat(4)} ${randomUUID().slice(0, 6)}`,
+      provider: "faux",
+      modelId: "tool",
+    },
     throwOnError: true,
   });
 
@@ -313,7 +392,21 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
     const switcher = browser.locator('[data-testid="session-switcher"]');
     await expect(switcher.getByRole("button", { name: "New session", exact: true })).toBeVisible();
-    await switcher.getByRole("button", { name: `Show ${bot.name} sessions` }).click();
+    const botDropdown = switcher.getByRole("button", { name: /^Switch Bot:/ });
+    await expect(switcher.getByRole("link", "Back to Dex")).toHaveCount(0);
+    await botDropdown.click();
+    await browser.keyboard.press("Escape");
+    await expect(botDropdown).toHaveAttribute("aria-expanded", "false");
+    await expect(botDropdown).toBeFocused();
+    await botDropdown.click();
+    const botOption = screen.getByRole("button", { name: `Show ${bot.name} sessions` });
+    const panelBox = (await switcher.boundingBox())!;
+    const optionBox = (await botOption.boundingBox())!;
+
+    expect(optionBox.x).toBeGreaterThanOrEqual(panelBox.x);
+    expect(optionBox.x + optionBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width);
+    await botOption.click();
+    await expect(switcher.getByRole("link", `Open ${bot.name}`)).toBeVisible();
 
     const runningRow = browser.locator(
       `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${runningPath}"]`,
@@ -328,10 +421,10 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     );
 
     await expect(runningRow).toBeVisible({ timeout: 15_000 });
-    await expect(runningRow).toContainText("Running");
-    await expect(unreadRow).toContainText("Unread");
+    await expect(runningRow).toHaveAttribute("aria-label", /Running/);
+    await expect(unreadRow).toHaveAttribute("aria-label", /Unread/);
     await expect(recentRow).toBeVisible();
-    await expect(switcher.getByRole("link", { name: "All sessions" })).toHaveAttribute(
+    await expect(switcher.getByRole("link", { name: /All sessions · 3/ })).toHaveAttribute(
       "href",
       `/sessions?bot=${bot.id}`,
     );
@@ -340,28 +433,38 @@ test("Session Switcher shows statuses, marks unread without navigating, and sear
     const urlBefore = await browser.url();
 
     const singleButton = browser.locator(
-      `[data-testid="session-switcher"] div.group:has(> a[href="${unreadPath}"]) > button`,
+      `[data-testid="session-switcher"] div:has(> a[href="${unreadPath}"]) > button[aria-label^="Mark "]`,
     );
 
     await singleButton.click();
     await expect(singleButton).toHaveCount(0, { timeout: 15_000 });
-    await expect(unreadRow).not.toContainText("Unread");
+    await expect(unreadRow).not.toHaveAttribute("aria-label", /Unread/);
     expect(await browser.url()).toBe(urlBefore);
 
     // Search filters the same tree and returns every match, with a clear empty state.
     const search = switcher.getByRole("textbox", "Search sessions");
+    await switcher.getByRole("button", "Tasks", { exact: true }).click();
+    await expect(runningRow).toHaveCount(0);
+    await search.fill(`Session #${running.id}`);
+    await expect(runningRow).toBeVisible();
+
     await search.fill("no-such-session");
     await expect(switcher.getByText("No matching sessions.", { exact: true })).toBeVisible();
-    await search.fill("");
+    await switcher.getByRole("button", "Clear search", { exact: true }).click();
+    await switcher.getByRole("button", "Chats", { exact: true }).click();
     await expect(runningRow).toBeVisible();
+    await sendWork(unreadSession.id, 'bash {"command":"echo another-unread-result"}');
+    await expect(switcher.getByRole("button", /Mark all read/)).toBeVisible({ timeout: 15_000 });
+    await switcher.getByRole("button", /Mark all read/).click();
+    await expect(switcher.getByRole("button", /Mark all read/)).toHaveCount(0);
     await browser.keyboard.press("Escape");
+
+    await expect(switcher).toHaveCount(0);
 
     // New session is the unique primary action and opens the created Session.
     await screen.getByRole("button", { name: /^Switch session: Dex, Main chat$/ }).click();
-    await browser
-      .locator('[data-testid="session-switcher"]')
-      .getByRole("button", { name: `Show ${bot.name} sessions` })
-      .click();
+    await botDropdown.click();
+    await screen.getByRole("button", { name: `Show ${bot.name} sessions` }).click();
     await browser
       .locator('[data-testid="session-switcher"]')
       .getByRole("button", { name: "New session", exact: true })
@@ -709,7 +812,7 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
     throwOnError: true,
   });
 
-  const { data: main } = await getMainSession({ client, path: { botId: parent.id }, throwOnError: true });
+  const { data: main } = await createBotSession({ client, path: { botId: parent.id }, throwOnError: true });
   const title = `${owner.name} child`;
   await sendMessage({
     client,
@@ -737,6 +840,36 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
     )
     .toBeGreaterThan(0);
 
+  if (!childId) throw new Error("Missing child Session");
+  const parentPath = { botId: parent.id, sessionId: main.id };
+
+  await setSessionSettings({
+    client,
+    path: parentPath,
+    body: { provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+  await sendMessage({
+    client,
+    path: parentPath,
+    body: { id: randomUUID(), text: "Parent follow-up" },
+    throwOnError: true,
+  });
+  await expect
+    .poll(
+      async () => {
+        const { data } = await listSessions({ client, path: { botId: parent.id }, throwOnError: true });
+
+        return data.sessions.find(({ id }) => id === main.id)?.activity?.state;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe("done");
+
+  await Promise.all([
+    markSessionSeen({ client, path: { botId: parent.id, sessionId: main.id }, throwOnError: true }),
+    markSessionSeen({ client, path: { botId: owner.id, sessionId: childId }, throwOnError: true }),
+  ]);
   const path = `/b/${owner.id}/s/${childId}`;
   // Given a child that runs for another Bot, the parent filter still finds one row.
   await app.open("/sessions");
@@ -754,12 +887,16 @@ test("finds a cross-Bot child once in history and opens it on its executing Bot"
     .getByRole("button", { name: new RegExp(`^Switch session: ${parent.name}, Main chat$`) })
     .click();
   const switcher = browser.locator('[data-testid="session-switcher"]');
-  await switcher.getByRole("button", { name: `Show ${parent.name} sessions` }).click();
 
   const childLink = browser.locator(
     `[data-testid="session-switcher"] nav[aria-label="Sessions"] a[href="${path}"]`,
   );
 
+  const children = switcher.getByRole("button", { name: /1 child session$/ });
+  await expect(children).toHaveAttribute("aria-expanded", "false");
+  await expect(childLink).toHaveCount(0);
+  await children.click();
+  await expect(children).toHaveAttribute("aria-expanded", "true");
   await expect(childLink).toHaveCount(1);
   await childLink.click();
   await expect(browser).toHaveURL(path);

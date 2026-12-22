@@ -1,6 +1,13 @@
 import { expect, test } from "vite-plus/test";
 import type { Session } from "../api/generated/types.gen";
-import { flattenSwitcherTree, switcherSessions, switcherTree } from "./session-switcher";
+import {
+  flattenSwitcherTree,
+  switcherSessions,
+  switcherTaskKey,
+  switcherTime,
+  switcherTree,
+  switcherView,
+} from "./session-switcher";
 
 function session(id: number, extra: Partial<Session> = {}): Session {
   return {
@@ -77,4 +84,62 @@ test("a running Session stays listed after it finishes so its row updates in pla
   expect(before.map((row) => row.session.id)).toEqual([5]);
   expect(done.map((row) => row.session.id)).toEqual([5]);
   expect(done[0]?.session.activity?.state).toBe("done");
+});
+
+test("groups and filters complete subtrees, then searches across all categories", () => {
+  const now = new Date(2026, 11, 22, 12).getTime();
+  const earlier = new Date(2026, 11, 20, 12).getTime();
+
+  const rows = switcherSessions("default", [
+    session(1, { updatedAt: earlier }),
+    session(2, { parentId: 1, taskKey: "T-146", updatedAt: earlier, activity: { state: "running" } }),
+    session(3, { updatedAt: earlier }),
+    session(4, { parentId: 3, taskKey: "T-147", updatedAt: now }),
+    session(5, { updatedAt: earlier }),
+    session(6, { updatedAt: earlier, activity: { state: "done" } }),
+    session(7, { parentId: 5, updatedAt: earlier, botId: "worker" }),
+  ]);
+
+  const options = { now, query: "", recent: new Set(["default:6"]), filter: "all" as const };
+  const full = switcherView("default", rows, options);
+
+  expect(full.groups.active.map(({ root }) => root.session.id)).toEqual([6, 1]);
+  expect(full.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
+  expect(full.groups.earlier.map(({ root }) => root.session.id)).toEqual([5]);
+  expect(full.groups.active.every(({ expanded }) => expanded)).toBe(true);
+  expect(full.groups.today[0].expanded).toBe(false);
+  expect(full.groups.earlier[0].expanded).toBe(false);
+  expect(full.groups.today[0].descendants.map(switcherTaskKey)).toEqual([undefined]);
+  expect(switcherView("default", rows, { ...options, current: "worker:7" }).groups.earlier[0].expanded).toBe(
+    true,
+  );
+  expect(switcherView("default", rows, { ...options, current: "default:7" }).groups.earlier[0].expanded).toBe(
+    false,
+  );
+
+  const chats = switcherView("default", rows, { ...options, filter: "chats" });
+  expect(chats.groups.active.map(({ root }) => root.session.id)).toContain(1);
+  expect(chats.groups.today).toEqual([]);
+  const tasks = switcherView("default", rows, { ...options, filter: "tasks" });
+  expect(tasks.groups.active.map(({ root }) => root.session.id)).toEqual([1]);
+  expect(tasks.groups.today.map(({ root }) => root.session.id)).toEqual([3]);
+  expect(tasks.groups.earlier).toEqual([]);
+
+  const results = switcherView("default", rows, { ...options, filter: "chats", query: "t-147" });
+  expect(results.matches.map(switcherTaskKey)).toEqual(["T-147"]);
+  expect(
+    switcherView("default", rows, { ...options, filter: "tasks", query: "Session 5" }).matches.map(
+      (row) => row.session.id,
+    ),
+  ).toEqual([5]);
+});
+
+test("formats short relative times and local calendar dates", () => {
+  const now = new Date(2026, 11, 22, 12).getTime();
+
+  expect(switcherTime(now - 59_000, now)).toBe("Now");
+  expect(switcherTime(now - 60_000, now)).toBe("1m");
+  expect(switcherTime(now - 60 * 60_000, now)).toBe("1h");
+  expect(switcherTime(new Date(2026, 11, 21, 8).getTime(), now)).toBe("Yesterday");
+  expect(switcherTime(new Date(2026, 11, 20, 12).getTime(), now)).toBe("Dec 20");
 });

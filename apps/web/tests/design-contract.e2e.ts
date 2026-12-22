@@ -1157,11 +1157,13 @@ async function renderedContrast({
   gradientEndpoint,
   selector,
   property = "color",
+  pseudo,
   text,
 }: {
   gradientEndpoint?: 0 | 1;
   selector: string;
   property?: "color" | "borderTopColor";
+  pseudo?: "::placeholder";
   text?: string;
 }) {
   const node = Array.from(document.querySelectorAll(selector)).find(
@@ -1200,7 +1202,7 @@ async function renderedContrast({
 
   paint(getComputedStyle(document.documentElement).colorScheme === "dark" ? "black" : "white");
   backgrounds.forEach(paint);
-  const style = getComputedStyle(node);
+  const style = getComputedStyle(node, pseudo);
 
   if (gradientEndpoint !== undefined) {
     const stops = [...style.backgroundImage.matchAll(/([\w-]+\([^()]*\))\s+(?:0|100)%/g)];
@@ -1214,6 +1216,7 @@ async function renderedContrast({
   }
 
   const background = luminance();
+  context.globalAlpha = pseudo ? Number(style.opacity) : 1;
   paint(style[property]);
   const foreground = luminance();
 
@@ -1226,6 +1229,49 @@ function expectContrast(ratio: number, label: string, minimum = 4.5) {
 }
 
 for (const theme of ["light", "dark"] as const) {
+  test(`the ${theme} desktop Model Picker has readable search and provider selection`, async ({
+    app,
+    browser,
+    screen,
+  }) => {
+    await browser.setViewport({ width: 1280, height: 800 });
+    await browser.emulateMedia({ colorScheme: theme });
+    await app.open("/b/default");
+    const settings = screen.getByRole("button", "Session settings", { exact: true });
+
+    if (await settings.isVisible()) await settings.click();
+
+    await screen.getByRole("button", "Set model", { exact: true }).click();
+    await expect(screen.getByLabel("Search models")).toBeVisible();
+
+    expectContrast(
+      await browser.evaluate(renderedContrast, {
+        selector: '[data-slot="command-input"]',
+        pseudo: "::placeholder",
+      }),
+      `${theme} model search placeholder`,
+    );
+
+    const providers = screen.getByRole("navigation", "Model providers");
+    const faux = providers.getByRole("button", /^faux\b/i);
+    await faux.click();
+    await expect(faux).toHaveAttribute("aria-pressed", "true");
+    const selection = '[aria-label="Model providers"] [aria-pressed="true"]';
+
+    expectContrast(
+      await browser.evaluate(renderedContrast, { selector: selection }),
+      `${theme} selected provider`,
+    );
+    expect(
+      await browser.evaluate((selector) => {
+        const selected = document.querySelector(selector)!;
+        const popover = selected.closest('[data-slot="popover-content"]')!;
+
+        return getComputedStyle(selected).backgroundColor !== getComputedStyle(popover).backgroundColor;
+      }, selection),
+    ).toBe(true);
+  });
+
   test(`the ${theme} Process Card is readable and fits a phone with reduced motion`, async ({
     app,
     browser,
@@ -1257,21 +1303,28 @@ for (const theme of ["light", "dark"] as const) {
     await expect(screen.getByText("files: done", { exact: true })).toBeVisible();
     const card = '[data-slot="process-card"]';
     const head = `${card} .dex-process-head`;
-    const banner = `${card} [role="alert"]`;
+    const chip = `${head} .bg-red-tint`;
 
-    await expect(browser.locator(banner)).toBeVisible();
-    await expect(browser.locator(head)).toContainText("2 failed · 2 steps");
+    await expect(browser.locator(`${card} [role="alert"]`)).toHaveCount(0);
+    await expect(browser.locator(chip)).toHaveText("2 failed");
     expectContrast(
       await browser.evaluate(renderedContrast, { selector: `${head} > span.font-medium` }),
       `${theme} Process Card header`,
     );
     expectContrast(
-      await browser.evaluate(renderedContrast, { selector: banner }),
+      await browser.evaluate(renderedContrast, { selector: chip }),
       `${theme} Process Card error`,
     );
 
     expect(await browser.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await browser.locator(head).tap();
+
+    const failure = `${card} .dex-process-timeline [data-slot="trace-line"][data-status="error"]`;
+    await expect(browser.locator(failure).first()).toBeVisible();
+    expectContrast(
+      await browser.evaluate(renderedContrast, { selector: failure }),
+      `${theme} expanded Process Card error`,
+    );
 
     const geometry = await browser.evaluate(
       ({ card: cardSelector, head: headSelector }) => {

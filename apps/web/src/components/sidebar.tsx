@@ -1,7 +1,7 @@
 import { QuotaButton } from "./provider-quota";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Cable, ListTodo, Plus, Search, Settings } from "lucide-react";
+import { Cable, Files, ListTodo, Plus, Search, Settings } from "lucide-react";
 import type { Bot } from "../api/generated/types.gen";
 import { useNavigation } from "../lib/navigation-model";
 import { type BotStatus } from "../lib/board-attention";
@@ -14,7 +14,6 @@ import { BotAvatar } from "./bot-avatar";
 import { BotCreateDialog } from "./bot-create-dialog";
 import { ScrollFadeOverlay, useScrollFade } from "./scroll-fade";
 import { Button, buttonVariants } from "./ui/button";
-import { globalPages } from "./settings-switcher";
 import { WorkspaceSwitcher } from "./workspace-settings";
 
 const current =
@@ -275,85 +274,57 @@ export function Sidebar({
               {workspace}
             </>
           ) : null}
-          {!compact && !mobileDrawer && area === "settings" ? (
-            <nav aria-label="Preferences" className="mt-2 flex flex-col gap-0.5">
-              <h2 className="px-2 pt-1 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Preferences
-              </h2>
-              {globalPages.map(({ to, label, icon: Icon }) => (
-                <Link
-                  key={to}
-                  to={to}
-                  activeOptions={{ exact: true, includeSearch: false }}
-                  aria-current={path === to ? "page" : undefined}
-                  onClick={onNavigate}
+          <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
+            {compact ? null : (
+              <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
+                <h2 className={section}>Bots</h2>
+                <button
+                  type="button"
+                  aria-label="New bot"
+                  title="New bot"
+                  onClick={() => setCreating(true)}
                   className={cn(
-                    "flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-sm font-medium text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                    currentExpanded,
+                    "flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
+                    mobileDrawer ? "size-11" : "size-6",
                   )}
                 >
-                  <span className={rowLead}>
-                    <Icon size={15} aria-hidden />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{label}</span>
-                </Link>
-              ))}
-            </nav>
-          ) : (
-            <>
-              <nav aria-label="Bots" className={cn("flex flex-col gap-0.5", compact && "items-center")}>
-                {compact ? null : (
-                  <div className="mt-2 flex items-center justify-between px-2 pt-1 pb-2">
-                    <h2 className={section}>Bots</h2>
-                    <button
-                      type="button"
-                      aria-label="New bot"
-                      title="New bot"
-                      onClick={() => setCreating(true)}
-                      className={cn(
-                        "flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
-                        mobileDrawer ? "size-11" : "size-6",
-                      )}
-                    >
-                      <Plus className="size-3.5" aria-hidden />
-                    </button>
-                  </div>
+                  <Plus className="size-3.5" aria-hidden />
+                </button>
+              </div>
+            )}
+            {(bots.data?.bots ?? []).map((bot) => (
+              <BotContext.Provider key={bot.id} value={bot.id!}>
+                <BotGroup
+                  bot={bot}
+                  status={statuses.get(bot.id!)}
+                  open={bot.id === openBot}
+                  compact={compact}
+                  mobileDrawer={mobileDrawer}
+                  onNavigate={onNavigate}
+                />
+              </BotContext.Provider>
+            ))}
+            {compact ? (
+              <button
+                type="button"
+                aria-label="New bot"
+                title="New bot"
+                onClick={() => setCreating(true)}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  row,
+                  "mt-1 size-9 justify-center rounded-lg p-0",
                 )}
-                {(bots.data?.bots ?? []).map((bot) => (
-                  <BotContext.Provider key={bot.id} value={bot.id!}>
-                    <BotGroup
-                      bot={bot}
-                      status={statuses.get(bot.id!)}
-                      open={bot.id === openBot}
-                      compact={compact}
-                      mobileDrawer={mobileDrawer}
-                      onNavigate={onNavigate}
-                    />
-                  </BotContext.Provider>
-                ))}
-                {compact ? (
-                  <button
-                    type="button"
-                    aria-label="New bot"
-                    title="New bot"
-                    onClick={() => setCreating(true)}
-                    className={cn(
-                      buttonVariants({ variant: "ghost", size: "sm" }),
-                      row,
-                      "mt-1 size-9 justify-center rounded-lg p-0",
-                    )}
-                  >
-                    <Plus className="size-4 shrink-0" aria-hidden />
-                  </button>
-                ) : null}
-                {bots.isError ? (
-                  <p role="alert" className={compact ? "sr-only" : "px-2 text-xs text-red"}>
-                    Could not load the bots.
-                  </p>
-                ) : null}
-              </nav>
-            </>
-          )}
+              >
+                <Plus className="size-4 shrink-0" aria-hidden />
+              </button>
+            ) : null}
+            {bots.isError ? (
+              <p role="alert" className={compact ? "sr-only" : "px-2 text-xs text-red"}>
+                Could not load the bots.
+              </p>
+            ) : null}
+          </nav>
         </div>
         <ScrollFadeOverlay visible={scrolled} surface="sidebar" />
       </div>
@@ -459,6 +430,18 @@ function WorkspaceNav({
             </span>
           )
         ) : null}
+      </Link>
+      <Link
+        to="/artifacts"
+        aria-current={area === "artifacts" ? "page" : undefined}
+        aria-label="Artifacts"
+        title={compact ? "Artifacts" : undefined}
+        className={link}
+      >
+        <span className={rowLead}>
+          <Files size={15} aria-hidden />
+        </span>
+        {compact ? null : "Artifacts"}
       </Link>
       <Link
         to="/integrations"

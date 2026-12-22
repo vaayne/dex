@@ -59,6 +59,7 @@ import {
   seconds,
   toolCommand,
   toolExitCode,
+  toolKind,
   toolRetryMatches,
   toolRunnerId,
   versionRef,
@@ -497,6 +498,7 @@ function ExploreRunLine({
 function ProcessCard({
   steps,
   active,
+  withoutAnswer,
   tail = steps.at(-1),
   memory,
   open,
@@ -506,6 +508,7 @@ function ProcessCard({
 }: {
   steps: Step[];
   active: boolean;
+  withoutAnswer?: boolean;
   tail?: Item;
   memory?: string;
   open: boolean;
@@ -527,7 +530,7 @@ function ProcessCard({
         .some((step) => step.kind === "tool" && step.status === "done" && toolRetryMatches(failed, step)),
   );
 
-  const latestFailure = unrecovered.at(-1) ?? failures.at(-1);
+  const latestUnrecovered = unrecovered.at(-1);
   const recovered = failures.length - unrecovered.length;
 
   const runningTool = active && tail?.kind === "tool" && tail.status === "running" ? tail : undefined;
@@ -549,7 +552,9 @@ function ProcessCard({
 
   const duration = totalMs >= 1000 ? seconds(totalMs) : "";
   const meta = active ? [count, duration].filter(Boolean).join(" · ") : duration;
-  const recovery = `${recovered} ${recovered === 1 ? "error" : "errors"} recovered`;
+  const stopped = !active && withoutAnswer && !!latestUnrecovered;
+  const exitCode = stopped ? toolExitCode(latestUnrecovered) : undefined;
+  const failureLabel = exitCode === undefined ? `${unrecovered.length} failed` : `exit ${exitCode}`;
 
   let title = `Worked · ${count}`;
   let icon = <Check aria-hidden className="size-3.5 shrink-0 text-green" />;
@@ -563,20 +568,20 @@ function ProcessCard({
   } else if (active) {
     title = "Thinking next step…";
     icon = <Sparkles aria-hidden className="size-3.5 shrink-0 text-primary" />;
-  } else if (latestFailure) {
-    title = `${unrecovered.length ? `${unrecovered.length} failed` : recovery} · ${count}`;
+  } else if (latestUnrecovered) {
+    title = stopped
+      ? exitCode !== undefined || toolKind(latestUnrecovered) === "execute"
+        ? "Command failed"
+        : "Tool failed"
+      : count;
     icon = <CircleAlert aria-hidden className="size-3.5 shrink-0 text-destructive" />;
   }
-
-  const failure = latestFailure ? describeTool(latestFailure, memory) : undefined;
-  const exitCode = latestFailure ? toolExitCode(latestFailure) : undefined;
-  const errorLine = latestFailure?.output.trim().split("\n", 1)[0];
 
   return (
     <div
       data-slot="process-card"
       data-collapsed={!active && !open ? "true" : undefined}
-      data-status={unrecovered.length || (!active && latestFailure) ? "error" : undefined}
+      data-status={latestUnrecovered ? "error" : undefined}
       className={cn(
         "dex-process-card flex min-w-0 flex-col gap-1 border border-border bg-background",
         !active && !open ? "w-fit max-w-full rounded-xl p-0.5" : "w-full rounded-2xl p-1",
@@ -591,15 +596,20 @@ function ProcessCard({
       >
         {icon}
         <span
-          className={cn(
-            "min-w-0 flex-1 truncate font-medium",
-            active && "dex-shimmer",
-            !active && latestFailure && "text-destructive",
-          )}
+          className={cn("min-w-0 flex-1 truncate font-medium", active && "dex-shimmer")}
           title={running?.title || title}
         >
           {title}
         </span>
+        {latestUnrecovered ? (
+          <span className="shrink-0 rounded-full bg-red-tint px-1.5 py-0.5 text-xs font-medium text-red">
+            {failureLabel}
+          </span>
+        ) : !active && recovered > 0 ? (
+          <span className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+            {recovered} retried
+          </span>
+        ) : null}
         <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-xs text-muted-foreground tabular-nums">
           {meta}
           <ChevronRight aria-hidden className="dex-process-chevron size-3.5 shrink-0" />
@@ -608,28 +618,6 @@ function ProcessCard({
       {lastThought?.kind === "thinking" ? (
         <div className="dex-process-whisper relative mx-1.5 mb-1 max-h-14 overflow-hidden rounded-lg border border-border/75 bg-card px-2.5 py-2 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground italic [overflow-wrap:anywhere]">
           {lastThought.text}
-        </div>
-      ) : null}
-      {!open && failure ? (
-        <div
-          role="alert"
-          className="mx-1 mb-1 min-w-0 rounded-lg border border-destructive/35 bg-red-tint px-2.5 py-2 text-xs text-red"
-        >
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <strong
-              className="line-clamp-2 min-w-0 font-medium [overflow-wrap:anywhere]"
-              title={failure.title}
-            >
-              {[failure.verb, failure.target].filter(Boolean).join(" · ")}
-            </strong>
-            {exitCode !== undefined ? <span className="font-mono tabular-nums">exit {exitCode}</span> : null}
-            {!unrecovered.length ? (
-              <span className="font-medium">{active ? recovery : "Recovered"}</span>
-            ) : null}
-          </div>
-          {errorLine ? (
-            <div className="mt-0.5 line-clamp-2 font-mono [overflow-wrap:anywhere]">{errorLine}</div>
-          ) : null}
         </div>
       ) : null}
       <div id={panelId} className="dex-process-collapse" data-open={open} inert={!open}>
@@ -1604,6 +1592,7 @@ export function Transcript({
           key={block.key}
           steps={block.steps}
           active={active}
+          withoutAnswer={block.kind === "fold" ? block.withoutAnswer : undefined}
           tail={active ? activeItem : undefined}
           memory={memory}
           open={open}
