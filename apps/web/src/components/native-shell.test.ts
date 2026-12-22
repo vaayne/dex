@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import {
   getBotOptions,
   getMainSessionOptions,
@@ -23,88 +23,18 @@ import { AppProvider } from "../lib/app-state";
 import { artifactPreviewKind } from "../lib/artifact-preview";
 import { artifactLinkTarget, handoffNativeArtifactLink } from "../lib/native-host";
 import { GeneralSettingsPage } from "../routes/general-settings";
-import { BotLayout, buildEmbeddedDesktopMessage, buildEmbeddedTitleMessage } from "./bot-layout";
+import { BotLayout } from "./bot-layout";
 import { Shell } from "./shell";
 
-const agent = "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1";
-const fixtureTitle = "Embedded Bot configuration";
+const agent = "DexWorkspace/1 DexPlatform/macOS DexShell/2";
+
+beforeEach(() => {
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+});
 
 afterEach(() => vi.unstubAllGlobals());
 
-test.each(["/b/default", "/b/default/bot"])(
-  "the embedded Bot pane renders %s without a second header",
-  async (path) => {
-    vi.stubGlobal("navigator", { userAgent: agent });
-    const root = createRootRoute({ component: Shell });
-    const bot = createRoute({ getParentRoute: () => root, path: "/b/$botId", component: BotLayout });
-    const main = createRoute({ getParentRoute: () => bot, path: "/", component: () => null });
-
-    const config = createRoute({
-      getParentRoute: () => bot,
-      path: "/bot",
-      component: () => createElement("h1", null, fixtureTitle),
-    });
-
-    const router = createRouter({
-      routeTree: root.addChildren([bot.addChildren([main, config])]),
-      history: createMemoryHistory({ initialEntries: [path] }),
-    });
-
-    const client = new QueryClient();
-    const botId = "default";
-
-    const fixture: Bot = {
-      id: botId,
-      name: "Dex QA",
-      provider: "faux",
-      modelId: "echo",
-      thinkingLevel: "off",
-      fallbackProvider: "",
-      fallbackModelId: "",
-      instructions: "",
-      workdir: { runnerId: "", path: "" },
-    };
-
-    const session: Session = {
-      id: 1,
-      channel: "web",
-      main: true,
-      runnerEditable: false,
-      cwd: "",
-      title: "",
-      createdAt: 0,
-      updatedAt: 0,
-      busy: false,
-      settings: {},
-    };
-
-    client.setQueryData(listBotsOptions().queryKey, { bots: [fixture] });
-    client.setQueryData(getBotOptions({ path: { botId } }).queryKey, fixture);
-    client.setQueryData(getSettingsOptions().queryKey, {
-      providers: [],
-      builtins: [],
-      apis: {},
-      quietHours: { start: "", end: "", timezone: "UTC" },
-    });
-    client.setQueryData(getMainSessionOptions({ path: { botId } }).queryKey, session);
-    client.setQueryData(getSessionOptions({ path: { botId, sessionId: 1 } }).queryKey, session);
-    await router.load();
-
-    const html = renderToStaticMarkup(
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(AppProvider, null, createElement(RouterProvider, { router })),
-      ),
-    );
-
-    expect(html).toContain(path.endsWith("/bot") ? fixtureTitle : "Message Dex QA");
-    expect(html).toContain('<main id="main"');
-    expect(html).not.toMatch(/<nav|<aside|dex-pane-titlebar|Open menu/);
-  },
-);
-
-test("an embedded Markdown artifact link sends the Version or the decoded legacy file name to native Save", () => {
+test("a native Markdown artifact link sends the Version or the decoded legacy file name to native Save", () => {
   vi.stubGlobal("navigator", { userAgent: agent });
   const postMessage = vi.fn();
   vi.stubGlobal("window", { webkit: { messageHandlers: { dexHost: { postMessage } } } });
@@ -124,13 +54,13 @@ test("an embedded Markdown artifact link sends the Version or the decoded legacy
   expect(postMessage).toHaveBeenCalledTimes(2);
 });
 
-test("every embedded platform resolves the same Artifact link and preview kind", () => {
+test("every native platform resolves the same Artifact link and preview kind", () => {
   const id = "01a25955-d110-74f3-b4b8-bd5bdfce5d6f";
   const href = `/api/artifacts/${id}/versions/2`;
 
   const results = ["macOS", "iOS", "Android"].map((platform) => {
     vi.stubGlobal("navigator", {
-      userAgent: `DexWorkspace/1 DexPlatform/${platform} DexEmbedded/1`,
+      userAgent: `DexWorkspace/1 DexPlatform/${platform} DexShell/2`,
     });
 
     return {
@@ -150,9 +80,9 @@ test("every embedded platform resolves the same Artifact link and preview kind",
 });
 
 test.each(["Android", "iOS"])(
-  "embedded %s General Settings renders Settings navigation, Appearance, and Workspace",
+  "native %s General Settings renders Settings navigation, Appearance, and Workspace",
   async (platform) => {
-    vi.stubGlobal("navigator", { userAgent: `DexWorkspace/1 DexPlatform/${platform} DexEmbedded/1` });
+    vi.stubGlobal("navigator", { userAgent: `DexWorkspace/1 DexPlatform/${platform} DexShell/2` });
     vi.stubGlobal("window", {
       location: { origin: "https://local.dex.internal", host: "local.dex.internal", protocol: "https:" },
       matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -210,70 +140,9 @@ test.each(["Android", "iOS"])(
   },
 );
 
-test("buildEmbeddedTitleMessage sends channel, automation, and parent metadata immediately and enriches parent fields once loaded", () => {
-  const initial = buildEmbeddedTitleMessage("/b/coder/s/12", {
-    main: false,
-    title: "Child work",
-    channel: "web",
-    parentId: 5,
-    parentBotId: "default",
-    parentBotName: "Dex",
-  });
-
-  expect(initial).toEqual({
-    op: "embeddedTitle",
-    route: "/b/coder/s/12",
-    title: "Child work",
-    main: false,
-    channel: "web",
-    parentId: 5,
-    parentBotId: "default",
-    parentBotName: "Dex",
-  });
-
-  const enriched = buildEmbeddedTitleMessage(
-    "/b/coder/s/12",
-    {
-      main: false,
-      title: "Child work",
-      channel: "web",
-      parentId: 5,
-      parentBotId: "default",
-      parentBotName: "Dex",
-    },
-    { main: true, title: "" },
-  );
-
-  expect(enriched).toMatchObject({
-    parentTitle: "",
-    parentMain: true,
-  });
-
-  const auto = buildEmbeddedTitleMessage("/b/default/s/20", {
-    main: false,
-    title: "Daily check",
-    channel: "automation",
-    automationId: "daily",
-    taskKey: "T-57",
-    taskTitle: "ACL simplification",
-  });
-
-  expect(auto).toEqual({
-    op: "embeddedTitle",
-    route: "/b/default/s/20",
-    title: "Daily check",
-    main: false,
-    channel: "automation",
-    automationId: "daily",
-    taskKey: "T-57",
-    taskTitle: "ACL simplification",
-  });
-});
-
 test("the desktop Web header opens the uniform Session Switcher and keeps tools in the ••• menu", async () => {
-  // Given a signed-in Web (non-embedded) chat whose Runner is the local host.
+  // Given a signed-in browser chat with the Local Runner.
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 DexWebTest" });
-  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   const root = createRootRoute({ component: Shell });
   const bot = createRoute({ getParentRoute: () => root, path: "/b/$botId", component: BotLayout });
   const main = createRoute({ getParentRoute: () => bot, path: "/", component: () => null });
@@ -341,37 +210,17 @@ test("the desktop Web header opens the uniform Session Switcher and keeps tools 
   expect(html).not.toContain('aria-label="Remote desktop: Local"');
 });
 
-test("buildEmbeddedDesktopMessage mirrors the header toggle and clears stale runners", () => {
-  expect(
-    buildEmbeddedDesktopMessage("/b/default/s/12", { available: true, open: true, runnerName: "Netcup" }),
-  ).toEqual({
-    op: "embeddedDesktop",
-    route: "/b/default/s/12",
-    available: true,
-    open: true,
-    runnerName: "Netcup",
-  });
-
-  expect(
-    buildEmbeddedDesktopMessage("/b/default", { available: false, open: true, runnerName: "Netcup" }),
-  ).toEqual({
-    op: "embeddedDesktop",
-    route: "/b/default",
-    available: false,
-    open: false,
-    runnerName: "",
-  });
-});
-
 test.each([
   ["iOS DexMobileTabs/1", false],
   ["macOS", true],
+  ["macOS DexEmbedded/1", true],
+  ["iOS DexEmbedded/1", false],
   ["Android DexMobileTabs/1", true],
-  ["unknown DexEmbedded/10", false],
+  ["unknown DexShell/20", false],
 ] as const)("an old %s workspace shows only the upgrade notice", (platform, linked) => {
   vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/" + platform });
   const html = renderToStaticMarkup(createElement(Shell));
-  expect(html).toContain("This Dex app version is no longer supported. Update to v0.21.0 or later.");
+  expect(html).toContain("This Dex app version is no longer supported. Update the Dex app.");
 
   if (linked) expect(html).toContain('href="https://github.com/vaayne/dex/releases"');
   else expect(html).not.toContain("href=");

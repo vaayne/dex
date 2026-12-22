@@ -74,7 +74,7 @@ Web content uses exactly two density modes, `Pointer` and `Touch`. Never branch 
 ## Visual self-critique checklist
 
 - [ ] **Cross-platform parity**: Check both Web (desktop and mobile) and native
-  clients (shell views and `DexEmbedded/1` bridge) per the
+  clients (the `DexShell/2` workspace and host bridge) per the
   [cross-platform UI parity rule](../../rules/implementation.md#cross-platform-ui).
 - [ ] **Focal discipline**: One primary focal anchor per screen.
 - [ ] **Contrast (WCAG AA)**: Body, metadata, primary buttons (rest + hover),

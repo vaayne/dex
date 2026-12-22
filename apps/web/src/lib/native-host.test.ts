@@ -5,17 +5,12 @@ import {
   closeTopNativeOverlay,
   decodeNativeAppInfo,
   decodeNativeShare,
-  handoffNativeRoute,
-  isEmbeddedNativeMobile,
-  isEmbeddedNativeWeb,
   isNativeThinShell,
   listenToThinShell,
   useNativeKeyboardHeight,
   isLocalNativeWorkspace,
-  isNativeOwnedRoute,
   isSameDeviceDesktop,
   nativeDeviceHostname,
-  listenToEmbeddedShell,
   runNativeMcpOAuth,
   supportsNativeOAuth,
   artifactLinkTarget,
@@ -26,7 +21,7 @@ import {
 } from "./native-host";
 import fixture from "../../../../docs/fixtures/host-bridge.json";
 
-function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexEmbedded/1") {
+function androidHost(userAgent = "DexWorkspace/1 DexPlatform/Android DexShell/2") {
   const messages: unknown[] = [];
 
   const page = Object.assign(new EventTarget(), {
@@ -53,7 +48,7 @@ test.each([
   ["macOS", 820, "mac", "rail"],
   ["macOS", 1440, "mac", "split"],
 ] as const)("reads the initial capabilities for %s at %i", (platform, width, shell, navigation) => {
-  androidHost(platform ? `DexWorkspace/1 DexEmbedded/1 DexPlatform/${platform}` : "Mozilla/5.0");
+  androidHost(platform ? `DexWorkspace/1 DexShell/2 DexPlatform/${platform}` : "Mozilla/5.0");
   vi.stubGlobal("innerWidth", width);
   vi.stubGlobal("innerHeight", 900);
   vi.stubGlobal("location", new URL("dex-local://workspace/"));
@@ -76,7 +71,7 @@ test.each([
   ["androidTablet", "split"],
   ["mac", "rail"],
 ] as const)("the %s event replaces UA features until the next handshake", (shell, navigation) => {
-  const { page } = androidHost("DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1");
+  const { page } = androidHost("DexWorkspace/1 DexShell/2 DexPlatform/macOS DexHtmlPreview/1");
   const styles = new Map<string, string>();
   vi.stubGlobal("document", {
     documentElement: {
@@ -84,7 +79,7 @@ test.each([
       style: { setProperty: styles.set.bind(styles), removeProperty: styles.delete.bind(styles) },
     },
   });
-  const stop = listenToEmbeddedShell(() => {});
+  const stop = listenToThinShell(() => {});
 
   const detail = {
     ...fixture.hostToWeb["dex-native-geometry"],
@@ -126,106 +121,14 @@ test.each([
   expect(styles.size).toBe(0);
 });
 
-test("the embedded agent requires both capability tokens", () => {
-  expect(isEmbeddedNativeWeb("DexWorkspace/1 DexPlatform/iOS DexEmbedded/1")).toBe(true);
-  expect(isEmbeddedNativeWeb("DexEmbedded/1")).toBe(false);
-  expect(isEmbeddedNativeWeb("DexWorkspace/1 DexEmbedded/10")).toBe(false);
-});
-
 test.each([
-  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/macOS DexHtmlPreview/1", true, false],
-  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/iOS", false, false],
-  ["DexWorkspace/1 DexEmbedded/1 DexPlatform/Android DexHtmlPreview/1 DexArtifactViewer/1", false, true],
+  ["DexWorkspace/1 DexShell/2 DexPlatform/macOS DexHtmlPreview/1", true, false],
+  ["DexWorkspace/1 DexShell/2 DexPlatform/iOS", false, false],
+  ["DexWorkspace/1 DexShell/2 DexPlatform/Android DexHtmlPreview/1 DexArtifactViewer/1", false, true],
   ["DexWorkspace/1 DexPlatform/macOS DexHtmlPreview/1 DexArtifactViewer/1", false, false],
-])("only supported embedded hosts get interactive HTML surfaces: %s", (agent, inline, viewer) => {
+])("only supported native hosts get interactive HTML surfaces: %s", (agent, inline, viewer) => {
   androidHost(agent);
   expect(hostCapabilities()).toMatchObject({ htmlPreview: inline, artifactViewer: viewer });
-});
-
-test.each([
-  ["/bots", true],
-  ["/b/default", false],
-  ["/b/default/s/9223372036854775807", false],
-  ["/b/default/s/9223372036854775808", false],
-  ["/b/default/s/0", false],
-  ["/b/default/sessions", true],
-  ["/b/default/channels", false],
-  ["/board", false],
-  ["/board/T-27", false],
-  ["/settings", true],
-  ["/settings/providers", false],
-])("matches native ownership for %s", (path, owned) => {
-  expect(isNativeOwnedRoute(path)).toBe(owned);
-});
-
-test.each([
-  ["DexWorkspace/1 DexPlatform/iOS DexEmbedded/1", false],
-  ["DexWorkspace/1 DexPlatform/Android DexEmbedded/1", false],
-  ["DexWorkspace/1 DexPlatform/macOS DexEmbedded/1", true],
-  ["DexWorkspace/1 DexPlatform/iOS", true],
-])("a mobile embedded pane renders the Settings index itself: %s", (userAgent, owned) => {
-  expect(isNativeOwnedRoute("/settings", userAgent)).toBe(owned);
-  expect(isNativeOwnedRoute("/settings/general", userAgent)).toBe(false);
-  expect(isNativeOwnedRoute("/bots", userAgent)).toBe(true);
-});
-
-test.each([
-  ["DexWorkspace/1 DexPlatform/iOS DexEmbedded/1", true],
-  ["DexWorkspace/1 DexPlatform/Android DexEmbedded/1", true],
-  ["DexWorkspace/1 DexPlatform/macOS DexEmbedded/1", false],
-  ["DexWorkspace/1 DexPlatform/iOS", false],
-])("detects a mobile embedded pane in %s", (userAgent, embeddedMobile) => {
-  expect(isEmbeddedNativeMobile(userAgent)).toBe(embeddedMobile);
-});
-
-test("a mobile embedded pane does not hand the Settings index back to the native shell", () => {
-  const { messages, page } = androidHost("DexWorkspace/1 DexPlatform/iOS DexEmbedded/1");
-
-  Object.assign(page, { __dexHostToken: "embedded-page" });
-
-  try {
-    expect(handoffNativeRoute("/settings", "/settings")).toBe(false);
-    expect(handoffNativeRoute("/b/default/sessions", "/b/default/sessions")).toBe(true);
-    expect(messages).toEqual([["embedded-page", { op: "openNativeRoute", route: "/b/default/sessions" }]]);
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
-
-test("an embedded pane keeps its query and hands native destinations to the host", () => {
-  const { messages, page } = androidHost("DexWorkspace/1 DexPlatform/Android DexEmbedded/1");
-  const navigated: string[] = [];
-  const shares: Array<string | undefined> = [];
-  let backs = 0;
-
-  const stop = listenToEmbeddedShell((href) => navigated.push(href), {
-    onShare: (share) => shares.push(share.botId),
-    onBack: () => {
-      backs++;
-    },
-  });
-
-  try {
-    Object.assign(page, { __dexHostToken: "embedded-page" });
-    page.dispatchEvent(new Event("dex-host-ready"));
-    page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "/integrations?section=skills" }));
-    page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "//outside.test" }));
-    expect(navigated).toEqual(["/integrations?section=skills"]);
-    expect(handoffNativeRoute("/b/default/sessions", "/b/default/sessions")).toBe(true);
-    expect(handoffNativeRoute("/board", "/board?bot=default")).toBe(false);
-    page.dispatchEvent(
-      new CustomEvent("dex-native-share", { detail: { text: "Notes", botId: "researcher" } }),
-    );
-    page.dispatchEvent(new CustomEvent("dex-native-back"));
-    expect(shares).toEqual(["researcher"]);
-    expect(backs).toBe(1);
-    expect(messages).toEqual([
-      ["embedded-page", { op: "ready", embedded: true }],
-      ["embedded-page", { op: "openNativeRoute", route: "/b/default/sessions" }],
-    ]);
-  } finally {
-    stop();
-  }
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -240,7 +143,7 @@ test("only an authenticated native shell can open MCP OAuth and receive its resu
 
   notify(true);
   expect(supportsNativeOAuth()).toBe(false);
-  const stop = listenToEmbeddedShell(() => {});
+  const stop = listenToThinShell(() => {});
 
   try {
     expect(supportsNativeOAuth()).toBe(false);
@@ -280,7 +183,7 @@ test("only an authenticated native shell can open MCP OAuth and receive its resu
 });
 
 test("a macOS native workspace knows its own hostname for desktop same-device checks", () => {
-  const mac = "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1 DexDeviceMachine/MacBook-Pro.local";
+  const mac = "DexWorkspace/1 DexPlatform/macOS DexShell/2 DexDeviceMachine/MacBook-Pro.local";
   expect(nativeDeviceHostname(mac)).toBe("MacBook-Pro.local");
   expect(nativeDeviceHostname("DexWorkspace/1 DexPlatform/iOS")).toBe("");
   expect(nativeDeviceHostname("Mozilla/5.0 Browser")).toBe("");
@@ -346,10 +249,10 @@ test("Apple receives host operations and only mobile gets haptics", () => {
       messageHandlers: { dexHost: { postMessage: (data: string) => messages.push(JSON.parse(data)) } },
     },
   });
-  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1" });
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/macOS DexShell/2" });
   postNativeHost({ op: "badge", count: 3 });
   playHaptic("light");
-  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/iOS DexEmbedded/1" });
+  vi.stubGlobal("navigator", { userAgent: "DexWorkspace/1 DexPlatform/iOS DexShell/2" });
   playHaptic("success");
   vi.stubGlobal("navigator", { userAgent: "DexPlatform/iOS" });
   playHaptic("light");
@@ -375,7 +278,7 @@ test("a share decodes files as browser attachments", async () => {
   expect(decodeNativeShare({ text: 42 })).toBeNull();
 });
 
-test("app info decodes updater state and clears on embedded cleanup", async () => {
+test("app info decodes updater state and clears on shell cleanup", async () => {
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
 
@@ -410,7 +313,7 @@ test("app info decodes updater state and clears on embedded cleanup", async () =
   expect(decodeNativeAppInfo({ version: "0.22.0", managed: "unknown" })).toBeNull();
   expect(decodeNativeAppInfo({ version: 123, managed: "self" })).toBeNull();
 
-  const { page, messages } = androidHost("DexWorkspace/1 DexPlatform/Android DexEmbedded/1");
+  const { page, messages } = androidHost("DexWorkspace/1 DexPlatform/Android DexShell/2");
   Object.assign(page, { __dexHostToken: "app-info-token" });
 
   function Probe() {
@@ -419,7 +322,7 @@ test("app info decodes updater state and clears on embedded cleanup", async () =
     return createElement("span", null, info ? `${info.version}:${info.managed}` : "none");
   }
 
-  const stop = listenToEmbeddedShell(() => {});
+  const stop = listenToThinShell(() => {});
 
   try {
     expect(renderToStaticMarkup(createElement(Probe))).toBe("<span>none</span>");
@@ -460,9 +363,9 @@ test("artifactLinkTarget recognizes version and legacy Dex artifact URLs only", 
 
 const thinAgent = "DexWorkspace/1 DexPlatform/Android DexShell/2";
 
-test("the thin shell requires both tokens and excludes the embedded pane", () => {
+test("the thin shell requires both tokens", () => {
   expect(isNativeThinShell(thinAgent)).toBe(true);
-  expect(isNativeThinShell(thinAgent + " DexEmbedded/1")).toBe(false);
+  expect(isNativeThinShell("DexWorkspace/1 DexEmbedded/1")).toBe(false);
   expect(isNativeThinShell("DexShell/2")).toBe(false);
   expect(isNativeThinShell("DexWorkspace/1 DexShell/20")).toBe(false);
 });
@@ -507,6 +410,28 @@ test("the thin shell announces readiness and handles valid commands and Back", (
     ["thin-page", { op: "ready", embedded: false }],
     ["thin-page", { op: "unready" }],
   ]);
+});
+
+test("the thin shell navigates only to workspace paths and preserves the query string", () => {
+  const { page } = androidHost(thinAgent);
+  const paths: string[] = [];
+  const stop = listenToThinShell((path) => paths.push(path));
+
+  try {
+    for (const detail of [
+      "/integrations?section=skills",
+      "//outside.test",
+      "https://outside.test/board",
+      "/board#hash",
+      "/board\\x",
+    ]) {
+      page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail }));
+    }
+
+    expect(paths).toEqual(["/integrations?section=skills"]);
+  } finally {
+    stop();
+  }
 });
 
 test("the thin shell reads keyboard and optional title bar measurements until the next handshake", async () => {

@@ -3,7 +3,6 @@ import { QuotaScope } from "./provider-quota";
 import { BotContext } from "../lib/bot-scope";
 import { useChangeStream } from "../lib/change-stream";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { Outlet, useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getMainSessionOptions } from "../api/generated/@tanstack/react-query.gen";
@@ -14,18 +13,13 @@ import { PanelLeft, X } from "lucide-react";
 
 import { useNewSession } from "./bot-navigation";
 import {
-  ArtifactPreviewVisibility,
-  type NativeAction,
   type NativeCommand,
   type NativeShare,
   closeTopNativeOverlay,
   documentInBackground,
-  handoffNativeRoute,
-  isEmbeddedNativeWeb,
   isNativeThinShell,
   isNativeWorkspace,
   nativeUpgradeURL,
-  listenToEmbeddedShell,
   listenToThinShell,
   isNativeMobile,
   postNativeHost,
@@ -35,11 +29,10 @@ import {
   useNativeBackOverlay,
 } from "../lib/native-host";
 import { putMainSessionDraft } from "../lib/session-draft";
-import { InPaneContext, ShellContext } from "./page";
+import { ShellContext } from "./page";
 import { Sidebar, sidebarWidth } from "./sidebar";
 import { SearchDialog } from "./search-dialog";
 import { useSystemTheme } from "./theme";
-import { listenNativeChatWidth } from "../lib/chat-width";
 import { isMobileTabRoot, mobileBackLabel, mobileParentRoute } from "../lib/mobile-nav";
 import { MobileTabBar } from "./mobile-tab-bar";
 
@@ -115,16 +108,15 @@ function useSidebarLayout() {
 }
 
 export function Shell() {
-  const embedded = isEmbeddedNativeWeb();
   const thinShell = isNativeThinShell();
 
-  if (isNativeWorkspace() && !embedded && !thinShell) {
+  if (isNativeWorkspace() && !thinShell) {
     const href = nativeUpgradeURL();
 
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background p-6 text-center text-foreground">
         <p className="max-w-sm text-base dex-touch:text-dex-body">
-          This Dex app version is no longer supported. Update to v0.21.0 or later.
+          This Dex app version is no longer supported. Update the Dex app.
         </p>
         {href ? (
           <a
@@ -138,151 +130,18 @@ export function Shell() {
     );
   }
 
-  return <WorkspaceShell embedded={embedded} thinShell={thinShell} />;
+  return <WorkspaceShell thinShell={thinShell} />;
 }
 
-function WorkspaceShell({ embedded, thinShell }: { embedded: boolean; thinShell: boolean }) {
-  const navigation = useNavigationModel(embedded);
+function WorkspaceShell({ thinShell }: { thinShell: boolean }) {
+  const navigation = useNavigationModel();
 
   return (
     <NavigationContext.Provider value={navigation}>
-      {embedded ? (
-        <EmbeddedShell />
-      ) : (
-        <QuotaScope>
-          <FullShell thinShell={thinShell} />
-        </QuotaScope>
-      )}
+      <QuotaScope>
+        <FullShell thinShell={thinShell} />
+      </QuotaScope>
     </NavigationContext.Provider>
-  );
-}
-
-function EmbeddedShell() {
-  useChangeStream();
-  useSystemTheme(true);
-  useEffect(listenNativeChatWidth, []);
-  const router = useRouter();
-  const location = useRouterState({ select: (state) => state.location });
-  const overlayOpen = useNativeOverlayCount() > 0;
-  // Older embedded hosts do not report canvas visibility.
-  const [previewVisible, setPreviewVisible] = useState(true);
-  const [quotaCanvas, setQuotaCanvas] = useState(false);
-
-  const { model, bots, attention, board } = useNavigation();
-
-  const publish = useCallback(() => {
-    if (!bots.isSuccess) return;
-    postNativeHost({ op: "navigationModel", model });
-    postNativeHost({ op: "badge", count: attention });
-  }, [bots.isSuccess, model, attention]);
-
-  const reportRoute = useCallback(() => {
-    postNativeHost({ op: "embeddedRoute", route: location.href });
-  }, [location.href]);
-
-  const reportOverlay = useCallback(() => {
-    postNativeHost({ op: "embeddedOverlay", open: overlayOpen });
-  }, [overlayOpen]);
-
-  const openChat = (botId: string, id?: number) => {
-    const main = board.data?.sessions.some((row) => row.botId === botId && row.id === id && row.main);
-    const route = sessionRoute(botId, !id || main ? "main" : String(id));
-
-    if (!previewVisible) postNativeHost({ op: "openNativeRoute", route });
-    else void router.navigate({ href: route });
-  };
-
-  const create = useNewSession(openChat);
-
-  const receiveAction = useEffectEvent(({ action, botId, sessionId }: NativeAction) => {
-    if (action === "refreshNavigation") {
-      void bots.refetch();
-      void board.refetch();
-
-      return;
-    }
-
-    if (action === "openSession" || action === "newSession") {
-      if (!botId) return;
-
-      if (action === "openSession") openChat(botId, sessionId);
-      else if (!create.isPending) create.mutate(botId);
-
-      return;
-    }
-
-    const filter = botId ? "?bot=" + encodeURIComponent(botId) : "";
-
-    const href = {
-      bots: "/bots",
-      board: "/board",
-      integrations: "/integrations",
-      settings: "/settings",
-      sessions: "/sessions",
-      openAllSessions: "/sessions" + filter,
-      openArtifacts: "/artifacts" + filter,
-      openBotSettings: botId ? "/b/" + botId + "/bot" : "",
-      openRunner: "/settings/runners",
-      openAutomations: "/automations" + filter,
-    }[action];
-
-    if (!href || handoffNativeRoute(href.split("?")[0], href)) return;
-
-    if (href === location.href) reportRoute();
-    else void router.navigate({ href });
-  });
-
-  const reportReadyState = useEffectEvent(() => {
-    reportRoute();
-    reportOverlay();
-    publish();
-  });
-
-  const receiveShare = useEffectEvent((share: NativeShare) => {
-    const routeBot = /^\/b\/([\w-]+)/.exec(location.pathname)?.[1];
-    putMainSessionDraft(share.botId ?? routeBot ?? "default", share.text, share.files);
-  });
-
-  useEffect(() => {
-    const unblock = router.history.block({
-      blockerFn: ({ nextLocation }) => handoffNativeRoute(nextLocation.pathname, nextLocation.href),
-      enableBeforeUnload: false,
-    });
-
-    const disconnect = listenToEmbeddedShell((href) => void router.navigate({ href, replace: true }), {
-      onShare: receiveShare,
-      onAction: receiveAction,
-      onBack: closeTopNativeOverlay,
-      onReady: reportReadyState,
-      onCanvasVisible: (visible) => {
-        setQuotaCanvas(visible);
-
-        if (visible) setPreviewVisible(true);
-        else flushSync(() => setPreviewVisible(false));
-      },
-    });
-
-    return () => {
-      unblock();
-      disconnect();
-    };
-  }, [router]);
-  useEffect(reportRoute, [reportRoute]);
-  useEffect(publish, [publish]);
-  useEffect(reportOverlay, [reportOverlay]);
-
-  return (
-    <main id="main" tabIndex={-1} className="flex h-dvh min-h-0 min-w-0 flex-1 outline-none">
-      <InPaneContext.Provider value={true}>
-        <BotContext.Provider value="default">
-          <ArtifactPreviewVisibility.Provider value={previewVisible}>
-            <QuotaScope canvas={quotaCanvas}>
-              <Outlet />
-            </QuotaScope>
-          </ArtifactPreviewVisibility.Provider>
-        </BotContext.Provider>
-      </InPaneContext.Provider>
-    </main>
   );
 }
 

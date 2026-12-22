@@ -164,6 +164,7 @@ function AutomationsSection({
   const eligibleBots = botList.filter((b) => Boolean(b.modelId));
   // Every automation uses its bot model. Without one, a new automation could not run.
   const noModel = activeBot ? !activeBot.modelId : bots.isSuccess && eligibleBots.length === 0;
+
   const defaultCreateBotId = activeBot?.id ?? eligibleBots[0]?.id ?? botList[0]?.id ?? "default";
 
   return (
@@ -214,7 +215,7 @@ function AutomationsSection({
         title={activeBot ? `${activeBot.name} automations` : "All automations"}
         caption={`${on} of ${list.length} on. Open one to see its runs.`}
         action={
-          <Button disabled={noModel} onClick={() => setCreate(true)}>
+          <Button disabled={!bots.isSuccess || noModel} onClick={() => setCreate(true)}>
             New automation
           </Button>
         }

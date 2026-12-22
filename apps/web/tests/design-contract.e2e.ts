@@ -16,10 +16,8 @@ import {
 
 const coreRoutes = ["/", "/board", "/settings"] as const;
 
-// Framed and in-pane pages name themselves with a display-weight page title:
-// the 24px display tier standalone, the compact semibold pane header when
-// embedded. Chat uses a medium-weight session header by design (DESIGN
-// section 5), so it is held to the background-layer floor only.
+// Framed pages use a display-weight title. Chat uses a medium-weight session
+// header, so this test checks only its background layers.
 const titledRoutes: readonly string[] = ["/board", "/settings"];
 
 test.describe("design contracts", () => {
@@ -75,10 +73,10 @@ test.describe("design contracts", () => {
     await browser.setViewport({ width: 390, height: 844 });
     await browser.addInitScript(() => {
       Object.defineProperty(navigator, "userAgent", {
-        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+        value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
       });
     });
-    await app.open("/");
+    await app.open("/b/default");
 
     await expect(
       browser.locator('button[aria-label="Attach files"], button[aria-label^="Send"]').first(),
@@ -102,20 +100,6 @@ test.describe("design contracts", () => {
       expect(size.width).toBeGreaterThanOrEqual(44);
       expect(size.height).toBeGreaterThanOrEqual(44);
     }
-  });
-
-  test("embedded mode does not render desktop sidebar", async ({ app, browser }) => {
-    await browser.addInitScript(() => {
-      Object.defineProperty(navigator, "userAgent", {
-        value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
-      });
-      Object.assign(window, {
-        __dexHostToken: "design-contract",
-        dexHost: { postMessage: () => undefined },
-      });
-    });
-    await app.open("/board");
-    await expect(browser.locator("#desktop-sidebar")).toHaveCount(0);
   });
 
   test("sidebar rows share first-column and text-start geometry at every width", async ({ app, browser }) => {
@@ -965,13 +949,13 @@ test("the main pane floats only in a desktop browser with a fine pointer", async
 
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/macOS DexEmbedded/1",
+      value: "DexWorkspace/1 DexPlatform/macOS DexShell/2",
     });
   });
   await app.open("/b/default");
   await expect(pane).toBeVisible();
   expect(await browser.evaluate(() => document.documentElement.classList.contains("dex-native"))).toBe(true);
-  expect((await surface()).radius, "embedded desktop radius").toBe(0);
+  expect((await surface()).radius, "native desktop radius").toBe(0);
 });
 
 test("page titles, the Chat welcome, and Markdown headings use Newsreader", async ({

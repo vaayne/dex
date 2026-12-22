@@ -74,7 +74,7 @@ test("applies native shell styles only when the user agent has the native token"
 test.each([
   ["dex-local://workspace/", true],
   ["https://dex.example/", false],
-])("prepares macOS vibrancy before paint at %s only for the embedded workspace", (url, merged) => {
+])("prepares macOS vibrancy before paint at %s only for the native workspace", (url, merged) => {
   const classes = new Map<string, boolean>();
 
   vi.stubGlobal("window", { location: new URL(url) });
@@ -85,7 +85,7 @@ test.each([
     },
   });
 
-  expect(applyNativeShellClass(document.documentElement, `${nativeUA} DexPlatform/macOS DexEmbedded/1`)).toBe(
+  expect(applyNativeShellClass(document.documentElement, `${nativeUA} DexPlatform/macOS DexShell/2`)).toBe(
     true,
   );
   expect(classes.get("dex-macos-vibrancy")).toBe(merged);
@@ -106,7 +106,7 @@ async function renderSidebar() {
       component: function TestSidebar() {
         return createElement(
           NavigationContext.Provider,
-          { value: useNavigationModel(false) },
+          { value: useNavigationModel() },
           createElement(Sidebar, {
             path: "/",
             statuses: new Map(),

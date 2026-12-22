@@ -156,12 +156,12 @@ test("the thin shell delivers Main notices when Main is out of view", async ({ a
   expect(await notices()).toEqual([payload(away), payload(background)]);
 });
 
-test("a background native pane opened on Automations delivers live Main notices", async ({
+test("a background native workspace opened on Automations delivers live Main notices", async ({
   app,
   browser,
   screen,
 }) => {
-  // Given a native pane opened directly on a bot's Automations page, not Main.
+  // Given a native workspace opened directly on a Bot's Automations page.
   await app.open("/board");
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
@@ -175,7 +175,7 @@ test("a background native pane opened on Automations delivers live Main notices"
   const eventsPath = `/api/bots/${bot.id}/sessions/${main.id}/events`;
   await browser.addInitScript((mainEventsPath) => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+      value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
     });
     Object.assign(window, {
       __dexHostToken: "main-notice-test",
@@ -221,137 +221,21 @@ test("a background native pane opened on Automations delivers live Main notices"
   await expect(browser).toHaveURL(path);
 });
 
-test("embedded Markdown links open Web routes in place and hand native routes to the host", async ({
+test("Android opens Settings on a phone and keeps General controls available in landscape", async ({
   app,
   browser,
   screen,
 }) => {
+  await browser.setViewport({ width: 600, height: 390 });
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
-    });
-    Object.assign(window, {
-      __dexHostToken: "markdown-test",
-      dexHost: {
-        postMessage(_token: string, json: string) {
-          sessionStorage.setItem(`markdown-host-${JSON.parse(json).op}`, json);
-        },
-      },
-    });
-  });
-  await app.open("/board");
-  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
-
-  const { data: bot } = await createBot({
-    client,
-    body: { name: "Markdown Bot", provider: "faux", modelId: "echo" },
-    throwOnError: true,
-  });
-
-  const path = `/b/${bot.id}`;
-  // Start with the canvas behind the native Bots list.
-  await expect
-    .poll(() => browser.evaluate(() => Boolean(sessionStorage.getItem("markdown-host-navigationModel"))))
-    .toBe(true);
-  await browser.evaluate(() => sessionStorage.removeItem("markdown-host-navigationModel"));
-  await browser.reload();
-  await expect
-    .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-navigationModel")))
-    .toContain(bot.id!);
-  await browser.evaluate((botId) => {
-    window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: false }));
-    window.dispatchEvent(new CustomEvent("dex-native-action", { detail: { action: "openSession", botId } }));
-  }, bot.id);
-  await expect
-    .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-openNativeRoute")))
-    .toBe(JSON.stringify({ op: "openNativeRoute", route: path }));
-  await expect(browser).toHaveURL("/board");
-  await browser.evaluate((href) => {
-    window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: true }));
-    window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: href }));
-  }, path);
-  await expect(browser).toHaveURL(path);
-  const composer = screen.getByRole("textbox", "Message Markdown Bot");
-  await composer.fill("Keep my draft");
-  await browser.evaluate(() => {
-    const input = document.querySelector<HTMLInputElement>("form:has(textarea) input[type=file]")!;
-    const files = new DataTransfer();
-    files.items.add(new File(["Note"], "draft.txt", { type: "text/plain" }));
-    input.files = files.files;
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  const remove = screen.getByRole("button", "Remove draft.txt");
-  await expect(remove).toBeVisible();
-  // Back hides the warm canvas under Bots. A pull must refetch without navigation.
-  await browser.evaluate(() => {
-    window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: false }));
-    performance.clearResourceTimings();
-    window.dispatchEvent(new CustomEvent("dex-native-action", { detail: { action: "refreshNavigation" } }));
-  });
-  await expect
-    .poll(() =>
-      browser.evaluate(() =>
-        performance
-          .getEntriesByType("resource")
-          .some((entry) => new URL(entry.name).pathname === "/api/bots"),
-      ),
-    )
-    .toBe(true);
-  await browser.evaluate((botId) => {
-    window.dispatchEvent(new CustomEvent("dex-native-action", { detail: { action: "openSession", botId } }));
-    window.dispatchEvent(new CustomEvent("dex-native-canvas-visible", { detail: true }));
-  }, bot.id);
-  await expect(browser).toHaveURL(path);
-  expect(
-    await browser.evaluate(() => document.querySelector<HTMLTextAreaElement>("form textarea")?.value),
-  ).toBe("Keep my draft");
-  await remove.click();
-  await screen
-    .getByRole("textbox", "Message Markdown Bot")
-    .fill(
-      `[Open Sessions](${path}/sessions), [Open all sessions](/sessions?bot=${bot.id}), or [Open Board](/board)`,
-    );
-  await screen.getByRole("button", "Send message", { exact: true }).click();
-  await browser.evaluate(() => document.documentElement.setAttribute("data-markdown-test", "loaded"));
-
-  const reply = screen.getByRole("article").filter({ hasText: "echo:" });
-
-  await reply.getByRole("link", "Open Sessions", { exact: true }).click();
-  await expect
-    .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-openNativeRoute")))
-    .toBe(JSON.stringify({ op: "openNativeRoute", route: `${path}/sessions` }));
-  await expect(browser).toHaveURL(path);
-
-  await reply.getByRole("link", "Open all sessions", { exact: true }).click();
-  await expect
-    .poll(() => browser.evaluate(() => sessionStorage.getItem("markdown-host-openNativeRoute")))
-    .toBe(JSON.stringify({ op: "openNativeRoute", route: `/sessions?bot=${bot.id}` }));
-  await expect(browser).toHaveURL(path);
-  await expect(screen.getByRole("button", /^Activity/)).toHaveCount(0);
-
-  await reply.getByRole("link", "Open Board", { exact: true }).click();
-  await expect(browser).toHaveURL("/board");
-  expect(await browser.evaluate(() => document.documentElement.getAttribute("data-markdown-test"))).toBe(
-    "loaded",
-  );
-});
-
-test("Android Settings centers its cards without widening them in landscape", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await browser.setViewport({ width: 755, height: 520 });
-  await browser.addInitScript(() => {
-    Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+      value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
     });
   });
   await app.open("/settings");
   const general = screen.getByRole("link", "General", { exact: true });
 
   await expect(general).toBeVisible();
-  await expect(screen.getByRole("button", /^Open navigation/)).toBeHidden();
 
   const bounds = () =>
     browser.evaluate(() => {
@@ -368,11 +252,9 @@ test("Android Settings centers its cards without widening them in landscape", as
       return { pane: pane.width, card: gutters(card), link: gutters(row) };
     });
 
-  expect(await bounds()).toEqual({ pane: 755, card: [16, 16], link: [16, 16] });
-  await browser.setViewport({ width: 1132, height: 520 });
-  expect(await bounds()).toEqual({ pane: 1132, card: [174, 174], link: [174, 174] });
-
+  expect(await bounds()).toEqual({ pane: 600, card: [16, 16], link: [16, 16] });
   await general.click();
+  await browser.setViewport({ width: 755, height: 520 });
   await expect(browser).toHaveURL("/settings/general");
   await expect(screen.getByRole("heading", "Appearance", { exact: true })).toBeVisible();
   await expect(screen.getByRole("button", "Change workdir")).toBeVisible();
@@ -430,7 +312,7 @@ test("matches the browser theme color to the effective appearance", async ({ app
   await expect.poll(appearance).toEqual(light);
 });
 
-test("embedded Android closes one overlay per Back and keeps drafts while saving", async ({
+test("Android closes one overlay per Back and keeps drafts while saving", async ({
   app,
   browser,
   screen,
@@ -438,7 +320,7 @@ test("embedded Android closes one overlay per Back and keeps drafts while saving
   await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+      value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
     });
   });
   await app.open("/b/default");
@@ -630,7 +512,7 @@ test("embedded Android closes one overlay per Back and keeps drafts while saving
   await waitForArtifactTurn(client, composerPath);
 });
 
-test("embedded Android hands sign-in to the host and accepts shares on the next page", async ({
+test("Android hands sign-in to the host and accepts shares on the next page", async ({
   app,
   browser,
   screen,
@@ -638,7 +520,7 @@ test("embedded Android hands sign-in to the host and accepts shares on the next 
   await browser.setViewport({ width: 390, height: 844 });
   await browser.addInitScript((key) => {
     Object.defineProperty(navigator, "userAgent", {
-      value: "DexWorkspace/1 DexPlatform/Android DexEmbedded/1",
+      value: "DexWorkspace/1 DexPlatform/Android DexShell/2",
     });
     Object.assign(window, {
       dexHost: {
@@ -735,9 +617,9 @@ test("embedded Android hands sign-in to the host and accepts shares on the next 
 });
 
 for (const [agent, host] of [
-  ["DexWorkspace/1 DexPlatform/macOS DexEmbedded/1", "macos"],
-  ["DexWorkspace/1 DexPlatform/iOS DexEmbedded/1", "ios"],
-  ["DexWorkspace/1 DexPlatform/Android DexEmbedded/1", "android"],
+  ["DexWorkspace/1 DexPlatform/macOS DexShell/2", "macos"],
+  ["DexWorkspace/1 DexPlatform/iOS DexShell/2", "ios"],
+  ["DexWorkspace/1 DexPlatform/Android DexShell/2", "android"],
   ["DexPlatform/iOS", "web"],
 ] as const) {
   test(`reports ${host} and only applies its own native context`, async ({ app, browser, screen }) => {
@@ -795,7 +677,8 @@ for (const [agent, host] of [
     await expect
       .poll(context)
       .toEqual({ host, focus: host === "macos" ? "true" : null, geometry: expectedGeometry });
-    expect(await paneHeight()).toBe(initialHeight);
+    const mobile = host === "ios" || host === "android";
+    await expect.poll(paneHeight).toBe(initialHeight - (mobile ? 47 + 34 : 0));
     await send("dex-native-geometry", { top: -2 });
     await focus("false");
     expect(await context()).toEqual({
@@ -817,7 +700,7 @@ for (const [agent, host] of [
   });
 }
 
-for (const platform of ["iOS DexMobileTabs/1", "Android DexMobileTabs/1", "macOS"]) {
+for (const platform of ["iOS DexMobileTabs/1", "Android DexMobileTabs/1", "Android DexEmbedded/1", "macOS"]) {
   test(`an old ${platform} workspace shows the update notice instead of Chat`, async ({
     app,
     browser,
@@ -829,7 +712,7 @@ for (const platform of ["iOS DexMobileTabs/1", "Android DexMobileTabs/1", "macOS
     await browser.setViewport({ width: 390, height: 844 });
     await app.open("/b/default");
     await expect(
-      screen.getByText("This Dex app version is no longer supported. Update to v0.21.0 or later.", {
+      screen.getByText("This Dex app version is no longer supported. Update the Dex app.", {
         exact: true,
       }),
     ).toBeVisible();

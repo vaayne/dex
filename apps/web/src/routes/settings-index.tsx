@@ -20,7 +20,7 @@ export function SettingsIndexPage() {
   const about = globalPages.find((page) => page.to === "/settings/about");
 
   return (
-    <FramedPage tabRoot headerTitle="Settings" title="Settings" contentClassName="mx-auto">
+    <FramedPage headerTitle="Settings" title="Settings" contentClassName="mx-auto">
       <div className="flex flex-col gap-5">
         <section aria-label="Preferences" className="flex flex-col gap-1.5">
           <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">

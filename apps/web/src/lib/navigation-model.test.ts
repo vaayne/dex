@@ -1,128 +1,34 @@
 import { expect, test } from "vite-plus/test";
 import { buildNavigationModel } from "./navigation-model";
-import fixture from "../../../../docs/fixtures/host-bridge.json";
 
-test("navigation preserves artifact order and source, then clears on a route change", () => {
-  const sample = fixture.webToHost.find((row) => row.op === "navigationModel")!.model!;
-
-  const input = {
-    bots: [],
-    visits: [{ botId: "default", id: 2, title: "Review", at: 1 }],
-    now: 10,
-    attention: 2,
-    errors: 0,
-    currentBotId: "default",
-    artifacts: sample.artifacts,
-  };
-
-  const { model } = buildNavigationModel({ ...input, sessionId: 1 });
-  expect(model.items.map((item) => item.id)).toEqual(fixture.enums.navigationItem);
-  expect(model.items.find((item) => item.id === "board")?.badge).toBe(2);
-  expect(model.sessionGroups[0].sessions[0]).toEqual({
-    id: 2,
-    title: "Review",
-    botId: "default",
-    actions: [],
-    kind: "Session",
-    sourceBotIds: ["default"],
-    state: "idle",
-    unread: false,
-  });
-  expect(model.currentSessionId).toBe(sample.currentSessionId);
-  expect(model.artifacts).toEqual([
-    { id: "doc", name: "Notes", version: 2, botId: "default", sessionId: 1 },
-    { id: "html", name: "Report", version: 3, botId: "default", sessionId: 2 },
-  ]);
-  expect(buildNavigationModel(input).model.artifacts).toEqual([]);
-});
-
-test("owner metadata and all source Bots survive grouping a delegated session", () => {
-  const child: import("../api/generated/types.gen").Session = {
-    cwd: "",
-    createdAt: 1,
-    runnerEditable: true,
-    settings: {},
-    id: 2,
-    title: "Work",
-    channel: "automation",
-    main: false,
-    busy: false,
-    updatedAt: 10,
-  };
-
-  const { model } = buildNavigationModel({
-    bots: ["parent", "worker"].map((id) => ({ id, name: id })),
-    visits: [{ botId: "worker", id: 2, title: "Work", at: 1 }],
-    lists: [[{ ...child, botId: "worker", busy: true }], [child, { ...child, id: 3, main: true }]],
-    now: 10,
-    attention: 0,
-    errors: 0,
-  });
-
-  const rows = model.sessionGroups.flatMap((group) => group.sessions);
-  expect(rows).toHaveLength(2);
-  expect(rows[0]).toMatchObject({
-    botId: "worker",
-    sourceBotIds: ["parent", "worker"],
-    kind: "Automation",
-    actions: ["fork", "compact"],
-  });
-  expect(rows[1]).toMatchObject({ botId: "worker", kind: "Main", actions: ["fork", "compact", "clear"] });
-});
-
-test("the Switcher model carries parent, Task, and Bot activity facts without losing deduplication", () => {
-  const parent = {
-    cwd: "",
-    createdAt: 1,
-    runnerEditable: true,
-    settings: {},
-    id: 2,
-    title: "Child work",
-    channel: "web" as const,
-    main: false,
-    busy: false,
-    updatedAt: 20,
-    parentId: 1,
-    parentBotId: "parent",
-    taskKey: "T-136",
-  };
-
-  const { model } = buildNavigationModel({
-    bots: [
-      {
-        id: "parent",
-        name: "Parent",
-        activity: {
-          automationFailed: true,
-          activeSessions: 0,
-          runningChannels: 0,
-          enabledAutomations: 1,
-        },
-      },
-      { id: "worker", name: "Worker" },
+test("navigation reports Bot status and unread counts and partitions Session activity", () => {
+  const { model, groups } = buildNavigationModel({
+    bots: [{ id: "reviewer" }, { id: "worker" }, { id: "idle" }],
+    board: {
+      sessions: [
+        { id: 1, botId: "reviewer", title: "Main", main: true, busy: false, state: "attention" },
+        { id: 2, botId: "reviewer", title: "Result", main: false, busy: false, state: "done" },
+        { id: 3, botId: "worker", title: "Main", main: true, busy: true, state: "running" },
+        { id: 4, botId: "worker", title: "Work", main: false, busy: true, state: "running" },
+      ],
+      recent: [{ id: 2, botId: "reviewer", title: "Result", updatedAt: 8 }],
+      automations: [],
+      results: [],
+    },
+    visits: [
+      { id: 2, botId: "reviewer", title: "Result", at: 9 },
+      { id: 5, botId: "idle", title: "Read", at: 7 },
     ],
-    drafts: { worker: { instructions: "Unsaved" } },
-    visits: [],
-    lists: [[{ ...parent, botId: "worker" }], [parent]],
     now: 10,
-    attention: 0,
-    errors: 0,
   });
 
-  const rows = model.sessionGroups.flatMap((group) => group.sessions);
-  expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({
-    botId: "worker",
-    sourceBotIds: ["parent", "worker"],
-    parentId: 1,
-    parentBotId: "parent",
-    taskKey: "T-136",
-    updatedAt: 20,
-  });
-  expect(model.bots.find((bot) => bot.id === "parent")).toMatchObject({
-    automationFailed: true,
-  });
-  expect(model.bots.find((bot) => bot.id === "worker")).toMatchObject({
-    draftDirty: true,
-  });
+  expect(model.bots).toEqual([
+    { id: "reviewer", status: "needs", unread: 2 },
+    { id: "worker", status: "working", unread: 0 },
+    { id: "idle", status: undefined, unread: 0 },
+  ]);
+  expect(groups.needs.map((row) => row.id)).toEqual([1]);
+  expect(groups.running.map((row) => row.id)).toEqual([4]);
+  expect(groups.unreadDone.map((row) => row.id)).toEqual([2]);
+  expect(groups.recent.map((row) => row.id)).toEqual([5]);
 });
