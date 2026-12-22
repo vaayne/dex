@@ -335,6 +335,22 @@ test("the transcript shows compact command summaries and keeps full output in th
   await browser.emulateMedia({ reducedMotion: "reduce" });
   await app.open(`/b/${bot.id}`);
   const messages = screen.getByRole("textbox", `Message ${bot.name}`);
+  const process = browser.locator('[data-slot="process-card"]').last();
+  const processHead = browser.locator('[data-slot="process-card"] .dex-process-head').last();
+
+  async function showFailureRow(label: RegExp) {
+    const row = screen.getByRole("button", label);
+    const summary = processHead.filter({ hasText: "Command failed" });
+
+    await expect.poll(async () => (await row.isVisible()) || (await summary.isVisible())).toBe(true);
+
+    if (!(await row.isVisible()) && (await summary.getAttribute("aria-expanded")) === "false") {
+      await summary.tap();
+    }
+
+    return row;
+  }
+
   const gate = await mkdtemp(join(tmpdir(), "dex-trace-"));
   const long = `路径${"unchunked-path".repeat(14)}`;
   const command = `deadline=$((SECONDS+30)); while test -d '${gate}'; do (( SECONDS < deadline )) || exit 1; sleep 0.05; done; printf '%s' '${long}'; printf '%03000d' 0; printf ' end-of-tool-output'`;
@@ -342,7 +358,8 @@ test("the transcript shows compact command summaries and keeps full output in th
   try {
     await messages.fill(command);
     await screen.getByRole("button", "Send message").tap();
-    const running = screen.getByRole("button", /^Running .*unchunked-path/);
+    await processHead.filter({ hasText: "unchunked-path" }).tap();
+    const running = process.getByRole("button", /^Running (?!· ).*unchunked-path/);
     await expect(running).toHaveAttribute("aria-expanded", "false");
 
     const dimensions = await browser.evaluate(() => {
@@ -391,7 +408,8 @@ test("the transcript shows compact command summaries and keeps full output in th
       `deadline=$((SECONDS+30)); while test -d '${failGate}'; do (( SECONDS < deadline )) || exit 1; sleep 0.05; done; printf '%s\\n%s' '${reason}' 'end-of-failure-output' >&2; exit 23`,
     );
     await screen.getByRole("button", "Send message").tap();
-    const runningFailure = screen.getByRole("button", /^Running .*dex-trace-fail/);
+    await processHead.filter({ hasText: "dex-trace-fail" }).tap();
+    const runningFailure = process.getByRole("button", /^Running (?!· ).*dex-trace-fail/);
     await expect(runningFailure).toHaveAttribute("aria-expanded", "false");
     await runningFailure.press("Enter");
     await runningFailure.press("Enter");
@@ -399,7 +417,7 @@ test("the transcript shows compact command summaries and keeps full output in th
     await rm(failGate, { recursive: true, force: true });
   }
 
-  const failed = screen.getByRole("button", /^Failed to run .*dex-trace-fail/);
+  const failed = await showFailureRow(/^Failed to run .*dex-trace-fail/);
   await expect(failed).toHaveAttribute("aria-expanded", "false");
   const diagnostic = browser.locator("[data-tool] pre").filter({ hasText: "end-of-failure-output" });
 
@@ -419,13 +437,14 @@ test("the transcript shows compact command summaries and keeps full output in th
       `: > '${started}'; deadline=$((SECONDS+30)); while test -d '${stopGate}'; do (( SECONDS < deadline )) || exit 1; sleep 0.05; done`,
     );
     await screen.getByRole("button", "Send message").tap();
-    await expect(screen.getByRole("button", /^Running .*started/)).toBeVisible();
+    await processHead.filter({ hasText: "started" }).tap();
+    await expect(process.getByRole("button", /^Running (?!· ).*started/)).toBeVisible();
     await expect.poll(() => existsSync(started)).toBe(true);
     await screen.getByRole("button", "Stop run", { exact: true }).tap();
     await expect(screen.getByText("Run stopped", { exact: true })).toBeVisible();
     const interrupted = browser.locator("[data-tool]").filter({ hasText: "dex-trace-abort" });
 
-    await expect(interrupted.getByRole("button", /^Failed to run .*started/)).toBeVisible();
+    await expect(await showFailureRow(/^Failed to run .*started/)).toBeVisible();
     await expect(interrupted.getByRole("img", "Failed", { exact: true })).toHaveCount(0);
   } finally {
     await rm(stopGate, { recursive: true, force: true });

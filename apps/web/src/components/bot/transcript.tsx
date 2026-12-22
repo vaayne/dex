@@ -64,7 +64,6 @@ import {
   toolRunnerId,
   versionRef,
   type ActiveProcess,
-  type Block,
   type ContentBlock,
   type Step,
   type SystemBlock,
@@ -1391,48 +1390,10 @@ function assignTurnTaskCards(turnBlocks: ContentBlock[], out: Map<string, TaskCa
   }
 }
 
-// A reply becomes narration when another step arrives in the same turn.
-function withoutNarration<T extends Block | TurnFoldBlock | ActiveProcess>(grouped: T[]) {
-  const visible: T[] = [];
-  let followedBySteps = false;
-
-  for (const block of grouped.toReversed()) {
-    if (
-      block.kind === "system" ||
-      (block.kind === "item" && !isQueued(block.item) && isTurnStart(block.item))
-    ) {
-      followedBySteps = false;
-    } else if (block.kind !== "item") {
-      followedBySteps = true;
-    } else if (block.item.kind === "assistant" && (followedBySteps || !block.item.text.trim())) {
-      continue;
-    }
-
-    visible.push(block);
-  }
-
-  return visible.reverse();
-}
-
-function hasMainSystemMarker(item: SystemBlock["item"], child?: ChildThread) {
-  switch (item.kind) {
-    case "task_wake":
-      return true;
-    case "wake":
-      return !!item.reason?.trim();
-    case "session_result":
-      return (
-        item.status === "failed" ||
-        (!!(item.text?.trim() || item.reason?.trim()) && !(child && isFoldedChildReport(item)))
-      );
-  }
-}
-
 export function Transcript({
   sessionId,
   items,
   running,
-  hideProcess = false,
   retry,
   canRetry,
   memory,
@@ -1445,7 +1406,6 @@ export function Transcript({
   notifications?: TimelineNotification[];
   items: Item[];
   running: boolean;
-  hideProcess?: boolean;
   retry: (index: number) => void;
   canRetry: boolean;
   memory?: string;
@@ -1480,7 +1440,7 @@ export function Transcript({
     setChoices((previous) => new Map(previous).set(key, open));
   }, []);
 
-  const thoughtDurations = useThoughtDurationTracker(activeThoughtId, !hideProcess);
+  const thoughtDurations = useThoughtDurationTracker(activeThoughtId, true);
 
   const disclosure = useMemo<DisclosureContextValue>(
     () => ({ choices, choose, thoughtDurations }),
@@ -1516,17 +1476,6 @@ export function Transcript({
 
   flushTurn();
 
-  function hasCards(block: Extract<ContentBlock, { kind: "steps" }>) {
-    return (
-      !!turnTaskCards.get(block.key)?.length ||
-      block.steps.some(
-        (step) =>
-          step.kind === "tool" &&
-          (stepChild(threadCall(step), threads)?.anchor === step.id || !!versionRef(step)),
-      )
-    );
-  }
-
   function renderCards(block: ContentBlock) {
     return block.kind === "steps" ? (
       <Steps
@@ -1543,8 +1492,6 @@ export function Transcript({
     const nextItem = block.kind === "item" ? items[block.index + 1] : undefined;
 
     if (block.kind === "steps") {
-      if (hideProcess) return renderCards(block);
-
       return (
         <Steps
           key={block.key}
@@ -1612,16 +1559,8 @@ export function Transcript({
   let seenTurnStart = false;
   let prevKind: string | undefined;
 
-  const visible = hideProcess ? withoutNarration(grouped) : grouped;
-
-  visible.forEach((block) => {
+  grouped.forEach((block) => {
     if (block.kind === "fold" || block.kind === "process") {
-      if (hideProcess) {
-        rows.push(...block.blocks.map(renderCards));
-
-        return;
-      }
-
       rows.push(renderProcessTurn(block, prevKind === "fold" || prevKind === "steps"));
 
       seenTurnStart = true;
@@ -1646,27 +1585,14 @@ export function Transcript({
           ? threads.get(block.item.childSessionId)
           : undefined;
 
-      const mainMarker = hideProcess ? hasMainSystemMarker(block.item, child) : undefined;
-
-      const body = hideProcess
-        ? withoutNarration(block.blocks).filter((part) =>
-            part.kind === "steps"
-              ? hasCards(part)
-              : part.item.kind === "assistant" || part.item.kind === "error",
-          )
-        : undefined;
-
-      if (body && !body.length && !mainMarker && child?.anchor !== block.item.id) return;
-
       node = (
         <SystemSection
           key={block.item.id}
-          block={body ? { ...block, blocks: body } : block}
+          block={block}
           child={child}
           content={content}
           renderProcessTurn={renderProcessTurn}
           streaming={running && block === lastLiveBlock}
-          mainMarker={mainMarker}
         />
       );
     } else {
@@ -1677,7 +1603,6 @@ export function Transcript({
     const wakeId = item?.id.toLowerCase() ?? "";
 
     const quietEmpty =
-      !hideProcess &&
       block.kind === "system" &&
       !(running && block === lastLiveBlock) &&
       !block.blocks.some((part) => part.kind === "item" && part.item.kind === "error") &&
@@ -1800,14 +1725,12 @@ function SystemSection({
   content,
   renderProcessTurn,
   streaming,
-  mainMarker,
 }: {
   block: SystemBlock;
   child?: ChildThread;
   content: (b: ContentBlock, silent?: string) => ReactNode;
   renderProcessTurn: (b: TurnFoldBlock | ActiveProcess) => ReactNode;
   streaming: boolean;
-  mainMarker?: boolean;
 }) {
   const { item } = block;
   const card = child?.anchor === item.id ? <ChildCard child={child} /> : null;
@@ -1826,7 +1749,7 @@ function SystemSection({
 
   // An error needs the heading that names its source.
   const failed = block.blocks.some((part) => part.kind === "item" && part.item.kind === "error");
-  const marker = failed || (mainMarker ?? (!quietWake && !quietResult));
+  const marker = failed || (!quietWake && !quietResult);
 
   const body = streaming
     ? block.blocks
@@ -1840,7 +1763,7 @@ function SystemSection({
   if (streaming && !seenStreaming) setSeenStreaming(true);
 
   const silent =
-    mainMarker === undefined && !streaming && !seenStreaming && isSilentSystemTrace(body)
+    !streaming && !seenStreaming && isSilentSystemTrace(body)
       ? marker
         ? "Internal trace (silent)"
         : `${item.title} · internal trace`
@@ -1855,16 +1778,15 @@ function SystemSection({
         ? `Wake: ${item.title}`
         : item.title;
 
-  const renderedBody =
-    mainMarker !== undefined || silent
-      ? body.map((part) => content(part, silent))
-      : groupActiveTurn(foldTurns(body, streaming), streaming).map((part) =>
-          part.kind === "fold" || part.kind === "process"
-            ? renderProcessTurn(part)
-            : part.kind === "system"
-              ? null
-              : content(part),
-        );
+  const renderedBody = silent
+    ? body.map((part) => content(part, silent))
+    : groupActiveTurn(foldTurns(body, streaming), streaming).map((part) =>
+        part.kind === "fold" || part.kind === "process"
+          ? renderProcessTurn(part)
+          : part.kind === "system"
+            ? null
+            : content(part),
+      );
 
   return (
     <section aria-label={label} className="mt-5 flex min-w-0 flex-col gap-3 first:mt-0">
