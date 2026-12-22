@@ -1,14 +1,8 @@
-appName: Dex
-tabBots: Bots
-tabBoard: Board
-tabIntegrations: Integrations
-tabSettings: Settings
 connection: Connect to Dex
 switchWorkspace: Switch Workspace
 trayShow: "Show Dex"
 traySwitchWorkspace: "Switch Workspace"
 trayCheckUpdates: Check for Updates…
-checkAppUpdates: Check for App Updates…
 trayQuit: "Quit Dex"
 menuFile: File
 menuEdit: Edit
@@ -89,78 +83,11 @@ quickAskRunChanged: That run has already changed.
 quickAskSteps: Show work
 quickAskTool: Tool
 quickAskJump: Jump to latest
-workspace: Workspace
-search: Search
-searchPlaceholder: Search Bots, pages, and actions
-sessions: Sessions
-allSessions: All sessions
-newSession: New session
-childSession: Child session
-searchSessions: Search sessions or Task key
-switchSession: Switch session
-noBackgroundSessions: No background sessions yet.
-mainChat: Main chat
-newIsolatedSession: New isolated session
-runningSessions: "{count} running"
-botSettings: Bot settings
-channels: Channels
-automations: Automations
-vault: Vault
-general: General
-generalSummary: Appearance and Bot defaults
-providers: Providers
-providersSummary: Model APIs and local CLIs
-runners: Runners
-runnersSummary: Local, SSH, and sandbox Runners
-secrets: Secrets
-plugins: Plugins
-about: About
-aboutSummary: Version, updates, and logs
-configuration: Configuration
-appearance: Appearance
-appearanceSystem: System
-appearanceLight: Light
-appearanceDark: Dark
-selected: Selected
-forgetWorkspace: Forget Workspace
-forgetWorkspaceConfirm: This removes the saved selection and sign-in. It keeps local workspace files.
-needsAttention: Needs Attention
-navigation: Navigation
-actions: Actions
-noItems: No items to show.
-back: Back
-embeddedUpgrade: Upgrade this Dex server to use the embedded workspace pane.
 loading: Loading…
-createBot: Create Bot
-botName: Bot name
-instructions: Instructions (optional)
-sessionActions: Session actions
-forkSession: Fork session
-compactSession: Compact session
-clearMain: Clear Main
-clearMainConfirm: Start a new context for Main? Old messages stay in the Timeline.
-idle: Idle
-stalled: Stalled
-sessionNeedsYou: Needs you
-sessionRunning: Running
-sessionUnread: Unread
-sessionRecent: Recent
-sessionTask: Task
-markSessionRead: Mark as read
-markAllSessionsRead: Mark all as read
-sessionQueued: Queued
-sessionOffline: Offline
-sessionDone: Done
-sessionFailed: Failed
-noForkHistory: This session has no committed history to fork.
 artifacts: Artifacts
-sessionArtifacts: Session artifacts
-allArtifacts: All artifacts
-noSessionArtifacts: No artifacts in this session yet.
 artifactSaveFailed: Could not save artifact
-chatWidthWide: Use wide reading width
-chatWidthCentered: Use centered reading width
-
 attachTitle: Add Attachment
 attachPhotoLibrary: Photo Library
 attachChooseFiles: Choose Files
+menuNewSession: New Session
+menuSessions: Sessions…

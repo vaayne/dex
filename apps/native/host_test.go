@@ -62,7 +62,7 @@ func TestUserGetsCurrentContextOnlyFromReadyWorkspace(t *testing.T) {
 				}
 			}
 			focus := func(value any) { app.Emit(web, "windowFocus", value) }
-			ready := func() { app.Emit(web, "hostMessage", `{"op":"ready","embedded":true}`) }
+			ready := func() { app.Emit(web, "hostMessage", `{"op":"ready","embedded":false}`) }
 
 			// Given a page that has not announced readiness, keep system events native.
 			focus(true)
@@ -221,13 +221,18 @@ func TestUserCompletesMcpOAuthInTheSystemBrowser(t *testing.T) {
 
 func TestUserGetsPendingShareOnlyForReadyWorkspace(t *testing.T) {
 	t.Parallel()
-	var texts []string
-	host := workspaceHost{target: "local", send: func(name string, detail any) {
-		if name != "dex-native-share" {
+	var texts, routes []string
+	send := func(name string, detail any) {
+		switch name {
+		case "dex-native-share":
+			texts = append(texts, detail.(sharedDraft).Text)
+		case "dex-native-navigate":
+			routes = append(routes, detail.(string))
+		default:
 			t.Fatalf("unexpected event %q", name)
 		}
-		texts = append(texts, detail.(sharedDraft).Text)
-	}}
+	}
+	host := workspaceHost{target: "local", send: send}
 	host.queueShare(host.generation, sharedDraft{Text: "held for sign-in"})
 	if len(texts) != 0 {
 		t.Fatal("share was sent before the shell was ready")
@@ -238,12 +243,17 @@ func TestUserGetsPendingShareOnlyForReadyWorkspace(t *testing.T) {
 	}
 	host.setReady(false)
 	host.queueShare(host.generation, sharedDraft{Text: "pending before switch"})
+	host.openRoute("/board")
 	old := host.generation
 	host.switchTarget("https://other.example")
 	host.switchTarget("local")
+	host.send = send
 	host.queueShare(old, sharedDraft{Text: "finished reading after switch"})
 	host.setReady(true)
 	if len(texts) != 1 {
 		t.Fatalf("delivered shares from before the switch: %v", texts)
+	}
+	if len(routes) != 0 {
+		t.Fatalf("delivered routes from before the switch: %v", routes)
 	}
 }

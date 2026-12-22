@@ -5,10 +5,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/vaayne/dex/apps/native/locales"
 	"github.com/vaayne/dex/internal/api"
 )
 
@@ -31,15 +29,14 @@ func viewError(err error) string {
 }
 
 type viewAction struct {
-	cx      *core.Scope
-	ctx     context.Context
-	shell   *workspaceShell
-	busy    *core.Signal[bool]
-	problem *core.Signal[string]
+	cx    *core.Scope
+	ctx   context.Context
+	shell *workspaceShell
+	busy  *core.Signal[bool]
 }
 
 func newViewAction(cx *core.Scope, s *workspaceShell) viewAction {
-	return viewAction{cx, cx.Context(), s, core.NewSignal(cx, false), core.NewSignal(cx, "")}
+	return viewAction{cx, cx.Context(), s, core.NewSignal(cx, false)}
 }
 
 func (a viewAction) run(work func(context.Context) error, done func(error)) {
@@ -48,7 +45,6 @@ func (a viewAction) run(work func(context.Context) error, done func(error)) {
 	}
 	ctx := a.ctx
 	a.busy.Set(true)
-	a.problem.Set("")
 	go func() {
 		err := work(ctx)
 		postCurrent(ctx, a.cx, func() {
@@ -57,9 +53,6 @@ func (a viewAction) run(work func(context.Context) error, done func(error)) {
 				a.shell.authExpired()
 				return
 			}
-			if err != nil {
-				a.problem.Set(viewError(err))
-			}
 			if done != nil {
 				done(err)
 			}
@@ -67,36 +60,14 @@ func (a viewAction) run(work func(context.Context) error, done func(error)) {
 	}()
 }
 
-func (a viewAction) feedback() core.Node {
-	return core.Show{When: func() bool { return a.problem.Get() != "" }, Then: func(*core.Scope) core.Node {
-		return core.Text{ContentFunc: a.problem.Get, LiveRegion: core.LiveRegionPolite, Style: ui.TypeCaption, StyleFunc: ui.Colored(ui.ColorsOf(a.cx).Danger)}
-	}}
-}
+// Keep menus as popups. Only dialogs use the sheet form on touch platforms.
+type nativeDialog ui.Dialog
 
-func viewDialog(cx *core.Scope, title string, open *core.Signal[bool], disabled func() bool, children, actions []core.Node) core.Node {
-	return nativeDialog{Title: title, Open: open.Get, OnOpenChange: func(next bool, _ base.Reason) {
-		if disabled == nil || !disabled() {
-			open.Set(next)
-		}
-	}, StyleFunc: func() core.Style {
-		if !ui.Touch(cx) {
-			return core.Style{}
-		}
-		env := cx.Env()
-		kb := env.KeyboardHeight()
-		if kb <= 0 {
-			return core.Style{}
-		}
-		safe := env.SafeArea()
-		return core.Style{
-			MaxHeight: core.Pt(max(core.Points(200), env.Window().Height-safe.Top-12)),
-			Padding:   core.Edges{Bottom: max(core.Points(0), kb-safe.Bottom)},
-		}
-	}, Children: children,
-		Footer: append([]core.Node{ui.Button{Text: locales.NavCancel(cx), Variant: ui.ButtonGhost, Disabled: disabled, OnPress: func() { open.Set(false) }}}, actions...),
+func (d nativeDialog) Render(cx *core.Scope) core.Node {
+	if touchPlatform(cx) {
+		a := ui.AdaptOf(cx)
+		a.Compact = ui.CompactOn
+		ui.SetAdapt(cx, a)
 	}
-}
-
-func viewScroll(id string, nodes ...core.Node) core.Scroll {
-	return core.Scroll{TestID: id, Style: ui.FillRest, Children: []core.Node{core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(820), AlignSelf: core.AlignCenter, Padding: core.All(16), Gap: 16}, Children: nodes}}}
+	return ui.Dialog(d)
 }

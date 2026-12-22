@@ -89,6 +89,7 @@ type HostMessage =
   | { op: "embeddedQuota"; route: string; quota: QuotaSummary | null }
   | { op: "quotaClosed" }
   | { op: "ready"; embedded: boolean }
+  | { op: "canGoBack"; canGoBack: boolean }
   | { op: "openNativeRoute" | "embeddedRoute"; route: string }
   | {
       op: "embeddedTitle";
@@ -240,6 +241,10 @@ export function isNativeWorkspace(userAgent?: string): boolean {
 
 export function isEmbeddedNativeWeb(userAgent?: string): boolean {
   return isNativeWorkspace(userAgent) && agentTokens(userAgent).includes("DexEmbedded/1");
+}
+
+export function isNativeMobileThinShell() {
+  return isNativeThinShell() && isNativeMobile();
 }
 
 export function isNativeThinShell(userAgent?: string): boolean {

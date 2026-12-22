@@ -23,6 +23,7 @@ import {
   nativeUpgradeURL,
   listenToEmbeddedShell,
   listenToThinShell,
+  isNativeMobile,
   postNativeHost,
   sessionRoute,
   useNativeOverlayCount,
@@ -434,8 +435,29 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
   });
 
   const receiveShare = useEffectEvent((share: NativeShare) => {
-    putMainSessionDraft(share.botId ?? routeBot ?? lastBot ?? "default", share.text, share.files);
+    const targetBot = share.botId ?? routeBot ?? lastBot ?? "default";
+    putMainSessionDraft(targetBot, share.text, share.files);
+    const targetHref = sessionRoute(targetBot, "main");
+
+    if (location.href !== targetHref) void router.navigate({ href: targetHref });
   });
+
+  const canGoBack = overlays > 0 || !tabRoot;
+  const reportCanGoBack = useEffectEvent(() => postNativeHost({ op: "canGoBack", canGoBack }));
+
+  useEffect(() => {
+    if (thinShell && isNativeMobile() && path !== "/") {
+      try {
+        localStorage.setItem("dex.last-route", location.href);
+      } catch {
+        // Keep navigation available if storage is disabled.
+      }
+    }
+  }, [thinShell, path, location.href]);
+
+  useEffect(() => {
+    if (thinShell) postNativeHost({ op: "canGoBack", canGoBack });
+  }, [thinShell, canGoBack]);
 
   const resendBadge = useEffectEvent(() => postNativeHost({ op: "badge", count: attentionCount }));
 
@@ -445,7 +467,10 @@ function FullShell({ thinShell }: { thinShell: boolean }) {
         onBack: receiveBack,
         onShare: receiveShare,
         onCommand: receiveCommand,
-        onReady: resendBadge,
+        onReady: () => {
+          resendBadge();
+          reportCanGoBack();
+        },
       });
   }, [router, thinShell]);
 

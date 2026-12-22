@@ -29,7 +29,12 @@ import { applySavedTheme } from "./components/theme";
 import { applySavedChatWidth } from "./lib/chat-width";
 import { SignIn } from "./components/sign-in";
 import { reportEmbeddedAuthRequired, useSignedOut } from "./lib/session";
-import { applyNativeShellClass, isEmbeddedNativeMobile, hasNativeBridge } from "./lib/native-host";
+import {
+  applyNativeShellClass,
+  isEmbeddedNativeMobile,
+  hasNativeBridge,
+  isNativeMobileThinShell,
+} from "./lib/native-host";
 import "./styles.css";
 
 const IntegrationsPage = lazyRouteComponent(() => import("./routes/integrations"), "IntegrationsPage");
@@ -485,6 +490,34 @@ const index = createRoute({
   getParentRoute: () => root,
   path: "/",
   beforeLoad: () => {
+    if (isNativeMobileThinShell()) {
+      const phone = window.matchMedia("(width < 40rem)").matches;
+      const { origin, href, protocol, host } = window.location;
+      let saved: URL | undefined;
+
+      try {
+        const route = localStorage.getItem("dex.last-route");
+
+        if (route) saved = new URL(route, origin === "null" ? href : origin);
+      } catch {
+        // Use the startup route if storage or the saved URL is invalid.
+      }
+
+      if (
+        saved &&
+        ((origin !== "null" && saved.origin === origin) ||
+          // WebKit can give the local workspace scheme an opaque origin.
+          (saved.origin === "null" && saved.protocol === protocol && saved.host === host)) &&
+        !saved.pathname.startsWith("//") &&
+        saved.pathname !== "/" &&
+        (phone || saved.pathname !== "/bots")
+      ) {
+        throw redirect({ href: saved.pathname + saved.search, replace: true });
+      }
+
+      if (phone) throw redirect({ to: "/bots", replace: true });
+    }
+
     throw redirect({ to: "/b/$botId", params: { botId: "default" }, replace: true });
   },
 });

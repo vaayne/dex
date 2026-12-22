@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -47,10 +48,14 @@ func main() {
 		return
 	}
 	widget.OnAction(dispatchWidgetAction)
-	nsgo.Run(root, append([]nsgo.Option{
+	options := []nsgo.Option{
 		nsgo.WindowSize(1120, 760),
 		nsgo.WindowConstraints(core.WindowConstraints{MinWidth: 760, MinHeight: 520}),
-	}, webview.Options()...)...)
+	}
+	if runtime.GOOS == "darwin" {
+		options = append(options, nsgo.WindowTitleBar(core.TitleBarHidden, macTitleBarHeight))
+	}
+	nsgo.Run(root, append(options, webview.Options()...)...)
 }
 
 func runCLIMCPBridge() error {
@@ -61,12 +66,7 @@ func runCLIMCPBridge() error {
 
 func root(cx *core.Scope) core.Node {
 	isMobile := touchPlatform(cx)
-	theme := dexTheme()
-	if isMobile {
-		theme.Light.Background, _ = theme.Light.Color("sidebar")
-		theme.Dark.Background, _ = theme.Dark.Color("sidebar")
-	}
-	cx.SetTheme(theme)
+	cx.SetTheme(dexTheme())
 	// NSGo v0.6.0 sizes ui controls for the desktop unless the root opts in;
 	// keep finger-sized controls on touch screens and use sheets only for dialogs.
 	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactOff})
@@ -119,10 +119,8 @@ func root(cx *core.Scope) core.Node {
 	var activeClient *workspaceClient
 	host := workspaceHost{target: initial, status: startNativeStatus()}
 	appearance, setAppearance := nativeAppearance(cx)
-	chatWidth, setChatWidth := nativeChatWidth(cx)
 	var shell *workspaceShell
-	var toggleSidebar, toggleQuickAsk func()
-	var shellBack func() bool
+	var shellBack, shellCanBack func() bool
 	var notices nativeNotifications
 	setTarget := func(target string) {
 		if target != host.target {
@@ -540,14 +538,22 @@ func root(cx *core.Scope) core.Node {
 		mountSig.Set(mountSig.GetUntracked() + 1)
 		phase.Set(online)
 	}
+	canTakeBack := func() bool {
+		return canReturnNow() || switcherOpen.Get() || (phase.Get() == online && shellCanBack != nil && shellCanBack())
+	}
+	backHandler := func() bool {
+		if canReturnNow() {
+			backToWorkspace()
+			return true
+		}
+		if switcherOpen.Get() {
+			switcherOpen.Set(false)
+			return true
+		}
+		return phase.Get() == online && shellBack != nil && shellBack()
+	}
 	if isMobile {
-		cx.OnBackPress(func() bool {
-			if canReturnNow() {
-				backToWorkspace()
-				return true
-			}
-			return phase.Get() == online && shellBack != nil && shellBack()
-		})
+		cx.OnBackPressWith(backHandler, core.BackOptions{Takes: canTakeBack})
 	}
 	showWindow := func() {
 		if w := cx.CurrentWindow(); w != nil {
@@ -566,11 +572,6 @@ func root(cx *core.Scope) core.Node {
 		}
 	})
 	if mac {
-		cx.Effect(func() {
-			if phase.Get() != online {
-				desktop.SetTitleBar(cx, core.TitleBarHidden, macTitleBarHeight)
-			}
-		})
 		workspace := core.NewMemoFunc(cx, func() quickAskWorkspace {
 			if phase.Get() != online {
 				return quickAskWorkspace{needsAuth: needToken.Get() != ""}
@@ -578,24 +579,11 @@ func root(cx *core.Scope) core.Node {
 			return quickAskWorkspace{client: activeClient, onAuthExpired: requireSignIn}
 		}, nil)
 		panel := openQuickAsk(cx, workspace.Get, showWindow, host.openRoute)
-		toggleQuickAsk = panel.Toggle
 		setupMacDesktop(cx, func() bool { return phase.Get() == online }, func(command string) {
-			if shell == nil {
-				return
+			if shell != nil {
+				shell.sendCommand(command)
 			}
-			switch command {
-			case "settings", "board":
-				shell.selectAction(command)
-			case "search":
-				shell.search.Set(true)
-			case "allSessions":
-				shell.selectAction("sessions")
-			case "toggleSidebar":
-				if toggleSidebar != nil {
-					toggleSidebar()
-				}
-			}
-		}, openSettings, toggleQuickAsk)
+		}, openSettings, panel.Toggle)
 	}
 
 	label := func(text func(*core.Scope) string) func() string { return func() string { return text(cx) } }
@@ -687,7 +675,6 @@ func root(cx *core.Scope) core.Node {
 			}
 			if isMobile {
 				if phase.Get() == online {
-					// The workspace uses its own padding so it can follow the tab bar.
 					style.PaddingEnv = core.EnvEdges{}
 				} else if cx.Env().KeyboardHeight() > 0 {
 					style.PaddingEnv.Bottom = 0
@@ -721,10 +708,11 @@ func root(cx *core.Scope) core.Node {
 									requireSignIn()
 								}
 							}
-							s := &workspaceShell{ctx: view.Context(), navigation: core.NewSignal[*navigationModel](view, nil), createBot: core.NewSignal(view, false), client: activeClient, host: &host, local: &local, notices: &notices,
-								search: core.NewSignal(view, false), switcherOpen: switcherOpen, switchWorkspace: openSettings,
-								quickAsk: toggleQuickAsk, authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
-								chatWidth: chatWidth, setChatWidth: setChatWidth,
+							s := &workspaceShell{
+								ctx: view.Context(), client: activeClient, host: &host, local: &local, notices: &notices,
+								switcherOpen: switcherOpen, switchWorkspace: openSettings,
+								authExpired: authExpired, appearance: appearance, setAppearance: setAppearance,
+								webCanGoBack: core.NewSignal(view, false), artifactViewer: newArtifactViewer(view),
 								paneFailed: func() {
 									if !active() {
 										return
@@ -738,63 +726,43 @@ func root(cx *core.Scope) core.Node {
 									phase.Set(offline)
 								},
 							}
-							s.webOverlayOpen = core.NewSignal(view, false)
 							s.artifactAction = newViewAction(view, s)
-							s.chatSessionName = core.NewSignal(view, "")
-							s.chatSessionMain = core.NewSignal[*bool](view, nil)
-							s.chatSessionMeta = core.NewSignal(view, chatHeaderMeta{})
 							s.store = startWorkspaceStore(view, activeClient, &host, &notices, authExpired)
 							host.nativeStore = s.store
-							s.store.avatarBots = func() []navigationBot { return s.model().Bots }
 							shell = s
-							host.navigate = func(raw string) bool {
-								r, ok := parseNativeRoute(raw)
-								if !active() || !ok {
-									return false
+							shellCanBack = func() bool { return s.artifactViewer.open() || s.webCanGoBack.Get() }
+							shellBack = func() bool {
+								if s.artifactViewer.open() {
+									s.artifactViewer.close()
+									return true
 								}
-								s.open(r)
-								return true
+								if s.webCanGoBack.Get() {
+									s.sendBack()
+									return true
+								}
+								return false
 							}
 							view.Cleanup(func() {
 								if shell == s {
 									shell = nil
 									host.nativeStore = nil
-									host.navigate = nil
-									host.onShare = nil
-									toggleSidebar = nil
-									shellBack = nil
+									shellBack, shellCanBack = nil, nil
 								}
 							})
-							body := s.workspace(view, func(toggle func()) { toggleSidebar = toggle }, func(back func() bool) { shellBack = back })
-							node := body
-							if isMobile {
-								// SidebarShell owns the top and side safe areas; reserve only the bottom safe area or software keyboard here.
-								offset := core.NewSignal(view, core.Points(0))
-								var edge *core.Responder
-								if !showSidebarDrawer(view) {
-									edge = s.edgeBack(view, offset, shellBack)
+							body := s.workspace(view)
+							if !isMobile {
+								return body
+							}
+							var edge *core.Responder
+							if view.Env().OS() == core.OSIOS {
+								edge = edgeBack(view, canTakeBack, backHandler)
+							}
+							return core.View{TestID: "mobile-content", Responder: edge, Style: ui.FillRest, StyleFunc: func() core.Style {
+								if view.Env().KeyboardHeight() > 0 {
+									return core.Style{PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}
 								}
-								node = core.View{TestID: "mobile-content", Responder: edge, Style: ui.FillRest, StyleFunc: func() core.Style {
-									padding := core.EnvEdges{Bottom: core.EnvSafeArea}
-									if view.Env().KeyboardHeight() > 0 {
-										padding.Bottom = core.EnvKeyboard
-									} else if s.showTabBar() {
-										padding.Bottom = 0
-									}
-									return core.Style{PaddingEnv: padding, Transform: core.Transform{TranslateX: offset.Get()}}
-								}, Children: []core.Node{body}}
-							}
-							host.onShare = s.routeShares
-							view.Effect(func() {
-								// A share can arrive before the first Bot list.
-								_ = s.model().Bots
-								core.Untracked(view, func() bool { s.routeShares(); return true })
-							})
-							if host.route != "" {
-								view.Untrack(func() { host.openRoute(host.route) })
-								host.route = ""
-							}
-							return node
+								return core.Style{}
+							}, Children: []core.Node{body}}
 						}),
 						workspaceSwitcherDialog(cx, workspaceSwitcherProps{
 							open:            switcherOpen,

@@ -173,14 +173,17 @@ platform: every surface consumes the same generated Radix semantic tokens
 (§4), so Spectrum, HIG, and Material supplies patterns and interaction
 behavior, never a second palette.
 
-| Scenario                                                                        | Governing source                                                     | Dex rule                                                                                                                                                                                                                          |
-| :------------------------------------------------------------------------------ | :------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared Web content (browser chrome-less pages and the `DexEmbedded/1` canvas)   | Adobe Spectrum semantics (component states, focus behavior, density) | shadcn/Base UI primitives on generated tokens; Newsreader display, Geist UI, and Geist Mono; exactly two densities, `Pointer` and `Touch`. Web CSS and business components never branch on iOS vs Android.                        |
-| macOS native shell (title bar, menus, vibrancy, window)                         | Apple HIG                                                            | NSGo/AppKit owns chrome; the canvas keeps actions, filters, and section headings and never repeats a title the shell shows.                                                                                                       |
-| macOS/iOS/iPadOS native shell views (tab bar, sheets, safe areas, Dynamic Type) | Apple HIG                                                            | HIG interaction and accessibility requirements win over Web patterns; touch tier sizes come from tokens (44pt targets, 52pt rows).                                                                                                |
-| Android native shell (Back, navigation, widgets, TalkBack)                      | Material Design 3                                                    | Material navigation/Back behavior owns the shell; the canvas keeps the shared Web rules above and receives only host signals through the bridge.                                                                                  |
-| Embedded boundary                                                               | Dex contracts (§6, native-client.md)                                 | One canvas per workspace; shell chrome is never duplicated inside it; the host sends appearance, safe-area, keyboard, and Back signals — product data stays in Web state.                                                         |
-| Conflict between sources                                                        | Priority order                                                       | Platform interaction and accessibility requirements (HIG/Material/WCAG) beat upstream visual patterns, which beat Dex preferences. A Dex preference that overrides a platform requirement must be recorded below with its reason. |
+| Scenario                                                          | Governing source                                                     | Dex rule                                                                                                                                                                                                                          |
+| :---------------------------------------------------------------- | :------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shared Web content (browser pages and the `DexShell/2` workspace) | Adobe Spectrum semantics (component states, focus behavior, density) | shadcn/Base UI primitives on generated tokens; Newsreader display, Geist UI, and Geist Mono; exactly two densities, `Pointer` and `Touch`. Web CSS and business components never branch on iOS vs Android.                        |
+| macOS native shell (title bar, menus, vibrancy, window)           | Apple HIG                                                            | NSGo and AppKit own window controls, drag areas, menus, and window material. Web owns workspace titles and controls.                                                                                                              |
+| iOS and iPadOS system UI (sheets, safe areas, Dynamic Type)       | Apple HIG                                                            | HIG interaction and accessibility requirements win over Web patterns; touch tier sizes come from tokens (44pt targets, 52pt rows).                                                                                                |
+| Android native shell (Back, dialogs, widgets, TalkBack)           | Material Design 3                                                    | Android owns system Back and hands it to Web when the bridge reports that Web can handle it.                                                                                                                                      |
+| Native WebView boundary                                           | Dex contracts (§6, native-client.md)                                 | One WebView per workspace. Web owns workspace navigation at every size. Native sends appearance, safe-area, keyboard, and Back signals.                                                                                           |
+| Conflict between sources                                          | Priority order                                                       | Platform interaction and accessibility requirements (HIG/Material/WCAG) beat upstream visual patterns, which beat Dex preferences. A Dex preference that overrides a platform requirement must be recorded below with its reason. |
+
+Web continues to accept `DexEmbedded/1` during the transition. Current
+native clients use `DexShell/2`.
 
 **Dex exceptions (recorded, with reasons).**
 
@@ -483,27 +486,22 @@ Web/native parity. See the scripts for the exact patterns.
     Keep inputs at 16 or larger and primary targets at least 44 × 44. Use a
     52 minimum row height, 40 avatars and search fields, 12 field and avatar
     radii, and 20 group radii.
-  - The native shell owns tab titles. The embedded canvas keeps actions,
-    filters, navigation and section headings, including General in Settings.
+  - Web owns tab titles, navigation, and section headings.
 
 ## 6. Cross-platform shell parity
 
 The [native client contract](docs/dev/native-client.md#native-first-boundaries)
 sets the order of the shell and workspace changes.
 
-- **Unified responsive shell:** Web and native (`apps/native`) use the same
-  three size tiers across macOS, iOS, iPadOS, and Android:
-  - **Mobile** (`width < 640` for Web, `width < 640` or `height < 500` for
-    native): Show bottom tabs for Bots, Board, Integrations, and Settings
-    on root pages. Web places the warm, translucent tab bar below the page
-    scroll area and above the device edge. Hide it when a sheet, dialog,
-    or soft keyboard is open.
-  - **Pad** (`640 <= width < 1024` and `height >= 500`): iPad and
-    coarse-pointer Web dock a fixed 340pt/px sidebar on the left beside the
-    page. Other platforms keep a docked or covering navigation path.
-  - **Desktop** (`width >= 1024` and `height >= 500`): a docked sidebar. On
-    macOS, let NSGo own the title bar, menus, and window material. Keep the
-    main pane and narrow drawer opaque.
+- **Unified responsive shell:** Web uses the same width tiers in browsers
+  and in the native WebView.
+  - **Mobile** (below 40 rem): Show bottom tabs on Bots, Board, Integrations,
+    and Settings. Place the tab bar below the page scroll area and above
+    the safe area. Hide it while a sheet, dialog, or soft keyboard is open.
+  - **Pad** (640 px to below 1024 px): Use a docked sidebar with coarse
+    input when the view is at least 500 px high. Else use a rail with a drawer.
+  - **Desktop** (1024 px and above): Use a docked sidebar. On macOS, NSGo
+    owns window controls, menus, and window material.
 - **Mobile / iPhone:** Show `< Bots` back on both Main and child Chat. The
   three-part Chat header keeps the navigation/back control on the left, a
   vertically centered two-line trigger in the middle (`Bot avatar + Bot name`,
@@ -518,32 +516,20 @@ sets the order of the shell and workspace changes.
   `+` (`Create Bot`) on the Bots root header. Mobile Web also shows Search in
   the Bots header and CLI quota in the Bots page. Mobile headers use 56px
   (`h-14`). Web subpages use a 44px Back control in the header.
-- **Pad / iPad:** Use a 340pt touch sidebar at the minimum and default width,
-  inside the 320-360pt band. Collapse it in landscape and persist the portrait
-  state without rebuilding the embedded WebView. Show Workspace roots (`Board`,
-  `Integrations`), the Bots list, and `Settings`; Sessions open from the Chat
-  header switcher. On Settings routes, show inline `General` / `Providers` /
-  `Runners` / `About` sub-navigation inside the sidebar.
-- **Desktop / macOS:** Collapse the sidebar into a 64pt Icon Rail with an
-  expand toggle, Workspace roots (Board, Integrations), Bot avatars, and a
-  bottom quick switcher. Use a 288pt narrow drawer and show `⌘1`-`⌘4` shortcut
-  hints on the workspace roots. The Chat header trigger opens the Session
-  Switcher Popover, also available with `⌘J`.
-- **Android Phone & Tablet:** Android Phone uses 48dp targets
-  (`shellSizes(cx).Target`), no orphan header divider, and parent/task metadata
-  inside the Session Switcher sheet. The unified More menu matches Web and iOS:
-  `Artifacts`, `Remote desktop: <Runner>` when available, `Automations` with
-  failure indicator, and `Bot settings` with draft indicator. Android Tablet
-  uses an 84pt labelled Material 3 rail with an active pill and an unclipped
-  badge, plus a `collapse-drawer` / `open-drawer` toggle at 1280px.
-- **Workspace:** On iOS and Android, restore the last route per workspace.
-  On first launch, open Bots in the Mobile tier. Otherwise, open Main Chat. Keep one warm
-  `DexEmbedded/1` canvas per workspace for Chat, Board, Task Detail,
-  Integrations, and configuration, and keep it mounted across window resizes
-  and orientation changes. Hide it on the native Bots and Sessions pages. Do not
-  show a second sidebar, tab bar, or title bar. Keep Quick Ask on the native
-  palette. With `DexShell/2`, Web owns navigation and uses host geometry to
-  clear the macOS window controls.
+- **Pad / iPad:** Use a 320 px touch sidebar. Collapse it in landscape and
+  save the portrait choice. Show Board, Integrations, Bots, and Settings.
+  Open Sessions from the Chat header. Show Settings pages in the sidebar
+  on Settings routes.
+- **Desktop / macOS:** The sidebar can collapse to a 52 px icon rail.
+  The Chat header opens the Session Switcher popover. On macOS, `⌘J`
+  opens the same popover through the View menu.
+- **Android phones and tablets:** Use the shared touch layout. Android owns
+  system Back. The WebView reports whether it can close an overlay or open
+  a parent route.
+- **Workspace startup:** On iOS and Android, restore the last route.
+  On first launch, open Bots below 40 rem and Main Chat at larger widths.
+  Keep one `DexShell/2` WebView mounted across navigation and size changes.
+  On macOS, Web uses host geometry to clear the window controls.
 
 ### Screen layout parity
 
@@ -757,6 +743,6 @@ The four Stitch color roles are `dark.background`, `dark.card`, `orange-solid`, 
 
 The shared product kernel owns product state and stable Action IDs. The platform Shell owns OS chrome, Back dispatch, overlays, and host capabilities. Business components consume capabilities and contracts. They do not branch on platform names.
 
-Web owns browser routing. iPhone and iPad own touch chrome, safe-area geometry, and Back. Android owns system Back and task or overlay dismissal. macOS owns window chrome, menu commands, and external URL handling. Use the existing `dexHost` bridge for host operations. Show the user why an action is unavailable.
+Web owns workspace routing, tabs, and the sidebar in browsers and native clients. Native supplies safe-area geometry. Android owns system Back. macOS owns window controls, menu commands, and external URL handling. Use the existing `dexHost` bridge for host operations. Show the user why an action is unavailable.
 
-Back closes an open overlay first. The Shell changes the route only after the overlay closes. The [bridge fixture](docs/fixtures/host-bridge.json) records the current message samples. Keep platform WebView operations and legacy messages separate from the embedded pane dispatcher.
+Back closes an open overlay first. If no overlay is open, Web opens the parent route. The [bridge fixture](docs/fixtures/host-bridge.json) records the current message samples. Keep platform WebView operations and legacy messages separate from the thin shell dispatcher.

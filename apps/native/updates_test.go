@@ -68,7 +68,7 @@ func TestUserReceivesNativeAppInfoInEmbeddedPane(t *testing.T) {
 				t.Fatalf("sent app info before ready: %+v", got)
 			}
 
-			embeddedReady(app)
+			thinReady(app)
 			app.WaitUntil(10*time.Second, func() bool { return len(nativeAppInfoEvents(t, app)) == 1 })
 			first := nativeAppInfoEvents(t, app)[0]
 			if first.Managed != tc.wantManaged || first.Store != tc.wantStore || first.Phase != "idle" || first.Progress != nil {
@@ -77,7 +77,7 @@ func TestUserReceivesNativeAppInfoInEmbeddedPane(t *testing.T) {
 
 			// Reloading the WebView (unready -> ready) must resend the initial app info.
 			app.Emit(workspaceView, "hostMessage", `{"op":"unready"}`)
-			embeddedReady(app)
+			thinReady(app)
 			app.WaitUntil(10*time.Second, func() bool { return len(nativeAppInfoEvents(t, app)) == 2 })
 
 			if tc.state.Managed == core.UpdaterSelf {
@@ -143,7 +143,7 @@ func TestUserChecksAppUpdatesFromEmbeddedPane(t *testing.T) {
 				t.Fatalf("check before ready triggered updater: %v", app.UpdateChecks)
 			}
 
-			embeddedReady(app)
+			thinReady(app)
 			app.Emit(workspaceView, "hostMessage", `{"op":"checkAppUpdates"}`)
 			if tc.wantCheck {
 				if !slices.Equal(app.UpdateChecks, []bool{false}) {
@@ -153,76 +153,5 @@ func TestUserChecksAppUpdatesFromEmbeddedPane(t *testing.T) {
 				t.Fatalf("managed %v: update checks = %v, want none", tc.managed, app.UpdateChecks)
 			}
 		})
-	}
-}
-
-func TestUserChecksAppUpdatesFromNativeSearch(t *testing.T) {
-	t.Parallel()
-	if nsgotest.Target() != "" {
-		t.Skip("uses headless multi-platform search environments")
-	}
-
-	platforms := []struct {
-		name   string
-		env    core.Environment
-		width  core.Points
-		height core.Points
-		mobile bool
-	}{
-		{"macOS", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, 1120, 760, false},
-		{"iOS", core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, ReduceMotion: true}, 393, 852, true},
-		{"Android", core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}, 393, 852, true},
-	}
-	managedCases := []struct {
-		name      string
-		managed   core.UpdaterManaged
-		wantShown bool
-	}{
-		{"self", core.UpdaterSelf, true},
-		{"page", core.UpdaterPage, true},
-		{"development", core.UpdaterDevelopment, false},
-		{"store", core.UpdaterStore, false},
-	}
-
-	client := startNativeTestHTTP(t)
-	const label = "Check for App Updates…"
-	for _, platform := range platforms {
-		for _, mc := range managedCases {
-			t.Run(platform.name+"/"+mc.name, func(t *testing.T) {
-				origin := localWorkspaceTarget
-				if !platform.mobile {
-					origin = client.origin
-				}
-				app := nsgotest.Start(t, root,
-					nsgotest.Size(platform.width, platform.height),
-					nsgotest.Environment(platform.env),
-					nsgotest.Storage(map[string]string{savedOriginKey: origin}),
-					nsgotest.UpdaterState(core.UpdaterState{Managed: mc.managed}),
-				)
-				app.WaitFor("id:workspace-shell", 15*time.Second)
-
-				if platform.mobile {
-					app.Press("id:mobile-search")
-				} else {
-					app.Key("mod+k")
-				}
-				app.WaitFor("id:command-search", 10*time.Second)
-				app.Type("id:command-search", "Check for App Updates")
-
-				option := "id:command-search >> role:option " + label
-				if !mc.wantShown {
-					if app.Exists(option) {
-						t.Fatalf("%s/%s: search showed %q unexpectedly", platform.name, mc.name, label)
-					}
-					return
-				}
-				app.WaitFor(option, 10*time.Second)
-				app.Submit("id:command-search")
-				app.WaitForGone("id:command-search", 10*time.Second)
-				if !slices.Equal(app.UpdateChecks, []bool{false}) {
-					t.Fatalf("%s/%s: update checks = %v, want [false]", platform.name, mc.name, app.UpdateChecks)
-				}
-			})
-		}
 	}
 }

@@ -11,10 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/updater"
-	"github.com/vaayne/dex/internal/api"
 )
 
 func TestHostBridgeFixture(t *testing.T) {
@@ -30,27 +27,36 @@ func TestHostBridgeFixture(t *testing.T) {
 	var fixture struct {
 		Messages []jsontext.Value          `json:"webToHost"`
 		Events   map[string]jsontext.Value `json:"hostToWeb"`
+		Platform []hostMessage             `json:"platform"`
 		Enums    map[string][]string       `json:"enums"`
 	}
 	if err := json.Unmarshal(read("../../docs/fixtures/host-bridge.json"), &fixture); err != nil {
 		t.Fatal(err)
 	}
 
-	// The WebView consumes platform ops before this switch.
-	ops := map[string]bool{}
+	wantOps := []string{"ready", "unready", "authRequired", "canGoBack", "appearance", "checkAppUpdates", "notify", "badge", "haptic", "mcpOAuth", "revealArtifact", "quickLookArtifact", "previewArtifact", "saveArtifact"}
+	ops, samples := map[string]bool{}, map[string]bool{}
+	for _, op := range wantOps {
+		ops[op] = true
+	}
 	for _, raw := range fixture.Messages {
 		var msg hostMessage
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			t.Fatalf("%s: %v", raw, err)
 		}
-		ops[msg.Op] = true
-		if msg.Op == "navigationModel" {
+		if ops[msg.Op] {
 			if err := json.Unmarshal(raw, &msg, json.RejectUnknownMembers(true)); err != nil {
-				t.Fatal(err)
+				t.Fatalf("%s: %v", raw, err)
 			}
-			if msg.Model == nil || msg.Model.CurrentSessionID != 1 || !slices.Equal(msg.Model.Artifacts, []navigationArtifact{{"doc", "Notes", 2, "default", 1}, {"html", "Report", 3, "default", 2}}) {
-				t.Fatalf("artifact sources: %+v", msg.Model)
-			}
+			samples[msg.Op] = true
+		}
+	}
+	if !maps.Equal(samples, ops) {
+		t.Errorf("thin shell samples = %v, want %v", samples, ops)
+	}
+	for _, op := range []string{"tailRemote", "tailRemoteExternal"} {
+		if !slices.ContainsFunc(fixture.Platform, func(msg hostMessage) bool { return msg.Op == op }) {
+			t.Errorf("missing platform op %s", op)
 		}
 	}
 	cases := map[string]bool{}
@@ -68,7 +74,7 @@ func TestHostBridgeFixture(t *testing.T) {
 	var result nativeOAuthResult
 	var geometry hostCapabilitiesPayload
 	for name, detail := range map[string]any{
-		"dex-native-action":       new(nativeAction),
+		"dex-native-command":      new(string),
 		"dex-native-geometry":     &geometry,
 		"dex-native-navigate":     new(string),
 		"dex-native-share":        new(sharedDraft),
@@ -111,25 +117,12 @@ func TestHostBridgeFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		labels := actionLabels(cx)
-		if !slices.Equal(slices.Sorted(maps.Keys(labels)), slices.Sorted(slices.Values(fixture.Enums["sessionAction"]))) {
-			t.Errorf("menu actions: %v", labels)
-		}
-		return core.View{}
-	})
 	var keys []string
 	for _, option := range appearances {
 		keys = append(keys, option.key)
 	}
 	for name, want := range map[string][]string{
-		"navigationItem": navigationItems,
-		"dataAction":     {refreshNavigation},
-		"sessionKind":    sessionKinds,
-		"sessionCommand": {"fork", "compact", "clear", "markRead"},
-		"sessionState":   {string(api.SessionActivityStateAttention), string(api.SessionActivityStateRunning), string(sessionStalledState), string(api.SessionActivityStateQueued), string(api.SessionActivityStateOffline), string(api.SessionActivityStateDone), string(api.SessionActivityStateFailed), string(api.SessionActivityStateIdle)},
-		"appearance":     keys,
-		"chatWidth":      {chatWidthCentered, chatWidthWide},
+		"appearance": keys,
 		"managed": {
 			updaterManagedName(updater.ManagedSelf), updaterManagedName(updater.ManagedPage),
 			updaterManagedName(updater.ManagedStore), updaterManagedName(updater.ManagedDevelopment),

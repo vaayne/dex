@@ -50,8 +50,7 @@ func TestUserPreviewsHTMLAndCancelsOnBackReplacementAndWorkspaceSwitch(t *testin
 	}
 	const dialog = "id:artifact-preview-dialog"
 	const renderer = "id:dex-artifact-preview"
-	embeddedReady(app)
-	embeddedRoute(app, "/b/default")
+	thinReady(app)
 
 	// Back dismisses the loading overlay before any underlying Chat/Web navigation and aborts the request.
 	start := func() {

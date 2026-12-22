@@ -1,5 +1,6 @@
 {
   "webToHost": [
+    { "op": "canGoBack", "canGoBack": true },
     { "op": "ready", "embedded": true },
     { "op": "ready", "embedded": false },
     { "op": "unready" },

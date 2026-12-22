@@ -18,6 +18,21 @@ import (
 	"github.com/vaayne/dex/internal/server"
 )
 
+func startNativeTestHTTP(t *testing.T) *workspaceClient {
+	t.Helper()
+	dex := startNativeDex(t, "")
+	remote := httptest.NewServer(dex.Handler())
+	t.Cleanup(func() { remote.CloseClientConnections(); remote.Close() })
+	return &workspaceClient{origin: remote.URL}
+}
+
+func desktopTestWorkspace(t *testing.T, client *workspaceClient) *nsgotest.App {
+	t.Helper()
+	app := startMacDesktop(t, root, nsgotest.Storage(map[string]string{savedOriginKey: client.origin}), nsgotest.Secrets(map[string]string{tokenAccount(client.origin): client.token}), nsgotest.Size(1120, 760))
+	app.WaitFor("id:workspace-shell", 15*time.Second)
+	return app
+}
+
 func startNativeDex(t *testing.T, token string) *app.App {
 	t.Helper()
 	return startNativeDexInDir(t, token, t.TempDir())
@@ -106,11 +121,6 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 		nsgotest.Secrets(map[string]string{tokenAccount(remote.URL): token}), nsgotest.Widgets(true), nsgotest.Size(1120, 760))
 	native.WaitFor("id:workspace-shell", 15*time.Second)
 	native.WaitUntil(15*time.Second, func() bool { return native.Badge == 1 })
-	readyNavigation(t, native)
-	native.ChooseMenu("Dex", "Settings…")
-	expectNativeRoute(t, native, `{"action":"settings"}`, "/settings")
-	native.WaitFor("id:route-header >> text:Settings", 10*time.Second)
-	native.WaitFor("id:dex-workspace", 10*time.Second)
 	if len(native.Notifications) != 0 {
 		t.Fatal("the app notified for a question already open at launch")
 	}
@@ -122,6 +132,7 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	// When the engine opens another question, the native stream updates the OS.
 	second := newQuestion("New question")
 	native.WaitUntil(15*time.Second, func() bool { return native.Badge == 2 && len(native.Notifications) == 1 })
+	thinReady(native)
 	notification := native.Notifications[0]
 	_, route, ok := parseNotificationID(notification.ID)
 	if !ok || route != sessionPathForNotice(second) || notification.Body != "New question" {
@@ -135,6 +146,11 @@ func TestUserGetsLiveAttentionWithoutWebStatusMessages(t *testing.T) {
 	native.Emit("id:dex-workspace", "hostMessage", `{"op":"notify","kind":"ask","botId":"default","sessionSeg":"main","itemId":"duplicate","title":"Duplicate"}`)
 	if native.Badge != 9 || len(native.Notifications) != 1 {
 		t.Fatal("the ready pane must update the badge without duplicating a native notification")
+	}
+
+	native.Emit(workspaceView, "hostMessage", `{"op":"notify","kind":"notice","botId":"default","sessionSeg":"main","itemId":"notice","title":"Dex","body":"Ready"}`)
+	if len(native.Notifications) != 2 || native.Notifications[1].Body != "Ready" {
+		t.Fatalf("the ready workspace did not send its notice: %+v", native.Notifications)
 	}
 
 	// When the saved token stops working, the app returns to native sign-in.
@@ -176,7 +192,7 @@ func TestAttentionForBotCountsTaskAttention(t *testing.T) {
 
 func TestQuestionNotificationTitleIncludesTaskKeyAndBotName(t *testing.T) {
 	t.Parallel()
-	bots := []navigationBot{
+	bots := []api.Bot{
 		{ID: "default", Name: "Dex"},
 		{ID: "coder", Name: "Coder Bot"},
 	}

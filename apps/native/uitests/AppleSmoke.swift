@@ -255,14 +255,17 @@ final class AppleSmoke: XCTestCase {
     }
 
     private func openSettings() {
-        let settings = app.tabBars.buttons["Settings"].firstMatch
+        let settings = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
         wait(settings)
         settings.tap()
+        let general = app.webViews.links.matching(NSPredicate(format: "label BEGINSWITH %@", "General")).firstMatch
+        wait(general)
+        general.tap()
     }
 
     private func switchWorkspaceFromSettings() {
         XCTAssertFalse(control("Change address").exists, "Chat must not have a connection toolbar.")
-        control("Back").tap()
+        app.webViews.links["Back to Bots"].firstMatch.tap()
         openSettings()
         let switcher = app.webViews.links["Switch workspace"].firstMatch
         wait(switcher)
@@ -356,11 +359,10 @@ final class AppleSmoke: XCTestCase {
     func testUserSeesDifferentPromptsForLinksAndSilentOAuth() throws {
         connect(try XCTUnwrap(fixture["navigation"]))
         signIn(try XCTUnwrap(fixture["token"]))
-        openSettings()
         let link = app.webViews.links["Ordinary outside link"].firstMatch
         if !link.waitForExistence(timeout: 15) {
-            capture("21-missing-general-link")
-            XCTFail("Expected the link in embedded General settings. \(app.debugDescription)")
+            capture("21-missing-navigation-link")
+            XCTFail("Expected the link in the first workspace document. \(app.debugDescription)")
             return
         }
         link.tap()

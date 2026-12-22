@@ -160,51 +160,10 @@ func (a *workspaceClient) ListHeldEvents(ctx context.Context) (*api.ListHeldEven
 	return out, a.doJSON(ctx, http.MethodGet, "/api/events/held", nil, out)
 }
 
-func (a *workspaceClient) GetSettings(ctx context.Context) (*api.Settings, error) {
-	out := new(api.Settings)
-	return out, a.doJSON(ctx, http.MethodGet, "/api/settings", nil, out)
-}
-
 func (a *workspaceClient) GetMainSession(ctx context.Context, botID string) (api.Session, error) {
 	var out api.Session
 	err := a.doJSON(ctx, http.MethodGet, botPath(botID)+"/sessions/main", nil, &out)
 	return out, err
-}
-
-// BotAvatarImage downloads the uploaded avatar image of a Bot.
-func (a *workspaceClient) BotAvatarImage(ctx context.Context, botID string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, workspaceTransferTimeout)
-	defer cancel()
-	req, err := a.request(ctx, http.MethodGet, botPath(botID)+"/avatar-image", nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := a.send(req, false)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if err := workspaceStatusError(resp); err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20|1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) == 0 || len(data) > 5<<20 {
-		return nil, errors.New("avatar image has an invalid size")
-	}
-	return data, nil
-}
-
-func (a *workspaceClient) GetSession(ctx context.Context, botID string, id int64) (api.Session, error) {
-	var out api.Session
-	err := a.doJSON(ctx, http.MethodGet, sessionPath(botID, id), nil, &out)
-	return out, err
-}
-
-func (a *workspaceClient) MarkSessionSeen(ctx context.Context, botID string, id int64) error {
-	return a.doJSON(ctx, http.MethodPost, sessionPath(botID, id)+"/seen", nil, nil)
 }
 
 func (a *workspaceClient) SendMessage(ctx context.Context, botID string, id int64, input api.MessageInput) error {
