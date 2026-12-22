@@ -7,9 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.31.0] - 2026-12-22
+
+### Upgrade notes
+
+- **Back up each Bot’s `state.sqlite` before you upgrade.** PiG v0.9.5 automatically migrates `pi.live` snapshots to v4 and the SQLite schema to v3. PiG v0.9.0 cannot read v4 snapshots. To roll back, restore the backup you made before the upgrade (#803).
+
 ### Changed
 
-- Upgrade PiG to v0.9.5, switch to `github.com/Pi-in-Go/PiG`, and support the new `FlushDir` interface.
+- Apply the Warm Editorial Atelier design to the Web interface (#799).
+- Use a common Session header and switcher and simplify the sidebar (#800).
+- Simplify the CLI quota display and keep the labels for each quota pool (#801).
+- Show reasoning and tool steps in one Warm Paper Process Card outside Main. Main shows only the final results and deliverables when a turn completes (#802).
+- Upgrade PiG to v0.9.5, switch to `github.com/Pi-in-Go/PiG`, and support the new `FlushDir` interface (#803).
+- Move the Go module and repository references from `github.com/recally-io/dex` to `github.com/vaayne/dex`. This includes installation, updates, feedback, and documentation (#804).
+- Run incremental Go tests in the fast CI check. Full Check still runs the full suite (#797).
 
 ## [v0.30.0] - 2026-12-21
 
@@ -419,7 +431,8 @@ This release covers all changes since `v0.19.1`, including `v0.20.0-rc.1` to `v0
 
 - **Telegram**: Remove legacy text and delivery shims (#166).
 
-[Unreleased]: https://github.com/vaayne/dex/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/vaayne/dex/compare/v0.31.0...HEAD
+[v0.31.0]: https://github.com/vaayne/dex/compare/v0.30.0...v0.31.0
 [v0.30.0]: https://github.com/vaayne/dex/compare/v0.29.0...v0.30.0
 [v0.29.0]: https://github.com/vaayne/dex/compare/v0.28.0...v0.29.0
 [v0.28.0]: https://github.com/vaayne/dex/compare/v0.27.0...v0.28.0
