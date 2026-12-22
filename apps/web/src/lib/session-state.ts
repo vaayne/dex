@@ -10,6 +10,8 @@ import type {
   UserItem,
 } from "../api/generated/types.gen";
 
+import { isVisibleProcessStep } from "./tools";
+
 export type CliRuntimeState = {
   running: boolean;
   phase?: string;
@@ -65,13 +67,18 @@ export function runningStatusLabel(
 
   if (hasPendingCompaction) return undefined;
 
-  if (items.some((item) => item.kind === "tool" && item.status === "running")) return undefined;
+  const lastStart = items.findLastIndex((item) => !isQueued(item) && isTurnStart(item));
+  const live = items.slice(lastStart + 1).filter((item) => !isQueued(item));
+  const lastLive = live.at(-1);
 
-  const lastLive = items.findLast((item) => !isQueued(item));
+  if (lastLive?.kind === "assistant" && lastLive.text.trim()) return undefined;
 
-  if (lastLive?.kind === "assistant" && lastLive.text.trim() !== "") return undefined;
-
-  if (lastLive?.kind === "thinking" && lastLive.text.trim() !== "") return undefined;
+  if (
+    live.some(
+      (item) => (item.kind === "tool" || item.kind === "thinking") && isVisibleProcessStep(item, lastLive),
+    )
+  )
+    return undefined;
 
   if (cli?.phase) {
     switch (cli.phase) {
@@ -85,8 +92,6 @@ export function runningStatusLabel(
         return `Waiting for ${botName}…`;
     }
   }
-
-  if (lastLive?.kind === "thinking") return `${botName} is thinking…`;
 
   if (lastLive?.kind === "assistant") return `${botName} is responding…`;
 

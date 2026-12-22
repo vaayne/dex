@@ -557,15 +557,26 @@ describe("runningStatusLabel", () => {
 
   test("maps API streaming state to unified phase copy", () => {
     expect(runningStatusLabel([user], "Dex")).toBe("Waiting for Dex…");
-    expect(runningStatusLabel([user, doneTool], "Dex")).toBe("Waiting for Dex…");
-    expect(runningStatusLabel([user, { kind: "thinking", id: "th1", text: "" }], "Dex")).toBe(
-      "Dex is thinking…",
-    );
+    expect(runningStatusLabel([user, doneTool], "Dex")).toBeUndefined();
+    expect(runningStatusLabel([user, { kind: "thinking", id: "th1", text: "" }], "Dex")).toBeUndefined();
     expect(runningStatusLabel([user, { kind: "thinking", id: "th1", text: "Plan" }], "Dex")).toBeUndefined();
     expect(runningStatusLabel([user, { kind: "assistant", id: "a1", text: "" }], "Dex")).toBe(
       "Dex is responding…",
     );
     expect(runningStatusLabel([user, { kind: "assistant", id: "a1", text: "Hello" }], "Dex")).toBeUndefined();
+  });
+
+  test("waits for the first visible step in the current turn", () => {
+    const redacted = { kind: "thinking", id: "redacted", text: " " } as const;
+    const childCard = { ...doneTool, name: "session_new", output: '{"id":"7"}' };
+    const next = { ...user, id: "next" };
+
+    expect(runningStatusLabel([user, runningTool, next], "Dex")).toBe("Waiting for Dex…");
+    expect(runningStatusLabel([user, redacted, childCard, queued], "Dex")).toBe("Waiting for Dex…");
+    expect(runningStatusLabel([user, { ...childCard, output: "{}" }], "Dex")).toBeUndefined();
+    expect(
+      runningStatusLabel([user, { ...redacted, text: "Read the notes" }, childCard], "Dex"),
+    ).toBeUndefined();
   });
 
   test("ignores trailing queued user messages and hides duplicate indicators", () => {

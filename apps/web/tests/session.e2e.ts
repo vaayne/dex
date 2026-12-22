@@ -1,12 +1,18 @@
 import { beforeEach, describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "../src/api/generated/client";
 import { createBot, getMainSession, getSession, sendMessage, updateBot } from "../src/api/generated/sdk.gen";
-import type { MessageInput } from "../src/api/generated/types.gen";
+import type { MessageInput, SessionEvent } from "../src/api/generated/types.gen";
+
+declare global {
+  interface Window {
+    processTestHead?: HTMLButtonElement;
+  }
+}
 
 async function openQuestionFixture(client: ReturnType<typeof createClient>, label: string) {
   const { data: bot } = await createBot({
@@ -494,4 +500,134 @@ test("opens the main stream without waiting for detailed session metadata", asyn
   }
 
   await expect(screen.getByRole("textbox", "Message Dex")).toBeEnabled();
+});
+
+test("opens one live Process Card and keeps its header, focus, and Artifact through the reply", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/board");
+
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Process fixture", provider: "faux", modelId: "files" },
+    throwOnError: true,
+  });
+
+  const { data: session } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
+
+  const eventPath = `/api/bots/${bot.id}/sessions/${session.id}/events`;
+  const name = `process-${randomUUID()}.txt`;
+  const secondName = `second-${name}`;
+  const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
+  const workspace = join(dataDir, "agents", bot.id, "workspace");
+
+  await mkdir(workspace, { recursive: true });
+  const fixtures = [name, secondName];
+
+  await Promise.all(fixtures.map((file) => writeFile(join(workspace, file), "Process Card fixture")));
+
+  // Pause delivery of the real stream at the first assistant event so the test can open the card
+  // in the tool gap. Release every received event in order.
+  await browser.addInitScript((path: string) => {
+    const listen = EventSource.prototype.addEventListener;
+    const pending: (() => void)[] = [];
+    let paused = false;
+    let released = false;
+
+    document.addEventListener(
+      "release-process-answer",
+      () => {
+        released = true;
+
+        for (const deliver of pending.splice(0)) deliver();
+      },
+      { once: true },
+    );
+
+    EventSource.prototype.addEventListener = function (type, listener, options) {
+      if (new URL(this.url).pathname !== path || !(listener instanceof Function)) {
+        listen.call(this, type, listener, options);
+
+        return;
+      }
+
+      listen.call(
+        this,
+        type,
+        (message) => {
+          if (!paused && type === "item" && message instanceof MessageEvent) {
+            const event: SessionEvent = JSON.parse(message.data);
+
+            paused = event.type === "item" && event.item.kind === "assistant";
+          }
+
+          if (paused && !released) pending.push(() => listener.call(this, message));
+          else listener.call(this, message);
+        },
+        options,
+      );
+    };
+  }, eventPath);
+
+  const card = browser.locator('[data-slot="process-card"]');
+  const headSelector = '[data-slot="process-card"] .dex-process-head';
+  const head = browser.locator(headSelector);
+  const artifact = screen.getByRole("region", `Artifact: ${name}`);
+
+  try {
+    await app.open(`/b/${bot.id}`);
+    const composer = screen.getByRole("textbox", `Message ${bot.name}`);
+
+    await composer.fill(JSON.stringify(fixtures));
+    await screen.getByRole("button", "Send message").tap();
+
+    await expect(head).toContainText("Thinking next step…");
+    await expect(card).toHaveCount(1);
+    await expect(screen.getByText(`Waiting for ${bot.name}…`, { exact: true })).toHaveCount(0);
+    await expect(artifact).toHaveCount(1);
+    await head.tap();
+    await expect(head).toHaveAttribute("aria-expanded", "true");
+    await expect(card.getByText("Published artifact", { exact: true }).first()).toBeVisible();
+
+    await browser.evaluate((selector: string) => {
+      const node = document.querySelector<HTMLButtonElement>(selector)!;
+
+      node.focus();
+      window.processTestHead = node;
+      document.dispatchEvent(new Event("release-process-answer"));
+    }, headSelector);
+
+    await expect(screen.getByText("files: done", { exact: true })).toBeVisible();
+    await expect(head).toContainText("Worked · 2 steps");
+    await expect(head).toHaveAttribute("aria-expanded", "true");
+    expect(
+      await browser.evaluate((selector: string) => {
+        const node = document.querySelector(selector);
+
+        return node === window.processTestHead && node === document.activeElement;
+      }, headSelector),
+    ).toBe(true);
+    await expect(artifact).toHaveCount(1);
+    await expect(card.getByRole("region", `Artifact: ${name}`)).toHaveCount(0);
+    expect(
+      await browser.evaluate((artifactName) => {
+        const process = document.querySelector('[data-slot="process-card"]');
+        const deliverable = document.querySelector(`[aria-label="Artifact: ${artifactName}"]`);
+
+        return !!process && process.parentElement === deliverable?.parentElement;
+      }, name),
+    ).toBe(true);
+
+    await head.tap();
+    await expect(head).toHaveAttribute("aria-expanded", "false");
+    await expect(card).toHaveAttribute("data-collapsed", "true");
+    await expect(artifact).toBeVisible();
+    await expect(artifact).toHaveCount(1);
+  } finally {
+    await Promise.all(fixtures.map((file) => rm(join(workspace, file), { force: true })));
+  }
 });

@@ -214,3 +214,23 @@ test("fileListEntries parses clean path lists with a 50-item cap and rejects mul
   expect(fileListEntries("This is a descriptive error sentence with many words")).toBeNull();
   expect(fileListEntries("   \n\n ")).toBeNull();
 });
+
+test("a single CLI file edit shows the target and replacement as a diff", () => {
+  expect(
+    toolDiff({
+      kind: "tool",
+      id: "edit-file",
+      name: "edit_file",
+      status: "done",
+      output: "",
+      args: {
+        Path: "/repo/main.ts",
+        Target: "let before = 1;",
+        Replacement: "let after = 1;",
+      },
+    }),
+  ).toEqual([
+    { kind: "remove", text: "-let before = 1;" },
+    { kind: "add", text: "+let after = 1;" },
+  ]);
+});

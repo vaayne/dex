@@ -14,7 +14,7 @@ import {
   webSearchResults,
   type DiffLine,
 } from "../../lib/tool-details";
-import { arg, isEditTool, toolKind, toolRunnerId } from "../../lib/tools";
+import { isEditTool, toolCommand, toolKind, toolPath, toolRunnerId } from "../../lib/tools";
 import { cn } from "../../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -214,6 +214,8 @@ const diffKeys = new Set([
   "newText",
   "old_string",
   "new_string",
+  "Target",
+  "Replacement",
 ]);
 
 export function ToolDetails({
@@ -226,8 +228,8 @@ export function ToolDetails({
   notice?: string;
 }) {
   const kind = toolKind(tool);
-  const command = arg(tool, "command");
-  const path = arg(tool, "path");
+  const command = toolCommand(tool);
+  const path = toolPath(tool);
   const error = tool.status === "error";
   const running = tool.status === "running";
 
@@ -239,7 +241,7 @@ export function ToolDetails({
   const terminal = kind === "execute";
   const edit = isEditTool(tool);
   const diff = !notice && edit ? toolDiff(tool) : null;
-  const content = tool.args.content;
+  const content = tool.args.content ?? tool.args.Content;
 
   // eslint-disable-next-line anti-slop/no-runtime-typeof -- Tool arguments are untrusted JSON values.
   const text = typeof content === "string" ? content : undefined;
@@ -259,10 +261,16 @@ export function ToolDetails({
     : Object.entries(tool.args)
         .flatMap(([key, value]) => {
           if (
-            (path && key === "path") ||
+            (path && (key === "path" || key === "Path")) ||
             (runnerId && key === "runnerId") ||
-            (terminal && command && (key === "command" || key === "description" || key === "timeout")) ||
-            (written !== undefined && key === "content") ||
+            (terminal &&
+              command &&
+              (key === "command" ||
+                key === "CommandLine" ||
+                key === "toolSummary" ||
+                key === "description" ||
+                key === "timeout")) ||
+            (written !== undefined && (key === "content" || key === "Content")) ||
             (diff && diffKeys.has(key))
           )
             return [];
