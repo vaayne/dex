@@ -373,6 +373,7 @@ function ContextMatrix({
             className={cn(
               "aspect-square rounded-xs transition duration-200 motion-reduce:transition-none",
               part.color,
+              part.id === "free" && "inset-ring-1 inset-ring-border",
               active && active.id !== part.id && "opacity-30",
               busy && part.compactable && "motion-safe:dex-context-shimmer",
             )}
