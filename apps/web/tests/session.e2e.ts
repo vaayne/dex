@@ -11,6 +11,7 @@ import {
   getMainSession,
   getSession,
   sendMessage,
+  setSessionSettings,
   updateBot,
 } from "../src/api/generated/sdk.gen";
 import type { MessageInput, SessionEvent } from "../src/api/generated/types.gen";
@@ -18,7 +19,6 @@ import type { MessageInput, SessionEvent } from "../src/api/generated/types.gen"
 declare global {
   interface Window {
     processTestHead?: HTMLButtonElement;
-    mainProcessSeen?: boolean;
   }
 }
 
@@ -669,94 +669,129 @@ test("opens one live Process Card and keeps its header, focus, and Artifact thro
   }
 });
 
-test("Main shows quiet waiting and deliverables on both routes without flashing a process", async ({
-  app,
-  browser,
-  screen,
-}) => {
+test("Main shows process steps and deliverables on both routes", async ({ app, browser, screen }) => {
   await app.open("/board");
 
   const client = createClient({ baseUrl: new URL(await browser.url()).origin });
 
   const { data: bot } = await createBot({
     client,
-    body: { name: "Quiet Main fixture", provider: "faux", modelId: "files" },
+    body: { name: "Main process fixture", provider: "faux", modelId: "files" },
     throwOnError: true,
   });
 
   const { data: main } = await getMainSession({ client, path: { botId: bot.id }, throwOnError: true });
 
   const mainPath = `/b/${bot.id}`;
-  const detailPath = `/api/bots/${bot.id}/sessions/${main.id}`;
+  const path = { botId: bot.id, sessionId: main.id };
   const dataDir = process.env.DEX_E2E_DATA_DIR || join(process.cwd(), ".e2e", "data");
   const workspace = join(dataDir, "agents", bot.id, "workspace");
   const name = `main-${randomUUID()}.txt`;
   const fixtures = [name, `second-${name}`];
-  const waiting = screen.getByText(`Waiting for ${bot.name}…`, { exact: true });
-  const reply = screen.getByText("files: done", { exact: true });
-  const artifact = screen.getByRole("region", `Artifact: ${name}`);
-  const traces = '[data-slot="process-card"], [data-tool]';
-  const noProcess = () => expect(browser.locator(traces)).toHaveCount(0);
+  const transcriptSelector = "[data-transcript-scroll]:not([inert] *)";
+  const cardSelector = `${transcriptSelector} [data-slot="process-card"]`;
+  const transcript = browser.locator(transcriptSelector);
+  const cards = browser.locator(cardSelector);
+  const heads = browser.locator(`${cardSelector} .dex-process-head`);
+  const filesCard = cards.first();
+  const filesHead = heads.first();
+  const taskCard = cards.nth(1);
+  const taskHead = heads.nth(1);
+  const taskSteps = taskCard.getByRole("button", /^(Searched tools task_new|Completed Task new)$/);
+  const reply = transcript.getByText("files: done", { exact: true });
+  const taskTitle = "Review Main output";
+  const childTitle = "Main review child";
+  const artifact = `[aria-label="Artifact: ${name}"]`;
+  const task = `[aria-label^="Task T-"][aria-label$=": ${taskTitle}"]`;
+  const child = `[aria-label="Child session: ${childTitle}"]`;
 
-  await browser.addInitScript(holdFinalReply, `${detailPath}/events`);
-  await browser.addInitScript((selector: string) => {
-    window.mainProcessSeen = false;
+  async function expectOutside(selector: string) {
+    const deliverable = browser.locator(`${transcriptSelector} ${selector}`);
 
-    const observer = new MutationObserver((records) => {
-      for (const record of records) {
-        for (const node of record.addedNodes) {
-          if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
-            window.mainProcessSeen = true;
-          }
-        }
-      }
-    });
+    await expect(deliverable).toHaveCount(1);
+    await expect(deliverable).toBeVisible();
+    await expect(browser.locator(`${cardSelector} ${selector}`)).toHaveCount(0);
+  }
 
-    observer.observe(document, { childList: true, subtree: true });
-  }, traces);
-
+  await browser.addInitScript(holdFinalReply, `/api/bots/${bot.id}/sessions/${main.id}/events`);
   await mkdir(workspace, { recursive: true });
-  await Promise.all(fixtures.map((file) => writeFile(join(workspace, file), "Quiet Main fixture")));
+  await Promise.all(fixtures.map((file) => writeFile(join(workspace, file), "Main process fixture")));
 
   try {
     await app.open(mainPath);
-    await screen.getByRole("textbox", `Message ${bot.name}`).fill(JSON.stringify(fixtures));
-    await screen.getByRole("button", "Send message").tap();
+    const composer = screen.getByRole("textbox", `Message ${bot.name}`);
+    const send = screen.getByRole("button", "Send message");
 
-    await expect(artifact).toBeVisible();
-    await expect(waiting).toBeVisible();
-    await noProcess();
-    await expect(screen.getByText("Thinking next step…", { exact: true })).toHaveCount(0);
+    await composer.fill(JSON.stringify(fixtures));
+    await send.tap();
+
+    await expect(filesHead).toContainText("Thinking next step…");
+    await expect(cards).toHaveCount(1);
+    await expect(screen.getByText(`Waiting for ${bot.name}…`, { exact: true })).toHaveCount(0);
+    await expectOutside(artifact);
+    await filesHead.tap();
+    await expect(filesHead).toHaveAttribute("aria-expanded", "true");
+    const published = filesCard.getByText("Published artifact", { exact: true });
+    await expect(published).toHaveCount(2);
+    await expect(published.first()).toBeVisible();
+    await expectOutside(artifact);
 
     await browser.evaluate(() => document.dispatchEvent(new Event("release-process-answer")));
     await expect(reply).toBeVisible();
-    await expect(waiting).toHaveCount(0);
-    await expect(artifact).toHaveCount(1);
-    await noProcess();
-    await expect(screen.getByText(/^Worked ·/)).toHaveCount(0);
-    expect(await browser.evaluate(() => window.mainProcessSeen)).toBe(false);
+    await expect(filesHead).toContainText("Worked · 2 steps");
+    await expectOutside(artifact);
+    await filesHead.tap();
+    await expect(filesHead).toHaveAttribute("aria-expanded", "false");
+    await expectOutside(artifact);
 
-    const requested = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-
-    await browser.route(`**${detailPath}`, async (route) => {
-      requested.resolve();
-      await release.promise;
-      await route.continue();
+    await setSessionSettings({
+      client,
+      path,
+      body: { provider: "faux", modelId: "tool" },
+      throwOnError: true,
     });
+    await sendMessage({
+      client,
+      path,
+      body: { id: randomUUID(), text: `task_new ${JSON.stringify({ title: taskTitle, status: "ready" })}` },
+      throwOnError: true,
+    });
+    await expect(taskHead).toContainText("Worked · 2 steps");
+    await expect(taskHead).toHaveAttribute("aria-expanded", "false");
+    await expectOutside(task);
+    await taskHead.tap();
+    await expect(taskHead).toHaveAttribute("aria-expanded", "true");
+    await expect(taskSteps).toHaveCount(2);
+    await expectOutside(task);
 
-    try {
-      await app.open(`${mainPath}/s/${main.id}`);
-      await requested.promise;
-      await noProcess();
-    } finally {
-      release.resolve();
-    }
+    await sendMessage({
+      client,
+      path,
+      body: {
+        id: randomUUID(),
+        text: `session_new ${JSON.stringify({ title: childTitle, provider: "faux", modelId: "echo", message: "Review complete" })}`,
+      },
+      throwOnError: true,
+    });
+    await expectOutside(child);
 
+    await app.open(`${mainPath}/s/${main.id}`);
+    await expect(transcript).toHaveCount(1);
     await expect(reply).toBeVisible();
-    await expect(artifact).toHaveCount(1);
-    await noProcess();
-    expect(await browser.evaluate(() => window.mainProcessSeen)).toBe(false);
+    await expect(filesHead).toContainText("Worked · 2 steps");
+    await expect(taskHead).toContainText("Worked · 2 steps");
+
+    await Promise.all([artifact, task, child].map(expectOutside));
+
+    await filesHead.tap();
+    await taskHead.tap();
+    await expect(filesHead).toHaveAttribute("aria-expanded", "true");
+    await expect(taskHead).toHaveAttribute("aria-expanded", "true");
+    await expect(filesCard.getByText("Published artifact", { exact: true }).first()).toBeVisible();
+    await expect(taskSteps.first()).toBeVisible();
+    await expect(taskSteps).toHaveCount(2);
+
+    await Promise.all([artifact, task, child].map(expectOutside));
   } finally {
     await Promise.all(fixtures.map((file) => rm(join(workspace, file), { force: true })));
   }
