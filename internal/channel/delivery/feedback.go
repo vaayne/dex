@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	feedbackRepository    = "recally-io/dex"
+	feedbackRepository    = "vaayne/dex"
 	feedbackIssueURL      = "https://github.com/" + feedbackRepository + "/issues/new"
 	feedbackPublicWarning = feedbackRepository + " is public. Remove secrets and private details before posting."
 	feedbackInstructions  = "Send /feedback followed by your title on the first line and your description on the lines below. " + feedbackPublicWarning

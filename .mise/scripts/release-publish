@@ -26,7 +26,7 @@ sed -e "s/@TAG@/$tag/g" -e "s/@VERSION@/$version/g" -e "s/@STABLE@/${version%%-*
 | --- | --- |
 | Mac app, Apple silicon, macOS 14 or later | `dex-@STABLE@-macos-arm64.dmg` |
 | Android app, 64-bit ARM, Android 9 or later | `dex-@VERSION@-android-arm64.apk` |
-| Dex server, Linux or macOS | Run `curl -fsSL https://raw.githubusercontent.com/recally-io/dex/main/install.sh \| sh`, or download `dex_@TAG@_<os>_<arch>.tar.gz` |
+| Dex server, Linux or macOS | Run `curl -fsSL https://raw.githubusercontent.com/vaayne/dex/main/install.sh \| sh`, or download `dex_@TAG@_<os>_<arch>.tar.gz` |
 | Machine | Nothing. The Dex server installs `dex-agent` for you. |
 
 Linux ships first. Wait for the Mac disk image and its checksum before you install the app. The Mac update feed can still point to a previous release. Wait for the macOS archives to appear in `checksums.txt` before you install or update a Mac server or Machine. If a download fails, retry later.

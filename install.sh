@@ -1,14 +1,14 @@
 #!/bin/sh
 # Install the dex release binary.
 #
-#   curl -fsSL https://raw.githubusercontent.com/recally-io/dex/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/vaayne/dex/main/install.sh | sh
 #
 # DEX_VERSION selects a tag such as v0.1.0; the default is the latest stable release.
 # DEX_INSTALL_DIR selects the directory; the default is ~/.local/bin. Use a permanent directory,
 # because the service runs dex from where it is installed.
 set -eu
 
-repo=recally-io/dex
+repo=vaayne/dex
 dir=${DEX_INSTALL_DIR:-$HOME/.local/bin}
 
 fail() {
