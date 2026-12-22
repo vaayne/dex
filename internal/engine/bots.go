@@ -493,7 +493,9 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 	builtins := []*Extension{
 		sessionTraceExtension(botID), compactionExtension(), toolSearchExtension(),
 		coding, vaultExtension(botID, loaded.Vault, cliTools), skills, code,
-		a.memory.Extension(botID, cliTools, loaded.Vault), loaded.Extension, runnerCoding,
+		loaded.Extension, a.memory.Extension(botID, cliTools, loaded.Vault),
+		{Name: "project-context", Sections: []*durable.PromptSection{files.projectSection()}},
+		runnerCoding,
 		memoryContextExtension(botID, cliTools, func(ctx context.Context, id durable.ConversationId) (string, error) {
 			return a.source(ctx, Ref{BotID: botID, ID: int64(id)})
 		}),
@@ -528,6 +530,7 @@ func (a *Bots) open(ctx context.Context, botID string, reload bool) (_ *botResou
 			resultErr = errors.Join(resultErr, store.Close(context.WithoutCancel(ctx)))
 		}
 	}()
+	builtins = append(builtins, automationReportPrompt(store))
 	app.Optional = append(slices.Clone(app.Optional), a.cliExtension(botID, store))
 	extensions, plugins, err := app.install(registry, builtins)
 	if err != nil {

@@ -38,7 +38,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 		// restore automations so persisted pre-upgrade Automation sessions work
 		// seamlessly when the Owner joins the conversation.
 		edit.Remove = append(edit.Remove, "automation-check")
-		if input.FrontDesk {
+		if input.FrontDesk && !input.Child {
 			edit.Remove = append(edit.Remove, "work-loop")
 			edit.Add = append(edit.Add, "front-desk")
 		}
@@ -51,7 +51,7 @@ func inputExtensions(input engine.Input) engine.ExtensionEdit {
 	}
 	if input.Child {
 		// Remove any previously persisted Board selection too.
-		edit.Remove = append(edit.Remove, "tasks")
+		edit.Remove = append(edit.Remove, "work-loop", "tasks", "front-desk")
 		edit.Add = append(edit.Add, "child-rules", "child-outbox")
 	}
 	return edit

@@ -101,7 +101,11 @@ func (binding CLIBinding) cliInstructions(instructions string, connected bool) s
 	var parts []string
 	if connected {
 		prompt := binding.bridge.prompt
-		parts = slices.Concat(prompt.bot, []string{binding.bridge.routing}, prompt.role, []string{instructions}, prompt.session)
+		if instructions != "" {
+			instructions = "<instructions>\n" + instructions + "\n</instructions>"
+		}
+		routing := "<cli>\n" + cliToolRouting + binding.bridge.routing + "\n</cli>"
+		parts = slices.Concat(prompt.dex, []string{routing}, prompt.role, []string{instructions}, prompt.memory, prompt.session)
 	} else {
 		shared := ""
 		if binding.SystemEventGuidance != "" {
@@ -112,36 +116,8 @@ func (binding CLIBinding) cliInstructions(instructions string, connected bool) s
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), "\n\n")
 }
 
-func cliToolRouting(tools map[string]cliMCPTool) string {
-	notes := []string{"The Dex MCP prefix may be mcp__dex__<tool>. " +
-		"Find tools with tool_search. Use call_tool with an exact tool name and arguments for single calls, Owner approval, images or unavailable code mode. " +
-		"Use codemode to combine calls in JavaScript with await tools[\"name\"](args). " +
-		"Do not use CLI built-in subagent, agent, swarm, workflow, timer, cron, or background-task tools. " +
-		"Do not use Bash run_in_background. The CLI process ends with the turn."}
-	has := func(name string) bool { _, ok := tools[name]; return ok }
-	var direct []string
-	for _, name := range []string{"runner_read", "runner_write", "runner_edit", "runner_bash"} {
-		if has(name) {
-			direct = append(direct, name)
-		}
-	}
-	if len(direct) > 0 {
-		notes = append(notes, strings.Join(direct, ", ")+" are direct tools of the Dex MCP server. Call them without tool_search.")
-	}
-	if has("session_new") {
-		delegation := []string{"session_new"}
-		for _, name := range []string{"session_send", "session_fork"} {
-			if has(name) {
-				delegation = append(delegation, name)
-			}
-		}
-		notes = append(notes, "Use "+strings.Join(delegation, ", ")+" for delegation.")
-	}
-	if has("monitor_create") {
-		notes = append(notes, "Start background commands with monitor_create and no schedule.")
-	}
-	return strings.Join(notes, " ")
-}
+const cliToolRouting = `The Dex MCP prefix may be mcp__dex__<tool>. Find tools with tool_search. Use call_tool with an exact tool name and arguments for single calls, Owner approval, images, or when code mode is unavailable. Use codemode to combine calls with await tools["name"](args).
+Use Dex session_* for delegation and monitor_* for background work. Do not use CLI built-in subagent, agent, swarm, workflow, timer, cron, or background-task tools, or Bash run_in_background. The CLI process ends with the turn.`
 
 func cliInstructionsHash(instructions string) string {
 	sum := sha256.Sum256([]byte(instructions))

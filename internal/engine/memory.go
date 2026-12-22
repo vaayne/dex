@@ -151,7 +151,7 @@ func memoryContextExtension(botID string, cliTools CLITools, source func(context
 	return &Extension{
 		Name: "memory-context",
 		Sections: []*durable.PromptSection{
-			cliTools.ExposeSection(&durable.PromptSection{Key: "memory-rules", Tag: new(false), Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
+			cliTools.ExposeSection(&durable.PromptSection{Key: "memory-rules", Render: func(ctx context.Context, input durable.PromptInput) (*string, error) {
 				rules := "Bot ID: " + botID + "."
 				if source != nil {
 					from, err := source(ctx, input.ConversationId)
@@ -159,7 +159,7 @@ func memoryContextExtension(botID string, cliTools CLITools, source func(context
 						return nil, err
 					}
 					if from != "" && !strings.HasPrefix(from, "dex:"+botID+"/dream/") {
-						rules += "\n\nFor entries that you learn in this chat, use `source: " + from + "`."
+						rules += " Memory provenance source for this chat: " + from + "."
 					}
 				}
 				return new(rules), nil

@@ -39,12 +39,12 @@ func TestUserMemoryRecoversChangesAndRefreshesPrompt(t *testing.T) {
 	}
 	from = "dex:a/chat/two"
 	rules, err := metadata.Sections[0].Render(t.Context(), durable.PromptInput{})
-	if err != nil || !strings.Contains(*rules, "source: dex:a/chat/two") {
+	if err != nil || *rules != "Bot ID: a. Memory provenance source for this chat: dex:a/chat/two." {
 		t.Fatalf("fresh source: %v %v", rules, err)
 	}
 	from = "dex:a/dream/one"
 	rules, err = metadata.Sections[0].Render(t.Context(), durable.PromptInput{})
-	if err != nil || strings.Contains(*rules, "For entries that you learn") {
+	if err != nil || *rules != "Bot ID: a." {
 		t.Fatalf("dream source: %v %v", rules, err)
 	}
 	if changed, err := repo.Commit(t.Context(), "no changes"); err != nil || changed {

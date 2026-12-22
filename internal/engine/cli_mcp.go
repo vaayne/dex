@@ -226,7 +226,7 @@ func (c cliCatalog) selectTools(extensions []*Extension) map[string]cliMCPTool {
 }
 
 type cliPromptSections struct {
-	bot, role, session []string
+	dex, role, memory, session []string
 }
 
 func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, tools map[string]cliMCPTool, convID int64) (cliPromptSections, error) {
@@ -260,12 +260,14 @@ func (c cliCatalog) renderPrompt(ctx context.Context, extensions []*Extension, t
 	for _, key := range rendered.Keys() {
 		text, _ := rendered.Get(key)
 		switch key {
+		case "dex-guide":
+			prompt.dex = append(prompt.dex, text)
 		case "front-desk", "work-loop", "child-rules":
 			prompt.role = append(prompt.role, text)
 		case "runner-tools", "memory-rules":
 			prompt.session = append(prompt.session, text)
-		default:
-			prompt.bot = append(prompt.bot, text)
+		case "memory", "agent-memory":
+			prompt.memory = append(prompt.memory, text)
 		}
 	}
 	return prompt, ctx.Err()
@@ -355,7 +357,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 	bridge, revoke := a.grant(ctx, tools, source, secrets, command, endpoint, b.config.DataDir, existingToken)
 	if bridge != nil {
 		pin.bridge = bridge
-		bridge.prompt, bridge.routing = prompt, cliToolRouting(tools)
+		bridge.prompt = prompt
 		var index []string
 		for _, server := range resource.loaded.serverInfo() {
 			if server.State == "connected" {
@@ -363,7 +365,7 @@ func (b *Bots) GrantCLIMCP(ctx context.Context, a *CLIMCP, input Input, source T
 			}
 		}
 		if len(index) > 0 {
-			bridge.routing += " Connected user MCP servers: " + strings.Join(index, ", ") + ". Search by server name with tool_search."
+			bridge.routing = "\nConnected user MCP servers: " + strings.Join(index, ", ") + ". Search by server name with tool_search."
 		}
 	}
 	return revoke, nil

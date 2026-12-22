@@ -59,7 +59,7 @@ func OutboxExtension(botID string, cli engine.CLITools, tools OutboxTools) *engi
 }
 
 func notifyUserTool(botID string, cli engine.CLITools, tools OutboxTools) *durable.ToolRegistration {
-	description := "Send a durable notification to the user. Provide content. To attach a file, publish it with artifact_publish first, then give its artifactId and version. For a final send (the default), call this tool alone in its round."
+	description := "Use on a System Turn, to attach an Artifact published with artifact_publish (give artifactId and version), or to send progress (final=false). Reply in plain text on ordinary user turns. Use ask_user only for decisions with 2–4 options, never for approval or Automation. For a final send (the default), call this tool alone in its round."
 	fields := map[string]any{
 		"content":    map[string]any{"type": "string", "minLength": 1, "description": "Message text."},
 		"artifactId": map[string]any{"type": "string", "minLength": 1, "description": "Artifact to attach. Requires version."},

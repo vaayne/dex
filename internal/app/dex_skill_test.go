@@ -43,27 +43,32 @@ func TestUserFindsDexGuidanceInNativeModelRequests(t *testing.T) {
 			finish()
 			// Then the shared guide and Bot memory precede the session context.
 			assertDexGuide(t, text)
-			assertPromptOrder(t, text, "System Turn reports", "<codemode>", "<memory>", "<agent-memory>", "You work on Runner", "Bot ID:")
+			assertPromptOrder(t, text, "<dex-guide>", "<extension-guide>", "<skills>", "<memory>", "<agent-memory>", "<project>", "<runner-tools>", "<memory-rules>")
 			for marker, present := range map[string]bool{
 				"owner-instruction-fixture": true, "project-instruction-fixture": true, "shared-memory-fixture": true, "bot-memory-fixture": true,
-				"This is a child session": strings.HasPrefix(kind, "Child"), "You are the front desk": kind == "Main",
+				"<child-rules>": strings.HasPrefix(kind, "Child"), "<front-desk>": kind == "Main",
+				"<work-loop>":         kind != "Main" && !strings.HasPrefix(kind, "Child"),
+				"without tool_search": false, "withdrawn inputs": false,
 				"front-only-fixture": kind == "Main", "work-only-fixture": kind != "Main",
-				"accept Tasks assigned to this Bot": kind == "Main",
-				"You cannot set status to done":     false,
-				"Never create or reopen a Task":     false,
-				"project-dex-shadow":                true, "Each entry is one bullet": false, "### `session_send`": false,
+				"accepting Tasks assigned to this Bot": kind == "Main",
+				"You cannot set status to done":        false,
+				"Never create or reopen a Task":        false,
+				"project-dex-shadow":                   true, "Each entry is one bullet": false, "### `session_send`": false,
 				"Your workdir is on Runner": false,
 			} {
 				if strings.Contains(text, marker) != present {
 					t.Errorf("system prompt contains %q = %t; want %t", marker, !present, present)
 				}
 			}
-			for _, name := range []string{"tool_search", "codemode", "skill_read", "artifact_publish"} {
+			for _, name := range []string{"tool_search", "codemode", "skill_read"} {
 				if !slices.Contains(names, name) {
 					t.Errorf("no initial %s tool", name)
 				}
 			}
-			for _, name := range []string{"skill_list", "task_list", "memory_read", "memory_source_read", "artifact_get", "genui_catalog"} {
+			if slices.Contains(names, "automation_report") != (kind == "Automation") || slices.Contains(names, "session_report") != strings.HasPrefix(kind, "Child") {
+				t.Errorf("unexpected mode-specific tools for %s: %v", kind, names)
+			}
+			for _, name := range []string{"skill_list", "task_list", "memory_read", "memory_source_read", "artifact_get", "artifact_publish", "runner_read", "genui_catalog"} {
 				if slices.Contains(names, name) {
 					t.Errorf("unexpected initial %s tool", name)
 				}
@@ -76,8 +81,8 @@ func assertDexGuide(t *testing.T, prompt string) {
 	t.Helper()
 	for _, marker := range []string{
 		"builtin/dex/references/<topic>.md", "genui.md", "```spec", "Markdown in external IM",
-		"withdrawn inputs", "notify the user when permitted", "in_review",
-		"Children report to their direct parent", "never save secrets",
+		"<dex-guide>", "</dex-guide>", "Never save secrets", "Reply in plain text",
+		"notify_user", "final=false", "ask_user", "bot_delete", "channel_change_request",
 	} {
 		if !strings.Contains(prompt, marker) {
 			t.Errorf("missing Dex guide text %q", marker)
@@ -262,7 +267,7 @@ func TestUserKeepsMainPromptAcrossInputSources(t *testing.T) {
 	run := d.runNow(t, routine.ID)
 	settledRoutine(t, d, routine.ID, run.ID)
 	waitAnswer(t, d, d.send(t, id, "last"))
-	// Then the system and tools stay the same. Only the scheduled input asks for a report.
+	// Then the system prompt stays the same. Only the scheduled input can report an Automation outcome.
 	var system, tools string
 	for i := range 3 {
 		var req struct {
@@ -282,8 +287,14 @@ func TestUserKeepsMainPromptAcrossInputSources(t *testing.T) {
 		if i == 0 {
 			system, tools = req.Messages[0].Content, string(req.Tools)
 		}
-		if !strings.Contains(system, "MAIN_ONLY") || strings.Contains(system, "WORK_ONLY") || strings.Contains(system, "Automation reporting instructions") || system != req.Messages[0].Content || tools != string(req.Tools) {
-			t.Fatalf("Main prompt or tools changed on input %d", i)
+		if !strings.Contains(system, "MAIN_ONLY") || strings.Contains(system, "WORK_ONLY") || strings.Contains(system, "Automation reporting instructions") || system != req.Messages[0].Content {
+			t.Fatalf("Main prompt changed on input %d", i)
+		}
+		if i != 1 && tools != string(req.Tools) {
+			t.Fatalf("Main tools changed on ordinary input %d", i)
+		}
+		if strings.Contains(string(req.Tools), `"name":"automation_report"`) != (i == 1) {
+			t.Fatalf("unexpected Automation report tool selection on input %d", i)
 		}
 		current := req.Messages[len(req.Messages)-1].Content
 		if strings.Contains(current, "Automation reporting instructions") != (i == 1) {

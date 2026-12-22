@@ -527,12 +527,12 @@ func TestUserBoundAutomationKeepsReportingWhenAnOrdinaryTurnQueues(t *testing.T)
 	result := settledRoutine(t, d, routine.ID, run.ID)
 	waitResultSubmission(t, sessionDB(t, d), ordinary, "done")
 
-	// Then the Routine can report even with a later admission. Both turns see the tool.
-	// Only the Routine input includes its reporting instructions.
+	// Then the Routine can report even with a later admission.
+	// Only the Routine sees the tool and its reporting instructions.
 	if result.Outcome != "unchanged" || result.Summary != "fixture checked" {
 		t.Fatalf("queued owner message changed Routine reporting: %+v", result)
 	}
-	for _, want := range []reportRequest{{true, true}, {true, true}, {true, false}} {
+	for _, want := range []reportRequest{{true, true}, {true, true}, {false, false}} {
 		select {
 		case got := <-offers:
 			if got != want {

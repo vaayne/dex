@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/Pi-in-Go/PiG/ai"
 	"github.com/Pi-in-Go/PiG/durable"
 	"github.com/Pi-in-Go/PiG/durable/harness"
 	"github.com/vaayne/dex/internal/runner"
@@ -111,13 +112,48 @@ func (set ExtensionSet) installCore(registry harness.Registry, builtins []*Exten
 	return defaults, nil
 }
 
-// eagerTools are the built-in tools that every request offers up front. Every other built-in tool
-// is deferred: tool_search and codemode find it. Keep this list short, because each name costs
-// tokens in every request.
+// eagerTools are offered up front when the Session installs them. Find other
+// built-in tools with tool_search or codemode.
 var eagerTools = []string{
-	"read", "write", "edit", "bash", "codemode", "tool_search", "notify_user", "artifact_publish", "ask_user",
-	"session_new", "session_send", "session_stop", "session_compact", "session_list", "session_update",
-	"session_report", "monitor_create", "skill_read", "memory_source_read", "automation_report",
+	"read", "write", "edit", "bash", "codemode", "tool_search", "skill_read", "notify_user", "ask_user",
+	"session_report", "memory_source_read", "automation_report",
+}
+
+// Keep automation_report registered while a follow-up enters the queue.
+// Hide its declaration based on the input that started the active generation.
+func automationReportPrompt(store durable.Storage) *Extension {
+	return &Extension{Name: "automation-report-prompt", Hooks: []durable.HookRegistration{
+		harness.Hook(harness.GenerationTask, &harness.GenerationHooks{
+			BeforeRequest: func(ctx context.Context, req harness.GenerationRequest, api harness.HookApi) (*harness.GenerationRequest, error) {
+				live, err := durable.Snapshot(ctx, api, harness.LiveDoc, api.ConversationId())
+				if err != nil || live == nil || live.Run == nil || live.Run.TaskId != api.TaskId() || len(live.Run.Inputs) == 0 {
+					return nil, err
+				}
+				sub, err := store.Submission(ctx, live.Run.Inputs[0])
+				if err != nil {
+					return nil, err
+				}
+				if sub != nil && sub.Entry != nil {
+					entry, err := api.Entry(ctx, *sub.Entry)
+					if err != nil || (entry != nil && metadata(entry.Data).Origin == "automation") {
+						return nil, err
+					}
+				}
+				for i, message := range req.Messages {
+					system, ok := message.(ai.SystemMessage)
+					if !ok {
+						continue
+					}
+					index := slices.IndexFunc(system.ToolsAdded, func(tool ai.ToolSchema) bool { return tool.Name == "automation_report" })
+					if index >= 0 {
+						system.ToolsAdded = slices.Concat(system.ToolsAdded[:index], system.ToolsAdded[index+1:])
+						req.Messages[i] = system
+					}
+				}
+				return &req, nil
+			},
+		}),
+	}}
 }
 
 // ExtensionEdit selects installed extensions by their persisted names. Plugins adds the

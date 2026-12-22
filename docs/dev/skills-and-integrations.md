@@ -170,18 +170,21 @@ and MCP tools available to the current model. It adds only matching deferred
 tools to the next model call. Code Mode does not list tool signatures in the
 initial prompt. Use `searchTools()` or `describeTool()` inside the script for
 signatures, and call tools directly for Owner approval and turn-ending calls.
-Deferral and the Dex skill change discovery, not tool permissions.
+Deferral changes tool discovery. The tool policies still apply.
 
-A native request offers only these built-in tools up front: `read`, `write`,
-`edit`, `bash`, `codemode`, `tool_search`, `notify_user`, `artifact_publish`,
-`ask_user`, `session_new`, `session_send`, `session_stop`, `session_compact`,
-`session_list`, `session_update`, `session_report`, `monitor_create`,
-`skill_read`, `memory_source_read`, and `automation_report`. A file for the
-user needs two calls: `artifact_publish`, then `notify_user`.
-A Session offers only the ones that its extensions install. All other built-in
-tools, such as `artifact_list` and the `task_` tools, are
-deferred. The list is explicit in `internal/engine/tool_extensions.go`, not
-derived from a name prefix. It does not change the OAR catalog.
+An ordinary Main or Web request offers nine built-in tools up front: `read`,
+`write`, `edit`, `bash`, `codemode`, `tool_search`, `skill_read`,
+`notify_user`, and `ask_user`. The eager list also includes
+`session_report` for Child, `memory_source_read` for Dream, and
+`automation_report` for Automation runs. Dex selects the report tool for the
+input that started the active run, so a queued follow-up cannot change it.
+
+Find deferred tools, including `runner_*`, `artifact_publish`, and the
+delegation and monitor tools, with `tool_search` or Code Mode. To attach a
+file, use `artifact_publish`, then pass its Artifact ID and version to
+`notify_user`. The eager list in
+[tool_extensions.go](../../internal/engine/tool_extensions.go) applies to
+native requests. Connected CLI uses its own MCP catalog.
 
 ### Secret vault
 

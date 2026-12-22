@@ -517,16 +517,6 @@ func (a *botExtensions) Load(ctx context.Context) (*loadedExtensions, error) {
 		errs := []string{}
 		return skillsText(target.skillsContext(renderCtx, input.Env, cwd, &errs, synced)), nil
 	}}}
-	loaded.Extension.Sections = append(loaded.Extension.Sections, &durable.PromptSection{Key: "project", Render: func(_ context.Context, input durable.PromptInput) (*string, error) {
-		if a.sessionPrompts && input.Env == nil {
-			return nil, nil
-		}
-		cwd := a.workspace
-		if input.Env != nil {
-			cwd = input.Env.Cwd()
-		}
-		return new(fmt.Sprintf("Current project directory: %q. Main and Chat sessions can call session_update to change or clear the project directory.", cwd)), nil
-	}})
 	names := map[string]bool{}
 	for index, entry := range s.servers {
 		if ctx.Err() != nil {
@@ -737,6 +727,20 @@ func skillsText(skills []SkillInfo) *string {
 	}
 	return new(strings.Join(lines, "\n"))
 }
+
+func (a *botExtensions) projectSection() *durable.PromptSection {
+	return &durable.PromptSection{Key: "project", Render: func(_ context.Context, input durable.PromptInput) (*string, error) {
+		if a.sessionPrompts && input.Env == nil {
+			return nil, nil
+		}
+		cwd := a.workspace
+		if input.Env != nil {
+			cwd = input.Env.Cwd()
+		}
+		return new(fmt.Sprintf("Current project directory: %q. Main and Chat sessions can call session_update to change or clear the project directory.", cwd)), nil
+	}}
+}
+
 func extensionGuide(levels []ExtensionLevel, secrets string) string {
 	lines := []string{"Skill and integration levels for this Bot (wide to narrow):"}
 	for _, l := range levels {

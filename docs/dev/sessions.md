@@ -162,8 +162,10 @@ Outbox. The first input owns that row when it is a user message to the same
 peer, so its Question buttons stay attached. If the last user message
 is from Web, the answer stays in Web. A run with no user input, or an answer
 whose input order Dex cannot verify, produces no automatic channel reply.
-Use `notify_user` for explicit delivery. Web input and `session_send` can steer.
-Channel, Automation, and Dream inputs use `followUp`.
+Reply in plain text on ordinary user turns. Use `notify_user` for a permitted
+System Turn update, a published Artifact attachment, or a progress update
+with `final=false`. Web input and `session_send` can steer. Channel,
+Automation, and Dream inputs use `followUp`.
 
 ## OAR CLI providers
 
@@ -238,6 +240,12 @@ refuses an appended system prompt, Dex puts new or changed instructions before
 the history and current input. Direct user slash commands skip this step.
 Dex uses the saved origin to label Automation inputs in the current turn and
 in history. A later user message keeps its own label.
+
+The Connected CLI prompt puts the shared Dex guide and CLI tool rules first.
+The Session role and Bot instructions follow. The memory indexes come next,
+then the Runner and memory provenance. On Task wakes, child results, and
+other wakes, Dex appends the same System Turn guidance as the native path
+to the current input. Offline CLI receives the guidance in its instructions.
 
 The server lists three meta tools and the Runner tools. Claude adds the
 `mcp__dex__` prefix to their names.
@@ -655,6 +663,12 @@ loaded history. A completed session tool or a saved result can identify the
 child. The progress count opens a collapsed list of reports by child turn. The
 separate **View session** link navigates directly to the full writable child
 Session page (`/b/$botId/s/$sessionId`).
+
+Child results and wakes carry data. Before acting or recording a blocker,
+verify the outcome and side effects. After an interruption, check side
+effects and withdrawn inputs. Respect Stop. Plain text on a System Turn
+stays internal. Use `notify_user` for a permitted user update or
+`session_report` to report to the direct parent.
 
 Final reports and turn outcomes stay at their positions in the conversation.
 A successful outcome without a report has no marker when the child has a card.

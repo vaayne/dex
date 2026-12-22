@@ -333,22 +333,21 @@ func TestUserSeesCLIToolsForEachSessionKind(t *testing.T) {
 			}
 			t.Logf("CLI wire fixture (%s): system=%d bytes; MCP tool definitions (JSON)=%d bytes (%d tools)", kind, len(text), len(schema), len(got))
 			assertDexGuide(t, text)
-			assertPromptOrder(t, text, "<memory>", "<agent-memory>", "The Dex MCP prefix", "You work on Runner", "Bot ID:")
-			if strings.Contains(text, "For System Turns (child results and wakes), verify the outcome and any existing side effects") {
-				t.Error("connected CLI includes the offline System Turn guidance")
-			}
 			child := strings.HasPrefix(kind, "Child")
+			role := "<work-loop>"
+			switch {
+			case child:
+				role = "<child-rules>"
+			case kind == "Main":
+				role = "<front-desk>"
+			}
+			assertPromptOrder(t, text, "<dex-guide>", "<cli>", role, "<instructions>", "<memory>", "<agent-memory>", "<runner-tools>", "<memory-rules>")
 			for marker, present := range map[string]bool{
-				"You are the front desk": kind == "Main", "Continue until the work is complete or blocked": kind != "Main",
-				"This is a child session": child,
-				"front-only-fixture":      kind == "Main", "work-only-fixture": kind != "Main",
-				"accept Tasks assigned to this Bot":                              kind == "Main",
-				"You cannot set status to done":                                  false,
-				"Never create or reopen a Task":                                  false,
-				"Use session_new, session_send, session_fork for delegation.":    slices.Contains(want, "session_new"),
-				"Start background commands with monitor_create and no schedule.": slices.Contains(want, "monitor_create"),
-				"Use call_tool with an exact tool name":                          true,
-				"Each entry is one bullet":                                       false, "Available Dex tools:": false,
+				"<front-desk>": kind == "Main", "<work-loop>": kind != "Main" && !child, "<child-rules>": child,
+				"front-only-fixture": kind == "Main", "work-only-fixture": kind != "Main",
+				"accepting Tasks assigned to this Bot": kind == "Main",
+				"withdrawn inputs":                     false, "Use call_tool with an exact tool name": true,
+				"Each entry is one bullet": false, "Available Dex tools:": false,
 				"shared-memory-fixture-marker": true, "agent-memory-fixture-marker": true, "project-fixture-marker": false,
 			} {
 				if strings.Contains(text, marker) != present {
