@@ -106,6 +106,7 @@ test("the thin shell accepts the host samples and resolves the matching OAuth re
     emit("dex-native-command");
     window.dispatchEvent(new CustomEvent("dex-native-command", { detail: "openSession" }));
     emit("dex-native-navigate");
+    window.dispatchEvent(new CustomEvent("dex-native-navigate", { detail: "//outside.test" }));
     emit("dex-native-share");
     expect(received).toEqual([
       events["dex-native-back"],

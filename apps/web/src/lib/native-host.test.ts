@@ -412,6 +412,28 @@ test("the thin shell announces readiness and handles valid commands and Back", (
   ]);
 });
 
+test("the thin shell navigates only to workspace paths and preserves the query string", () => {
+  const { page } = androidHost(thinAgent);
+  const paths: string[] = [];
+  const stop = listenToThinShell((path) => paths.push(path));
+
+  try {
+    for (const detail of [
+      "/integrations?section=skills",
+      "//outside.test",
+      "https://outside.test/board",
+      "/board#hash",
+      "/board\\x",
+    ]) {
+      page.dispatchEvent(new CustomEvent("dex-native-navigate", { detail }));
+    }
+
+    expect(paths).toEqual(["/integrations?section=skills"]);
+  } finally {
+    stop();
+  }
+});
+
 test("the thin shell reads keyboard and optional title bar measurements until the next handshake", async () => {
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");

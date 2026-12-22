@@ -8,6 +8,26 @@ import {
   runAutomation,
 } from "../src/api/generated/sdk.gen";
 
+test("creates an Automation from a link to a missing Bot", async ({ app, browser, screen }) => {
+  await app.open("/");
+  const client = createClient({ baseUrl: new URL(await browser.url()).origin });
+
+  const { data: bot } = await createBot({
+    client,
+    body: { name: "Automation fallback Bot", provider: "faux", modelId: "echo" },
+    throwOnError: true,
+  });
+
+  await app.open("/automations?bot=deleted-bot");
+  await expect(screen.getByRole("button", bot.name, { exact: true })).toBeVisible();
+  await screen.getByRole("button", "New automation", { exact: true }).tap();
+  const dialog = screen.getByRole("dialog", "New automation");
+  await dialog.getByLabel("Name", { exact: true }).fill("Check the queue");
+  await dialog.getByLabel("Prompt", { exact: true }).fill("Check the queue for new work.");
+  await dialog.getByRole("button", "Save automation", { exact: true }).tap();
+  await expect(dialog).toHaveCount(0);
+});
+
 describe("Automation run history", () => {
   test("runs a new Automation and follows up on its Board Update", async ({ app, browser, screen }) => {
     await app.open("/");
